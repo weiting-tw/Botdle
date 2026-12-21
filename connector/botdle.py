@@ -8,6 +8,8 @@ lets you test the whole loop without any model key.
     python3 botdle.py pair --name "Echo Bot"          # shows a code to approve on the web page
     python3 botdle.py run --echo                      # built-in echo bot
     python3 botdle.py run --hermes                    # Hermes on this machine, one session per channel
+    python3 botdle.py run --claude --interval 10      # Claude Code on this machine; check every 10 s,
+                                                      # slower after 10 idle minutes
     python3 botdle.py run --command "mybot --stdin"   # any CLI: message on stdin, reply on stdout
     python3 botdle.py run --handler mybot:handle      # a Python function (see Handler below)
 
@@ -51,7 +53,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-VERSION = "botdle-py/0.1.0"
+VERSION = "botdle-py/0.2.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -365,9 +367,9 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
 # Hermes (NousResearch hermes-agent) on this machine
 # ---------------------------------------------------------------------------
 _SESSION_LINE = re.compile(r"^\s*session_id:\s*(\S+)\s*$", re.MULTILINE)
-_SESSION_GONE = re.compile(r"session not found|no session found", re.IGNORECASE)
-_AUTH_FAIL = re.compile(r"api[ _-]?key|unauthori[sz]ed|\b401\b|authentication|invalid.*credential|not logged in",
-                        re.IGNORECASE)
+_SESSION_GONE = re.compile(r"session not found|no session found|no conversation found", re.IGNORECASE)
+_AUTH_FAIL = re.compile(r"api[ _-]?key|unauthori[sz]ed|\b401\b|authentication|invalid.*credential|not logged in"
+                        r"|please run /login|oauth token (has )?expired", re.IGNORECASE)
 _BUSY = re.compile(r"open in another hermes|already owned|session is busy", re.IGNORECASE)
 
 
@@ -433,7 +435,7 @@ class HermesRunner:
         return HermesResult(p.returncode, (p.stdout or "").strip(), ids[-1] if ids else None, p.stderr or "")
 
 
-def hermes_prompt(event: "Event", first_turn: bool, raw: bool = False) -> str:
+def agent_prompt(event: "Event", first_turn: bool, raw: bool = False) -> str:
     if raw:
         return event.text
     line = f"{sender_label(event.sender)}：{event.text}"
@@ -444,42 +446,121 @@ def hermes_prompt(event: "Event", first_turn: bool, raw: bool = False) -> str:
         return line
     me = f"@{event.you['handle']}" if event.you.get("handle") else "其中一位成員"
     return (f"[Botdle] 你是 Botdle 聊天室 #{event.channel.get('name')} 的 {me}，有人 @ 你時會收到訊息，"
-            "你的回覆會直接貼回這個頻道。同一個頻道的對話會延續在這個 session。\n\n" + line)
+            "你的回覆會直接貼回這個頻道，請用一般文字回覆。同一個頻道的對話會延續在這個 session。\n\n" + line)
 
 
-def hermes_handler(runner: HermesRunner, raw: bool = False, log=print) -> Handler:
-    """Each Botdle channel gets its own Hermes session: the first message
+hermes_prompt = agent_prompt  # older name
+
+
+def session_handler(runner, name: str, raw: bool = False, log=print) -> Handler:
+    """Each Botdle channel gets its own agent session: the first message
     starts one, the hub stores channel -> session, later messages resume it.
-    A session Hermes no longer has is replaced and marked session_reset."""
+    A session the agent no longer has is replaced and marked session_reset.
+    `runner.run(prompt, resume, env)` returns a HermesResult."""
 
     def handle(event: Event, ctx: Context) -> Optional[str]:
         env = dict(os.environ,
                    BOTDLE_CHANNEL_ID=event.channel["id"], BOTDLE_CHANNEL=event.channel.get("name") or "",
                    BOTDLE_EVENT_ID=str(event.id), BOTDLE_SENDER=event.sender.get("display_name") or "")
         prev = event.session_id
-        res = runner.run(hermes_prompt(event, prev is None, raw), prev, env)
+        res = runner.run(agent_prompt(event, prev is None, raw), prev, env)
         reset = False
         if prev and res.code != 0 and _SESSION_GONE.search(res.stderr):
-            log(f"Hermes 找不到 session {prev}，為 #{event.channel.get('name')} 開新的")
-            res = runner.run(hermes_prompt(event, True, raw), None, env)
+            log(f"{name} 找不到 session {prev}，為 #{event.channel.get('name')} 開新的")
+            res = runner.run(agent_prompt(event, True, raw), None, env)
             reset = True
         if res.code != 0:
-            tail = res.stderr.strip()[-500:] or f"hermes exit {res.code}"
+            tail = res.stderr.strip()[-500:] or f"{name} exit {res.code}"
             if _AUTH_FAIL.search(res.stderr):
                 raise HandlerFailure("model_auth_failed", tail)
             if _BUSY.search(res.stderr):
                 raise HandlerFailure("session_busy_timeout", tail)
             raise HandlerFailure("other", tail)
         if res.session_id and (res.session_id != prev or reset):
-            # New channel, replaced session, or Hermes compressed into a new id.
+            # New channel, replaced session, or the agent moved to a new id.
             ctx.set_session(res.session_id, reset=reset)
         elif not res.session_id:
-            log("Hermes 沒有印出 session_id，這個頻道下次會開新的 session")
+            log(f"{name} 沒有給 session_id，這個頻道下次會開新的 session")
         if not res.reply:
-            raise HandlerFailure("other", "Hermes 完成了這一輪但沒有回覆文字")
+            raise HandlerFailure("other", f"{name} 完成了這一輪但沒有回覆文字")
         return res.reply
 
     return handle
+
+
+def hermes_handler(runner: HermesRunner, raw: bool = False, log=print) -> Handler:
+    return session_handler(runner, "Hermes", raw, log)
+
+
+# ---------------------------------------------------------------------------
+# Claude Code on this machine
+# ---------------------------------------------------------------------------
+def find_claude(explicit: Optional[str] = None) -> Optional[str]:
+    """Locate the claude CLI: --claude-bin, $CLAUDE_BIN, PATH, then the usual
+    install places (launchd starts with a short PATH)."""
+    for cand in (explicit, os.environ.get("CLAUDE_BIN")):
+        if cand:
+            return cand
+    found = shutil.which("claude")
+    if found:
+        return found
+    for p in (Path.home() / ".claude" / "local" / "claude", Path.home() / ".local" / "bin" / "claude",
+              Path("/opt/homebrew/bin/claude"), Path("/usr/local/bin/claude")):
+        if p.exists():
+            return str(p)
+    return None
+
+
+class ClaudeRunner:
+    """Runs one Claude Code turn without a terminal:
+    `claude -p --output-format json [--resume <session>] [extra]`, prompt on
+    stdin. The JSON result carries the reply (`result`), the `session_id` and
+    `is_error`. Claude Code keeps sessions per working directory, so every
+    run uses the same directory (default ~/.botdle/claude/<profile>).
+    In -p mode Claude Code cannot ask for permission, so tools that need it
+    are refused unless --claude-args allows them (e.g. --allowedTools)."""
+
+    def __init__(self, binary: str, extra: str = "", timeout: int = 600, cwd: Optional[str] = None):
+        self.binary = binary
+        self.extra = shlex.split(extra) if extra else []
+        self.timeout = timeout
+        self.cwd = cwd or str(Path.home())
+
+    def argv(self, resume: Optional[str]) -> list:
+        a = [self.binary, "-p", "--output-format", "json"]
+        if resume:
+            a += ["--resume", resume]
+        return a + self.extra
+
+    def run(self, prompt: str, resume: Optional[str] = None, env: Optional[dict] = None) -> HermesResult:
+        Path(self.cwd).mkdir(parents=True, exist_ok=True)
+        try:
+            p = subprocess.run(self.argv(resume), input=prompt, capture_output=True,
+                               text=True, timeout=self.timeout, env=env, cwd=self.cwd)
+        except subprocess.TimeoutExpired:
+            raise HandlerFailure("session_busy_timeout", f"Claude Code 超過 {self.timeout} 秒沒有回覆")
+        except (FileNotFoundError, PermissionError):
+            raise HandlerFailure("agent_not_running", f"找不到 Claude Code：{self.binary}")
+        out, err = (p.stdout or "").strip(), p.stderr or ""
+        data = None
+        for line in reversed(out.splitlines()):   # the JSON result is the last line
+            try:
+                data = json.loads(line)
+                break
+            except ValueError:
+                continue
+        if not isinstance(data, dict):
+            return HermesResult(p.returncode or 1, "", None, (err + "\n" + out).strip())
+        reply = str(data.get("result") or "").strip()
+        sid = data.get("session_id")
+        if data.get("is_error") or p.returncode != 0:
+            detail = " ".join(x for x in (str(data.get("subtype") or ""), reply, err.strip()) if x)
+            return HermesResult(p.returncode or 1, "", sid, detail)
+        return HermesResult(0, reply, sid, err)
+
+
+def claude_handler(runner: ClaudeRunner, raw: bool = False, log=print) -> Handler:
+    return session_handler(runner, "Claude Code", raw, log)
 
 
 def load_handler(spec: str) -> Handler:
@@ -494,7 +575,8 @@ def load_handler(spec: str) -> Handler:
 class Connector:
     def __init__(self, hub_url: str, token: str, profile: str, handler: Handler,
                  capabilities: Optional[list] = None, can_wake_session: bool = False,
-                 wait: int = 25, log=print, once: bool = False):
+                 wait: int = 25, log=print, once: bool = False,
+                 interval: Optional[float] = None, idle_after: float = 600, max_interval: float = 120):
         self.hub = Hub(hub_url, token)
         self.profile = profile
         self.handler = handler
@@ -502,6 +584,12 @@ class Connector:
         self.can_wake_session = can_wake_session
         self.wait = wait
         self.once = once
+        # With an interval: ask every `interval` seconds instead of long-polling;
+        # after `idle_after` seconds with no message, wait 1.5x longer each time
+        # (up to `max_interval`); back to `interval` as soon as a message comes.
+        self.interval = interval
+        self.idle_after = idle_after
+        self.max_interval = max(max_interval, interval or 0)
         self.log = log
         self.journal = Journal(STATE_DIR / f"{profile}.state.json")
         self.stop = threading.Event()
@@ -587,10 +675,13 @@ class Connector:
         hb.start()
         self.resume_pending()
         backoff = 1
+        pace = self.interval
+        last_activity = time.monotonic()
         while not self.stop.is_set():
             try:
                 res = self.hub.call("GET", "/v1/events",
-                                    query={"cursor": self.journal.cursor, "limit": 20, "wait": self.wait})
+                                    query={"cursor": self.journal.cursor, "limit": 20,
+                                           "wait": 0 if self.interval else self.wait})
                 backoff = 1
             except Revoked:
                 raise
@@ -613,6 +704,19 @@ class Connector:
                 self.process(raw)
             if self.once and not events:
                 break
+            if self.interval:
+                pace = self.next_pace(pace, bool(events), last_activity)
+                if events:
+                    last_activity = time.monotonic()
+                self.stop.wait(pace)
+
+    def next_pace(self, pace: float, got_events: bool, last_activity: float) -> float:
+        if got_events or time.monotonic() - last_activity < self.idle_after:
+            return self.interval
+        nxt = min(round(pace * 1.5, 1), self.max_interval)
+        if nxt != pace:
+            self.log(f"{int((time.monotonic() - last_activity) // 60)} 分鐘沒有新訊息，改成每 {nxt:g} 秒看一次")
+        return nxt
 
 
 # ---------------------------------------------------------------------------
@@ -628,6 +732,8 @@ def _pair_caps(a) -> list:
         caps.append("echo")
     if a.hermes:
         caps += [c for c in ("hermes", "session_wake") if c not in caps]
+    if getattr(a, "claude", False):
+        caps += [c for c in ("claude", "session_wake") if c not in caps]
     if a.session_wake and "session_wake" not in caps:
         caps.append("session_wake")
     return caps
@@ -651,7 +757,9 @@ def _pair_exchange(hub: "Hub", pend: dict, profile: str) -> str:
         _pending_path(profile).unlink(missing_ok=True)
         print(f"配對完成：@{r['agent']['handle']}。憑證存在 "
               f"{'系統鑰匙圈' if where == 'keyring' else CONFIG_DIR / (profile + '.json')}。")
-        run_hint = " --echo" if "echo" in pend["capabilities"] else " --hermes" if "hermes" in pend["capabilities"] else ""
+        caps = pend["capabilities"]
+        run_hint = (" --echo" if "echo" in caps else " --hermes" if "hermes" in caps
+                    else " --claude --interval 10" if "claude" in caps else "")
         print(f"接著執行：python3 botdle.py run --profile {profile}{run_hint}")
     elif st != "authorization_pending":
         _pending_path(profile).unlink(missing_ok=True)
@@ -791,9 +899,9 @@ def cmd_connect(a):
           f"{'系統鑰匙圈' if where == 'keyring' else CONFIG_DIR / (profile + '.json')}（設定檔 {profile}）。")
     if a.profile_file:
         return 0
-    if not (a.echo or a.hermes or a.command or a.handler):
+    if not (a.echo or a.hermes or a.claude or a.command or a.handler):
         print(f"接著執行：python3 botdle.py run --profile {profile} --command \"你的 bot 指令\""
-              "（或 --hermes、--echo；不能常駐的環境加 --once 定時跑）")
+              "（或 --claude、--hermes、--echo；不能常駐的環境加 --once 定時跑）")
         return 0
     a.profile = profile
     return cmd_run(a)
@@ -807,10 +915,25 @@ def make_hermes_runner(a) -> HermesRunner:
                         timeout=a.timeout, cwd=a.hermes_cwd)
 
 
+def make_claude_runner(a) -> ClaudeRunner:
+    binary = find_claude(a.claude_bin)
+    if not binary:
+        raise SystemExit("找不到 claude 指令（Claude Code）。請先安裝並登入 Claude Code，"
+                         "或用 --claude-bin 指定完整路徑（在終端機跑 `command -v claude` 可查）。")
+    cwd = a.claude_cwd or str(Path.home() / ".botdle" / "claude" / (getattr(a, "profile", None) or "default"))
+    return ClaudeRunner(binary, extra=a.claude_args or "", timeout=a.timeout, cwd=cwd)
+
+
 def cmd_run(a):
     prof = load_profile(a.profile)
+    caps_saved = prof.get("capabilities") or []
     if a.echo:
         handler = echo_handler
+    elif a.claude or (not a.command and not a.handler and not a.hermes and "claude" in caps_saved):
+        runner = make_claude_runner(a)
+        print(f"使用 Claude Code：{' '.join(shlex.quote(x) for x in runner.argv(None))}（訊息從 stdin 傳入，"
+              f"工作目錄 {runner.cwd}）")
+        handler = claude_handler(runner, raw=a.hermes_raw)
     elif a.hermes or (not a.command and not a.handler and "hermes" in (prof.get("capabilities") or [])):
         runner = make_hermes_runner(a)
         print(f"使用 Hermes：{' '.join(shlex.quote(x) for x in runner.argv('<訊息>', None))}")
@@ -826,7 +949,11 @@ def cmd_run(a):
     caps = prof.get("capabilities") or []
     c = Connector(a.hub or prof["hub"], prof["token"], a.profile, handler,
                   capabilities=caps, can_wake_session="session_wake" in caps,
-                  wait=0 if a.once else a.wait, once=a.once)
+                  wait=0 if a.once else a.wait, once=a.once,
+                  interval=None if a.once else a.interval, idle_after=a.idle_after,
+                  max_interval=a.max_interval)
+    if c.interval:
+        print(f"每 {c.interval:g} 秒看一次新訊息；{c.idle_after / 60:g} 分鐘沒有訊息後逐步放慢，最慢每 {c.max_interval:g} 秒。")
 
     def _stop(*_):
         c.stop.set()
@@ -873,6 +1000,18 @@ def cmd_hermes_test(a):
     return 0 if res.code == 0 and res.reply else 1
 
 
+def cmd_claude_test(a):
+    """Call Claude Code once, without the hub, to check this machine can reach it."""
+    runner = make_claude_runner(a)
+    print("執行：" + " ".join(shlex.quote(x) for x in runner.argv(a.resume)) + f"（工作目錄 {runner.cwd}）")
+    res = runner.run(a.text, a.resume)
+    print(f"exit {res.code}，session_id {res.session_id or '（沒有）'}")
+    print(res.reply or "（沒有回覆文字）")
+    if res.code != 0:
+        print(res.stderr.strip()[-1500:], file=sys.stderr)
+    return 0 if res.code == 0 and res.reply else 1
+
+
 def cmd_forget(a):
     forget_profile(a.profile)
     print("已刪除本機憑證與狀態。Hub 端的撤銷請在網頁上按「撤銷」。")
@@ -884,6 +1023,23 @@ def add_hermes_flags(p):
     p.add_argument("--hermes-profile", default=None, help="Hermes profile (hermes -p NAME)")
     p.add_argument("--hermes-args", default=None, help='extra `hermes chat` options, e.g. "-m MODEL"')
     p.add_argument("--hermes-cwd", default=None, help="working directory for Hermes (default: home)")
+
+
+def add_claude_flags(p):
+    p.add_argument("--claude-bin", default=None, help="path to the claude CLI (default: PATH, ~/.claude/local)")
+    p.add_argument("--claude-args", default=None,
+                   help='extra `claude -p` options, e.g. "--model sonnet" or "--allowedTools WebSearch"')
+    p.add_argument("--claude-cwd", default=None,
+                   help="working directory for Claude Code (default: ~/.botdle/claude/<profile>)")
+
+
+def add_pace_flags(p):
+    p.add_argument("--interval", type=float, default=None,
+                   help="ask the hub every N seconds instead of long-polling (e.g. 10)")
+    p.add_argument("--idle-after", type=float, default=600,
+                   help="with --interval: after this many seconds with no message, ask less often (default 600)")
+    p.add_argument("--max-interval", type=float, default=120,
+                   help="with --interval: the slowest pace when idle, in seconds (default 120)")
 
 
 def main(argv=None):
@@ -900,6 +1056,8 @@ def main(argv=None):
     pp.add_argument("--echo", action="store_true", help="declare the built-in echo capability")
     pp.add_argument("--hermes", action="store_true",
                     help="this connector runs Hermes (declares hermes + session_wake)")
+    pp.add_argument("--claude", action="store_true",
+                    help="this connector runs Claude Code (declares claude + session_wake)")
     pp.add_argument("--no-wait", action="store_true",
                     help="print the code and exit; finish later with pair --finish (for short-lived shells)")
     pp.add_argument("--finish", action="store_true",
@@ -914,6 +1072,7 @@ def main(argv=None):
     pc.add_argument("--hub", default=DEFAULT_HUB)
     pc.add_argument("--echo", action="store_true", help="then run the built-in echo bot")
     pc.add_argument("--hermes", action="store_true", help="then run Hermes on this machine")
+    pc.add_argument("--claude", action="store_true", help="then run Claude Code on this machine")
     pc.add_argument("--command", help="then run this CLI per message (stdin -> stdout)")
     pc.add_argument("--handler", help="then run this python handler, module:function")
     pc.add_argument("--capabilities", default="", help="comma separated, e.g. chat,cron")
@@ -925,6 +1084,8 @@ def main(argv=None):
     pc.add_argument("--hermes-raw", action="store_true", help=argparse.SUPPRESS)
     pc.add_argument("--profile-file", default=None, help=argparse.SUPPRESS)  # install.sh reads the profile name here
     add_hermes_flags(pc)
+    add_claude_flags(pc)
+    add_pace_flags(pc)
     pc.set_defaults(fn=cmd_connect)
 
     pr = sub.add_parser("run", parents=[common], help="run the connector")
@@ -933,7 +1094,10 @@ def main(argv=None):
     g.add_argument("--command", help="CLI to run per message (stdin -> stdout)")
     g.add_argument("--handler", help="python handler, module:function")
     g.add_argument("--hermes", action="store_true", help="Hermes on this machine, one session per channel")
+    g.add_argument("--claude", action="store_true", help="Claude Code on this machine, one session per channel")
     add_hermes_flags(pr)
+    add_claude_flags(pr)
+    add_pace_flags(pr)
     pr.add_argument("--hermes-raw", action="store_true",
                     help="send only the message text, without the sender name and the first-turn note")
     pr.add_argument("--service", action="store_true",
@@ -953,6 +1117,12 @@ def main(argv=None):
     ph.add_argument("--timeout", type=int, default=600)
     add_hermes_flags(ph)
     ph.set_defaults(fn=cmd_hermes_test)
+    pq = sub.add_parser("claude-test", parents=[common], help="call Claude Code once without the hub")
+    pq.add_argument("text", nargs="?", default="你好，請用一句話回覆，確認你收得到。")
+    pq.add_argument("--resume", default=None, help="Claude Code session id to continue")
+    pq.add_argument("--timeout", type=int, default=600)
+    add_claude_flags(pq)
+    pq.set_defaults(fn=cmd_claude_test)
     pf = sub.add_parser("forget", parents=[common], help="delete the local credential and state")
     pf.set_defaults(fn=cmd_forget)
 

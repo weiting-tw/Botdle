@@ -5,9 +5,13 @@
 #
 # How to run the bot (pick one, optional):
 #   --hermes                 Hermes on this machine
+#   --claude                 Claude Code on this machine (must be installed and signed in)
 #   --echo                   the built-in echo bot (for a first test)
 #   --command "mybot --stdin" any CLI: the message on stdin, the reply on stdout
 #   --handler module:func    a Python function
+# --interval 10  ask every 10 s instead of long-polling; after 10 minutes with
+#              no message it asks less often, up to every 2 minutes
+#              (--idle-after / --max-interval change those)
 # --autostart  keep it running and start it at login (macOS launchd or Linux
 #              systemd --user). Without it, the bot runs only when you start it.
 #
@@ -30,8 +34,9 @@ while [ $# -gt 0 ]; do
   case "$1" in
     bdd_*) CODE="$1" ;;
     --autostart) AUTOSTART=1 ;;
-    --hermes|--echo) RUNARGS="$RUNARGS $1" ;;
-    --command|--handler|--hermes-bin|--hermes-profile|--hermes-args|--hermes-cwd|--timeout)
+    --hermes|--echo|--claude) RUNARGS="$RUNARGS $1" ;;
+    --command|--handler|--hermes-bin|--hermes-profile|--hermes-args|--hermes-cwd|--timeout|\
+    --claude-bin|--claude-args|--claude-cwd|--interval|--idle-after|--max-interval)
       [ $# -ge 2 ] || die "$1 後面要接值"
       RUNARGS="$RUNARGS $1 $(q "$2")"; shift ;;
     *) die "看不懂的參數：$1" ;;
@@ -74,7 +79,7 @@ if [ "$AUTOSTART" -eq 0 ]; then
   say "要開機自動跑，重新執行這行並加上 --autostart。"
   exit 0
 fi
-[ -n "$RUNARGS" ] || die "--autostart 需要指定怎麼跑 bot（--hermes、--echo 或 --command \"…\"）"
+[ -n "$RUNARGS" ] || die "--autostart 需要指定怎麼跑 bot（--claude、--hermes、--echo 或 --command \"…\"）"
 
 LOGDIR="$HOME/.botdle/logs"; mkdir -p "$LOGDIR"
 case "$(uname -s)" in

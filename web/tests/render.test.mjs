@@ -154,6 +154,9 @@ const sel = d.getElementById("connect-run"); sel.value = "--hermes --autostart";
 check("picking Hermes adds the flags", d.getElementById("connect-cmd").textContent.endsWith(" --hermes --autostart"), d.getElementById("connect-cmd").textContent);
 check("picking Hermes names path A and the full line in the agent prompt",
   /A 路徑.*install\.sh \| sh -s -- bdd_code\d+ --hermes --autostart/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
+sel.value = "--claude --interval 10 --autostart"; sel.dispatchEvent(new w.Event("change"));
+check("picking Claude Code adds --claude --interval 10 --autostart",
+  d.getElementById("connect-cmd").textContent.endsWith(" --claude --interval 10 --autostart"), d.getElementById("connect-cmd").textContent);
 d.getElementById("connect-again").click();
 await new Promise((r) => setTimeout(r, 50));
 const cc2 = hubCalls.filter(([u]) => u.endsWith("/owner/connect"));

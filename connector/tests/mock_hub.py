@@ -28,6 +28,7 @@ class State:
         self.next_id = 1
         self.sessions = {}      # channel_id -> session_id (session mapping)
         self.session_log = []   # (channel_id, session_id, reset, event_id)
+        self.polls = []         # (time, wait) of every GET /v1/events
 
     def approve_all(self):
         for pc in self.pairings.values():
@@ -89,6 +90,8 @@ def make_handler(st: State):
                 q = parse_qs(u.query)
                 cur = int(q.get("cursor", ["0"])[0])
                 wait = min(int(q.get("wait", ["0"])[0]), 2)
+                with st.lock:
+                    st.polls.append((time.time(), int(q.get("wait", ["0"])[0])))
                 deadline = time.time() + wait
                 while True:
                     with st.lock:
