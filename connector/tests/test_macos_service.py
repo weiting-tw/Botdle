@@ -218,6 +218,17 @@ def main():
     check("uninstall removes both agents", r.returncode == 0 and not (agents / "app.botdle.hermes.plist").exists()
           and not (agents / "app.botdle.hermes.update.plist").exists())
 
+    # macOS /bin/bash 3.2 can read a byte of a following full-width character as
+    # part of the variable name ("$hermes（" -> unbound variable under set -u),
+    # so every variable right before non-ASCII text must be written ${name}.
+    import re
+    bad = []
+    for script in sorted((HERE.parent).rglob("*.sh")):
+        for n, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]", line):
+                bad.append(f"{script.name}:{n}")
+    check("no $var directly before non-ASCII text in shell scripts", not bad, ", ".join(bad))
+
     srv.shutdown()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

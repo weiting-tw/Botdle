@@ -160,6 +160,15 @@ How it behaves:
   you want Botdle messages to run such commands unattended.
 - The Mac has to be awake and logged in, as for Telegram.
 
+If `git checkout main` stops with "Your local changes ... would be
+overwritten" for `connector/macos/hermes-service.sh`, that is an old hand fix
+for the `$hermes（` "unbound variable" error on macOS bash, which main now
+includes. Drop it and run the install again:
+
+```bash
+cd ~/Botdle && git checkout -- connector/macos/hermes-service.sh && git checkout main && git pull --ff-only && bash connector/macos/hermes-service.sh install
+```
+
 Try Hermes without the hub: `python3 ~/Botdle/connector/botdle.py hermes-test "你好"`.
 Run in the foreground instead of launchd:
 `python3 ~/Botdle/connector/botdle.py run --profile hermes --hermes`.
