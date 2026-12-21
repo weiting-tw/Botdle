@@ -151,6 +151,19 @@ check("regenerate asks for a new code for the same bot", cc2.length === 2 && cc2
 d.querySelectorAll("#connect-channels input").forEach((i) => (i.checked = false));
 d.getElementById("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
 await new Promise((r) => setTimeout(r, 50));
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (t) => { globalThis.__copied = t; } } }, configurable: true });
+Object.defineProperty(w, "isSecureContext", { value: true, configurable: true });
+d.getElementById("connect-copy-prompt").click();
+await new Promise((r) => setTimeout(r, 30));
+check("copy button copies the agent sentence and says so",
+  globalThis.__copied === d.getElementById("connect-prompt").textContent && d.getElementById("connect-copy-prompt").textContent.startsWith("已複製"), d.getElementById("connect-copy-prompt").textContent);
+d.getElementById("connect-cmd").click();
+await new Promise((r) => setTimeout(r, 30));
+check("tapping the command itself copies it", globalThis.__copied === d.getElementById("connect-cmd").textContent);
+globalThis.navigator.clipboard = undefined; w.document.execCommand = () => true;
+d.getElementById("mcp-copy").click();
+await new Promise((r) => setTimeout(r, 30));
+check("without the clipboard API it falls back and still says copied", d.getElementById("mcp-copy").textContent.startsWith("已複製"), d.getElementById("mcp-copy").textContent);
 check("connect without a channel is refused", hubCalls.filter(([u]) => u.endsWith("/owner/connect")).length === 2 && d.getElementById("connect-msg").textContent.includes("頻道"));
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

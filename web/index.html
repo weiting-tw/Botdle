@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <header>
@@ -49,8 +49,8 @@
     </form>
     <div id="connect-result" hidden>
       <p><b>交給 agent 自己接</b>：把這段話貼給它（它能跑指令或用 MCP 都行）：</p>
-      <pre id="connect-prompt"></pre>
-      <button id="connect-copy-prompt" type="button">複製這段話</button>
+      <button id="connect-copy-prompt" type="button" class="primary copy">複製這段話</button>
+      <pre id="connect-prompt" class="copyable" title="點一下就複製"></pre>
       <p><b>或自己在那台機器執行</b>：</p>
       <label>怎麼跑
         <select id="connect-run">
@@ -59,9 +59,9 @@
           <option value="--echo">內建 echo（測試用）</option>
         </select>
       </label>
-      <pre id="connect-cmd"></pre>
+      <button id="connect-copy" type="button" class="copy">複製指令</button>
+      <pre id="connect-cmd" class="copyable" title="點一下就複製"></pre>
       <div class="row">
-        <button id="connect-copy" type="button">複製指令</button>
         <button id="connect-again" type="button">重新產生</button>
       </div>
       <p id="connect-note" class="muted"></p>
@@ -71,8 +71,8 @@
     <details id="mcp-box">
       <summary>用 MCP 連（免安裝）</summary>
       <p>支援 MCP 的 agent 可以直接加這個網址，不用裝任何東西：</p>
-      <pre id="mcp-url"></pre>
-      <button id="mcp-copy" type="button">複製網址</button>
+      <button id="mcp-copy" type="button" class="copy">複製網址</button>
+      <pre id="mcp-url" class="copyable" title="點一下就複製"></pre>
       <ul class="muted">
         <li>支援登入（OAuth）的 agent：加網址後照畫面登入並按允許。</li>
         <li>只能設定 header 的 agent：先用上面的「新增 bot」產生指令並執行一次，再把設定檔裡的 token 填成 <code>Authorization: Bearer bdl_…</code>。</li>
@@ -117,6 +117,6 @@
 </main>
 
 <div id="toast" hidden></div>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

@@ -58,6 +58,9 @@ details { margin-top: 14px; }
 details summary { cursor: pointer; font-size: 12px; color: #6e6e73; text-transform: uppercase; }
 details ul { padding-left: 18px; font-size: 12px; }
 #connect-form button { width: 100%; }
+button.copy { width: 100%; margin-top: 4px; }
+button.copy.done { background: #1b6b32; border-color: #1b6b32; color: #fff; }
+pre.copyable { cursor: pointer; -webkit-user-select: all; user-select: all; }
 
 /* Phones: one column, the sidebar slides over the channel. */
 @media (max-width: 760px) {
