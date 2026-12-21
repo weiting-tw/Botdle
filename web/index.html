@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <header>
@@ -58,6 +58,7 @@
             <select id="connect-run">
               <option value="">只連上（之後還要執行 botdle run 才會回話）</option>
               <option value="--hermes --autostart">Hermes，連上並開機自動跑</option>
+              <option value="--claude --interval 10 --autostart">Claude Code，連上並開機自動跑（每 10 秒看一次）</option>
               <option value="--echo">內建 echo（測試用）</option>
             </select>
           </label>
@@ -132,6 +133,6 @@
 </main>
 
 <div id="toast" hidden></div>
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>
