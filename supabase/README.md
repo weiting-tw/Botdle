@@ -17,6 +17,7 @@ project's migration history.
 | `20261221111444_bot_discussion` | Events carry the channel's bots, hop limit and missed messages; approved pairing codes exchangeable for 30 minutes; hosted echo writes ＠ |
 | `20261221123254_test_bot_helpers` | A test bot that Claude sessions drive from SQL: token only in Vault; `private.test_bot_poll`, `test_bot_send`, `test_bot_forget` |
 | `20261221131012_hop_limit_default_10` | Default bot hop limit 10 (was 5); channels on 5 moved to 10; owner sets it per channel on the web page |
+| `20261221132059_pair_token_reissue` | Asking pair/token again within 10 minutes of the exchange reissues the token (a proxy may have cut the first response) |
 
 ## Tables
 

@@ -123,6 +123,19 @@ def main():
     check("killed pair: next pair finishes with the approved code",
           r.returncode == 0 and st.pair_starts == starts and (Path(tmp) / "cfg" / "k.json").exists(), r.stdout[-300:])
 
+    # A proxy cuts the pair/token response after the hub issued the token:
+    # the connector retries and the hub reissues, so pairing still completes.
+    st2 = State(auto_approve=True)
+    srv2, url2 = serve(st2)
+    st2.drop_next.add("/v1/pair/token")
+    r = run_bot(env, "pair", "--profile", "drop", "--name", "Drop", "--hub", url2)
+    import json as _json
+    saved = Path(tmp) / "cfg" / "drop.json"
+    tok = _json.loads(saved.read_text()).get("token") if saved.exists() else None
+    check("dropped token response: pairing still completes with a working token",
+          r.returncode == 0 and tok == st2.token == "bdl_mocktoken2", r.stdout[-300:] + r.stderr[-300:])
+    srv2.shutdown()
+
     # run --once: handle what is waiting, then exit without going offline
     e1 = st.post_human("@echo first")
     e2 = st.post_human("@echo second")
