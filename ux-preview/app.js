@@ -145,7 +145,9 @@ function chainFor(msg) {
       const [what, fix] = REASON[terminal.reason_code] ?? REASON.other;
       cls = "fail"; icon = "✗"; summary = `${STEP_LABEL[terminal.state]}：${what}`;
       if (fix) hint = `怎麼辦：${fix}。`;
-      if (terminal.reason_code === "not_in_channel" && agent && !S.members.some((m) => m.agent_id === agent.id)) {
+      if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
+        hint = "它現在已經在這個頻道了，再 @ 它一次就好。";
+      } else if (terminal.reason_code === "not_in_channel" && agent) {
         hint = el("span", {}, "可以直接把它加進來，再 @ 一次。",
           el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, `把 @${agent.handle} 加進這個頻道`));
       }

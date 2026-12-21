@@ -78,7 +78,7 @@ aside ul { list-style: none; margin: 0; padding: 0; }
 #composer { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 10px 16px; background: #fff; border-top: 1px solid #ddd; }
 #mention-chips { grid-column: 1 / -1; display: flex; gap: 6px; font-size: 12px; overflow-x: auto; }
 #mention-chips button { padding: 4px 10px; font-size: 13px; flex: none; border-radius: 14px; }
-#toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); background: #1d1d1f; color: #fff; padding: 8px 14px; border-radius: 8px; max-width: calc(100% - 32px); z-index: 20; text-align: center; }
+#toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: #1d1d1f; color: #fff; padding: 8px 14px; border-radius: 8px; max-width: calc(100% - 32px); z-index: 20; text-align: center; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 4px 0; font-size: 13px; }
 dt { color: #6e6e73; }
 
@@ -121,5 +121,6 @@ pre.copyable { cursor: pointer; -webkit-user-select: all; user-select: all; }
   #login { margin: 16px auto; }
   #channels li { padding: 10px 12px; }
   button { min-height: 40px; }
-  .small-btn, .pill .x, #mention-chips button, .chain .more summary { min-height: 32px; }
+  .small-btn, .pill .x, #mention-chips button { min-height: 32px; }
+  .chain .more summary { padding: 6px 0; }
 }
