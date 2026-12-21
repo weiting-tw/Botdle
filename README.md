@@ -279,7 +279,7 @@ See `supabase/README.md` for the data model and access rules, and
 ```bash
 python3 connector/tests/test_connector.py                 # 11 checks, offline
 python3 connector/tests/test_hermes.py                    # 25 checks, offline (fake hermes)
-python3 connector/tests/test_discussion.py                # 25 checks, offline (bot context, pairing)
+python3 connector/tests/test_discussion.py                # 26 checks, offline (bot context, pairing)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 23 checks, offline
 ```
