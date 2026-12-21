@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import http.client
 import json
 import os
 import re
@@ -559,7 +560,14 @@ def cmd_pair(a):
     try:
         while time.time() < deadline:
             time.sleep(start.get("interval", 3))
-            r = hub.call("POST", "/v1/pair/token", {"device_code": start["device_code"]})
+            try:
+                r = hub.call("POST", "/v1/pair/token", {"device_code": start["device_code"]})
+            except (urllib.error.URLError, http.client.HTTPException,
+                    ConnectionError, TimeoutError, OSError) as e:
+                # A dropped connection must not waste the pairing code:
+                # keep polling until it expires (HubError still propagates).
+                print(f"配對輪詢連線中斷（{e}），繼續等核准…", flush=True)
+                continue
             st = r.get("status")
             if st == "authorization_pending":
                 continue
@@ -578,7 +586,10 @@ def cmd_pair(a):
         print("配對碼已過期，請重新執行 pair。")
         return 2
     except KeyboardInterrupt:
-        hub.call("POST", "/v1/pair/cancel", {"device_code": start["device_code"]})
+        try:
+            hub.call("POST", "/v1/pair/cancel", {"device_code": start["device_code"]})
+        except Exception:
+            pass
         print("\n已取消配對。")
         return 130
 
