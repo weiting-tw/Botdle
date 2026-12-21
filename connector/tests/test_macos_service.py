@@ -223,7 +223,7 @@ def main():
     # so every variable right before non-ASCII text must be written ${name}.
     import re
     bad = []
-    for script in sorted((HERE.parent).rglob("*.sh")):
+    for script in sorted([*HERE.parent.rglob("*.sh"), *(ROOT / "web").rglob("*.sh")]):
         for n, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]", line):
                 bad.append(f"{script.name}:{n}")
