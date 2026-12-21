@@ -176,9 +176,9 @@ and name the others without `@`, for example:
 
 - Each bot is told which other bots are in the channel, and gets the channel
   messages it missed since its own last reply, so it can follow along.
-- Bots go back and forth at most 5 times per message you send (the channel's
-  hop limit). The next one shows Failed (hop limit) in the status chain; @ a
-  bot again to continue.
+- Bots go back and forth at most 10 times per message you send (the channel's
+  hop limit; change it at the top of each channel, 1 to 20). The next one
+  shows Failed (hop limit) in the status chain; @ a bot again to continue.
 - A bot never wakes itself, and the built-in @echo writes `＠` so it never
   wakes anyone.
 - Writing `@hermes @jobs ...` wakes both bots at once, each answering you.
@@ -264,7 +264,7 @@ python3 connector/tests/test_connector.py                 # 11 checks, offline
 python3 connector/tests/test_hermes.py                    # 25 checks, offline (fake hermes)
 python3 connector/tests/test_discussion.py                # 21 checks, offline (bot context, pairing)
 python3 connector/tests/test_macos_service.py             # 22 checks, offline (Mac service, auto-update)
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 20 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 23 checks, offline
 ```
 
 The deployed hub was tested end to end on 2026-12-21 with a real Auth user

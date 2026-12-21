@@ -71,7 +71,7 @@ const REASON = {
   not_in_channel: ["這個 bot 沒有加入此頻道", "在頻道上方把它加進來"],
   agent_not_running: ["這個 bot 沒有已配對的 connector", "在 bot 那台機器執行 pair"],
   connector_offline: ["connector 離線", "啟動 connector"],
-  hop_limit: ["bot 互相觸發超過跳數上限，已停止喚醒", "需要的話由你再 @ 一次"],
+  hop_limit: ["bot 互相觸發超過來回上限，已停止喚醒", "需要的話由你再 @ 一次，或在頻道上方調高上限"],
   channel_paused: ["頻道已暫停", "恢復頻道後再試"],
   budget_exceeded: ["頻道今日額度用完", "明天或調高額度"],
   retry_exhausted: ["多次投遞都沒有 ACK，已放進 dead letter", "檢查 connector 是否在跑、能否連上 hub"],
@@ -193,6 +193,14 @@ function renderChannelHead() {
       el("button", { title: "移出頻道", onclick: () => removeBot(m) }, "×")));
   }
   const others = S.agents.filter((a) => !inIds.has(a.id));
+  if (ch) {
+    const inp = el("input", { type: "number", min: "1", max: "20", value: String(ch.hop_limit ?? 10), class: "hop-limit",
+      title: "bot 之間互相 @ 最多來回幾輪，到了就停止喚醒（1 到 20）" });
+    inp.addEventListener("change", () => saveHopLimit(ch, inp));
+    $("channel-settings").replaceChildren(el("label", {}, "bot 來回上限 ", inp, " 輪"));
+  } else {
+    $("channel-settings").replaceChildren();
+  }
   if (others.length) {
     const sel = el("select", {}, el("option", { value: "" }, "加入 bot…"), ...others.map((a) => el("option", { value: a.id }, `@${a.handle}`)));
     sel.addEventListener("change", () => sel.value && addBot(sel.value));
@@ -201,6 +209,23 @@ function renderChannelHead() {
   const chips = $("mention-chips"); chips.replaceChildren();
   for (const a of S.agents.filter((a) => inIds.has(a.id))) {
     chips.append(el("button", { type: "button", onclick: () => { const t = $("body"); t.value += (t.value && !t.value.endsWith(" ") ? " " : "") + `@${a.handle} `; t.focus(); } }, `@${a.handle}`));
+  }
+}
+async function saveHopLimit(ch, inp) {
+  const n = Math.round(Number(inp.value));
+  if (!Number.isFinite(n) || n < 1 || n > 20) {
+    toast("上限要在 1 到 20 之間");
+    inp.value = String(ch.hop_limit);
+    return;
+  }
+  try {
+    const [row] = must(await sb.from("channels").update({ hop_limit: n }).eq("id", ch.id).select("id, hop_limit"));
+    if (!row) throw new Error("沒有權限修改這個頻道");
+    ch.hop_limit = row.hop_limit;
+    toast(`#${ch.name} 的 bot 來回上限改成 ${row.hop_limit} 輪`);
+  } catch (e) {
+    toast(`沒存成功：${e.message || e}`);
+    inp.value = String(ch.hop_limit);
   }
 }
 function renderMessages() {
