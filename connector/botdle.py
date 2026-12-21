@@ -159,7 +159,8 @@ def forget_profile(profile: str) -> None:
             kr.delete_password(KEYRING_SERVICE, profile)
         except Exception:
             pass
-    for p in (CONFIG_DIR / f"{profile}.json", STATE_DIR / f"{profile}.state.json"):
+    for p in (CONFIG_DIR / f"{profile}.json", CONFIG_DIR / f"{profile}.pending.json",
+              STATE_DIR / f"{profile}.state.json"):
         if p.exists():
             p.unlink()
 
@@ -220,6 +221,23 @@ class Event:
         self.text: str = m["body"]
         self.hop: int = m.get("hop", 0)
         self.sender: dict = m.get("sender", {})
+        # Channel context (hub 2026-12-21+; empty on older hubs):
+        # you = this bot, bots = the channel's bots, recent = channel messages
+        # this bot was not woken for since its own last message, oldest first.
+        self.you: dict = raw.get("you") or {}
+        self.bots: list = self.channel.get("bots") or []
+        self.hop_limit: int = int(self.channel.get("hop_limit") or 5)
+        self.recent: list = raw.get("recent") or []
+
+    @property
+    def other_bots(self) -> list:
+        return [b for b in self.bots if not b.get("you") and b.get("handle") != self.you.get("handle")]
+
+    @property
+    def can_wake_bots(self) -> bool:
+        """Whether an @mention in this bot's reply will still wake another bot.
+        The reply gets hop = this message's hop + 1; the hub stops at hop_limit."""
+        return self.hop + 1 < self.hop_limit
 
     def __repr__(self):
         return f"Event({self.id}, #{self.channel.get('name')}, {self.text[:40]!r})"
@@ -250,13 +268,50 @@ class HandlerFailure(Exception):
 Handler = Callable[[Event, Context], Optional[str]]
 
 
+def sender_label(sender: dict) -> str:
+    if sender.get("kind") == "agent" and sender.get("agent_handle"):
+        return f"@{sender['agent_handle']}（bot）"
+    return sender.get("display_name") or sender.get("kind") or "someone"
+
+
+def no_mentions(text: str) -> str:
+    """Write ＠ for @ so repeated text does not wake anyone."""
+    return (text or "").replace("@", "＠")
+
+
+def channel_context(event: Event, first_turn: bool) -> str:
+    """Short note for a model: who is in the channel, what it missed, and
+    whether it can still bring in another bot. Empty when there is nothing."""
+    lines = []
+    others = event.other_bots
+    if others:
+        names = "、".join(f"@{b['handle']}" + ("" if b.get("online") else "（離線）") for b in others)
+        lines.append(f"[頻道裡的其他 bot：{names}]")
+    if event.recent:
+        lines.append("[你上次回覆後頻道裡的其他訊息，供參考：]")
+        for r in event.recent:
+            body = (r.get("body") or "").replace("\n", " ")
+            if r.get("truncated"):
+                body += "…"
+            lines.append(f"- {sender_label(r.get('sender') or {})}：{no_mentions(body)}")
+    if others:
+        if event.can_wake_bots:
+            if first_turn or event.sender.get("kind") == "agent":
+                lines.append("[要請其他 bot 幫忙或一起討論，就在回覆裡 @它的名字；不需要就別 @，"
+                             f"bot 之間最多來回 {event.hop_limit} 輪。]")
+        else:
+            lines.append("[已到 bot 來回的輪數上限，這次回覆裡的 @ 不會再叫醒其他 bot，請直接收尾。]")
+    return "\n".join(lines)
+
+
 def echo_handler(event: Event, ctx: Context) -> Optional[str]:
     """Built-in test bot: no model, replies with what it got."""
     if not event.session_id:
         ctx.set_session(f"echo-{event.channel['id'][:8]}")
     text = event.text
     who = event.sender.get("display_name") or event.sender.get("kind")
-    return f"echo（收到 {who} 在 #{event.channel['name']} 的訊息，第 {event.attempt} 次投遞，hop {event.hop}）：{text}"
+    return (f"echo（收到 {who} 在 #{event.channel['name']} 的訊息，第 {event.attempt} 次投遞，hop {event.hop}）："
+            + no_mentions(text))
 
 
 def command_handler(command: str, timeout: int = 600) -> Handler:
@@ -267,7 +322,10 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
         env = dict(os.environ,
                    BOTDLE_CHANNEL_ID=event.channel["id"], BOTDLE_CHANNEL=event.channel["name"],
                    BOTDLE_SESSION_ID=event.session_id or "", BOTDLE_EVENT_ID=str(event.id),
-                   BOTDLE_SENDER=event.sender.get("display_name") or "")
+                   BOTDLE_SENDER=event.sender.get("display_name") or "",
+                   BOTDLE_HOP=str(event.hop), BOTDLE_HOP_LIMIT=str(event.hop_limit),
+                   BOTDLE_BOTS=",".join(b["handle"] for b in event.other_bots),
+                   BOTDLE_CONTEXT=channel_context(event, event.session_id is None))
         try:
             p = subprocess.run(argv, input=event.text, capture_output=True, text=True,
                                timeout=timeout, env=env)
@@ -358,13 +416,14 @@ class HermesRunner:
 def hermes_prompt(event: "Event", first_turn: bool, raw: bool = False) -> str:
     if raw:
         return event.text
-    who = event.sender.get("display_name") or event.sender.get("agent_handle") or "someone"
-    if event.sender.get("kind") == "agent" and event.sender.get("agent_handle"):
-        who = f"@{event.sender['agent_handle']}（bot）"
-    line = f"{who}：{event.text}"
+    line = f"{sender_label(event.sender)}：{event.text}"
+    ctx = channel_context(event, first_turn)
+    if ctx:
+        line = ctx + "\n\n" + line
     if not first_turn:
         return line
-    return (f"[Botdle] 你是 Botdle 聊天室 #{event.channel.get('name')} 的成員，有人 @ 你時會收到訊息，"
+    me = f"@{event.you['handle']}" if event.you.get("handle") else "其中一位成員"
+    return (f"[Botdle] 你是 Botdle 聊天室 #{event.channel.get('name')} 的 {me}，有人 @ 你時會收到訊息，"
             "你的回覆會直接貼回這個頻道。同一個頻道的對話會延續在這個 session。\n\n" + line)
 
 
@@ -536,8 +595,11 @@ class Connector:
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
-def cmd_pair(a):
-    hub = Hub(a.hub)
+def _pending_path(profile: str) -> Path:
+    return CONFIG_DIR / f"{profile}.pending.json"
+
+
+def _pair_caps(a) -> list:
     caps = [c for c in (a.capabilities or "").split(",") if c]
     if a.echo and "echo" not in caps:
         caps.append("echo")
@@ -545,40 +607,101 @@ def cmd_pair(a):
         caps += [c for c in ("hermes", "session_wake") if c not in caps]
     if a.session_wake and "session_wake" not in caps:
         caps.append("session_wake")
-    start = hub.call("POST", "/v1/pair/start", {
-        "name": a.name, "mode": "polling", "capabilities": caps, "version": VERSION,
-    })
+    return caps
+
+
+def _pair_exchange(hub: "Hub", pend: dict, profile: str) -> str:
+    """Try the device code once. Returns ok / authorization_pending / a final status."""
+    try:
+        r = hub.call("POST", "/v1/pair/token", {"device_code": pend["device_code"]})
+    except HubError as e:
+        if e.status == 404:
+            return "unknown"
+        raise
+    st = r.get("status")
+    if st == "ok":
+        where = save_profile(profile, {
+            "hub": pend["hub"], "token": r["token"], "connector_id": r["connector_id"],
+            "workspace_id": r["workspace_id"], "agent": r["agent"],
+            "name": pend["name"], "capabilities": pend["capabilities"],
+        })
+        _pending_path(profile).unlink(missing_ok=True)
+        print(f"配對完成：@{r['agent']['handle']}。憑證存在 "
+              f"{'系統鑰匙圈' if where == 'keyring' else CONFIG_DIR / (profile + '.json')}。")
+        run_hint = " --echo" if "echo" in pend["capabilities"] else " --hermes" if "hermes" in pend["capabilities"] else ""
+        print(f"接著執行：python3 botdle.py run --profile {profile}{run_hint}")
+    elif st != "authorization_pending":
+        _pending_path(profile).unlink(missing_ok=True)
+    return st
+
+
+def cmd_pair(a):
+    """Device-flow pairing. The code waiting for approval is kept on disk, so a
+    restarted `pair` (or `pair --finish` after `pair --no-wait`) picks up the
+    same code instead of asking for a new one."""
+    pp = _pending_path(a.profile)
+    pend = json.loads(pp.read_text()) if pp.exists() else None
+    if pend and pend.get("hub") != a.hub:
+        pend = None
+    if a.finish and not pend:
+        print("沒有等待中的配對碼。請先執行 pair（或 pair --no-wait）。")
+        return 2
+    hub = Hub(a.hub)
+    if pend:
+        st = _pair_exchange(hub, pend, a.profile)
+        if st == "ok":
+            return 0
+        if st != "authorization_pending":
+            if a.finish:
+                print(f"配對沒有完成：{st}。請重新執行 pair 取得新的配對碼。")
+                return 2
+            pend = None
+    if not pend:
+        if not a.name:
+            print("請用 --name 指定 bot 名稱。")
+            return 2
+        caps = _pair_caps(a)
+        start = hub.call("POST", "/v1/pair/start", {
+            "name": a.name, "mode": "polling", "capabilities": caps, "version": VERSION,
+        })
+        pend = {"hub": a.hub, "device_code": start["device_code"], "user_code": start["user_code"],
+                "name": a.name, "capabilities": caps, "interval": start.get("interval", 3),
+                "expires_at": time.time() + start["expires_in"]}
+        _write_private(pp, pend)
+    left = max(int(pend["expires_at"] - time.time()), 0)
     print()
-    print(f"  配對碼：{start['user_code']}")
-    print(f"  到 Botdle 網頁登入，在「配對 bot」輸入這組碼並核對名稱「{a.name}」後按核准。")
+    print(f"  配對碼：{pend['user_code']}")
+    print(f"  到 Botdle 網頁登入，在「配對 bot」輸入這組碼並核對名稱「{pend['name']}」後按核准。")
     if a.web:
-        print(f"  網頁：{a.web.rstrip('/')}/?pair={start['user_code']}")
-    print(f"  {start['expires_in'] // 60} 分鐘內有效，只能用一次。Ctrl+C 取消。")
+        print(f"  網頁：{a.web.rstrip('/')}/?pair={pend['user_code']}")
+    print(f"  約 {max((left + 59) // 60, 1)} 分鐘內要核准；核准後 30 分鐘內完成交換都有效。")
+    if a.no_wait:
+        print(f"  核准後執行：python3 botdle.py pair --finish --profile {a.profile}")
+        print()
+        return 0
+    if a.finish:
+        print("  還沒核准。核准後再執行一次 pair --finish。")
+        print()
+        return 1
+    print("  Ctrl+C 取消。")
     print()
-    deadline = time.time() + start["expires_in"] + 30
+    deadline = pend["expires_at"] + 30
     try:
         while time.time() < deadline:
-            time.sleep(start.get("interval", 3))
-            r = hub.call("POST", "/v1/pair/token", {"device_code": start["device_code"]})
-            st = r.get("status")
+            time.sleep(pend.get("interval", 3))
+            st = _pair_exchange(hub, pend, a.profile)
             if st == "authorization_pending":
                 continue
             if st == "ok":
-                where = save_profile(a.profile, {
-                    "hub": a.hub, "token": r["token"], "connector_id": r["connector_id"],
-                    "workspace_id": r["workspace_id"], "agent": r["agent"],
-                    "name": a.name, "capabilities": caps,
-                })
-                print(f"配對完成：@{r['agent']['handle']}。憑證存在 {'系統鑰匙圈' if where == 'keyring' else CONFIG_DIR / (a.profile + '.json')}。")
-                print(f"接著執行：python3 botdle.py run --profile {a.profile}"
-                      + (" --echo" if a.echo else " --hermes" if a.hermes else ""))
                 return 0
             print(f"配對沒有完成：{st}")
             return 2
+        pp.unlink(missing_ok=True)
         print("配對碼已過期，請重新執行 pair。")
         return 2
     except KeyboardInterrupt:
-        hub.call("POST", "/v1/pair/cancel", {"device_code": start["device_code"]})
+        hub.call("POST", "/v1/pair/cancel", {"device_code": pend["device_code"]})
+        pp.unlink(missing_ok=True)
         print("\n已取消配對。")
         return 130
 
@@ -671,13 +794,17 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pp = sub.add_parser("pair", parents=[common], help="pair this connector with your Botdle (device flow)")
-    pp.add_argument("--name", required=True, help="bot name shown on the approval screen")
+    pp.add_argument("--name", default=None, help="bot name shown on the approval screen (required for a new code)")
     pp.add_argument("--hub", default=DEFAULT_HUB)
     pp.add_argument("--web", default=os.environ.get("BOTDLE_WEB", "https://weiting-tw.github.io/Botdle"))
     pp.add_argument("--capabilities", default="", help="comma separated, e.g. chat,cron")
     pp.add_argument("--echo", action="store_true", help="declare the built-in echo capability")
     pp.add_argument("--hermes", action="store_true",
                     help="this connector runs Hermes (declares hermes + session_wake)")
+    pp.add_argument("--no-wait", action="store_true",
+                    help="print the code and exit; finish later with pair --finish (for short-lived shells)")
+    pp.add_argument("--finish", action="store_true",
+                    help="exchange the code from an earlier pair --no-wait once it is approved")
     pp.add_argument("--session-wake", action="store_true",
                     help="declare that this connector wakes a real model session")
     pp.set_defaults(fn=cmd_pair)
