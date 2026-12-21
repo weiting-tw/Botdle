@@ -474,13 +474,14 @@ def load_handler(spec: str) -> Handler:
 class Connector:
     def __init__(self, hub_url: str, token: str, profile: str, handler: Handler,
                  capabilities: Optional[list] = None, can_wake_session: bool = False,
-                 wait: int = 25, log=print):
+                 wait: int = 25, log=print, once: bool = False):
         self.hub = Hub(hub_url, token)
         self.profile = profile
         self.handler = handler
         self.capabilities = capabilities or []
         self.can_wake_session = can_wake_session
         self.wait = wait
+        self.once = once
         self.log = log
         self.journal = Journal(STATE_DIR / f"{profile}.state.json")
         self.stop = threading.Event()
@@ -590,6 +591,8 @@ class Connector:
                 if self.stop.is_set():
                     break
                 self.process(raw)
+            if self.once and not events:
+                break
 
 
 # ---------------------------------------------------------------------------
@@ -732,7 +735,8 @@ def cmd_run(a):
         raise SystemExit("請指定 --echo、--command 或 --handler。")
     caps = prof.get("capabilities") or []
     c = Connector(a.hub or prof["hub"], prof["token"], a.profile, handler,
-                  capabilities=caps, can_wake_session="session_wake" in caps, wait=a.wait)
+                  capabilities=caps, can_wake_session="session_wake" in caps,
+                  wait=0 if a.once else a.wait, once=a.once)
 
     def _stop(*_):
         c.stop.set()
@@ -747,6 +751,11 @@ def cmd_run(a):
         pass
     finally:
         c.stop.set()
+    if a.once:
+        # Leave the connector "connected": the next scheduled --once run picks up
+        # new events, and the web page shows when it last checked.
+        print("已處理完目前的訊息。")
+        return 0
     c.disconnect()
     print("已離線。")
     return 0
@@ -822,6 +831,8 @@ def main(argv=None):
                     help="running under launchd/systemd: exit 0 when the credential is revoked")
     pr.add_argument("--timeout", type=int, default=600, help="seconds per --command or Hermes run")
     pr.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25)")
+    pr.add_argument("--once", action="store_true",
+                    help="handle the messages waiting now, then exit (for cron or an agent that can't keep a process running)")
     pr.add_argument("--hub", default=None)
     pr.set_defaults(fn=cmd_run)
 

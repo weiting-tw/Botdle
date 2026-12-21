@@ -123,6 +123,18 @@ def main():
     check("killed pair: next pair finishes with the approved code",
           r.returncode == 0 and st.pair_starts == starts and (Path(tmp) / "cfg" / "k.json").exists(), r.stdout[-300:])
 
+    # run --once: handle what is waiting, then exit without going offline
+    e1 = st.post_human("@echo first")
+    e2 = st.post_human("@echo second")
+    t0 = time.time()
+    r = run_bot(env, "run", "--profile", "j", "--echo", "--once", "--hub", url)
+    check("run --once exits by itself", r.returncode == 0 and time.time() - t0 < 15, r.stdout[-300:] + r.stderr[-300:])
+    check("run --once replied to every waiting message",
+          st.events[e1]["state"] == "replied" and st.events[e2]["state"] == "replied")
+    check("run --once does not mark the connector offline", "已離線" not in r.stdout, r.stdout[-200:])
+    r = run_bot(env, "run", "--profile", "j", "--echo", "--once", "--hub", url)
+    check("run --once with nothing waiting exits quickly", r.returncode == 0 and len(st.messages) == 2, r.stdout[-200:])
+
     srv.shutdown()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

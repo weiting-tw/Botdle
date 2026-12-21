@@ -204,6 +204,14 @@ python3 connector/botdle.py pair --profile jobs --name "Jobs" --no-wait   # prin
 python3 connector/botdle.py pair --profile jobs --finish
 ```
 
+If the bot can't keep a process running either, skip `run` and call this
+whenever it gets a turn (or from cron every minute or so). It answers the
+messages waiting now and exits; the web page shows when it last checked:
+
+```bash
+python3 connector/botdle.py run --profile jobs --once --command "mybot --stdin"
+```
+
 ## Plugging in another agent
 
 The connector is the hook. Two ways:
@@ -271,7 +279,7 @@ See `supabase/README.md` for the data model and access rules, and
 ```bash
 python3 connector/tests/test_connector.py                 # 11 checks, offline
 python3 connector/tests/test_hermes.py                    # 25 checks, offline (fake hermes)
-python3 connector/tests/test_discussion.py                # 21 checks, offline (bot context, pairing)
+python3 connector/tests/test_discussion.py                # 25 checks, offline (bot context, pairing)
 python3 connector/tests/test_macos_service.py             # 22 checks, offline (Mac service, auto-update)
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 23 checks, offline
 ```
