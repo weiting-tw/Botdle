@@ -15,7 +15,7 @@ declare
   n integer;
   ok boolean;
 begin
-  insert into auth.users (email) values ('owner@example.test') returning id into u;
+  insert into auth.users (id, email) values (gen_random_uuid(), 'owner@example.test') returning id into u;
   ws := (public.hub_bootstrap(u)->'workspace'->>'id')::uuid;
   select id into gen from public.channels where workspace_id = ws and name = 'general';
 
