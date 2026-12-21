@@ -1,0 +1,161 @@
+"""In-memory stand-in for the Botdle hub API, same contract as
+supabase/functions/api (lease, ACK, forward-only states, reply idempotency,
+401 after revoke). For testing the connector offline only."""
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+RANK = {"dispatched": 1, "delivered": 2, "accepted": 3, "processing": 4, "replied": 5, "failed": 9}
+
+
+class State:
+    def __init__(self, lease=60):
+        self.lock = threading.Lock()
+        self.lease = lease
+        self.pairings = {}      # device_code -> dict
+        self.token = None
+        self.revoked = False
+        self.seq = 0
+        self.events = {}        # id -> dict
+        self.messages = []      # bot replies
+        self.log = []           # (event_id, state)
+        self.next_id = 1
+
+    def post_human(self, text):
+        with self.lock:
+            self.seq += 1
+            eid = self.next_id
+            self.next_id += 1
+            self.events[eid] = {"id": eid, "seq": self.seq, "state": "dispatched", "attempt": 0,
+                                "leased_until": 0, "body": text}
+            self.log.append((eid, "dispatched"))
+            return eid
+
+
+def make_handler(st: State):
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, obj):
+            data = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the connector was killed on purpose
+
+        def _auth(self):
+            tok = (self.headers.get("Authorization") or "").replace("Bearer ", "")
+            if st.revoked or tok != st.token:
+                self._send(401, {"error": "unauthorized", "message": "invalid or revoked connector token"})
+                return False
+            return True
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(n) or b"{}")
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            if u.path == "/v1/events":
+                if not self._auth():
+                    return
+                q = parse_qs(u.query)
+                cur = int(q.get("cursor", ["0"])[0])
+                wait = min(int(q.get("wait", ["0"])[0]), 2)
+                deadline = time.time() + wait
+                while True:
+                    with st.lock:
+                        now = time.time()
+                        out = []
+                        for e in sorted(st.events.values(), key=lambda e: e["seq"]):
+                            if e["state"] == "dispatched" and e["leased_until"] < now and (e["seq"] > cur or e["attempt"] > 0):
+                                e["attempt"] += 1
+                                e["leased_until"] = now + st.lease
+                                out.append({"event_id": e["id"], "seq": e["seq"], "attempt": e["attempt"],
+                                            "channel": {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"},
+                                            "session_id": None,
+                                            "message": {"id": f"m{e['id']}", "type": "text", "body": e["body"], "hop": 0,
+                                                        "sender": {"kind": "human", "display_name": "owner"}}})
+                        nxt = max([cur] + [o["seq"] for o in out])
+                    if out or time.time() >= deadline:
+                        return self._send(200, {"events": out, "next_cursor": nxt, "lease_seconds": st.lease})
+                    time.sleep(0.1)
+            self._send(404, {"error": "not_found"})
+
+        def do_POST(self):
+            p = urlparse(self.path).path
+            b = self._body()
+            if p == "/v1/pair/start":
+                dc = f"bdd_{len(st.pairings)}"
+                st.pairings[dc] = {"status": "approved"}  # auto-approve in the mock
+                return self._send(200, {"device_code": dc, "user_code": "BCDF-GHJK", "expires_in": 300, "interval": 0})
+            if p == "/v1/pair/token":
+                pc = st.pairings.get(b.get("device_code"))
+                if pc["status"] != "approved":
+                    return self._send(200, {"status": "already_used"})
+                pc["status"] = "consumed"
+                st.token = "bdl_mocktoken"
+                return self._send(200, {"status": "ok", "token": st.token, "connector_id": "conn-1",
+                                        "workspace_id": "ws-1", "agent": {"id": "a1", "handle": "echo", "display_name": "Echo"}})
+            if p == "/v1/pair/cancel":
+                return self._send(200, {"cancelled": True})
+            if not self._auth():
+                return
+            if p == "/v1/register":
+                return self._send(200, {"connector": {"id": "conn-1"}, "agent": {"id": "a1", "handle": "echo"},
+                                        "channels": [{"id": "c0ffee00", "name": "general"}], "pending_events": 0})
+            if p == "/v1/heartbeat":
+                return self._send(200, {"ok": True})
+            if p == "/v1/disconnect":
+                return self._send(200, {"ok": True})
+            if p == "/v1/sessions":
+                return self._send(200, {"session_id": b.get("session_id")})
+            if p == "/v1/events/ack":
+                res = []
+                with st.lock:
+                    for i in b.get("event_ids", []):
+                        e = st.events.get(i)
+                        if e and e["state"] == "dispatched":
+                            e["state"] = "delivered"
+                            st.log.append((i, "delivered"))
+                            res.append({"event_id": i, "result": "delivered"})
+                        else:
+                            res.append({"event_id": i, "result": "already_" + (e["state"] if e else "missing")})
+                return self._send(200, {"results": res})
+            if p.startswith("/v1/events/") and p.endswith("/status"):
+                i = int(p.split("/")[3])
+                with st.lock:
+                    e = st.events[i]
+                    if RANK[b["state"]] > RANK[e["state"]]:
+                        e["state"] = b["state"]
+                        st.log.append((i, b["state"]))
+                return self._send(200, {"event_id": i, "state": e["state"]})
+            if p == "/v1/messages":
+                with st.lock:
+                    key = b.get("idempotency_key")
+                    for m in st.messages:
+                        if key and m["key"] == key:
+                            return self._send(200, {"message_id": m["id"], "duplicate": True, "hop": 1})
+                    m = {"id": f"r{len(st.messages) + 1}", "key": key, "body": b["body"],
+                         "event": b.get("reply_to_event_id")}
+                    st.messages.append(m)
+                    e = st.events.get(b.get("reply_to_event_id"))
+                    if e and RANK[e["state"]] < RANK["replied"]:
+                        e["state"] = "replied"
+                        st.log.append((e["id"], "replied"))
+                return self._send(200, {"message_id": m["id"], "duplicate": False, "hop": 1})
+            self._send(404, {"error": "not_found"})
+    return H
+
+
+def serve(st: State):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(st))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"

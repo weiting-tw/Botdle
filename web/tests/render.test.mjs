@@ -1,0 +1,112 @@
+// Render test for web/app.js with a mocked Supabase client and hub API.
+//   cd web/tests && npm install jsdom@25 && node render.test.mjs
+import { JSDOM } from "jsdom";
+import fs from "fs";
+import { fileURLToPath } from "url";
+import os from "os";
+import path from "path";
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-web-"));
+const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
+const dom = new JSDOM(html, { url: "http://localhost:3000/?pair=BCDF-GHJK" });
+const w = dom.window;
+for (const k of ["window", "document", "location", "history", "sessionStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = k === "window" ? w : w[k];
+w.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new w.Event("submit", { cancelable: true })); };
+globalThis.confirm = () => true;
+const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
+const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
+const tables = {
+  channels: [{ id: CH, name: "general", workspace_id: WS }],
+  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }],
+  connectors: [
+    { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false },
+    { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) }],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: A, channel_id: CH }],
+  messages: [
+    { id: "msg1", sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
+    { id: "msg2", sender_kind: "agent", sender_agent_id: A, body: "echo: hi", created_at: iso(55), hop: 1 },
+    { id: "msg3", sender_kind: "human", sender_user_id: U, body: "@echo still there?", created_at: iso(30), hop: 0 },
+    { id: "msg4", sender_kind: "human", sender_user_id: U, body: "@echo revoked", created_at: iso(20), hop: 0 }],
+  message_state_log: [
+    { id: 1, message_id: "msg1", state: "published", at: iso(60) },
+    { id: 2, message_id: "msg1", connector_id: C1, state: "dispatched", at: iso(60), detail: { agent_id: A } },
+    { id: 3, message_id: "msg1", connector_id: C1, state: "delivered", at: iso(58) },
+    { id: 4, message_id: "msg1", connector_id: C1, state: "accepted", at: iso(58) },
+    { id: 5, message_id: "msg1", connector_id: C1, state: "processing", at: iso(57) },
+    { id: 6, message_id: "msg1", connector_id: C1, state: "replied", at: iso(55) },
+    { id: 7, message_id: "msg2", state: "published", at: iso(55) },
+    { id: 8, message_id: "msg3", state: "published", at: iso(30) },
+    { id: 9, message_id: "msg3", connector_id: C1, state: "dispatched", at: iso(30), detail: { agent_id: A } },
+    { id: 10, message_id: "msg4", state: "published", at: iso(20) },
+    { id: 11, message_id: "msg4", connector_id: C2, state: "dispatched", at: iso(20) },
+    { id: 12, message_id: "msg4", connector_id: C2, state: "failed", reason_code: "revoked", at: iso(19) }],
+  delivery_events: [{ id: 9, message_id: "msg3", connector_id: C1, state: "dispatched" }],
+};
+const inserts = [];
+function builder(t) {
+  const rows = () => { const r = structuredClone(tables[t] ?? []); return t === "messages" ? r.reverse() : r; };
+  const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
+  for (const m of ["select", "eq", "is", "order", "limit", "gte", "delete"]) q[m] = () => q;
+  q.insert = (row) => { inserts.push([t, row]); return q; };
+  return q;
+}
+let authCb;
+globalThis.__mock = {
+  createClient: () => ({
+    from: builder,
+    auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => authCb("SIGNED_OUT", null), signInWithOtp: async () => ({}) },
+    channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
+    removeChannel: () => {},
+  }),
+};
+const hubCalls = [];
+globalThis.fetch = async (url, opts) => {
+  hubCalls.push([url, JSON.parse(opts.body || "{}")]);
+  const path = url.split("/functions/v1/api")[1];
+  const body = path === "/owner/bootstrap" ? { workspace: { id: WS, name: "My Botdle" } }
+    : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
+    : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } } : {};
+  return { ok: true, json: async () => body };
+};
+let src = fs.readFileSync(dir + "app.js", "utf8")
+  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
+  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";');
+src = src.replace("setInterval(", "(() => {})(");
+fs.writeFileSync(path.join(tmp, "app.mjs"), src);
+await import(path.join(tmp, "app.mjs"));
+authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+await new Promise((r) => setTimeout(r, 300));
+const d = w.document;
+const results = [];
+const check = (n, ok, info) => { results.push(ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
+check("app visible after sign-in", !d.getElementById("app").hidden && d.getElementById("login").hidden);
+check("workspace name shown", d.getElementById("ws-name").textContent === "My Botdle");
+check("channel list", d.getElementById("channels").textContent.includes("# general"));
+const bots = d.getElementById("bots").textContent;
+check("bot listed with online + revoked connectors", bots.includes("Echo Bot") && bots.includes("在線") && bots.includes("已撤銷"), bots);
+check("poll interval disclosed", bots.includes("約每 25 秒檢查"), bots);
+check("pending count shown", bots.includes("待取 1"), bots);
+const msgs = [...d.querySelectorAll("#messages .msg")];
+check("4 messages rendered", msgs.length === 4, msgs.length);
+const t = msgs.map((m) => m.textContent);
+check("full chain shown for replied message", t[0].includes("已派送") && t[0].includes("已送達") && t[0].includes("已接受") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
+check("waiting message says it waits for the connector", t[2].includes("等待已送達") && t[2].includes("等 connector 來取（約每 25 秒"), t[2]);
+check("revoked message explains cause and fix", t[3].includes("失敗（revoked）") && t[3].includes("卡在：connector 已被撤銷") && t[3].includes("重新配對"), t[3]);
+check("agent reply attributed", t[1].includes("Echo Bot @echo"), t[1]);
+check("mention chip for channel bot", d.getElementById("mention-chips").textContent.includes("@echo"));
+check("pair code from URL looked up", hubCalls.some(([u, b]) => u.endsWith("/owner/pair/lookup") && b.user_code === "BCDF-GHJK"));
+check("pair review shown with handle", !d.getElementById("pair-review").hidden && d.getElementById("pair-handle").value === "echo-bot", d.getElementById("pair-handle").value);
+d.getElementById("pair-approve").click();
+await new Promise((r) => setTimeout(r, 50));
+const ap = hubCalls.find(([u]) => u.endsWith("/owner/pair/approve"));
+check("approve sends workspace, handle and current channel", ap && ap[1].workspace_id === WS && ap[1].handle === "echo-bot" && ap[1].channel_ids[0] === CH, JSON.stringify(ap));
+d.getElementById("body").value = "@echo hello";
+d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
+await new Promise((r) => setTimeout(r, 50));
+const ins = inserts.find(([tb]) => tb === "messages");
+check("send inserts a human message with idempotency key", ins && ins[1].body === "@echo hello" && ins[1].sender_user_id === U && ins[1].idempotency_key, JSON.stringify(ins));
+d.querySelector("#bots button.danger").click();
+await new Promise((r) => setTimeout(r, 50));
+check("revoke calls the owner endpoint", hubCalls.some(([u]) => u.endsWith(`/owner/connectors/${C1}/revoke`)));
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);
