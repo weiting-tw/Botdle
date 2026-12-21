@@ -45,7 +45,8 @@ const tables = {
     { id: 12, message_id: "msg4", connector_id: C2, state: "failed", reason_code: "revoked", at: iso(19) }],
   delivery_events: [{ id: 9, message_id: "msg3", connector_id: C1, state: "dispatched" }],
 };
-const inserts = [], updates = [];
+const inserts = [], updates = [], uploads = [];
+let signedUrls = {};
 function builder(t) {
   const rows = () => { const r = structuredClone(tables[t] ?? []); return t === "messages" ? r.reverse() : r; };
   const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
@@ -61,6 +62,7 @@ globalThis.__mock = {
     auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => authCb("SIGNED_OUT", null), signInWithOtp: async () => ({}) },
     channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
     removeChannel: () => {},
+    storage: { from: (bucket) => ({ uploadToSignedUrl: async (p, token, file, opts) => { uploads.push({ bucket, p, token, file, opts }); return { data: { path: p }, error: null }; } }) },
   }),
 };
 const hubCalls = [];
@@ -71,6 +73,9 @@ globalThis.fetch = async (url, opts) => {
     : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
     : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
     : path === "/owner/hosted-echo" ? { created: false }
+    : path === "/owner/attachments/urls" ? { urls: signedUrls, expires_in: 3600 }
+    : path === "/owner/attachments" ? (() => { const b = JSON.parse(opts.body), p = `ws1/ch1/0000-${b.name}`;
+        return { path: p, token: "uptok", attachment: { path: p, name: b.name, mime: b.mime, size: b.size } }; })()
     : path === "/owner/connect" ? { connect_code: `bdd_code${hubCalls.length}`, agent: { handle: JSON.parse(opts.body).handle, display_name: "Jobs" }, expires_at: iso(-1800), joins_existing: JSON.parse(opts.body).handle === "echo" } : {};
   return { ok: true, json: async () => body };
 };
@@ -202,5 +207,54 @@ tables.connectors.find((c) => c.id === C1).last_poll_at = new Date(Date.now() + 
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("joined bot shows connected once its connector checks in", d.getElementById("connect-status").textContent.includes("✓ @echo 已連上"), d.getElementById("connect-status").textContent);
+
+// --- attachments: shown with DOM APIs, only signed links of allowed types
+const SIGN = "https://x.supabase.co/storage/v1/object/sign/attachments/";
+const P1 = "ws1/ch1/11111111-1111-1111-1111-111111111111-shot.png", P2 = "ws1/ch1/22222222-2222-2222-2222-222222222222-clip.mp4";
+const P3 = "ws1/ch1/33333333-3333-3333-3333-333333333333-evil.png", P4 = "ws1/ch1/44444444-4444-4444-4444-444444444444-x.svg";
+const EVIL = '<img src=x onerror="alert(1)">.png';
+signedUrls = { [P1]: `${SIGN}${P1}?token=t1`, [P2]: `${SIGN}${P2}?token=t2`, [P3]: "javascript:alert(1)", [P4]: `${SIGN}${P4}?token=t4` };
+tables.messages.push({ id: "msg5", sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(5), hop: 1, attachments: [
+  { path: P1, name: "首頁 shot.png", mime: "image/png", size: 1234 }, { path: P2, name: "clip.mp4", mime: "video/mp4", size: 99999 },
+  { path: P3, name: EVIL, mime: "image/png", size: 10 }, { path: P4, name: "x.svg", mime: "image/svg+xml", size: 10 }] });
+d.dispatchEvent(new w.Event("visibilitychange"));
+await new Promise((r) => setTimeout(r, 400));
+check("download links asked for the message with files", hubCalls.some(([u, b]) => u.endsWith("/owner/attachments/urls") && b.message_ids?.includes("msg5")));
+const last = [...d.querySelectorAll("#messages .msg")].pop();
+const img = last.querySelector(".attachments img");
+check("image shown inline from its signed link, opening full size in a new tab",
+  img && img.getAttribute("src") === signedUrls[P1] && img.alt === "首頁 shot.png" && img.parentElement.tagName === "A"
+  && img.parentElement.target === "_blank" && img.parentElement.rel.includes("noopener"), img && img.outerHTML);
+const vid = last.querySelector(".attachments video");
+check("video shown with <video controls>", vid && vid.hasAttribute("controls") && vid.getAttribute("src") === signedUrls[P2], vid && vid.outerHTML);
+check("a link that is not this project's signed Storage URL is not used", !d.querySelector('[href^="javascript"], [src^="javascript"]')
+  && last.querySelectorAll(".attachments img").length === 1, last.querySelector(".attachments").innerHTML);
+check("a name with HTML is shown as text", [...last.querySelectorAll(".file-chip")].some((c) => c.textContent.includes(EVIL)) && !d.querySelector("[onerror]"));
+check("SVG is never rendered, only named", [...last.querySelectorAll(".file-chip")].some((c) => c.textContent.includes("x.svg") && c.textContent.includes("不支援")));
+check("a message with only files has no empty text line", !last.querySelector(".text"));
+tables.messages.push({ id: "msg6", sender_kind: "human", sender_user_id: U, body: "next", created_at: iso(1), hop: 0 });
+d.dispatchEvent(new w.Event("visibilitychange"));
+await new Promise((r) => setTimeout(r, 400));
+check("the same <video> element survives a re-render (playback keeps going)",
+  d.querySelectorAll("#messages .msg").length === 6 && d.querySelector("#messages video") === vid && d.contains(vid));
+const pick = (...files) => { const inp = d.getElementById("attach-input"); Object.defineProperty(inp, "files", { value: files, configurable: true }); inp.dispatchEvent(new w.Event("change")); };
+pick(new w.File([new Uint8Array(4)], "doc.pdf", { type: "application/pdf" }));
+check("a file type the hub refuses is turned away with a reason", d.getElementById("toast").textContent.includes("只能附") && d.getElementById("attach-list").hidden);
+pick(new w.File([new Uint8Array((10 << 20) + 1)], "big.png", { type: "image/png" }));
+check("an image over 10 MB is turned away", d.getElementById("toast").textContent.includes("太大"));
+const shot = new w.File([new Uint8Array(12)], "shot.png", { type: "image/png" });
+pick(shot);
+check("a picked file shows as a chip in the composer", !d.getElementById("attach-list").hidden && d.getElementById("attach-list").textContent.includes("shot.png"));
+d.getElementById("body").value = "";
+d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
+await new Promise((r) => setTimeout(r, 100));
+const slotCall = hubCalls.find(([u]) => u.endsWith("/owner/attachments"));
+check("send asks the hub for an upload slot for the channel", slotCall && slotCall[1].channel_id === CH && slotCall[1].name === "shot.png" && slotCall[1].mime === "image/png" && slotCall[1].size === 12, JSON.stringify(slotCall));
+check("the file goes to the signed upload URL", uploads.length === 1 && uploads[0].bucket === "attachments" && uploads[0].token === "uptok" && uploads[0].file === shot, JSON.stringify(uploads.map((u) => [u.bucket, u.p, u.token])));
+const fileMsg = inserts.filter(([t]) => t === "messages").pop()[1];
+check("the message names the uploaded file, text may be empty", fileMsg.body === "" && fileMsg.attachments?.[0]?.path === "ws1/ch1/0000-shot.png" && fileMsg.attachments[0].mime === "image/png", JSON.stringify(fileMsg));
+check("composer is cleared and ready again", d.getElementById("attach-list").hidden && !d.getElementById("send-btn").disabled && d.getElementById("send-btn").textContent === "送出");
+check("a text-only message carries no attachments field", !("attachments" in inserts.find(([tb]) => tb === "messages")[1]));
+
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

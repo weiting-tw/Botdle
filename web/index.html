@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <header>
@@ -126,13 +126,16 @@
     <ol id="messages"></ol>
     <form id="composer">
       <div id="mention-chips"></div>
+      <div id="attach-list" hidden></div>
+      <label id="attach-btn" title="附加圖片或影片（png、jpeg、webp、gif 最多 10 MB；mp4、webm 最多 50 MB）">📎<span class="sr">附加圖片或影片</span>
+        <input id="attach-input" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"></label>
       <textarea id="body" rows="2" placeholder="輸入訊息，用 @ 叫 bot"></textarea>
-      <button class="primary">送出</button>
+      <button class="primary" id="send-btn">送出</button>
     </form>
   </section>
 </main>
 
 <div id="toast" hidden></div>
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>
