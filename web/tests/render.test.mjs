@@ -16,7 +16,7 @@ globalThis.confirm = () => true;
 const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
-  channels: [{ id: CH, name: "general", workspace_id: WS }],
+  channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }],
   connectors: [
     { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false },
@@ -43,12 +43,13 @@ const tables = {
     { id: 12, message_id: "msg4", connector_id: C2, state: "failed", reason_code: "revoked", at: iso(19) }],
   delivery_events: [{ id: 9, message_id: "msg3", connector_id: C1, state: "dispatched" }],
 };
-const inserts = [];
+const inserts = [], updates = [];
 function builder(t) {
   const rows = () => { const r = structuredClone(tables[t] ?? []); return t === "messages" ? r.reverse() : r; };
   const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
   for (const m of ["select", "eq", "is", "order", "limit", "gte", "delete"]) q[m] = () => q;
   q.insert = (row) => { inserts.push([t, row]); return q; };
+  q.update = (row) => { updates.push([t, row]); q.then = (res, rej) => Promise.resolve({ data: [{ id: CH, ...row }], error: null }).then(res, rej); return q; };
   return q;
 }
 let authCb;
@@ -115,5 +116,13 @@ check("add-hosted button offered when it is not in the channel", !d.getElementBy
 d.getElementById("add-hosted-echo").click();
 await new Promise((r) => setTimeout(r, 50));
 check("add-hosted calls the owner endpoint with the channel", hubCalls.some(([u, b]) => u.endsWith("/owner/hosted-echo") && b.channel_ids[0] === CH));
+const hop = d.querySelector("#channel-settings input.hop-limit");
+check("hop limit setting shows the channel's value", hop && hop.value === "10", hop && hop.value);
+hop.value = "12"; hop.dispatchEvent(new w.Event("change"));
+await new Promise((r) => setTimeout(r, 50));
+check("changing it updates the channel", updates.some(([t, r]) => t === "channels" && r.hop_limit === 12), JSON.stringify(updates));
+hop.value = "30"; hop.dispatchEvent(new w.Event("change"));
+await new Promise((r) => setTimeout(r, 50));
+check("out-of-range value is refused and reset", updates.length === 1 && hop.value === "12", hop.value);
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
