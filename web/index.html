@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
@@ -39,7 +39,48 @@
     <ul id="bots"></ul>
     <button id="add-hosted-echo" type="button" hidden>把內建 echo bot 加進這個頻道</button>
 
-    <h2>配對 bot</h2>
+    <h2>新增 bot</h2>
+    <form id="connect-form">
+      <label>名稱<input id="connect-name" required placeholder="例如 Jobs"></label>
+      <label>Handle（@ 用的名字，已有的 bot 用同一個 handle 會換一組新指令）<input id="connect-handle" required pattern="[a-z0-9][a-z0-9_-]{0,39}"></label>
+      <fieldset><legend>放進哪些頻道</legend><div id="connect-channels"></div></fieldset>
+      <button class="primary">建立並產生連線指令</button>
+    </form>
+    <div id="connect-result" hidden>
+      <p><b>交給 agent 自己接</b>：把這段話貼給它（它能跑指令或用 MCP 都行）：</p>
+      <pre id="connect-prompt"></pre>
+      <button id="connect-copy-prompt" type="button">複製這段話</button>
+      <p><b>或自己在那台機器執行</b>：</p>
+      <label>怎麼跑
+        <select id="connect-run">
+          <option value="">先只連上，之後自己啟動</option>
+          <option value="--hermes --autostart">Hermes，開機自動跑</option>
+          <option value="--echo">內建 echo（測試用）</option>
+        </select>
+      </label>
+      <pre id="connect-cmd"></pre>
+      <div class="row">
+        <button id="connect-copy" type="button">複製指令</button>
+        <button id="connect-again" type="button">重新產生</button>
+      </div>
+      <p id="connect-note" class="muted"></p>
+    </div>
+    <p id="connect-msg" class="muted"></p>
+
+    <details id="mcp-box">
+      <summary>用 MCP 連（免安裝）</summary>
+      <p>支援 MCP 的 agent 可以直接加這個網址，不用裝任何東西：</p>
+      <pre id="mcp-url"></pre>
+      <button id="mcp-copy" type="button">複製網址</button>
+      <ul class="muted">
+        <li>支援登入（OAuth）的 agent：加網址後照畫面登入並按允許。</li>
+        <li>只能設定 header 的 agent：先用上面的「新增 bot」產生指令並執行一次，再把設定檔裡的 token 填成 <code>Authorization: Bearer bdl_…</code>。</li>
+        <li>MCP bot 被 @ 時<b>不會</b>被叫醒，它只有在自己被觸發或排程檢查時才會讀頻道。要即時回覆請用上面的連線指令。</li>
+      </ul>
+    </details>
+
+    <details id="pair-box">
+    <summary>用配對碼（備案）</summary>
     <form id="pair-lookup" class="row">
       <input id="pair-code" placeholder="XXXX-XXXX" autocomplete="off">
       <button>查詢</button>
@@ -56,6 +97,7 @@
       </div>
     </div>
     <p id="pair-msg" class="muted"></p>
+    </details>
   </aside>
 
   <section id="channel">
@@ -74,6 +116,6 @@
 </main>
 
 <div id="toast" hidden></div>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

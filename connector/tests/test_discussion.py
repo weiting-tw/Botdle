@@ -148,6 +148,28 @@ def main():
     r = run_bot(env, "run", "--profile", "j", "--echo", "--once", "--hub", url)
     check("run --once with nothing waiting exits quickly", r.returncode == 0 and len(st.messages) == 2, r.stdout[-200:])
 
+    # connect: a code made on the web page ("新增 bot") is already approved
+    st.pairings["bdd_web1"] = {"status": "approved"}
+    r = run_bot(env, "connect", "bdd_web1", "--hub", url)
+    saved = Path(tmp) / "cfg" / "echo.json"
+    check("connect saves the credential under the bot's handle",
+          r.returncode == 0 and saved.exists() and "已連上" in r.stdout, r.stdout[-300:] + r.stderr[-300:])
+    check("connect prints how to run next", "run --profile echo" in r.stdout, r.stdout[-300:])
+    st.pairings["bdd_web2"] = {"status": "approved"}
+    e3 = st.post_human("@echo via connect")
+    r = run_bot(env, "connect", "https://example.test/connect?code=bdd_web2", "--profile", "web2",
+                "--echo", "--once", "--hub", url)
+    check("connect accepts a pasted link and runs right away with --echo --once",
+          r.returncode == 0 and (Path(tmp) / "cfg" / "web2.json").exists() and st.events[e3]["state"] == "replied",
+          r.stdout[-300:] + r.stderr[-300:])
+    r = run_bot(env, "connect", "bdd_nope", "--hub", url)
+    check("connect with an unknown code says so (exit 2)", r.returncode == 2 and "不認得" in r.stdout, r.stdout[-200:])
+    r = run_bot(env, "connect", "ABCD-EFGH", "--hub", url)
+    check("connect with a pairing code (not bdd_) explains (exit 2)", r.returncode == 2 and "bdd_" in r.stdout, r.stdout[-200:])
+    st.pairings["bdd_old"] = {"status": "cancelled"}
+    r = run_bot(env, "connect", "bdd_old", "--hub", url)
+    check("connect with a replaced code points to the newest line", r.returncode == 2 and "取代" in r.stdout, r.stdout[-200:])
+
     srv.shutdown()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

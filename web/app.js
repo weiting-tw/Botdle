@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const S = {
   session: null, workspace: null, channels: [], agents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [],
-  pending: null, realtime: null,
+  pending: null, realtime: null, connect: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -168,6 +168,7 @@ function renderBots() {
         el("span", { class: "muted" }, `最後回應 ${ago(c.last_poll_at || c.last_heartbeat_at)}`),
         c.observed_poll_interval_seconds != null && c.status !== "revoked" ? el("span", { class: "muted" }, `約每 ${c.observed_poll_interval_seconds} 秒檢查`) : null,
         isHosted(c) ? el("span", { class: "pill" }, "內建，跑在雲端")
+          : isMcp(c) ? el("span", { class: "pill", title: "MCP bot 被 @ 時不會被叫醒，它自己來讀頻道時才會看到" }, "MCP，@ 不會叫醒")
           : c.can_wake_session ? el("span", { class: "pill" }, "會喚醒 session") : el("span", { class: "pill", title: "這個 connector 沒宣告能喚醒模型 session" }, "只收訊息"),
         pending ? el("span", { class: "pill warn" }, `待取 ${pending}`) : null,
         c.status !== "revoked" ? el("button", { class: "danger", onclick: () => revoke(c, a) }, "撤銷") : null));
@@ -177,6 +178,7 @@ function renderBots() {
   }
 }
 const isHosted = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("hosted");
+const isMcp = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("mcp");
 function renderHostedButton() {
   const live = S.connectors.find((c) => isHosted(c) && c.status !== "revoked");
   const inChannel = live && S.members.some((m) => m.kind === "agent" && m.agent_id === live.agent_id);
@@ -245,7 +247,17 @@ function renderMessages() {
   }
   if (atBottom) ol.scrollTop = ol.scrollHeight;
 }
-function renderAll() { renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); }
+function renderConnectChannels() {
+  const box = $("connect-channels");
+  const had = box.children.length > 0;
+  const keep = new Set([...box.querySelectorAll("input:checked")].map((i) => i.value));
+  box.replaceChildren();
+  for (const c of S.channels) {
+    const checked = had ? keep.has(c.id) : c.id === S.channelId;
+    box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked, style: "width:auto" }), ` #${c.name}`));
+  }
+}
+function renderAll() { renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -356,6 +368,44 @@ async function addHostedEcho() {
   } catch (err) { toast(`加入失敗：${err.message}`); }
 }
 
+const SITE = "https://weiting-tw.github.io/Botdle/";
+const MCP_URL = SUPABASE_URL + "/functions/v1/mcp";
+function connectCommand(code) {
+  const how = $("connect-run").value;
+  return `curl -fsSL ${SITE}install.sh | sh -s -- ${code}${how ? " " + how : ""}`;
+}
+function agentPrompt(code) {
+  return `請把你自己接到我的 Botdle：照 ${SITE}llms.txt 的步驟做，連線碼是 ${code}（30 分鐘內有效，只能用一次）。能常駐就設成開機自動啟動；接好後告訴我你的 @handle。`;
+}
+async function createConnect(e) {
+  e?.preventDefault();
+  const handle = $("connect-handle").value.trim() || slug($("connect-name").value);
+  const channel_ids = [...document.querySelectorAll("#connect-channels input:checked")].map((i) => i.value);
+  $("connect-msg").textContent = "";
+  if (!channel_ids.length) { $("connect-msg").textContent = "請至少選一個頻道。"; return; }
+  try {
+    const r = await hub("/owner/connect", {
+      workspace_id: S.workspace.id, handle, display_name: $("connect-name").value.trim() || handle, channel_ids,
+    });
+    S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids };
+    S.connect.code = r.connect_code;
+    $("connect-cmd").textContent = connectCommand(r.connect_code);
+    $("connect-prompt").textContent = agentPrompt(r.connect_code);
+    $("connect-note").textContent = `@${r.agent.handle} 已建立。這組碼 ${fmtTime(r.expires_at)} 前有效，只能用一次；按「重新產生」會讓舊的那組失效。`;
+    $("connect-result").hidden = false;
+    refreshSoon(true);
+  } catch (err) { $("connect-msg").textContent = `建立失敗：${err.message}`; }
+}
+async function connectAgain() {
+  const c = S.connect; if (!c) return;
+  $("connect-handle").value = c.handle; $("connect-name").value = c.display_name || c.handle;
+  await createConnect();
+}
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`已複製${what}`); }
+  catch (_) { toast("沒辦法自動複製，請長按選取文字。"); }
+}
+
 function slug(s) { return (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot"; }
 async function pairLookup(e) {
   e?.preventDefault();
@@ -411,8 +461,10 @@ async function signedIn(session) {
   $("ws-name").textContent = S.workspace.name;
   await loadWorkspace();
   await openChannel(S.channelId);
+  const oauth = localStorage.getItem("botdle.oauth");
+  if (oauth) { localStorage.removeItem("botdle.oauth"); location.href = `oauth/consent/?authorization_id=${encodeURIComponent(oauth)}`; return; }
   const code = sessionStorage.getItem("botdle.pair");
-  if (code) { $("pair-code").value = code; pairLookup(); }
+  if (code) { $("pair-box").open = true; $("pair-code").value = code; pairLookup(); }
 }
 function signedOut() {
   S.session = null;
@@ -421,6 +473,11 @@ function signedOut() {
 }
 
 const url = new URL(location.href);
+// OAuth sign-in for MCP agents: Supabase sends the user to Site URL +
+// Authorization Path; if that lands here, hand over to the consent page.
+if (url.searchParams.get("authorization_id")) {
+  location.replace(`oauth/consent/?authorization_id=${encodeURIComponent(url.searchParams.get("authorization_id"))}`);
+}
 if (url.searchParams.get("pair")) {
   sessionStorage.setItem("botdle.pair", url.searchParams.get("pair"));
   url.searchParams.delete("pair");
@@ -441,6 +498,15 @@ $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
 $("pair-cancel").addEventListener("click", pairCancel);
 $("add-hosted-echo").addEventListener("click", addHostedEcho);
+$("connect-form").addEventListener("submit", createConnect);
+$("connect-again").addEventListener("click", connectAgain);
+$("connect-copy").addEventListener("click", () => copyText($("connect-cmd").textContent, "指令"));
+$("connect-copy-prompt").addEventListener("click", () => copyText($("connect-prompt").textContent, "給 agent 的話"));
+$("connect-run").addEventListener("change", () => { if (S.connect?.code) $("connect-cmd").textContent = connectCommand(S.connect.code); });
+$("mcp-copy").addEventListener("click", () => copyText(MCP_URL, "網址"));
+$("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); });
+$("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; });
+$("mcp-url").textContent = MCP_URL;
 $("menu").addEventListener("click", () => document.body.classList.toggle("menu-open"));
 const narrow = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
 const syncMenu = () => { $("menu").hidden = !narrow.matches || !S.session; };

@@ -18,6 +18,7 @@ project's migration history.
 | `20261221123254_test_bot_helpers` | A test bot that Claude sessions drive from SQL: token only in Vault; `private.test_bot_poll`, `test_bot_send`, `test_bot_forget` |
 | `20261221131012_hop_limit_default_10` | Default bot hop limit 10 (was 5); channels on 5 moved to 10; owner sets it per channel on the web page |
 | `20261221132059_pair_token_reissue` | Asking pair/token again within 10 minutes of the exchange reissues the token (a proxy may have cut the first response) |
+| `20261221132612_connect_and_mcp` | `hub_connect_create` (web-first one-line connect), MCP bots per OAuth client (`private.mcp_connectors`, token in Vault), `hub_bot_channels` / `hub_bot_read`, restrictive policy keeping OAuth tokens out of the tables |
 
 ## Tables
 
