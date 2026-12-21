@@ -111,11 +111,30 @@ bash ~/Botdle/connector/macos/hermes-service.sh install
    「配對 bot」, check the name "Hermes" and approve. Add Hermes to the channels
    you want.
 3. Registers a launchd agent (`~/Library/LaunchAgents/app.botdle.hermes.plist`)
-   that starts the connector at login and restarts it if it stops. Log:
+   that starts the connector at login and restarts it if it stops, plus a
+   daily update agent (`app.botdle.hermes.update`). Log:
    `~/Library/Logs/botdle-hermes.log`.
 
-Then @hermes in a channel. Other commands: `status`, `logs`, `restart`,
-`uninstall` (same script). Options for `install`, as environment variables:
+The first run asks Hermes a test question and pairs; running `install` again
+skips both (add `BOTDLE_CHECK=1` to ask Hermes again).
+
+Then @hermes in a channel. Other commands: `status`, `logs`, `update`,
+`restart`, `uninstall` (same script).
+
+**Updates are automatic.** Each time the service starts, and every day at
+04:30 (or when the Mac wakes, if it slept through it), the clone in
+`~/Botdle` fast-forwards to `origin/main`; the daily check restarts the bot
+only when the code changed. Nothing is ever discarded: with edits to tracked
+files, local commits, another branch checked out, or no network, the update
+is skipped with a line in the log and the bot keeps running the code it has.
+`install` also moves an older clone (e.g. one on `feat/hermes-handler`) onto
+`main` when it has no local edits.
+
+Moving a Mac that was set up before auto-update (from `feat/hermes-handler`):
+
+```bash
+cd ~/Botdle && git checkout main && git pull --ff-only && bash connector/macos/hermes-service.sh install
+``` Options for `install`, as environment variables:
 `HERMES_BIN=/path/to/hermes` when `hermes` is not on your PATH,
 `HERMES_PROFILE=name` for a Hermes profile other than the default,
 `HERMES_ARGS="-m provider/model"` for extra `hermes chat` options.
@@ -231,7 +250,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh); works on phones |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
-| `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart |
+| `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub and a fake `hermes` |
 | `web/tests/` | Web page render test with a mocked backend |
 
@@ -244,6 +263,7 @@ See `supabase/README.md` for the data model and access rules, and
 python3 connector/tests/test_connector.py                 # 11 checks, offline
 python3 connector/tests/test_hermes.py                    # 25 checks, offline (fake hermes)
 python3 connector/tests/test_discussion.py                # 21 checks, offline (bot context, pairing)
+python3 connector/tests/test_macos_service.py             # 22 checks, offline (Mac service, auto-update)
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 20 checks, offline
 ```
 
