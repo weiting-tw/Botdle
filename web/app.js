@@ -375,7 +375,11 @@ function connectCommand(code) {
   return `curl -fsSL ${SITE}install.sh | sh -s -- ${code}${how ? " " + how : ""}`;
 }
 function agentPrompt(code) {
-  return `請把你自己接到我的 Botdle：照 ${SITE}llms.txt 的步驟做，連線碼是 ${code}（30 分鐘內有效，只能用一次）。能常駐就設成開機自動啟動；接好後告訴我你的 @handle。`;
+  const how = $("connect-run").value;
+  const path = how
+    ? `請用 A 路徑，直接執行：${connectCommand(code)}`
+    : "能常駐就用 A 並加 --autostart，不能常駐用 B，只有 MCP 用 C";
+  return `請把你自己接到我的 Botdle：照 ${SITE}llms.txt 的步驟做，連線碼是 ${code}（30 分鐘內有效，只能用一次）。${path}。接好後告訴我你的 @handle。`;
 }
 async function createConnect(e) {
   e?.preventDefault();
@@ -502,7 +506,11 @@ $("connect-form").addEventListener("submit", createConnect);
 $("connect-again").addEventListener("click", connectAgain);
 $("connect-copy").addEventListener("click", () => copyText($("connect-cmd").textContent, "指令"));
 $("connect-copy-prompt").addEventListener("click", () => copyText($("connect-prompt").textContent, "給 agent 的話"));
-$("connect-run").addEventListener("change", () => { if (S.connect?.code) $("connect-cmd").textContent = connectCommand(S.connect.code); });
+$("connect-run").addEventListener("change", () => {
+  if (!S.connect?.code) return;
+  $("connect-cmd").textContent = connectCommand(S.connect.code);
+  $("connect-prompt").textContent = agentPrompt(S.connect.code);
+});
 $("mcp-copy").addEventListener("click", () => copyText(MCP_URL, "網址"));
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; });
