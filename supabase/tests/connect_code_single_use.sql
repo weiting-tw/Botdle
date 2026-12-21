@@ -11,7 +11,7 @@ declare
   u uuid := gen_random_uuid();
   ws uuid;
   gen uuid;
-  r jsonb; r2 jsonb; t1 jsonb; t2 jsonb; ps jsonb;
+  r jsonb; r2 jsonb; t1 jsonb; t2 jsonb; tj jsonb; ps jsonb;
   code1 text;
   conn uuid;
   tok text;
@@ -48,8 +48,8 @@ begin
   -- 2. Same for a code that joins the bot's live connector: its second try
   --    does not touch the joined token or the bot's other token.
   r2 := public.hub_connect_create(u, ws, 'once-check', 'Once Check', array[gen], '[]'::jsonb);
-  t2 := public.hub_pair_token(r2->>'connect_code');
-  assert t2->>'status' = 'ok' and (t2->>'joined')::boolean, 'join exchange: ' || t2;
+  tj := public.hub_pair_token(r2->>'connect_code');
+  assert tj->>'status' = 'ok' and (tj->>'joined')::boolean, 'join exchange: ' || tj;
   failed := false;
   begin
     perform public.hub_pair_token(r2->>'connect_code');
@@ -57,7 +57,7 @@ begin
   end;
   assert failed, 'second exchange of a joining code must fail';
   assert (private.hub_connector(t1->>'token')).id = conn, 'first machine still works';
-  assert (private.hub_connector(t2->>'token')).id = conn, 'joined machine still works';
+  assert (private.hub_connector(tj->>'token')).id = conn, 'joined machine still works';
 
   -- 3. Device-flow pairing codes are single use too.
   ps := public.hub_pair_start('Pair Once', 'polling', '[]'::jsonb, 'test');
@@ -109,7 +109,8 @@ begin
   --    used code does not come back.
   perform public.hub_bot_check(t1->>'token');   -- the mcp function's check passes while live
   perform public.hub_revoke_connector(u, conn, 'test');
-  foreach tok in array array[t1->>'token', t2->>'token'] loop
+  foreach tok in array array[t1->>'token', tj->>'token'] loop
+    assert tok like 'bdl\_%', 'a real token to check';
     foreach q in array array[
       -- connector API (functions/api)
       format('select public.hub_register(%L, null, null, null, null)', tok),
