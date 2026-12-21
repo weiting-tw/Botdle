@@ -17,12 +17,13 @@ const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
-  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS }],
+  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS }],
   connectors: [
     { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false },
     { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) },
     { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"] },
-    { id: "c4", agent_id: "a3", mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"] }],
+    { id: "c4", agent_id: "a3", mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"] },
+    { id: "c5", agent_id: "a4", mode: "polling", status: "connected", capabilities: [] }],
   channel_members: [{ id: "m1", kind: "agent", agent_id: A, channel_id: CH }],
   messages: [
     { id: "msg1", sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
@@ -127,6 +128,7 @@ hop.value = "30"; hop.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("out-of-range value is refused and reset", updates.length === 1 && hop.value === "12", hop.value);
 check("MCP bot labelled as not woken on @", d.getElementById("bots").textContent.includes("MCP，@ 不會叫醒"), d.getElementById("bots").textContent);
+check("a bot that took its credential but never ran says so", d.getElementById("bots").textContent.includes("已拿到憑證，還沒啟動") && d.getElementById("bots").textContent.includes("botdle run --profile orca"), d.getElementById("bots").textContent);
 check("MCP address shown", d.getElementById("mcp-url").textContent === "https://x.supabase.co/functions/v1/mcp");
 check("connect form pre-checks the current channel", d.querySelector("#connect-channels input:checked")?.value === CH);
 d.getElementById("connect-name").value = "Jobs Bot"; d.getElementById("connect-name").dispatchEvent(new w.Event("input"));

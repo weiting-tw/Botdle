@@ -55,6 +55,7 @@ const must = ({ data, error }) => { if (error) throw error; return data; };
 // ---------------------------------------------------------------------------
 function health(c) {
   if (c.status === "revoked") return { label: "已撤銷", cls: "bad", online: false };
+  if (!c.last_heartbeat_at && !c.last_poll_at) return { label: "已拿到憑證，還沒啟動", cls: "warn", online: false, notStarted: true };
   const seen = [c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((t) => new Date(t).getTime());
   const age = seen.length ? (Date.now() - Math.max(...seen)) / 1000 : Infinity;
   if (c.status === "offline" || age > 300) return { label: "離線", cls: "bad", online: false };
@@ -173,7 +174,8 @@ function renderBots() {
         pending ? el("span", { class: "pill warn" }, `待取 ${pending}`) : null,
         c.status !== "revoked" ? el("button", { class: "danger", onclick: () => revoke(c, a) }, "撤銷") : null));
     }
-    if (!conns.length) li.append(el("div", { class: "conn muted" }, "沒有 connector"));
+    if (!conns.length) li.append(el("div", { class: "conn muted" }, "還沒連上：在 bot 那邊執行「新增 bot」給的指令或那段話"));
+    else if (conns.some((c) => c.status !== "revoked" && health(c).notStarted)) li.append(el("div", { class: "conn muted" }, `下一步：在 bot 那台機器執行 botdle run --profile ${a.handle}（或安裝時加 --autostart）`));
     ul.append(li);
   }
 }
