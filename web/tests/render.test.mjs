@@ -142,6 +142,8 @@ check("one-line command with the code is shown",
 check("agent prompt points at llms.txt with the code", /llms\.txt.*bdd_code\d+/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
 const sel = d.getElementById("connect-run"); sel.value = "--hermes --autostart"; sel.dispatchEvent(new w.Event("change"));
 check("picking Hermes adds the flags", d.getElementById("connect-cmd").textContent.endsWith(" --hermes --autostart"), d.getElementById("connect-cmd").textContent);
+check("picking Hermes names path A and the full line in the agent prompt",
+  /A 路徑.*install\.sh \| sh -s -- bdd_code\d+ --hermes --autostart/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
 d.getElementById("connect-again").click();
 await new Promise((r) => setTimeout(r, 50));
 const cc2 = hubCalls.filter(([u]) => u.endsWith("/owner/connect"));
