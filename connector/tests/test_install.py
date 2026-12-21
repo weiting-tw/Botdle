@@ -58,6 +58,14 @@ def main():
     st.pairings["bdd_i2"] = {"status": "approved"}
     r = inst("bdd_i2", "--autostart")
     check("--autostart without a way to run asks for one", r.returncode != 0 and "--autostart 需要" in r.stderr, r.stderr)
+    st.pairings["bdd_i3"] = {"status": "approved"}
+    r = inst("bdd_i3", "--claude", "--interval", "10", "--claude-args", "--model sonnet")
+    body = run.read_text() if run.exists() else ""
+    check("--claude with --interval and --claude-args go into the run script",
+          r.returncode == 0 and "--service --claude --interval '10' --claude-args '--model sonnet'" in body, body)
+    h = subprocess.run(["botdle", "run", "--help"], env=env, capture_output=True, text=True)
+    check("the installed run command knows --claude and the pace flags",
+          all(x in h.stdout for x in ("--claude", "--interval", "--idle-after", "--max-interval")), h.stdout[-300:])
     r = inst("bdd_x", "--wat")
     check("unknown flags are refused", r.returncode != 0 and "看不懂" in r.stderr, r.stderr)
     srv.shutdown()
