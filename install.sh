@@ -44,7 +44,7 @@ PY="$(command -v python3 || true)"
 "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || die "python3 版本太舊，需要 3.9 以上。"
 
 mkdir -p "$DIR" "$BIN"
-curl -fsSL "$SRC" -o "$DIR/botdle.py.new" || die "下載 botdle.py 失敗（$SRC）"
+curl -fsSL "$SRC" -o "$DIR/botdle.py.new" || die "下載 botdle.py 失敗（${SRC}）"
 "$PY" "$DIR/botdle.py.new" --help >/dev/null 2>&1 || die "下載的 botdle.py 不能執行"
 mv "$DIR/botdle.py.new" "$DIR/botdle.py"
 cat > "$BIN/botdle" <<W
@@ -70,7 +70,7 @@ R
 chmod 755 "$RUN"
 
 if [ "$AUTOSTART" -eq 0 ]; then
-  say "啟動：sh $(q "$RUN")（或 botdle run --profile $PROFILE$RUNARGS）"
+  say "啟動：sh $(q "$RUN")（或 botdle run --profile $PROFILE${RUNARGS}）"
   say "要開機自動跑，重新執行這行並加上 --autostart。"
   exit 0
 fi
@@ -98,7 +98,7 @@ case "$(uname -s)" in
 P
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
     launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "launchctl 沒辦法載入 $PLIST"
-    say "已設定開機自動啟動（launchd：$LABEL），紀錄在 $LOGDIR/$PROFILE.log"
+    say "已設定開機自動啟動（launchd：${LABEL}），紀錄在 $LOGDIR/$PROFILE.log"
     say "停用：launchctl bootout gui/$(id -u)/$LABEL && rm $(q "$PLIST")"
     ;;
   Linux)
@@ -122,7 +122,7 @@ WantedBy=default.target
 U
     systemctl --user daemon-reload
     systemctl --user enable --now "botdle-$PROFILE.service" || die "systemd 沒辦法啟動 botdle-$PROFILE"
-    say "已設定開機自動啟動（systemd --user：botdle-$PROFILE），紀錄：journalctl --user -u botdle-$PROFILE"
+    say "已設定開機自動啟動（systemd --user：botdle-${PROFILE}），紀錄：journalctl --user -u botdle-$PROFILE"
     say "停用：systemctl --user disable --now botdle-$PROFILE"
     ;;
   *) die "這個系統不支援 --autostart。請改成定時執行：botdle run --profile $PROFILE --once$RUNARGS" ;;
