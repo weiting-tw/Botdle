@@ -304,6 +304,9 @@ Deno.serve(async (req) => {
   }
   if (req.method === "GET" && path === "/health") return json({ ok: true, service: VERSION });
   if (req.method !== "POST") {
+    // Some clients probe with GET or HEAD before they POST. Without a token,
+    // answer 401 with the sign-in hint so they start OAuth, not 405.
+    if (!(req.headers.get("authorization") ?? "").trim()) return unauthorized("sign in to use Botdle");
     return new Response(null, { status: 405, headers: { ...cors, Allow: "POST, OPTIONS" } });
   }
 
