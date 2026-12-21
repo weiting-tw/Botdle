@@ -71,7 +71,7 @@ globalThis.fetch = async (url, opts) => {
     : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
     : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
     : path === "/owner/hosted-echo" ? { created: false }
-    : path === "/owner/connect" ? { connect_code: `bdd_code${hubCalls.length}`, agent: { handle: JSON.parse(opts.body).handle, display_name: "Jobs" }, expires_at: iso(-1800) } : {};
+    : path === "/owner/connect" ? { connect_code: `bdd_code${hubCalls.length}`, agent: { handle: JSON.parse(opts.body).handle, display_name: "Jobs" }, expires_at: iso(-1800), joins_existing: JSON.parse(opts.body).handle === "echo" } : {};
   return { ok: true, json: async () => body };
 };
 let src = fs.readFileSync(dir + "app.js", "utf8")
@@ -187,5 +187,17 @@ d.getElementById("mcp-copy").click();
 await new Promise((r) => setTimeout(r, 30));
 check("without the clipboard API it falls back and still says copied", d.getElementById("mcp-copy").textContent.startsWith("已複製"), d.getElementById("mcp-copy").textContent);
 check("connect without a channel is refused", hubCalls.filter(([u]) => u.endsWith("/owner/connect")).length === 2 && d.getElementById("connect-msg").textContent.includes("頻道"));
+// A code for a bot that already exists joins its connector: no new connector
+// appears, so the status goes green when that connector checks in again.
+d.querySelector(`#connect-channels input[value="${CH}"]`).checked = true;
+d.getElementById("connect-name").value = "Echo"; d.getElementById("connect-handle").value = "echo";
+d.getElementById("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+await new Promise((r) => setTimeout(r, 50));
+check("code for an existing bot says the computer joins the same bot",
+  d.getElementById("connect-note").textContent.includes("加入同一個 bot"), d.getElementById("connect-note").textContent);
+tables.connectors.find((c) => c.id === C1).last_poll_at = new Date(Date.now() + 1000).toISOString();
+d.dispatchEvent(new w.Event("visibilitychange"));
+await new Promise((r) => setTimeout(r, 400));
+check("joined bot shows connected once its connector checks in", d.getElementById("connect-status").textContent.includes("✓ @echo 已連上"), d.getElementById("connect-status").textContent);
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

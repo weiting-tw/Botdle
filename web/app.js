@@ -500,10 +500,11 @@ async function createConnect(e) {
     });
     // The code was made 30 minutes before it expires, by the server's clock.
     const madeAt = r.expires_at ? new Date(r.expires_at).getTime() - 30 * 60 * 1000 : Date.now();
-    S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt };
+    S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt, joins: !!r.joins_existing };
     $("connect-cmd").textContent = connectCommand(r.connect_code);
     $("connect-prompt").textContent = agentPrompt(r.connect_code);
-    $("connect-note").textContent = `這組碼 ${hhmm(r.expires_at)} 前有效，只能用一次。按「產生新的連線碼」會讓這組失效。`;
+    $("connect-note").textContent = `這組碼 ${hhmm(r.expires_at)} 前有效，只能用一次。按「產生新的連線碼」會讓這組失效。`
+      + (r.joins_existing ? ` @${r.agent.handle} 已經存在：用這組碼的電腦會加入同一個 bot，原本的連線照常可用。` : "");
     $("connect-form").hidden = true;
     $("connect-result").hidden = false;
     renderConnectStatus();
@@ -529,8 +530,12 @@ function renderConnectStatus() {
   const c = S.connect, box = $("connect-status");
   if (!c) { box.replaceChildren(); $("connect-howto").hidden = false; $("connect-again").hidden = false; return; }
   const agent = S.agents.find((a) => a.handle === c.handle);
+  // A code for an existing bot joins its connector: watch for that connector
+  // checking in after the code was made instead of for a new one.
+  const since = (t) => t && new Date(t).getTime() >= c.madeAt - 60 * 1000;
   const conn = agent && S.connectors
-    .filter((x) => x.agent_id === agent.id && x.status !== "revoked" && x.paired_at && new Date(x.paired_at).getTime() >= c.madeAt - 60 * 1000)
+    .filter((x) => x.agent_id === agent.id && x.status !== "revoked"
+      && (since(x.paired_at) || (c.joins && (since(x.last_poll_at) || since(x.last_heartbeat_at)))))
     .sort((x, y) => new Date(y.paired_at) - new Date(x.paired_at))[0];
   box.className = "status-box";
   // Once the code is used it is spent: hide the sentence and the command.

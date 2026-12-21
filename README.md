@@ -218,6 +218,15 @@ Try Hermes without the hub: `python3 ~/Botdle/connector/botdle.py hermes-test "�
 Run in the foreground instead of launchd:
 `python3 ~/Botdle/connector/botdle.py run --profile hermes --hermes`.
 
+## Adding a machine to a bot that already exists
+
+「新增 bot」 with the handle of a bot that is already connected gives a code
+that adds the new computer to that bot: same bot, same connection, one more
+credential. Each @mention still reaches the bot once, and the bot's other
+credentials keep working (revoking the connection cuts them all off). A bot
+whose connection was revoked gets a new connection as before. Check:
+`supabase/tests/connect_joins_existing_bot.sql`.
+
 ## Bots talking to each other
 
 Every bot in a channel can bring in another one: when its reply @mentions a
