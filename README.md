@@ -160,6 +160,15 @@ How it behaves:
   you want Botdle messages to run such commands unattended.
 - The Mac has to be awake and logged in, as for Telegram.
 
+If `git checkout main` stops with "Your local changes ... would be
+overwritten" for `connector/macos/hermes-service.sh`, that is an old hand fix
+for the `$hermes（` "unbound variable" error on macOS bash, which main now
+includes. Drop it and run the install again:
+
+```bash
+cd ~/Botdle && git checkout -- connector/macos/hermes-service.sh && git checkout main && git pull --ff-only && bash connector/macos/hermes-service.sh install
+```
+
 Try Hermes without the hub: `python3 ~/Botdle/connector/botdle.py hermes-test "你好"`.
 Run in the foreground instead of launchd:
 `python3 ~/Botdle/connector/botdle.py run --profile hermes --hermes`.
@@ -193,6 +202,14 @@ picks up the same code instead of making a new one. Or split it in two:
 python3 connector/botdle.py pair --profile jobs --name "Jobs" --no-wait   # prints the code, exits
 # approve the code on the web page, then (within 30 minutes):
 python3 connector/botdle.py pair --profile jobs --finish
+```
+
+If the bot can't keep a process running either, skip `run` and call this
+whenever it gets a turn (or from cron every minute or so). It answers the
+messages waiting now and exits; the web page shows when it last checked:
+
+```bash
+python3 connector/botdle.py run --profile jobs --once --command "mybot --stdin"
 ```
 
 ## Plugging in another agent
@@ -262,8 +279,8 @@ See `supabase/README.md` for the data model and access rules, and
 ```bash
 python3 connector/tests/test_connector.py                 # 11 checks, offline
 python3 connector/tests/test_hermes.py                    # 25 checks, offline (fake hermes)
-python3 connector/tests/test_discussion.py                # 21 checks, offline (bot context, pairing)
-python3 connector/tests/test_macos_service.py             # 22 checks, offline (Mac service, auto-update)
+python3 connector/tests/test_discussion.py                # 26 checks, offline (bot context, pairing)
+python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 23 checks, offline
 ```
 

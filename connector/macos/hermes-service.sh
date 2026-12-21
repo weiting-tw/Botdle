@@ -81,14 +81,14 @@ self_update() {
     fi
     cur="$(g symbolic-ref --short -q HEAD || true)"
     if [ "$cur" != "$BRANCH" ]; then
-        log "自動更新略過：目前在 ${cur:-detached HEAD}，不是 $BRANCH（重跑 install 會切過去）"; return 1
+        log "自動更新略過：目前在 ${cur:-detached HEAD}，不是 ${BRANCH}（重跑 install 會切過去）"; return 1
     fi
     if ! tracked_clean; then
         log "自動更新略過：$REPO_DIR 有還沒 commit 的改動，保留不動"; return 1
     fi
     before="$(g rev-parse HEAD)"
     if ! err="$(fetch_branch)"; then
-        log "自動更新略過：抓不到 origin/$BRANCH（${err:-網路問題}），照舊執行"; return 1
+        log "自動更新略過：抓不到 origin/${BRANCH}（${err:-網路問題}），照舊執行"; return 1
     fi
     if ! err="$(g merge --ff-only -q FETCH_HEAD 2>&1)"; then
         log "自動更新略過：本機的 $BRANCH 有 origin 沒有的 commit，沒辦法直接快轉，保留不動"; return 1
@@ -112,7 +112,7 @@ switch_branch() {
         return 1
     fi
     if ! err="$(fetch_branch)"; then
-        say "注意：抓不到 origin/$BRANCH（$err），先留在 ${cur:-目前的版本}。"
+        say "注意：抓不到 origin/${BRANCH}（${err}），先留在 ${cur:-目前的版本}。"
         return 1
     fi
     if g show-ref --verify -q "refs/heads/$BRANCH"; then
@@ -125,7 +125,7 @@ switch_branch() {
         g checkout -q -b "$BRANCH" FETCH_HEAD
         g branch -q --set-upstream-to="origin/$BRANCH" "$BRANCH" 2>/dev/null || true
     fi
-    say "已從 ${cur:-detached HEAD} 切到 $BRANCH（$(g rev-parse --short HEAD)）。"
+    say "已從 ${cur:-detached HEAD} 切到 ${BRANCH}（$(g rev-parse --short HEAD)）。"
     return 0
 }
 
@@ -213,8 +213,8 @@ cmd_install() {
     if [ -f "$HOME/.config/botdle/$PROFILE.json" ]; then paired=1; fi
 
     say "Python：$py"
-    say "Hermes：$hermes（$("$hermes" --version 2>/dev/null | head -1 || echo '讀不到版本')）"
-    say "程式：$REPO_DIR（$(g symbolic-ref --short -q HEAD 2>/dev/null || echo '?') $(g rev-parse --short HEAD 2>/dev/null || echo '')）"
+    say "Hermes：${hermes}（$("$hermes" --version 2>/dev/null | head -1 || echo '讀不到版本')）"
+    say "程式：${REPO_DIR}（$(g symbolic-ref --short -q HEAD 2>/dev/null || echo '?') $(g rev-parse --short HEAD 2>/dev/null || echo '')）"
 
     say ""
     if [ "$paired" = 1 ] && [ -z "${BOTDLE_CHECK:-}" ]; then
@@ -228,7 +228,7 @@ cmd_install() {
 
     say ""
     if [ "$paired" = 1 ]; then
-        say "2/3 已經配對過（設定檔 $PROFILE），略過配對。要重配請先執行：python3 $BOT forget --profile $PROFILE"
+        say "2/3 已經配對過（設定檔 ${PROFILE}），略過配對。要重配請先執行：python3 $BOT forget --profile $PROFILE"
     else
         say "2/3 配對：下面會出現一組配對碼，到 Botdle 網頁「配對 bot」輸入並核准。"
         "$py" "$BOT" pair --profile "$PROFILE" --name "$BOT_NAME" --hermes || die "配對沒有完成。"
@@ -260,9 +260,9 @@ cmd_status() {
     local out l
     for l in "$LABEL" "$UPDATE_LABEL"; do
         if out="$(launchctl print "$DOMAIN/$l" 2>/dev/null)"; then
-            say "$l：$(printf '%s\n' "$out" | grep -E '^[[:space:]]*(state|last exit code) =' | tr -s ' ' | tr '\n' ' ')"
+            say "${l}：$(printf '%s\n' "$out" | grep -E '^[[:space:]]*(state|last exit code) =' | tr -s ' ' | tr '\n' ' ')"
         else
-            say "$l：沒有載入（還沒 install，或已 uninstall）"
+            say "${l}：沒有載入（還沒 install，或已 uninstall）"
         fi
     done
     say "程式：$(g symbolic-ref --short -q HEAD 2>/dev/null || echo '?') $(g log -1 --format='%h %ci %s' 2>/dev/null || true)"

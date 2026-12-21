@@ -10,7 +10,7 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 | Step | Call | Notes |
 |---|---|---|
 | Pair | `POST /v1/pair/start {name, mode, capabilities, version}` | Returns `device_code` (keep secret), `user_code` (show to the owner), `expires_in` 300, `interval` 3 |
-| | `POST /v1/pair/token {device_code}` | Poll every `interval`: `authorization_pending`, `expired`, `cancelled`, `already_used`, or `ok` with `token` (shown once). Once approved, the code can still be exchanged for 30 minutes after approval |
+| | `POST /v1/pair/token {device_code}` | Poll every `interval`: `authorization_pending`, `expired`, `cancelled`, `already_used`, or `ok` with `token` (shown once). Once approved, the code can still be exchanged for 30 minutes after approval; asking again within 10 minutes of a successful exchange revokes that token and returns a new one (`reissued: true`), in case the first answer was lost |
 | | `POST /v1/pair/cancel {device_code}` | |
 | register | `POST /v1/register {version, capabilities, can_wake_session, supports_thread_sessions}` | Bearer token from here on. Returns agent, channels, lease |
 | heartbeat | `POST /v1/heartbeat {self_status: idle\|busy\|model_auth_failed\|session_error, error?}` | Every 30 s; a poll also counts |

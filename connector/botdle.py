@@ -32,6 +32,7 @@ never goes on the command line.
 from __future__ import annotations
 
 import argparse
+import http.client
 import importlib
 import json
 import os
@@ -78,8 +79,27 @@ class Hub:
         self.token = token
         self.timeout = timeout
 
+    # Network drops that are worth another try: some proxies cut a response
+    # short (RemoteDisconnected, IncompleteRead) or reset the connection.
+    TRANSIENT = (http.client.HTTPException, ConnectionError, TimeoutError, urllib.error.URLError)
+
     def call(self, method: str, path: str, body: Optional[dict] = None,
-             query: Optional[dict] = None) -> Any:
+             query: Optional[dict] = None, retries: int = 3) -> Any:
+        """Every hub call is safe to repeat (replies carry an idempotency key,
+        ACK and status are idempotent, a repeated pair/token rotates the
+        token), so transient network errors are retried with a short backoff."""
+        for attempt in range(retries):
+            try:
+                return self._call(method, path, body, query)
+            except HubError:
+                raise
+            except self.TRANSIENT as e:
+                if attempt == retries - 1:
+                    raise
+                time.sleep(1 + attempt)
+
+    def _call(self, method: str, path: str, body: Optional[dict] = None,
+              query: Optional[dict] = None) -> Any:
         url = self.base + path
         if query:
             url += "?" + urllib.parse.urlencode({k: v for k, v in query.items() if v is not None})
@@ -474,13 +494,14 @@ def load_handler(spec: str) -> Handler:
 class Connector:
     def __init__(self, hub_url: str, token: str, profile: str, handler: Handler,
                  capabilities: Optional[list] = None, can_wake_session: bool = False,
-                 wait: int = 25, log=print):
+                 wait: int = 25, log=print, once: bool = False):
         self.hub = Hub(hub_url, token)
         self.profile = profile
         self.handler = handler
         self.capabilities = capabilities or []
         self.can_wake_session = can_wake_session
         self.wait = wait
+        self.once = once
         self.log = log
         self.journal = Journal(STATE_DIR / f"{profile}.state.json")
         self.stop = threading.Event()
@@ -590,6 +611,8 @@ class Connector:
                 if self.stop.is_set():
                     break
                 self.process(raw)
+            if self.once and not events:
+                break
 
 
 # ---------------------------------------------------------------------------
@@ -635,6 +658,14 @@ def _pair_exchange(hub: "Hub", pend: dict, profile: str) -> str:
     return st
 
 
+PAIR_STATUS = {
+    "expired": "配對碼已過期（5 分鐘內沒有核准，或核准後 30 分鐘沒來換憑證）。請重新執行 pair 取得新的碼。",
+    "cancelled": "這組配對碼已被取消。請重新執行 pair。",
+    "already_used": "這組配對碼已經用過了。若這台還沒有憑證，請重新執行 pair。",
+    "unknown": "Hub 不認得這組配對碼。請重新執行 pair。",
+}
+
+
 def cmd_pair(a):
     """Device-flow pairing. The code waiting for approval is kept on disk, so a
     restarted `pair` (or `pair --finish` after `pair --no-wait`) picks up the
@@ -653,7 +684,7 @@ def cmd_pair(a):
             return 0
         if st != "authorization_pending":
             if a.finish:
-                print(f"配對沒有完成：{st}。請重新執行 pair 取得新的配對碼。")
+                print(PAIR_STATUS.get(st, f"配對沒有完成：{st}。請重新執行 pair。"))
                 return 2
             pend = None
     if not pend:
@@ -689,18 +720,25 @@ def cmd_pair(a):
     try:
         while time.time() < deadline:
             time.sleep(pend.get("interval", 3))
-            st = _pair_exchange(hub, pend, a.profile)
+            try:
+                st = _pair_exchange(hub, pend, a.profile)
+            except Hub.TRANSIENT as e:
+                print(f"  連線中斷（{e}），繼續等核准…", flush=True)
+                continue
             if st == "authorization_pending":
                 continue
             if st == "ok":
                 return 0
-            print(f"配對沒有完成：{st}")
+            print(PAIR_STATUS.get(st, f"配對沒有完成：{st}"))
             return 2
         pp.unlink(missing_ok=True)
         print("配對碼已過期，請重新執行 pair。")
         return 2
     except KeyboardInterrupt:
-        hub.call("POST", "/v1/pair/cancel", {"device_code": pend["device_code"]})
+        try:
+            hub.call("POST", "/v1/pair/cancel", {"device_code": pend["device_code"]}, retries=1)
+        except Exception:
+            pass
         pp.unlink(missing_ok=True)
         print("\n已取消配對。")
         return 130
@@ -732,7 +770,8 @@ def cmd_run(a):
         raise SystemExit("請指定 --echo、--command 或 --handler。")
     caps = prof.get("capabilities") or []
     c = Connector(a.hub or prof["hub"], prof["token"], a.profile, handler,
-                  capabilities=caps, can_wake_session="session_wake" in caps, wait=a.wait)
+                  capabilities=caps, can_wake_session="session_wake" in caps,
+                  wait=0 if a.once else a.wait, once=a.once)
 
     def _stop(*_):
         c.stop.set()
@@ -747,6 +786,11 @@ def cmd_run(a):
         pass
     finally:
         c.stop.set()
+    if a.once:
+        # Leave the connector "connected": the next scheduled --once run picks up
+        # new events, and the web page shows when it last checked.
+        print("已處理完目前的訊息。")
+        return 0
     c.disconnect()
     print("已離線。")
     return 0
@@ -822,6 +866,8 @@ def main(argv=None):
                     help="running under launchd/systemd: exit 0 when the credential is revoked")
     pr.add_argument("--timeout", type=int, default=600, help="seconds per --command or Hermes run")
     pr.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25)")
+    pr.add_argument("--once", action="store_true",
+                    help="handle the messages waiting now, then exit (for cron or an agent that can't keep a process running)")
     pr.add_argument("--hub", default=None)
     pr.set_defaults(fn=cmd_run)
 

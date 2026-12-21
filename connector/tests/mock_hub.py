@@ -17,6 +17,7 @@ class State:
         self.lease = lease
         self.auto_approve = auto_approve
         self.pair_starts = 0
+        self.drop_next = set()  # paths whose next response is cut off after the work is done
         self.pairings = {}      # device_code -> dict
         self.token = None
         self.revoked = False
@@ -68,6 +69,14 @@ def make_handler(st: State):
                 return False
             return True
 
+        def _drop(self, path):
+            """Cut the connection without an answer, like a proxy that drops a response."""
+            if path in st.drop_next:
+                st.drop_next.discard(path)
+                self.close_connection = True
+                return True
+            return False
+
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
             return json.loads(self.rfile.read(n) or b"{}")
@@ -115,10 +124,17 @@ def make_handler(st: State):
                     return self._send(404, {"error": "not_found", "message": "unknown device code"})
                 if pc["status"] == "pending":
                     return self._send(200, {"status": "authorization_pending"})
-                if pc["status"] != "approved":
+                if pc["status"] not in ("approved", "consumed"):
                     return self._send(200, {"status": "already_used"})
+                if pc["status"] == "consumed":
+                    # A repeat within the window gets a fresh token (the hub reissues).
+                    st.token = "bdl_mocktoken2"
+                    return self._send(200, {"status": "ok", "reissued": True, "token": st.token, "connector_id": "conn-1",
+                                            "workspace_id": "ws-1", "agent": {"id": "a1", "handle": "echo", "display_name": "Echo"}})
                 pc["status"] = "consumed"
                 st.token = "bdl_mocktoken"
+                if self._drop(p):
+                    return
                 return self._send(200, {"status": "ok", "token": st.token, "connector_id": "conn-1",
                                         "workspace_id": "ws-1", "agent": {"id": "a1", "handle": "echo", "display_name": "Echo"}})
             if p == "/v1/pair/cancel":
