@@ -744,6 +744,61 @@ def cmd_pair(a):
         return 130
 
 
+def _connect_code(raw: str) -> str:
+    """Accept the bare code or anything that ends with it (a pasted link)."""
+    raw = raw.strip()
+    for sep in ("code=", "/"):
+        if sep in raw:
+            raw = raw.rsplit(sep, 1)[-1]
+    return raw.split("&")[0].split("#")[0].strip()
+
+
+def cmd_connect(a):
+    """One-step connect with a code from the web page's 「新增 bot」. The owner
+    approved the bot when creating it, so this only exchanges the code."""
+    code = _connect_code(a.code)
+    if not code.startswith("bdd_"):
+        print("這不是 Botdle 的連線碼（應該以 bdd_ 開頭）。請從網頁的「新增 bot」複製整行指令。")
+        return 2
+    caps = _pair_caps(a)
+    hub = Hub(a.hub)
+    try:
+        r = hub.call("POST", "/v1/pair/token", {"device_code": code})
+    except HubError as e:
+        if e.status == 404:
+            print("Hub 不認得這組連線碼。請在網頁的 bot 旁按「重新產生」，複製新的那一行。")
+            return 2
+        raise
+    st = r.get("status")
+    if st != "ok":
+        msg = {
+            "expired": "連線碼已過期（建立後 30 分鐘內要用）。請在網頁的 bot 旁按「重新產生」。",
+            "cancelled": "這組連線碼已被新的取代。請用網頁上最新的那一行。",
+            "already_used": "這組連線碼已經用過了。若這台還沒有憑證，請在網頁按「重新產生」。",
+            "authorization_pending": "這組碼還沒核准。它是配對碼，請改用 pair，或在網頁用「新增 bot」。",
+        }.get(st, f"沒有連上：{st}")
+        print(msg)
+        return 2
+    profile = a.profile or r["agent"]["handle"]
+    if a.profile_file:
+        Path(a.profile_file).write_text(profile)
+    where = save_profile(profile, {
+        "hub": a.hub, "token": r["token"], "connector_id": r["connector_id"],
+        "workspace_id": r["workspace_id"], "agent": r["agent"],
+        "name": r["agent"].get("display_name"), "capabilities": caps,
+    })
+    print(f"已連上：@{r['agent']['handle']}。憑證存在 "
+          f"{'系統鑰匙圈' if where == 'keyring' else CONFIG_DIR / (profile + '.json')}（設定檔 {profile}）。")
+    if a.profile_file:
+        return 0
+    if not (a.echo or a.hermes or a.command or a.handler):
+        print(f"接著執行：python3 botdle.py run --profile {profile} --command \"你的 bot 指令\""
+              "（或 --hermes、--echo；不能常駐的環境加 --once 定時跑）")
+        return 0
+    a.profile = profile
+    return cmd_run(a)
+
+
 def make_hermes_runner(a) -> HermesRunner:
     binary = find_hermes(a.hermes_bin)
     if not binary:
@@ -852,6 +907,25 @@ def main(argv=None):
     pp.add_argument("--session-wake", action="store_true",
                     help="declare that this connector wakes a real model session")
     pp.set_defaults(fn=cmd_pair)
+
+    pc = sub.add_parser("connect", help="connect with a one-time code from the web page (「新增 bot」)")
+    pc.add_argument("code", help="the bdd_ code (or the whole line's link) from the web page")
+    pc.add_argument("--profile", default=None, help="local profile name (default: the bot's handle)")
+    pc.add_argument("--hub", default=DEFAULT_HUB)
+    pc.add_argument("--echo", action="store_true", help="then run the built-in echo bot")
+    pc.add_argument("--hermes", action="store_true", help="then run Hermes on this machine")
+    pc.add_argument("--command", help="then run this CLI per message (stdin -> stdout)")
+    pc.add_argument("--handler", help="then run this python handler, module:function")
+    pc.add_argument("--capabilities", default="", help="comma separated, e.g. chat,cron")
+    pc.add_argument("--session-wake", action="store_true", help="the bot wakes a real model session")
+    pc.add_argument("--once", action="store_true", help="answer what is waiting now, then exit")
+    pc.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25)")
+    pc.add_argument("--timeout", type=int, default=600, help="seconds per --command or Hermes run")
+    pc.add_argument("--service", action="store_true", help=argparse.SUPPRESS)
+    pc.add_argument("--hermes-raw", action="store_true", help=argparse.SUPPRESS)
+    pc.add_argument("--profile-file", default=None, help=argparse.SUPPRESS)  # install.sh reads the profile name here
+    add_hermes_flags(pc)
+    pc.set_defaults(fn=cmd_connect)
 
     pr = sub.add_parser("run", parents=[common], help="run the connector")
     g = pr.add_mutually_exclusive_group()

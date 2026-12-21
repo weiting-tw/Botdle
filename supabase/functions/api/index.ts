@@ -21,6 +21,8 @@
 //     POST /api/owner/pair/cancel        {user_code}
 //     POST /api/owner/connectors/:id/revoke  {reason?}
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
+//     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
+//                                        create a bot and a one-time connect code (botdle.py connect <code>)
 //
 // All logic lives in SQL functions (public.hub_*) that only service_role can
 // execute. This function holds the service role key; it never leaves here.
@@ -99,10 +101,21 @@ async function body(req: Request): Promise<Record<string, any>> {
   throw new HttpError(400, "bad_request", "body must be a JSON object");
 }
 
+function jwtPayload(token: string): Record<string, unknown> {
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4)));
+  } catch {
+    return {};
+  }
+}
+
 async function ownerId(req: Request): Promise<string> {
   const token = bearer(req);
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) throw new HttpError(401, "unauthorized", "sign in again");
+  // An OAuth client (an MCP agent signed in as the owner) acts as a bot, never as the owner.
+  if (jwtPayload(token).client_id) throw new HttpError(403, "forbidden", "OAuth clients cannot use owner actions");
   return data.user.id;
 }
 
@@ -114,7 +127,7 @@ async function route(req: Request): Promise<Response> {
   const m = req.method;
 
   if (m === "GET" && (path === "/" || path === "/v1/health")) {
-    return json({ ok: true, service: "botdle-hub", version: "mvp-2" });
+    return json({ ok: true, service: "botdle-hub", version: "mvp-3" });
   }
 
   // ---- pairing (connector side, no credential yet) ----
@@ -231,6 +244,16 @@ async function route(req: Request): Promise<Response> {
     if (path === "/owner/pair/cancel") {
       return json(await rpc("hub_pair_cancel", {
         p_user_id: uid, p_user_code: String(b.user_code ?? ""), p_device_code: null,
+      }));
+    }
+    if (path === "/owner/connect") {
+      return json(await rpc("hub_connect_create", {
+        p_user_id: uid,
+        p_workspace_id: b.workspace_id ?? null,
+        p_handle: String(b.handle ?? ""),
+        p_display_name: b.display_name ?? null,
+        p_channel_ids: Array.isArray(b.channel_ids) ? b.channel_ids : [],
+        p_capabilities: Array.isArray(b.capabilities) ? b.capabilities : [],
       }));
     }
     if (path === "/owner/hosted-echo") {

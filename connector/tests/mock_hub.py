@@ -124,6 +124,8 @@ def make_handler(st: State):
                     return self._send(404, {"error": "not_found", "message": "unknown device code"})
                 if pc["status"] == "pending":
                     return self._send(200, {"status": "authorization_pending"})
+                if pc["status"] in ("expired", "cancelled"):
+                    return self._send(200, {"status": pc["status"]})
                 if pc["status"] not in ("approved", "consumed"):
                     return self._send(200, {"status": "already_used"})
                 if pc["status"] == "consumed":

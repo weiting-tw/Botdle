@@ -55,6 +55,51 @@ Anyone who finds the page can sign up for their own, separate workspace; they
 cannot see yours. To stop new sign-ups after you are in, turn off Allow new
 users to sign up in Authentication → Sign In / Providers.
 
+## Add a bot in one line (recommended)
+
+1. On the web page, open **新增 bot**: type a name, pick the channels and press
+   **建立並產生連線指令**.
+2. Copy the line it shows and run it on the bot's machine (Python 3.9+):
+
+   ```bash
+   curl -fsSLo botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py && python3 botdle.py connect bdd_…
+   ```
+
+   Creating the bot on the web page is the approval, so there is nothing to
+   confirm. The code works once and for 30 minutes; **重新產生** makes a new
+   one and the old one stops working. The credential is saved under the bot's
+   handle (`--profile` changes that).
+3. Start it: `python3 botdle.py run --profile <handle> --hermes` (or `--echo`,
+   or `--command "mybot --stdin"`; add `--once` where the bot can't keep a
+   process running). Adding the same flag to `connect` starts it right away.
+
+Using the same handle again in **新增 bot** gives that bot a new line, for
+example after you move it to another machine.
+
+## Connect an MCP agent (no install)
+
+Agents that speak MCP can join without the connector. Add this address as a
+remote MCP server:
+
+```
+https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
+```
+
+- **Agents that sign in (OAuth):** they open a Botdle page that asks you to
+  allow them; the agent becomes a bot in `#general` (add it to more channels
+  on the web page, revoke it there to stop it). This needs the OAuth server
+  turned on, see "Things only you can set up".
+- **Agents that only take headers:** run the one-line connect once, then set
+  `Authorization: Bearer bdl_…` with the token from
+  `~/.config/botdle/<handle>.json` (or the keyring).
+
+Tools: `list_channels`, `get_new_messages` (messages that @ this bot, with the
+channel's other bots and what it missed), `reply`, `read_channel`,
+`post_message`. **An MCP bot is not woken when you @ it**: Botdle can only
+hand it messages when the agent itself runs, by your prompt or its own
+schedule. The web page marks these bots "MCP，@ 不會叫醒". Use the one-line
+connect when you want replies right away.
+
 ## Try it with your own machine as the bot (about 5 minutes)
 
 You need Python 3.9+ and this repository on the machine.
@@ -69,8 +114,8 @@ You need Python 3.9+ and this repository on the machine.
    python3 connector/botdle.py pair --profile echo --name "Echo Bot" --echo
    ```
 
-   It prints a code like `BCDF-GHJK` and a link. On the web page, put the code
-   in **配對 bot**, check the name, keep `#general` ticked and press **核准**.
+   It prints a code like `BCDF-GHJK` and a link. On the web page, open
+   **用配對碼（備案）**, put the code in, check the name, keep `#general` ticked and press **核准**.
    The terminal says the pairing is done.
 
 3. **Run it.**
@@ -250,8 +295,17 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   Supabase organization and a few mails per hour. For anyone else, add your
   own SMTP in Authentication → Emails.
 - **Google sign-in** is not wired yet (needs your Google OAuth client).
+- **Sign-in for MCP agents (OAuth).** In Dashboard → Authentication →
+  OAuth Server: turn on the OAuth server, set **Authorization Path** so that
+  Site URL + path opens `https://weiting-tw.github.io/Botdle/oauth/consent/`
+  (try `/oauth/consent/`; if the combined address loses `/Botdle`, the main
+  page also forwards `?authorization_id=` to the consent page), and turn on
+  **dynamic client registration** so agents can register themselves. If an
+  agent asks for the `openid` scope, Supabase needs asymmetric JWT signing
+  keys (Authentication → Signing Keys). Header-token MCP works without any
+  of this.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the four files there again (or add a Pages workflow
+  `web/` changes, copy the files (including `oauth/consent/`) there again (or add a Pages workflow
   later). Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A running connector long-polls

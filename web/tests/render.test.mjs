@@ -10,18 +10,19 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-web-"));
 const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
 const dom = new JSDOM(html, { url: "http://localhost:3000/?pair=BCDF-GHJK" });
 const w = dom.window;
-for (const k of ["window", "document", "location", "history", "sessionStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = k === "window" ? w : w[k];
+for (const k of ["window", "document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = k === "window" ? w : w[k];
 w.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new w.Event("submit", { cancelable: true })); };
 globalThis.confirm = () => true;
 const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
-  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }],
+  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS }],
   connectors: [
     { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false },
     { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) },
-    { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"] }],
+    { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"] },
+    { id: "c4", agent_id: "a3", mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"] }],
   channel_members: [{ id: "m1", kind: "agent", agent_id: A, channel_id: CH }],
   messages: [
     { id: "msg1", sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
@@ -68,7 +69,8 @@ globalThis.fetch = async (url, opts) => {
   const body = path === "/owner/bootstrap" ? { workspace: { id: WS, name: "My Botdle" } }
     : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
     : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
-    : path === "/owner/hosted-echo" ? { created: false } : {};
+    : path === "/owner/hosted-echo" ? { created: false }
+    : path === "/owner/connect" ? { connect_code: `bdd_code${hubCalls.length}`, agent: { handle: JSON.parse(opts.body).handle, display_name: "Jobs" }, expires_at: iso(-1800) } : {};
   return { ok: true, json: async () => body };
 };
 let src = fs.readFileSync(dir + "app.js", "utf8")
@@ -124,5 +126,29 @@ check("changing it updates the channel", updates.some(([t, r]) => t === "channel
 hop.value = "30"; hop.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("out-of-range value is refused and reset", updates.length === 1 && hop.value === "12", hop.value);
+check("MCP bot labelled as not woken on @", d.getElementById("bots").textContent.includes("MCP，@ 不會叫醒"), d.getElementById("bots").textContent);
+check("MCP address shown", d.getElementById("mcp-url").textContent === "https://x.supabase.co/functions/v1/mcp");
+check("connect form pre-checks the current channel", d.querySelector("#connect-channels input:checked")?.value === CH);
+d.getElementById("connect-name").value = "Jobs Bot"; d.getElementById("connect-name").dispatchEvent(new w.Event("input"));
+check("handle follows the name", d.getElementById("connect-handle").value === "jobs-bot", d.getElementById("connect-handle").value);
+d.getElementById("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+await new Promise((r) => setTimeout(r, 50));
+const cc = hubCalls.filter(([u]) => u.endsWith("/owner/connect"));
+check("connect sends workspace, handle, name and channels",
+  cc.length === 1 && cc[0][1].workspace_id === WS && cc[0][1].handle === "jobs-bot" && cc[0][1].display_name === "Jobs Bot" && cc[0][1].channel_ids[0] === CH, JSON.stringify(cc));
+const cmd = d.getElementById("connect-cmd").textContent;
+check("one-line command with the code is shown",
+  !d.getElementById("connect-result").hidden && /^curl -fsSL https:\/\/weiting-tw\.github\.io\/Botdle\/install\.sh \| sh -s -- bdd_code\d+$/.test(cmd), cmd);
+check("agent prompt points at llms.txt with the code", /llms\.txt.*bdd_code\d+/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
+const sel = d.getElementById("connect-run"); sel.value = "--hermes --autostart"; sel.dispatchEvent(new w.Event("change"));
+check("picking Hermes adds the flags", d.getElementById("connect-cmd").textContent.endsWith(" --hermes --autostart"), d.getElementById("connect-cmd").textContent);
+d.getElementById("connect-again").click();
+await new Promise((r) => setTimeout(r, 50));
+const cc2 = hubCalls.filter(([u]) => u.endsWith("/owner/connect"));
+check("regenerate asks for a new code for the same bot", cc2.length === 2 && cc2[1][1].handle === "jobs-bot" && d.getElementById("connect-cmd").textContent !== cmd);
+d.querySelectorAll("#connect-channels input").forEach((i) => (i.checked = false));
+d.getElementById("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+await new Promise((r) => setTimeout(r, 50));
+check("connect without a channel is refused", hubCalls.filter(([u]) => u.endsWith("/owner/connect")).length === 2 && d.getElementById("connect-msg").textContent.includes("頻道"));
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
