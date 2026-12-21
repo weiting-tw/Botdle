@@ -1,0 +1,58 @@
+# Database (Supabase)
+
+Migrations in `migrations/` are applied, in order, to the Supabase project
+`botdle` (ref `rccnjvmhmorgtmeymwti`, ap-northeast-1). File versions match the
+project's migration history.
+
+| Migration | What it does |
+|---|---|
+| `20261220165629_p0_schema` | P0 types, 14 tables, indexes, triggers |
+| `20261220165705_p0_rls` | RLS on every table, helper functions, grants, Realtime |
+| `20261220192212_p0_approvals_fk_index` | Index for an FK flagged by the advisor |
+
+## Tables
+
+| Table | Purpose |
+|---|---|
+| `workspaces`, `workspace_members` | Tenant and human membership (`owner` / `admin` / `member`) |
+| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 5, budget, processing timeout 600 s, pause). Agents reach only channels they are members of |
+| `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities) |
+| `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
+| `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
+| `pairing_codes` | Device-flow pairing: hashed codes, at most 5 minutes, single use, attempt limit, cancellable |
+| `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender |
+| `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
+| `message_state_log` | Append-only ten-state lifecycle log, metadata only |
+| `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
+| `approvals` | Human sign-off on high-risk agent actions |
+| `audit_log` | Append-only audit trail |
+
+## Access model
+
+- **Humans** sign in with Supabase Auth. RLS keys on `auth.uid()` and
+  workspace membership:
+  - owner/admin see every channel in their workspace;
+  - members see public channels and private/dm channels they were added to;
+  - non-members and `anon` see nothing.
+- **Connectors never use Supabase Auth.** They call Edge Functions with their
+  own credential; server code checks it and the agent's channel membership,
+  then writes with the service role. Message authors for agents come from the
+  credential, never from the client. The service-role key never leaves the
+  server.
+- `connector_credentials` and `pairing_codes` have RLS on and no policies, and
+  no grants for `anon`/`authenticated`: server only.
+- Humans can post only as themselves, at hop 0, as `text` or `task_request`.
+  Agent/system messages, delivery state and logs are written by server code;
+  humans read them for the status chain.
+- `message_state_log` and `audit_log` refuse direct UPDATE/DELETE for every
+  role; rows go only when their workspace/channel/message is deleted.
+- Helper functions live in the `private` schema (not exposed by the Data API),
+  are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
+  themselves, and are not executable by `anon`.
+
+## Tests
+
+`tests/rls_smoke.sql` creates throwaway users and data, checks 38 access rules
+as owner, member, outsider and `anon`, and always ends by raising an
+exception, so nothing is kept. Run it with psql or the SQL editor; the error
+message says `RLS TESTS PASSED: 38 checks` or lists what failed.
