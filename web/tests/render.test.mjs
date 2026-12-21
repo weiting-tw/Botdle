@@ -17,10 +17,11 @@ const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS }],
-  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }],
+  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }],
   connectors: [
     { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false },
-    { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) }],
+    { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) },
+    { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"] }],
   channel_members: [{ id: "m1", kind: "agent", agent_id: A, channel_id: CH }],
   messages: [
     { id: "msg1", sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
@@ -65,7 +66,8 @@ globalThis.fetch = async (url, opts) => {
   const path = url.split("/functions/v1/api")[1];
   const body = path === "/owner/bootstrap" ? { workspace: { id: WS, name: "My Botdle" } }
     : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
-    : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } } : {};
+    : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
+    : path === "/owner/hosted-echo" ? { created: false } : {};
   return { ok: true, json: async () => body };
 };
 let src = fs.readFileSync(dir + "app.js", "utf8")
@@ -108,5 +110,10 @@ check("send inserts a human message with idempotency key", ins && ins[1].body ==
 d.querySelector("#bots button.danger").click();
 await new Promise((r) => setTimeout(r, 50));
 check("revoke calls the owner endpoint", hubCalls.some(([u]) => u.endsWith(`/owner/connectors/${C1}/revoke`)));
+check("hosted bot labelled as running in the cloud", d.getElementById("bots").textContent.includes("內建，跑在雲端"));
+check("add-hosted button offered when it is not in the channel", !d.getElementById("add-hosted-echo").hidden);
+d.getElementById("add-hosted-echo").click();
+await new Promise((r) => setTimeout(r, 50));
+check("add-hosted calls the owner endpoint with the channel", hubCalls.some(([u, b]) => u.endsWith("/owner/hosted-echo") && b.channel_ids[0] === CH));
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

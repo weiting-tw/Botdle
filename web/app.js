@@ -150,7 +150,7 @@ function chainFor(msg) {
 function renderChannels() {
   const ul = $("channels"); ul.replaceChildren();
   for (const c of S.channels) {
-    ul.append(el("li", { class: c.id === S.channelId ? "active" : "", onclick: () => openChannel(c.id) }, `# ${c.name}`));
+    ul.append(el("li", { class: c.id === S.channelId ? "active" : "", onclick: () => { document.body.classList.remove("menu-open"); openChannel(c.id); } }, `# ${c.name}`));
   }
 }
 function renderBots() {
@@ -167,13 +167,20 @@ function renderBots() {
         el("span", {}, c.mode),
         el("span", { class: "muted" }, `最後回應 ${ago(c.last_poll_at || c.last_heartbeat_at)}`),
         c.observed_poll_interval_seconds != null && c.status !== "revoked" ? el("span", { class: "muted" }, `約每 ${c.observed_poll_interval_seconds} 秒檢查`) : null,
-        c.can_wake_session ? el("span", { class: "pill" }, "會喚醒 session") : el("span", { class: "pill", title: "這個 connector 沒宣告能喚醒模型 session" }, "只收訊息"),
+        isHosted(c) ? el("span", { class: "pill" }, "內建，跑在雲端")
+          : c.can_wake_session ? el("span", { class: "pill" }, "會喚醒 session") : el("span", { class: "pill", title: "這個 connector 沒宣告能喚醒模型 session" }, "只收訊息"),
         pending ? el("span", { class: "pill warn" }, `待取 ${pending}`) : null,
         c.status !== "revoked" ? el("button", { class: "danger", onclick: () => revoke(c, a) }, "撤銷") : null));
     }
     if (!conns.length) li.append(el("div", { class: "conn muted" }, "沒有 connector"));
     ul.append(li);
   }
+}
+const isHosted = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("hosted");
+function renderHostedButton() {
+  const live = S.connectors.find((c) => isHosted(c) && c.status !== "revoked");
+  const inChannel = live && S.members.some((m) => m.kind === "agent" && m.agent_id === live.agent_id);
+  $("add-hosted-echo").hidden = !!inChannel || !S.channelId;
 }
 function renderChannelHead() {
   const ch = S.channels.find((c) => c.id === S.channelId);
@@ -213,7 +220,7 @@ function renderMessages() {
   }
   if (atBottom) ol.scrollTop = ol.scrollHeight;
 }
-function renderAll() { renderChannels(); renderBots(); renderChannelHead(); renderMessages(); }
+function renderAll() { renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -223,7 +230,7 @@ async function loadWorkspace() {
   const [channels, agents, connectors] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     sb.from("agents").select("*").eq("workspace_id", ws).is("archived_at", null).order("handle").then(must),
-    sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,paired_at,revoked_at")
+    sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
   Object.assign(S, { channels, agents, connectors });
@@ -316,6 +323,14 @@ async function revoke(c, a) {
   } catch (err) { toast(`撤銷失敗：${err.message}`); }
 }
 
+async function addHostedEcho() {
+  try {
+    const r = await hub("/owner/hosted-echo", { workspace_id: S.workspace.id, channel_ids: [S.channelId] });
+    toast(r.created ? "已建立內建 echo bot，在頻道裡 @echo 試試。" : "內建 echo bot 已加進這個頻道。");
+    refreshSoon(true);
+  } catch (err) { toast(`加入失敗：${err.message}`); }
+}
+
 function slug(s) { return (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot"; }
 async function pairLookup(e) {
   e?.preventDefault();
@@ -365,6 +380,7 @@ async function signedIn(session) {
   S.session = session;
   $("login").hidden = true; $("app").hidden = false; $("signout").hidden = false;
   $("me").textContent = session.user.email ?? "";
+  syncMenu();
   const r = await hub("/owner/bootstrap");
   S.workspace = r.workspace;
   $("ws-name").textContent = S.workspace.name;
@@ -376,6 +392,7 @@ async function signedIn(session) {
 function signedOut() {
   S.session = null;
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
+  syncMenu();
 }
 
 const url = new URL(location.href);
@@ -398,6 +415,11 @@ $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
 $("pair-cancel").addEventListener("click", pairCancel);
+$("add-hosted-echo").addEventListener("click", addHostedEcho);
+$("menu").addEventListener("click", () => document.body.classList.toggle("menu-open"));
+const narrow = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
+const syncMenu = () => { $("menu").hidden = !narrow.matches || !S.session; };
+narrow.addEventListener?.("change", syncMenu);
 setInterval(() => { if (S.session && S.workspace) refreshSoon(true); }, 15000);
 
 let booted = false;

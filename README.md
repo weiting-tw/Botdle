@@ -19,22 +19,51 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
   idempotent replies; restarting a connector never posts twice.
 - Revoke a connector: its credential stops working at once and waiting
   messages become Failed (revoked).
+- A built-in @echo bot that runs inside Supabase, so the loop works with no
+  machine running a connector.
 - Loop guards: a bot never wakes itself; hop limit (5) per channel.
 
-## Try it (about 5 minutes)
+## Try it on your phone (no machine needed)
+
+Every new workspace starts with **@echo**, a built-in test bot that runs
+inside Supabase (pg_cron every 5 seconds), so nothing has to run on your
+computer.
+
+One-time setup, done by the repository owner:
+
+1. **Make the repository public**: GitHub → Settings → General → Danger Zone
+   → Change visibility → Public. (GitHub Pages is free only for public repos.)
+2. **Turn on Pages**: Settings → Pages → Build and deployment → Source:
+   Deploy from a branch → Branch `gh-pages`, folder `/ (root)` → Save. After a
+   minute the page is at <https://weiting-tw.github.io/Botdle/>.
+3. **Let sign-in links come back to that page**: Supabase Dashboard → project
+   botdle → Authentication → URL Configuration:
+   - Site URL: `https://weiting-tw.github.io/Botdle/`
+   - Redirect URLs: add `https://weiting-tw.github.io/Botdle/**` (and
+     `http://localhost:3000/**` if you also run it locally).
+
+Then, on the phone:
+
+1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, tap the
+   link in the mail (open it in the same browser).
+2. In `#general` type `@echo 你好`. The reply comes in a few seconds and the
+   status chain under your message turns green up to 已回覆.
+3. Tap **選單** for channels, bots, pairing and **撤銷**. Revoking @echo makes
+   it stop answering; **把內建 echo bot 加進這個頻道** pairs a fresh one.
+
+Anyone who finds the page can sign up for their own, separate workspace; they
+cannot see yours. To stop new sign-ups after you are in, turn off Allow new
+users to sign up in Authentication → Sign In / Providers.
+
+## Try it with your own machine as the bot (about 5 minutes)
 
 You need Python 3.9+ and this repository on the machine.
 
-1. **Open the web page.** From the repository root:
+1. **Open the web page**: the Pages address above, or locally from the
+   repository root with `python3 -m http.server 3000 -d web` and
+   <http://localhost:3000>.
 
-   ```bash
-   python3 -m http.server 3000 -d web
-   ```
-
-   Open <http://localhost:3000>, enter your email and click the link in the
-   mail. You land in `#general`.
-
-2. **Pair the test bot.** In a second terminal:
+2. **Pair the test bot.** In a terminal:
 
    ```bash
    python3 connector/botdle.py pair --profile echo --name "Echo Bot" --echo
@@ -89,18 +118,15 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 
 ## Things only you can set up
 
-- **Auth redirect URL.** The magic link returns to the project's Site URL.
-  New Supabase projects use `http://localhost:3000`, which matches step 1. If
-  the link lands somewhere else, open Supabase Dashboard → Authentication →
-  URL Configuration and add `http://localhost:3000` to Redirect URLs (or the
-  address where you host `web/`).
+- **Auth redirect URL** and **public repo + Pages**: see "Try it on your
+  phone" above.
 - **Email sending.** Supabase's built-in mail only sends to members of your
   Supabase organization and a few mails per hour. For anyone else, add your
   own SMTP in Authentication → Emails.
 - **Google sign-in** is not wired yet (needs your Google OAuth client).
-- **Hosting the page.** `web/` is three static files; any static host works
-  once its address is in the Redirect URLs. Edge Functions cannot serve HTML,
-  and GitHub Pages needs a public repo or a paid plan.
+- **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
+  `web/` changes, copy the four files there again (or add a Pages workflow
+  later). Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A running connector long-polls
   (up to 25 s per call), about 100,000 calls a month per connector.
@@ -113,7 +139,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 |---|---|
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
-| `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh) |
+| `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh); works on phones |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
 | `connector/tests/` | Connector tests against an in-memory mock hub |
 | `web/tests/` | Web page render test with a mocked backend |
@@ -125,10 +151,12 @@ See `supabase/README.md` for the data model and access rules, and
 
 ```bash
 python3 connector/tests/test_connector.py                 # 11 checks, offline
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 17 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 20 checks, offline
 ```
 
 The deployed hub was tested end to end on 2026-12-21 with a real Auth user
 and real HTTP calls (pairing, @mention, reply, duplicate ACK and reply, lease
 expiry redelivery, restart without duplicate, revoke, RLS isolation, Realtime):
-33 of 33 checks passed. Test users and data were deleted afterwards.
+33 of 33 checks passed. The hosted @echo bot was tested the same way (reply
+in 1 to 3 seconds, second channel, revoke, re-add): 7 of 7. Test users and
+data were deleted afterwards.

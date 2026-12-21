@@ -20,6 +20,7 @@
 //     POST /api/owner/pair/approve       {user_code, workspace_id, handle, display_name?, channel_ids}
 //     POST /api/owner/pair/cancel        {user_code}
 //     POST /api/owner/connectors/:id/revoke  {reason?}
+//     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //
 // All logic lives in SQL functions (public.hub_*) that only service_role can
 // execute. This function holds the service role key; it never leaves here.
@@ -113,7 +114,7 @@ async function route(req: Request): Promise<Response> {
   const m = req.method;
 
   if (m === "GET" && (path === "/" || path === "/v1/health")) {
-    return json({ ok: true, service: "botdle-hub", version: "mvp-1" });
+    return json({ ok: true, service: "botdle-hub", version: "mvp-2" });
   }
 
   // ---- pairing (connector side, no credential yet) ----
@@ -230,6 +231,13 @@ async function route(req: Request): Promise<Response> {
     if (path === "/owner/pair/cancel") {
       return json(await rpc("hub_pair_cancel", {
         p_user_id: uid, p_user_code: String(b.user_code ?? ""), p_device_code: null,
+      }));
+    }
+    if (path === "/owner/hosted-echo") {
+      return json(await rpc("hub_enable_hosted_echo", {
+        p_user_id: uid,
+        p_workspace_id: b.workspace_id ?? null,
+        p_channel_ids: Array.isArray(b.channel_ids) ? b.channel_ids : [],
       }));
     }
     const rv = path.match(/^\/owner\/connectors\/([0-9a-f-]{36})\/revoke$/);

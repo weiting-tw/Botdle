@@ -12,7 +12,7 @@ label { display: block; margin: 6px 0; }
 fieldset { border: 1px solid #ddd; border-radius: 6px; margin: 6px 0; }
 .row { display: flex; gap: 6px; }
 #login { max-width: 420px; margin: 60px auto; background: #fff; padding: 24px; border-radius: 12px; }
-#app { display: grid; grid-template-columns: 300px 1fr; height: calc(100vh - 49px); }
+#app { display: grid; grid-template-columns: 300px 1fr; height: calc(100vh - 49px); height: calc(100dvh - 49px); }
 aside { overflow: auto; padding: 12px; background: #fff; border-right: 1px solid #ddd; }
 aside h2 { font-size: 12px; text-transform: uppercase; color: #6e6e73; margin: 16px 0 6px; }
 aside ul { list-style: none; margin: 0; padding: 0; }
@@ -48,3 +48,20 @@ aside ul { list-style: none; margin: 0; padding: 0; }
 #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #1d1d1f; color: #fff; padding: 8px 14px; border-radius: 8px; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 4px 0; font-size: 13px; }
 dt { color: #6e6e73; }
+
+#add-hosted-echo { margin-top: 6px; width: 100%; }
+
+/* Phones: one column, the sidebar slides over the channel. */
+@media (max-width: 760px) {
+  body { font-size: 15px; }
+  input, textarea, select, button { font-size: 16px; } /* no zoom on focus in iOS */
+  header { padding: 8px 10px; gap: 8px; }
+  #ws-name, #me { display: none; }
+  #app { grid-template-columns: 1fr; position: relative; }
+  aside { position: absolute; inset: 0; z-index: 5; display: none; border-right: 0; }
+  body.menu-open aside { display: block; }
+  #messages { padding: 8px; }
+  .msg { padding: 8px 10px; }
+  #composer { padding: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  #channel-head { padding: 8px 10px; }
+}

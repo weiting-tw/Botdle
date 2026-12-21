@@ -11,6 +11,9 @@ project's migration history.
 | `20261220192212_p0_approvals_fk_index` | Index for an FK flagged by the advisor |
 | `20261221001753_mvp_hub_api` | Hub logic: mention resolution and dispatch triggers, device-flow pairing, connector API, revoke, sweeper (`public.hub_*`, service role only) |
 | `20261221001823_mvp_sweep_cron` | `pg_cron` job running `hub_sweep()` every minute (timeouts, dead letter) |
+| `20261221012040_hosted_echo_bot` | Built-in @echo bot: paired like any connector, token in Vault, driven by `pg_cron` every 5 s; new workspaces get it in #general |
+| `20261221012223_hosted_echo_secret_cleanup` | Deletes a hosted bot's Vault secret when its connector goes away |
+| `20261221012318_hosted_echo_add_fix` | Fixes adding the hosted bot to a channel when it already exists |
 
 ## Tables
 

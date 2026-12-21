@@ -31,7 +31,8 @@ runs past the channel's timeout (10 min) becomes Timeout.
 
 `POST /owner/bootstrap`, `/owner/pair/lookup {user_code}`,
 `/owner/pair/approve {user_code, workspace_id, handle, display_name, channel_ids}`,
-`/owner/pair/cancel {user_code}`, `/owner/connectors/{id}/revoke {reason}`.
+`/owner/pair/cancel {user_code}`, `/owner/connectors/{id}/revoke {reason}`,
+`/owner/hosted-echo {workspace_id, channel_ids}` (add the built-in @echo bot).
 
 Everything else the web page does (channels, members, messages, reading the
 status chain) goes straight to Supabase under Row Level Security.

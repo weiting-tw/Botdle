@@ -515,7 +515,7 @@ def main(argv=None):
     pp = sub.add_parser("pair", parents=[common], help="pair this connector with your Botdle (device flow)")
     pp.add_argument("--name", required=True, help="bot name shown on the approval screen")
     pp.add_argument("--hub", default=DEFAULT_HUB)
-    pp.add_argument("--web", default=os.environ.get("BOTDLE_WEB", "http://localhost:3000"))
+    pp.add_argument("--web", default=os.environ.get("BOTDLE_WEB", "https://weiting-tw.github.io/Botdle"))
     pp.add_argument("--capabilities", default="", help="comma separated, e.g. chat,cron")
     pp.add_argument("--echo", action="store_true", help="declare the built-in echo capability")
     pp.add_argument("--session-wake", action="store_true",

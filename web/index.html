@@ -2,12 +2,13 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
+  <button id="menu" type="button" aria-controls="sidebar" hidden>選單</button>
   <strong>Botdle</strong>
   <span id="ws-name"></span>
   <span class="spacer"></span>
@@ -26,7 +27,7 @@
 </section>
 
 <main id="app" hidden>
-  <aside>
+  <aside id="sidebar">
     <h2>頻道</h2>
     <ul id="channels"></ul>
     <form id="new-channel" class="row">
@@ -36,6 +37,7 @@
 
     <h2>Bots</h2>
     <ul id="bots"></ul>
+    <button id="add-hosted-echo" type="button" hidden>把內建 echo bot 加進這個頻道</button>
 
     <h2>配對 bot</h2>
     <form id="pair-lookup" class="row">
