@@ -1,7 +1,7 @@
--- Checks for 20261221154000_connect_code_single_use.sql: a connect code or
--- pairing code is exchanged once, expiry works as before, and a revoked
--- connector's token is refused by every hub function the connector API and
--- the MCP tools call. Run as the database owner on a scratch database that
+-- Checks for 20261221154000_connect_code_single_use.sql and
+-- 20261221154100_mcp_bot_check.sql: a connect code or pairing code is
+-- exchanged once, expiry works as before, and a revoked connector's token is
+-- refused by every hub function the `api` and `mcp` functions call. Run as the database owner on a scratch database that
 -- has every migration applied (e.g. `supabase start`); everything is rolled
 -- back. Raises on the first failing check. Concurrent exchanges:
 -- connect_code_race.sh.
@@ -107,6 +107,7 @@ begin
   -- 5. Revoking the connector: every call the connector API and the MCP
   --    tools make with its token is refused (28000 = HTTP 401), and its
   --    used code does not come back.
+  perform public.hub_bot_check(t1->>'token');   -- the mcp function's check passes while live
   perform public.hub_revoke_connector(u, conn, 'test');
   foreach tok in array array[t1->>'token', t2->>'token'] loop
     foreach q in array array[
@@ -119,7 +120,9 @@ begin
       format('select public.hub_send_message(%L, %L, %L, null, null, %L)', tok, gen, 'hi', 'text'),
       format('select public.hub_upsert_session(%L, %L, %L, false, null)', tok, gen, 's1'),
       format('select public.hub_disconnect(%L)', tok),
-      -- MCP tools (functions/mcp) besides hub_poll / hub_ack / hub_report_status / hub_send_message
+      -- MCP (functions/mcp): the token check on every request, and the tools
+      -- besides hub_poll / hub_ack / hub_report_status / hub_send_message
+      format('select public.hub_bot_check(%L)', tok),
       format('select public.hub_bot_channels(%L)', tok),
       format('select public.hub_bot_read(%L, %L, 10)', tok, gen)
     ] loop

@@ -88,7 +88,10 @@ async function botToken(req: Request): Promise<string> {
   const m = h.match(/^Bearer\s+(.+)$/i);
   if (!m) throw new Unauthorized("sign in (OAuth) or send a bot token");
   const token = m[1].trim();
-  if (token.startsWith("bdl_")) return token;
+  if (token.startsWith("bdl_")) {
+    await rpc("hub_bot_check", { p_token: token }); // revoked or unknown: 401 for every request
+    return token;
+  }
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) throw new Unauthorized("sign in again");
   const clientId = jwtPayload(token).client_id;

@@ -110,6 +110,22 @@ def main():
     check(f"{n} concurrent exchanges: one 200, the rest 409", codes == [200] + [409] * (n - 1), codes)
 
     # 3. The owner revokes the bot: the connector API and MCP refuse its token.
+    mcp_calls = [
+        ("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                        "clientInfo": {"name": "http-check", "version": "1"}}),
+        ("tools/list", {}),
+        ("tools/call", {"name": "list_channels", "arguments": {}}),
+        ("tools/call", {"name": "get_new_messages", "arguments": {}}),
+    ]
+
+    def mcp(i, rpc_method, params):
+        st, r = call("POST", MCP, {"jsonrpc": "2.0", "id": i + 1, "method": rpc_method, "params": params}, tok,
+                     headers={"Accept": "application/json, text/event-stream"})
+        return st, r, rpc_method + (" " + params["name"] if rpc_method == "tools/call" else "")
+    for i, (rpc_method, params) in enumerate(mcp_calls):
+        st, r, label = mcp(i, rpc_method, params)
+        check(f"live token: MCP {label} is 200", st == 200 and "error" not in (r or {})
+              and not (r or {}).get("result", {}).get("isError"), (st, str(r)[:120]))
     st, rv = call("POST", f"{API}/owner/connectors/{conn}/revoke", {"reason": "http check"}, owner)
     check("owner revokes the connector", st == 200, (st, rv))
     for method, path, body in [
@@ -124,16 +140,8 @@ def main():
     ]:
         st, r = call(method, API + path, body, tok)
         check(f"revoked token: connector {method} {path.split('?')[0]} is 401", st == 401, (st, r))
-    for i, (rpc_method, params) in enumerate([
-        ("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "http-check", "version": "1"}}),
-        ("tools/list", {}),
-        ("tools/call", {"name": "list_channels", "arguments": {}}),
-        ("tools/call", {"name": "get_new_messages", "arguments": {}}),
-    ]):
-        st, r = call("POST", MCP, {"jsonrpc": "2.0", "id": i + 1, "method": rpc_method, "params": params}, tok,
-                     headers={"Accept": "application/json, text/event-stream"})
-        label = rpc_method + (" " + params["name"] if rpc_method == "tools/call" else "")
+    for i, (rpc_method, params) in enumerate(mcp_calls):
+        st, r, label = mcp(i, rpc_method, params)
         check(f"revoked token: MCP {label} is 401", st == 401, (st, str(r)[:120]))
     st2, r2 = exchange(once)
     check("a used code stays used after the revoke", st2 == 409, (st2, r2))
