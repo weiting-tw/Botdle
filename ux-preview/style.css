@@ -97,6 +97,7 @@ details summary { cursor: pointer; font-size: 12px; color: #6e6e73; padding: 6px
 .status-box.bad { background: #fde7e5; color: #8c1d18; }
 .step-title { margin: 12px 0 4px; }
 #connect-manual { margin-top: 10px; }
+#connect-result { scroll-margin-top: 12px; }
 #connect-manual summary { font-size: 13px; color: #1d1d1f; }
 details ul { padding-left: 18px; font-size: 12px; }
 #connect-form button { width: 100%; }

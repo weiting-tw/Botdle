@@ -51,7 +51,7 @@
       <p id="connect-msg" class="error" role="alert"></p>
       <div id="connect-result" hidden>
         <div id="connect-status" class="status-box" role="status"></div>
-        <p class="step-title"><b>① 交給 agent 自己接</b>：複製這段話貼給它（能跑指令或用 MCP 都行）</p>
+        <div id="connect-howto"><p class="step-title"><b>① 交給 agent 自己接</b>：複製這段話貼給它（能跑指令或用 MCP 都行）</p>
         <button id="connect-copy-prompt" type="button" class="primary copy">複製這段話</button>
         <pre id="connect-prompt" class="copyable" title="點一下就複製"></pre>
         <details id="connect-manual">
@@ -67,6 +67,7 @@
           <pre id="connect-cmd" class="copyable" title="點一下就複製"></pre>
         </details>
         <p id="connect-note" class="muted small"></p>
+        </div>
         <div class="row">
           <button id="connect-again" type="button">產生新的連線碼</button>
           <button id="connect-done" type="button">完成</button>

@@ -145,6 +145,10 @@ function chainFor(msg) {
       const [what, fix] = REASON[terminal.reason_code] ?? REASON.other;
       cls = "fail"; icon = "✗"; summary = `${STEP_LABEL[terminal.state]}：${what}`;
       if (fix) hint = `怎麼辦：${fix}。`;
+      if (terminal.reason_code === "not_in_channel" && agent && !S.members.some((m) => m.agent_id === agent.id)) {
+        hint = el("span", {}, "可以直接把它加進來，再 @ 一次。",
+          el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, `把 @${agent.handle} 加進這個頻道`));
+      }
     } else if (current === "replied") {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
       cls = "ok"; icon = "✓"; summary = `已回覆${secs >= 0 ? `（${secs < 60 ? secs + " 秒" : Math.round(secs / 60) + " 分鐘"}）` : ""}`;
@@ -160,7 +164,7 @@ function chainFor(msg) {
         hint = `現在由 ${STEP_OWNER[next]} 處理。`;
       }
     }
-    if (redeliveries) hint += ` 重新送了 ${redeliveries} 次。`;
+    if (redeliveries && typeof hint === "string") hint += ` 重新送了 ${redeliveries} 次。`;
     const steps = el("div", { class: "steps" });
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${STEP_LABEL[s]} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${STEP_LABEL[terminal.state]} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
@@ -420,6 +424,8 @@ async function newChannel(e) {
 async function addBot(agentId) {
   try {
     must(await sb.from("channel_members").insert({ workspace_id: S.workspace.id, channel_id: S.channelId, kind: "agent", agent_id: agentId, permission: "post", added_by: S.session.user.id }));
+    const a = S.agents.find((x) => x.id === agentId);
+    if (a) toast(`已把 @${a.handle} 加進這個頻道`);
     refreshSoon();
   } catch (err) { toast(`加入失敗：${friendly(err)}`); }
 }
@@ -498,12 +504,15 @@ function connectDone() {
 // is it running, and what to do next.
 function renderConnectStatus() {
   const c = S.connect, box = $("connect-status");
-  if (!c) { box.replaceChildren(); return; }
+  if (!c) { box.replaceChildren(); $("connect-howto").hidden = false; $("connect-again").hidden = false; return; }
   const agent = S.agents.find((a) => a.handle === c.handle);
   const conn = agent && S.connectors
     .filter((x) => x.agent_id === agent.id && x.status !== "revoked" && x.paired_at && new Date(x.paired_at).getTime() >= c.madeAt - 60 * 1000)
     .sort((x, y) => new Date(y.paired_at) - new Date(x.paired_at))[0];
   box.className = "status-box";
+  // Once the code is used it is spent: hide the sentence and the command.
+  $("connect-howto").hidden = !!conn;
+  $("connect-again").hidden = !!conn;
   if (!conn) {
     const expired = c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
     box.classList.add(expired ? "bad" : "wait");
