@@ -124,16 +124,16 @@ def main():
           r.returncode == 0 and st.pair_starts == starts and (Path(tmp) / "cfg" / "k.json").exists(), r.stdout[-300:])
 
     # A proxy cuts the pair/token response after the hub issued the token:
-    # the connector retries and the hub reissues, so pairing still completes.
+    # the code is used up, so the retry gets 409 and no second token. The
+    # connector says so plainly instead of crashing.
     st2 = State(auto_approve=True)
     srv2, url2 = serve(st2)
     st2.drop_next.add("/v1/pair/token")
     r = run_bot(env, "pair", "--profile", "drop", "--name", "Drop", "--hub", url2)
-    import json as _json
-    saved = Path(tmp) / "cfg" / "drop.json"
-    tok = _json.loads(saved.read_text()).get("token") if saved.exists() else None
-    check("dropped token response: pairing still completes with a working token",
-          r.returncode == 0 and tok == st2.token == "bdl_mocktoken2", r.stdout[-300:] + r.stderr[-300:])
+    check("dropped token response: the retry is refused, nothing saved, clear message (exit 2)",
+          r.returncode == 2 and "只能換一次" in r.stdout and "Traceback" not in r.stderr
+          and not (Path(tmp) / "cfg" / "drop.json").exists() and st2.token == "bdl_mocktoken",
+          r.stdout[-300:] + r.stderr[-300:])
     srv2.shutdown()
 
     # run --once: handle what is waiting, then exit without going offline
@@ -155,6 +155,13 @@ def main():
     check("connect saves the credential under the bot's handle",
           r.returncode == 0 and saved.exists() and "已連上" in r.stdout, r.stdout[-300:] + r.stderr[-300:])
     check("connect prints how to run next", "run --profile echo" in r.stdout, r.stdout[-300:])
+    first = saved.read_text() if saved.exists() else ""
+    r = run_bot(env, "connect", "bdd_web1", "--profile", "again", "--hub", url)
+    check("the same connect code a second time fails with a clear message (exit 2)",
+          r.returncode == 2 and "只能連一次" in r.stdout and "Traceback" not in r.stderr
+          and not (Path(tmp) / "cfg" / "again.json").exists(), r.stdout[-300:] + r.stderr[-300:])
+    check("the second try leaves the first credential as it was",
+          saved.exists() and saved.read_text() == first and st.token in first, first[-200:])
     st.pairings["bdd_web2"] = {"status": "approved"}
     e3 = st.post_human("@echo via connect")
     r = run_bot(env, "connect", "https://example.test/connect?code=bdd_web2", "--profile", "web2",
