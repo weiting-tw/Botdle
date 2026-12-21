@@ -239,6 +239,15 @@ curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --
   it too, so allow only what you'd let any channel member ask for.
 - Check Claude Code without the hub: `botdle claude-test "你好"`.
 
+## Adding a machine to a bot that already exists
+
+「新增 bot」 with the handle of a bot that is already connected gives a code
+that adds the new computer to that bot: same bot, same connection, one more
+credential. Each @mention still reaches the bot once, and the bot's other
+credentials keep working (revoking the connection cuts them all off). A bot
+whose connection was revoked gets a new connection as before. Check:
+`supabase/tests/connect_joins_existing_bot.sql`.
+
 ## Bots talking to each other
 
 Every bot in a channel can bring in another one: when its reply @mentions a
