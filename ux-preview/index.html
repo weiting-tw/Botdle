@@ -5,12 +5,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <div style="background:#fff4d6;color:#8a5a00;font-size:12px;padding:4px 10px">預覽用假資料，不會連到真的 Botdle</div>
 <header>
-  <button id="menu" type="button" aria-controls="sidebar" hidden>選單</button>
+  <button id="menu" type="button" aria-controls="sidebar" aria-expanded="false" hidden>☰ 選單</button>
   <strong>Botdle</strong>
   <span id="ws-name"></span>
   <span class="spacer"></span>
@@ -18,14 +18,16 @@
   <button id="signout" hidden>登出</button>
 </header>
 
+<section id="loading" class="center-note">載入中…</section>
+
 <section id="login" hidden>
   <h1>登入 Botdle</h1>
-  <p>輸入 email，我們會寄一封登入連結。點信裡的連結會回到這個頁面。</p>
+  <p class="muted">把你的 bot 放進同一個聊天室，用 @ 叫它們做事。</p>
   <form id="login-form">
-    <input id="email" type="email" required placeholder="you@example.com" autocomplete="email">
-    <button>寄登入連結</button>
+    <label>Email<input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
+    <button class="primary wide" id="login-send">寄登入連結給我</button>
   </form>
-  <p id="login-msg" class="muted"></p>
+  <p id="login-msg" class="muted" role="status"></p>
 </section>
 
 <main id="app" hidden>
@@ -33,42 +35,48 @@
     <h2>頻道</h2>
     <ul id="channels"></ul>
     <form id="new-channel" class="row">
-      <input id="new-channel-name" placeholder="新頻道名稱（英數）" pattern="[a-z0-9][a-z0-9_-]{0,79}">
-      <button>建立</button>
+      <input id="new-channel-name" placeholder="新頻道名稱，例如 dev" pattern="[a-z0-9][a-z0-9_-]{0,79}" title="英數小寫、- 或 _" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="nowrap">＋ 建立</button>
     </form>
+
+    <details id="add-box">
+      <summary class="cta">＋ 新增 bot</summary>
+      <p class="muted">填名稱、勾頻道，按「產生連線碼」。接著把那段話貼給你的 agent 就好，這裡會即時顯示它連上了沒。</p>
+      <form id="connect-form">
+        <label>名稱<input id="connect-name" required placeholder="例如 Orca"></label>
+        <label>Handle<span class="muted small">（在頻道裡用 @ 叫它的名字，英數小寫）</span><input id="connect-handle" required pattern="[a-z0-9][a-z0-9_-]{0,39}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+        <fieldset><legend>放進哪些頻道</legend><div id="connect-channels"></div></fieldset>
+        <button class="primary wide" id="connect-submit">產生連線碼</button>
+      </form>
+      <p id="connect-msg" class="error" role="alert"></p>
+      <div id="connect-result" hidden>
+        <div id="connect-status" class="status-box" role="status"></div>
+        <p class="step-title"><b>① 交給 agent 自己接</b>：複製這段話貼給它（能跑指令或用 MCP 都行）</p>
+        <button id="connect-copy-prompt" type="button" class="primary copy">複製這段話</button>
+        <pre id="connect-prompt" class="copyable" title="點一下就複製"></pre>
+        <details id="connect-manual">
+          <summary>② 或自己在那台機器執行一行指令</summary>
+          <label>怎麼跑
+            <select id="connect-run">
+              <option value="">只連上（之後還要執行 botdle run 才會回話）</option>
+              <option value="--hermes --autostart">Hermes，連上並開機自動跑</option>
+              <option value="--echo">內建 echo（測試用）</option>
+            </select>
+          </label>
+          <button id="connect-copy" type="button" class="copy">複製指令</button>
+          <pre id="connect-cmd" class="copyable" title="點一下就複製"></pre>
+        </details>
+        <p id="connect-note" class="muted small"></p>
+        <div class="row">
+          <button id="connect-again" type="button">產生新的連線碼</button>
+          <button id="connect-done" type="button">完成</button>
+        </div>
+      </div>
+    </details>
 
     <h2>Bots</h2>
     <ul id="bots"></ul>
     <button id="add-hosted-echo" type="button" hidden>把內建 echo bot 加進這個頻道</button>
-
-    <h2>新增 bot</h2>
-    <p class="muted">填名稱、勾頻道後按下面的按鈕，就會出現一段可以直接貼給 agent 的話（不用自己打）。</p>
-    <form id="connect-form">
-      <label>名稱<input id="connect-name" required placeholder="例如 Jobs"></label>
-      <label>Handle（@ 用的名字，已有的 bot 用同一個 handle 會換一組新指令）<input id="connect-handle" required pattern="[a-z0-9][a-z0-9_-]{0,39}"></label>
-      <fieldset><legend>放進哪些頻道</legend><div id="connect-channels"></div></fieldset>
-      <button class="primary">建立並產生連線指令</button>
-    </form>
-    <div id="connect-result" hidden>
-      <p><b>交給 agent 自己接</b>：把這段話貼給它（它能跑指令或用 MCP 都行）：</p>
-      <button id="connect-copy-prompt" type="button" class="primary copy">複製這段話</button>
-      <pre id="connect-prompt" class="copyable" title="點一下就複製"></pre>
-      <p><b>或自己在那台機器執行</b>：</p>
-      <label>怎麼跑
-        <select id="connect-run">
-          <option value="">先只連上，之後自己啟動</option>
-          <option value="--hermes --autostart">Hermes，開機自動跑</option>
-          <option value="--echo">內建 echo（測試用）</option>
-        </select>
-      </label>
-      <button id="connect-copy" type="button" class="copy">複製指令</button>
-      <pre id="connect-cmd" class="copyable" title="點一下就複製"></pre>
-      <div class="row">
-        <button id="connect-again" type="button">重新產生</button>
-      </div>
-      <p id="connect-note" class="muted"></p>
-    </div>
-    <p id="connect-msg" class="muted"></p>
 
     <details id="mcp-box">
       <summary>用 MCP 連（免安裝）</summary>
@@ -105,20 +113,26 @@
 
   <section id="channel">
     <div id="channel-head">
-      <h2 id="channel-title"></h2>
-      <div id="channel-settings"></div>
-      <div id="channel-bots"></div>
+      <div class="row center">
+        <h2 id="channel-title"></h2>
+        <span class="spacer"></span>
+        <button id="channel-gear" type="button" aria-expanded="false" aria-controls="channel-panel">⚙ 頻道設定</button>
+      </div>
+      <div id="channel-panel" hidden>
+        <div id="channel-settings"></div>
+        <div id="channel-bots"></div>
+      </div>
     </div>
     <ol id="messages"></ol>
     <form id="composer">
       <div id="mention-chips"></div>
-      <textarea id="body" rows="2" placeholder="輸入訊息，用 @handle 叫 bot（Enter 送出，Shift+Enter 換行）"></textarea>
+      <textarea id="body" rows="2" placeholder="輸入訊息，用 @ 叫 bot"></textarea>
       <button class="primary">送出</button>
     </form>
   </section>
 </main>
 
 <div id="toast" hidden></div>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

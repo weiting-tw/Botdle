@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const S = {
   session: null, workspace: null, channels: [], agents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [],
-  pending: null, realtime: null, connect: null,
+  pending: null, realtime: null, connect: null, openSteps: new Set(), panelOpen: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -30,13 +30,30 @@ function toast(msg, ms = 3500) {
   const t = $("toast"); t.textContent = msg; t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
 }
+// Hub and Supabase errors come back in English; say them in plain Chinese with a fix.
+function friendly(err) {
+  const raw = String(err?.message || err || "");
+  const table = [
+    [/failed to fetch|networkerror|load failed|network request failed/i, "連不到伺服器，檢查網路後再試一次"],
+    [/sign in again|jwt|unauthorized|invalid claim/i, "登入過期了，請重新整理頁面再登入"],
+    [/rate limit|too many|security purposes/i, "寄太多次了，請過幾分鐘再試（每小時只能寄幾封登入信）"],
+    [/duplicate key|already exists/i, "這個名字已經有人用了，換一個試試"],
+    [/not in that channel/i, "這個 bot 不在那個頻道"],
+    [/handle/i, "Handle 只能用英數小寫、- 或 _，開頭要是英數"],
+    [/invalid.*email|email.*invalid/i, "Email 格式不對"],
+  ];
+  for (const [re, zh] of table) if (re.test(raw)) return zh;
+  return raw || "發生錯誤，請再試一次";
+}
+const hhmm = (iso) => iso ? new Date(iso).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }) : "";
 const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
 function ago(iso) {
   if (!iso) return "從未";
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
   if (s < 60) return `${s} 秒前`;
   if (s < 3600) return `${Math.round(s / 60)} 分鐘前`;
-  return `${Math.round(s / 3600)} 小時前`;
+  if (s < 86400) return `${Math.round(s / 3600)} 小時前`;
+  return `${Math.round(s / 86400)} 天前`;
 }
 async function hub(path, body = {}) {
   const r = await fetch(HUB_API + path, {
@@ -58,33 +75,44 @@ function health(c) {
   if (!c.last_heartbeat_at && !c.last_poll_at) return { label: "已拿到憑證，還沒啟動", cls: "warn", online: false, notStarted: true };
   const seen = [c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((t) => new Date(t).getTime());
   const age = seen.length ? (Date.now() - Math.max(...seen)) / 1000 : Infinity;
-  if (c.status === "offline" || age > 300) return { label: "離線", cls: "bad", online: false };
-  if (age > 90) return { label: "延遲", cls: "warn", online: true };
-  if (c.self_status === "model_auth_failed") return { label: "模型認證失敗", cls: "bad", online: true };
-  if (c.self_status === "busy") return { label: "忙碌", cls: "warn", online: true };
+  if (c.status === "offline" || age > 300) return { label: "離線", cls: "bad", online: false, offline: true };
+  if (age > 90) return { label: "回應變慢", cls: "warn", online: true };
+  if (c.self_status === "model_auth_failed") return { label: "模型認證失敗", cls: "bad", online: true, authFailed: true };
+  if (c.self_status === "busy") return { label: "忙碌中", cls: "warn", online: true };
   return { label: "在線", cls: "ok", online: true };
+}
+const runCmd = (handle) => `botdle run --profile ${handle}`;
+// What the owner should do about a connector, in one sentence, or null.
+function fixFor(c, handle) {
+  const h = health(c);
+  if (h.notStarted) return { text: "它拿到憑證了，但程式還沒跑起來，所以 @ 它不會回。在那台機器執行：", cmd: runCmd(handle) };
+  if (h.offline) return { text: "它那台機器上的程式停了（或那台電腦睡著了）。重新啟動：", cmd: runCmd(handle) };
+  if (h.authFailed) return { text: "它連得上，但它自己的模型 API key 失效了。到那台機器更新 key 後重啟。", cmd: null };
+  return null;
 }
 const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const STEP_LABEL = { published: "已發布", dispatched: "已派送", delivered: "已送達", accepted: "已接受", processing: "處理中", replied: "已回覆", failed: "失敗", timeout: "逾時" };
 const STEP_OWNER = { dispatched: "Hub 派送器", delivered: "Connector", accepted: "Agent / Connector", processing: "Agent", replied: "Connector" };
 const REASON = {
-  revoked: ["connector 已被撤銷", "要繼續用就重新配對"],
-  not_in_channel: ["這個 bot 沒有加入此頻道", "在頻道上方把它加進來"],
-  agent_not_running: ["這個 bot 沒有已配對的 connector", "在 bot 那台機器執行 pair"],
-  connector_offline: ["connector 離線", "啟動 connector"],
-  hop_limit: ["bot 互相觸發超過來回上限，已停止喚醒", "需要的話由你再 @ 一次，或在頻道上方調高上限"],
+  revoked: ["這個 bot 的連線已被撤銷", "要繼續用就在「新增 bot」用同一個 handle 產生新連線碼"],
+  not_in_channel: ["這個 bot 沒有加入此頻道", "按右上「⚙ 頻道設定」把它加進來"],
+  agent_not_running: ["這個 bot 還沒連上", "把「新增 bot」給的那段話貼給它"],
+  connector_offline: ["bot 的程式離線", "到那台機器重新啟動它"],
+  hop_limit: ["bot 之間來回的輪數到上限了，所以停下來", "需要的話由你再 @ 一次，或在「⚙ 頻道設定」調高上限"],
   channel_paused: ["頻道已暫停", "恢復頻道後再試"],
   budget_exceeded: ["頻道今日額度用完", "明天或調高額度"],
-  retry_exhausted: ["多次投遞都沒有 ACK，已放進 dead letter", "檢查 connector 是否在跑、能否連上 hub"],
+  retry_exhausted: ["送了好幾次都沒收到 bot 確認，已放棄", "確認那台機器上的程式有在跑、網路連得上"],
   processing_timeout: ["處理超過時限沒有回覆", "看 bot 那邊的日誌"],
   model_auth_failed: ["bot 的模型認證失敗", "檢查 bot 的模型 API key"],
   session_busy_timeout: ["bot 的 session 忙碌逾時", "稍後再 @ 一次"],
   session_reset: ["bot 的 session 重置，可能忘了上文", ""],
   permission_denied: ["權限不足", "檢查 bot 在頻道的權限"],
-  lease_expired: ["上次取走後沒 ACK，重新投遞", ""],
+  lease_expired: ["上次取走後沒確認，重新送一次", ""],
   other: ["bot 回報失敗", "看 bot 那邊的日誌"],
 };
 
+// One line per @mentioned bot: where the message is now, and what to do if
+// it is stuck. The full step list with times sits behind 「看每一步」.
 function chainFor(msg) {
   const entries = S.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id);
   if (!entries.length) return null;
@@ -93,15 +121,15 @@ function chainFor(msg) {
   for (const l of entries) {
     if (l.state === "published") continue;
     const key = l.connector_id || `agent:${l.detail?.agent_id}`;
-    if (!groups.has(key)) groups.set(key, { connectorId: l.connector_id, agentId: l.connector_id ? connAgent[l.connector_id] : l.detail?.agent_id, entries: [] });
+    if (!groups.has(key)) groups.set(key, { connectorId: l.connector_id, agentId: l.connector_id ? connAgent[l.connector_id] ?? l.detail?.agent_id : l.detail?.agent_id, entries: [] });
     groups.get(key).entries.push(l);
   }
   if (!groups.size) return null;
   const box = el("div", { class: "chain" });
-  box.append(el("div", { class: "muted" }, `已發布 ${fmtTime(entries[0].at)}`));
   for (const g of groups.values()) {
     const agent = S.agents.find((a) => a.id === g.agentId);
     const conn = S.connectors.find((c) => c.id === g.connectorId);
+    const who = agent ? `@${agent.handle}` : "bot";
     const reached = new Map();
     let terminal = null;
     let redeliveries = 0;
@@ -110,37 +138,39 @@ function chainFor(msg) {
       else if (!reached.has(l.state)) reached.set(l.state, l);
       if (l.reason_code === "lease_expired") redeliveries++;
     }
-    const steps = el("span", { class: "steps" });
     let current = null;
-    for (const s of STEPS) {
-      const hit = reached.get(s);
-      if (hit) { current = s; steps.append(el("span", { class: "step done", title: fmtTime(hit.at) }, `${STEP_LABEL[s]} ${fmtTime(hit.at)}`), " → "); }
-    }
-    if (terminal) {
-      steps.append(el("span", { class: "step fail" }, `${STEP_LABEL[terminal.state]}（${terminal.reason_code ?? ""}）`));
-    } else if (current !== "replied") {
-      const next = STEPS[STEPS.indexOf(current) + 1] ?? "dispatched";
-      steps.append(el("span", { class: "step now" }, `等待${STEP_LABEL[next]}`));
-    } else {
-      steps.lastChild?.remove();
-    }
-    let hint = "";
+    for (const s of STEPS) if (reached.has(s)) current = s;
+    let cls, icon, summary, hint = "";
     if (terminal) {
       const [what, fix] = REASON[terminal.reason_code] ?? REASON.other;
-      hint = `卡在：${what}。${fix ? "怎麼辦：" + fix + "。" : ""}`;
-    } else if (current === "dispatched") {
-      const h = conn ? health(conn) : null;
-      const every = conn?.observed_poll_interval_seconds;
-      hint = h && !h.online
-        ? `卡在：connector ${h.label}（負責：Connector）。訊息會等它上線後送達；啟動 connector 即可。`
-        : `等 connector 來取${every ? `（約每 ${every} 秒檢查一次）` : ""}。`;
-    } else if (current && current !== "replied") {
-      const next = STEPS[STEPS.indexOf(current) + 1];
-      hint = `目前由 ${STEP_OWNER[next]} 處理。`;
+      cls = "fail"; icon = "✗"; summary = `${STEP_LABEL[terminal.state]}：${what}`;
+      if (fix) hint = `怎麼辦：${fix}。`;
+    } else if (current === "replied") {
+      const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
+      cls = "ok"; icon = "✓"; summary = `已回覆${secs >= 0 ? `（${secs < 60 ? secs + " 秒" : Math.round(secs / 60) + " 分鐘"}）` : ""}`;
+    } else {
+      const next = STEPS[STEPS.indexOf(current) + 1] ?? "dispatched";
+      cls = "now"; icon = "⏳"; summary = current ? `${STEP_LABEL[current]}，等待${STEP_LABEL[next]}` : `等待${STEP_LABEL[next]}`;
+      if (current === "dispatched") {
+        const fix = conn && agent ? fixFor(conn, agent.handle) : null;
+        const every = conn?.observed_poll_interval_seconds;
+        hint = fix ? `卡在 bot 那邊：${fix.text}${fix.cmd ?? ""}。它上線後會自動收到這則。`
+          : `等 bot 來取${every ? `（它約每 ${every} 秒檢查一次）` : ""}。`;
+      } else if (current) {
+        hint = `現在由 ${STEP_OWNER[next]} 處理。`;
+      }
     }
-    if (redeliveries) hint += ` 重新投遞 ${redeliveries} 次。`;
-    box.append(el("div", { class: "target" },
-      el("b", {}, agent ? `@${agent.handle}` : "bot"), " ", steps, hint ? el("span", { class: "hint" }, hint) : null));
+    if (redeliveries) hint += ` 重新送了 ${redeliveries} 次。`;
+    const steps = el("div", { class: "steps" });
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${STEP_LABEL[s]} ${fmtTime(hit.at)}`)); }
+    if (terminal) steps.append(el("span", { class: "step fail" }, `${STEP_LABEL[terminal.state]} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
+    const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
+    const more = el("details", { class: "more", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
+      el("summary", {}, "看每一步"), steps);
+    if (S.openSteps.has(key)) more.open = true;
+    box.append(el("div", { class: `target ${cls}` },
+      el("span", { class: "line" }, el("span", { class: "icon" }, icon), " ", el("b", {}, who), " ", summary),
+      hint ? el("div", { class: "hint" }, hint) : null, more));
   }
   return box;
 }
@@ -151,31 +181,53 @@ function chainFor(msg) {
 function renderChannels() {
   const ul = $("channels"); ul.replaceChildren();
   for (const c of S.channels) {
-    ul.append(el("li", { class: c.id === S.channelId ? "active" : "", onclick: () => { document.body.classList.remove("menu-open"); openChannel(c.id); } }, `# ${c.name}`));
+    ul.append(el("li", { class: c.id === S.channelId ? "active" : "", onclick: () => { closeMenu(); openChannel(c.id); } }, `# ${c.name}`));
   }
+}
+function copyChip(text, what) {
+  const b = el("button", { type: "button", class: "small-btn", onclick: () => copyText(text, what, b) }, "複製");
+  return b;
 }
 function renderBots() {
   const ul = $("bots"); ul.replaceChildren();
-  if (!S.agents.length) ul.append(el("li", { class: "muted" }, "還沒有 bot。執行 connector 的 pair 指令後在下方輸入配對碼。"));
+  if (!S.agents.length) ul.append(el("li", { class: "muted" }, "還沒有 bot。按上面的「＋ 新增 bot」接一個進來。"));
   for (const a of S.agents) {
-    const li = el("li", { class: "bot" }, el("b", {}, a.display_name), " ", el("span", { class: "muted" }, `@${a.handle}`));
-    const conns = S.connectors.filter((c) => c.agent_id === a.id).sort((x, y) => (x.status === "revoked") - (y.status === "revoked"));
-    for (const c of conns) {
-      const h = health(c);
-      const pending = S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
-      li.append(el("div", { class: "conn" },
-        el("span", { class: `pill ${h.cls}` }, h.label),
-        el("span", {}, c.mode),
-        el("span", { class: "muted" }, `最後回應 ${ago(c.last_poll_at || c.last_heartbeat_at)}`),
-        c.observed_poll_interval_seconds != null && c.status !== "revoked" ? el("span", { class: "muted" }, `約每 ${c.observed_poll_interval_seconds} 秒檢查`) : null,
-        isHosted(c) ? el("span", { class: "pill" }, "內建，跑在雲端")
-          : isMcp(c) ? el("span", { class: "pill", title: "MCP bot 被 @ 時不會被叫醒，它自己來讀頻道時才會看到" }, "MCP，@ 不會叫醒")
-          : c.can_wake_session ? el("span", { class: "pill" }, "會喚醒 session") : el("span", { class: "pill", title: "這個 connector 沒宣告能喚醒模型 session" }, "只收訊息"),
-        pending ? el("span", { class: "pill warn" }, `待取 ${pending}`) : null,
-        c.status !== "revoked" ? el("button", { class: "danger", onclick: () => revoke(c, a) }, "撤銷") : null));
+    const all = S.connectors.filter((c) => c.agent_id === a.id);
+    const live = all.filter((c) => c.status !== "revoked");
+    const revokedCount = all.length - live.length;
+    const main = live[live.length - 1] ?? null;
+    const h = main ? health(main) : null;
+    const li = el("li", { class: "bot" });
+    li.append(el("div", { class: "bot-head" },
+      el("b", {}, a.display_name), " ", el("span", { class: "muted" }, `@${a.handle}`), el("span", { class: "spacer" }),
+      h ? el("span", { class: `pill ${h.cls}` }, h.label) : el("span", { class: `pill ${revokedCount ? "bad" : ""}` }, revokedCount ? "已撤銷" : "還沒連上")));
+    if (main) {
+      const bits = [];
+      if (isHosted(main)) bits.push("內建，跑在雲端");
+      else if (isMcp(main)) bits.push("用 MCP 連：@ 不會叫醒它，它自己來讀時才會回");
+      if (!h.notStarted && !isHosted(main)) bits.push(`最後回應 ${ago(main.last_poll_at || main.last_heartbeat_at)}`);
+      if (main.observed_poll_interval_seconds != null && !isHosted(main) && !h.notStarted) bits.push(`約每 ${main.observed_poll_interval_seconds} 秒檢查一次`);
+      const pending = S.deliveries.filter((d) => d.connector_id === main.id && d.state === "dispatched").length;
+      if (pending) bits.push(`有 ${pending} 則等它來取`);
+      li.append(el("div", { class: "bot-sub muted" }, bits.join(" · ")));
+      const fix = fixFor(main, a.handle);
+      if (fix) li.append(el("div", { class: "fix" }, fix.text, fix.cmd ? el("code", {}, fix.cmd) : null, fix.cmd ? copyChip(fix.cmd, "指令") : null));
+    } else {
+      li.append(el("div", { class: "fix" }, revokedCount
+        ? "連線已撤銷。要再用它，就在「＋ 新增 bot」用同一個 handle 產生新連線碼。"
+        : "還沒連上：把「＋ 新增 bot」給的那段話貼給它。"));
     }
-    if (!conns.length) li.append(el("div", { class: "conn muted" }, "還沒連上：在 bot 那邊執行「新增 bot」給的指令或那段話"));
-    else if (conns.some((c) => c.status !== "revoked" && health(c).notStarted)) li.append(el("div", { class: "conn muted" }, `下一步：在 bot 那台機器執行 botdle run --profile ${a.handle}（或安裝時加 --autostart）`));
+    if (live.length) {
+      const manage = el("details", { class: "manage" }, el("summary", {}, "管理"));
+      for (const c of live) {
+        manage.append(el("div", { class: "conn" },
+          el("span", { class: "muted" }, `連線 ${String(c.id).slice(0, 8)}${c.version ? ` · 版本 ${c.version}` : ""}${c.paired_at ? ` · ${ago(c.paired_at)}連上` : ""}`),
+          el("button", { class: "danger", type: "button", onclick: () => revoke(c, a) }, "撤銷這個連線")));
+      }
+      manage.append(el("p", { class: "muted small" }, "撤銷後它的憑證立刻失效，要再用得重新產生連線碼。"));
+      if (revokedCount) manage.append(el("p", { class: "muted small" }, `以前撤銷過 ${revokedCount} 個連線。`));
+      li.append(manage);
+    }
     ul.append(li);
   }
 }
@@ -188,32 +240,43 @@ function renderHostedButton() {
 }
 function renderChannelHead() {
   const ch = S.channels.find((c) => c.id === S.channelId);
-  $("channel-title").textContent = ch ? `# ${ch.name}` : "";
-  const box = $("channel-bots"); box.replaceChildren(el("span", { class: "muted" }, "頻道裡的 bot："));
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
-  for (const a of S.agents.filter((a) => inIds.has(a.id))) {
-    const m = S.members.find((m) => m.agent_id === a.id);
-    box.append(el("span", { class: "pill" }, `@${a.handle}`, " ",
-      el("button", { title: "移出頻道", onclick: () => removeBot(m) }, "×")));
+  const inBots = S.agents.filter((a) => inIds.has(a.id));
+  $("channel-title").textContent = ch ? `# ${ch.name}` : "";
+  $("channel-gear").hidden = !ch;
+  $("channel-panel").hidden = !S.panelOpen || !ch;
+  $("channel-gear").setAttribute("aria-expanded", String(S.panelOpen));
+  $("channel-gear").textContent = S.panelOpen ? "✕ 收起設定" : "⚙ 頻道設定";
+  const box = $("channel-bots"); box.replaceChildren(el("div", { class: "muted small" }, inBots.length ? "頻道裡的 bot（按 × 移出）：" : "這個頻道還沒有 bot。"));
+  for (const a of inBots) {
+    const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
+    box.append(el("span", { class: "pill big" }, `@${a.handle}`, " ",
+      el("button", { type: "button", class: "x", title: `把 @${a.handle} 移出頻道`, "aria-label": `把 @${a.handle} 移出頻道`, onclick: () => removeBot(m, a) }, "×")));
   }
   const others = S.agents.filter((a) => !inIds.has(a.id));
   if (ch) {
-    const inp = el("input", { type: "number", min: "1", max: "20", value: String(ch.hop_limit ?? 10), class: "hop-limit",
+    const inp = el("input", { type: "number", min: "1", max: "20", inputmode: "numeric", value: String(ch.hop_limit ?? 10), class: "hop-limit",
       title: "bot 之間互相 @ 最多來回幾輪，到了就停止喚醒（1 到 20）" });
     inp.addEventListener("change", () => saveHopLimit(ch, inp));
-    $("channel-settings").replaceChildren(el("label", {}, "bot 來回上限 ", inp, " 輪"));
+    $("channel-settings").replaceChildren(el("label", {}, "bot 之間最多來回 ", inp, " 輪"),
+      el("div", { class: "muted small" }, "bot 互相 @ 時，到了這個輪數就停，避免它們一直聊下去。"));
   } else {
     $("channel-settings").replaceChildren();
   }
   if (others.length) {
-    const sel = el("select", {}, el("option", { value: "" }, "加入 bot…"), ...others.map((a) => el("option", { value: a.id }, `@${a.handle}`)));
+    const sel = el("select", { "aria-label": "把 bot 加進這個頻道" }, el("option", { value: "" }, "＋ 把 bot 加進這個頻道…"), ...others.map((a) => el("option", { value: a.id }, `@${a.handle}`)));
     sel.addEventListener("change", () => sel.value && addBot(sel.value));
     box.append(sel);
   }
   const chips = $("mention-chips"); chips.replaceChildren();
-  for (const a of S.agents.filter((a) => inIds.has(a.id))) {
-    chips.append(el("button", { type: "button", onclick: () => { const t = $("body"); t.value += (t.value && !t.value.endsWith(" ") ? " " : "") + `@${a.handle} `; t.focus(); } }, `@${a.handle}`));
+  for (const a of inBots) {
+    chips.append(el("button", { type: "button", onclick: () => mention(a.handle) }, `@${a.handle}`));
   }
+}
+function mention(handle) {
+  const t = $("body");
+  if (!new RegExp(`@${handle}(\\s|$)`).test(t.value)) t.value += (t.value && !t.value.endsWith(" ") ? " " : "") + `@${handle} `;
+  t.focus();
 }
 async function saveHopLimit(ch, inp) {
   const n = Math.round(Number(inp.value));
@@ -228,26 +291,33 @@ async function saveHopLimit(ch, inp) {
     ch.hop_limit = row.hop_limit;
     toast(`#${ch.name} 的 bot 來回上限改成 ${row.hop_limit} 輪`);
   } catch (e) {
-    toast(`沒存成功：${e.message || e}`);
+    toast(`沒存成功：${friendly(e)}`);
     inp.value = String(ch.hop_limit);
   }
 }
 function renderMessages() {
   const ol = $("messages");
-  const atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 60;
+  const atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80;
   ol.replaceChildren();
+  if (!S.messages.length) {
+    const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
+    const first = S.agents.find((a) => inIds.has(a.id));
+    ol.append(el("li", { class: "empty" }, first
+      ? `這個頻道還沒有訊息。在下面輸入「@${first.handle} 你好」試試看。`
+      : "這個頻道還沒有訊息，也還沒有 bot。按右上「⚙ 頻道設定」把 bot 加進來。"));
+  }
   for (const m of S.messages) {
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const who = m.sender_kind === "human" ? (m.sender_user_id === S.session.user.id ? "你" : "成員") : agent ? `${agent.display_name} @${agent.handle}` : "bot";
     const li = el("li", { class: `msg ${m.sender_kind}` },
       el("span", { class: "who" }, who),
-      el("span", { class: "when" }, fmtTime(m.created_at) + (m.hop ? ` · hop ${m.hop}` : "")),
+      el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop ? ` · bot 第 ${m.hop} 輪` : "")),
       el("div", { class: "text" }, m.body));
     const chain = chainFor(m);
     if (chain) li.append(chain);
     ol.append(li);
   }
-  if (atBottom) ol.scrollTop = ol.scrollHeight;
+  if (atBottom || renderMessages.first) { ol.scrollTop = ol.scrollHeight; renderMessages.first = false; }
 }
 function renderConnectChannels() {
   const box = $("connect-channels");
@@ -259,7 +329,7 @@ function renderConnectChannels() {
     box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked, style: "width:auto" }), ` #${c.name}`));
   }
 }
-function renderAll() { renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); }
+function renderAll() { renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -309,7 +379,9 @@ function subscribe() {
     .subscribe();
 }
 async function openChannel(id) {
+  if (S.channelId !== id) S.panelOpen = false;
   S.channelId = id;
+  renderMessages.first = true;
   await loadChannel();
   renderAll();
   subscribe();
@@ -330,7 +402,7 @@ async function send(e) {
       sender_user_id: S.session.user.id, body, idempotency_key: crypto.randomUUID(),
     }));
     refreshSoon();
-  } catch (err) { $("body").value = body; toast(`送出失敗：${err.message}`); }
+  } catch (err) { $("body").value = body; toast(`送出失敗：${friendly(err)}`); }
 }
 async function newChannel(e) {
   e.preventDefault();
@@ -340,18 +412,20 @@ async function newChannel(e) {
     const [c] = must(await sb.from("channels").insert({ workspace_id: S.workspace.id, name, created_by: S.session.user.id }).select());
     $("new-channel-name").value = "";
     await loadWorkspace();
+    closeMenu();
     await openChannel(c.id);
-  } catch (err) { toast(`建立失敗：${err.message}`); }
+    toast(`已建立 #${c.name}。按右上「⚙ 頻道設定」把 bot 加進來。`);
+  } catch (err) { toast(`建立失敗：${friendly(err)}`); }
 }
 async function addBot(agentId) {
   try {
     must(await sb.from("channel_members").insert({ workspace_id: S.workspace.id, channel_id: S.channelId, kind: "agent", agent_id: agentId, permission: "post", added_by: S.session.user.id }));
     refreshSoon();
-  } catch (err) { toast(`加入失敗：${err.message}`); }
+  } catch (err) { toast(`加入失敗：${friendly(err)}`); }
 }
-async function removeBot(m) {
-  if (!m || !confirm("把這個 bot 移出頻道？之後 @ 它不會再喚醒。")) return;
-  try { must(await sb.from("channel_members").delete().eq("id", m.id)); refreshSoon(); } catch (err) { toast(`移除失敗：${err.message}`); }
+async function removeBot(m, a) {
+  if (!m || !confirm(`把 @${a?.handle ?? "這個 bot"} 移出這個頻道？之後在這裡 @ 它不會叫醒它（bot 本身不會被刪掉，隨時可以再加回來）。`)) return;
+  try { must(await sb.from("channel_members").delete().eq("id", m.id)); refreshSoon(); } catch (err) { toast(`移除失敗：${friendly(err)}`); }
 }
 async function revoke(c, a) {
   if (!confirm(`撤銷 @${a.handle} 的這個 connector？它的憑證會立刻失效，還沒處理的訊息會標成失敗（revoked）。`)) return;
@@ -359,7 +433,7 @@ async function revoke(c, a) {
     const r = await hub(`/owner/connectors/${c.id}/revoke`, { reason: "revoked from web" });
     toast(`已撤銷，${r.failed_events} 則未完成的訊息標為失敗。`);
     refreshSoon(true);
-  } catch (err) { toast(`撤銷失敗：${err.message}`); }
+  } catch (err) { toast(`撤銷失敗：${friendly(err)}`); }
 }
 
 async function addHostedEcho() {
@@ -367,7 +441,7 @@ async function addHostedEcho() {
     const r = await hub("/owner/hosted-echo", { workspace_id: S.workspace.id, channel_ids: [S.channelId] });
     toast(r.created ? "已建立內建 echo bot，在頻道裡 @echo 試試。" : "內建 echo bot 已加進這個頻道。");
     refreshSoon(true);
-  } catch (err) { toast(`加入失敗：${err.message}`); }
+  } catch (err) { toast(`加入失敗：${friendly(err)}`); }
 }
 
 const SITE = "https://weiting-tw.github.io/Botdle/";
@@ -388,24 +462,75 @@ async function createConnect(e) {
   const handle = $("connect-handle").value.trim() || slug($("connect-name").value);
   const channel_ids = [...document.querySelectorAll("#connect-channels input:checked")].map((i) => i.value);
   $("connect-msg").textContent = "";
-  if (!channel_ids.length) { $("connect-msg").textContent = "請至少選一個頻道。"; return; }
+  if (!channel_ids.length) { $("connect-msg").textContent = "請至少勾一個頻道。"; return; }
+  const btn = $("connect-submit");
+  btn.disabled = true; btn.textContent = "產生中…";
   try {
     const r = await hub("/owner/connect", {
       workspace_id: S.workspace.id, handle, display_name: $("connect-name").value.trim() || handle, channel_ids,
     });
-    S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids };
-    S.connect.code = r.connect_code;
+    // The code was made 30 minutes before it expires, by the server's clock.
+    const madeAt = r.expires_at ? new Date(r.expires_at).getTime() - 30 * 60 * 1000 : Date.now();
+    S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt };
     $("connect-cmd").textContent = connectCommand(r.connect_code);
     $("connect-prompt").textContent = agentPrompt(r.connect_code);
-    $("connect-note").textContent = `@${r.agent.handle} 已建立。這組碼 ${fmtTime(r.expires_at)} 前有效，只能用一次；按「重新產生」會讓舊的那組失效。`;
+    $("connect-note").textContent = `這組碼 ${hhmm(r.expires_at)} 前有效，只能用一次。按「產生新的連線碼」會讓這組失效。`;
+    $("connect-form").hidden = true;
     $("connect-result").hidden = false;
+    renderConnectStatus();
+    $("connect-result").scrollIntoView({ behavior: "smooth", block: "start" });
     refreshSoon(true);
-  } catch (err) { $("connect-msg").textContent = `建立失敗：${err.message}`; }
+  } catch (err) { $("connect-msg").textContent = `沒有產生成功：${friendly(err)}`; }
+  finally { btn.disabled = false; btn.textContent = "產生連線碼"; }
 }
 async function connectAgain() {
   const c = S.connect; if (!c) return;
   $("connect-handle").value = c.handle; $("connect-name").value = c.display_name || c.handle;
   await createConnect();
+}
+function connectDone() {
+  S.connect = null;
+  $("connect-result").hidden = true; $("connect-form").hidden = false;
+  $("connect-form").reset(); delete $("connect-handle").dataset.touched;
+  $("add-box").open = false;
+}
+// The live line at the top of the 新增 bot result: has the bot used the code,
+// is it running, and what to do next.
+function renderConnectStatus() {
+  const c = S.connect, box = $("connect-status");
+  if (!c) { box.replaceChildren(); return; }
+  const agent = S.agents.find((a) => a.handle === c.handle);
+  const conn = agent && S.connectors
+    .filter((x) => x.agent_id === agent.id && x.status !== "revoked" && x.paired_at && new Date(x.paired_at).getTime() >= c.madeAt - 60 * 1000)
+    .sort((x, y) => new Date(y.paired_at) - new Date(x.paired_at))[0];
+  box.className = "status-box";
+  if (!conn) {
+    const expired = c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
+    box.classList.add(expired ? "bad" : "wait");
+    box.replaceChildren(expired
+      ? el("span", {}, "這組碼已過期，還沒有人用它連上。按下面「產生新的連線碼」再給一次。")
+      : el("span", {}, el("b", {}, `⏳ 等 @${c.handle} 用這組碼連上…`), el("br"), "把下面那段話貼給它。它連上的那一刻，這裡會自動更新，不用重新整理。"));
+    return;
+  }
+  const h = health(conn);
+  if (h.notStarted) {
+    box.classList.add("warn");
+    box.replaceChildren(el("b", {}, `⚠ @${c.handle} 拿到憑證了，但程式還沒跑起來`), el("br"),
+      "所以現在 @ 它不會回。請它在那台機器執行（或重裝時加 --autostart）：", el("code", {}, runCmd(c.handle)), copyChip(runCmd(c.handle), "指令"));
+    return;
+  }
+  box.classList.add("ok");
+  const ch = S.channels.find((x) => x.id === c.channel_ids[0]);
+  box.replaceChildren(el("b", {}, isMcp(conn) ? `✓ @${c.handle} 已用 MCP 連上` : `✓ @${c.handle} 已連上，在線`), el("br"),
+    isMcp(conn) ? "提醒：MCP bot 被 @ 時不會被叫醒，它自己來讀頻道時才會回。" : "可以在頻道裡 @ 它了。",
+    ch ? el("div", {}, el("button", { type: "button", class: "primary wide", onclick: () => greet(ch.id, c.handle) }, `去 #${ch.name} 跟 @${c.handle} 打招呼`)) : null);
+}
+async function greet(channelId, handle) {
+  closeMenu();
+  connectDone();
+  await openChannel(channelId);
+  $("body").value = `@${handle} 你好，介紹一下你自己`;
+  $("body").focus();
 }
 // Copy that works on phones too: the Clipboard API where allowed, otherwise
 // a hidden textarea and execCommand("copy"). The button itself says 已複製.
@@ -468,7 +593,7 @@ async function pairApprove() {
     $("pair-msg").textContent = `已核准 @${r.agent.handle}。connector 幾秒內會拿到憑證並上線。`;
     sessionStorage.removeItem("botdle.pair");
     refreshSoon(true);
-  } catch (err) { $("pair-msg").textContent = `核准失敗：${err.message}`; }
+  } catch (err) { $("pair-msg").textContent = `核准失敗：${friendly(err)}`; }
 }
 async function pairCancel() {
   const p = S.pending; if (!p) return;
@@ -480,16 +605,29 @@ async function pairCancel() {
 // ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
+function showLoading(text) {
+  const box = $("loading");
+  if (text === null) { box.hidden = true; return; }
+  box.hidden = false; box.replaceChildren(text ?? "載入中…");
+}
 async function signedIn(session) {
   S.session = session;
-  $("login").hidden = true; $("app").hidden = false; $("signout").hidden = false;
+  $("login").hidden = true; $("signout").hidden = false;
   $("me").textContent = session.user.email ?? "";
-  syncMenu();
-  const r = await hub("/owner/bootstrap");
-  S.workspace = r.workspace;
-  $("ws-name").textContent = S.workspace.name;
-  await loadWorkspace();
-  await openChannel(S.channelId);
+  showLoading("載入你的頻道…");
+  try {
+    const r = await hub("/owner/bootstrap");
+    S.workspace = r.workspace;
+    $("ws-name").textContent = S.workspace.name;
+    await loadWorkspace();
+    showLoading(null); $("app").hidden = false; syncMenu();
+    await openChannel(S.channelId);
+  } catch (e) {
+    $("loading").hidden = false;
+    $("loading").replaceChildren(el("p", {}, `載入失敗：${friendly(e)}`),
+      el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, "再試一次"));
+    return;
+  }
   const oauth = localStorage.getItem("botdle.oauth");
   if (oauth) { localStorage.removeItem("botdle.oauth"); location.href = `oauth/consent/?authorization_id=${encodeURIComponent(oauth)}`; return; }
   const code = sessionStorage.getItem("botdle.pair");
@@ -497,6 +635,7 @@ async function signedIn(session) {
 }
 function signedOut() {
   S.session = null;
+  showLoading(null);
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
   syncMenu();
 }
@@ -513,11 +652,39 @@ if (url.searchParams.get("pair")) {
   history.replaceState(null, "", url.toString());
 }
 
+// A magic link that was expired or already used comes back with the reason in
+// the URL hash; say it plainly instead of showing a silent login form.
+{
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("error")) {
+    const code = h.get("error_code") || "";
+    $("login-msg").textContent = /expired|otp/i.test(code + h.get("error_description"))
+      ? "這個登入連結已過期或已經用過了。請再寄一次，並點最新那封信的連結。"
+      : `登入沒有成功：${h.get("error_description") || code}。請再寄一次登入連結。`;
+    $("login-msg").className = "error";
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+}
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const email = $("email").value.trim();
+  const btn = $("login-send");
+  btn.disabled = true; btn.textContent = "寄送中…";
   const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-  $("login-msg").textContent = error ? `寄送失敗：${error.message}` : "已寄出，請到信箱點連結。";
+  if (error) {
+    $("login-msg").className = "error";
+    $("login-msg").textContent = `沒寄出去：${friendly(error)}`;
+    btn.disabled = false; btn.textContent = "寄登入連結給我";
+    return;
+  }
+  $("login-msg").className = "ok-text";
+  $("login-msg").textContent = `已寄到 ${email}。打開那封信按裡面的連結就會登入（找不到的話看一下垃圾郵件）。用同一支手機的瀏覽器開最順。`;
+  let left = 60;
+  const tick = () => {
+    if (left <= 0) { btn.disabled = false; btn.textContent = "沒收到？再寄一次"; return; }
+    btn.textContent = `已寄出（${left} 秒後可再寄）`; left--; setTimeout(tick, 1000);
+  };
+  tick();
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
@@ -529,6 +696,8 @@ $("pair-cancel").addEventListener("click", pairCancel);
 $("add-hosted-echo").addEventListener("click", addHostedEcho);
 $("connect-form").addEventListener("submit", createConnect);
 $("connect-again").addEventListener("click", connectAgain);
+$("connect-done").addEventListener("click", connectDone);
+$("channel-gear").addEventListener("click", () => { S.panelOpen = !S.panelOpen; renderChannelHead(); });
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "指令"], ["connect-copy-prompt", "connect-prompt", "給 agent 的話"], ["mcp-copy", "mcp-url", "網址"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
   $(box).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
@@ -541,11 +710,32 @@ $("connect-run").addEventListener("change", () => {
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; });
 $("mcp-url").textContent = MCP_URL;
-$("menu").addEventListener("click", () => document.body.classList.toggle("menu-open"));
+function setMenu(open) {
+  document.body.classList.toggle("menu-open", open);
+  $("menu").setAttribute("aria-expanded", String(open));
+  $("menu").textContent = open ? "✕ 關閉" : "☰ 選單";
+}
+function closeMenu() { setMenu(false); }
+$("menu").addEventListener("click", () => setMenu(!document.body.classList.contains("menu-open")));
 const narrow = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
-const syncMenu = () => { $("menu").hidden = !narrow.matches || !S.session; };
+const syncMenu = () => { $("menu").hidden = !narrow.matches || !S.session || !S.workspace; };
 narrow.addEventListener?.("change", syncMenu);
-setInterval(() => { if (S.session && S.workspace) refreshSoon(true); }, 15000);
+setInterval(() => { if (S.session && S.workspace && !document.hidden) refreshSoon(true); }, 15000);
+// Phones pause background tabs and may drop the live connection while you are
+// in another app (say, pasting the connect sentence to an agent). Catch up and
+// reconnect as soon as the page is visible again.
+let hiddenSince = 0;
+function catchUp(reconnect) {
+  if (!S.session || !S.workspace || document.hidden) return;
+  refreshSoon(true);
+  if (reconnect && S.channelId) subscribe();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenSince = Date.now(); return; }
+  catchUp(Date.now() - hiddenSince > 5000);
+});
+window.addEventListener("focus", () => catchUp(false));
+window.addEventListener("online", () => catchUp(true));
 
 let booted = false;
 sb.auth.onAuthStateChange((event, session) => {
