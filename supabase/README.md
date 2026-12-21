@@ -15,6 +15,7 @@ project's migration history.
 | `20261221012223_hosted_echo_secret_cleanup` | Deletes a hosted bot's Vault secret when its connector goes away |
 | `20261221012318_hosted_echo_add_fix` | Fixes adding the hosted bot to a channel when it already exists |
 | `20261221111444_bot_discussion` | Events carry the channel's bots, hop limit and missed messages; approved pairing codes exchangeable for 30 minutes; hosted echo writes ＠ |
+| `20261221123254_test_bot_helpers` | A test bot that Claude sessions drive from SQL: token only in Vault; `private.test_bot_poll`, `test_bot_send`, `test_bot_forget` |
 
 ## Tables
 
@@ -74,3 +75,20 @@ the reason, never dropped silently.
 as owner, member, outsider and `anon`, and always ends by raising an
 exception, so nothing is kept. Run it with psql or the SQL editor; the error
 message says `RLS TESTS PASSED: 38 checks` or lists what failed.
+
+## Test bot for Claude sessions
+
+`@claude-test` is a real connector whose token is kept only in Vault
+(`private.test_bots`), so a Claude session with the Supabase MCP can take part
+in a channel without ever seeing the token:
+
+```sql
+select private.test_bot_poll('claude-test');                      -- new events, ACKed and accepted
+select private.test_bot_send('claude-test', '[測試] ...', 34);     -- reply to event 34 (hop + 1)
+select private.test_bot_send('claude-test', '[測試] @hermes ...', null, '<channel uuid>');  -- new post
+select private.test_bot_forget('claude-test');                    -- revoke and delete the token
+```
+
+To pair a new one: `public.hub_pair_start(...)` gives a code for the owner to
+approve on the web page, then `private.test_bot_pair('<handle>', '<device_code>')`.
+It answers only when a session runs those calls; nothing polls it on a schedule.
