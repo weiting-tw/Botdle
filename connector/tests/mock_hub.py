@@ -1,14 +1,23 @@
 """In-memory stand-in for the Botdle hub API, same contract as
 supabase/functions/api (lease, ACK, forward-only states, reply idempotency,
-401 after revoke). For testing the connector offline only."""
+401 after revoke, attachment slots and signed file URLs). For testing the
+connector offline only."""
 import json
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 GENERAL = {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"}
 RANK = {"dispatched": 1, "delivered": 2, "accepted": 3, "processing": 4, "replied": 5, "failed": 9}
+def key_name(name):
+    """ASCII-only object key, as the hub makes it."""
+    return "".join(c if (c.isascii() and c.isalnum()) or c in "._-" else "-" for c in (name or "")).strip("-.") or "file"
+
+
+LIMITS = {"image/png": 10 << 20, "image/jpeg": 10 << 20, "image/webp": 10 << 20, "image/gif": 10 << 20,
+          "video/mp4": 50 << 20, "video/webm": 50 << 20}
 
 
 class State:
@@ -29,19 +38,34 @@ class State:
         self.sessions = {}      # channel_id -> session_id (session mapping)
         self.session_log = []   # (channel_id, session_id, reset, event_id)
         self.polls = []         # (time, wait) of every GET /v1/events
+        self.base = ""          # http://127.0.0.1:port, set by serve()
+        self.files = {}         # path -> (bytes, mime) in "Storage"
+        self.expired = set()    # paths whose first-issued URL no longer works
+        self.padded = set()     # paths served with more bytes than their size
+        self.file_gets = []     # (path, Authorization header) per download
+        self.resigned = 0       # calls to /v1/events/:id/attachments
+
+    def put_file(self, name, data, mime):
+        """Store a file the way an upload would; returns its attachment dict."""
+        path = f"ws-1/{GENERAL['id']}/{uuid.uuid4()}-{key_name(name)}"
+        self.files[path] = (data, mime)
+        return {"path": path, "name": name, "mime": mime, "size": len(data)}
+
+    def signed(self, att, fresh=False):
+        return dict(att, url=f"{self.base}/files/{att['path']}" + ("?fresh=1" if fresh else ""))
 
     def approve_all(self):
         for pc in self.pairings.values():
             if pc["status"] == "pending":
                 pc["status"] = "approved"
 
-    def post_human(self, text, channel=None, extra=None):
+    def post_human(self, text, channel=None, extra=None, attachments=None):
         with self.lock:
             self.seq += 1
             eid = self.next_id
             self.next_id += 1
             self.events[eid] = {"id": eid, "seq": self.seq, "state": "dispatched", "attempt": 0,
-                                "leased_until": 0, "body": text,
+                                "leased_until": 0, "body": text, "attachments": attachments or [],
                                 "channel": channel or GENERAL, "extra": extra or {}}
             self.log.append((eid, "dispatched"))
             return eid
@@ -82,8 +106,27 @@ def make_handler(st: State):
             n = int(self.headers.get("Content-Length") or 0)
             return json.loads(self.rfile.read(n) or b"{}")
 
+        def do_PUT(self):
+            p = urlparse(self.path).path
+            if p.startswith("/upload/"):
+                n = int(self.headers.get("Content-Length") or 0)
+                st.files[p[len("/upload/"):]] = (self.rfile.read(n), self.headers.get("Content-Type"))
+                return self._send(200, {"Key": p})
+            self._send(404, {"error": "not_found"})
+
         def do_GET(self):
             u = urlparse(self.path)
+            if u.path.startswith("/files/"):
+                path = u.path[len("/files/"):]
+                st.file_gets.append((path, self.headers.get("Authorization")))
+                if path not in st.files or (path in st.expired and "fresh=1" not in u.query):
+                    return self._send(400, {"statusCode": "403", "error": "InvalidJWT", "message": "expired"})
+                data = st.files[path][0] + (b"x" * 100 if path in st.padded else b"")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if u.path == "/v1/events":
                 if not self._auth():
                     return
@@ -105,6 +148,7 @@ def make_handler(st: State):
                                             "channel": e.get("channel", GENERAL),
                                             "session_id": st.sessions.get(e.get("channel", GENERAL)["id"]),
                                             "message": {"id": f"m{e['id']}", "type": "text", "body": e["body"], "hop": 0,
+                                                        "attachments": [st.signed(a) for a in e.get("attachments", [])],
                                                         "sender": {"kind": "human", "display_name": "owner"}},
                                             **e.get("extra", {})})
                         nxt = max([cur] + [o["seq"] for o in out])
@@ -170,6 +214,24 @@ def make_handler(st: State):
                         else:
                             res.append({"event_id": i, "result": "already_" + (e["state"] if e else "missing")})
                 return self._send(200, {"results": res})
+            if p == "/v1/attachments":
+                mime, size = b.get("mime"), int(b.get("size") or 0)
+                if mime not in LIMITS:
+                    return self._send(400, {"error": "bad_request", "message": f'file type "{mime}" is not allowed'})
+                if size <= 0 or size > LIMITS[mime]:
+                    return self._send(400, {"error": "bad_request", "message": "over the size limit"})
+                path = f"ws-1/{GENERAL['id']}/{uuid.uuid4()}-{key_name(b.get('name'))}"
+                return self._send(200, {"path": path, "upload_url": f"{st.base}/upload/{path}", "method": "PUT",
+                                        "headers": {"Content-Type": mime}, "expires_in": 7200,
+                                        "attachment": {"path": path, "name": b.get("name"), "mime": mime, "size": size}})
+            if p.startswith("/v1/events/") and p.endswith("/attachments"):
+                i = int(p.split("/")[3])
+                with st.lock:
+                    st.resigned += 1
+                    e = st.events.get(i)
+                    if not e:
+                        return self._send(404, {"error": "not_found", "message": "event not found"})
+                    return self._send(200, {"event_id": i, "attachments": [st.signed(a, fresh=True) for a in e["attachments"]]})
             if p.startswith("/v1/events/") and p.endswith("/status"):
                 i = int(p.split("/")[3])
                 with st.lock:
@@ -184,8 +246,11 @@ def make_handler(st: State):
                     for m in st.messages:
                         if key and m["key"] == key:
                             return self._send(200, {"message_id": m["id"], "duplicate": True, "hop": 1})
+                    for a in b.get("attachments") or []:
+                        if a.get("path") not in st.files:
+                            return self._send(404, {"error": "not_found", "message": "attachment was not uploaded"})
                     m = {"id": f"r{len(st.messages) + 1}", "key": key, "body": b["body"],
-                         "event": b.get("reply_to_event_id")}
+                         "event": b.get("reply_to_event_id"), "attachments": b.get("attachments") or []}
                     st.messages.append(m)
                     e = st.events.get(b.get("reply_to_event_id"))
                     if e and RANK[e["state"]] < RANK["replied"]:
@@ -199,4 +264,5 @@ def make_handler(st: State):
 def serve(st: State):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(st))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+    st.base = f"http://127.0.0.1:{srv.server_address[1]}"
+    return srv, st.base

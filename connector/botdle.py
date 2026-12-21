@@ -20,8 +20,17 @@ Handler contract (the hook where Hermes or another agent plugs in):
         # event.channel   {"id", "name"}
         # event.sender    {"kind": "human"|"agent", "display_name", "agent_handle"}
         # event.session_id  the session mapped to this channel for this bot, or None
+        # event.attachments  images/videos on the message: .name .mime .size .url
+        # event.recent_attachments  the same for the channel messages in event.recent
         # ctx.set_session(session_id, reset=False)  store the channel -> session mapping
-        return "reply text"   # or None for no reply
+        # ctx.download_attachments()  download them to a temp folder (.local_path), removed afterwards
+        # ctx.attach("/path/shot.png")  send a file with the reply (png/jpeg/webp/gif <= 10 MB, mp4/webm <= 50 MB)
+        return "reply text"   # or None for no reply (files attached with ctx.attach still go)
+
+With --command, the message's files (and those on the missed channel
+messages) are downloaded first and listed in $BOTDLE_ATTACHMENTS as JSON
+[{"path": local file, "name", "mime", "size", "recent", "from"}]; files the
+command writes into $BOTDLE_OUTBOX are sent with the reply.
 
 Delivery guarantees: at-least-once from the hub, made exactly-once-per-event
 here by a local journal of event ids plus an idempotency key on every reply
@@ -45,6 +54,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -231,6 +241,42 @@ class Journal:
 # ---------------------------------------------------------------------------
 # SDK surface for handlers
 # ---------------------------------------------------------------------------
+# What the hub accepts (it checks again): extension -> type, and size limits.
+ATTACH_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+                ".gif": "image/gif", ".mp4": "video/mp4", ".webm": "video/webm"}
+ATTACH_LIMIT = {"image": 10 * 1024 * 1024, "video": 50 * 1024 * 1024}
+
+
+class Attachment:
+    """An image or video on a message. `url` is a signed download link (about an
+    hour); `local_path` is set once ctx.download_attachments() fetched it."""
+
+    def __init__(self, raw: dict, recent: bool = False, sender: Optional[dict] = None):
+        self.raw = raw
+        self.path: str = raw.get("path") or ""        # the hub's name for the file
+        self.name: str = raw.get("name") or self.path.rsplit("/", 1)[-1] or "file"
+        self.mime: str = raw.get("mime") or ""
+        self.size: int = int(raw.get("size") or 0)
+        self.url: Optional[str] = raw.get("url")
+        self.recent = recent                            # on a missed channel message, not this one
+        self.sender: dict = sender or {}
+        self.local_path: Optional[str] = None
+
+    @property
+    def safe_name(self) -> str:
+        """The name as a plain file name: no folders, no leading dot."""
+        base = os.path.basename(self.name.replace("\\", "/")).strip()
+        base = re.sub(r"[^\w.\- ]+", "_", base).lstrip(".").strip()
+        return base[:100] or "file"
+
+    def __repr__(self):
+        return f"Attachment({self.name!r}, {self.mime}, {self.size} bytes)"
+
+
+def attachment_note(items: list) -> str:
+    return "[附件：" + "、".join(f"{a.name}（{a.mime}）" for a in items) + "]" if items else ""
+
+
 class Event:
     def __init__(self, raw: dict):
         self.raw = raw
@@ -250,6 +296,9 @@ class Event:
         self.bots: list = self.channel.get("bots") or []
         self.hop_limit: int = int(self.channel.get("hop_limit") or 5)
         self.recent: list = raw.get("recent") or []
+        self.attachments: list = [Attachment(a) for a in m.get("attachments") or []]
+        self.recent_attachments: list = [Attachment(a, recent=True, sender=r.get("sender") or {})
+                                         for r in self.recent for a in r.get("attachments") or []]
 
     @property
     def other_bots(self) -> list:
@@ -268,6 +317,58 @@ class Event:
 class Context:
     def __init__(self, connector: "Connector", event: Event):
         self._c, self._e = connector, event
+        self.files: list = []          # files to send with the reply (ctx.attach)
+        self._tmp: Optional[str] = None
+
+    def tempdir(self) -> str:
+        """A private folder for this event, removed when the event is done."""
+        if self._tmp is None:
+            self._tmp = tempfile.mkdtemp(prefix=f"botdle-{self._e.id}-")
+        return self._tmp
+
+    def cleanup(self):
+        if self._tmp:
+            shutil.rmtree(self._tmp, ignore_errors=True)
+            self._tmp = None
+
+    def attach(self, path: str, name: Optional[str] = None, mime: Optional[str] = None):
+        """Send this file with the reply."""
+        self.files.append({"file": str(path), "name": name or os.path.basename(str(path)), "mime": mime})
+
+    def download_attachments(self, include_recent: bool = True, limit: int = 10) -> list:
+        """Download the message's files, then (include_recent) the newest ones on
+        the missed channel messages, at most `limit`, into tempdir(). Returns the
+        Attachment objects that arrived, with local_path set. A link that has
+        expired (an event resumed after a restart) is signed again once; files
+        on missed messages that can't be fetched are skipped."""
+        items = list(self._e.attachments)
+        if include_recent:
+            items += list(reversed(self._e.recent_attachments))
+        folder = Path(self.tempdir()) / "in"
+        folder.mkdir(exist_ok=True)
+        out, refreshed = [], False
+        for i, a in enumerate(items[:limit]):
+            if a.local_path:
+                out.append(a)
+                continue
+            dest = folder / f"{i + 1:02d}-{a.safe_name}"
+            for attempt in (1, 2):
+                try:
+                    _download(a.url, dest, min(a.size or ATTACH_LIMIT["video"], ATTACH_LIMIT["video"]))
+                    a.local_path = str(dest)
+                    out.append(a)
+                    break
+                except urllib.error.HTTPError as e:
+                    if attempt == 1 and not a.recent and not refreshed and e.code in (400, 401, 403):
+                        refreshed = True
+                        self._c.refresh_urls(self._e)
+                        continue
+                    self._c.log(f"附件 {a.name} 下載失敗：HTTP {e.code}")
+                except Exception as e:
+                    self._c.log(f"附件 {a.name} 下載失敗：{e}")
+                dest.unlink(missing_ok=True)
+                break
+        return out
 
     def set_session(self, session_id: str, reset: bool = False):
         self._c.hub.call("POST", "/v1/sessions", {
@@ -288,6 +389,24 @@ class HandlerFailure(Exception):
 
 
 Handler = Callable[[Event, Context], Optional[str]]
+
+
+def _download(url: Optional[str], dest: Path, limit: int) -> int:
+    """Fetch a signed URL into dest. No hub credential goes with it."""
+    if not url:
+        raise ValueError("no download link")
+    n = 0
+    req = urllib.request.Request(url, headers={"User-Agent": VERSION})
+    with urllib.request.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
+        while True:
+            chunk = r.read(65536)
+            if not chunk:
+                break
+            n += len(chunk)
+            if n > limit:
+                raise ValueError(f"larger than the {limit} bytes it should be")
+            f.write(chunk)
+    return n
 
 
 def sender_label(sender: dict) -> str:
@@ -315,7 +434,8 @@ def channel_context(event: Event, first_turn: bool) -> str:
             body = (r.get("body") or "").replace("\n", " ")
             if r.get("truncated"):
                 body += "…"
-            lines.append(f"- {sender_label(r.get('sender') or {})}：{no_mentions(body)}")
+            files = attachment_note([Attachment(a) for a in r.get("attachments") or []])
+            lines.append(f"- {sender_label(r.get('sender') or {})}：{no_mentions(body)}{(' ' + files) if files else ''}")
     if others:
         if event.can_wake_bots:
             if first_turn or event.sender.get("kind") == "agent":
@@ -341,13 +461,21 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
     argv = shlex.split(command)
 
     def handle(event: Event, ctx: Context) -> Optional[str]:
+        files = ctx.download_attachments()
+        outbox = Path(ctx.tempdir()) / "out"
+        outbox.mkdir(exist_ok=True)
         env = dict(os.environ,
                    BOTDLE_CHANNEL_ID=event.channel["id"], BOTDLE_CHANNEL=event.channel["name"],
                    BOTDLE_SESSION_ID=event.session_id or "", BOTDLE_EVENT_ID=str(event.id),
                    BOTDLE_SENDER=event.sender.get("display_name") or "",
                    BOTDLE_HOP=str(event.hop), BOTDLE_HOP_LIMIT=str(event.hop_limit),
                    BOTDLE_BOTS=",".join(b["handle"] for b in event.other_bots),
-                   BOTDLE_CONTEXT=channel_context(event, event.session_id is None))
+                   BOTDLE_CONTEXT=channel_context(event, event.session_id is None),
+                   BOTDLE_ATTACHMENTS=json.dumps([
+                       {"path": a.local_path, "name": a.name, "mime": a.mime, "size": a.size,
+                        "recent": a.recent, "from": sender_label(a.sender) if a.recent else sender_label(event.sender)}
+                       for a in files], ensure_ascii=False),
+                   BOTDLE_OUTBOX=str(outbox))
         try:
             p = subprocess.run(argv, input=event.text, capture_output=True, text=True,
                                timeout=timeout, env=env)
@@ -357,6 +485,9 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
             raise HandlerFailure("agent_not_running", f"command not found: {argv[0]}")
         if p.returncode != 0:
             raise HandlerFailure("other", (p.stderr or "")[-500:] or f"exit {p.returncode}")
+        for f in sorted(outbox.iterdir()):
+            if f.is_file():
+                ctx.attach(str(f))
         out = p.stdout.strip()
         return out or None
 
@@ -439,6 +570,8 @@ def agent_prompt(event: "Event", first_turn: bool, raw: bool = False) -> str:
     if raw:
         return event.text
     line = f"{sender_label(event.sender)}：{event.text}"
+    if event.attachments:
+        line += " " + attachment_note(event.attachments)
     ctx = channel_context(event, first_turn)
     if ctx:
         line = ctx + "\n\n" + line
@@ -623,11 +756,56 @@ class Connector:
         self.hub.call("POST", f"/v1/events/{event_id}/status",
                       {"state": state, "reason": reason, "detail": detail or {}})
 
-    def reply(self, event_id: int, text: str) -> dict:
-        return self.hub.call("POST", "/v1/messages", {
-            "reply_to_event_id": event_id, "body": text,
-            "idempotency_key": f"reply:{event_id}",
-        })
+    def reply(self, event_id: int, text: str, attachments: Optional[list] = None) -> dict:
+        body = {"reply_to_event_id": event_id, "body": text, "idempotency_key": f"reply:{event_id}"}
+        if attachments:
+            body["attachments"] = attachments
+        return self.hub.call("POST", "/v1/messages", body)
+
+    def refresh_urls(self, ev: Event):
+        """Fresh download links for an event's own files (the old ones expire)."""
+        res = self.hub.call("POST", f"/v1/events/{ev.id}/attachments", {})
+        urls = {a.get("path"): a.get("url") for a in res.get("attachments") or []}
+        for a in ev.attachments:
+            a.url = urls.get(a.path) or a.url
+
+    def upload(self, event_id: int, files: list) -> tuple:
+        """Upload ctx.attach() files for a reply. Returns (attachments, note):
+        files the hub won't take (type, size) are left out and named in note."""
+        done, skipped = [], []
+        for f in files:
+            name = f["name"]
+            mime = f.get("mime") or ATTACH_TYPES.get(Path(name).suffix.lower()) or ATTACH_TYPES.get(Path(f["file"]).suffix.lower())
+            try:
+                size = os.path.getsize(f["file"])
+            except OSError:
+                skipped.append(f"{name}（找不到檔案）")
+                continue
+            if mime not in ATTACH_TYPES.values():
+                skipped.append(f"{name}（只能附 png、jpeg、webp、gif、mp4、webm）")
+                continue
+            if size > ATTACH_LIMIT[mime.split("/")[0]]:
+                skipped.append(f"{name}（超過 {ATTACH_LIMIT[mime.split('/')[0]] // 1048576} MB）")
+                continue
+            try:
+                slot = self.hub.call("POST", "/v1/attachments",
+                                     {"reply_to_event_id": event_id, "name": name, "mime": mime, "size": size})
+            except HubError as e:
+                if e.status in (400, 403):
+                    skipped.append(f"{name}（{e.message}）")
+                    continue
+                raise
+            with open(f["file"], "rb") as fh:
+                req = urllib.request.Request(slot["upload_url"], data=fh.read(), method=slot.get("method", "PUT"))
+            for k, v in (slot.get("headers") or {"Content-Type": mime}).items():
+                req.add_header(k, v)
+            with urllib.request.urlopen(req, timeout=300) as r:
+                r.read()
+            done.append(slot["attachment"])
+        note = ("（沒有附上：" + "、".join(skipped) + "）") if skipped else ""
+        if skipped:
+            self.log(f"事件 {event_id} 的附件沒有送出：{'、'.join(skipped)}")
+        return done, note
 
     def disconnect(self):
         try:
@@ -638,12 +816,13 @@ class Connector:
     # -- processing ---------------------------------------------------------
     def process(self, raw: dict):
         ev = Event(raw)
+        ctx = Context(self, ev)
         self.busy.set()
         try:
             self.report(ev.id, "accepted")
             self.report(ev.id, "processing")
             try:
-                text = self.handler(ev, Context(self, ev))
+                text = self.handler(ev, ctx)
             except HandlerFailure as f:
                 self.report(ev.id, "failed", f.reason, {"message": f.message[:500]})
                 self.log(f"事件 {ev.id} 失敗：{f.reason} {f.message[:200]}")
@@ -654,12 +833,17 @@ class Connector:
                 self.log(f"事件 {ev.id} 處理錯誤：{e!r}")
                 self.journal.finish(ev.id)
                 return
-            if text:
-                r = self.reply(ev.id, text)
+            files, skipped = self.upload(ev.id, ctx.files) if ctx.files else ([], "")
+            if skipped:
+                text = f"{text}\n\n{skipped}" if text else skipped
+            if text or files:
+                r = self.reply(ev.id, text or "", files)
                 note = "（重送，已去重）" if r.get("duplicate") else ""
-                self.log(f"已回覆事件 {ev.id} → 訊息 {r['message_id']}{note}")
+                extra = f"，附件 {len(files)} 個" if files else ""
+                self.log(f"已回覆事件 {ev.id} → 訊息 {r['message_id']}{extra}{note}")
             self.journal.finish(ev.id)
         finally:
+            ctx.cleanup()
             self.busy.clear()
 
     def resume_pending(self):
