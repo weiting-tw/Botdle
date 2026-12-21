@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const S = {
   session: null, workspace: null, channels: [], agents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [],
-  pending: null, realtime: null, connect: null, openSteps: new Set(), panelOpen: false,
+  pending: null, realtime: null, connect: null, openSteps: new Set(), openManage: new Set(), panelOpen: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -222,7 +222,9 @@ function renderBots() {
         : "還沒連上：把「＋ 新增 bot」給的那段話貼給它。"));
     }
     if (live.length) {
-      const manage = el("details", { class: "manage" }, el("summary", {}, "管理"));
+      // Keep 管理 open across the live re-renders.
+      const manage = el("details", { class: "manage", ontoggle: (e) => { if (e.target.open) S.openManage.add(a.id); else S.openManage.delete(a.id); } }, el("summary", {}, "管理"));
+      if (S.openManage.has(a.id)) manage.open = true;
       for (const c of live) {
         manage.append(el("div", { class: "conn" },
           el("span", { class: "muted" }, `連線 ${String(c.id).slice(0, 8)}${c.version ? ` · 版本 ${c.version}` : ""}${c.paired_at ? ` · ${ago(c.paired_at)}連上` : ""}`),
@@ -251,6 +253,12 @@ function renderChannelHead() {
   $("channel-panel").hidden = !S.panelOpen || !ch;
   $("channel-gear").setAttribute("aria-expanded", String(S.panelOpen));
   $("channel-gear").textContent = S.panelOpen ? "✕ 收起設定" : "⚙ 頻道設定";
+  // Don't rebuild the settings under someone's finger (typing a hop limit).
+  const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input, select");
+  if (!busy) renderChannelPanel(ch, inIds, inBots);
+  renderMentionChips(inBots);
+}
+function renderChannelPanel(ch, inIds, inBots) {
   const box = $("channel-bots"); box.replaceChildren(el("div", { class: "muted small" }, inBots.length ? "頻道裡的 bot（按 × 移出）：" : "這個頻道還沒有 bot。"));
   for (const a of inBots) {
     const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
@@ -272,6 +280,8 @@ function renderChannelHead() {
     sel.addEventListener("change", () => sel.value && addBot(sel.value));
     box.append(sel);
   }
+}
+function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
   for (const a of inBots) {
     chips.append(el("button", { type: "button", onclick: () => mention(a.handle) }, `@${a.handle}`));
@@ -369,7 +379,14 @@ let refreshTimer = null;
 function refreshSoon(all = false) {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(async () => {
-    try { if (all) await loadWorkspace(); await loadChannel(); renderAll(); } catch (e) { console.error(e); }
+    try {
+      if (all) await loadWorkspace();
+      await loadChannel();
+      // Skip the re-render when nothing changed, so buttons don't move
+      // under a finger and open panels stay as they are.
+      const sig = JSON.stringify([S.channelId, S.channels, S.agents, S.connectors, S.members, S.messages, S.log, S.deliveries]);
+      if (sig !== S.sig) { S.sig = sig; renderAll(); }
+    } catch (e) { console.error(e); }
   }, 150);
 }
 function subscribe() {
