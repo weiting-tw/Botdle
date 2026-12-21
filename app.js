@@ -405,9 +405,32 @@ async function connectAgain() {
   $("connect-handle").value = c.handle; $("connect-name").value = c.display_name || c.handle;
   await createConnect();
 }
-async function copyText(text, what) {
-  try { await navigator.clipboard.writeText(text); toast(`已複製${what}`); }
-  catch (_) { toast("沒辦法自動複製，請長按選取文字。"); }
+// Copy that works on phones too: the Clipboard API where allowed, otherwise
+// a hidden textarea and execCommand("copy"). The button itself says 已複製.
+function legacyCopy(text) {
+  const ta = el("textarea", { readonly: true, style: "position:fixed;top:0;left:0;opacity:0;font-size:16px" });
+  ta.value = text;
+  document.body.append(ta);
+  ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+  ta.remove();
+  return ok;
+}
+async function copyText(text, what, btn) {
+  let ok = false;
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch (_) { ok = false; }
+  if (!ok) ok = legacyCopy(text);
+  if (btn) {
+    const label = btn.dataset.label || btn.textContent;
+    btn.dataset.label = label;
+    btn.textContent = ok ? "已複製 ✓" : "請長按下方文字複製";
+    btn.classList.toggle("done", ok);
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.textContent = label; btn.classList.remove("done"); }, 2500);
+  }
+  toast(ok ? `已複製${what}` : "沒辦法自動複製，請長按文字選取後複製。");
+  return ok;
 }
 
 function slug(s) { return (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot"; }
@@ -504,14 +527,15 @@ $("pair-cancel").addEventListener("click", pairCancel);
 $("add-hosted-echo").addEventListener("click", addHostedEcho);
 $("connect-form").addEventListener("submit", createConnect);
 $("connect-again").addEventListener("click", connectAgain);
-$("connect-copy").addEventListener("click", () => copyText($("connect-cmd").textContent, "指令"));
-$("connect-copy-prompt").addEventListener("click", () => copyText($("connect-prompt").textContent, "給 agent 的話"));
+for (const [btn, box, what] of [["connect-copy", "connect-cmd", "指令"], ["connect-copy-prompt", "connect-prompt", "給 agent 的話"], ["mcp-copy", "mcp-url", "網址"]]) {
+  $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
+  $(box).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
+}
 $("connect-run").addEventListener("change", () => {
   if (!S.connect?.code) return;
   $("connect-cmd").textContent = connectCommand(S.connect.code);
   $("connect-prompt").textContent = agentPrompt(S.connect.code);
 });
-$("mcp-copy").addEventListener("click", () => copyText(MCP_URL, "網址"));
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; });
 $("mcp-url").textContent = MCP_URL;
