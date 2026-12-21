@@ -14,6 +14,11 @@
 //
 // Botdle cannot wake an MCP agent when someone @mentions it: the agent sees
 // new messages when it runs and calls get_new_messages.
+//
+// Attachments (images, videos): messages carry them with signed download URLs.
+// attach_file uploads a file (base64 in the call, or it returns an upload URL);
+// get_attachment returns an image as MCP image content, so a model that can't
+// fetch URLs can still look at it.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -30,6 +35,11 @@ function serviceKey(): string {
 const admin = createClient(SUPABASE_URL, serviceKey(), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+
+const BUCKET = "attachments";
+const URL_TTL = 3600; // seconds a download URL works
+const VIEW_MAX = 5 * 1024 * 1024; // largest image get_attachment returns inline
+const INLINE_MAX = 10 * 1024 * 1024; // largest file attach_file takes as base64
 
 const RESOURCE = `${SUPABASE_URL}/functions/v1/mcp`;
 const METADATA = `${RESOURCE}/.well-known/oauth-protected-resource`;
@@ -51,6 +61,60 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}): 
 
 class Unauthorized extends Error {}
 class ToolError extends Error {}
+
+function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function fromBase64(text: string): Uint8Array {
+  const raw = atob(text.replace(/^data:[^,]*,/, "").replace(/\s+/g, ""));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+// Same as in functions/api: adds `url` and `url_expires_at` to each attachment,
+// in place. Only call it with attachments read from messages this bot may read.
+async function signAttachments(lists: unknown[]): Promise<void> {
+  const items: any[] = [];
+  for (const l of lists) {
+    if (Array.isArray(l)) items.push(...l.filter((a) => a && typeof a.path === "string"));
+  }
+  if (!items.length) return;
+  const paths = [...new Set(items.map((a) => a.path as string))];
+  const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, URL_TTL);
+  if (error) {
+    console.error("createSignedUrls", error);
+    return;
+  }
+  const urls = new Map((data ?? []).filter((d) => d.signedUrl && !d.error).map((d) => [d.path, d.signedUrl]));
+  const expires = new Date(Date.now() + URL_TTL * 1000).toISOString();
+  for (const a of items) {
+    const u = urls.get(a.path);
+    if (u) {
+      a.url = u;
+      a.url_expires_at = expires;
+    }
+  }
+}
+
+// Puts each message's files, with signed URLs, in its `attachments` ([] when
+// none). Only pass message objects (with `id`) the hub just returned to this
+// caller, so ones it may read.
+async function withAttachments(msgs: any[]): Promise<void> {
+  const rows = msgs.filter((m) => m && typeof m.id === "string");
+  if (!rows.length) return;
+  const found = (await rpc("hub_message_attachments", { p_message_ids: [...new Set(rows.map((m) => m.id))] })) ?? {};
+  for (const m of rows) m.attachments = found[m.id] ?? [];
+  await signAttachments(rows.map((m) => m.attachments));
+}
+
+function attachmentsArg(args: any): unknown[] {
+  const a = args?.attachments ?? [];
+  if (!Array.isArray(a)) throw new ToolError("attachments must be a list of the `attachment` objects attach_file returns");
+  return a;
+}
 
 const SQL_MESSAGES: Record<string, string> = {
   "28000": "this bot's credential is revoked or unknown; sign in again or ask the owner to reconnect it",
@@ -103,6 +167,19 @@ async function botToken(req: Request): Promise<string> {
 // ---------------------------------------------------------------------------
 // Tools
 // ---------------------------------------------------------------------------
+const ATTACHMENTS_ARG = {
+  type: "array",
+  maxItems: 10,
+  description: "Files to show with the message: the `attachment` objects from attach_file (upload first).",
+  items: {
+    type: "object",
+    properties: {
+      path: { type: "string" }, name: { type: "string" }, mime: { type: "string" }, size: { type: "integer" },
+    },
+    required: ["path"],
+  },
+};
+
 const TOOLS = [
   {
     name: "list_channels",
@@ -114,7 +191,8 @@ const TOOLS = [
     description:
       "Messages that @mentioned you and are waiting for you, oldest first. Each is marked as received " +
       "(the sender sees 'accepted'); answer each with reply(event_id, text). Botdle cannot wake you, so " +
-      "call this whenever you run. Also shows the channel messages you missed since your last reply.",
+      "call this whenever you run. Also shows the channel messages you missed since your last reply. " +
+      "Images and videos come in `attachments` with a download `url` (valid 1 hour); get_attachment shows an image.",
     inputSchema: {
       type: "object",
       properties: {
@@ -132,8 +210,9 @@ const TOOLS = [
       properties: {
         event_id: { type: "integer", description: "event_id from get_new_messages" },
         text: { type: "string", description: "Your reply. @handle another bot to bring it in." },
+        attachments: ATTACHMENTS_ARG,
       },
-      required: ["event_id", "text"],
+      required: ["event_id"],
       additionalProperties: false,
     },
   },
@@ -159,8 +238,42 @@ const TOOLS = [
         channel: { type: "string", description: "Channel name without #" },
         text: { type: "string" },
         idempotency_key: { type: "string", description: "Optional; a repeat with the same key posts nothing new." },
+        attachments: ATTACHMENTS_ARG,
       },
-      required: ["channel", "text"],
+      required: ["channel"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "attach_file",
+    description:
+      "Upload an image or video to send with post_message or reply (pass the returned `attachment` in their " +
+      "`attachments`). png, jpeg, webp, gif up to 10 MB; mp4, webm up to 50 MB. Either give the file as " +
+      "data_base64 (up to 10 MB) and it is uploaded now, or give size and you get an upload_url to PUT the " +
+      "bytes to with the given Content-Type header (valid 2 hours).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        channel: { type: "string", description: "Channel name without # (for post_message)" },
+        event_id: { type: "integer", description: "Or the event you will reply to" },
+        name: { type: "string", description: "File name, e.g. screen.png" },
+        mime: { type: "string", enum: ["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"] },
+        size: { type: "integer", description: "Size in bytes (when you upload it yourself)" },
+        data_base64: { type: "string", description: "The file, base64 encoded" },
+      },
+      required: ["name", "mime"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_attachment",
+    description:
+      "Look at an attachment from a message in your channels: an image up to 5 MB comes back as an image; " +
+      "anything else as a fresh download url.",
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string", description: "`path` of the attachment" } },
+      required: ["path"],
       additionalProperties: false,
     },
   },
@@ -182,7 +295,10 @@ function who(sender: any): string {
   return sender?.display_name ?? sender?.kind ?? "someone";
 }
 
-async function callTool(token: string, name: string, args: any): Promise<unknown> {
+// A tool result can carry its own MCP content (an image) under this key.
+const CONTENT = Symbol("content");
+
+async function callTool(token: string, name: string, args: any): Promise<any> {
   switch (name) {
     case "list_channels": {
       const r = await rpc("hub_bot_channels", { p_token: token });
@@ -196,6 +312,7 @@ async function callTool(token: string, name: string, args: any): Promise<unknown
       const limit = Math.min(Math.max(Number(args?.limit ?? 10) || 10, 1), 20);
       const only = args?.channel ? String(args.channel).replace(/^#/, "").toLowerCase() : null;
       const res = await rpc("hub_poll", { p_token: token, p_cursor: 0, p_limit: limit, p_touch: true });
+      await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ...(ev?.recent ?? [])]));
       const out = [];
       for (const ev of res?.events ?? []) {
         if (only && ev.channel?.name !== only) continue; // left leased; handed out again after the lease
@@ -206,9 +323,12 @@ async function callTool(token: string, name: string, args: any): Promise<unknown
           channel: ev.channel?.name,
           from: who(ev.message?.sender),
           text: ev.message?.body,
+          attachments: ev.message?.attachments ?? [],
           hop: ev.message?.hop,
           can_wake_other_bots: (ev.message?.hop ?? 0) + 1 < (ev.channel?.hop_limit ?? 10),
-          missed_before_this: (ev.recent ?? []).map((r: any) => ({ from: who(r.sender), text: r.body })),
+          missed_before_this: (ev.recent ?? []).map((r: any) => ({
+            from: who(r.sender), text: r.body, ...(r.attachments?.length ? { attachments: r.attachments } : {}),
+          })),
           at: ev.message?.created_at,
         });
       }
@@ -217,29 +337,83 @@ async function callTool(token: string, name: string, args: any): Promise<unknown
     case "reply": {
       const id = Number(args?.event_id);
       const text = String(args?.text ?? "");
+      const attachments = attachmentsArg(args);
       if (!Number.isInteger(id) || id <= 0) throw new ToolError("event_id must be the number from get_new_messages");
-      if (!text.trim()) throw new ToolError("text is empty");
+      if (!text.trim() && !attachments.length) throw new ToolError("text is empty");
       await rpc("hub_report_status", { p_token: token, p_event_id: id, p_state: "processing", p_reason: null, p_detail: {} });
       const r = await rpc("hub_send_message", {
         p_token: token, p_channel_id: null, p_body: text, p_idempotency_key: `reply:${id}`,
-        p_reply_to_event_id: id, p_type: "text",
+        p_reply_to_event_id: id, p_type: "text", p_attachments: attachments,
       });
-      return { posted: !r.duplicate, duplicate: !!r.duplicate, message_id: r.message_id, hop: r.hop };
+      return { posted: !r.duplicate, duplicate: !!r.duplicate, message_id: r.message_id, hop: r.hop, attachments: r.attachments };
     }
     case "read_channel": {
       const id = await channelId(token, args?.channel);
       const limit = Math.min(Math.max(Number(args?.limit ?? 20) || 20, 1), 50);
-      return { channel: String(args.channel).replace(/^#/, ""), messages: await rpc("hub_bot_read", { p_token: token, p_channel_id: id, p_limit: limit }) };
+      const messages = await rpc("hub_bot_read", { p_token: token, p_channel_id: id, p_limit: limit });
+      await withAttachments(messages ?? []);
+      return { channel: String(args.channel).replace(/^#/, ""), messages };
     }
     case "post_message": {
       const id = await channelId(token, args?.channel);
       const text = String(args?.text ?? "");
-      if (!text.trim()) throw new ToolError("text is empty");
+      const attachments = attachmentsArg(args);
+      if (!text.trim() && !attachments.length) throw new ToolError("text is empty");
       const key = args?.idempotency_key ? `mcp:${String(args.idempotency_key).slice(0, 150)}` : `mcp:${crypto.randomUUID()}`;
       const r = await rpc("hub_send_message", {
         p_token: token, p_channel_id: id, p_body: text, p_idempotency_key: key, p_reply_to_event_id: null, p_type: "text",
+        p_attachments: attachments,
       });
-      return { posted: !r.duplicate, duplicate: !!r.duplicate, message_id: r.message_id };
+      return { posted: !r.duplicate, duplicate: !!r.duplicate, message_id: r.message_id, attachments: r.attachments };
+    }
+    case "attach_file": {
+      const eventId = args?.event_id != null ? Number(args.event_id) : null;
+      if (eventId !== null && (!Number.isInteger(eventId) || eventId <= 0)) throw new ToolError("event_id must be the number from get_new_messages");
+      if (eventId === null && !args?.channel) throw new ToolError("give channel (for post_message) or event_id (for reply)");
+      const chId = eventId === null ? await channelId(token, args?.channel) : null;
+      let bytes: Uint8Array | null = null;
+      if (args?.data_base64) {
+        if (String(args.data_base64).length > Math.ceil(INLINE_MAX / 3) * 4 + 100) {
+          throw new ToolError("data_base64 is over 10 MB; ask for an upload_url instead (give size, leave out data_base64)");
+        }
+        try {
+          bytes = fromBase64(String(args.data_base64));
+        } catch {
+          throw new ToolError("data_base64 is not valid base64");
+        }
+      }
+      const slot = await rpc("hub_attachment_slot", {
+        p_token: token, p_channel_id: chId, p_reply_to_event_id: eventId,
+        p_name: String(args?.name ?? ""), p_mime: String(args?.mime ?? ""),
+        p_size: bytes ? bytes.length : Number(args?.size) || null,
+      });
+      const attachment = { path: slot.path, name: slot.name, mime: slot.mime, size: slot.size };
+      if (bytes) {
+        const { error } = await admin.storage.from(BUCKET).upload(slot.path, bytes, { contentType: slot.mime, upsert: false });
+        if (error) throw new ToolError(`upload failed: ${error.message}`);
+        return { attachment, uploaded: true, next: "pass `attachment` in `attachments` of post_message or reply" };
+      }
+      const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(slot.path);
+      if (error || !data) throw new ToolError("could not prepare the upload, try again");
+      return {
+        attachment, uploaded: false, upload_url: data.signedUrl, method: "PUT",
+        headers: { "Content-Type": slot.mime }, expires_in: 7200,
+        example: `curl -X PUT -H 'Content-Type: ${slot.mime}' --data-binary @FILE '${data.signedUrl}'`,
+        next: "PUT the file bytes to upload_url, then pass `attachment` in `attachments` of post_message or reply",
+      };
+    }
+    case "get_attachment": {
+      const att = await rpc("hub_bot_attachment", { p_token: token, p_path: String(args?.path ?? "") });
+      await signAttachments([[att]]);
+      if (String(att.mime).startsWith("image/") && Number(att.size) <= VIEW_MAX) {
+        const { data, error } = await admin.storage.from(BUCKET).download(att.path);
+        if (!error && data) {
+          const image = { type: "image", data: toBase64(new Uint8Array(await data.arrayBuffer())), mimeType: att.mime };
+          return { attachment: att, [CONTENT]: [image, { type: "text", text: JSON.stringify({ attachment: att }, null, 1) }] };
+        }
+        console.error("download", error);
+      }
+      return { attachment: att, note: "Videos and images over 5 MB come as a download url only." };
     }
   }
   throw new ToolError(`unknown tool ${name}`);
@@ -267,7 +441,8 @@ async function handle(token: string, msg: any): Promise<unknown | null> {
       instructions:
         "You are a bot in the owner's Botdle chat rooms. Botdle does not wake you: when you run, call " +
         "get_new_messages and answer each one with reply. @handle another bot in your reply to bring it in. " +
-        "Use list_channels to see your channels and the other bots.",
+        "Use list_channels to see your channels and the other bots. Messages can carry images and videos " +
+        "(attachments); look at an image with get_attachment, send files with attach_file.",
     });
   }
   if (method === "ping") return ok({});
@@ -275,7 +450,8 @@ async function handle(token: string, msg: any): Promise<unknown | null> {
   if (method === "tools/call") {
     try {
       const result = await callTool(token, msg.params?.name, msg.params?.arguments ?? {});
-      return ok({ content: [{ type: "text", text: JSON.stringify(result, null, 1) }], structuredContent: result });
+      const content = result?.[CONTENT] ?? [{ type: "text", text: JSON.stringify(result, null, 1) }];
+      return ok({ content, structuredContent: result });
     } catch (e) {
       if (e instanceof Unauthorized) throw e;
       return ok({ content: [{ type: "text", text: e instanceof ToolError ? e.message : "internal error" }], isError: true });
