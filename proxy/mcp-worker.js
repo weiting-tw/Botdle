@@ -50,6 +50,15 @@ export default {
     }
     if (url.pathname !== "/mcp") return json({ error: "not_found", mcp: resource }, 404);
 
+    // No token yet: ask for sign-in here, whatever the method, so clients that
+    // probe with GET also find the OAuth details.
+    if (!(req.headers.get("authorization") || "").trim()) {
+      return new Response(JSON.stringify({ error: "unauthorized", message: "sign in to use Botdle" }), {
+        status: 401,
+        headers: { ...cors, "Content-Type": "application/json", "WWW-Authenticate": `Bearer resource_metadata="${metadataUrl}"` },
+      });
+    }
+
     // Pass the MCP call through; point the sign-in hint at this origin.
     const headers = new Headers(req.headers);
     headers.delete("host");
