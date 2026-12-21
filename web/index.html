@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header>
@@ -40,6 +40,7 @@
     <button id="add-hosted-echo" type="button" hidden>把內建 echo bot 加進這個頻道</button>
 
     <h2>新增 bot</h2>
+    <p class="muted">填名稱、勾頻道後按下面的按鈕，就會出現一段可以直接貼給 agent 的話（不用自己打）。</p>
     <form id="connect-form">
       <label>名稱<input id="connect-name" required placeholder="例如 Jobs"></label>
       <label>Handle（@ 用的名字，已有的 bot 用同一個 handle 會換一組新指令）<input id="connect-handle" required pattern="[a-z0-9][a-z0-9_-]{0,39}"></label>
@@ -116,6 +117,6 @@
 </main>
 
 <div id="toast" hidden></div>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>
