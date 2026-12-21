@@ -50,7 +50,7 @@ const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString("zh-TW", { hour:
 function ago(iso) {
   if (!iso) return "從未";
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return `${s} 秒前`;
+  if (s < 60) return "1 分鐘內";
   if (s < 3600) return `${Math.round(s / 60)} 分鐘前`;
   if (s < 86400) return `${Math.round(s / 3600)} 小時前`;
   return `${Math.round(s / 86400)} 天前`;
@@ -384,7 +384,10 @@ function refreshSoon(all = false) {
       await loadChannel();
       // Skip the re-render when nothing changed, so buttons don't move
       // under a finger and open panels stay as they are.
-      const sig = JSON.stringify([S.channelId, S.channels, S.agents, S.connectors, S.members, S.messages, S.log, S.deliveries]);
+      // Polls touch last_poll_at every few seconds; only a change you can
+      // see (health, the minute shown in 「最後回應」) counts.
+      const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
+      const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries]);
       if (sig !== S.sig) { S.sig = sig; renderAll(); }
     } catch (e) { console.error(e); }
   }, 150);
@@ -417,6 +420,7 @@ async function send(e) {
   const body = $("body").value.trim();
   if (!body) return;
   $("body").value = "";
+  renderMessages.first = true; // your own message: always scroll down to it
   try {
     must(await sb.from("messages").insert({
       workspace_id: S.workspace.id, channel_id: S.channelId, sender_kind: "human",
