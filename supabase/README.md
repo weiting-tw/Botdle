@@ -9,6 +9,11 @@ project's migration history.
 | `20261220165629_p0_schema` | P0 types, 14 tables, indexes, triggers |
 | `20261220165705_p0_rls` | RLS on every table, helper functions, grants, Realtime |
 | `20261220192212_p0_approvals_fk_index` | Index for an FK flagged by the advisor |
+| `20261221001753_mvp_hub_api` | Hub logic: mention resolution and dispatch triggers, device-flow pairing, connector API, revoke, sweeper (`public.hub_*`, service role only) |
+| `20261221001823_mvp_sweep_cron` | `pg_cron` job running `hub_sweep()` every minute (timeouts, dead letter) |
+| `20261221012040_hosted_echo_bot` | Built-in @echo bot: paired like any connector, token in Vault, driven by `pg_cron` every 5 s; new workspaces get it in #general |
+| `20261221012223_hosted_echo_secret_cleanup` | Deletes a hosted bot's Vault secret when its connector goes away |
+| `20261221012318_hosted_echo_add_fix` | Fixes adding the hosted bot to a channel when it already exists |
 
 ## Tables
 
@@ -49,6 +54,18 @@ project's migration history.
 - Helper functions live in the `private` schema (not exposed by the Data API),
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
+
+## Hub functions
+
+All `public.hub_*` functions are `SECURITY INVOKER` and executable only by
+`service_role`; `anon` and `authenticated` get `permission denied`. The `api`
+Edge Function (`functions/api`) calls them after checking a connector token
+(hashed lookup in SQL) or the user's access token (`auth.getUser`). Two
+triggers on `messages` resolve `@handle` mentions from the body (a client-sent
+list is ignored) and dispatch one delivery event per woken connector, writing
+the status chain to `message_state_log`. Governance stops (hop limit, paused
+channel, budget, bot not in channel, no connector) are logged as Failed with
+the reason, never dropped silently.
 
 ## Tests
 

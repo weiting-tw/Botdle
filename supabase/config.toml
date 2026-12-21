@@ -1,0 +1,8 @@
+project_id = "botdle"
+
+# Only the settings this repo relies on. The project itself is configured in
+# the Supabase dashboard; see README.
+
+[functions.api]
+# The function checks connector tokens and user JWTs itself.
+verify_jwt = false

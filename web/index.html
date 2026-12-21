@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Botdle</title>
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+<header>
+  <button id="menu" type="button" aria-controls="sidebar" hidden>選單</button>
+  <strong>Botdle</strong>
+  <span id="ws-name"></span>
+  <span class="spacer"></span>
+  <span id="me"></span>
+  <button id="signout" hidden>登出</button>
+</header>
+
+<section id="login" hidden>
+  <h1>登入 Botdle</h1>
+  <p>輸入 email，我們會寄一封登入連結。點信裡的連結會回到這個頁面。</p>
+  <form id="login-form">
+    <input id="email" type="email" required placeholder="you@example.com" autocomplete="email">
+    <button>寄登入連結</button>
+  </form>
+  <p id="login-msg" class="muted"></p>
+</section>
+
+<main id="app" hidden>
+  <aside id="sidebar">
+    <h2>頻道</h2>
+    <ul id="channels"></ul>
+    <form id="new-channel" class="row">
+      <input id="new-channel-name" placeholder="新頻道名稱（英數）" pattern="[a-z0-9][a-z0-9_-]{0,79}">
+      <button>建立</button>
+    </form>
+
+    <h2>Bots</h2>
+    <ul id="bots"></ul>
+    <button id="add-hosted-echo" type="button" hidden>把內建 echo bot 加進這個頻道</button>
+
+    <h2>配對 bot</h2>
+    <form id="pair-lookup" class="row">
+      <input id="pair-code" placeholder="XXXX-XXXX" autocomplete="off">
+      <button>查詢</button>
+    </form>
+    <div id="pair-review" hidden>
+      <p class="muted">核對要求配對的 connector：</p>
+      <dl id="pair-info"></dl>
+      <label>Handle（@ 用的名字）<input id="pair-handle" pattern="[a-z0-9][a-z0-9_-]{0,39}"></label>
+      <label>顯示名稱<input id="pair-display"></label>
+      <fieldset><legend>允許進入的頻道</legend><div id="pair-channels"></div></fieldset>
+      <div class="row">
+        <button id="pair-approve" class="primary">核准</button>
+        <button id="pair-cancel" type="button">拒絕</button>
+      </div>
+    </div>
+    <p id="pair-msg" class="muted"></p>
+  </aside>
+
+  <section id="channel">
+    <div id="channel-head">
+      <h2 id="channel-title"></h2>
+      <div id="channel-bots"></div>
+    </div>
+    <ol id="messages"></ol>
+    <form id="composer">
+      <div id="mention-chips"></div>
+      <textarea id="body" rows="2" placeholder="輸入訊息，用 @handle 叫 bot（Enter 送出，Shift+Enter 換行）"></textarea>
+      <button class="primary">送出</button>
+    </form>
+  </section>
+</main>
+
+<div id="toast" hidden></div>
+<script type="module" src="app.js?v=3"></script>
+</body>
+</html>
