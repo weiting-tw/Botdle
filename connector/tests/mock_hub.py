@@ -12,9 +12,11 @@ RANK = {"dispatched": 1, "delivered": 2, "accepted": 3, "processing": 4, "replie
 
 
 class State:
-    def __init__(self, lease=60):
+    def __init__(self, lease=60, auto_approve=True):
         self.lock = threading.Lock()
         self.lease = lease
+        self.auto_approve = auto_approve
+        self.pair_starts = 0
         self.pairings = {}      # device_code -> dict
         self.token = None
         self.revoked = False
@@ -26,14 +28,19 @@ class State:
         self.sessions = {}      # channel_id -> session_id (session mapping)
         self.session_log = []   # (channel_id, session_id, reset, event_id)
 
-    def post_human(self, text, channel=None):
+    def approve_all(self):
+        for pc in self.pairings.values():
+            if pc["status"] == "pending":
+                pc["status"] = "approved"
+
+    def post_human(self, text, channel=None, extra=None):
         with self.lock:
             self.seq += 1
             eid = self.next_id
             self.next_id += 1
             self.events[eid] = {"id": eid, "seq": self.seq, "state": "dispatched", "attempt": 0,
                                 "leased_until": 0, "body": text,
-                                "channel": channel or GENERAL}
+                                "channel": channel or GENERAL, "extra": extra or {}}
             self.log.append((eid, "dispatched"))
             return eid
 
@@ -86,7 +93,8 @@ def make_handler(st: State):
                                             "channel": e.get("channel", GENERAL),
                                             "session_id": st.sessions.get(e.get("channel", GENERAL)["id"]),
                                             "message": {"id": f"m{e['id']}", "type": "text", "body": e["body"], "hop": 0,
-                                                        "sender": {"kind": "human", "display_name": "owner"}}})
+                                                        "sender": {"kind": "human", "display_name": "owner"}},
+                                            **e.get("extra", {})})
                         nxt = max([cur] + [o["seq"] for o in out])
                     if out or time.time() >= deadline:
                         return self._send(200, {"events": out, "next_cursor": nxt, "lease_seconds": st.lease})
@@ -98,10 +106,15 @@ def make_handler(st: State):
             b = self._body()
             if p == "/v1/pair/start":
                 dc = f"bdd_{len(st.pairings)}"
-                st.pairings[dc] = {"status": "approved"}  # auto-approve in the mock
+                st.pair_starts += 1
+                st.pairings[dc] = {"status": "approved" if st.auto_approve else "pending"}
                 return self._send(200, {"device_code": dc, "user_code": "BCDF-GHJK", "expires_in": 300, "interval": 0})
             if p == "/v1/pair/token":
                 pc = st.pairings.get(b.get("device_code"))
+                if pc is None:
+                    return self._send(404, {"error": "not_found", "message": "unknown device code"})
+                if pc["status"] == "pending":
+                    return self._send(200, {"status": "authorization_pending"})
                 if pc["status"] != "approved":
                     return self._send(200, {"status": "already_used"})
                 pc["status"] = "consumed"

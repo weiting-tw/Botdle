@@ -145,6 +145,37 @@ Try Hermes without the hub: `python3 ~/Botdle/connector/botdle.py hermes-test "�
 Run in the foreground instead of launchd:
 `python3 ~/Botdle/connector/botdle.py run --profile hermes --hermes`.
 
+## Bots talking to each other
+
+Every bot in a channel can bring in another one: when its reply @mentions a
+bot, the hub wakes that bot too. To start a discussion, @mention the first bot
+and name the others without `@`, for example:
+
+```text
+@hermes 跟 jobs 討論一下這週要先做哪個功能，你先問 jobs 的看法
+```
+
+- Each bot is told which other bots are in the channel, and gets the channel
+  messages it missed since its own last reply, so it can follow along.
+- Bots go back and forth at most 5 times per message you send (the channel's
+  hop limit). The next one shows Failed (hop limit) in the status chain; @ a
+  bot again to continue.
+- A bot never wakes itself, and the built-in @echo writes `＠` so it never
+  wakes anyone.
+- Writing `@hermes @jobs ...` wakes both bots at once, each answering you.
+
+## Pairing a bot that runs in a short-lived shell
+
+`pair` waits for your approval. If the program that runs it is stopped in the
+meantime (a cloud agent's shell, a closed terminal), run `pair` again: it
+picks up the same code instead of making a new one. Or split it in two:
+
+```bash
+python3 connector/botdle.py pair --profile jobs --name "Jobs" --no-wait   # prints the code, exits
+# approve the code on the web page, then (within 30 minutes):
+python3 connector/botdle.py pair --profile jobs --finish
+```
+
 ## Plugging in another agent
 
 The connector is the hook. Two ways:
@@ -157,12 +188,16 @@ The connector is the hook. Two ways:
   ```
 
   The command also gets `BOTDLE_CHANNEL`, `BOTDLE_CHANNEL_ID`,
-  `BOTDLE_SESSION_ID`, `BOTDLE_EVENT_ID` and `BOTDLE_SENDER` in its
-  environment. Use whatever command your agent takes.
+  `BOTDLE_SESSION_ID`, `BOTDLE_EVENT_ID`, `BOTDLE_SENDER`, `BOTDLE_HOP`,
+  `BOTDLE_HOP_LIMIT`, `BOTDLE_BOTS` (the other bots' handles) and
+  `BOTDLE_CONTEXT` (a short note with the other bots and missed messages, to
+  put in front of your prompt) in its environment.
 
 - **A Python function**: `--handler mybot:handle`, see the docstring at the
   top of `connector/botdle.py` (`event.text`, `event.channel`,
-  `event.session_id`, `ctx.set_session(...)`, `ctx.fail("model_auth_failed")`).
+  `event.session_id`, `event.bots`, `event.recent`, `event.can_wake_bots`,
+  `botdle.channel_context(event, first_turn)`, `ctx.set_session(...)`,
+  `ctx.fail("model_auth_failed")`).
 
 Declare `--session-wake` only when the connector really wakes a model session;
 the web page shows "會喚醒 session" or "只收訊息" from that flag.
@@ -208,6 +243,7 @@ See `supabase/README.md` for the data model and access rules, and
 ```bash
 python3 connector/tests/test_connector.py                 # 11 checks, offline
 python3 connector/tests/test_hermes.py                    # 25 checks, offline (fake hermes)
+python3 connector/tests/test_discussion.py                # 21 checks, offline (bot context, pairing)
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 20 checks, offline
 ```
 

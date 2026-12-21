@@ -14,6 +14,7 @@ project's migration history.
 | `20261221012040_hosted_echo_bot` | Built-in @echo bot: paired like any connector, token in Vault, driven by `pg_cron` every 5 s; new workspaces get it in #general |
 | `20261221012223_hosted_echo_secret_cleanup` | Deletes a hosted bot's Vault secret when its connector goes away |
 | `20261221012318_hosted_echo_add_fix` | Fixes adding the hosted bot to a channel when it already exists |
+| `20261221111444_bot_discussion` | Events carry the channel's bots, hop limit and missed messages; approved pairing codes exchangeable for 30 minutes; hosted echo writes ＠ |
 
 ## Tables
 
