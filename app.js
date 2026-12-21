@@ -11,7 +11,17 @@ const S = {
   session: null, workspace: null, channels: [], agents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [],
   pending: null, realtime: null, connect: null, openSteps: new Set(), openManage: new Set(), panelOpen: false,
+  // Attachments: files picked in the composer, signed download URLs by path
+  // ({url, exp} or {failed, exp}), and the <img>/<video> shown for each path,
+  // reused across re-renders so a playing video keeps playing.
+  files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), sending: false,
 };
+// What the hub accepts (it checks again).
+const ATTACH_LIMIT = {
+  "image/png": 10 << 20, "image/jpeg": 10 << 20, "image/webp": 10 << 20, "image/gif": 10 << 20,
+  "video/mp4": 50 << 20, "video/webm": 50 << 20,
+};
+const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`;
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -34,6 +44,11 @@ function toast(msg, ms = 3500) {
 function friendly(err) {
   const raw = String(err?.message || err || "");
   const table = [
+    [/file type .* is not allowed|which is not allowed/i, "只能附 png、jpeg、webp、gif 圖片或 mp4、webm 影片"],
+    [/MB limit/i, "檔案太大：圖片最多 10 MB，影片最多 50 MB"],
+    [/was not uploaded|upload did not finish/i, "附件沒有上傳完成，請再送一次"],
+    [/at most 10 attachments/i, "一則訊息最多 10 個附件"],
+    [/cannot post in this channel/i, "你不能在這個頻道發言"],
     [/failed to fetch|networkerror|load failed|network request failed/i, "連不到伺服器，檢查網路後再試一次"],
     [/sign in again|jwt|unauthorized|invalid claim/i, "登入過期了，請重新整理頁面再登入"],
     [/rate limit|too many|security purposes/i, "寄太多次了，請過幾分鐘再試（每小時只能寄幾封登入信）"],
@@ -328,12 +343,84 @@ function renderMessages() {
     const li = el("li", { class: `msg ${m.sender_kind}` },
       el("span", { class: "who" }, who),
       el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop ? ` · bot 第 ${m.hop} 輪` : "")),
-      el("div", { class: "text" }, m.body));
+      m.body ? el("div", { class: "text" }, m.body) : null,
+      m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null);
     const chain = chainFor(m);
     if (chain) li.append(chain);
     ol.append(li);
   }
   if (atBottom || renderMessages.first) { ol.scrollTop = ol.scrollHeight; renderMessages.first = false; }
+}
+// One attachment: an image (opens full size), a video player, or a name chip
+// while its link is on the way. Built with DOM APIs only; only allowed image
+// and video types, and only links signed by this project's Storage, are shown.
+function attachmentView(a) {
+  const kind = ATTACH_LIMIT[a.mime] ? a.mime.split("/")[0] : null;
+  const u = S.urls.get(a.path);
+  if (!kind || !u?.url || !u.url.startsWith(SIGNED_PREFIX)) {
+    const why = !kind ? "（不支援的格式）" : u?.failed ? "（無法載入）" : "";
+    return el("span", { class: "file-chip muted", title: a.name }, `${kind === "video" ? "🎬" : "🖼"} ${a.name}${why}`);
+  }
+  let node = S.media.get(a.path);
+  if (!node) {
+    // A link that stopped working (expired) is signed again once; twice is a failure.
+    const onerror = () => {
+      S.media.delete(a.path);
+      const n = (S.mediaErrors.get(a.path) ?? 0) + 1;
+      S.mediaErrors.set(a.path, n);
+      if (n >= 2) S.urls.set(a.path, { failed: true, exp: Date.now() + 60000 }); else S.urls.delete(a.path);
+      renderMessages();
+      ensureUrls();
+    };
+    node = kind === "image"
+      ? el("a", { href: u.url, target: "_blank", rel: "noopener noreferrer", title: a.name },
+          el("img", { src: u.url, alt: a.name, loading: "lazy", onerror }))
+      : el("video", { src: u.url, controls: true, preload: "metadata", playsinline: true, title: a.name, onerror });
+    S.media.set(a.path, node);
+  }
+  return node;
+}
+// Ask the hub for download links of the shown messages' files that have none.
+async function ensureUrls() {
+  const now = Date.now();
+  const missing = (a) => {
+    if (S.media.has(a.path)) return false;
+    const u = S.urls.get(a.path);
+    return !u || u.exp - now < (u.failed ? 0 : 5 * 60 * 1000);
+  };
+  const need = S.messages.filter((m) => (m.attachments ?? []).some(missing));
+  if (!need.length || ensureUrls.busy) return;
+  ensureUrls.busy = true;
+  try {
+    const r = await hub("/owner/attachments/urls", { message_ids: need.map((m) => m.id).slice(-200) });
+    const exp = now + (r.expires_in ?? 3600) * 1000;
+    for (const m of need) {
+      for (const a of m.attachments ?? []) {
+        if (r.urls?.[a.path]) S.urls.set(a.path, { url: r.urls[a.path], exp });
+        else if (missing(a)) S.urls.set(a.path, { failed: true, exp: now + 60000 });
+      }
+    }
+    renderMessages();
+  } catch (e) { console.error(e); } finally { ensureUrls.busy = false; }
+}
+const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+function renderFiles() {
+  const box = $("attach-list");
+  box.hidden = !S.files.length;
+  box.replaceChildren(...S.files.map((f, i) => el("span", { class: "pill big" },
+    `${f.type.startsWith("video/") ? "🎬" : "🖼"} ${f.name} · ${mb(f.size)}`, " ",
+    el("button", { type: "button", class: "x", title: `移除 ${f.name}`, "aria-label": `移除 ${f.name}`,
+      onclick: () => { S.files.splice(i, 1); renderFiles(); } }, "×"))));
+}
+function addFiles(list) {
+  for (const f of list) {
+    const lim = ATTACH_LIMIT[f.type];
+    if (!lim) { toast(`${f.name}：只能附 png、jpeg、webp、gif 圖片或 mp4、webm 影片`); continue; }
+    if (f.size > lim) { toast(`${f.name} 太大：圖片最多 10 MB，影片最多 50 MB`); continue; }
+    if (S.files.length >= 10) { toast("一則訊息最多 10 個附件"); break; }
+    S.files.push(f);
+  }
+  renderFiles();
 }
 function renderConnectChannels() {
   const box = $("connect-channels");
@@ -391,6 +478,7 @@ function refreshSoon(all = false) {
       const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
       const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries]);
       if (sig !== S.sig) { S.sig = sig; renderAll(); }
+      ensureUrls();
     } catch (e) { console.error(e); }
   }, 150);
 }
@@ -412,6 +500,7 @@ async function openChannel(id) {
   renderAll();
   subscribe();
   $("messages").scrollTop = $("messages").scrollHeight;
+  ensureUrls();
 }
 
 // ---------------------------------------------------------------------------
@@ -420,16 +509,35 @@ async function openChannel(id) {
 async function send(e) {
   e.preventDefault();
   const body = $("body").value.trim();
-  if (!body) return;
-  $("body").value = "";
+  const files = S.files.slice();
+  if ((!body && !files.length) || S.sending) return;
+  const btn = $("send-btn");
+  S.sending = true; btn.disabled = true;
+  $("body").value = ""; S.files = []; renderFiles();
   renderMessages.first = true; // your own message: always scroll down to it
   try {
+    // Same flow as a bot: ask the hub for an upload slot, upload, then name
+    // the files in the message (the database checks them again).
+    const attachments = [];
+    for (const [i, f] of files.entries()) {
+      btn.textContent = `上傳 ${i + 1}/${files.length}…`;
+      const slot = await hub("/owner/attachments", { channel_id: S.channelId, name: f.name, mime: f.type, size: f.size });
+      const { error } = await sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f, { contentType: f.type });
+      if (error) throw error;
+      attachments.push(slot.attachment);
+    }
     must(await sb.from("messages").insert({
       workspace_id: S.workspace.id, channel_id: S.channelId, sender_kind: "human",
       sender_user_id: S.session.user.id, body, idempotency_key: crypto.randomUUID(),
+      ...(attachments.length ? { attachments } : {}),
     }));
     refreshSoon();
-  } catch (err) { $("body").value = body; toast(`送出失敗：${friendly(err)}`); }
+  } catch (err) {
+    $("body").value = body; S.files = files; renderFiles();
+    toast(`送出失敗：${friendly(err)}`);
+  } finally {
+    S.sending = false; btn.disabled = false; btn.textContent = "送出";
+  }
 }
 async function newChannel(e) {
   e.preventDefault();
@@ -725,6 +833,7 @@ $("login-form").addEventListener("submit", async (e) => {
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
+$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
 $("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
 $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
