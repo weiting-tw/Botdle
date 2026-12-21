@@ -7,7 +7,8 @@ lets you test the whole loop without any model key.
 
     python3 botdle.py pair --name "Echo Bot"          # shows a code to approve on the web page
     python3 botdle.py run --echo                      # built-in echo bot
-    python3 botdle.py run --command "hermes chat -q"  # any CLI: message on stdin, reply on stdout
+    python3 botdle.py run --hermes                    # Hermes on this machine, one session per channel
+    python3 botdle.py run --command "mybot --stdin"   # any CLI: message on stdin, reply on stdout
     python3 botdle.py run --handler mybot:handle      # a Python function (see Handler below)
 
 Handler contract (the hook where Hermes or another agent plugs in):
@@ -34,7 +35,9 @@ import argparse
 import importlib
 import json
 import os
+import re
 import shlex
+import shutil
 import signal
 import stat
 import subprocess
@@ -280,6 +283,126 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
     return handle
 
 
+# ---------------------------------------------------------------------------
+# Hermes (NousResearch hermes-agent) on this machine
+# ---------------------------------------------------------------------------
+_SESSION_LINE = re.compile(r"^\s*session_id:\s*(\S+)\s*$", re.MULTILINE)
+_SESSION_GONE = re.compile(r"session not found|no session found", re.IGNORECASE)
+_AUTH_FAIL = re.compile(r"api[ _-]?key|unauthori[sz]ed|\b401\b|authentication|invalid.*credential|not logged in",
+                        re.IGNORECASE)
+_BUSY = re.compile(r"open in another hermes|already owned|session is busy", re.IGNORECASE)
+
+
+def find_hermes(explicit: Optional[str] = None) -> Optional[str]:
+    """Locate the hermes CLI: --hermes-bin, $HERMES_BIN, PATH, then the
+    installer's default ~/.local/bin (launchd starts with a short PATH)."""
+    for cand in (explicit, os.environ.get("HERMES_BIN")):
+        if cand:
+            return cand
+    found = shutil.which("hermes")
+    if found:
+        return found
+    for p in (Path.home() / ".local" / "bin" / "hermes", Path("/opt/homebrew/bin/hermes"),
+              Path("/usr/local/bin/hermes")):
+        if p.exists():
+            return str(p)
+    return None
+
+
+class HermesResult:
+    def __init__(self, code: int, reply: str, session_id: Optional[str], stderr: str):
+        self.code, self.reply, self.session_id, self.stderr = code, reply, session_id, stderr
+
+
+class HermesRunner:
+    """Runs one Hermes turn: `hermes [-p profile] chat -Q --query=<prompt>
+    --source botdle [--resume <session>]`. In quiet mode Hermes prints the
+    reply on stdout and `session_id: <id>` on stderr, and the exit code says
+    whether the turn completed (0), failed (1) or was interrupted (130)."""
+
+    def __init__(self, binary: str, profile: Optional[str] = None, extra: str = "",
+                 source: str = "botdle", timeout: int = 600, cwd: Optional[str] = None):
+        self.binary, self.profile, self.source = binary, profile, source
+        self.extra = shlex.split(extra) if extra else []
+        self.timeout = timeout
+        self.cwd = cwd or str(Path.home())
+
+    def argv(self, prompt: str, resume: Optional[str]) -> list:
+        a = [self.binary]
+        if self.profile:
+            a += ["-p", self.profile]
+        a += ["chat", "-Q"]
+        if self.source:
+            a += ["--source", self.source]
+        if resume:
+            a += ["--resume", resume]
+        # --query=... keeps a message that starts with "-" from reading as a flag.
+        return a + self.extra + ["--query=" + prompt]
+
+    def run(self, prompt: str, resume: Optional[str] = None, env: Optional[dict] = None) -> HermesResult:
+        try:
+            p = subprocess.run(self.argv(prompt, resume), stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=self.timeout, env=env, cwd=self.cwd)
+        except subprocess.TimeoutExpired:
+            raise HandlerFailure("session_busy_timeout", f"Hermes 超過 {self.timeout} 秒沒有回覆")
+        except (FileNotFoundError, PermissionError):
+            raise HandlerFailure("agent_not_running", f"找不到 Hermes：{self.binary}")
+        if p.returncode == 2 and "unrecognized arguments" in p.stderr and "--source" in p.stderr and self.source:
+            # Older Hermes without --source: drop it for good and try again.
+            self.source = ""
+            return self.run(prompt, resume, env)
+        ids = _SESSION_LINE.findall(p.stderr or "")
+        return HermesResult(p.returncode, (p.stdout or "").strip(), ids[-1] if ids else None, p.stderr or "")
+
+
+def hermes_prompt(event: "Event", first_turn: bool, raw: bool = False) -> str:
+    if raw:
+        return event.text
+    who = event.sender.get("display_name") or event.sender.get("agent_handle") or "someone"
+    if event.sender.get("kind") == "agent" and event.sender.get("agent_handle"):
+        who = f"@{event.sender['agent_handle']}（bot）"
+    line = f"{who}：{event.text}"
+    if not first_turn:
+        return line
+    return (f"[Botdle] 你是 Botdle 聊天室 #{event.channel.get('name')} 的成員，有人 @ 你時會收到訊息，"
+            "你的回覆會直接貼回這個頻道。同一個頻道的對話會延續在這個 session。\n\n" + line)
+
+
+def hermes_handler(runner: HermesRunner, raw: bool = False, log=print) -> Handler:
+    """Each Botdle channel gets its own Hermes session: the first message
+    starts one, the hub stores channel -> session, later messages resume it.
+    A session Hermes no longer has is replaced and marked session_reset."""
+
+    def handle(event: Event, ctx: Context) -> Optional[str]:
+        env = dict(os.environ,
+                   BOTDLE_CHANNEL_ID=event.channel["id"], BOTDLE_CHANNEL=event.channel.get("name") or "",
+                   BOTDLE_EVENT_ID=str(event.id), BOTDLE_SENDER=event.sender.get("display_name") or "")
+        prev = event.session_id
+        res = runner.run(hermes_prompt(event, prev is None, raw), prev, env)
+        reset = False
+        if prev and res.code != 0 and _SESSION_GONE.search(res.stderr):
+            log(f"Hermes 找不到 session {prev}，為 #{event.channel.get('name')} 開新的")
+            res = runner.run(hermes_prompt(event, True, raw), None, env)
+            reset = True
+        if res.code != 0:
+            tail = res.stderr.strip()[-500:] or f"hermes exit {res.code}"
+            if _AUTH_FAIL.search(res.stderr):
+                raise HandlerFailure("model_auth_failed", tail)
+            if _BUSY.search(res.stderr):
+                raise HandlerFailure("session_busy_timeout", tail)
+            raise HandlerFailure("other", tail)
+        if res.session_id and (res.session_id != prev or reset):
+            # New channel, replaced session, or Hermes compressed into a new id.
+            ctx.set_session(res.session_id, reset=reset)
+        elif not res.session_id:
+            log("Hermes 沒有印出 session_id，這個頻道下次會開新的 session")
+        if not res.reply:
+            raise HandlerFailure("other", "Hermes 完成了這一輪但沒有回覆文字")
+        return res.reply
+
+    return handle
+
+
 def load_handler(spec: str) -> Handler:
     mod, _, fn = spec.partition(":")
     sys.path.insert(0, os.getcwd())
@@ -418,6 +541,8 @@ def cmd_pair(a):
     caps = [c for c in (a.capabilities or "").split(",") if c]
     if a.echo and "echo" not in caps:
         caps.append("echo")
+    if a.hermes:
+        caps += [c for c in ("hermes", "session_wake") if c not in caps]
     if a.session_wake and "session_wake" not in caps:
         caps.append("session_wake")
     start = hub.call("POST", "/v1/pair/start", {
@@ -445,7 +570,8 @@ def cmd_pair(a):
                     "name": a.name, "capabilities": caps,
                 })
                 print(f"配對完成：@{r['agent']['handle']}。憑證存在 {'系統鑰匙圈' if where == 'keyring' else CONFIG_DIR / (a.profile + '.json')}。")
-                print(f"接著執行：python3 botdle.py run --profile {a.profile}" + (" --echo" if a.echo else ""))
+                print(f"接著執行：python3 botdle.py run --profile {a.profile}"
+                      + (" --echo" if a.echo else " --hermes" if a.hermes else ""))
                 return 0
             print(f"配對沒有完成：{st}")
             return 2
@@ -457,10 +583,22 @@ def cmd_pair(a):
         return 130
 
 
+def make_hermes_runner(a) -> HermesRunner:
+    binary = find_hermes(a.hermes_bin)
+    if not binary:
+        raise SystemExit("找不到 hermes 指令。請用 --hermes-bin 指定完整路徑（在終端機跑 `command -v hermes` 可查）。")
+    return HermesRunner(binary, profile=a.hermes_profile, extra=a.hermes_args or "",
+                        timeout=a.timeout, cwd=a.hermes_cwd)
+
+
 def cmd_run(a):
     prof = load_profile(a.profile)
     if a.echo:
         handler = echo_handler
+    elif a.hermes or (not a.command and not a.handler and "hermes" in (prof.get("capabilities") or [])):
+        runner = make_hermes_runner(a)
+        print(f"使用 Hermes：{' '.join(shlex.quote(x) for x in runner.argv('<訊息>', None))}")
+        handler = hermes_handler(runner, raw=a.hermes_raw)
     elif a.command:
         handler = command_handler(a.command, a.timeout)
     elif a.handler:
@@ -480,7 +618,8 @@ def cmd_run(a):
         c.run()
     except Revoked as e:
         print(f"Hub 拒絕這個憑證（已撤銷或無效）：{e.message}。要重新使用請再配對一次。")
-        return 3
+        # Under launchd/systemd exit 0 so the supervisor does not restart a dead credential.
+        return 0 if a.service else 3
     except KeyboardInterrupt:
         pass
     finally:
@@ -500,10 +639,29 @@ def cmd_status(a):
     return 0
 
 
+def cmd_hermes_test(a):
+    """Call Hermes once, without the hub, to check this machine can reach it."""
+    runner = make_hermes_runner(a)
+    print("執行：" + " ".join(shlex.quote(x) for x in runner.argv(a.text, a.resume)))
+    res = runner.run(a.text, a.resume)
+    print(f"exit {res.code}，session_id {res.session_id or '（沒有）'}")
+    print(res.reply or "（沒有回覆文字）")
+    if res.code != 0:
+        print(res.stderr.strip()[-1500:], file=sys.stderr)
+    return 0 if res.code == 0 and res.reply else 1
+
+
 def cmd_forget(a):
     forget_profile(a.profile)
     print("已刪除本機憑證與狀態。Hub 端的撤銷請在網頁上按「撤銷」。")
     return 0
+
+
+def add_hermes_flags(p):
+    p.add_argument("--hermes-bin", default=None, help="path to the hermes CLI (default: PATH, ~/.local/bin)")
+    p.add_argument("--hermes-profile", default=None, help="Hermes profile (hermes -p NAME)")
+    p.add_argument("--hermes-args", default=None, help='extra `hermes chat` options, e.g. "-m MODEL"')
+    p.add_argument("--hermes-cwd", default=None, help="working directory for Hermes (default: home)")
 
 
 def main(argv=None):
@@ -518,6 +676,8 @@ def main(argv=None):
     pp.add_argument("--web", default=os.environ.get("BOTDLE_WEB", "https://weiting-tw.github.io/Botdle"))
     pp.add_argument("--capabilities", default="", help="comma separated, e.g. chat,cron")
     pp.add_argument("--echo", action="store_true", help="declare the built-in echo capability")
+    pp.add_argument("--hermes", action="store_true",
+                    help="this connector runs Hermes (declares hermes + session_wake)")
     pp.add_argument("--session-wake", action="store_true",
                     help="declare that this connector wakes a real model session")
     pp.set_defaults(fn=cmd_pair)
@@ -527,13 +687,25 @@ def main(argv=None):
     g.add_argument("--echo", action="store_true", help="built-in echo bot (no model)")
     g.add_argument("--command", help="CLI to run per message (stdin -> stdout)")
     g.add_argument("--handler", help="python handler, module:function")
-    pr.add_argument("--timeout", type=int, default=600, help="seconds per --command run")
+    g.add_argument("--hermes", action="store_true", help="Hermes on this machine, one session per channel")
+    add_hermes_flags(pr)
+    pr.add_argument("--hermes-raw", action="store_true",
+                    help="send only the message text, without the sender name and the first-turn note")
+    pr.add_argument("--service", action="store_true",
+                    help="running under launchd/systemd: exit 0 when the credential is revoked")
+    pr.add_argument("--timeout", type=int, default=600, help="seconds per --command or Hermes run")
     pr.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25)")
     pr.add_argument("--hub", default=None)
     pr.set_defaults(fn=cmd_run)
 
     ps = sub.add_parser("status", parents=[common], help="show the local profile and journal")
     ps.set_defaults(fn=cmd_status)
+    ph = sub.add_parser("hermes-test", help="call Hermes once without the hub")
+    ph.add_argument("text", nargs="?", default="你好，請用一句話回覆，確認你收得到。")
+    ph.add_argument("--resume", default=None, help="Hermes session id to continue")
+    ph.add_argument("--timeout", type=int, default=600)
+    add_hermes_flags(ph)
+    ph.set_defaults(fn=cmd_hermes_test)
     pf = sub.add_parser("forget", parents=[common], help="delete the local credential and state")
     pf.set_defaults(fn=cmd_forget)
 
