@@ -7,6 +7,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
+GENERAL = {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"}
 RANK = {"dispatched": 1, "delivered": 2, "accepted": 3, "processing": 4, "replied": 5, "failed": 9}
 
 
@@ -22,14 +23,17 @@ class State:
         self.messages = []      # bot replies
         self.log = []           # (event_id, state)
         self.next_id = 1
+        self.sessions = {}      # channel_id -> session_id (session mapping)
+        self.session_log = []   # (channel_id, session_id, reset, event_id)
 
-    def post_human(self, text):
+    def post_human(self, text, channel=None):
         with self.lock:
             self.seq += 1
             eid = self.next_id
             self.next_id += 1
             self.events[eid] = {"id": eid, "seq": self.seq, "state": "dispatched", "attempt": 0,
-                                "leased_until": 0, "body": text}
+                                "leased_until": 0, "body": text,
+                                "channel": channel or GENERAL}
             self.log.append((eid, "dispatched"))
             return eid
 
@@ -79,8 +83,8 @@ def make_handler(st: State):
                                 e["attempt"] += 1
                                 e["leased_until"] = now + st.lease
                                 out.append({"event_id": e["id"], "seq": e["seq"], "attempt": e["attempt"],
-                                            "channel": {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"},
-                                            "session_id": None,
+                                            "channel": e.get("channel", GENERAL),
+                                            "session_id": st.sessions.get(e.get("channel", GENERAL)["id"]),
                                             "message": {"id": f"m{e['id']}", "type": "text", "body": e["body"], "hop": 0,
                                                         "sender": {"kind": "human", "display_name": "owner"}}})
                         nxt = max([cur] + [o["seq"] for o in out])
@@ -116,6 +120,9 @@ def make_handler(st: State):
             if p == "/v1/disconnect":
                 return self._send(200, {"ok": True})
             if p == "/v1/sessions":
+                with st.lock:
+                    st.sessions[b["channel_id"]] = b["session_id"]
+                    st.session_log.append((b["channel_id"], b["session_id"], bool(b.get("reset")), b.get("event_id")))
                 return self._send(200, {"session_id": b.get("session_id")})
             if p == "/v1/events/ack":
                 res = []

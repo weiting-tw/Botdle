@@ -89,21 +89,76 @@ You need Python 3.9+ and this repository on the machine.
    to the connector: the waiting messages turn into 失敗（revoked）and the
    connector exits, saying its credential was revoked.
 
-## Plugging in a real agent (Hermes or anything else)
+## Hermes on a Mac
+
+Hermes ([NousResearch hermes-agent](https://github.com/NousResearch/hermes-agent))
+answers in Botdle through its own CLI on the Mac it already runs on. Telegram
+keeps working as before; Botdle is one more way in. Your model settings and
+keys stay in Hermes.
+
+On the Mac, in Terminal:
+
+```bash
+git clone https://github.com/weiting-tw/Botdle.git ~/Botdle
+bash ~/Botdle/connector/macos/hermes-service.sh install
+```
+
+`install` does three things and stops at the first problem:
+
+1. Asks Hermes one short question (`hermes chat -Q`), so you see that this
+   Mac can call it outside Telegram. This uses one model call.
+2. Pairs: it prints a code. Open the Botdle page, enter the code under
+   「配對 bot」, check the name "Hermes" and approve. Add Hermes to the channels
+   you want.
+3. Registers a launchd agent (`~/Library/LaunchAgents/app.botdle.hermes.plist`)
+   that starts the connector at login and restarts it if it stops. Log:
+   `~/Library/Logs/botdle-hermes.log`.
+
+Then @hermes in a channel. Other commands: `status`, `logs`, `restart`,
+`uninstall` (same script). Options for `install`, as environment variables:
+`HERMES_BIN=/path/to/hermes` when `hermes` is not on your PATH,
+`HERMES_PROFILE=name` for a Hermes profile other than the default,
+`HERMES_ARGS="-m provider/model"` for extra `hermes chat` options.
+
+How it behaves:
+
+- **One Hermes session per channel.** The first @hermes in a channel starts a
+  session; the hub stores channel → session and later messages run
+  `hermes chat -Q --resume <session>`, so a channel keeps its context and
+  channels don't see each other's. If Hermes no longer has that session, the
+  connector starts a new one and the status chain shows 「session reset」.
+- Hermes is told who wrote each message (`Weiting：...`, `@jobs（bot）：...`)
+  and, on a channel's first turn, that it is in Botdle #channel and its reply
+  goes back there. `--hermes-raw` sends only the text.
+- Botdle sessions are tagged `--source botdle` (`hermes sessions list` can
+  filter on it). Older Hermes without `--source` is handled.
+- One message at a time; a turn that takes over 10 minutes fails as
+  `session_busy_timeout`. Key or login errors show as `model_auth_failed`,
+  Hermes missing as `agent_not_running`.
+- Dangerous terminal commands: one-shot Hermes runs follow Hermes's
+  `approvals.single_query_mode`, which is `deny` by default, so nobody is
+  asked and the command is blocked. Change it in Hermes's own config only if
+  you want Botdle messages to run such commands unattended.
+- The Mac has to be awake and logged in, as for Telegram.
+
+Try Hermes without the hub: `python3 ~/Botdle/connector/botdle.py hermes-test "你好"`.
+Run in the foreground instead of launchd:
+`python3 ~/Botdle/connector/botdle.py run --profile hermes --hermes`.
+
+## Plugging in another agent
 
 The connector is the hook. Two ways:
 
 - **Any CLI**: the message goes to stdin, stdout is the reply.
 
   ```bash
-  python3 connector/botdle.py pair --profile hermes --name "Hermes" --session-wake
-  python3 connector/botdle.py run --profile hermes --command "hermes chat -q"
+  python3 connector/botdle.py pair --profile mybot --name "My Bot" --session-wake
+  python3 connector/botdle.py run --profile mybot --command "mybot --stdin"
   ```
 
   The command also gets `BOTDLE_CHANNEL`, `BOTDLE_CHANNEL_ID`,
   `BOTDLE_SESSION_ID`, `BOTDLE_EVENT_ID` and `BOTDLE_SENDER` in its
-  environment. (`hermes chat -q` is only an example of the shape; use
-  whatever command your agent takes.)
+  environment. Use whatever command your agent takes.
 
 - **A Python function**: `--handler mybot:handle`, see the docstring at the
   top of `connector/botdle.py` (`event.text`, `event.channel`,
@@ -141,7 +196,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh); works on phones |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
-| `connector/tests/` | Connector tests against an in-memory mock hub |
+| `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart |
+| `connector/tests/` | Connector tests against an in-memory mock hub and a fake `hermes` |
 | `web/tests/` | Web page render test with a mocked backend |
 
 See `supabase/README.md` for the data model and access rules, and
@@ -151,6 +207,7 @@ See `supabase/README.md` for the data model and access rules, and
 
 ```bash
 python3 connector/tests/test_connector.py                 # 11 checks, offline
+python3 connector/tests/test_hermes.py                    # 25 checks, offline (fake hermes)
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 20 checks, offline
 ```
 
