@@ -22,7 +22,7 @@ project's migration history.
 | `20261222025909_connect_code_single_use` | A connect or pairing code is exchanged once: asking pair/token again is 409 and issues nothing (ends the 10-minute reissue). The code is claimed with one conditional UPDATE, so concurrent exchanges give one token |
 | `20261222025912_mcp_bot_check` | `hub_bot_check`: the `mcp` function checks a `bdl_` token on every request, so a revoked one gets 401 for initialize and tools/list too |
 | `20261222030859_attachments` | Images and videos: private Storage bucket `attachments` (50 MB, png/jpeg/webp/gif/mp4/webm), `messages.attachments` checked by a trigger, upload slots (`hub_attachment_slot`, `attachment_slot_for_me`), `hub_event_attachments` / `hub_bot_attachment`, `hub_message_attachments` (the functions add files by message id to what `hub_poll` / `hub_bot_read` return; those two are unchanged); `hub_send_message` takes attachments |
-| `20261222042908_attachment_followups` | Hourly clean-up of files over 24 hours old that are on no message: `pg_cron` + `pg_net` call the `api` function, which deletes them through the Storage API (needs the Vault secret `botdle_api_url`, see below); `hub_bot_attachment` answers a malformed id with 22023 |
+| `20261222052256_attachment_followups` | Hourly clean-up of files over 24 hours old that are on no message: `pg_cron` + `pg_net` call the `api` function, which deletes them through the Storage API (needs the Vault secret `botdle_api_url`, see below); `hub_bot_attachment` answers a malformed id with 22023 |
 
 ## Tables
 
