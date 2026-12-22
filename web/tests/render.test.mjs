@@ -18,7 +18,7 @@ const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
-  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS },
+  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS, human_only: true }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS },
     { id: "a5", handle: "never-on", display_name: "Never On", workspace_id: WS },
     { id: "a6", handle: "deleted-0123456789ab", deleted_handle: "old-bot", display_name: "Old Bot", workspace_id: WS, archived_at: iso(3000), deleted_at: iso(3000) }],
   connectors: [
@@ -69,15 +69,17 @@ globalThis.__mock = {
     storage: { from: (bucket) => ({ uploadToSignedUrl: async (p, token, file, opts) => { uploads.push({ bucket, p, token, file, opts }); return { data: { path: p }, error: null }; } }) },
   }),
 };
+const workspace = { id: WS, name: "My Botdle", owner_id: U };
 const hubCalls = [];
 const stored = {}; // signed URL -> bytes "Storage" serves
 globalThis.fetch = async (url, opts) => {
   if (url in stored) return new Response(stored[url]);
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
   const path = url.split("/functions/v1/api")[1];
-  const body = path === "/owner/bootstrap" ? { workspace: { id: WS, name: "My Botdle" } }
+  const body = path === "/owner/bootstrap" ? { workspace }
     : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
     : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
+    : path.endsWith("/human-only") ? { human_only: JSON.parse(opts.body).human_only, failed_events: 2 }
     : path === "/owner/hosted-echo" ? { created: false }
     : path === "/owner/attachments/urls" ? { urls: signedUrls, expires_in: 3600 }
     : path === "/owner/attachments" ? (() => { const b = JSON.parse(opts.body), p = `ws1/ch1/0000-${b.name}`;
@@ -157,6 +159,18 @@ globalThis.confirm = () => true;
 delBtns[0].click();
 await new Promise((r) => setTimeout(r, 50));
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
+const botLine = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.querySelector(".bot-head").textContent.includes(`@${h}`));
+check("only the human-only bot carries the label", d.querySelectorAll("#bots .bot-head .pill.warn[title]").length === 1 && botLine("muse").querySelector(".bot-head").textContent.includes("只聽真人"), botLine("muse").textContent);
+const humanOnly = (h) => botLine(h).querySelector("details.manage input.human-only");
+check("the owner sees the current setting on each bot", humanOnly("muse")?.checked === true && humanOnly("orca")?.checked === false && humanOnly("never-on")?.checked === false);
+humanOnly("orca").checked = true; humanOnly("orca").dispatchEvent(new w.Event("change"));
+await new Promise((r) => setTimeout(r, 50));
+check("ticking it calls the owner endpoint for that bot", hubCalls.some(([u, b]) => u.endsWith("/owner/agents/a4/human-only") && b.human_only === true));
+check("and says how many waiting messages failed", d.getElementById("toast").textContent.includes("@orca") && d.getElementById("toast").textContent.includes("2 則"), d.getElementById("toast").textContent);
+workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
+await new Promise((r) => setTimeout(r, 300));
+check("someone who is not the owner sees the label but no setting", botLine("orca").querySelector(".bot-head").textContent.includes("只聽真人") && !d.querySelector("input.human-only"), botLine("orca").textContent);
+workspace.owner_id = U;
 check("channel settings are folded until ⚙ is pressed", d.getElementById("channel-panel").hidden);
 d.getElementById("channel-gear").click();
 check("⚙ opens hop limit and bot list", !d.getElementById("channel-panel").hidden && d.getElementById("channel-gear").textContent.includes("收起"));
