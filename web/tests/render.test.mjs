@@ -54,7 +54,7 @@ let signedUrls = {}, slotMime = null; // slotMime: the type the hub answers with
 function builder(t) {
   const rows = () => { const r = structuredClone(tables[t] ?? []); return t === "messages" ? r.reverse() : r; };
   const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
-  for (const m of ["select", "eq", "is", "order", "limit", "gte", "delete"]) q[m] = () => q;
+  for (const m of ["select", "eq", "is", "order", "limit", "gte", "in", "delete"]) q[m] = () => q;
   q.insert = (row) => { inserts.push([t, row]); return q; };
   q.update = (row) => { updates.push([t, row]); q.then = (res, rej) => Promise.resolve({ data: [{ id: CH, ...row }], error: null }).then(res, rej); return q; };
   return q;
@@ -371,6 +371,71 @@ slotMime = "text/plain";
 d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
 await wait(100);
 check("a file is uploaded as the type the hub picked", uploads.length === 2 && uploads[0].file.type === "text/plain" && uploads[0].opts.contentType === "text/plain", JSON.stringify(uploads.map((u) => [u.file.type, u.opts])));
+
+// --- cards for task requests, task results and approval requests
+{
+const EVIL = `<img src=x onerror="globalThis.__xss=1"><script>globalThis.__xss=1</script><a href="javascript:1">x</a>`;
+const old = tables.messages;
+const card = (id) => [...d.querySelectorAll("#messages .msg")][tables.messages.findIndex((x) => x.id === id)];
+const pills = (id) => [...card(id).querySelectorAll(".card-head .pill")].map((x) => x.textContent).join("|");
+const route = (id) => card(id).querySelector(".card-route").textContent;
+const redraw = async () => { d.querySelector("#channels li").click(); await wait(); };
+const html = () => [...d.querySelectorAll("#messages .msg")].map((x) => x.outerHTML);
+await redraw();
+const plainBefore = html();
+const ask = (id, extra = {}) => ({ request_message_id: id, action_summary: `summary ${id}`, payload: {}, status: "pending", decided_by: null, decided_at: null, decision_note: null, expires_at: null, ...extra });
+const req = (id, body, agents, extra = {}) => ({ id, type: "task_request", sender_kind: "human", sender_user_id: U, body, mentioned_agent_ids: agents, created_at: iso(9), hop: 0, ...extra });
+const res = (id, body, extra = {}) => ({ id, type: "task_result", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(8), hop: 1, ...extra });
+const apr = (id, body = `summary ${id}`) => ({ id, type: "approval_request", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(7), hop: 1 });
+tables.agents.push({ id: "a7", handle: "evil", display_name: EVIL, workspace_id: WS, archived_at: iso(1), deleted_at: iso(1) });
+tables.messages = [...old,
+  req("t-wait", "@echo wait", [A]), req("t-work", "@echo work", [A]), req("t-fail", "@echo fail", [A]), req("t-time", "@echo time", [A]),
+  req("t-reply", "@echo reply", [A]), req("t-done", "@echo done", [A]), req("t-many", "@echo @muse both", [A, "a3"]), req("t-none", "nobody", []),
+  req("t-two", "@echo on two machines", [A]), req("t-other", "@echo from someone else", [A], { sender_user_id: "u2" }),
+  res("r-done", "all good", { reply_to_id: "t-done" }), res("r-old", "late", { reply_to_id: "not-loaded" }), res("r-free", "on its own"),
+  apr("p-wait"), apr("p-yes"), apr("p-no", "why I ask"), apr("p-late"), apr("p-expired"), apr("p-cancel"), apr("p-lost"),
+  req("x-req", EVIL, ["a7"]), res("x-res", EVIL, { reply_to_id: "x-req" }), apr("x-apr", EVIL),
+  { id: "s1", type: "status", sender_kind: "agent", sender_agent_id: A, body: "status line", created_at: iso(5), hop: 1 },
+  { id: "p1", type: "text", sender_kind: "human", sender_user_id: U, body: EVIL, created_at: iso(5), hop: 0 }];
+let logId = 1000;
+const logs = (id, ...states) => states.map((state) => ({ id: logId++, message_id: id, connector_id: C1, state, at: iso(5) }));
+tables.message_state_log.push(...logs("t-wait", "dispatched"), ...logs("t-work", "dispatched", "delivered", "accepted"), ...logs("t-fail", "dispatched", "failed"),
+  ...logs("t-time", "dispatched", "processing", "timeout"), ...logs("t-reply", "dispatched", "replied"), ...logs("t-done", "dispatched", "replied"), ...logs("t-many", "dispatched", "replied"),
+  ...logs("t-two", "dispatched", "accepted"), { id: logId++, message_id: "t-two", connector_id: C2, state: "failed", at: iso(5) },
+  { id: logId++, message_id: "t-many", state: "failed", reason_code: "not_in_channel", at: iso(5), detail: { agent_id: "a3" } });
+tables.approvals = [ask("p-wait", { expires_at: iso(-3600), payload: { cost: 5 } }), ask("p-yes", { status: "approved", decided_by: U, decided_at: iso(3) }),
+  ask("p-no", { status: "rejected", decided_by: "u2", decided_at: iso(3), decision_note: "too much" }), ask("p-late", { expires_at: iso(60) }),
+  ask("p-expired", { status: "expired" }), ask("p-cancel", { status: "cancelled" }),
+  ask("x-apr", { action_summary: EVIL, payload: { note: EVIL }, status: "rejected", decided_by: U, decided_at: iso(1), decision_note: EVIL })];
+const refresh = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await wait(400); };
+await refresh(); // reads the bots again too; the next one redraws only if something changed
+check("task request card: type, who to whom and the text", card("t-wait").querySelector(".card-head b")?.textContent === "任務請求"
+  && route("t-wait") === "你 → @echo" && card("t-wait").querySelector(".card .text").textContent === "@echo wait", card("t-wait").outerHTML);
+check("task request from another person", route("t-other") === "成員 → @echo", route("t-other"));
+const taskPills = ["t-wait", "t-work", "t-fail", "t-time", "t-reply", "t-done"].map(pills).join();
+check("task request status follows the delivery log and the result", taskPills === "待處理,處理中,失敗,逾時,已回覆,已交回結果", taskPills);
+check("a task for two bots shows each one's status", route("t-many") === "你 → @echo、@muse" && pills("t-many") === "@echo 已回覆|@muse 失敗", pills("t-many"));
+check("a bot on two machines counts as the one that got furthest", pills("t-two") === "處理中", pills("t-two"));
+check("a task for nobody says so", pills("t-none") === "沒有指定 bot" && route("t-none") === "你");
+check("task result card: type, who to whom, which task and the text", card("r-done").querySelector(".card-head b")?.textContent === "任務結果" && pills("r-done") === "已交回結果"
+  && route("r-done") === "@echo → 你" && card("r-done").querySelector(".card-about").textContent === "回應：@echo done" && card("r-done").querySelector(".card .text").textContent === "all good", card("r-done").outerHTML);
+check("a result whose task is not loaded, or that answers none", card("r-old").querySelector(".card-about").textContent === "回應較早的訊息" && route("r-old") === "@echo" && !card("r-free").querySelector(".card-about"));
+check("approval card: type, who to whom and what for", card("p-wait").querySelector(".card-head b")?.textContent === "核准請求" && route("p-wait") === "@echo → 擁有者或管理員"
+  && card("p-wait").querySelector(".card-action").textContent === "summary p-wait" && card("p-wait").querySelectorAll(".card .text").length === 1
+  && card("p-wait").querySelector("pre").textContent.includes('"cost": 5'), card("p-wait").outerHTML);
+const aprPills = ["p-wait", "p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].map(pills).join();
+check("approval status, overdue counted as expired", aprPills === "待核准,已核准,已拒絕,已過期,已過期,已取消,狀態不明", aprPills);
+check("a decision shows who and the note", card("p-yes").textContent.includes("你在 ") && card("p-no").textContent.includes("成員在 ") && card("p-no").textContent.includes("備註：too much") && card("p-no").textContent.includes("why I ask"), card("p-no").textContent);
+check("approval cards have no buttons", !d.querySelector("#messages .card button"));
+check("card content is never parsed as HTML", ["x-req", "x-res", "x-apr", "p1"].every((id) => !card(id).querySelector("img, script, a") && card(id).textContent.includes(EVIL)) && !globalThis.__xss
+  && route("x-req").includes(EVIL) && card("x-res").querySelector(".card-about").textContent.includes("<img") && card("x-apr").querySelector(".card-action").textContent === EVIL
+  && card("x-apr").textContent.includes(`備註：${EVIL}`) && JSON.parse(card("x-apr").querySelector("pre").textContent).note === EVIL, card("x-apr").outerHTML);
+check("text and status messages look the same as before", [...old.map((x) => x.id), "s1", "p1"].every((id) => !card(id).querySelector(".card"))
+  && plainBefore.length === old.length && html().slice(0, old.length).join() === plainBefore.join() && card("s1").querySelector(".text").outerHTML === '<div class="text">status line</div>');
+tables.approvals[0].status = "approved";
+await refresh();
+check("a changed approval is drawn on the next refresh", pills("p-wait") === "已核准", pills("p-wait"));
+}
 
 // --- pdf-view.html: the CSP allows its own script and PDF.js, nothing else
 const pv = fs.readFileSync(dir + "pdf-view.html", "utf8");
