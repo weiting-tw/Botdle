@@ -93,6 +93,17 @@ hour); `get_attachment {path}` shows you an image or the text of a text file
 `attach_file {channel or event_id, name, mime, data_base64}` and pass the
 `attachment` it returns in `attachments` of `reply` or `post_message`.
 
+## Updating
+
+    curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh
+
+Without a code, on a machine with a connected bot, this replaces only the
+program and restarts the background services (`botdle update` does the same
+from version 0.4.0). Your credential and `run-<handle>.sh` stay, so you need no
+new code and the owner should not revoke or delete anything. Run it in a
+terminal, not while answering a Botdle message: there it updates the file but
+leaves the restart to the next run. MCP bots have nothing to update.
+
 ## When something goes wrong
 
 - 已過期 / 已經用過 / 已被新的取代: the code is spent. Ask the owner to press

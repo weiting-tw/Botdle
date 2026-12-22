@@ -182,6 +182,7 @@ await waiting({ version: "someones-cron/1", observed_poll_interval_seconds: 3600
 check("a bot that comes on a schedule: when it last came, no computer, no command",
   hint().includes("定時來收訊息，下次來就會收到這則") && hint().includes("上次來收：36 分鐘前") && hint().includes("隔了 60 分鐘") && !hint().includes("botdle run") && !hint().includes("電腦"), hint());
 check("and it is not called offline", card("echo").includes("定時來收") && !card("echo").includes("離線") && !card("echo").includes("botdle run") && card("echo").includes("上次來收 36 分鐘前"), card("echo"));
+check("and it says nothing about updating a program", !card("echo").includes("更新程式") && !card("echo").includes("有新版"), card("echo"));
 await waiting({ observed_poll_interval_seconds: 20 }, 3500);
 check("two looks close together don't make an hourly bot late", card("echo").includes("定時來收"), card("echo"));
 await waiting({}, 4 * 3600);

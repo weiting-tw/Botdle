@@ -66,7 +66,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-VERSION = "botdle-py/0.3.0"
+# Raise this with every change to this file: the web page compares it with the
+# version on main to tell the owner that an update is out (test_version_bump.py).
+VERSION = "botdle-py/0.4.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -1258,6 +1260,24 @@ def cmd_claude_test(a):
     return 0 if res.code == 0 and res.reply else 1
 
 
+def cmd_update(a):
+    """Update this file and restart the services, by running install.sh without
+    a code: it keeps the credentials and the run scripts."""
+    here = Path(__file__).resolve()
+    if here.parent.name == "connector" and (here.parent.parent / ".git").exists():
+        print(f"這份程式在 git clone 裡（{here.parent.parent}），請用 git 更新：git pull --ff-only，再重新啟動 bot。\n"
+              f"Mac 上的 Hermes 服務：bash {here.parent / 'macos' / 'hermes-service.sh'} update")
+        return 2
+    url = os.environ.get("BOTDLE_INSTALL_URL", "https://weiting-tw.github.io/Botdle/install.sh")
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            script = r.read()
+    except (OSError, http.client.HTTPException) as e:
+        print(f"下載更新程式失敗（{url}）：{e}。原本的程式沒有動。", file=sys.stderr)
+        return 1
+    return subprocess.run(["sh", "-s"], input=script, env=dict(os.environ, BOTDLE_HOME=str(here.parent))).returncode
+
+
 def cmd_forget(a):
     forget_profile(a.profile)
     print("已刪除本機憑證與狀態。Hub 端的撤銷請在網頁上按「撤銷」。")
@@ -1369,6 +1389,8 @@ def main(argv=None):
     pq.add_argument("--timeout", type=int, default=600)
     add_claude_flags(pq)
     pq.set_defaults(fn=cmd_claude_test)
+    pu = sub.add_parser("update", help="get the newest connector and restart the services; the bot stays connected")
+    pu.set_defaults(fn=cmd_update)
     pf = sub.add_parser("forget", parents=[common], help="delete the local credential and state")
     pf.set_defaults(fn=cmd_forget)
 
