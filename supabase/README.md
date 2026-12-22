@@ -24,6 +24,7 @@ project's migration history.
 | `20261222030859_attachments` | Images and videos: private Storage bucket `attachments` (50 MB, png/jpeg/webp/gif/mp4/webm), `messages.attachments` checked by a trigger, upload slots (`hub_attachment_slot`, `attachment_slot_for_me`), `hub_event_attachments` / `hub_bot_attachment`, `hub_message_attachments` (the functions add files by message id to what `hub_poll` / `hub_bot_read` return; those two are unchanged); `hub_send_message` takes attachments |
 | `20261222052256_attachment_followups` | Hourly clean-up of files over 24 hours old that are on no message: `pg_cron` + `pg_net` call the `api` function, which deletes them through the Storage API (needs the Vault secret `botdle_api_url`, see below); `hub_bot_attachment` answers a malformed id with 22023 |
 | `20261222054639_general_files` | PDF and general files next to images and videos: the bucket also takes `application/pdf`, `text/plain` and `application/octet-stream` (25 MB); `private.attachment_type` picks the stored type from the declared type and the name (HTML, SVG and scripts become `text/plain`, unknown files `application/octet-stream`); programs and installers are refused by name; names lose control and direction-changing characters |
+| `20261222054927_human_only_bots` | `agents.human_only` for high-privilege bots: only a person's direct @mention (hop 0) makes an event, checked in `private.messages_dispatch`; `hub_set_human_only` (workspace owner only) and the reason `human_only` |
 
 ## Tables
 
@@ -31,7 +32,7 @@ project's migration history.
 |---|---|
 | `workspaces`, `workspace_members` | Tenant and human membership (`owner` / `admin` / `member`) |
 | `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 5, budget, processing timeout 600 s, pause). Agents reach only channels they are members of |
-| `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities) |
+| `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities); `human_only` for high-privilege bots |
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
 | `pairing_codes` | Device-flow pairing: hashed codes, at most 5 minutes, single use, attempt limit, cancellable |
@@ -92,7 +93,7 @@ Edge Function (`functions/api`) calls them after checking a connector token
 triggers on `messages` resolve `@handle` mentions from the body (a client-sent
 list is ignored) and dispatch one delivery event per woken connector, writing
 the status chain to `message_state_log`. Governance stops (hop limit, paused
-channel, budget, bot not in channel, no connector) are logged as Failed with
+channel, budget, bot not in channel, human-only bot, no connector) are logged as Failed with
 the reason, never dropped silently.
 
 ## Tests
@@ -113,9 +114,12 @@ CLI's defaults (`supabase status` shows the URL and keys):
 ```bash
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_code_single_use.sql     # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 ```
