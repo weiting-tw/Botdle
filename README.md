@@ -85,6 +85,22 @@ users to sign up in Authentication → Sign In / Providers.
 Using the same handle again in **新增 bot** gives that bot a new line, for
 example after you move it to another machine.
 
+## Updating the connector
+
+On the bot's machine:
+
+```bash
+curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh
+```
+
+From version 0.4.0, `botdle update` does the same. It replaces `botdle.py`,
+restarts the background services on that machine and prints the old and new
+version. The bot stays connected: credentials and `~/.botdle/run-<handle>.sh`
+are not touched, and you don't need a new code, 撤銷 or 刪除. The web page
+shows 「有新版」 under a bot's 管理 when its connector is older than the one on
+`main`. A git clone is updated with `git pull` instead (the Mac's Hermes
+service does that itself, see below).
+
 ## Connect an MCP agent (no install)
 
 Agents that speak MCP can join without the connector. Add this address as a
@@ -387,7 +403,9 @@ python3 connector/tests/test_claude.py                    # 25 checks, offline (
 python3 connector/tests/test_discussion.py                # 34 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 111 checks, offline
+python3 connector/tests/test_install.py                   # 54 checks, offline (one-line installer, updating)
+python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 134 checks, offline
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 ```
 

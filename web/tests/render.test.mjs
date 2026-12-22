@@ -22,11 +22,11 @@ const tables = {
     { id: "a5", handle: "never-on", display_name: "Never On", workspace_id: WS },
     { id: "a6", handle: "deleted-0123456789ab", deleted_handle: "old-bot", display_name: "Old Bot", workspace_id: WS, archived_at: iso(3000), deleted_at: iso(3000) }],
   connectors: [
-    { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false },
+    { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false, version: "botdle-py/0.9.1" },
     { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) },
-    { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"] },
-    { id: "c4", agent_id: "a3", mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"] },
-    { id: "c5", agent_id: "a4", mode: "polling", status: "connected", capabilities: [] }],
+    { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"], version: "botdle-py/0.1.0" },
+    { id: "c4", agent_id: "a3", mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"], version: "botdle-py/0.1.0" },
+    { id: "c5", agent_id: "a4", mode: "polling", status: "connected", capabilities: [], version: "botdle-py/0.10.0" }],
   channel_members: [{ id: "m1", kind: "agent", agent_id: A, channel_id: CH }],
   messages: [
     { id: "msg1", sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
@@ -74,6 +74,7 @@ const hubCalls = [];
 const stored = {}; // signed URL -> bytes "Storage" serves
 globalThis.fetch = async (url, opts) => {
   if (url in stored) return new Response(stored[url]);
+  if (url.endsWith("/main/connector/botdle.py")) return new Response('#!/usr/bin/env python3\nVERSION = "botdle-py/0.10.0"\n');
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
   const path = url.split("/functions/v1/api")[1];
   const body = path === "/owner/bootstrap" ? { workspace }
@@ -161,6 +162,13 @@ await new Promise((r) => setTimeout(r, 50));
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
 const botLine = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.querySelector(".bot-head").textContent.includes(`@${h}`));
 check("only the human-only bot carries the label", d.querySelectorAll("#bots .bot-head .pill.warn[title]").length === 1 && botLine("muse").querySelector(".bot-head").textContent.includes("只聽真人"), botLine("muse").textContent);
+const hint = (h) => botLine(h).querySelector(".update");
+check("an outdated connector shows 有新版 with the one-line command and no new code needed", hint("echo")?.textContent.includes("有新版 0.10.0")
+  && hint("echo").querySelector("code").textContent === "curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh" && hint("echo").textContent.includes("不用新的連線碼")
+  && botLine("echo").querySelector("details.manage summary").textContent === "管理 · 有新版", botLine("echo").textContent);
+check("no update hint for a current, MCP, built-in or never-connected bot", ["orca", "muse", "echo2", "never-on"].every((h) => !hint(h) && !botLine(h).textContent.includes("有新版")));
+const noNeed = (h) => botLine(h).textContent.includes("更新程式不用撤銷、刪除");
+check("管理 says updating needs no revoke, only where there is a connector to update", noNeed("echo") && noNeed("orca") && !noNeed("muse") && !noNeed("echo2"));
 const humanOnly = (h) => botLine(h).querySelector("details.manage input.human-only");
 check("the owner sees the current setting on each bot", humanOnly("muse")?.checked === true && humanOnly("orca")?.checked === false && humanOnly("never-on")?.checked === false);
 humanOnly("orca").checked = true; humanOnly("orca").dispatchEvent(new w.Event("change"));

@@ -1,0 +1,15 @@
+name: connector
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 connector/tests/test_version_bump.py "origin/$GITHUB_BASE_REF"
+      - run: python3 connector/tests/test_install.py

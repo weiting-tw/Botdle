@@ -271,13 +271,17 @@ function renderBots() {
     }
     if (live.length) {
       // Keep 管理 open across the live re-renders.
-      const manage = el("details", { class: "manage", ontoggle: (e) => { if (e.target.open) S.openManage.add(a.id); else S.openManage.delete(a.id); } }, el("summary", {}, "管理"));
+      const manage = el("details", { class: "manage", ontoggle: (e) => { if (e.target.open) S.openManage.add(a.id); else S.openManage.delete(a.id); } }, el("summary", {}, live.some(outdated) ? "管理 · 有新版" : "管理"));
       if (S.openManage.has(a.id)) manage.open = true;
       for (const c of live) {
         manage.append(el("div", { class: "conn" },
           el("span", { class: "muted" }, `連線 ${String(c.id).slice(0, 8)}${c.version ? ` · 版本 ${c.version}` : ""}${c.paired_at ? ` · ${ago(c.paired_at)}連上` : ""}`),
           el("button", { class: "danger", type: "button", onclick: () => revoke(c, a) }, "撤銷這個連線")));
+        if (outdated(c)) manage.append(el("div", { class: "fix update" },
+          el("b", {}, `有新版 ${latestVersion.join(".")}`), "。在它那台機器執行這行就會更新並重新啟動，不用新的連線碼：",
+          el("code", {}, updateCmd()), copyChip(updateCmd(), "指令")));
       }
+      if (live.some((c) => !isHosted(c) && !isMcp(c))) manage.append(el("p", { class: "muted small" }, "更新程式不用撤銷、刪除，也不用重新產生連線碼。"));
       manage.append(el("p", { class: "muted small" }, "撤銷後它的憑證立刻失效，要再用得重新產生連線碼。要刪除這個 bot，先撤銷它的連線。"));
       if (S.workspace.owner_id === S.session.user.id) manage.append(humanOnlySetting(a));
       if (revokedCount) manage.append(el("p", { class: "muted small" }, `以前撤銷過 ${revokedCount} 個連線。`));
@@ -304,6 +308,25 @@ function humanOnlySetting(a) {
 }
 const isHosted = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("hosted");
 const isMcp = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("mcp");
+// The newest connector is the one on main, the same file install.sh downloads.
+// If it can't be read, no update hint is shown.
+const CONNECTOR_SRC = "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py";
+const updateCmd = () => `curl -fsSL ${SITE}install.sh | sh`;
+let latestVersion = null;
+const versionOf = (s) => /botdle-py\/(\d+)\.(\d+)\.(\d+)/.exec(s ?? "")?.slice(1).map(Number);
+async function loadLatestVersion() {
+  try {
+    const r = await fetch(CONNECTOR_SRC);
+    if (r.ok) latestVersion = versionOf(/^VERSION = .*$/m.exec(await r.text())?.[0]);
+    if (latestVersion && S.workspace) renderBots();
+  } catch { /* offline or blocked */ }
+}
+function outdated(c) {
+  const v = versionOf(c.version);
+  if (!v || !latestVersion || isHosted(c) || isMcp(c)) return false;
+  const i = v.findIndex((n, k) => n !== latestVersion[k]);
+  return i >= 0 && v[i] < latestVersion[i];
+}
 function renderHostedButton() {
   const live = S.connectors.find((c) => isHosted(c) && c.status !== "revoked");
   const inChannel = live && S.members.some((m) => m.kind === "agent" && m.agent_id === live.agent_id);
@@ -1201,6 +1224,7 @@ $("connect-run").addEventListener("change", () => {
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; });
 $("mcp-url").textContent = MCP_URL;
+loadLatestVersion();
 function setMenu(open) {
   document.body.classList.toggle("menu-open", open);
   $("menu").setAttribute("aria-expanded", String(open));
