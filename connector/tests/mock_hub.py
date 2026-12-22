@@ -17,14 +17,14 @@ def key_name(name):
 
 
 LIMITS = {"image/png": 10 << 20, "image/jpeg": 10 << 20, "image/webp": 10 << 20, "image/gif": 10 << 20,
-          "video/mp4": 50 << 20, "video/webm": 50 << 20,
+          "video/mp4": 50 << 20, "video/webm": 50 << 20, "video/quicktime": 50 << 20, "audio/mp4": 25 << 20, "audio/mpeg": 25 << 20,
           "application/pdf": 25 << 20, "text/plain": 25 << 20, "application/octet-stream": 25 << 20}
 
 
 def stored_type(mime, name):
     """Short form of the hub's private.attachment_type."""
     ext = (name or "").rsplit(".", 1)[-1].lower()
-    if mime in LIMITS and mime.split("/")[0] in ("image", "video"):
+    if mime in LIMITS and mime.split("/")[0] in ("image", "video", "audio"):
         return mime
     if mime == "application/pdf" or ext == "pdf":
         return "application/pdf"
