@@ -62,6 +62,12 @@ aside ul { list-style: none; margin: 0; padding: 0; }
 .msg .who { font-weight: 600; }
 .msg .when { color: #6e6e73; font-size: 12px; margin-left: 6px; }
 .msg .text { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+.card { margin-top: 6px; padding: 8px 10px; border: 1px solid #d8d8dd; border-radius: 10px; background: #fafafc; }
+.card-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.card-route, .card-about { overflow-wrap: anywhere; }
+.card-action { font-weight: 600; }
+.card details { margin-top: 4px; }
+.card pre { max-height: 240px; overflow: auto; }
 .chain { margin-top: 6px; font-size: 12px; border-top: 1px dashed #e5e5ea; padding-top: 4px; }
 .chain .target { margin: 3px 0; }
 .chain .line { font-weight: 500; }
