@@ -2,7 +2,7 @@
 -- Runs inside one transaction and ALWAYS ends by raising an exception, so
 -- nothing it creates is kept. Read the result from the error message:
 --   "SECURITY TESTS PASSED: n checks"  or  "SECURITY TESTS FAILED: ...".
--- Needs migration 20261221160000_security_origin_revoke.
+-- Needs migration 20261222013355_security_origin_revoke.
 --
 -- Builds two workspaces (A: bot @abot; B: bots @bbot and @cbot) and checks:
 --   * a bot's token never reaches another workspace's events or channels
