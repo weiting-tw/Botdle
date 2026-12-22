@@ -66,9 +66,8 @@ revoke all on private.mcp_connectors from public, anon, authenticated;
 
 -- Token of the bot that stands for this OAuth client, created on first use:
 -- a bot in the user's workspace, in #general only (the owner can add it to
--- more channels on the web page). Revoking it on the web page ends that
--- connector, but the client's next request (any request with a valid OAuth
--- token, not only a new sign-in) creates a new connector for the same bot.
+-- more channels on the web page). Revoking it on the web page ends it; the
+-- next sign-in creates a new connector for the same bot.
 create function private.mcp_token_for(p_user_id uuid, p_client_id uuid)
 returns jsonb
 language plpgsql

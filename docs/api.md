@@ -82,9 +82,9 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 
 MCP bots are not woken on @mention; their messages wait until the agent calls
 `get_new_messages`. A revoked or unknown `bdl_…` token gets 401 on every
-request. With OAuth, the request after a revoke creates a new connector for the
-same bot (`private.mcp_token_for`), so revoking does not keep an OAuth client
-out. OAuth clients can't read the tables directly: a
+request. With OAuth, a revoked bot stays revoked for that sign-in (refreshed
+tokens included); only a sign-in made after the revoke connects it again.
+OAuth clients can't read the tables directly: a
 restrictive policy on every table refuses tokens that carry `client_id`.
 
 Everything else the web page does (channels, members, messages, reading the
