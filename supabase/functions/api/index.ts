@@ -10,7 +10,8 @@
 //     GET  /api/v1/events?cursor=&limit=&wait=   lease events (long-poll up to 25 s)
 //     POST /api/v1/events/ack            {event_ids: [..]}
 //     POST /api/v1/events/:id/status     {state: accepted|processing|failed, reason?, detail?}
-//     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?}
+//     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?}
+//                                        due_at: deadline of a task_request
 //     POST /api/v1/attachments           {name, mime, size, channel_id? | reply_to_event_id?}  upload slot
 //     POST /api/v1/events/:id/attachments  fresh download URLs for an event's message
 //     POST /api/v1/sessions              {channel_id, session_id, reset?, event_id?}
@@ -24,6 +25,7 @@
 //     POST /api/owner/connectors/:id/revoke  {reason?}
 //     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
 //     POST /api/owner/agents/:id/human-only  {human_only}  workspace owner only: wake it only on a person's direct @mention
+//     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
@@ -139,6 +141,15 @@ async function uploadSlot(slot: Record<string, any>) {
     // Send this in `attachments` of POST /v1/messages once the upload is done.
     attachment: { path: slot.path, name: slot.name, mime: slot.mime, size: slot.size },
   };
+}
+
+// An ISO 8601 time with a time zone, or null when left out.
+function dueAt(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v !== "string" || !/^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(v) || Number.isNaN(Date.parse(v))) {
+    throw new HttpError(400, "bad_request", "due_at must be an ISO 8601 time with a time zone");
+  }
+  return new Date(v).toISOString();
 }
 
 // Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
@@ -306,6 +317,21 @@ async function route(req: Request): Promise<Response> {
       if (b.attachments != null && !Array.isArray(b.attachments)) {
         throw new HttpError(400, "bad_request", "attachments must be a list of {path, name, mime, size}");
       }
+      const due = dueAt(b.due_at);
+      if (due && b.type !== "task_request") {
+        throw new HttpError(400, "bad_request", "due_at is only for type task_request");
+      }
+      if (due) {
+        return json(await rpc("hub_send_task", {
+          p_token: token,
+          p_channel_id: b.channel_id ?? null,
+          p_body: String(b.body ?? ""),
+          p_idempotency_key: b.idempotency_key ?? null,
+          p_reply_to_event_id: b.reply_to_event_id ?? null,
+          p_attachments: b.attachments ?? [],
+          p_due_at: due,
+        }));
+      }
       return json(await rpc("hub_send_message", {
         p_token: token,
         p_channel_id: b.channel_id ?? null,
@@ -434,6 +460,15 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_set_human_only", {
         p_user_id: uid, p_agent_id: ho[1],
         p_human_only: typeof b.human_only === "boolean" ? b.human_only : null,
+      }));
+    }
+    const ta = path.match(/^\/owner\/tasks\/(\d{1,18})\/reassign$/);
+    if (ta) {
+      if (!/^[0-9a-f-]{36}$/.test(String(b.agent_id ?? ""))) {
+        throw new HttpError(400, "bad_request", "agent_id must be a bot's id");
+      }
+      return json(await rpc("hub_reassign_task", {
+        p_user_id: uid, p_assignment_id: Number(ta[1]), p_agent_id: b.agent_id, p_due_at: dueAt(b.due_at),
       }));
     }
     const rv = path.match(/^\/owner\/connectors\/([0-9a-f-]{36})\/revoke$/);
