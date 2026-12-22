@@ -12,19 +12,35 @@ const S = {
   channelId: null, members: [], messages: [], log: [], deliveries: [],
   pending: null, realtime: null, connect: null, openSteps: new Set(), openManage: new Set(), panelOpen: false,
   // Attachments: files picked in the composer, signed download URLs by path
-  // ({url, exp} or {failed, exp}), and the <img>/<video> shown for each path,
-  // reused across re-renders so a playing video keeps playing.
-  files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), sending: false,
+  // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
+  // path, reused across re-renders so what is playing keeps playing.
+  // broken: files this browser turned out not to show, by path, with why.
+  files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Map(), sending: false,
 };
 // What the hub accepts (it checks again).
 const ATTACH_LIMIT = {
   "image/png": 10 << 20, "image/jpeg": 10 << 20, "image/webp": 10 << 20, "image/gif": 10 << 20,
-  "video/mp4": 50 << 20, "video/webm": 50 << 20,
+  "image/heic": 25 << 20, "image/avif": 25 << 20, "image/bmp": 25 << 20,
+  "video/mp4": 50 << 20, "video/webm": 50 << 20, "video/quicktime": 50 << 20, "video/3gpp": 50 << 20, "video/x-matroska": 50 << 20,
+  "audio/mpeg": 25 << 20, "audio/mp4": 25 << 20, "audio/aac": 25 << 20, "audio/ogg": 25 << 20, "audio/wav": 25 << 20,
+  "audio/flac": 25 << 20, "audio/webm": 25 << 20,
   "application/pdf": 25 << 20, "text/plain": 25 << 20, "application/octet-stream": 25 << 20,
 };
 // The hub stores a file as one of the types above, picked from its type and
-// name (private.attachment_type); these two follow the same rules so the
+// name (private.attachment_type); these follow the same rules so the
 // composer can show the right preview and refuse early. The hub decides.
+const SAME_TYPE = {
+  "image/jpg": "image/jpeg", "image/heif": "image/heic", "image/heic-sequence": "image/heic", "image/heif-sequence": "image/heic", "image/x-ms-bmp": "image/bmp",
+  "video/x-m4v": "video/mp4", "video/3gpp2": "video/3gpp", "video/matroska": "video/x-matroska",
+  "audio/mp3": "audio/mpeg", "audio/m4a": "audio/mp4", "audio/x-m4a": "audio/mp4", "audio/x-aac": "audio/aac", "audio/opus": "audio/ogg",
+  "application/ogg": "audio/ogg", "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav", "audio/x-flac": "audio/flac",
+};
+const MEDIA_EXT = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", heic: "image/heic", heif: "image/heic", avif: "image/avif", bmp: "image/bmp",
+  mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime", "3gp": "video/3gpp", "3g2": "video/3gpp", mkv: "video/x-matroska",
+  mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", flac: "audio/flac",
+};
+const OFFICE_EXT = new Set("docx docm dotx pptx pptm ppsx potx xlsx xlsm xltx".split(" "));
 const TEXT_EXT = new Set(("txt md markdown csv tsv log json jsonl xml yaml yml toml ini conf env diff patch srt vtt ics "
   + "html htm svg css js mjs cjs jsx ts tsx vue py rb php java kt swift go rs c h cpp hpp cs csproj sln sql sh bash zsh "
   + "ps1 bat cmd lua r tex").split(" "));
@@ -391,71 +407,94 @@ function renderMessages() {
 // ---------------------------------------------------------------------------
 const extOf = (name) => /\.([^.]+)$/.exec(String(name).replace(/[. ]+$/, ""))?.[1].toLowerCase() ?? "";
 function storedType(f) {
-  const ext = extOf(f.name);
-  if (/^(image|video)\//.test(f.type) && ATTACH_LIMIT[f.type]) return f.type;
-  if (f.type === "application/pdf" || ext === "pdf") return "application/pdf";
-  if (/^text\/|\+(xml|json)$|^application\/(json|xml|(x-)?javascript|(x-)?yaml|toml|sql|x-sh)$/.test(f.type) || TEXT_EXT.has(ext)) return "text/plain";
-  return "application/octet-stream";
+  const ext = extOf(f.name), type = SAME_TYPE[f.type] ?? f.type;
+  if (/^(image|video|audio)\//.test(type) && ATTACH_LIMIT[type]) return type;
+  if (type === "application/pdf" || ext === "pdf") return "application/pdf";
+  if (/^text\/|\+(xml|json)$|^application\/(json|xml|(x-)?javascript|(x-)?yaml|toml|sql|x-sh)$/.test(type)) return "text/plain";
+  return (Object.hasOwn(MEDIA_EXT, ext) && MEDIA_EXT[ext]) || (TEXT_EXT.has(ext) ? "text/plain" : "application/octet-stream");
 }
-// image, video, pdf, text, file (download only), or null for a type the hub doesn't store.
-function kindOf(mime) {
+// How a file is shown: image, video, audio, pdf, office, text, file (download
+// only), or null for a type the hub doesn't store.
+function kindOf(mime, name) {
   if (!ATTACH_LIMIT[mime]) return null;
-  return { "application/pdf": "pdf", "text/plain": "text", "application/octet-stream": "file" }[mime] ?? mime.split("/")[0];
+  if (mime === "application/octet-stream") return OFFICE_EXT.has(extOf(name)) ? "office" : "file";
+  return { "application/pdf": "pdf", "text/plain": "text" }[mime] ?? mime.split("/")[0];
 }
-const ICON = { image: "🖼", video: "🎬", pdf: "📕", text: "📄", file: "📦" };
+const ICON = { image: "🖼", video: "🎬", audio: "🎵", pdf: "📕", office: "📝", text: "📄", file: "📦" };
+const CANNOT = {
+  image: "這個瀏覽器顯示不了這種圖片，請下載",
+  video: "這個瀏覽器播不了這個影片的格式，請下載",
+  audio: "這個瀏覽器播不了這個音訊的格式，請下載",
+};
+// Browsers that can say so up front save downloading a HEIC photo for nothing.
+let noHeic = false;
+globalThis.ImageDecoder?.isTypeSupported?.("image/heic").then((ok) => { noHeic = !ok; }, () => {});
+// A video whose picture can't be decoded still "plays", as sound on black.
+const noPicture = (v) => v.videoWidth === 0;
 const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 // Storage answers this address with Content-Disposition: attachment, so the
 // browser saves the file instead of opening it.
 const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
 const signedUrl = (u) => u?.url?.startsWith(SIGNED_PREFIX) ? u.url : null;
 
-// One attachment: an image (opens full size), a video player, a card with
-// 預覽 and 下載, or a name chip while its link is on the way. Built with DOM
-// APIs only; only types the hub stores, and only links signed by this
+// One attachment: an image (opens full size), a video or audio player, a card
+// with 預覽 and 下載, or a name chip while its link is on the way. A picture or
+// recording this browser can't show becomes a card with the reason. Built with
+// DOM APIs only; only types the hub stores, and only links signed by this
 // project's Storage, are used.
 function attachmentView(a) {
-  const kind = kindOf(a.mime);
+  const kind = kindOf(a.mime, a.name);
   const u = S.urls.get(a.path);
   const href = signedUrl(u);
   if (!kind || !href) {
     const why = !kind ? "（不支援的格式）" : u?.failed ? "（無法載入）" : "";
     return el("span", { class: "file-chip muted", title: a.name }, `${ICON[kind] ?? "📦"} ${a.name}${why}`);
   }
-  if (kind !== "image" && kind !== "video") return fileCard(a, kind, href);
+  if (!["image", "video", "audio"].includes(kind)) return fileCard(a, kind, href);
+  if (a.mime === "image/heic" && noHeic) return fileCard(a, kind, href, CANNOT.image);
+  if (S.broken.has(a.path)) return fileCard(a, kind, href, S.broken.get(a.path));
   let node = S.media.get(a.path);
   if (!node) {
-    // A link that stopped working (expired) is signed again once; twice is a failure.
+    const giveUp = (why) => { S.media.delete(a.path); S.broken.set(a.path, why); renderMessages(); };
+    // A link that stopped working (expired) is signed again once; failing with
+    // a new link too means the browser can't show the file.
     const onerror = () => {
-      S.media.delete(a.path);
       const n = (S.mediaErrors.get(a.path) ?? 0) + 1;
       S.mediaErrors.set(a.path, n);
-      if (n >= 2) S.urls.set(a.path, { failed: true, exp: Date.now() + 60000 }); else S.urls.delete(a.path);
+      if (n >= 2) { giveUp(CANNOT[kind]); return; }
+      S.media.delete(a.path);
+      S.urls.delete(a.path);
       renderMessages();
       ensureUrls();
     };
+    const works = () => S.mediaErrors.delete(a.path);
+    const onloadedmetadata = () => { if (kind === "video" && noPicture(node)) giveUp(CANNOT.video); else works(); };
     node = kind === "image"
       ? el("a", { href, target: "_blank", rel: "noopener noreferrer", title: a.name },
-          el("img", { src: href, alt: a.name, loading: "lazy", onerror }))
-      : el("video", { src: href, controls: true, preload: "metadata", playsinline: true, title: a.name, onerror });
+          el("img", { src: href, alt: a.name, loading: "lazy", onload: works, onerror }))
+      : el(kind, { src: href, controls: true, preload: "metadata", playsinline: kind === "video", title: a.name, onerror, onloadedmetadata });
     S.media.set(a.path, node);
   }
-  return node;
+  return kind === "audio" ? el("div", { class: "audio-card" }, fileCard(a, kind, href), node) : node;
 }
-function fileCard(a, kind, href) {
-  const canView = kind !== "file";
-  const info = [extOf(a.name).slice(0, 8).toUpperCase(), mb(a.size), canView ? "點一下預覽" : "不能預覽"].filter(Boolean).join(" · ");
+// `why`: what this browser couldn't do with the file, in place of 不能預覽.
+function fileCard(a, kind, href, why) {
+  const canView = ["pdf", "office", "text"].includes(kind);
+  const info = [extOf(a.name).slice(0, 8).toUpperCase(), mb(a.size),
+    why ?? (canView ? "點一下預覽" : kind === "file" ? "不能預覽" : "")].filter(Boolean).join(" · ");
   const inside = [el("span", { class: "file-icon", "aria-hidden": "true" }, ICON[kind]),
     el("span", { class: "file-text" }, el("span", { class: "file-name" }, a.name), el("span", { class: "muted small" }, info))];
   return el("div", { class: "file-card", title: a.name },
-    canView ? el("button", { type: "button", class: "file-main", onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a }) }, inside)
+    canView
+      ? el("button", { type: "button", class: "file-main", onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a }) }, inside)
       : el("div", { class: "file-main" }, inside),
     el("a", { class: "file-dl", href: downloadUrl(href, a.name), target: "_blank", rel: "noopener noreferrer", "aria-label": `下載 ${a.name}` }, "下載"));
 }
 
 // The full-screen viewer, for a file on a message (att) or one picked in the
 // composer (file). File content never becomes part of this page: text goes in
-// as text, and a PDF is drawn in a sandboxed frame without an origin.
-let viewing = 0, pdfView = null;
+// as text, and PDF and Office files are drawn in a sandboxed frame without an origin.
+let viewing = 0, frameView = null;
 async function openViewer({ name, size, kind, att, file }) {
   const id = ++viewing;
   const box = $("viewer-body"), dl = $("viewer-download");
@@ -475,27 +514,32 @@ async function openViewer({ name, size, kind, att, file }) {
       source = await fetch(url, { referrerPolicy: "no-referrer" });
       if (!source.ok) throw new Error(`HTTP ${source.status}`);
     }
-    if (kind === "image") box.replaceChildren(el("img", { src: thumbUrl(file), alt: name }));
-    else if (kind === "video") box.replaceChildren(el("video", { src: thumbUrl(file), controls: true, playsinline: true }));
+    if (CANNOT[kind]) { // a picked file; those on messages show in the message
+      const onerror = () => { if (id === viewing) note("這個瀏覽器不能預覽這種格式，但還是可以傳出去，對方可以下載。"); };
+      const onloadedmetadata = (e) => { if (kind === "video" && noPicture(e.target)) onerror(); };
+      const src = thumbUrl(file);
+      box.replaceChildren(kind === "image" ? el("img", { src, alt: name, onerror })
+        : el(kind, { src, controls: true, playsinline: kind === "video", onerror, onloadedmetadata }));
+    }
     else if (kind === "text") {
       const { bytes, cut } = await firstBytes(source, TEXT_PREVIEW);
       if (id !== viewing) return;
       const text = decodeText(bytes, cut);
       if (text === null) { note("這個檔案的內容不是文字，不能預覽。"); return; }
       box.replaceChildren(...(cut ? [el("p", { class: "notice" }, `檔案比較大，只顯示前 ${mb(TEXT_PREVIEW)}。`)] : []), el("pre", {}, text));
-    } else if (kind === "pdf") {
+    } else {
       const bytes = await source.arrayBuffer();
-      if (id === viewing) showPdf(box, bytes);
+      if (id === viewing) showInFrame(box, kind, bytes);
     }
   } catch (e) {
     console.error(e);
     if (id === viewing) note(att ? "預覽載入失敗。關掉再開一次，或直接下載。" : "這個檔案讀不出來。");
   }
 }
-function closeViewer() { // also stops a video, the PDF frame and a download on its way
+function closeViewer() { // also stops a video, the frame and a download on its way
   viewing++;
-  clearTimeout(pdfView?.slow);
-  pdfView = null;
+  clearTimeout(frameView?.slow);
+  frameView = null;
   $("viewer-body").replaceChildren();
 }
 async function freshUrl(a) {
@@ -529,17 +573,25 @@ function decodeText(bytes, cut) {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: cut }); }
   catch (_) { return new TextDecoder("big5").decode(bytes); }
 }
-function showPdf(box, bytes) {
-  const status = el("p", { class: "center-note" }, "載入 PDF…");
-  // allow-scripts without allow-same-origin: PDF.js runs, but as nobody.
-  const frame = el("iframe", { sandbox: "allow-scripts", src: "pdf-view.html?v=1", title: "PDF 預覽", referrerpolicy: "no-referrer" });
-  const slow = setTimeout(() => { status.textContent = "PDF 還在載入。等太久的話可以先下載。"; }, 15000);
-  pdfView = { frame, bytes, status, slow };
+const FRAMES = {
+  pdf: { src: "pdf-view.html?v=1", what: "PDF ", errors: {
+    password: "這份 PDF 有密碼，不能在這裡預覽。請下載後開啟。", invalid: "這個檔案不是正常的 PDF，不能預覽。" } },
+  office: { src: "office-view.html?v=1", what: "文件", errors: {
+    old: "這份文件有密碼，或是舊版 Office 格式，不能在這裡預覽。請下載後開啟。",
+    invalid: "這個檔案不是正常的 Office 文件，不能預覽。", big: "這份文件太大，手機上預覽不了。請下載後開啟。" } },
+};
+function showInFrame(box, kind, bytes) {
+  const { src, what } = FRAMES[kind];
+  const status = el("p", { class: "center-note" }, `${what}載入中…`);
+  // allow-scripts without allow-same-origin: the page runs, but as nobody.
+  const frame = el("iframe", { sandbox: "allow-scripts", src, title: `${what}預覽`, referrerpolicy: "no-referrer" });
+  const slow = setTimeout(() => { status.textContent = `${what}還在載入。等太久的話可以先下載。`; }, 15000);
+  frameView = { frame, kind, bytes, status, slow };
   box.replaceChildren(frame, status);
 }
 window.addEventListener("message", (e) => {
-  const v = pdfView;
-  if (!v || e.source !== v.frame.contentWindow || e.data?.botdle !== "pdf") return;
+  const v = frameView;
+  if (!v || e.source !== v.frame.contentWindow || e.data?.botdle !== v.kind) return;
   if (e.data.type === "ready" && v.bytes) {
     v.frame.contentWindow.postMessage({ bytes: v.bytes }, "*", [v.bytes]); // "*": a sandboxed frame has no origin to name
     v.bytes = null;
@@ -547,8 +599,8 @@ window.addEventListener("message", (e) => {
     clearTimeout(v.slow);
     if (e.data.type === "shown") { v.status.remove(); return; }
     v.frame.remove();
-    v.status.textContent = e.data.code === "password" ? "這份 PDF 有密碼，不能在這裡預覽。請下載後開啟。"
-      : e.data.code === "invalid" ? "這個檔案不是正常的 PDF，不能預覽。" : "這份 PDF 預覽不出來。請下載後開啟。";
+    const { what, errors } = FRAMES[v.kind];
+    v.status.textContent = (Object.hasOwn(errors, e.data.code) && errors[e.data.code]) || `這份${what === "PDF " ? " PDF " : what}預覽不出來。請下載後開啟。`;
   }
 });
 
@@ -556,7 +608,7 @@ window.addEventListener("message", (e) => {
 async function ensureUrls() {
   const now = Date.now();
   const missing = (a) => {
-    if (S.media.has(a.path)) return false;
+    if (S.media.has(a.path) && !a.mime.startsWith("audio/")) return false; // audio has a 下載 link to keep fresh
     const u = S.urls.get(a.path);
     return !u || u.exp - now < (u.failed ? 0 : 5 * 60 * 1000);
   };
@@ -575,7 +627,7 @@ async function ensureUrls() {
     renderMessages();
   } catch (e) { console.error(e); } finally { ensureUrls.busy = false; }
 }
-// Object URLs of picked images and videos, for <img> and <video> only.
+// Object URLs of picked images, videos and audio, for those elements only.
 const thumbs = new Map();
 function thumbUrl(f) {
   if (!thumbs.has(f)) thumbs.set(f, URL.createObjectURL(f));
@@ -586,10 +638,11 @@ function renderFiles() {
   const box = $("attach-list");
   box.hidden = !S.files.length;
   box.replaceChildren(...S.files.map((f) => {
-    const kind = kindOf(storedType(f));
-    const shot = kind === "image" ? el("img", { class: "shot", src: thumbUrl(f), alt: "" })
+    const kind = kindOf(storedType(f), f.name);
+    const icon = () => el("span", { class: "shot", "aria-hidden": "true" }, ICON[kind]);
+    const shot = kind === "image" ? el("img", { class: "shot", src: thumbUrl(f), alt: "", onerror: (e) => e.target.replaceWith(icon()) })
       : kind === "video" ? el("video", { class: "shot", src: `${thumbUrl(f)}#t=0.1`, muted: true, preload: "metadata", playsinline: true })
-      : el("span", { class: "shot", "aria-hidden": "true" }, ICON[kind]);
+      : icon();
     const inside = [shot, el("span", { class: "label" }, el("span", {}, f.name), el("span", { class: "muted" }, mb(f.size)))];
     return el("div", { class: "tile", title: f.name },
       kind === "file" ? el("div", { class: "open" }, inside)

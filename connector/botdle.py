@@ -249,7 +249,11 @@ class Journal:
 # mimetypes table, which differs). For the rest the hub picks the type from the
 # name and what mimetypes says, and refuses what it doesn't take.
 ATTACH_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
-                ".gif": "image/gif", ".mp4": "video/mp4", ".webm": "video/webm", ".pdf": "application/pdf"}
+                ".gif": "image/gif", ".heic": "image/heic", ".heif": "image/heic", ".avif": "image/avif", ".bmp": "image/bmp",
+                ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+                ".3gp": "video/3gpp", ".mkv": "video/x-matroska",
+                ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg",
+                ".wav": "audio/wav", ".flac": "audio/flac", ".pdf": "application/pdf"}
 MAX_FILE = 50 * 1024 * 1024     # the largest file the hub takes, of any type
 
 

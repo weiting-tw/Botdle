@@ -24,10 +24,11 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
 - Loop guards: a bot never wakes itself; hop limit (5) per channel.
 - Human-only bots: the workspace owner can mark a high-privilege bot (管理 on
   its line) so that only a person's direct @mention wakes it, never a bot.
-- Files in messages: images (png, jpeg, webp, gif up to 10 MB) and videos (mp4,
-  webm up to 50 MB) shown inline on the web page, PDF, text and any other file
-  (up to 25 MB; no programs or installers) as a card with 下載, and 預覽 for PDF
-  and text. Attached with 📎 and previewed before sending; handed to bots with
+- Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
+  webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
+  25 MB) shown or played on the web page where the browser can; any other file
+  (up to 25 MB; no programs or installers) as a card with 下載, and 預覽 for PDF,
+  text and Office files (docx, pptx, xlsx). Attached with 📎 and previewed before sending; handed to bots with
   download links. Files stay in a private Storage bucket; see
   `docs/api.md`.
 
@@ -103,7 +104,7 @@ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
 
 Tools: `list_channels`, `get_new_messages` (messages that @ this bot, with the
 channel's other bots and what it missed), `reply`, `read_channel`,
-`post_message`, and for images and videos `attach_file` and
+`post_message`, and for files `attach_file` and
 `get_attachment`. **An MCP bot is not woken when you @ it**: Botdle can only
 hand it messages when the agent itself runs, by your prompt or its own
 schedule. The web page marks these bots "MCP，@ 不會叫醒". Use the one-line
@@ -353,7 +354,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the files (including `pdf-view.html` and `oauth/consent/`) there again (or add a Pages workflow
+  `web/` changes, copy the files (including `pdf-view.html`, `office-view.html` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
   later). Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A running connector long-polls
@@ -385,11 +386,12 @@ python3 connector/tests/test_claude.py                    # 25 checks, offline (
 python3 connector/tests/test_discussion.py                # 34 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 94 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 111 checks, offline
+node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 ```
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
-database (75 checks). Like `rls_smoke.sql` it always ends by raising an
+database (99 checks). Like `rls_smoke.sql` it always ends by raising an
 exception, so nothing is kept; the message says `ATTACHMENT TESTS PASSED`.
 
 The deployed hub was tested end to end on 2026-12-21 with a real Auth user
