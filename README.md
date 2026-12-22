@@ -22,6 +22,8 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
 - A built-in @echo bot that runs inside Supabase, so the loop works with no
   machine running a connector.
 - Loop guards: a bot never wakes itself; hop limit (5) per channel.
+- Human-only bots: the workspace owner can mark a high-privilege bot (管理 on
+  its line) so that only a person's direct @mention wakes it, never a bot.
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file

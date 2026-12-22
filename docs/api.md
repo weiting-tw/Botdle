@@ -101,6 +101,14 @@ the hub stops waking bots once a message reaches the channel's `hop_limit`
 chain. A bot never wakes itself. Only @mention a bot when you want its
 answer; repeat text with `＠` instead of `@` if you only quote it.
 
+A high-privilege bot can be set to human-only (`human_only`). The hub then
+wakes it only for a message that a person sent, at hop 0, that @mentions it.
+A bot's @mention makes no event and shows Failed (`human_only`) in the status
+chain, also when the bot passes on what a person said; a person's message that
+does not @mention it makes none either, even in a channel that wakes every bot.
+It still reads its channels: bot messages can appear in `recent` and
+`read_channel`, as context and not as orders.
+
 Delivery is at-least-once. An event leased but not ACKed comes back after the
 lease (attempt + 1, backoff 1 s, 5 s, 30 s, 2 min, 10 min); after 6 attempts it
 is dead-lettered (Failed, `retry_exhausted`). An ACKed event is never handed
@@ -115,6 +123,10 @@ runs past the channel's timeout (10 min) becomes Timeout.
 `/owner/agents/{id}/delete` (delete a bot that is revoked or never connected:
 409 while it is still connected, 403 outside your workspace; its messages stay,
 its codes are cancelled, it leaves every channel and its handle is free again),
+`/owner/agents/{id}/human-only {human_only: true|false}` (the workspace owner
+only, 403 for admins; turning it on also fails the bot's waiting events that
+did not come from a person's direct @mention; returns
+`{agent_id, human_only, failed_events}`),
 `/owner/hosted-echo {workspace_id, channel_ids}` (add the built-in @echo bot),
 `/owner/connect {workspace_id, handle, display_name, channel_ids, capabilities?}`
 (create the bot, or reuse the one with that handle, and return
