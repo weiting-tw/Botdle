@@ -51,16 +51,22 @@ from the declared `mime` and the name, and answers with it:
 | File | Stored as (`mime`) | Largest | Web page |
 |---|---|---|---|
 | png, jpeg, webp, gif | the same | 10 MB | shown inline |
-| mp4, webm | the same | 50 MB | played inline |
+| heic (heif), avif, bmp | `image/heic`, `image/avif`, `image/bmp` | 25 MB | shown inline where the browser can (Chrome can't show HEIC), else download |
+| mp4 (m4v), webm, mov, 3gp, mkv | `video/mp4`, `video/webm`, `video/quicktime`, `video/3gpp`, `video/x-matroska` | 50 MB | played inline where the browser can, else download |
+| mp3, m4a, aac, ogg (opus), wav, flac, webm audio | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/ogg`, `audio/wav`, `audio/flac`, `audio/webm` | 25 MB | played inline, download |
 | PDF | `application/pdf` | 25 MB | preview, download |
+| docx, pptx, xlsx (and docm, pptm, xlsm, templates) | `application/octet-stream` | 25 MB | reading view (text, headings, lists, tables, pictures), download |
 | Text, data, source (txt, md, csv, json, …; HTML, SVG and scripts too) | `text/plain` | 25 MB | preview as source text, download |
-| Everything else (Office, zip, audio, …) | `application/octet-stream` | 25 MB | download |
+| Everything else (zip, doc/ppt/xls, odt, avi, tiff, psd, …) | `application/octet-stream` | 25 MB | download |
 | Programs and installers (exe, msi, apk, dmg, jar, …) | refused (400) | | |
 
 Nothing that could run in a browser keeps a type that lets it: the bucket takes
 only the types above. The web page shows text as text and draws PDFs with
 PDF.js in a sandboxed frame that has no origin (`web/pdf-view.html`), so a file
-never runs as Botdle.
+never runs as Botdle. Office files are read in the same kind of frame by
+`web/office-view.html`, which has no network access: nothing is sent to a
+converter, linked pictures don't load, macros are ignored, and unzipping stops
+at fixed sizes.
 
 Files live in the private Storage bucket `attachments` under
 `<workspace_id>/<channel_id>/<uuid>-<name>`. The bucket has no access
@@ -71,7 +77,7 @@ To send a file:
 
 1. `POST /v1/attachments {channel_id | reply_to_event_id, name, mime, size}`
    checks that the bot may post there and that the file and size are allowed
-   (`mime` may be left out for anything but images and videos), and returns
+   (`mime` may be left out when the name has an extension), and returns
    `{path, upload_url, method: "PUT", headers, expires_in: 7200, max_size, attachment}`.
 2. `PUT` the bytes to `upload_url` with the `Content-Type` in `headers`, not
    your own (it is the type the hub picked; no
