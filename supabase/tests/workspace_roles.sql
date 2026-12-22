@@ -90,6 +90,11 @@ select pg_temp.rls('admin cannot delete the workspace', 'admin', 'delete from pu
 select pg_temp.hub('member cannot connect a bot', $$select public.hub_connect_create({member}, {ws}, 'm-bot', null, '{}', '[]')$$, '42501');
 select pg_temp.hub('admin connects a bot', $$select public.hub_connect_create({admin}, {ws}, 'a-bot', null, '{}', '[]')$$, 'ok:1');
 
+insert into ids select 'a_bot', id from public.agents where workspace_id = pg_temp.id('ws') and handle = 'a-bot';
+select pg_temp.hub('member cannot change human-only', 'select public.hub_set_human_only({member}, {a_bot}, true)', '42501');
+select pg_temp.hub('admin cannot change human-only', 'select public.hub_set_human_only({admin}, {a_bot}, true)', '42501');
+select pg_temp.hub('the owner of another workspace cannot change human-only', 'select public.hub_set_human_only({b_owner}, {a_bot}, true)', '42501');
+select pg_temp.hub('owner changes human-only', 'select public.hub_set_human_only({owner}, {a_bot}, true)', 'ok:1');
 select pg_temp.rls('member cannot add a member', 'member', 'insert into public.workspace_members (workspace_id, user_id) values ({ws}, {b_member})', '42501');
 select pg_temp.rls('admin adds a member', 'admin', 'insert into public.workspace_members (workspace_id, user_id) values ({ws}, {b_owner})', 'ok:1');
 

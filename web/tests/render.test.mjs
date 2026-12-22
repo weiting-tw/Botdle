@@ -18,7 +18,7 @@ const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
-  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS },
+  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS, human_only: true }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS },
     { id: "a5", handle: "never-on", display_name: "Never On", workspace_id: WS },
     { id: "a6", handle: "deleted-0123456789ab", deleted_handle: "old-bot", display_name: "Old Bot", workspace_id: WS, archived_at: iso(3000), deleted_at: iso(3000) }],
   connectors: [
@@ -69,15 +69,17 @@ globalThis.__mock = {
     storage: { from: (bucket) => ({ uploadToSignedUrl: async (p, token, file, opts) => { uploads.push({ bucket, p, token, file, opts }); return { data: { path: p }, error: null }; } }) },
   }),
 };
+const workspace = { id: WS, name: "My Botdle", owner_id: U };
 const hubCalls = [];
 const stored = {}; // signed URL -> bytes "Storage" serves
 globalThis.fetch = async (url, opts) => {
   if (url in stored) return new Response(stored[url]);
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
   const path = url.split("/functions/v1/api")[1];
-  const body = path === "/owner/bootstrap" ? { workspace: { id: WS, name: "My Botdle" } }
+  const body = path === "/owner/bootstrap" ? { workspace }
     : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
     : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
+    : path.endsWith("/human-only") ? { human_only: JSON.parse(opts.body).human_only, failed_events: 2 }
     : path === "/owner/hosted-echo" ? { created: false }
     : path === "/owner/attachments/urls" ? { urls: signedUrls, expires_in: 3600 }
     : path === "/owner/attachments" ? (() => { const b = JSON.parse(opts.body), p = `ws1/ch1/0000-${b.name}`;
@@ -157,6 +159,18 @@ globalThis.confirm = () => true;
 delBtns[0].click();
 await new Promise((r) => setTimeout(r, 50));
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
+const botLine = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.querySelector(".bot-head").textContent.includes(`@${h}`));
+check("only the human-only bot carries the label", d.querySelectorAll("#bots .bot-head .pill.warn[title]").length === 1 && botLine("muse").querySelector(".bot-head").textContent.includes("只聽真人"), botLine("muse").textContent);
+const humanOnly = (h) => botLine(h).querySelector("details.manage input.human-only");
+check("the owner sees the current setting on each bot", humanOnly("muse")?.checked === true && humanOnly("orca")?.checked === false && humanOnly("never-on")?.checked === false);
+humanOnly("orca").checked = true; humanOnly("orca").dispatchEvent(new w.Event("change"));
+await new Promise((r) => setTimeout(r, 50));
+check("ticking it calls the owner endpoint for that bot", hubCalls.some(([u, b]) => u.endsWith("/owner/agents/a4/human-only") && b.human_only === true));
+check("and says how many waiting messages failed", d.getElementById("toast").textContent.includes("@orca") && d.getElementById("toast").textContent.includes("2 則"), d.getElementById("toast").textContent);
+workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
+await new Promise((r) => setTimeout(r, 300));
+check("someone who is not the owner sees the label but no setting", botLine("orca").querySelector(".bot-head").textContent.includes("只聽真人") && !d.querySelector("input.human-only"), botLine("orca").textContent);
+workspace.owner_id = U;
 check("channel settings are folded until ⚙ is pressed", d.getElementById("channel-panel").hidden);
 d.getElementById("channel-gear").click();
 check("⚙ opens hop limit and bot list", !d.getElementById("channel-panel").hidden && d.getElementById("channel-gear").textContent.includes("收起"));
@@ -366,6 +380,75 @@ const scripts = csp.match(/script-src ([^;]*)/)[1].split(" ");
 check("pdf-view.html's CSP has the hash of its script", scripts.includes(want), `should be ${want}`);
 check("pdf-view.html can load only PDF.js", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
   && (csp.match(/https:[^ ;]*/g) ?? []).every((u) => /^https:\/\/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@\d+\.\d+\.\d+\/$/.test(u)), csp);
+
+// --- video, audio, pictures a browser may not show, and Office files
+const show = async (...list) => {
+  signedUrls = { ...signedUrls, ...Object.fromEntries(list.map((f) => [f.path, `${SIGN}${f.path}?token=t1`])) };
+  tables.messages.push({ id: `m-${list[0].path}`, sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: list });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  await wait(400);
+};
+const latest = () => [...d.querySelectorAll("#messages .msg")].pop().querySelector(".attachments");
+const P = (n, name) => `ws1/ch1/${String(n).padStart(8, "0")}-2222-2222-2222-222222222222-${name}`;
+const mov = { path: P(1, "a.mov"), name: "IMG_1.MOV", mime: "video/quicktime", size: 30 << 20 }, m4a = { path: P(2, "b.m4a"), name: "錄音.m4a", mime: "audio/mp4", size: 2 << 20 };
+const heic = { path: P(3, "c.heic"), name: "IMG_3.HEIC", mime: "image/heic", size: 3 << 20 }, word = { path: P(4, "d.docx"), name: "合約.docx", mime: "application/octet-stream", size: 40 << 10 };
+const oldDoc = { path: P(5, "e.doc"), name: "舊.doc", mime: "application/octet-stream", size: 40 << 10 };
+stored[`${SIGN}${word.path}?token=t1`] = enc.encode("PK fake");
+await show(mov, m4a, heic, word, oldDoc);
+check("a mov gets a player", latest().querySelector("video")?.getAttribute("src").includes("a.mov"));
+const player = latest().querySelector("audio"), audioCard = latest().querySelector(".audio-card");
+check("audio gets a player with its name and a download", player?.hasAttribute("controls") && audioCard.textContent.includes("錄音.m4a") && !!audioCard.querySelector("a.file-dl"), audioCard?.innerHTML);
+tables.messages.push({ id: "msg-next", sender_kind: "human", sender_user_id: U, body: "next", created_at: iso(0), hop: 0 });
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+check("the same <audio> survives a re-render", d.querySelector("#messages audio") === player && d.contains(player));
+const of = (name) => [...d.querySelectorAll("#messages .file-card")].find((c) => c.textContent.includes(name));
+const media = (part) => [...d.querySelectorAll("#messages video, #messages audio, #messages img")].find((n) => n.getAttribute("src")?.includes(part));
+const fail = async (part) => { media(part).dispatchEvent(new w.Event("error")); await wait(400); };
+await fail("a.mov");
+check("a player that fails once is tried again with a new link", !!media("a.mov") && !of("IMG_1.MOV"));
+await fail("a.mov");
+check("a format the browser can't play becomes a card with the reason and a download", !media("a.mov") && of("IMG_1.MOV")?.textContent.includes("播不了") && !!of("IMG_1.MOV").querySelector("a.file-dl"), of("IMG_1.MOV")?.outerHTML);
+await fail("c.heic"); await fail("c.heic");
+check("a picture the browser can't show does too", !media("c.heic") && of("IMG_3.HEIC")?.textContent.includes("顯示不了"));
+await show({ path: P(6, "hevc.mp4"), name: "hevc.mp4", mime: "video/mp4", size: 99 });
+media("hevc.mp4").videoWidth = 0; media("hevc.mp4").dispatchEvent(new w.Event("loadedmetadata")); await wait();
+check("a video with sound but no picture is not left as a black box", !media("hevc.mp4") && of("hevc.mp4")?.textContent.includes("播不了"));
+await show({ path: P(7, "ok.mp4"), name: "ok.mp4", mime: "video/mp4", size: 99 });
+await fail("ok.mp4"); media("ok.mp4").videoWidth = 640; media("ok.mp4").dispatchEvent(new w.Event("loadedmetadata")); await fail("ok.mp4");
+check("a link that expires again after working doesn't count as a bad format", !!media("ok.mp4"));
+
+check("an old .doc is download only", !of("舊.doc").querySelector("button") && of("舊.doc").textContent.includes("不能預覽"));
+of("合約.docx").querySelector("button").click(); await wait();
+frame = vbody.querySelector("iframe");
+check("a Word file opens in its own sandboxed frame", frame?.getAttribute("sandbox") === "allow-scripts" && /^office-view\.html/.test(frame.getAttribute("src")), vbody.innerHTML);
+handed.length = 0; frame.contentWindow.postMessage = (...a) => handed.push(a);
+fromFrame(frame, { type: "ready" }); // says "pdf"
+check("a message of the other viewer is ignored", handed.length === 0);
+const office = (data) => fromFrame(frame, { botdle: "office", ...data });
+office({ type: "ready" });
+check("it gets the bytes", new TextDecoder().decode(handed[0]?.[0].bytes) === "PK fake");
+office({ type: "error", code: "old" });
+check("a locked or old Office file says so", vbody.textContent.includes("有密碼，或是舊版") && !vbody.querySelector("iframe"), vbody.textContent);
+viewer.close();
+for (const code of ["toString", "constructor", "other"]) {
+  of("合約.docx").querySelector("button").click(); await wait(); frame = vbody.querySelector("iframe"); office({ type: "error", code });
+  if (vbody.textContent !== "這份文件預覽不出來。請下載後開啟。") check(`error ${code}`, false, vbody.textContent);
+  viewer.close();
+}
+
+d.querySelectorAll("#attach-list button.x").forEach((b) => b.click());
+pick(new File(["x"], "IMG.MOV", { type: "video/quicktime" }), new File(["x"], "v.m4a", { type: "audio/x-m4a" }), new File(["x"], "p.HEIC", { type: "" }), new File(["PK"], "b.xlsx", { type: "" }));
+const more = [...d.querySelectorAll("#attach-list .tile")];
+check("picked video, audio, pictures and Office files can all be opened first", more.length === 4 && more.every((t) => t.querySelector("button.open")));
+more[1].querySelector("button.open").click(); await wait();
+check("picked audio plays in the viewer", vbody.querySelector("audio")?.getAttribute("src").startsWith("blob:"), vbody.innerHTML);
+viewer.close();
+more[2].querySelector("button.open").click(); await wait();
+vbody.querySelector("img").dispatchEvent(new w.Event("error"));
+check("a picked file the browser can't show says it can still be sent", vbody.textContent.includes("還是可以傳"), vbody.textContent);
+viewer.close();
+pick(new File([new Uint8Array((25 << 20) + 1)], "long.mp3", { type: "audio/mpeg" }));
+check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

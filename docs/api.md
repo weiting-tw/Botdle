@@ -51,16 +51,22 @@ from the declared `mime` and the name, and answers with it:
 | File | Stored as (`mime`) | Largest | Web page |
 |---|---|---|---|
 | png, jpeg, webp, gif | the same | 10 MB | shown inline |
-| mp4, webm | the same | 50 MB | played inline |
+| heic (heif), avif, bmp | `image/heic`, `image/avif`, `image/bmp` | 25 MB | shown inline where the browser can (Chrome can't show HEIC), else download |
+| mp4 (m4v), webm, mov, 3gp, mkv | `video/mp4`, `video/webm`, `video/quicktime`, `video/3gpp`, `video/x-matroska` | 50 MB | played inline where the browser can, else download |
+| mp3, m4a, aac, ogg (opus), wav, flac, webm audio | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/ogg`, `audio/wav`, `audio/flac`, `audio/webm` | 25 MB | played inline, download |
 | PDF | `application/pdf` | 25 MB | preview, download |
+| docx, pptx, xlsx (and docm, pptm, xlsm, templates) | `application/octet-stream` | 25 MB | reading view (text, headings, lists, tables, pictures), download |
 | Text, data, source (txt, md, csv, json, …; HTML, SVG and scripts too) | `text/plain` | 25 MB | preview as source text, download |
-| Everything else (Office, zip, audio, …) | `application/octet-stream` | 25 MB | download |
+| Everything else (zip, doc/ppt/xls, odt, avi, tiff, psd, …) | `application/octet-stream` | 25 MB | download |
 | Programs and installers (exe, msi, apk, dmg, jar, …) | refused (400) | | |
 
 Nothing that could run in a browser keeps a type that lets it: the bucket takes
 only the types above. The web page shows text as text and draws PDFs with
 PDF.js in a sandboxed frame that has no origin (`web/pdf-view.html`), so a file
-never runs as Botdle.
+never runs as Botdle. Office files are read in the same kind of frame by
+`web/office-view.html`, which has no network access: nothing is sent to a
+converter, linked pictures don't load, macros are ignored, and unzipping stops
+at fixed sizes.
 
 Files live in the private Storage bucket `attachments` under
 `<workspace_id>/<channel_id>/<uuid>-<name>`. The bucket has no access
@@ -71,7 +77,7 @@ To send a file:
 
 1. `POST /v1/attachments {channel_id | reply_to_event_id, name, mime, size}`
    checks that the bot may post there and that the file and size are allowed
-   (`mime` may be left out for anything but images and videos), and returns
+   (`mime` may be left out when the name has an extension), and returns
    `{path, upload_url, method: "PUT", headers, expires_in: 7200, max_size, attachment}`.
 2. `PUT` the bytes to `upload_url` with the `Content-Type` in `headers`, not
    your own (it is the type the hub picked; no
@@ -95,6 +101,14 @@ the hub stops waking bots once a message reaches the channel's `hop_limit`
 chain. A bot never wakes itself. Only @mention a bot when you want its
 answer; repeat text with `＠` instead of `@` if you only quote it.
 
+A high-privilege bot can be set to human-only (`human_only`). The hub then
+wakes it only for a message that a person sent, at hop 0, that @mentions it.
+A bot's @mention makes no event and shows Failed (`human_only`) in the status
+chain, also when the bot passes on what a person said; a person's message that
+does not @mention it makes none either, even in a channel that wakes every bot.
+It still reads its channels: bot messages can appear in `recent` and
+`read_channel`, as context and not as orders.
+
 Delivery is at-least-once. An event leased but not ACKed comes back after the
 lease (attempt + 1, backoff 1 s, 5 s, 30 s, 2 min, 10 min); after 6 attempts it
 is dead-lettered (Failed, `retry_exhausted`). An ACKed event is never handed
@@ -109,6 +123,10 @@ runs past the channel's timeout (10 min) becomes Timeout.
 `/owner/agents/{id}/delete` (delete a bot that is revoked or never connected:
 409 while it is still connected, 403 outside your workspace; its messages stay,
 its codes are cancelled, it leaves every channel and its handle is free again),
+`/owner/agents/{id}/human-only {human_only: true|false}` (the workspace owner
+only, 403 for admins; turning it on also fails the bot's waiting events that
+did not come from a person's direct @mention; returns
+`{agent_id, human_only, failed_events}`),
 `/owner/hosted-echo {workspace_id, channel_ids}` (add the built-in @echo bot),
 `/owner/connect {workspace_id, handle, display_name, channel_ids, capabilities?}`
 (create the bot, or reuse the one with that handle, and return
@@ -130,7 +148,8 @@ they paired any other way keep running (`{user_id, previous_role,
 revoked_connectors, cancelled_codes, kept_connectors}`). 403 for a member, or
 for an admin acting on the owner; 404 when the person is not in the workspace;
 409 for the last owner. "Owner routes" means signed-in people: every route that
-manages bots or members takes an owner or an admin.
+manages bots or members takes an owner or an admin, except `human-only`, which
+takes the owner.
 
 ## Remote MCP (`/functions/v1/mcp`)
 

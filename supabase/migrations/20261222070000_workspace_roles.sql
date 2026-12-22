@@ -6,7 +6,8 @@
 --
 -- 1. private.role_at_least is the only place that compares roles, and
 --    private.has_workspace_role asks it for a person in a workspace. The RLS
---    helpers and hub_require_admin keep their signatures and now use them.
+--    helpers, hub_require_admin and hub_set_human_only keep their signatures
+--    and now use them.
 -- 2. A trigger refuses to demote or remove a workspace's last owner, whoever asks.
 -- 3. hub_set_member_role / hub_remove_member, called by the `api` function.
 --    Signed-in users could update and delete workspace_members rows directly;
@@ -93,6 +94,64 @@ begin
   end if;
 end;
 $$;
+
+-- As in 20261222060955_human_only_bots (owner only), with the shared check.
+create or replace function public.hub_set_human_only(p_user_id uuid, p_agent_id uuid, p_human_only boolean)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $function$
+declare
+  a public.agents;
+  n integer := 0;
+begin
+  if p_human_only is null then
+    raise exception 'human_only must be true or false' using errcode = '22023';
+  end if;
+  select * into a from public.agents where id = p_agent_id for update;
+  if a.id is null or a.deleted_at is not null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  if not private.has_workspace_role(p_user_id, a.workspace_id, 'owner') then
+    raise exception 'workspace owner required' using errcode = '42501';
+  end if;
+  if a.human_only = p_human_only then
+    return jsonb_build_object('agent_id', a.id, 'human_only', a.human_only, 'failed_events', 0);
+  end if;
+
+  update public.agents set human_only = p_human_only where id = a.id;
+
+  if p_human_only then
+    with t as (
+      update public.delivery_events d
+         set state = 'failed', last_error_code = 'human_only',
+             last_error = 'the bot now takes only direct orders from people',
+             leased_until = null, next_attempt_at = null
+        from public.messages m
+       where m.id = d.message_id
+         and d.agent_id = a.id
+         and d.state = 'dispatched'
+         and not private.is_direct_human_mention(m, a.id)
+      returning d.*
+    ), l as (
+      insert into public.message_state_log
+        (workspace_id, channel_id, message_id, delivery_event_id, connector_id,
+         state, component, attempt, reason_code, detail)
+      select workspace_id, channel_id, message_id, id, connector_id,
+             'failed', 'owner', attempt, 'human_only', '{}'::jsonb
+      from t
+      returning 1
+    )
+    select count(*) into n from l;
+  end if;
+
+  perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+    'agent.human_only_changed', 'agent', a.id::text,
+    jsonb_build_object('human_only', p_human_only, 'failed_events', n));
+
+  return jsonb_build_object('agent_id', a.id, 'human_only', p_human_only, 'failed_events', n);
+end;
+$function$;
 
 -- The channel helpers are as in p0_rls, with the shared comparison.
 create or replace function private.can_read_channel(p_channel_id uuid)
