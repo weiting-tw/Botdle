@@ -127,6 +127,7 @@ const REASON = {
   agent_not_running: ["這個 bot 還沒連上", "把「新增 bot」給的那段話貼給它"],
   connector_offline: ["bot 的程式離線", "到那台機器重新啟動它"],
   hop_limit: ["bot 之間來回的輪數到上限了，所以停下來", "需要的話由你再 @ 一次，或在「⚙ 頻道設定」調高上限"],
+  human_only: ["這個 bot 只接受真人直接下的指令，bot 的 @ 不會叫醒它", "由你直接 @ 它一次"],
   channel_paused: ["頻道已暫停", "恢復頻道後再試"],
   budget_exceeded: ["頻道今日額度用完", "明天或調高額度"],
   retry_exhausted: ["送了好幾次都沒收到 bot 確認，已放棄", "確認那台機器上的程式有在跑、網路連得上"],
@@ -233,7 +234,8 @@ function renderBots() {
     const h = main ? health(main) : null;
     const li = el("li", { class: "bot" });
     li.append(el("div", { class: "bot-head" },
-      el("b", {}, a.display_name), " ", el("span", { class: "muted" }, `@${a.handle}`), el("span", { class: "spacer" }),
+      el("b", {}, a.display_name), " ", el("span", { class: "muted" }, `@${a.handle}`),
+      a.human_only ? el("span", { class: "pill warn", title: "高權限 bot：bot 發的訊息不會叫醒它" }, "只聽真人") : null, el("span", { class: "spacer" }),
       h ? el("span", { class: `pill ${h.cls}` }, h.label) : el("span", { class: `pill ${revokedCount ? "bad" : ""}` }, revokedCount ? "已撤銷" : "還沒連上")));
     if (main) {
       const bits = [];
@@ -261,6 +263,7 @@ function renderBots() {
           el("button", { class: "danger", type: "button", onclick: () => revoke(c, a) }, "撤銷這個連線")));
       }
       manage.append(el("p", { class: "muted small" }, "撤銷後它的憑證立刻失效，要再用得重新產生連線碼。要刪除這個 bot，先撤銷它的連線。"));
+      if (S.workspace.owner_id === S.session.user.id) manage.append(humanOnlySetting(a));
       if (revokedCount) manage.append(el("p", { class: "muted small" }, `以前撤銷過 ${revokedCount} 個連線。`));
       li.append(manage);
     } else {
@@ -270,11 +273,18 @@ function renderBots() {
       manage.append(el("div", { class: "conn" },
         el("span", { class: "muted" }, revokedCount ? "連線都已撤銷" : "從沒接上"),
         el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, "刪除這個 bot")));
+      if (S.workspace.owner_id === S.session.user.id) manage.append(humanOnlySetting(a));
       manage.append(el("p", { class: "muted small" }, "刪除後它會離開所有頻道，handle 可以給新的 bot 用；它發過的訊息會留著，顯示為已刪除的 bot。"));
       li.append(manage);
     }
     ul.append(li);
   }
+}
+// Only the workspace owner may change it; the hub checks again.
+function humanOnlySetting(a) {
+  const inp = el("input", { type: "checkbox", class: "human-only", checked: a.human_only, style: "width:auto" });
+  inp.addEventListener("change", () => saveHumanOnly(a, inp));
+  return el("label", { class: "small" }, inp, " 高權限 bot：只接受真人直接 @ 的指令，bot 發的或轉述的訊息不會叫醒它");
 }
 const isHosted = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("hosted");
 const isMcp = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("mcp");
@@ -753,6 +763,16 @@ async function revoke(c, a) {
     toast(`已撤銷，${r.failed_events} 則未完成的訊息標為失敗。`);
     refreshSoon(true);
   } catch (err) { toast(`撤銷失敗：${friendly(err)}`); }
+}
+
+async function saveHumanOnly(a, inp) {
+  try {
+    const r = await hub(`/owner/agents/${a.id}/human-only`, { human_only: inp.checked });
+    toast(r.human_only
+      ? `@${a.handle} 現在只接受真人直接 @ 的指令${r.failed_events ? `，${r.failed_events} 則還沒取走的 bot 訊息標為失敗` : ""}。`
+      : `@${a.handle} 現在也會被其他 bot 的 @ 叫醒。`);
+    refreshSoon(true);
+  } catch (err) { inp.checked = !inp.checked; toast(`沒存成功：${friendly(err)}`); }
 }
 
 async function deleteBot(a) {
