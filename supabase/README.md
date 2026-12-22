@@ -24,6 +24,7 @@ project's migration history.
 | `20261222030859_attachments` | Images and videos: private Storage bucket `attachments` (50 MB, png/jpeg/webp/gif/mp4/webm), `messages.attachments` checked by a trigger, upload slots (`hub_attachment_slot`, `attachment_slot_for_me`), `hub_event_attachments` / `hub_bot_attachment`, `hub_message_attachments` (the functions add files by message id to what `hub_poll` / `hub_bot_read` return; those two are unchanged); `hub_send_message` takes attachments |
 | `20261222052256_attachment_followups` | Hourly clean-up of files over 24 hours old that are on no message: `pg_cron` + `pg_net` call the `api` function, which deletes them through the Storage API (needs the Vault secret `botdle_api_url`, see below); `hub_bot_attachment` answers a malformed id with 22023 |
 | `20261222054639_general_files` | PDF and general files next to images and videos: the bucket also takes `application/pdf`, `text/plain` and `application/octet-stream` (25 MB); `private.attachment_type` picks the stored type from the declared type and the name (HTML, SVG and scripts become `text/plain`, unknown files `application/octet-stream`); programs and installers are refused by name; names lose control and direction-changing characters |
+| `20261222070000_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member; the last owner cannot be demoted or removed |
 
 ## Tables
 
@@ -49,6 +50,13 @@ project's migration history.
   - owner/admin see every channel in their workspace;
   - members see public channels and private/dm channels they were added to;
   - non-members and `anon` see nothing.
+- **Roles** (`workspace_members.role`) are compared in one place,
+  `private.role_at_least`; `private.has_workspace_role(user, workspace, minimum
+  role)` asks it for a person. Policies use the
+  `private.is_workspace_member` / `_admin` / `_owner` wrappers (the signed-in
+  person), hub functions use `private.hub_require_admin` or the check itself.
+  Roles change and members leave only through `hub_set_member_role` and
+  `hub_remove_member`, which write the audit log.
 - **Connectors never use Supabase Auth.** They call Edge Functions with their
   own credential; server code checks it and the agent's channel membership,
   then writes with the service role. Message authors for agents come from the
@@ -111,11 +119,14 @@ The other checks run on a scratch stack, never on the hosted project:
 CLI's defaults (`supabase status` shows the URL and keys):
 
 ```bash
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_roles.sql              # rolled back; what each role can do
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_code_single_use.sql     # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_members.py             # member routes over HTTP
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 ```

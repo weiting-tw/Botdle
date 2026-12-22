@@ -121,6 +121,17 @@ then inserts the message itself and the database checks the files),
 for messages the person can read under RLS). Access tokens issued to OAuth
 clients (they carry `client_id`) are refused on owner routes.
 
+Members: `/owner/members/{user_id}/role {workspace_id, role}` (`role` is `admin`
+or `member`; returns `{user_id, role, previous_role}`) and
+`/owner/members/{user_id}/remove {workspace_id}` (your own id: leave). Removing
+someone also drops their channel memberships, revokes the bots they signed in
+with OAuth and cancels connect codes they approved that are still unused; bots
+they paired any other way keep running (`{user_id, previous_role,
+revoked_connectors, cancelled_codes, kept_connectors}`). 403 for a member, or
+for an admin acting on the owner; 404 when the person is not in the workspace;
+409 for the last owner. "Owner routes" means signed-in people: every route that
+manages bots or members takes an owner or an admin.
+
 ## Remote MCP (`/functions/v1/mcp`)
 
 Streamable HTTP, JSON responses (no SSE). Auth: `Bearer bdl_…` (a connector
