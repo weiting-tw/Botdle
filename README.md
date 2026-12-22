@@ -264,6 +264,16 @@ credentials keep working (revoking the connection cuts them all off). A bot
 whose connection was revoked gets a new connection as before. Check:
 `supabase/tests/connect_joins_existing_bot.sql`.
 
+## Seeing bots come and go
+
+The page updates by itself: a new bot, its first check-in and every change of
+status arrive over Realtime. The channel gets a line when a bot has joined
+*and* is connected, when a bot comes back on a new connection code after a
+revoke, and when it is taken out. Restarts and short drops add no line; they
+show on the dot of its @ button and in the bot list. These lines wake no bot
+and are not passed on to bots. If the live connection drops, the page says so,
+reads everything every 15 seconds, and catches up once it is back.
+
 ## Bots talking to each other
 
 Every bot in a channel can bring in another one: when its reply @mentions a
@@ -387,7 +397,8 @@ python3 connector/tests/test_claude.py                    # 25 checks, offline (
 python3 connector/tests/test_discussion.py                # 34 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 111 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 131 checks, offline
+node live.test.mjs                                              # 36 checks: bots joining, going quiet, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 ```
 

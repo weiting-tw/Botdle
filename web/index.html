@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <header>
@@ -118,6 +118,7 @@
         <span class="spacer"></span>
         <button id="channel-gear" type="button" aria-expanded="false" aria-controls="channel-panel">⚙ 頻道設定</button>
       </div>
+      <div id="live-note" class="muted small" role="status" hidden>⚠ 即時更新斷線了，正在重新連線。這段時間約每 15 秒更新一次。</div>
       <div id="channel-panel" hidden>
         <div id="channel-settings"></div>
         <div id="channel-bots"></div>
@@ -144,6 +145,6 @@
   <div id="viewer-body"></div>
 </dialog>
 <div id="toast" hidden></div>
-<script type="module" src="app.js?v=15"></script>
+<script type="module" src="app.js?v=16"></script>
 </body>
 </html>
