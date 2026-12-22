@@ -27,6 +27,7 @@ project's migration history.
 | `20261222060745_media_types` | More types shown by the web page: heic, avif, bmp (25 MB), mov, 3gp, mkv (50 MB), and audio (25 MB); the stored type now also comes from the extension when the declared one is missing or unknown |
 | `20261222060955_human_only_bots` | `agents.human_only` for high-privilege bots: only a person's direct @mention (hop 0) makes an event, checked in `private.messages_dispatch`; `hub_set_human_only` (workspace owner only) and the reason `human_only` |
 | `20261222063419_mcp_events_webhook` | MCP Events webhooks: subscriptions (signing secrets in Vault), a trigger on `delivery_events` that queues one webhook per matching subscription, and `hub_mcp_*` for the `mcp` function, which sends them (`pg_net` calls it at once, `pg_cron` every minute for retries and clean-up). Uses the Vault secret `botdle_api_url`, with `/api` replaced by `/mcp` |
+| `20261222065831_bot_join_notices` | `agents` in the Realtime publication, so new bots show without a reload; system messages `bot_joined`, `bot_reconnected` and `bot_left` written by triggers on `channel_members` and on a connection's first check-in (they wake nobody, and bots don't get them in `recent` or `read_channel`) |
 
 ## Tables
 
@@ -124,6 +125,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 ```

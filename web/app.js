@@ -10,7 +10,11 @@ const $ = (id) => document.getElementById(id);
 const S = {
   session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [],
-  pending: null, realtime: null, connect: null, openSteps: new Set(), openManage: new Set(), panelOpen: false,
+  pending: null, connect: null,
+  // The live connection: the current subscription, when it was started, and
+  // since when it is down (0: it is up). refreshedAt: the last full read.
+  realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
+  openSteps: new Set(), openManage: new Set(), panelOpen: false,
   // Attachments: files picked in the composer, signed download URLs by path
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
@@ -114,17 +118,25 @@ const must = ({ data, error }) => { if (error) throw error; return data; };
 // ---------------------------------------------------------------------------
 // connector health and the status chain
 // ---------------------------------------------------------------------------
+const hasStarted = (c) => !!(c.last_heartbeat_at || c.last_poll_at);
 function health(c) {
   if (c.status === "revoked") return { label: "已撤銷", cls: "bad", online: false };
-  if (!c.last_heartbeat_at && !c.last_poll_at) return { label: "已拿到憑證，還沒啟動", cls: "warn", online: false, notStarted: true };
+  if (!hasStarted(c)) return { label: "已拿到憑證，還沒啟動", cls: "warn", online: false, notStarted: true };
   const seen = [c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((t) => new Date(t).getTime());
-  const age = seen.length ? (Date.now() - Math.max(...seen)) / 1000 : Infinity;
-  if (c.status === "offline" || age > 300) return { label: "離線", cls: "bad", online: false, offline: true };
-  if (age > 90) return { label: "回應變慢", cls: "warn", online: true };
+  const age = (Date.now() - Math.max(...seen)) / 1000;
+  // An MCP bot has no program that keeps running: between visits it is not
+  // broken, so it never counts as offline.
+  if (isMcp(c)) return age > 300 ? { label: "MCP 待命", cls: "", online: true } : { label: "在線", cls: "ok", online: true };
+  // A bot that checks every few minutes is not late between two checks. The
+  // measured gap also holds the last outage, so it counts for 10 minutes at most.
+  const every = Math.min(c.observed_poll_interval_seconds ?? 0, 600);
+  if (c.status === "offline" || age > Math.max(300, every * 3)) return { label: "離線", cls: "bad", online: false, offline: true };
+  if (age > Math.max(90, every * 2)) return { label: "回應變慢", cls: "warn", online: true };
   if (c.self_status === "model_auth_failed") return { label: "模型認證失敗", cls: "bad", online: true, authFailed: true };
   if (c.self_status === "busy") return { label: "忙碌中", cls: "warn", online: true };
   return { label: "在線", cls: "ok", online: true };
 }
+const everyText = (secs) => secs < 120 ? `${secs} 秒` : `${Math.round(secs / 60)} 分鐘`;
 const runCmd = (handle) => `botdle run --profile ${handle}`;
 // What the owner should do about a connector, in one sentence, or null.
 function fixFor(c, handle) {
@@ -204,9 +216,9 @@ function chainFor(msg) {
       cls = "now"; icon = "⏳"; summary = current ? `${STEP_LABEL[current]}，等待${STEP_LABEL[next]}` : `等待${STEP_LABEL[next]}`;
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
-        const every = conn?.observed_poll_interval_seconds;
+        const every = conn && !isMcp(conn) ? conn.observed_poll_interval_seconds : null;
         hint = fix ? `卡在 bot 那邊：${fix.text}${fix.cmd ?? ""}。它上線後會自動收到這則。`
-          : `等 bot 來取${every ? `（它約每 ${every} 秒檢查一次）` : ""}。`;
+          : `等 bot 來取${every ? `（它約每 ${everyText(every)}檢查一次）` : ""}。`;
       } else if (current) {
         hint = `現在由 ${STEP_OWNER[next]} 處理。`;
       }
@@ -239,6 +251,8 @@ function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", onclick: () => copyText(text, what, b) }, "複製");
   return b;
 }
+// The connection that stands for a bot: its newest one not revoked, or null.
+const liveConnector = (agentId) => S.connectors.filter((c) => c.agent_id === agentId && c.status !== "revoked").pop() ?? null;
 function renderBots() {
   const ul = $("bots"); ul.replaceChildren();
   if (!S.agents.length) ul.append(el("li", { class: "muted" }, "還沒有 bot。按上面的「＋ 新增 bot」接一個進來。"));
@@ -246,7 +260,7 @@ function renderBots() {
     const all = S.connectors.filter((c) => c.agent_id === a.id);
     const live = all.filter((c) => c.status !== "revoked");
     const revokedCount = all.length - live.length;
-    const main = live[live.length - 1] ?? null;
+    const main = liveConnector(a.id);
     const h = main ? health(main) : null;
     const li = el("li", { class: "bot" });
     li.append(el("div", { class: "bot-head" },
@@ -258,7 +272,7 @@ function renderBots() {
       if (isHosted(main)) bits.push("內建，跑在雲端");
       else if (isMcp(main)) bits.push("用 MCP 連：@ 不會叫醒它，它自己來讀時才會回");
       if (!h.notStarted && !isHosted(main)) bits.push(`最後回應 ${ago(main.last_poll_at || main.last_heartbeat_at)}`);
-      if (main.observed_poll_interval_seconds != null && !isHosted(main) && !h.notStarted) bits.push(`約每 ${main.observed_poll_interval_seconds} 秒檢查一次`);
+      if (main.observed_poll_interval_seconds != null && !isHosted(main) && !isMcp(main) && h.online) bits.push(`約每 ${everyText(main.observed_poll_interval_seconds)}檢查一次`);
       const pending = S.deliveries.filter((d) => d.connector_id === main.id && d.state === "dispatched").length;
       if (pending) bits.push(`有 ${pending} 則等它來取`);
       li.append(el("div", { class: "bot-sub muted" }, bits.join(" · ")));
@@ -349,7 +363,10 @@ function renderChannelPanel(ch, inIds, inBots) {
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
   for (const a of inBots) {
-    chips.append(el("button", { type: "button", onclick: () => mention(a.handle) }, `@${a.handle}`));
+    const c = liveConnector(a.id);
+    const h = c ? health(c) : { label: "還沒連上", cls: "" };
+    chips.append(el("button", { type: "button", title: h.label, onclick: () => mention(a.handle) },
+      el("span", { class: `dot ${h.cls}`, "aria-hidden": "true" }), `@${a.handle}`, el("span", { class: "sr" }, `（${h.label}）`)));
   }
 }
 function mention(handle) {
@@ -448,18 +465,32 @@ function cardView(m) {
     m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload);
 }
+// "Orca joined the channel" and the like, written by the database. The text is
+// built here from meta, so a renamed bot shows its current name; an event this
+// page doesn't know shows the text the database wrote.
+const NOTICE = { bot_joined: ["＋", "加入了頻道"], bot_reconnected: ["↻", "用新的連線重新連上了"], bot_left: ["－", "離開了頻道"] };
+function noticeView(m) {
+  const { event, agent_id, handle, display_name } = m.meta ?? {};
+  const [icon, text] = (Object.hasOwn(NOTICE, event ?? "") && NOTICE[event]) || [];
+  const a = S.agents.find((x) => x.id === agent_id) ?? { handle, display_name };
+  return el("li", { class: "notice-line" },
+    text ? [el("span", { "aria-hidden": "true" }, `${icon} `), el("b", {}, a.display_name), ` @${a.handle} ${text}`] : m.body,
+    el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
+}
 function renderMessages() {
   const ol = $("messages");
   const atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80;
   ol.replaceChildren();
-  if (!S.messages.length) {
+  let empty = null; // only bots coming and going so far: still say how to start
+  if (S.messages.every((m) => m.sender_kind === "system")) {
     const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
     const first = S.agents.find((a) => inIds.has(a.id));
-    ol.append(el("li", { class: "empty" }, first
+    empty = el("li", { class: "empty" }, first
       ? `這個頻道還沒有訊息。在下面輸入「@${first.handle} 你好」試試看。`
-      : "這個頻道還沒有訊息，也還沒有 bot。按右上「⚙ 頻道設定」把 bot 加進來。"));
+      : "這個頻道還沒有訊息，也還沒有 bot。按右上「⚙ 頻道設定」把 bot 加進來。");
   }
   for (const m of S.messages) {
+    if (m.sender_kind === "system") { ol.append(noticeView(m)); continue; }
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const who = m.sender_kind === "human" ? (m.sender_user_id === S.session.user.id ? "你" : "成員")
@@ -474,6 +505,7 @@ function renderMessages() {
     if (chain) li.append(chain);
     ol.append(li);
   }
+  if (empty) ol.append(empty);
   if (atBottom || renderMessages.first) { ol.scrollTop = ol.scrollHeight; renderMessages.first = false; }
 }
 // ---------------------------------------------------------------------------
@@ -746,11 +778,23 @@ function renderConnectChannels() {
     box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked, style: "width:auto" }), ` #${c.name}`));
   }
 }
-function renderAll() { renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); }
+// Shown once the live connection has been down for a while, not on every blip.
+const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
+function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); }
 
 // ---------------------------------------------------------------------------
 // data
 // ---------------------------------------------------------------------------
+// Put new connections in place; say so when a bot came online for the first
+// time, wherever the person is on the page.
+function setConnectors(connectors) {
+  const started = new Set(S.connectors.filter(hasStarted).map((c) => c.id));
+  const fresh = S.sig ? connectors.filter((c) => c.status !== "revoked" && hasStarted(c) && !started.has(c.id)) : [];
+  S.connectors = connectors;
+  const names = [...new Set(fresh.map((c) => S.agents.find((a) => a.id === c.agent_id)?.handle))]
+    .filter((h) => h && h !== S.connect?.handle); // the 新增 bot panel already says it for its bot
+  if (names.length) toast(`${names.map((h) => `@${h}`).join("、")} 連上了`);
+}
 async function loadWorkspace() {
   const ws = S.workspace.id;
   const [channels, agents, connectors] = await Promise.all([
@@ -760,8 +804,9 @@ async function loadWorkspace() {
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
-  Object.assign(S, { channels, connectors,
+  Object.assign(S, { channels,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
+  setConnectors(connectors);
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
 }
 async function loadChannel() {
@@ -782,35 +827,79 @@ async function loadChannel() {
   const approvals = asks.length ? await sb.from("approvals")
     .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
     .in("request_message_id", asks).then(must) : [];
+  if (S.channelId !== ch) return; // another channel was opened meanwhile
   Object.assign(S, { members, messages, log, deliveries, approvals });
 }
-let refreshTimer = null;
+// Draw again only when something you can see changed, so buttons don't move
+// under a finger and open panels stay as they are. Polls touch last_poll_at
+// every few seconds; only what shows (health, the minute in 「最後回應」) counts.
+function redraw() {
+  const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries, S.approvals]);
+  if (sig !== S.sig) { S.sig = sig; renderAll(); }
+}
+// Read again, soon and one at a time. Calls that come together become one
+// read, of everything if any of them asked for that; a call during a read
+// makes one more after it, since the running one may have missed the change.
+// A phone can leave a request hanging: after 20 seconds it is not waited for.
+const pendingRead = { timer: null, startedAt: 0, wanted: false, all: false };
+const reading = () => pendingRead.startedAt > 0 && Date.now() - pendingRead.startedAt < 20000;
 function refreshSoon(all = false) {
-  clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(async () => {
-    try {
-      if (all) await loadWorkspace();
-      await loadChannel();
-      // Skip the re-render when nothing changed, so buttons don't move
-      // under a finger and open panels stay as they are.
-      // Polls touch last_poll_at every few seconds; only a change you can
-      // see (health, the minute shown in 「最後回應」) counts.
-      const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-      const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries, S.approvals]);
-      if (sig !== S.sig) { S.sig = sig; renderAll(); }
-      ensureUrls();
-    } catch (e) { console.error(e); }
-  }, 150);
+  pendingRead.all ||= all;
+  pendingRead.wanted = true;
+  if (!reading()) pendingRead.timer ??= setTimeout(readNow, 150);
+}
+async function readNow() {
+  const everything = pendingRead.all, startedAt = Date.now();
+  Object.assign(pendingRead, { timer: null, startedAt, wanted: false, all: false });
+  try {
+    if (everything) { S.refreshedAt = Date.now(); await loadWorkspace(); }
+    await loadChannel();
+    redraw();
+    ensureUrls();
+  } catch (e) { console.error(e); }
+  if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
+  pendingRead.startedAt = 0;
+  if (pendingRead.wanted) refreshSoon();
+}
+// A connection changed. The event carries the whole row (what this person may
+// select), so a check-in shows at once and needs no reading.
+function connectorChanged({ new: row }) {
+  const known = row?.id && S.connectors.some((c) => c.id === row.id);
+  if (!known || reading()) { refreshSoon(true); return; }
+  setConnectors(S.connectors.map((c) => c.id === row.id ? { ...c, ...row } : c));
+  redraw();
 }
 function subscribe() {
-  if (S.realtime) sb.removeChannel(S.realtime);
+  const old = S.realtime;
   const ch = S.channelId, ws = S.workspace.id;
-  S.realtime = sb.channel(`botdle-${ch}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
+  S.subscribedAt = Date.now();
+  S.downSince ||= S.subscribedAt;
+  // A new name every time: leaving the old subscription must not take a new
+  // one of the same name with it.
+  const sub = sb.channel(`botdle-${ch}-${crypto.randomUUID()}`);
+  S.realtime = sub;
+  if (old) sb.removeChannel(old);
+  sub.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
     .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
-    .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
-    .subscribe();
+    .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
+    .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
+    .subscribe((status) => {
+      if (S.realtime !== sub) return; // replaced meanwhile
+      if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); console.warn("realtime:", status); return; }
+      // Up, for the first time or again: read what happened while it was not.
+      S.downSince = 0;
+      refreshSoon(true);
+    });
+}
+// Every 5 seconds while the page is visible: let health go stale on time (a
+// bot that stops sends nothing), read everything every 15 seconds for what is
+// not pushed, and start over when the live connection stays down.
+function tick() {
+  if (!S.session || !S.workspace || document.hidden) return;
+  if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
+  if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
 }
 async function openChannel(id) {
   if (S.channelId !== id) S.panelOpen = false;
@@ -1123,6 +1212,8 @@ async function signedIn(session) {
 }
 function signedOut() {
   S.session = null;
+  if (S.realtime) sb.removeChannel(S.realtime);
+  Object.assign(S, { realtime: null, downSince: 0, sig: null }); // sig: the next person's bots are not news
   showLoading(null);
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
   syncMenu();
@@ -1211,7 +1302,7 @@ $("menu").addEventListener("click", () => setMenu(!document.body.classList.conta
 const narrow = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
 const syncMenu = () => { $("menu").hidden = !narrow.matches || !S.session || !S.workspace; };
 narrow.addEventListener?.("change", syncMenu);
-setInterval(() => { if (S.session && S.workspace && !document.hidden) refreshSoon(true); }, 15000);
+setInterval(tick, 5000);
 // Phones pause background tabs and may drop the live connection while you are
 // in another app (say, pasting the connect sentence to an agent). Catch up and
 // reconnect as soon as the page is visible again.
