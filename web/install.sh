@@ -117,6 +117,7 @@ fi
 
 if [ "$UPDATE" -eq 1 ]; then
   say "已更新，綁定不變：${OLDV:-舊版} → ${NEWV}（不用新的連線碼）"
+  say "更新的是 $DIR/botdle.py。用別處的 botdle.py 啟動的 bot 不會跟著更新。"
   # Run by a bot while it answers a message: a restart would cut that answer
   # off, and the hub would hand it the same message again.
   if [ -n "${BOTDLE_EVENT_ID:-}" ]; then

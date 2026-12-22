@@ -70,7 +70,7 @@ def update_tests(shell):
         check(f"[{shell}] {name}", cond, info)
 
     def kept():
-        return all(f.read_text() == b and f.stat().st_mode & 0o777 == 0o600 for f, b in keep.items() if f.exists())
+        return all(f.exists() and f.read_text() == b and f.stat().st_mode & 0o777 == 0o600 for f, b in keep.items())
 
     def update(*cmd, **extra):
         prog.write_text(old_src)
@@ -186,11 +186,11 @@ def main():
     r = inst("bdd_x", "--wat")
     check("unknown flags are refused", r.returncode != 0 and "看不懂" in r.stderr, r.stderr)
     srv.shutdown()
-    for shell in ("dash", "/bin/sh"):
-        update_tests(shell)
     text = INSTALL.read_text()
     check("no $NAME touches a non-ASCII character (macOS sh reads it as part of the name)",
           not re.search(r"\$\w+(?=[^\x00-\x7f])", text, re.A), re.findall(r"\$\w+[^\x00-\x7f]", text, re.A))
+    for shell in ("dash", "/bin/sh"):
+        update_tests(shell)
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     return 1 if failed else 0
