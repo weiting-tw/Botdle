@@ -96,7 +96,13 @@ async function botToken(req: Request): Promise<string> {
     // A plain web session is the owner, not a bot.
     throw new Unauthorized("use an OAuth sign-in from your MCP client, or a bot token");
   }
-  const r = await rpc("hub_mcp_token_for", { p_user_id: data.user.id, p_client_id: clientId });
+  // The auth session tells a sign-in made after the owner revoked this bot
+  // (which may reconnect it) from an old one being refreshed (which may not).
+  const sessionId = jwtPayload(token).session_id;
+  const r = await rpc("hub_mcp_token_for", {
+    p_user_id: data.user.id, p_client_id: clientId,
+    p_session_id: typeof sessionId === "string" && sessionId ? sessionId : null,
+  });
   return r.token as string;
 }
 
