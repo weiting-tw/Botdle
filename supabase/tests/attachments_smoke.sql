@@ -1,4 +1,4 @@
--- Botdle attachment checks (migrations 20261222030859_attachments and 20261222060000_general_files).
+-- Botdle attachment checks (migrations 20261222030859_attachments and 20261222054639_general_files).
 -- Runs inside one transaction and ALWAYS ends by raising an exception, so
 -- nothing it creates is kept (Storage rows here are fake metadata rows, no
 -- files). Read the result from the error message:
