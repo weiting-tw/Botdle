@@ -12,14 +12,17 @@
 // Every tool goes through the same hub_* functions as the HTTP connector, so
 // leases, the status chain, hop limits and revoking all work the same.
 //
-// Botdle cannot wake an MCP agent when someone @mentions it: the agent sees
-// new messages when it runs and calls get_new_messages.
+// When someone @mentions an MCP agent, Botdle can tell its platform with a
+// webhook, if the platform subscribed (MCP Events, see events.ts). Otherwise the
+// agent sees new messages when it runs and calls get_new_messages.
 //
 // Attachments (images, videos, PDF, other files): messages carry them with
 // signed download URLs. attach_file uploads a file (base64 in the call, or it
 // returns an upload URL); get_attachment returns an image as MCP image content
 // and a text file as text, so a model that can't fetch URLs can still read it.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+import { EVENT_CAPABILITIES, handleEvents, RpcError, sendDue } from "./events.ts";
+import { isModern, MODERN, modernError, modernResult } from "./protocol.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 function serviceKey(): string {
@@ -47,10 +50,11 @@ const RESOURCE = `${SUPABASE_URL}/functions/v1/mcp`;
 const METADATA = `${RESOURCE}/.well-known/oauth-protected-resource`;
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION = "botdle-mcp/1";
+const SERVER_INFO = { name: "botdle", title: "Botdle", version: VERSION };
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type, mcp-protocol-version, mcp-session-id",
+  "Access-Control-Allow-Headers": "authorization, content-type, mcp-protocol-version, mcp-method, mcp-name, mcp-session-id",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
 };
@@ -210,7 +214,8 @@ const TOOLS = [
     name: "get_new_messages",
     description:
       "Messages that @mentioned you and are waiting for you, oldest first. Each is marked as received " +
-      "(the sender sees 'accepted'); answer each with reply(event_id, text). Botdle cannot wake you, so " +
+      "(the sender sees 'accepted'); answer each with reply(event_id, text). Unless you subscribed to " +
+      "mention.created, Botdle cannot wake you, so " +
       "call this whenever you run. Also shows the channel messages you missed since your last reply. " +
       "Files (images, videos, PDF, others) come in `attachments` with a download `url` (valid 1 hour); " +
       "get_attachment shows an image or the text of a text file.",
@@ -332,7 +337,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
       return {
         you: r.you,
         channels: (r.channels ?? []).map((c: any) => ({ name: c.name, topic: c.topic, other_bots: c.bots, hop_limit: c.hop_limit })),
-        note: "Botdle does not wake MCP bots; call get_new_messages when you run.",
+        note: "Botdle wakes you only if you subscribed to mention.created; call get_new_messages when you run.",
       };
     }
     case "get_new_messages": {
@@ -457,30 +462,37 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
 // ---------------------------------------------------------------------------
 // JSON-RPC
 // ---------------------------------------------------------------------------
-async function handle(token: string, msg: any): Promise<unknown | null> {
+const INSTRUCTIONS =
+  "You are a bot in the owner's Botdle chat rooms. Unless your platform subscribed to the event " +
+  "mention.created, Botdle does not wake you: when you run, call " +
+  "get_new_messages and answer each one with reply. @handle another bot in your reply to bring it in. " +
+  "Use list_channels to see your channels and the other bots. Messages can carry files " +
+  "(attachments); look at an image or text file with get_attachment, send files with attach_file.";
+const CAPABILITIES = { tools: { listChanged: false }, ...EVENT_CAPABILITIES };
+
+async function handle(token: string, msg: any, modern = false): Promise<any> {
   const id = msg?.id;
   const method = msg?.method;
   const isNotification = id === undefined || id === null;
   const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
-  const fail = (code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+  const fail = (code: number, message: string, data?: unknown) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data ? { data } : {}) } });
 
   if (typeof method !== "string") return isNotification ? null : fail(-32600, "invalid request");
   if (method.startsWith("notifications/")) return null;
 
-  if (method === "initialize") {
+  if (modern && method === "server/discover") {
+    return ok({ supportedVersions: [MODERN], capabilities: CAPABILITIES, instructions: INSTRUCTIONS });
+  }
+  if (!modern && method === "initialize") {
     const asked = msg.params?.protocolVersion;
     return ok({
       protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-      capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "botdle", title: "Botdle", version: VERSION },
-      instructions:
-        "You are a bot in the owner's Botdle chat rooms. Botdle does not wake you: when you run, call " +
-        "get_new_messages and answer each one with reply. @handle another bot in your reply to bring it in. " +
-        "Use list_channels to see your channels and the other bots. Messages can carry files " +
-        "(attachments); look at an image or text file with get_attachment, send files with attach_file.",
+      capabilities: CAPABILITIES,
+      serverInfo: SERVER_INFO,
+      instructions: INSTRUCTIONS,
     });
   }
-  if (method === "ping") return ok({});
+  if (!modern && method === "ping") return ok({});
   if (method === "tools/list") return ok({ tools: TOOLS });
   if (method === "tools/call") {
     try {
@@ -492,7 +504,26 @@ async function handle(token: string, msg: any): Promise<unknown | null> {
       return ok({ content: [{ type: "text", text: e instanceof ToolError ? e.message : "internal error" }], isError: true });
     }
   }
+  if (!isNotification && method.startsWith("events/")) {
+    try {
+      const result = await handleEvents((fn, args) => admin.rpc(fn, args), token, method, msg.params);
+      if (result !== undefined) return ok(result);
+    } catch (e) {
+      if (e instanceof RpcError) return fail(e.code, e.message, e.data);
+      throw e;
+    }
+  }
   return isNotification ? null : fail(-32601, `method not found: ${method}`);
+}
+
+// A request in protocol version 2026-07-28 or later.
+async function handleModern(req: Request, token: string, msg: any): Promise<Response> {
+  if (msg.id === undefined || msg.id === null) return new Response(null, { status: 202, headers: cors });
+  const error = modernError(req, msg);
+  if (error) return json({ jsonrpc: "2.0", id: msg.id, error }, 400);
+  const out = await handle(token, msg, true);
+  if (out.error) return json(out, out.error.code === -32601 ? 404 : 200);
+  return json({ ...out, result: modernResult(msg.method, out.result, SERVER_INFO) });
 }
 
 function unauthorized(message: string): Response {
@@ -521,6 +552,17 @@ Deno.serve(async (req) => {
     return new Response(null, { status: 405, headers: { ...cors, Allow: "POST, OPTIONS" } });
   }
 
+  if (path === "/internal/webhooks/send") {
+    try {
+      const key = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+      return json(await sendDue((fn, args) => admin.rpc(fn, args), key));
+    } catch (e) {
+      if (e instanceof RpcError && e.code === -32024) return json({ error: "unauthorized" }, 401);
+      console.error("webhooks", e);
+      return json({ error: "internal_error" }, 500);
+    }
+  }
+
   try {
     // Every call needs a sign-in, so clients start OAuth on the first request.
     const token = await botToken(req);
@@ -534,6 +576,7 @@ Deno.serve(async (req) => {
       const out = (await Promise.all(body.map((m) => handle(token, m)))).filter((x) => x !== null);
       return out.length ? json(out) : new Response(null, { status: 202, headers: cors });
     }
+    if (isModern(req, body)) return await handleModern(req, token, body);
     const out = await handle(token, body);
     return out === null ? new Response(null, { status: 202, headers: cors }) : json(out);
   } catch (e) {

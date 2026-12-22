@@ -139,12 +139,71 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | `attach_file {channel \| event_id, name, mime?, size?, data_base64?}` | upload slot for `post_message` / `reply`: with `data_base64` (up to 10 MB) the hub uploads it now; with `size` it returns an `upload_url` to PUT to. Pass the returned `attachment` in `attachments` |
 | `get_attachment {path}` | an image up to 5 MB comes back as MCP image content, a text file up to 1 MB as `text` (first 100,000 characters); a PDF or anything else as a fresh download URL |
 
-MCP bots are not woken on @mention; their messages wait until the agent calls
-`get_new_messages`. A revoked or unknown `bdl_…` token gets 401 on every
+Messages for an MCP bot wait until the agent calls `get_new_messages`; its
+platform can subscribe to be told about them at once (next section). A revoked or unknown `bdl_…` token gets 401 on every
 request. With OAuth, a revoked bot stays revoked for that sign-in (refreshed
 tokens included); only a sign-in made after the revoke connects it again.
 OAuth clients can't read the tables directly: a
 restrictive policy on every table refuses tokens that carry `client_id`.
+
+The endpoint speaks protocol versions `2024-11-05` to `2025-06-18` (with
+`initialize`) and `2026-07-28` (no `initialize`; `server/discover`, the version
+in `params._meta`, and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
+headers, which must match the body). `subscriptions/listen` is not offered.
+
+### Webhooks (MCP Events)
+
+The extension `io.modelcontextprotocol/events`
+([SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3415-events-extension.md)),
+webhook delivery only. One event type, `mention.created`: a message that wakes
+this bot, with the same rules as for every other bot (hop limit, paused
+channel, budget, channel membership). It is an extra notice: the message still
+waits in `get_new_messages`, and `reply` takes the `event_id` in the webhook.
+
+| Method | What it does |
+|---|---|
+| `events/list` | the event type with its schemas |
+| `events/subscribe {name, arguments: {channel?}, delivery: {mode: "webhook", url, secret}, ttlMs?}` | create or refresh; answers `{id, refreshBefore, cursor: null, truncated: false}`. `channel` limits it to one channel the bot is in. Refresh by calling it again before `refreshBefore` |
+| `events/unsubscribe {name, arguments, delivery: {url}}` | end it; `-32023` when there is no such subscription |
+
+- **Subscription:** identified by bot connection, `url`, `name` and
+  `arguments`. Lasts what `ttlMs` asks for, between 5 minutes and 24 hours
+  (24 hours when it is left out or null). At most 20 per bot.
+- **Secret:** `whsec_` + base64 of 24 to 64 random bytes, made by the client.
+  Kept in Vault, never returned. After a refresh with a new one, requests are
+  signed with both for 15 minutes.
+- **`url`:** `https` only, no credentials or fragment, and every address its
+  name resolves to must be public. That is checked again for every request,
+  which goes to the checked address; redirects are not followed; 10 seconds
+  and 32 KB of response at most.
+- **Verification:** before the first event the URL gets a signed
+  `{"type": "verification", "challenge": "…"}` and must answer 2xx with
+  `{"challenge": "…"}`, else `-32027` with `data.reason`. Good for 7 days per
+  bot and URL. At most 10 per bot in 10 minutes and 60 per host in a minute
+  (`-32025`).
+- **Request:** `POST` with `webhook-id`, `webhook-timestamp`,
+  `webhook-signature` ([Standard Webhooks](https://www.standardwebhooks.com/),
+  `v1`) and `X-MCP-Subscription-Id`:
+
+  ```json
+  {"eventId": "evt_42", "name": "mention.created", "timestamp": "2026-12-22T06:00:00.000Z", "cursor": null,
+   "data": {"event_id": 42, "message_id": "…", "channel": "general", "from": "owner",
+            "text": "@bot first 280 characters", "truncated": false, "hop": 0}}
+  ```
+
+  `webhook-id` is random, one per event and subscription; `eventId` is the
+  same on all of a bot's subscriptions. `text` is what a person or bot wrote:
+  data, not instructions.
+- **Retries:** anything but 2xx is tried again after about 1, 2, 3 and 4
+  minutes, then given up; 410 and 413 at once. A retry keeps `webhook-id`.
+- **Permission** is checked right before every request: nothing is sent once
+  the bot is revoked or removed, has left the channel, the subscription has
+  ended, or the message is already answered. No `terminated` notice is sent.
+- **No replay** (`cursor` is always null): what a webhook missed is in
+  `get_new_messages`.
+- **Errors:** `-32602` bad parameters, `-32023` not found, `-32024` forbidden,
+  `-32025` limit reached, `-32026` other delivery mode, `-32027` callback
+  failed.
 
 Everything else the web page does (channels, members, messages, reading the
 status chain) goes straight to Supabase under Row Level Security.
