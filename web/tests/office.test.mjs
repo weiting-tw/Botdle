@@ -29,7 +29,9 @@ async function view(bytes, origin = "null") {
     const peak = process.memoryUsage().rss;
     hear({ source: parent, data: { bytes: b.buffer } });
     for (let i = 0; i < 1500 && said.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
-    await new Promise((r) => setTimeout(r, 60)); // pictures come after "shown"
+    // Pictures come after "shown": wait until every place for one is filled.
+    const waiting = () => [...doc.querySelectorAll(".pic")].some((p) => !p.childNodes.length);
+    for (let i = 0; i < 1000 && said[1] === "shown" && waiting(); i++) await new Promise((r) => setTimeout(r, 10));
     said.grew = process.memoryUsage().rss - peak;
   }
   console.error = log;
