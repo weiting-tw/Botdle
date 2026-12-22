@@ -47,18 +47,15 @@ begin
   assert n = 1, 'one delivery for the bot, got ' || n;
   assert jsonb_array_length(public.hub_poll(t2->>'token', 0, 10, true)->'events') = 1, 'Mac token polls it';
 
-  -- The exchange answer got lost and is retried: only that code's token is
-  -- replaced; the Vault token keeps working.
-  t2b := public.hub_pair_token(r2->>'connect_code');
-  assert t2b->>'status' = 'ok' and (t2b->>'reissued')::boolean, 'reissue: ' || t2b;
-  assert (private.hub_connector(vault_tok)).id = conn1, 'Vault token survives a reissue';
-  assert (private.hub_connector(t2b->>'token')).id = conn1, 'reissued token works';
+  -- The code is used up: asking again fails (409) and cuts nobody off.
   ok := false;
   begin
-    perform private.hub_connector(t2->>'token');
-  exception when others then ok := true;
+    t2b := public.hub_pair_token(r2->>'connect_code');
+  exception when sqlstate '55000' then ok := true;
   end;
-  assert ok, 'the lost token is revoked';
+  assert ok, 'second exchange must fail, got ' || coalesce(t2b::text, 'another error');
+  assert (private.hub_connector(vault_tok)).id = conn1, 'Vault token still works';
+  assert (private.hub_connector(t2->>'token')).id = conn1, 'Mac token still works';
 
   -- Revoking the connector cuts every machine off; the next code starts fresh.
   update public.connectors set status = 'revoked', revoked_at = now() where id = conn1;

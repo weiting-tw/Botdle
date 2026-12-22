@@ -152,7 +152,10 @@ async function botToken(req: Request): Promise<string> {
   const m = h.match(/^Bearer\s+(.+)$/i);
   if (!m) throw new Unauthorized("sign in (OAuth) or send a bot token");
   const token = m[1].trim();
-  if (token.startsWith("bdl_")) return token;
+  if (token.startsWith("bdl_")) {
+    await rpc("hub_bot_check", { p_token: token }); // revoked or unknown: 401 for every request
+    return token;
+  }
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) throw new Unauthorized("sign in again");
   const clientId = jwtPayload(token).client_id;
@@ -160,7 +163,13 @@ async function botToken(req: Request): Promise<string> {
     // A plain web session is the owner, not a bot.
     throw new Unauthorized("use an OAuth sign-in from your MCP client, or a bot token");
   }
-  const r = await rpc("hub_mcp_token_for", { p_user_id: data.user.id, p_client_id: clientId });
+  // The auth session tells a sign-in made after the owner revoked this bot
+  // (which may reconnect it) from an old one being refreshed (which may not).
+  const sessionId = jwtPayload(token).session_id;
+  const r = await rpc("hub_mcp_token_for", {
+    p_user_id: data.user.id, p_client_id: clientId,
+    p_session_id: typeof sessionId === "string" && sessionId ? sessionId : null,
+  });
   return r.token as string;
 }
 

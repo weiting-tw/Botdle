@@ -52,7 +52,7 @@ def main():
                         capture_output=True, text=True, timeout=30)
     check("the installed botdle command runs the bot", r2.returncode == 0 and st.events[e]["state"] == "replied",
           r2.stdout + r2.stderr)
-    st.pairings["bdd_used"] = {"status": "used"}
+    st.pairings["bdd_used"] = {"status": "consumed"}  # the hub answers 409
     r = inst("bdd_used")
     check("a used code stops with a clear message", r.returncode != 0 and "用過" in r.stdout, r.stdout + r.stderr)
     st.pairings["bdd_i2"] = {"status": "approved"}

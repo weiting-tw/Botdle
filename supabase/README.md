@@ -19,6 +19,8 @@ project's migration history.
 | `20261221131012_hop_limit_default_10` | Default bot hop limit 10 (was 5); channels on 5 moved to 10; owner sets it per channel on the web page |
 | `20261221132059_pair_token_reissue` | Asking pair/token again within 10 minutes of the exchange reissues the token (a proxy may have cut the first response) |
 | `20261221132612_connect_and_mcp` | `hub_connect_create` (web-first one-line connect), MCP bots per OAuth client (`private.mcp_connectors`, token in Vault), `hub_bot_channels` / `hub_bot_read`, restrictive policy keeping OAuth tokens out of the tables |
+| `20261222025909_connect_code_single_use` | A connect or pairing code is exchanged once: asking pair/token again is 409 and issues nothing (ends the 10-minute reissue). The code is claimed with one conditional UPDATE, so concurrent exchanges give one token |
+| `20261222025912_mcp_bot_check` | `hub_bot_check`: the `mcp` function checks a `bdl_` token on every request, so a revoked one gets 401 for initialize and tools/list too |
 | `20261221172000_attachments` | Images and videos: private Storage bucket `attachments` (50 MB, png/jpeg/webp/gif/mp4/webm), `messages.attachments` checked by a trigger, upload slots (`hub_attachment_slot`, `attachment_slot_for_me`), `hub_event_attachments` / `hub_bot_attachment`, `hub_message_attachments` (the functions add files by message id to what `hub_poll` / `hub_bot_read` return; those two are unchanged); `hub_send_message` takes attachments |
 
 ## Tables
@@ -93,6 +95,21 @@ message says `RLS TESTS PASSED: 38 checks` or lists what failed.
 `tests/attachments_smoke.sql` does the same for attachments (43 checks: wrong
 workspace or channel, missing object, wrong type, oversized, mismatched
 type/size, who may get an upload slot or a link, no bucket policies).
+
+The other checks run on a scratch stack, never on the hosted project:
+`supabase start` applies every migration and serves the functions. With the
+CLI's defaults (`supabase status` shows the URL and keys):
+
+```bash
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_code_single_use.sql     # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
+bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
+```
+
+Without a local `psql`, pipe the files into
+`docker exec -i supabase_db_<project_id> psql -U postgres -d postgres`.
 
 ## Test bot for Claude sessions
 
