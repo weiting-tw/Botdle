@@ -88,10 +88,10 @@ the reason, never dropped silently.
 
 ## Tests
 
-`tests/rls_smoke.sql` creates throwaway users and data, checks 38 access rules
+`tests/rls_smoke.sql` creates throwaway users and data, checks 39 access rules
 as owner, member, outsider and `anon`, and always ends by raising an
 exception, so nothing is kept. Run it with psql or the SQL editor; the error
-message says `RLS TESTS PASSED: 38 checks` or lists what failed.
+message says `RLS TESTS PASSED: 39 checks` or lists what failed.
 `tests/attachments_smoke.sql` does the same for attachments (43 checks: wrong
 workspace or channel, missing object, wrong type, oversized, mismatched
 type/size, who may get an upload slot or a link, no bucket policies).
