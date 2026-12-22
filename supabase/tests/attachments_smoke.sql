@@ -30,6 +30,7 @@ declare
   msg_id uuid; ev_id bigint; ev_other bigint;
   got text; n int; checks int := 0; failures text[] := '{}';
   many jsonb := '[]'::jsonb;
+  sweep_key text;
 begin
   -- Fixtures --------------------------------------------------------------
   insert into auth.users (id, email, aud, role)
@@ -202,6 +203,36 @@ begin
   checks := checks + 1; got := pg_temp.outcome(format('select public.hub_bot_attachment(%L, %L)', tok_hermes, p_big));
   if got <> 'P0002' then failures := failures || format('bot attachment never sent: %s', got); end if;
 
+  -- Malformed ids are a bad request; well-formed ones that don't exist are
+  -- answered as before.
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_bot_attachment(%L, %L)', tok_hermes,
+    ws_a || '/' || repeat('-', 36) || '/' || gen_random_uuid() || '-x.png'));
+  if got <> '22023' then failures := failures || format('channel id of dashes: %s', got); end if;
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_bot_attachment(%L, %L)', tok_hermes,
+    ws_a || '/' || repeat('a', 36) || '/' || gen_random_uuid() || '-x.png'));
+  if got <> '22023' then failures := failures || format('channel id without dashes: %s', got); end if;
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_bot_attachment(%L, %L)', tok_hermes,
+    ws_a || '/' || gen_random_uuid() || '/' || gen_random_uuid() || '-x.png'));
+  if got <> '42501' then failures := failures || format('channel that does not exist: %s', got); end if;
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_bot_attachment(%L, %L)', tok_hermes,
+    ws_a || '/' || ch_gen || '/' || gen_random_uuid() || '-x.png'));
+  if got <> 'P0002' then failures := failures || format('file that does not exist: %s', got); end if;
+
+  -- Clean-up: only files over 24 hours old that are on no message ----------
+  reset role;
+  select s.decrypted_secret into sweep_key from vault.decrypted_secrets s where s.name = 'botdle_attachment_sweep_key';
+  update storage.objects set created_at = now() - interval '25 hours' where bucket_id = 'attachments' and name in (p_png, p_big);
+  update storage.objects set created_at = now() - interval '23 hours' where bucket_id = 'attachments' and name = p_html;
+  set local role service_role;
+  res := public.hub_attachment_orphans(sweep_key);
+  checks := checks + 1; if not res ? p_big then failures := failures || 'old file on no message is not cleaned up'::text; end if;
+  checks := checks + 1; if res ? p_png then failures := failures || 'old file on a message would be deleted'::text; end if;
+  checks := checks + 1; if res ? p_html then failures := failures || 'file within 24 hours would be deleted'::text; end if;
+  checks := checks + 1; got := pg_temp.outcome('select public.hub_attachment_orphans(''wrong'')');
+  if got <> '28000' then failures := failures || format('clean-up with a wrong key: %s', got); end if;
+  checks := checks + 1; got := pg_temp.outcome('select public.hub_attachment_orphans(null)');
+  if got <> '28000' then failures := failures || format('clean-up without a key: %s', got); end if;
+
   -- A stored path outside the message's own folder (the trigger refuses it;
   -- forced in here with triggers off) is never handed out.
   reset role;
@@ -223,7 +254,8 @@ begin
      or has_function_privilege('anon', 'public.hub_send_message(text, uuid, text, text, bigint, text, jsonb)', 'execute')
      or has_function_privilege('anon', 'public.attachment_slot_for_me(uuid, text, text, bigint)', 'execute')
      or has_function_privilege('authenticated', 'public.hub_bot_attachment(text, text)', 'execute')
-     or has_function_privilege('authenticated', 'public.hub_message_attachments(uuid[])', 'execute') then
+     or has_function_privilege('authenticated', 'public.hub_message_attachments(uuid[])', 'execute')
+     or has_function_privilege('authenticated', 'public.hub_attachment_orphans(text)', 'execute') then
     failures := failures || 'hub attachment functions executable by anon/authenticated'::text;
   end if;
   checks := checks + 1;

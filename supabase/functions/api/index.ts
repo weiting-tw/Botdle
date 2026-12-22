@@ -29,6 +29,9 @@
 //     POST /api/owner/attachments        {channel_id, name, mime, size}  upload slot for a signed-in person
 //     POST /api/owner/attachments/urls   {message_ids}  download URLs for messages the person can read
 //
+//   Internal (Authorization: Bearer <key in Vault>, called by pg_cron every hour)
+//     POST /api/internal/attachments/sweep   delete files over 24 h old that are on no message
+//
 // Attachments: files go to the private Storage bucket `attachments` through
 // signed upload URLs; nothing reaches the bucket directly. SQL checks the
 // channel, type and size before a slot is given, and again (trigger on
@@ -333,6 +336,21 @@ async function route(req: Request): Promise<Response> {
     if (m === "POST" && path === "/v1/disconnect") {
       return json(await rpc("hub_disconnect", { p_token: token }));
     }
+  }
+
+  // ---- internal ----
+  if (m === "POST" && path === "/internal/attachments/sweep") {
+    const paths: string[] = await rpc("hub_attachment_orphans", { p_key: bearer(req) });
+    let deleted = 0;
+    if (paths.length) {
+      const { data, error } = await admin.storage.from(BUCKET).remove(paths);
+      if (error) {
+        console.error("attachment sweep", error);
+        throw new HttpError(500, "internal_error", "could not delete the files");
+      }
+      deleted = data.length;
+    }
+    return json({ deleted });
   }
 
   // ---- owner routes ----

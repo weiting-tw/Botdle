@@ -60,7 +60,8 @@ To send a file:
    `{path, upload_url, method: "PUT", headers, expires_in: 7200, max_size, attachment}`.
 2. `PUT` the bytes to `upload_url` with the given `Content-Type` header (no
    bearer token; the URL is the permission, valid 2 hours, one upload).
-3. Send `attachment` in `attachments` of `POST /v1/messages`.
+3. Send `attachment` in `attachments` of `POST /v1/messages` within 24 hours:
+   a file that is on no message by then is deleted.
 
 The hub checks each attachment again when the message is written (for the
 web page too): the path must be in this workspace (403 `not from this
