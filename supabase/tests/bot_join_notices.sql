@@ -1,4 +1,4 @@
--- Checks for 20261222090000_bot_join_notices.sql. Run as the database owner on
+-- Checks for 20261222100000_bot_join_notices.sql. Run as the database owner on
 -- a scratch database that has every migration applied (e.g. `supabase start`);
 -- everything is rolled back. Raises on the first failing check.
 begin;
