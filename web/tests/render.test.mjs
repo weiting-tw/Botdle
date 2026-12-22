@@ -440,6 +440,28 @@ check("card content is never parsed as HTML", ["x-req", "x-res", "x-apr", "p1"].
   && card("x-apr").textContent.includes(`備註：${EVIL}`) && JSON.parse(card("x-apr").querySelector("pre").textContent).note === EVIL, card("x-apr").outerHTML);
 check("text and status messages look the same as before", [...old.map((x) => x.id), "s1", "p1"].every((id) => !card(id).querySelector(".card"))
   && plainBefore.length === old.length && html().slice(0, old.length).join() === plainBefore.join() && card("s1").querySelector(".text").outerHTML === '<div class="text">status line</div>');
+// Assignments: deadline passed, reassigned, results nobody uses.
+{
+const before = html();
+const row = (id, message_id, agent_id, state, extra = {}) => ({ id, message_id, agent_id, state, reassigned_to: null, ...extra });
+tables.task_assignments = [row(1, "t-wait", A, "timeout"), row(2, "t-work", A, "open"), row(3, "t-time", A, "open"), row(4, "t-reply", A, "open"),
+  row(5, "t-done", A, "reassigned", { reassigned_to: 6 }), row(6, "t-done", "a3", "done"), row(7, "t-fail", A, "done"), row(8, "x-req", "a7", "reassigned")];
+const text = { id: "late-text", type: "text", sender_kind: "agent", sender_agent_id: A, reply_to_id: "t-done", body: "late words", created_at: iso(4), hop: 1 };
+tables.messages.push(text, { ...text, id: "new-text", sender_agent_id: "a3", body: "used words" }, { ...text, id: "late-status", type: "status" });
+tables.message_state_log.push({ id: logId++, message_id: "t-done", state: "dispatched", at: iso(5), detail: { agent_id: "a3", reassigned_from: A } },
+  { id: logId++, message_id: "t-wait", state: "timeout", reason_code: "task_overdue", at: iso(4), detail: { agent_id: A } });
+await refresh();
+check("an overdue task shows 逾時 and why", pills("t-wait") === "逾時" && card("t-wait").querySelector(".chain").textContent.includes("到期限時還沒交回結果"), card("t-wait").textContent);
+check("a reassigned task shows both bots and who has it now", route("t-done") === "你 → @echo、@muse" && pills("t-done") === "@echo 已改派給 @muse|@muse 已交回結果", pills("t-done"));
+check("a task that is not settled still follows the delivery log", ["t-work", "t-time", "t-reply", "t-fail"].map(pills).join() === "處理中,處理中斷,處理中,已交回結果", ["t-work", "t-time", "t-reply", "t-fail"].map(pills).join());
+check("a result sent after reassigning says it is not used", pills("r-done") === "已改派，不採用" && card("late-text").querySelector(".pill")?.textContent === "已改派，不採用", card("late-text").outerHTML);
+check("the new bot's reply and a status message are not marked", !card("new-text").querySelector(".pill") && !card("late-status").querySelector(".pill"));
+check("a new bot name is never parsed as HTML", !card("x-req").querySelector("img, script") && !globalThis.__xss);
+check("messages that are not tasks look the same", html().slice(0, old.length).join() === before.slice(0, old.length).join());
+tables.task_assignments[1].state = "timeout"; await refresh();
+check("a change in assignments alone redraws the card", pills("t-work") === "逾時", pills("t-work"));
+tables.task_assignments = []; tables.messages.splice(-3); tables.message_state_log.splice(-2);
+}
 tables.approvals[0].status = "approved";
 await refresh();
 check("a changed approval is drawn on the next refresh", pills("p-wait") === "已核准", pills("p-wait"));

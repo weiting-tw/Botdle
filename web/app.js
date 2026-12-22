@@ -9,8 +9,12 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
 const S = {
   session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
-  channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [],
-  pending: null, realtime: null, connect: null, openSteps: new Set(), openManage: new Set(), panelOpen: false,
+  channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
+  pending: null, connect: null,
+  // The live connection: the current subscription, when it was started, and
+  // since when it is down (0: it is up). refreshedAt: the last full read.
+  realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
+  openSteps: new Set(), openManage: new Set(), panelOpen: false,
   // Attachments: files picked in the composer, signed download URLs by path
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
@@ -114,21 +118,48 @@ const must = ({ data, error }) => { if (error) throw error; return data; };
 // ---------------------------------------------------------------------------
 // connector health and the status chain
 // ---------------------------------------------------------------------------
+const hasCap = (c, cap) => Array.isArray(c.capabilities) && c.capabilities.includes(cap);
+const isHosted = (c) => hasCap(c, "hosted");
+const isMcp = (c) => hasCap(c, "mcp");
+// Runs the botdle connector on some computer: it says so in its version. Until
+// it first starts, the version is the one the connect code was made with.
+const isProgram = (c) => !isHosted(c) && !isMcp(c) && (!c.version || /^(botdle-py\/|web-connect$)/.test(c.version));
+// Anything else talks to the hub by itself and comes by now and then, for
+// example from a schedule in the cloud: there is nothing to restart.
+const isVisitor = (c) => !isHosted(c) && !isMcp(c) && !isProgram(c);
+const hasStarted = (c) => !!(c.last_heartbeat_at || c.last_poll_at);
 function health(c) {
   if (c.status === "revoked") return { label: "已撤銷", cls: "bad", online: false };
-  if (!c.last_heartbeat_at && !c.last_poll_at) return { label: "已拿到憑證，還沒啟動", cls: "warn", online: false, notStarted: true };
+  if (!hasStarted(c)) return { label: "已拿到憑證，還沒啟動", cls: "warn", online: false, notStarted: true };
   const seen = [c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((t) => new Date(t).getTime());
-  const age = seen.length ? (Date.now() - Math.max(...seen)) / 1000 : Infinity;
-  if (c.status === "offline" || age > 300) return { label: "離線", cls: "bad", online: false, offline: true };
-  if (age > 90) return { label: "回應變慢", cls: "warn", online: true };
+  const age = (Date.now() - Math.max(...seen)) / 1000;
+  // An MCP bot has no program that keeps running: between visits it is not
+  // broken, so it never counts as offline.
+  if (isMcp(c)) return age > 300 ? { label: "MCP 待命", cls: "", online: true } : { label: "在線", cls: "ok", online: true };
+  // The gap measured last can be shorter than the schedule (someone made it
+  // look twice), so a visitor is only late after three hours at least.
+  if (isVisitor(c) && age > 300) {
+    return age > Math.max(3 * 3600, (c.observed_poll_interval_seconds ?? 0) * 3)
+      ? { label: "很久沒來收", cls: "warn", online: false, overdue: true } : { label: "定時來收", cls: "", online: true };
+  }
+  // A bot that checks every few minutes is not late between two checks. The
+  // measured gap also holds the last outage, so it counts for 10 minutes at most.
+  const every = Math.min(c.observed_poll_interval_seconds ?? 0, 600);
+  if (c.status === "offline" || age > Math.max(300, every * 3)) return { label: "離線", cls: "bad", online: false, offline: true };
+  if (age > Math.max(90, every * 2)) return { label: "回應變慢", cls: "warn", online: true };
   if (c.self_status === "model_auth_failed") return { label: "模型認證失敗", cls: "bad", online: true, authFailed: true };
   if (c.self_status === "busy") return { label: "忙碌中", cls: "warn", online: true };
   return { label: "在線", cls: "ok", online: true };
 }
+const everyText = (secs) => secs < 120 ? `${secs} 秒` : secs < 5400 ? `${Math.round(secs / 60)} 分鐘` : `${Math.round(secs / 3600)} 小時`;
+const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
 // What the owner should do about a connector, in one sentence, or null.
 function fixFor(c, handle) {
   const h = health(c);
+  if (h.overdue) return { text: `它${lastSeen(c)}來收過訊息，之後就沒再來，比平常久。它不是用電腦上的 botdle 程式接的，請到它自己的平台看排程還有沒有在跑。`, cmd: null };
+  if (h.offline && isHosted(c)) return { text: "它是內建的 bot，跑在雲端，現在沒有回應。電腦上不用做什麼，過幾分鐘再看。", cmd: null };
+  if (h.notStarted && !isProgram(c)) return { text: "它拿到憑證了，但還沒來收過訊息，所以 @ 它不會回。請到它自己的平台把它啟動。", cmd: null };
   if (h.notStarted) return { text: "它拿到憑證了，但程式還沒跑起來，所以 @ 它不會回。在那台機器執行：", cmd: runCmd(handle) };
   if (h.offline) return { text: "它那台機器上的程式停了（或那台電腦睡著了）。重新啟動：", cmd: runCmd(handle) };
   if (h.authFailed) return { text: "它連得上，但它自己的模型 API key 失效了。到那台機器更新 key 後重啟。", cmd: null };
@@ -147,6 +178,8 @@ const REASON = {
   channel_paused: ["頻道已暫停", "恢復頻道後再試"],
   budget_exceeded: ["頻道今日額度用完", "明天或調高額度"],
   retry_exhausted: ["送了好幾次都沒收到 bot 確認，已放棄", "確認那台機器上的程式有在跑、網路連得上"],
+  task_overdue: ["到期限時還沒交回結果", ""],
+  reassigned: ["任務已改派給別的 bot", ""],
   processing_timeout: ["處理超過時限沒有回覆", "看 bot 那邊的日誌"],
   model_auth_failed: ["bot 的模型認證失敗", "檢查 bot 的模型 API key"],
   session_busy_timeout: ["bot 的 session 忙碌逾時", "稍後再 @ 一次"],
@@ -205,8 +238,10 @@ function chainFor(msg) {
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
-        hint = fix ? `卡在 bot 那邊：${fix.text}${fix.cmd ?? ""}。它上線後會自動收到這則。`
-          : `等 bot 來取${every ? `（它約每 ${every} 秒檢查一次）` : ""}。`;
+        hint = fix ? `卡在 bot 那邊：${fix.text}${fix.cmd ? `${fix.cmd}。` : ""}它上線後會自動收到這則。`
+          : conn && isMcp(conn) ? `它用 MCP 連，要等它自己來讀訊息時才會收到這則。上次來：${lastSeen(conn)}。`
+          : conn && isVisitor(conn) ? `它會定時來收訊息，下次來就會收到這則。上次來收：${lastSeen(conn)}${every ? `，和再前一次隔了 ${everyText(every)}` : ""}。`
+          : `等 bot 來取${every ? `（它約每 ${everyText(every)}檢查一次）` : ""}。`;
       } else if (current) {
         hint = `現在由 ${STEP_OWNER[next]} 處理。`;
       }
@@ -239,6 +274,8 @@ function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", onclick: () => copyText(text, what, b) }, "複製");
   return b;
 }
+// The connection that stands for a bot: its newest one not revoked, or null.
+const liveConnector = (agentId) => S.connectors.filter((c) => c.agent_id === agentId && c.status !== "revoked").pop() ?? null;
 function renderBots() {
   const ul = $("bots"); ul.replaceChildren();
   if (!S.agents.length) ul.append(el("li", { class: "muted" }, "還沒有 bot。按上面的「＋ 新增 bot」接一個進來。"));
@@ -246,7 +283,7 @@ function renderBots() {
     const all = S.connectors.filter((c) => c.agent_id === a.id);
     const live = all.filter((c) => c.status !== "revoked");
     const revokedCount = all.length - live.length;
-    const main = live[live.length - 1] ?? null;
+    const main = liveConnector(a.id);
     const h = main ? health(main) : null;
     const li = el("li", { class: "bot" });
     li.append(el("div", { class: "bot-head" },
@@ -257,8 +294,9 @@ function renderBots() {
       const bits = [];
       if (isHosted(main)) bits.push("內建，跑在雲端");
       else if (isMcp(main)) bits.push("用 MCP 連：@ 不會叫醒它，它自己來讀時才會回");
-      if (!h.notStarted && !isHosted(main)) bits.push(`最後回應 ${ago(main.last_poll_at || main.last_heartbeat_at)}`);
-      if (main.observed_poll_interval_seconds != null && !isHosted(main) && !h.notStarted) bits.push(`約每 ${main.observed_poll_interval_seconds} 秒檢查一次`);
+      else if (isVisitor(main)) bits.push("不在電腦上常駐，定時來收訊息");
+      if (!h.notStarted && !isHosted(main)) bits.push(`${isVisitor(main) ? "上次來收" : "最後回應"} ${lastSeen(main)}`);
+      if (main.observed_poll_interval_seconds != null && isProgram(main) && h.online) bits.push(`約每 ${everyText(main.observed_poll_interval_seconds)}檢查一次`);
       const pending = S.deliveries.filter((d) => d.connector_id === main.id && d.state === "dispatched").length;
       if (pending) bits.push(`有 ${pending} 則等它來取`);
       li.append(el("div", { class: "bot-sub muted" }, bits.join(" · ")));
@@ -281,7 +319,7 @@ function renderBots() {
           el("b", {}, `有新版 ${latestVersion.join(".")}`), "。在它那台機器執行這行就會更新並重新啟動，不用新的連線碼：",
           el("code", {}, updateCmd()), copyChip(updateCmd(), "指令")));
       }
-      if (live.some((c) => !isHosted(c) && !isMcp(c))) manage.append(el("p", { class: "muted small" }, "更新程式不用撤銷、刪除，也不用重新產生連線碼。"));
+      if (live.some(isProgram)) manage.append(el("p", { class: "muted small" }, "更新程式不用撤銷、刪除，也不用重新產生連線碼。"));
       manage.append(el("p", { class: "muted small" }, "撤銷後它的憑證立刻失效，要再用得重新產生連線碼。要刪除這個 bot，先撤銷它的連線。"));
       if (S.workspace.owner_id === S.session.user.id) manage.append(humanOnlySetting(a));
       if (revokedCount) manage.append(el("p", { class: "muted small" }, `以前撤銷過 ${revokedCount} 個連線。`));
@@ -306,8 +344,6 @@ function humanOnlySetting(a) {
   inp.addEventListener("change", () => saveHumanOnly(a, inp));
   return el("label", { class: "small" }, inp, " 高權限 bot：只接受真人直接 @ 的指令，bot 發的或轉述的訊息不會叫醒它");
 }
-const isHosted = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("hosted");
-const isMcp = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("mcp");
 // The newest connector is the one on main, the same file install.sh downloads.
 // If it can't be read, no update hint is shown.
 const CONNECTOR_SRC = "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py";
@@ -323,7 +359,7 @@ async function loadLatestVersion() {
 }
 function outdated(c) {
   const v = versionOf(c.version);
-  if (!v || !latestVersion || isHosted(c) || isMcp(c)) return false;
+  if (!v || !latestVersion || !isProgram(c)) return false;
   const i = v.findIndex((n, k) => n !== latestVersion[k]);
   return i >= 0 && v[i] < latestVersion[i];
 }
@@ -372,7 +408,10 @@ function renderChannelPanel(ch, inIds, inBots) {
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
   for (const a of inBots) {
-    chips.append(el("button", { type: "button", onclick: () => mention(a.handle) }, `@${a.handle}`));
+    const c = liveConnector(a.id);
+    const h = c ? health(c) : { label: "還沒連上", cls: "" };
+    chips.append(el("button", { type: "button", title: h.label, onclick: () => mention(a.handle) },
+      el("span", { class: `dot ${h.cls}`, "aria-hidden": "true" }), `@${a.handle}`, el("span", { class: "sr" }, `（${h.label}）`)));
   }
 }
 function mention(handle) {
@@ -403,6 +442,8 @@ const CARD_TITLE = { task_request: "任務請求", task_result: "任務結果", 
 const TASK_STATUS = {
   result: ["已交回結果", "ok"], replied: ["已回覆", "ok"], working: ["處理中", "warn"], waiting: ["待處理", ""],
   failed: ["失敗", "bad"], timeout: ["逾時", "bad"],
+  // The bot stopped answering, but the task's deadline has not passed.
+  stalled: ["處理中斷", "bad"],
 };
 const APPROVAL_STATUS = {
   pending: ["待核准", "warn"], approved: ["已核准", "ok"], rejected: ["已拒絕", "bad"], expired: ["已過期", "bad"], cancelled: ["已取消", ""],
@@ -416,9 +457,21 @@ function botName(id) {
   return gone ? `${gone.display_name}（已刪除的 bot）` : "bot";
 }
 const senderName = (m) => m.sender_kind === "human" ? personName(m.sender_user_id) : botName(m.sender_agent_id);
-// How far a task is with one bot. The schema has no task status, so this reads
-// the bot's task_result for it, else the delivery log.
+const assignment = (messageId, agentId) => S.assignments.find((a) => a.message_id === messageId && a.agent_id === agentId);
+// A result from a bot whose task had been given to another one.
+const notUsed = (m) => m.sender_kind === "agent" && !!m.reply_to_id && ["text", "task_result"].includes(m.type)
+  && assignment(m.reply_to_id, m.sender_agent_id)?.state === "reassigned";
+const NOT_USED = ["已改派，不採用", "bad"];
+// How far a task is with one bot: its assignment once that is settled, else
+// the delivery log. Tasks from before assignments have only the log and results.
 function taskStatus(m, agentId) {
+  const a = assignment(m.id, agentId);
+  if (a?.state === "done") return TASK_STATUS.result;
+  if (a?.state === "timeout") return TASK_STATUS.timeout;
+  if (a?.state === "reassigned") {
+    const to = S.assignments.find((x) => x.id === a.reassigned_to);
+    return [to ? `已改派給 ${botName(to.agent_id)}` : "已改派", ""];
+  }
   if (S.messages.some((r) => r.type === "task_result" && r.reply_to_id === m.id && r.sender_agent_id === agentId)) return TASK_STATUS.result;
   const perConnector = new Map();
   for (const l of S.log) {
@@ -428,7 +481,9 @@ function taskStatus(m, agentId) {
   const reached = [...perConnector.values()].map((s) => s.has("replied") ? "replied" : s.has("failed") ? "failed" : s.has("timeout") ? "timeout"
     : s.has("processing") || s.has("accepted") ? "working" : "waiting");
   // A bot may run on several machines: the one that got furthest counts.
-  return TASK_STATUS[["replied", "working", "waiting", "failed", "timeout"].find((s) => reached.includes(s)) ?? "waiting"];
+  const status = ["replied", "working", "waiting", "failed", "timeout"].find((s) => reached.includes(s)) ?? "waiting";
+  // Open: a reply so far was only a status, and a time-out only one delivery's.
+  return TASK_STATUS[a ? { replied: "working", timeout: "stalled" }[status] ?? status : status];
 }
 // Everything here goes in as text (el() never parses HTML).
 function cardView(m) {
@@ -451,7 +506,7 @@ function cardView(m) {
     const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
     const about = task ? `回應：${task.body.length > 80 ? task.body.slice(0, 80) + "…" : task.body}`
       : m.reply_to_id ? "回應較早的訊息" : null;
-    return card(pill(TASK_STATUS.result), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
+    return card(pill(notUsed(m) ? NOT_USED : TASK_STATUS.result), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
   }
   const a = S.approvals.find((x) => x.request_message_id === m.id);
   if (!a) return card(pill(["狀態不明", ""]), "擁有者或管理員", text);
@@ -471,18 +526,32 @@ function cardView(m) {
     m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload);
 }
+// "Orca joined the channel" and the like, written by the database. The text is
+// built here from meta, so a renamed bot shows its current name; an event this
+// page doesn't know shows the text the database wrote.
+const NOTICE = { bot_joined: ["＋", "加入了頻道"], bot_reconnected: ["↻", "用新的連線重新連上了"], bot_left: ["－", "離開了頻道"] };
+function noticeView(m) {
+  const { event, agent_id, handle, display_name } = m.meta ?? {};
+  const [icon, text] = (Object.hasOwn(NOTICE, event ?? "") && NOTICE[event]) || [];
+  const a = S.agents.find((x) => x.id === agent_id) ?? { handle, display_name };
+  return el("li", { class: "notice-line" },
+    text ? [el("span", { "aria-hidden": "true" }, `${icon} `), el("b", {}, a.display_name), ` @${a.handle} ${text}`] : m.body,
+    el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
+}
 function renderMessages() {
   const ol = $("messages");
   const atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80;
   ol.replaceChildren();
-  if (!S.messages.length) {
+  let empty = null; // only bots coming and going so far: still say how to start
+  if (S.messages.every((m) => m.sender_kind === "system")) {
     const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
     const first = S.agents.find((a) => inIds.has(a.id));
-    ol.append(el("li", { class: "empty" }, first
+    empty = el("li", { class: "empty" }, first
       ? `這個頻道還沒有訊息。在下面輸入「@${first.handle} 你好」試試看。`
-      : "這個頻道還沒有訊息，也還沒有 bot。按右上「⚙ 頻道設定」把 bot 加進來。"));
+      : "這個頻道還沒有訊息，也還沒有 bot。按右上「⚙ 頻道設定」把 bot 加進來。");
   }
   for (const m of S.messages) {
+    if (m.sender_kind === "system") { ol.append(noticeView(m)); continue; }
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const who = m.sender_kind === "human" ? (m.sender_user_id === S.session.user.id ? "你" : "成員")
@@ -492,11 +561,13 @@ function renderMessages() {
       el("span", { class: "who" }, who),
       el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop ? ` · bot 第 ${m.hop} 輪` : "")),
       Object.hasOwn(CARD_TITLE, m.type ?? "") ? cardView(m) : m.body ? el("div", { class: "text" }, m.body) : null,
+      m.type === "text" && notUsed(m) ? pill(NOT_USED) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null);
     const chain = chainFor(m);
     if (chain) li.append(chain);
     ol.append(li);
   }
+  if (empty) ol.append(empty);
   if (atBottom || renderMessages.first) { ol.scrollTop = ol.scrollHeight; renderMessages.first = false; }
 }
 // ---------------------------------------------------------------------------
@@ -769,11 +840,23 @@ function renderConnectChannels() {
     box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked, style: "width:auto" }), ` #${c.name}`));
   }
 }
-function renderAll() { renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); }
+// Shown once the live connection has been down for a while, not on every blip.
+const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
+function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); }
 
 // ---------------------------------------------------------------------------
 // data
 // ---------------------------------------------------------------------------
+// Put new connections in place; say so when a bot came online for the first
+// time, wherever the person is on the page.
+function setConnectors(connectors) {
+  const started = new Set(S.connectors.filter(hasStarted).map((c) => c.id));
+  const fresh = S.sig ? connectors.filter((c) => c.status !== "revoked" && hasStarted(c) && !started.has(c.id)) : [];
+  S.connectors = connectors;
+  const names = [...new Set(fresh.map((c) => S.agents.find((a) => a.id === c.agent_id)?.handle))]
+    .filter((h) => h && h !== S.connect?.handle); // the 新增 bot panel already says it for its bot
+  if (names.length) toast(`${names.map((h) => `@${h}`).join("、")} 連上了`);
+}
 async function loadWorkspace() {
   const ws = S.workspace.id;
   const [channels, agents, connectors] = await Promise.all([
@@ -783,8 +866,9 @@ async function loadWorkspace() {
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
-  Object.assign(S, { channels, connectors,
+  Object.assign(S, { channels,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
+  setConnectors(connectors);
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
 }
 async function loadChannel() {
@@ -796,44 +880,90 @@ async function loadChannel() {
   ]);
   messages.reverse();
   const since = messages[0]?.created_at ?? new Date().toISOString();
-  const [log, deliveries] = await Promise.all([
+  const [log, deliveries, assignments] = await Promise.all([
     sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
       .eq("channel_id", ch).gte("at", since).order("id").limit(2000).then(must),
     sb.from("delivery_events").select("id,message_id,connector_id,state,attempt").eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
+    sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to")
+      .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
   ]);
   const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
   const approvals = asks.length ? await sb.from("approvals")
     .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
     .in("request_message_id", asks).then(must) : [];
-  Object.assign(S, { members, messages, log, deliveries, approvals });
+  if (S.channelId !== ch) return; // another channel was opened meanwhile
+  Object.assign(S, { members, messages, log, deliveries, approvals, assignments });
 }
-let refreshTimer = null;
+// Draw again only when something you can see changed, so buttons don't move
+// under a finger and open panels stay as they are. Polls touch last_poll_at
+// every few seconds; only what shows (health, the minute in 「最後回應」) counts.
+function redraw() {
+  const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries, S.approvals, S.assignments]);
+  if (sig !== S.sig) { S.sig = sig; renderAll(); }
+}
+// Read again, soon and one at a time. Calls that come together become one
+// read, of everything if any of them asked for that; a call during a read
+// makes one more after it, since the running one may have missed the change.
+// A phone can leave a request hanging: after 20 seconds it is not waited for.
+const pendingRead = { timer: null, startedAt: 0, wanted: false, all: false };
+const reading = () => pendingRead.startedAt > 0 && Date.now() - pendingRead.startedAt < 20000;
 function refreshSoon(all = false) {
-  clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(async () => {
-    try {
-      if (all) await loadWorkspace();
-      await loadChannel();
-      // Skip the re-render when nothing changed, so buttons don't move
-      // under a finger and open panels stay as they are.
-      // Polls touch last_poll_at every few seconds; only a change you can
-      // see (health, the minute shown in 「最後回應」) counts.
-      const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-      const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries, S.approvals]);
-      if (sig !== S.sig) { S.sig = sig; renderAll(); }
-      ensureUrls();
-    } catch (e) { console.error(e); }
-  }, 150);
+  pendingRead.all ||= all;
+  pendingRead.wanted = true;
+  if (!reading()) pendingRead.timer ??= setTimeout(readNow, 150);
+}
+async function readNow() {
+  const everything = pendingRead.all, startedAt = Date.now();
+  Object.assign(pendingRead, { timer: null, startedAt, wanted: false, all: false });
+  try {
+    if (everything) { S.refreshedAt = Date.now(); await loadWorkspace(); }
+    await loadChannel();
+    redraw();
+    ensureUrls();
+  } catch (e) { console.error(e); }
+  if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
+  pendingRead.startedAt = 0;
+  if (pendingRead.wanted) refreshSoon();
+}
+// A connection changed. The event carries the whole row (what this person may
+// select), so a check-in shows at once and needs no reading.
+function connectorChanged({ new: row }) {
+  const known = row?.id && S.connectors.some((c) => c.id === row.id);
+  if (!known || reading()) { refreshSoon(true); return; }
+  setConnectors(S.connectors.map((c) => c.id === row.id ? { ...c, ...row } : c));
+  redraw();
 }
 function subscribe() {
-  if (S.realtime) sb.removeChannel(S.realtime);
+  const old = S.realtime;
   const ch = S.channelId, ws = S.workspace.id;
-  S.realtime = sb.channel(`botdle-${ch}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
+  S.subscribedAt = Date.now();
+  S.downSince ||= S.subscribedAt;
+  // A new name every time: leaving the old subscription must not take a new
+  // one of the same name with it.
+  const sub = sb.channel(`botdle-${ch}-${crypto.randomUUID()}`);
+  S.realtime = sub;
+  if (old) sb.removeChannel(old);
+  sub.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
     .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
-    .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
-    .subscribe();
+    .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
+    .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
+    .subscribe((status) => {
+      if (S.realtime !== sub) return; // replaced meanwhile
+      if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); console.warn("realtime:", status); return; }
+      // Up, for the first time or again: read what happened while it was not.
+      S.downSince = 0;
+      refreshSoon(true);
+    });
+}
+// Every 5 seconds while the page is visible: let health go stale on time (a
+// bot that stops sends nothing), read everything every 15 seconds for what is
+// not pushed, and start over when the live connection stays down.
+function tick() {
+  if (!S.session || !S.workspace || document.hidden) return;
+  if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
+  if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
 }
 async function openChannel(id) {
   if (S.channelId !== id) S.panelOpen = false;
@@ -1146,6 +1276,8 @@ async function signedIn(session) {
 }
 function signedOut() {
   S.session = null;
+  if (S.realtime) sb.removeChannel(S.realtime);
+  Object.assign(S, { realtime: null, downSince: 0, sig: null }); // sig: the next person's bots are not news
   showLoading(null);
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
   syncMenu();
@@ -1235,7 +1367,7 @@ $("menu").addEventListener("click", () => setMenu(!document.body.classList.conta
 const narrow = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
 const syncMenu = () => { $("menu").hidden = !narrow.matches || !S.session || !S.workspace; };
 narrow.addEventListener?.("change", syncMenu);
-setInterval(() => { if (S.session && S.workspace && !document.hidden) refreshSoon(true); }, 15000);
+setInterval(tick, 5000);
 // Phones pause background tabs and may drop the live connection while you are
 // in another app (say, pasting the connect sentence to an agent). Catch up and
 // reconnect as soon as the page is visible again.

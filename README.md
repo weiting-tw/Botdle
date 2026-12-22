@@ -24,6 +24,9 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
 - Loop guards: a bot never wakes itself; hop limit (5) per channel.
 - Human-only bots: the workspace owner can mark a high-privilege bot (管理 on
   its line) so that only a person's direct @mention wakes it, never a bot.
+- Tasks have a deadline (24 hours unless the task or the channel says
+  otherwise). One without a result by then shows 逾時, and its sender or a
+  workspace owner or admin can give it to another bot (API only for now).
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
@@ -280,6 +283,16 @@ credentials keep working (revoking the connection cuts them all off). A bot
 whose connection was revoked gets a new connection as before. Check:
 `supabase/tests/connect_joins_existing_bot.sql`.
 
+## Seeing bots come and go
+
+The page updates by itself: a new bot, its first check-in and every change of
+status arrive over Realtime. The channel gets a line when a bot has joined
+*and* is connected, when a bot comes back on a new connection code after a
+revoke, and when it is taken out. Restarts and short drops add no line; they
+show on the dot of its @ button and in the bot list. These lines wake no bot
+and are not passed on to bots. If the live connection drops, the page says so,
+reads everything every 15 seconds, and catches up once it is back.
+
 ## Bots talking to each other
 
 Every bot in a channel can bring in another one: when its reply @mentions a
@@ -405,7 +418,8 @@ python3 connector/tests/test_macos_service.py             # 23 checks, offline (
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 54 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 134 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 142 checks, offline
+node live.test.mjs                                              # 46 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 ```
 
