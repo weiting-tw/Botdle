@@ -111,6 +111,14 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 Without a local `psql`, pipe the files into
 `docker exec -i supabase_db_<project_id> psql -U postgres -d postgres`.
 
+Two checks were written against the hosted project and are kept here:
+`tests/rls_web_user_isolation.sql` (rolled back; a second signed-in web user
+tries to read and change the first workspace through RLS and reports what it
+got) and `tests/concurrency_isolation.ts` (a one-off Edge Function: one
+connect code exchanged by 12 requests at once, and two workspaces' bots and
+owners calling `api` and `mcp` in parallel; see its header for how to run and
+retire it).
+
 ## Test bot for Claude sessions
 
 `@claude-test` is a real connector whose token is kept only in Vault
