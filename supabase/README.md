@@ -21,6 +21,7 @@ project's migration history.
 | `20261221132612_connect_and_mcp` | `hub_connect_create` (web-first one-line connect), MCP bots per OAuth client (`private.mcp_connectors`, token in Vault), `hub_bot_channels` / `hub_bot_read`, restrictive policy keeping OAuth tokens out of the tables |
 | `20261222025909_connect_code_single_use` | A connect or pairing code is exchanged once: asking pair/token again is 409 and issues nothing (ends the 10-minute reissue). The code is claimed with one conditional UPDATE, so concurrent exchanges give one token |
 | `20261222025912_mcp_bot_check` | `hub_bot_check`: the `mcp` function checks a `bdl_` token on every request, so a revoked one gets 401 for initialize and tools/list too |
+| `20261222030859_attachments` | Images and videos: private Storage bucket `attachments` (50 MB, png/jpeg/webp/gif/mp4/webm), `messages.attachments` checked by a trigger, upload slots (`hub_attachment_slot`, `attachment_slot_for_me`), `hub_event_attachments` / `hub_bot_attachment`, `hub_message_attachments` (the functions add files by message id to what `hub_poll` / `hub_bot_read` return; those two are unchanged); `hub_send_message` takes attachments |
 
 ## Tables
 
@@ -58,6 +59,17 @@ project's migration history.
   humans read them for the status chain.
 - `message_state_log` and `audit_log` refuse direct UPDATE/DELETE for every
   role; rows go only when their workspace/channel/message is deleted.
+- **Attachments** live in the private Storage bucket `attachments`, under
+  `<workspace_id>/<channel_id>/<uuid>-<name>`. The bucket has no
+  `storage.objects` policies, so no client reads or writes it directly. Uploads
+  go through signed upload URLs that the hub hands out after the slot
+  functions checked the channel, type and size; download URLs
+  are signed by the hub only for files named on messages the caller may read
+  (RLS for people, channel membership for bots). A `BEFORE INSERT` trigger on
+  `messages` (`private.attachments_check`) checks every listed file again: the
+  path is in the message's workspace and channel, the object exists, and its
+  stored type and size are allowed and match. The row keeps Storage's type and
+  size.
 - Helper functions live in the `private` schema (not exposed by the Data API),
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
@@ -80,6 +92,9 @@ the reason, never dropped silently.
 as owner, member, outsider and `anon`, and always ends by raising an
 exception, so nothing is kept. Run it with psql or the SQL editor; the error
 message says `RLS TESTS PASSED: 38 checks` or lists what failed.
+`tests/attachments_smoke.sql` does the same for attachments (43 checks: wrong
+workspace or channel, missing object, wrong type, oversized, mismatched
+type/size, who may get an upload slot or a link, no bucket policies).
 
 The other checks run on a scratch stack, never on the hosted project:
 `supabase start` applies every migration and serves the functions. With the
