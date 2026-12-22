@@ -76,11 +76,20 @@ begin
       ('text/plain; charset=utf-8|text/plain', 'readme'),
       ('application/zip|application/octet-stream', 'a.zip'), ('|application/octet-stream', 'noext'),
       ('application/vnd.openxmlformats-officedocument.wordprocessingml.document|application/octet-stream', '合約.docx'),
-      ('image/png|image/png', 'x.html')) v loop
+      ('image/png|image/png', 'x.html'),
+      ('video/quicktime|video/quicktime', 'IMG_1.MOV'), ('|video/quicktime', 'IMG_2.MOV'), ('video/x-m4v|video/mp4', 'a.m4v'),
+      ('video/3gpp|video/3gpp', 'a.3gp'), ('|video/x-matroska', 'a.mkv'), ('|video/mp4', 'a.mp4'),
+      ('audio/x-m4a|audio/mp4', '錄音.m4a'), ('|audio/mpeg', 'a.mp3'), ('audio/x-wav|audio/wav', 'a.wav'), ('application/ogg|audio/ogg', 'a.ogg'),
+      ('audio/webm; codecs=opus|audio/webm', 'voice.webm'), ('audio/flac|audio/flac', 'a.flac'),
+      ('image/heif|image/heic', 'IMG_3.HEIC'), ('application/octet-stream|image/heic', 'IMG_4.HEIC'), ('|image/avif', 'a.avif'),
+      ('image/bmp|image/bmp', 'a.bmp'), ('|image/jpeg', 'a.jpg'),
+      ('video/x-msvideo|application/octet-stream', 'a.avi'), ('image/tiff|application/octet-stream', 'a.tif'),
+      ('audio/x-evil|application/octet-stream', 'x'), ('image/svg+xml|text/plain', 'x.png')) v loop
     checks := checks + 1;
     slot := public.hub_attachment_slot(tok_shot, ch_gen, null, nm, split_part(want, '|', 1), 100);
     if slot->>'mime' <> split_part(want, '|', 2) or slot->>'name' <> nm
-       or (slot->>'max_size')::bigint <> (case when slot->>'mime' = 'image/png' then 10485760 else 26214400 end) then
+       or (slot->>'max_size')::bigint <> (case when slot->>'mime' in ('image/png', 'image/jpeg') then 10485760
+                                                    when slot->>'mime' like 'video/%' then 52428800 else 26214400 end) then
       failures := failures || format('stored type of %s (%s): %s', nm, want, slot);
     end if;
   end loop;
@@ -98,6 +107,17 @@ begin
   if got <> '22023' then failures := failures || format('slot image over 10 MB: %s', got); end if;
   checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, %s)', tok_shot, ch_gen, 'a.webm', 'video/webm', 52428801));
   if got <> '22023' then failures := failures || format('slot video over 50 MB: %s', got); end if;
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, %s)', tok_shot, ch_gen, 'a.mov', '', 52428801));
+  if got <> '22023' then failures := failures || format('slot mov over 50 MB: %s', got); end if;
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, %s)', tok_shot, ch_gen, 'a.mp3', '', 26214401));
+  if got <> '22023' then failures := failures || format('slot audio over 25 MB: %s', got); end if;
+  -- Every type the hub may pick is one the bucket takes, and the other way round.
+  checks := checks + 1;
+  if exists (select 1 from storage.buckets b, unnest(b.allowed_mime_types) t where b.id = 'attachments'
+             and (private.attachment_max_size(t) is null or private.attachment_type(t, 'x') <> t
+                  or private.attachment_max_size(t) > b.file_size_limit)) then
+    failures := failures || 'the bucket and attachment_type disagree'::text;
+  end if;
   checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, 100)', tok_hermes, ch_dev, 'a.png', 'image/png'));
   if got <> '42501' then failures := failures || format('slot in a channel the bot is not in: %s', got); end if;
   checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, 100)', tok_hermes, ch_b, 'a.png', 'image/png'));

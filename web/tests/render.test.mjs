@@ -18,7 +18,7 @@ const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
-  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS },
+  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS, human_only: true }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS },
     { id: "a5", handle: "never-on", display_name: "Never On", workspace_id: WS },
     { id: "a6", handle: "deleted-0123456789ab", deleted_handle: "old-bot", display_name: "Old Bot", workspace_id: WS, archived_at: iso(3000), deleted_at: iso(3000) }],
   connectors: [
@@ -54,7 +54,7 @@ let signedUrls = {}, slotMime = null; // slotMime: the type the hub answers with
 function builder(t) {
   const rows = () => { const r = structuredClone(tables[t] ?? []); return t === "messages" ? r.reverse() : r; };
   const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
-  for (const m of ["select", "eq", "is", "order", "limit", "gte", "delete"]) q[m] = () => q;
+  for (const m of ["select", "eq", "is", "order", "limit", "gte", "in", "delete"]) q[m] = () => q;
   q.insert = (row) => { inserts.push([t, row]); return q; };
   q.update = (row) => { updates.push([t, row]); q.then = (res, rej) => Promise.resolve({ data: [{ id: CH, ...row }], error: null }).then(res, rej); return q; };
   return q;
@@ -69,15 +69,17 @@ globalThis.__mock = {
     storage: { from: (bucket) => ({ uploadToSignedUrl: async (p, token, file, opts) => { uploads.push({ bucket, p, token, file, opts }); return { data: { path: p }, error: null }; } }) },
   }),
 };
+const workspace = { id: WS, name: "My Botdle", owner_id: U };
 const hubCalls = [];
 const stored = {}; // signed URL -> bytes "Storage" serves
 globalThis.fetch = async (url, opts) => {
   if (url in stored) return new Response(stored[url]);
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
   const path = url.split("/functions/v1/api")[1];
-  const body = path === "/owner/bootstrap" ? { workspace: { id: WS, name: "My Botdle" } }
+  const body = path === "/owner/bootstrap" ? { workspace }
     : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
     : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
+    : path.endsWith("/human-only") ? { human_only: JSON.parse(opts.body).human_only, failed_events: 2 }
     : path === "/owner/hosted-echo" ? { created: false }
     : path === "/owner/attachments/urls" ? { urls: signedUrls, expires_in: 3600 }
     : path === "/owner/attachments" ? (() => { const b = JSON.parse(opts.body), p = `ws1/ch1/0000-${b.name}`;
@@ -157,6 +159,18 @@ globalThis.confirm = () => true;
 delBtns[0].click();
 await new Promise((r) => setTimeout(r, 50));
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
+const botLine = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.querySelector(".bot-head").textContent.includes(`@${h}`));
+check("only the human-only bot carries the label", d.querySelectorAll("#bots .bot-head .pill.warn[title]").length === 1 && botLine("muse").querySelector(".bot-head").textContent.includes("只聽真人"), botLine("muse").textContent);
+const humanOnly = (h) => botLine(h).querySelector("details.manage input.human-only");
+check("the owner sees the current setting on each bot", humanOnly("muse")?.checked === true && humanOnly("orca")?.checked === false && humanOnly("never-on")?.checked === false);
+humanOnly("orca").checked = true; humanOnly("orca").dispatchEvent(new w.Event("change"));
+await new Promise((r) => setTimeout(r, 50));
+check("ticking it calls the owner endpoint for that bot", hubCalls.some(([u, b]) => u.endsWith("/owner/agents/a4/human-only") && b.human_only === true));
+check("and says how many waiting messages failed", d.getElementById("toast").textContent.includes("@orca") && d.getElementById("toast").textContent.includes("2 則"), d.getElementById("toast").textContent);
+workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
+await new Promise((r) => setTimeout(r, 300));
+check("someone who is not the owner sees the label but no setting", botLine("orca").querySelector(".bot-head").textContent.includes("只聽真人") && !d.querySelector("input.human-only"), botLine("orca").textContent);
+workspace.owner_id = U;
 check("channel settings are folded until ⚙ is pressed", d.getElementById("channel-panel").hidden);
 d.getElementById("channel-gear").click();
 check("⚙ opens hop limit and bot list", !d.getElementById("channel-panel").hidden && d.getElementById("channel-gear").textContent.includes("收起"));
@@ -358,6 +372,71 @@ d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: t
 await wait(100);
 check("a file is uploaded as the type the hub picked", uploads.length === 2 && uploads[0].file.type === "text/plain" && uploads[0].opts.contentType === "text/plain", JSON.stringify(uploads.map((u) => [u.file.type, u.opts])));
 
+// --- cards for task requests, task results and approval requests
+{
+const EVIL = `<img src=x onerror="globalThis.__xss=1"><script>globalThis.__xss=1</script><a href="javascript:1">x</a>`;
+const old = tables.messages;
+const card = (id) => [...d.querySelectorAll("#messages .msg")][tables.messages.findIndex((x) => x.id === id)];
+const pills = (id) => [...card(id).querySelectorAll(".card-head .pill")].map((x) => x.textContent).join("|");
+const route = (id) => card(id).querySelector(".card-route").textContent;
+const redraw = async () => { d.querySelector("#channels li").click(); await wait(); };
+const html = () => [...d.querySelectorAll("#messages .msg")].map((x) => x.outerHTML);
+await redraw();
+const plainBefore = html();
+const ask = (id, extra = {}) => ({ request_message_id: id, action_summary: `summary ${id}`, payload: {}, status: "pending", decided_by: null, decided_at: null, decision_note: null, expires_at: null, ...extra });
+const req = (id, body, agents, extra = {}) => ({ id, type: "task_request", sender_kind: "human", sender_user_id: U, body, mentioned_agent_ids: agents, created_at: iso(9), hop: 0, ...extra });
+const res = (id, body, extra = {}) => ({ id, type: "task_result", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(8), hop: 1, ...extra });
+const apr = (id, body = `summary ${id}`) => ({ id, type: "approval_request", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(7), hop: 1 });
+tables.agents.push({ id: "a7", handle: "evil", display_name: EVIL, workspace_id: WS, archived_at: iso(1), deleted_at: iso(1) });
+tables.messages = [...old,
+  req("t-wait", "@echo wait", [A]), req("t-work", "@echo work", [A]), req("t-fail", "@echo fail", [A]), req("t-time", "@echo time", [A]),
+  req("t-reply", "@echo reply", [A]), req("t-done", "@echo done", [A]), req("t-many", "@echo @muse both", [A, "a3"]), req("t-none", "nobody", []),
+  req("t-two", "@echo on two machines", [A]), req("t-other", "@echo from someone else", [A], { sender_user_id: "u2" }),
+  res("r-done", "all good", { reply_to_id: "t-done" }), res("r-old", "late", { reply_to_id: "not-loaded" }), res("r-free", "on its own"),
+  apr("p-wait"), apr("p-yes"), apr("p-no", "why I ask"), apr("p-late"), apr("p-expired"), apr("p-cancel"), apr("p-lost"),
+  req("x-req", EVIL, ["a7"]), res("x-res", EVIL, { reply_to_id: "x-req" }), apr("x-apr", EVIL),
+  { id: "s1", type: "status", sender_kind: "agent", sender_agent_id: A, body: "status line", created_at: iso(5), hop: 1 },
+  { id: "p1", type: "text", sender_kind: "human", sender_user_id: U, body: EVIL, created_at: iso(5), hop: 0 }];
+let logId = 1000;
+const logs = (id, ...states) => states.map((state) => ({ id: logId++, message_id: id, connector_id: C1, state, at: iso(5) }));
+tables.message_state_log.push(...logs("t-wait", "dispatched"), ...logs("t-work", "dispatched", "delivered", "accepted"), ...logs("t-fail", "dispatched", "failed"),
+  ...logs("t-time", "dispatched", "processing", "timeout"), ...logs("t-reply", "dispatched", "replied"), ...logs("t-done", "dispatched", "replied"), ...logs("t-many", "dispatched", "replied"),
+  ...logs("t-two", "dispatched", "accepted"), { id: logId++, message_id: "t-two", connector_id: C2, state: "failed", at: iso(5) },
+  { id: logId++, message_id: "t-many", state: "failed", reason_code: "not_in_channel", at: iso(5), detail: { agent_id: "a3" } });
+tables.approvals = [ask("p-wait", { expires_at: iso(-3600), payload: { cost: 5 } }), ask("p-yes", { status: "approved", decided_by: U, decided_at: iso(3) }),
+  ask("p-no", { status: "rejected", decided_by: "u2", decided_at: iso(3), decision_note: "too much" }), ask("p-late", { expires_at: iso(60) }),
+  ask("p-expired", { status: "expired" }), ask("p-cancel", { status: "cancelled" }),
+  ask("x-apr", { action_summary: EVIL, payload: { note: EVIL }, status: "rejected", decided_by: U, decided_at: iso(1), decision_note: EVIL })];
+const refresh = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await wait(400); };
+await refresh(); // reads the bots again too; the next one redraws only if something changed
+check("task request card: type, who to whom and the text", card("t-wait").querySelector(".card-head b")?.textContent === "任務請求"
+  && route("t-wait") === "你 → @echo" && card("t-wait").querySelector(".card .text").textContent === "@echo wait", card("t-wait").outerHTML);
+check("task request from another person", route("t-other") === "成員 → @echo", route("t-other"));
+const taskPills = ["t-wait", "t-work", "t-fail", "t-time", "t-reply", "t-done"].map(pills).join();
+check("task request status follows the delivery log and the result", taskPills === "待處理,處理中,失敗,逾時,已回覆,已交回結果", taskPills);
+check("a task for two bots shows each one's status", route("t-many") === "你 → @echo、@muse" && pills("t-many") === "@echo 已回覆|@muse 失敗", pills("t-many"));
+check("a bot on two machines counts as the one that got furthest", pills("t-two") === "處理中", pills("t-two"));
+check("a task for nobody says so", pills("t-none") === "沒有指定 bot" && route("t-none") === "你");
+check("task result card: type, who to whom, which task and the text", card("r-done").querySelector(".card-head b")?.textContent === "任務結果" && pills("r-done") === "已交回結果"
+  && route("r-done") === "@echo → 你" && card("r-done").querySelector(".card-about").textContent === "回應：@echo done" && card("r-done").querySelector(".card .text").textContent === "all good", card("r-done").outerHTML);
+check("a result whose task is not loaded, or that answers none", card("r-old").querySelector(".card-about").textContent === "回應較早的訊息" && route("r-old") === "@echo" && !card("r-free").querySelector(".card-about"));
+check("approval card: type, who to whom and what for", card("p-wait").querySelector(".card-head b")?.textContent === "核准請求" && route("p-wait") === "@echo → 擁有者或管理員"
+  && card("p-wait").querySelector(".card-action").textContent === "summary p-wait" && card("p-wait").querySelectorAll(".card .text").length === 1
+  && card("p-wait").querySelector("pre").textContent.includes('"cost": 5'), card("p-wait").outerHTML);
+const aprPills = ["p-wait", "p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].map(pills).join();
+check("approval status, overdue counted as expired", aprPills === "待核准,已核准,已拒絕,已過期,已過期,已取消,狀態不明", aprPills);
+check("a decision shows who and the note", card("p-yes").textContent.includes("你在 ") && card("p-no").textContent.includes("成員在 ") && card("p-no").textContent.includes("備註：too much") && card("p-no").textContent.includes("why I ask"), card("p-no").textContent);
+check("approval cards have no buttons", !d.querySelector("#messages .card button"));
+check("card content is never parsed as HTML", ["x-req", "x-res", "x-apr", "p1"].every((id) => !card(id).querySelector("img, script, a") && card(id).textContent.includes(EVIL)) && !globalThis.__xss
+  && route("x-req").includes(EVIL) && card("x-res").querySelector(".card-about").textContent.includes("<img") && card("x-apr").querySelector(".card-action").textContent === EVIL
+  && card("x-apr").textContent.includes(`備註：${EVIL}`) && JSON.parse(card("x-apr").querySelector("pre").textContent).note === EVIL, card("x-apr").outerHTML);
+check("text and status messages look the same as before", [...old.map((x) => x.id), "s1", "p1"].every((id) => !card(id).querySelector(".card"))
+  && plainBefore.length === old.length && html().slice(0, old.length).join() === plainBefore.join() && card("s1").querySelector(".text").outerHTML === '<div class="text">status line</div>');
+tables.approvals[0].status = "approved";
+await refresh();
+check("a changed approval is drawn on the next refresh", pills("p-wait") === "已核准", pills("p-wait"));
+}
+
 // --- pdf-view.html: the CSP allows its own script and PDF.js, nothing else
 const pv = fs.readFileSync(dir + "pdf-view.html", "utf8");
 const csp = pv.match(/Content-Security-Policy" content="([^"]*)"/)[1];
@@ -366,6 +445,75 @@ const scripts = csp.match(/script-src ([^;]*)/)[1].split(" ");
 check("pdf-view.html's CSP has the hash of its script", scripts.includes(want), `should be ${want}`);
 check("pdf-view.html can load only PDF.js", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
   && (csp.match(/https:[^ ;]*/g) ?? []).every((u) => /^https:\/\/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@\d+\.\d+\.\d+\/$/.test(u)), csp);
+
+// --- video, audio, pictures a browser may not show, and Office files
+const show = async (...list) => {
+  signedUrls = { ...signedUrls, ...Object.fromEntries(list.map((f) => [f.path, `${SIGN}${f.path}?token=t1`])) };
+  tables.messages.push({ id: `m-${list[0].path}`, sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: list });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  await wait(400);
+};
+const latest = () => [...d.querySelectorAll("#messages .msg")].pop().querySelector(".attachments");
+const P = (n, name) => `ws1/ch1/${String(n).padStart(8, "0")}-2222-2222-2222-222222222222-${name}`;
+const mov = { path: P(1, "a.mov"), name: "IMG_1.MOV", mime: "video/quicktime", size: 30 << 20 }, m4a = { path: P(2, "b.m4a"), name: "錄音.m4a", mime: "audio/mp4", size: 2 << 20 };
+const heic = { path: P(3, "c.heic"), name: "IMG_3.HEIC", mime: "image/heic", size: 3 << 20 }, word = { path: P(4, "d.docx"), name: "合約.docx", mime: "application/octet-stream", size: 40 << 10 };
+const oldDoc = { path: P(5, "e.doc"), name: "舊.doc", mime: "application/octet-stream", size: 40 << 10 };
+stored[`${SIGN}${word.path}?token=t1`] = enc.encode("PK fake");
+await show(mov, m4a, heic, word, oldDoc);
+check("a mov gets a player", latest().querySelector("video")?.getAttribute("src").includes("a.mov"));
+const player = latest().querySelector("audio"), audioCard = latest().querySelector(".audio-card");
+check("audio gets a player with its name and a download", player?.hasAttribute("controls") && audioCard.textContent.includes("錄音.m4a") && !!audioCard.querySelector("a.file-dl"), audioCard?.innerHTML);
+tables.messages.push({ id: "msg-next", sender_kind: "human", sender_user_id: U, body: "next", created_at: iso(0), hop: 0 });
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+check("the same <audio> survives a re-render", d.querySelector("#messages audio") === player && d.contains(player));
+const of = (name) => [...d.querySelectorAll("#messages .file-card")].find((c) => c.textContent.includes(name));
+const media = (part) => [...d.querySelectorAll("#messages video, #messages audio, #messages img")].find((n) => n.getAttribute("src")?.includes(part));
+const fail = async (part) => { media(part).dispatchEvent(new w.Event("error")); await wait(400); };
+await fail("a.mov");
+check("a player that fails once is tried again with a new link", !!media("a.mov") && !of("IMG_1.MOV"));
+await fail("a.mov");
+check("a format the browser can't play becomes a card with the reason and a download", !media("a.mov") && of("IMG_1.MOV")?.textContent.includes("播不了") && !!of("IMG_1.MOV").querySelector("a.file-dl"), of("IMG_1.MOV")?.outerHTML);
+await fail("c.heic"); await fail("c.heic");
+check("a picture the browser can't show does too", !media("c.heic") && of("IMG_3.HEIC")?.textContent.includes("顯示不了"));
+await show({ path: P(6, "hevc.mp4"), name: "hevc.mp4", mime: "video/mp4", size: 99 });
+media("hevc.mp4").videoWidth = 0; media("hevc.mp4").dispatchEvent(new w.Event("loadedmetadata")); await wait();
+check("a video with sound but no picture is not left as a black box", !media("hevc.mp4") && of("hevc.mp4")?.textContent.includes("播不了"));
+await show({ path: P(7, "ok.mp4"), name: "ok.mp4", mime: "video/mp4", size: 99 });
+await fail("ok.mp4"); media("ok.mp4").videoWidth = 640; media("ok.mp4").dispatchEvent(new w.Event("loadedmetadata")); await fail("ok.mp4");
+check("a link that expires again after working doesn't count as a bad format", !!media("ok.mp4"));
+
+check("an old .doc is download only", !of("舊.doc").querySelector("button") && of("舊.doc").textContent.includes("不能預覽"));
+of("合約.docx").querySelector("button").click(); await wait();
+frame = vbody.querySelector("iframe");
+check("a Word file opens in its own sandboxed frame", frame?.getAttribute("sandbox") === "allow-scripts" && /^office-view\.html/.test(frame.getAttribute("src")), vbody.innerHTML);
+handed.length = 0; frame.contentWindow.postMessage = (...a) => handed.push(a);
+fromFrame(frame, { type: "ready" }); // says "pdf"
+check("a message of the other viewer is ignored", handed.length === 0);
+const office = (data) => fromFrame(frame, { botdle: "office", ...data });
+office({ type: "ready" });
+check("it gets the bytes", new TextDecoder().decode(handed[0]?.[0].bytes) === "PK fake");
+office({ type: "error", code: "old" });
+check("a locked or old Office file says so", vbody.textContent.includes("有密碼，或是舊版") && !vbody.querySelector("iframe"), vbody.textContent);
+viewer.close();
+for (const code of ["toString", "constructor", "other"]) {
+  of("合約.docx").querySelector("button").click(); await wait(); frame = vbody.querySelector("iframe"); office({ type: "error", code });
+  if (vbody.textContent !== "這份文件預覽不出來。請下載後開啟。") check(`error ${code}`, false, vbody.textContent);
+  viewer.close();
+}
+
+d.querySelectorAll("#attach-list button.x").forEach((b) => b.click());
+pick(new File(["x"], "IMG.MOV", { type: "video/quicktime" }), new File(["x"], "v.m4a", { type: "audio/x-m4a" }), new File(["x"], "p.HEIC", { type: "" }), new File(["PK"], "b.xlsx", { type: "" }));
+const more = [...d.querySelectorAll("#attach-list .tile")];
+check("picked video, audio, pictures and Office files can all be opened first", more.length === 4 && more.every((t) => t.querySelector("button.open")));
+more[1].querySelector("button.open").click(); await wait();
+check("picked audio plays in the viewer", vbody.querySelector("audio")?.getAttribute("src").startsWith("blob:"), vbody.innerHTML);
+viewer.close();
+more[2].querySelector("button.open").click(); await wait();
+vbody.querySelector("img").dispatchEvent(new w.Event("error"));
+check("a picked file the browser can't show says it can still be sent", vbody.textContent.includes("還是可以傳"), vbody.textContent);
+viewer.close();
+pick(new File([new Uint8Array((25 << 20) + 1)], "long.mp3", { type: "audio/mpeg" }));
+check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

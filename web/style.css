@@ -62,6 +62,12 @@ aside ul { list-style: none; margin: 0; padding: 0; }
 .msg .who { font-weight: 600; }
 .msg .when { color: #6e6e73; font-size: 12px; margin-left: 6px; }
 .msg .text { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+.card { margin-top: 6px; padding: 8px 10px; border: 1px solid #d8d8dd; border-radius: 10px; background: #fafafc; }
+.card-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.card-route, .card-about { overflow-wrap: anywhere; }
+.card-action { font-weight: 600; }
+.card details { margin-top: 4px; }
+.card pre { max-height: 240px; overflow: auto; }
 .chain { margin-top: 6px; font-size: 12px; border-top: 1px dashed #e5e5ea; padding-top: 4px; }
 .chain .target { margin: 3px 0; }
 .chain .line { font-weight: 500; }
@@ -86,6 +92,8 @@ aside ul { list-style: none; margin: 0; padding: 0; }
 .msg .attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .msg .attachments img { display: block; max-width: min(100%, 320px); max-height: 240px; border-radius: 8px; background: #f2f2f7; }
 .msg .attachments video { display: block; max-width: min(100%, 420px); max-height: 300px; border-radius: 8px; background: #000; }
+.audio-card { display: flex; flex-direction: column; gap: 4px; width: min(100%, 360px); }
+.audio-card audio, #viewer-body audio { display: block; width: 100%; }
 .file-chip { display: inline-block; padding: 4px 8px; border-radius: 8px; background: #f2f2f7; font-size: 12px; max-width: 100%; overflow-wrap: anywhere; }
 .file-card { display: flex; align-items: stretch; width: min(100%, 360px); border: 1px solid #d8d8dd; border-radius: 10px; overflow: hidden; background: #fafafc; }
 .file-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 0; background: none; text-align: left; }
@@ -112,6 +120,7 @@ aside ul { list-style: none; margin: 0; padding: 0; }
 #viewer-body img, #viewer-body video { display: block; max-width: 100%; max-height: 100%; margin: auto; }
 #viewer-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 #viewer-body pre { margin: 0; min-height: 100%; border-radius: 0; background: #fff; padding: 12px; font-size: 13px; overflow-wrap: anywhere; word-break: normal; }
+#viewer-body audio { margin-top: 24px; }
 #viewer-body .center-note { position: relative; }
 #viewer-body .notice { position: relative; margin: 0; padding: 10px 12px; background: #fff4d6; color: #5c3d00; font-size: 13px; }
 #mention-chips button { padding: 4px 10px; font-size: 13px; flex: none; border-radius: 14px; }
