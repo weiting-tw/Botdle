@@ -118,6 +118,15 @@ const must = ({ data, error }) => { if (error) throw error; return data; };
 // ---------------------------------------------------------------------------
 // connector health and the status chain
 // ---------------------------------------------------------------------------
+const hasCap = (c, cap) => Array.isArray(c.capabilities) && c.capabilities.includes(cap);
+const isHosted = (c) => hasCap(c, "hosted");
+const isMcp = (c) => hasCap(c, "mcp");
+// Runs the botdle connector on some computer: it says so in its version. Until
+// it first starts, the version is the one the connect code was made with.
+const isProgram = (c) => !isHosted(c) && !isMcp(c) && (!c.version || /^(botdle-py\/|web-connect$)/.test(c.version));
+// Anything else talks to the hub by itself and comes by now and then, for
+// example from a schedule in the cloud: there is nothing to restart.
+const isVisitor = (c) => !isHosted(c) && !isMcp(c) && !isProgram(c);
 const hasStarted = (c) => !!(c.last_heartbeat_at || c.last_poll_at);
 function health(c) {
   if (c.status === "revoked") return { label: "已撤銷", cls: "bad", online: false };
@@ -127,6 +136,12 @@ function health(c) {
   // An MCP bot has no program that keeps running: between visits it is not
   // broken, so it never counts as offline.
   if (isMcp(c)) return age > 300 ? { label: "MCP 待命", cls: "", online: true } : { label: "在線", cls: "ok", online: true };
+  // The gap measured last can be shorter than the schedule (someone made it
+  // look twice), so a visitor is only late after three hours at least.
+  if (isVisitor(c) && age > 300) {
+    return age > Math.max(3 * 3600, (c.observed_poll_interval_seconds ?? 0) * 3)
+      ? { label: "很久沒來收", cls: "warn", online: false, overdue: true } : { label: "定時來收", cls: "", online: true };
+  }
   // A bot that checks every few minutes is not late between two checks. The
   // measured gap also holds the last outage, so it counts for 10 minutes at most.
   const every = Math.min(c.observed_poll_interval_seconds ?? 0, 600);
@@ -136,11 +151,15 @@ function health(c) {
   if (c.self_status === "busy") return { label: "忙碌中", cls: "warn", online: true };
   return { label: "在線", cls: "ok", online: true };
 }
-const everyText = (secs) => secs < 120 ? `${secs} 秒` : `${Math.round(secs / 60)} 分鐘`;
+const everyText = (secs) => secs < 120 ? `${secs} 秒` : secs < 5400 ? `${Math.round(secs / 60)} 分鐘` : `${Math.round(secs / 3600)} 小時`;
+const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
 // What the owner should do about a connector, in one sentence, or null.
 function fixFor(c, handle) {
   const h = health(c);
+  if (h.overdue) return { text: `它${lastSeen(c)}來收過訊息，之後就沒再來，比平常久。它不是用電腦上的 botdle 程式接的，請到它自己的平台看排程還有沒有在跑。`, cmd: null };
+  if (h.offline && isHosted(c)) return { text: "它是內建的 bot，跑在雲端，現在沒有回應。電腦上不用做什麼，過幾分鐘再看。", cmd: null };
+  if (h.notStarted && !isProgram(c)) return { text: "它拿到憑證了，但還沒來收過訊息，所以 @ 它不會回。請到它自己的平台把它啟動。", cmd: null };
   if (h.notStarted) return { text: "它拿到憑證了，但程式還沒跑起來，所以 @ 它不會回。在那台機器執行：", cmd: runCmd(handle) };
   if (h.offline) return { text: "它那台機器上的程式停了（或那台電腦睡著了）。重新啟動：", cmd: runCmd(handle) };
   if (h.authFailed) return { text: "它連得上，但它自己的模型 API key 失效了。到那台機器更新 key 後重啟。", cmd: null };
@@ -218,8 +237,10 @@ function chainFor(msg) {
       cls = "now"; icon = "⏳"; summary = current ? `${STEP_LABEL[current]}，等待${STEP_LABEL[next]}` : `等待${STEP_LABEL[next]}`;
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
-        const every = conn && !isMcp(conn) ? conn.observed_poll_interval_seconds : null;
-        hint = fix ? `卡在 bot 那邊：${fix.text}${fix.cmd ?? ""}。它上線後會自動收到這則。`
+        const every = conn?.observed_poll_interval_seconds;
+        hint = fix ? `卡在 bot 那邊：${fix.text}${fix.cmd ? `${fix.cmd}。` : ""}它上線後會自動收到這則。`
+          : conn && isMcp(conn) ? `它用 MCP 連，要等它自己來讀訊息時才會收到這則。上次來：${lastSeen(conn)}。`
+          : conn && isVisitor(conn) ? `它會定時來收訊息，下次來就會收到這則。上次來收：${lastSeen(conn)}${every ? `，和再前一次隔了 ${everyText(every)}` : ""}。`
           : `等 bot 來取${every ? `（它約每 ${everyText(every)}檢查一次）` : ""}。`;
       } else if (current) {
         hint = `現在由 ${STEP_OWNER[next]} 處理。`;
@@ -273,8 +294,9 @@ function renderBots() {
       const bits = [];
       if (isHosted(main)) bits.push("內建，跑在雲端");
       else if (isMcp(main)) bits.push("用 MCP 連：@ 不會叫醒它，它自己來讀時才會回");
-      if (!h.notStarted && !isHosted(main)) bits.push(`最後回應 ${ago(main.last_poll_at || main.last_heartbeat_at)}`);
-      if (main.observed_poll_interval_seconds != null && !isHosted(main) && !isMcp(main) && h.online) bits.push(`約每 ${everyText(main.observed_poll_interval_seconds)}檢查一次`);
+      else if (isVisitor(main)) bits.push("不在電腦上常駐，定時來收訊息");
+      if (!h.notStarted && !isHosted(main)) bits.push(`${isVisitor(main) ? "上次來收" : "最後回應"} ${lastSeen(main)}`);
+      if (main.observed_poll_interval_seconds != null && isProgram(main) && h.online) bits.push(`約每 ${everyText(main.observed_poll_interval_seconds)}檢查一次`);
       const pending = S.deliveries.filter((d) => d.connector_id === main.id && d.state === "dispatched").length;
       if (pending) bits.push(`有 ${pending} 則等它來取`);
       li.append(el("div", { class: "bot-sub muted" }, bits.join(" · ")));
@@ -318,8 +340,6 @@ function humanOnlySetting(a) {
   inp.addEventListener("change", () => saveHumanOnly(a, inp));
   return el("label", { class: "small" }, inp, " 高權限 bot：只接受真人直接 @ 的指令，bot 發的或轉述的訊息不會叫醒它");
 }
-const isHosted = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("hosted");
-const isMcp = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("mcp");
 function renderHostedButton() {
   const live = S.connectors.find((c) => isHosted(c) && c.status !== "revoked");
   const inChannel = live && S.members.some((m) => m.kind === "agent" && m.agent_id === live.agent_id);
