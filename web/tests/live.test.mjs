@@ -165,6 +165,40 @@ check("a new connection of a known bot has its own line", lines()[1]?.includes("
 check("leaving shows under the name it had, as text", lines()[2]?.includes(`${EVIL} @old 離開了頻道`) && !d.querySelector("#messages img"), lines()[2]);
 check("an event this page doesn't know shows the database's words", lines()[3]?.includes("later event"), lines()[3]);
 
+// --- a message that waits: what to do depends on how the bot is connected
+const card = (h) => bot(h).textContent;
+const hint = () => [...d.querySelectorAll("#messages .chain .hint")].at(-1)?.textContent ?? "";
+const waiting = async (x, seenAgo) => {
+  Object.assign(T.connectors[0], { last_poll_at: iso(seenAgo), last_heartbeat_at: iso(seenAgo), ...x });
+  push("connectors", "UPDATE", structuredClone(T.connectors[0])); await wait();
+};
+T.messages.push({ id: "w1", channel_id: "ch1", sender_kind: "human", sender_user_id: U, body: "@echo ping", created_at: iso(), hop: 0 });
+T.message_state_log.push({ id: 1, message_id: "w1", channel_id: "ch1", connector_id: "c1", state: "dispatched", at: iso(), detail: { agent_id: OLD } });
+T.delivery_events.push({ id: 1, message_id: "w1", connector_id: "c1", state: "dispatched" });
+push("messages", "INSERT", {}); await wait();
+await waiting({ version: "botdle-py/0.3.0", observed_poll_interval_seconds: 25 }, 900);
+check("connector on a computer: says to restart it, with the command", hint().includes("重新啟動：botdle run --profile echo。它上線後") && card("echo").includes("離線"), hint());
+await waiting({ version: "someones-cron/1", observed_poll_interval_seconds: 3600 }, 2160);
+check("a bot that comes on a schedule: when it last came, no computer, no command",
+  hint().includes("定時來收訊息，下次來就會收到這則") && hint().includes("上次來收：36 分鐘前") && hint().includes("隔了 60 分鐘") && !hint().includes("botdle run") && !hint().includes("電腦"), hint());
+check("and it is not called offline", card("echo").includes("定時來收") && !card("echo").includes("離線") && !card("echo").includes("botdle run") && card("echo").includes("上次來收 36 分鐘前"), card("echo"));
+await waiting({ observed_poll_interval_seconds: 20 }, 3500);
+check("two looks close together don't make an hourly bot late", card("echo").includes("定時來收"), card("echo"));
+await waiting({}, 4 * 3600);
+check("one that stayed away for hours is late, and its own platform is the place to look",
+  card("echo").includes("很久沒來收") && hint().includes("4 小時前來收過") && hint().includes("自己的平台") && !hint().includes("botdle run") && !hint().includes("。。"), hint());
+await waiting({ observed_poll_interval_seconds: 86400 }, 30 * 3600);
+check("a daily one is not late after 30 hours", card("echo").includes("定時來收"), card("echo"));
+await waiting({}, 10);
+check("right after a visit it is online", card("echo").includes("在線"), card("echo"));
+await waiting({ version: "botdle-mcp/1", capabilities: ["mcp"] }, 7200);
+check("MCP: it has to come by itself", hint().includes("等它自己來讀訊息") && hint().includes("2 小時前") && !hint().includes("botdle run"), hint());
+await waiting({ version: "hosted-echo/1", capabilities: ["echo", "hosted"] }, 7200);
+check("built in: nothing to do on a computer", hint().includes("跑在雲端") && !hint().includes("botdle run"), hint());
+await waiting({ version: "botdle-py/0.3.0", capabilities: [], observed_poll_interval_seconds: 25 }, 1);
+T.messages.pop(); T.message_state_log.pop(); T.delivery_events.pop();
+push("messages", "INSERT", {}); await wait();
+
 // --- the live connection
 check("no warning while it is up", !note());
 const first = sub();
