@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header>
@@ -127,15 +127,23 @@
     <form id="composer">
       <div id="mention-chips"></div>
       <div id="attach-list" hidden></div>
-      <label id="attach-btn" title="附加圖片或影片（png、jpeg、webp、gif 最多 10 MB；mp4、webm 最多 50 MB）">📎<span class="sr">附加圖片或影片</span>
-        <input id="attach-input" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"></label>
+      <label id="attach-btn" title="附加檔案（圖片最多 10 MB，影片 50 MB，PDF 和其他檔案 25 MB）">📎<span class="sr">附加檔案</span>
+        <input id="attach-input" type="file" multiple></label>
       <textarea id="body" rows="2" placeholder="輸入訊息，用 @ 叫 bot"></textarea>
       <button class="primary" id="send-btn">送出</button>
     </form>
   </section>
 </main>
 
+<dialog id="viewer" aria-labelledby="viewer-name">
+  <div id="viewer-head">
+    <div id="viewer-title"><b id="viewer-name"></b><span id="viewer-size" class="muted small"></span></div>
+    <a id="viewer-download" class="btn" target="_blank" rel="noopener noreferrer" hidden>下載</a>
+    <button id="viewer-close" type="button">✕ 關閉</button>
+  </div>
+  <div id="viewer-body"></div>
+</dialog>
 <div id="toast" hidden></div>
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>

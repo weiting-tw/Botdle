@@ -1,4 +1,4 @@
-"""Offline tests for images and videos in the connector (connector/botdle.py
+"""Offline tests for files in the connector (connector/botdle.py
 against tests/mock_hub.py).
 
     python3 connector/tests/test_attachments.py
@@ -35,7 +35,7 @@ def until(cond, timeout=10):
 
 
 # The --command bot: reports what it got in $BOTDLE_ATTACHMENTS and writes
-# two files to $BOTDLE_OUTBOX (one the hub takes, one it doesn't).
+# files to $BOTDLE_OUTBOX (some the hub takes, some it doesn't).
 COMMAND = r'''
 import json, os, pathlib, sys
 items = json.loads(os.environ["BOTDLE_ATTACHMENTS"])
@@ -47,7 +47,13 @@ out = pathlib.Path(os.environ["BOTDLE_OUTBOX"])
 print(f"count:{len(items)}")
 if "with-files" in sys.stdin.read():
     (out / "review.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x07" * 30)
-    (out / "notes.pdf").write_bytes(b"%PDF-1.4")
+    (out / "report.pdf").write_bytes(b"%PDF-1.4")
+    (out / "notes.md").write_text("# hi")
+    (out / "data.xyz").write_bytes(b"\x00\x01")
+    (out / "setup.exe").write_bytes(b"MZ")
+    (out / "empty.txt").write_bytes(b"")
+    with open(out / "huge.zip", "wb") as f:
+        f.truncate((25 << 20) + 1)
 '''
 
 HANDLER = r'''
@@ -105,16 +111,17 @@ def main():
     clip = st.put_file("demo.mp4", MP4, "video/mp4")
     evil = st.put_file("../../evil.png", PNG, "image/png")
     old = st.put_file("old.png", PNG, "image/png")
+    doc = st.put_file("合約.pdf", b"%PDF-1.7" + b"x" * 90, "application/pdf")
     recent = [{"body": "上一則", "sender": {"kind": "agent", "agent_handle": "shot"}, "attachments": [st.signed(old)]}]
-    e1 = st.post_human("@cmd with-files 看這些", attachments=[shot, clip, evil], extra={"recent": recent})
+    e1 = st.post_human("@cmd with-files 看這些", attachments=[shot, clip, evil, doc], extra={"recent": recent})
     check("command bot replies", until(lambda: st.events[e1]["state"] == "replied"))
     reply = next((m for m in st.messages if m["event"] == e1), {"body": "", "attachments": []})
     lines = [json.loads(x) for x in reply["body"].splitlines() if x.startswith("{")]
     check("BOTDLE_ATTACHMENTS lists the message's files, then the missed message's",
-          [x["name"] for x in lines] == ["首頁.png", "demo.mp4", "../../evil.png", "old.png"], [x["name"] for x in lines])
+          [x["name"] for x in lines] == ["首頁.png", "demo.mp4", "../../evil.png", "合約.pdf", "old.png"], [x["name"] for x in lines])
     check("each file is on disk with its full size", all(x["bytes"] == x["size"] for x in lines), lines)
-    check("recent and from are set", [x["recent"] for x in lines] == [False, False, False, True]
-          and lines[0]["from"] == "owner" and lines[3]["from"] == "@shot（bot）", lines)
+    check("recent and from are set", [x["recent"] for x in lines] == [False, False, False, False, True]
+          and lines[0]["from"] == "owner" and lines[4]["from"] == "@shot（bot）", lines)
     tmpdir = Path(tmp, "t").resolve()
     check("files land in a private temp folder, names without folders",
           all(Path(x["path"]).resolve().is_relative_to(tmpdir) for x in lines)
@@ -122,10 +129,13 @@ def main():
     check("the temp folder is removed after the event", lines and not Path(lines[0]["path"]).parent.exists())
     check("downloads carry no hub credential", st.file_gets and all(a is None for _, a in st.file_gets), st.file_gets)
     att = reply.get("attachments") or []
-    check("a file in $BOTDLE_OUTBOX goes with the reply", len(att) == 1 and att[0]["name"] == "review.png"
-          and att[0]["mime"] == "image/png" and st.files[att[0]["path"]][1] == "image/png"
-          and st.files[att[0]["path"]][0].startswith(b"\x89PNG"), att)
-    check("a file the hub won't take is named in the reply instead", "沒有附上：notes.pdf" in reply["body"], reply["body"][-120:])
+    check("files in $BOTDLE_OUTBOX go with the reply, uploaded as the type the hub picked",
+          [(a["name"], a["mime"], st.files[a["path"]][1]) for a in att]
+          == [("data.xyz",) + ("application/octet-stream",) * 2, ("notes.md",) + ("text/plain",) * 2,
+              ("report.pdf",) + ("application/pdf",) * 2, ("review.png",) + ("image/png",) * 2]
+          and st.files[att[3]["path"]][0].startswith(b"\x89PNG"), att)
+    check("files the hub won't take are named in the reply with the reason",
+          "沒有附上：empty.txt（空的檔案）、huge.zip（超過 25 MB）、setup.exe（不能傳程式或安裝檔）" in reply["body"], reply["body"][-160:])
 
     # an expired link (event resumed after a restart) is signed again once
     late = st.put_file("late.png", PNG, "image/png")

@@ -1,6 +1,7 @@
 // Render test for web/app.js with a mocked Supabase client and hub API.
 //   cd web/tests && npm install jsdom@25 && node render.test.mjs
 import { JSDOM } from "jsdom";
+import crypto from "crypto";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
@@ -49,7 +50,7 @@ const tables = {
   delivery_events: [{ id: 9, message_id: "msg3", connector_id: C1, state: "dispatched" }],
 };
 const inserts = [], updates = [], uploads = [];
-let signedUrls = {};
+let signedUrls = {}, slotMime = null; // slotMime: the type the hub answers with
 function builder(t) {
   const rows = () => { const r = structuredClone(tables[t] ?? []); return t === "messages" ? r.reverse() : r; };
   const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
@@ -69,7 +70,9 @@ globalThis.__mock = {
   }),
 };
 const hubCalls = [];
+const stored = {}; // signed URL -> bytes "Storage" serves
 globalThis.fetch = async (url, opts) => {
+  if (url in stored) return new Response(stored[url]);
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
   const path = url.split("/functions/v1/api")[1];
   const body = path === "/owner/bootstrap" ? { workspace: { id: WS, name: "My Botdle" } }
@@ -78,7 +81,7 @@ globalThis.fetch = async (url, opts) => {
     : path === "/owner/hosted-echo" ? { created: false }
     : path === "/owner/attachments/urls" ? { urls: signedUrls, expires_in: 3600 }
     : path === "/owner/attachments" ? (() => { const b = JSON.parse(opts.body), p = `ws1/ch1/0000-${b.name}`;
-        return { path: p, token: "uptok", attachment: { path: p, name: b.name, mime: b.mime, size: b.size } }; })()
+        return { path: p, token: "uptok", attachment: { path: p, name: b.name, mime: slotMime ?? b.mime, size: b.size } }; })()
     : path === "/owner/connect" ? { connect_code: `bdd_code${hubCalls.length}`, agent: { handle: JSON.parse(opts.body).handle, display_name: "Jobs" }, expires_at: iso(-1800), joins_existing: JSON.parse(opts.body).handle === "echo" } : {};
   return { ok: true, json: async () => body };
 };
@@ -253,25 +256,116 @@ tables.messages.push({ id: "msg6", sender_kind: "human", sender_user_id: U, body
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("the same <video> element survives a re-render (playback keeps going)",
-  d.querySelectorAll("#messages .msg").length === 6 && d.querySelector("#messages video") === vid && d.contains(vid));
+  d.querySelectorAll("#messages .msg").length === 7 && d.querySelector("#messages video") === vid && d.contains(vid));
 const pick = (...files) => { const inp = d.getElementById("attach-input"); Object.defineProperty(inp, "files", { value: files, configurable: true }); inp.dispatchEvent(new w.Event("change")); };
-pick(new w.File([new Uint8Array(4)], "doc.pdf", { type: "application/pdf" }));
-check("a file type the hub refuses is turned away with a reason", d.getElementById("toast").textContent.includes("只能附") && d.getElementById("attach-list").hidden);
-pick(new w.File([new Uint8Array((10 << 20) + 1)], "big.png", { type: "image/png" }));
+const say = () => d.getElementById("toast").textContent;
+pick(new File([new Uint8Array(4)], "setup.EXE", { type: "application/x-msdownload" }));
+check("a program is turned away with a reason", say().includes("不能傳程式或安裝檔") && d.getElementById("attach-list").hidden, say());
+pick(new File([], "empty.txt", { type: "text/plain" }));
+check("an empty file is turned away", say().includes("空的檔案") && d.getElementById("attach-list").hidden, say());
+pick(new File([new Uint8Array((25 << 20) + 1)], "big.zip", { type: "application/zip" }));
+check("a general file over 25 MB is turned away", say().includes("最多 25 MB"), say());
+pick(new File([new Uint8Array((10 << 20) + 1)], "big.png", { type: "image/png" }));
 check("an image over 10 MB is turned away", d.getElementById("toast").textContent.includes("太大"));
-const shot = new w.File([new Uint8Array(12)], "shot.png", { type: "image/png" });
+const shot = new File([new Uint8Array(12)], "shot.png", { type: "image/png" });
 pick(shot);
-check("a picked file shows as a chip in the composer", !d.getElementById("attach-list").hidden && d.getElementById("attach-list").textContent.includes("shot.png"));
+check("a picked image shows with a thumbnail in the composer", !d.getElementById("attach-list").hidden && d.getElementById("attach-list").textContent.includes("shot.png")
+  && d.querySelector("#attach-list img")?.getAttribute("src").startsWith("blob:"));
 d.getElementById("body").value = "";
 d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
 await new Promise((r) => setTimeout(r, 100));
 const slotCall = hubCalls.find(([u]) => u.endsWith("/owner/attachments"));
 check("send asks the hub for an upload slot for the channel", slotCall && slotCall[1].channel_id === CH && slotCall[1].name === "shot.png" && slotCall[1].mime === "image/png" && slotCall[1].size === 12, JSON.stringify(slotCall));
-check("the file goes to the signed upload URL", uploads.length === 1 && uploads[0].bucket === "attachments" && uploads[0].token === "uptok" && uploads[0].file === shot, JSON.stringify(uploads.map((u) => [u.bucket, u.p, u.token])));
+check("the file goes to the signed upload URL", uploads.length === 1 && uploads[0].bucket === "attachments" && uploads[0].token === "uptok" && uploads[0].file.size === 12 && uploads[0].file.type === "image/png", JSON.stringify(uploads.map((u) => [u.bucket, u.p, u.token])));
 const fileMsg = inserts.filter(([t]) => t === "messages").pop()[1];
 check("the message names the uploaded file, text may be empty", fileMsg.body === "" && fileMsg.attachments?.[0]?.path === "ws1/ch1/0000-shot.png" && fileMsg.attachments[0].mime === "image/png", JSON.stringify(fileMsg));
 check("composer is cleared and ready again", d.getElementById("attach-list").hidden && !d.getElementById("send-btn").disabled && d.getElementById("send-btn").textContent === "送出");
 check("a text-only message carries no attachments field", !("attachments" in inserts.find(([tb]) => tb === "messages")[1]));
+
+// --- PDF, text and general files
+const wait = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+const viewer = d.getElementById("viewer"), vbody = d.getElementById("viewer-body");
+viewer.showModal ??= function () { this.open = true; }; // jsdom has no showModal
+viewer.close ??= function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
+const F = (n, name) => `ws1/ch1/${String(n).repeat(8)}-1111-1111-1111-111111111111-${name}`;
+const files = [
+  { path: F(5, "a.pdf"), name: "合約 #1&2.pdf", mime: "application/pdf", size: 3 << 20 },
+  { path: F(6, "x.html"), name: "x.html", mime: "text/plain", size: 60 },
+  { path: F(7, "b.csv"), name: "big5.csv", mime: "text/plain", size: 4 },
+  { path: F(8, "c.zip"), name: "src.zip", mime: "application/octet-stream", size: 2048 },
+  { path: F(9, "long.log"), name: "long.log", mime: "text/plain", size: 700 * 1024 }];
+signedUrls = Object.fromEntries(files.map((f) => [f.path, `${SIGN}${f.path}?token=t`]));
+const enc = new TextEncoder();
+stored[signedUrls[files[0].path]] = enc.encode("%PDF-1.7 fake");
+stored[signedUrls[files[1].path]] = enc.encode('<script>alert(1)</script><img src=x onerror="alert(1)">中文');
+stored[signedUrls[files[2].path]] = new Uint8Array([0xa4, 0xa4, 0xa4, 0xe5]);
+stored[signedUrls[files[4].path]] = enc.encode("x".repeat(700 * 1024));
+tables.messages.push({ id: "msg7", sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: files });
+d.dispatchEvent(new w.Event("visibilitychange"));
+await wait(400);
+const cards = [...[...d.querySelectorAll("#messages .msg")].pop().querySelectorAll(".file-card")];
+check("PDF, text and zip show as cards with name and size", cards.length === 5 && cards[0].textContent.includes("合約 #1&2.pdf")
+  && cards[0].textContent.includes("PDF · 3.0 MB") && cards[3].textContent.includes("ZIP · 2 KB"), cards.map((c) => c.textContent).join(" | "));
+const dl0 = cards[0].querySelector("a.file-dl");
+check("every card downloads as an attachment under its own name", cards.every((c) => c.querySelector("a.file-dl"))
+  && dl0.getAttribute("href") === `${signedUrls[files[0].path]}&download=${encodeURIComponent("合約 #1&2.pdf")}` && dl0.rel.includes("noopener"), dl0?.outerHTML);
+check("a zip offers no preview", !cards[3].querySelector("button") && cards[3].textContent.includes("不能預覽"));
+cards[1].querySelector("button").click(); await wait();
+check("HTML is previewed as its source, not run", viewer.open && vbody.querySelector("pre")?.textContent.startsWith("<script>alert(1)") && vbody.textContent.includes("中文")
+  && !vbody.querySelector("script, img, iframe"), vbody.innerHTML);
+check("the viewer offers the download", !d.getElementById("viewer-download").hidden && d.getElementById("viewer-download").getAttribute("href").includes("&download=x.html"));
+viewer.close();
+check("closing the viewer drops the content", !viewer.open && vbody.children.length === 0);
+cards[2].querySelector("button").click(); await wait();
+check("a Big5 text file is readable", vbody.querySelector("pre")?.textContent === "中文", vbody.textContent);
+viewer.close();
+cards[4].querySelector("button").click(); await wait();
+check("a long text file shows its start and says so", vbody.querySelector("pre")?.textContent.length === 512 * 1024 && vbody.textContent.includes("只顯示前 512 KB"), vbody.querySelector("pre")?.textContent.length);
+viewer.close();
+
+const fromFrame = (frame, data) => { const e = new w.Event("message"); Object.defineProperty(e, "source", { value: frame.contentWindow }); Object.defineProperty(e, "data", { value: { botdle: "pdf", ...data } }); w.dispatchEvent(e); };
+cards[0].querySelector("button").click(); await wait();
+let frame = vbody.querySelector("iframe");
+check("a PDF opens in a sandboxed frame without this page's origin", frame?.getAttribute("sandbox") === "allow-scripts" && /^pdf-view\.html/.test(frame.getAttribute("src")), frame?.outerHTML);
+const handed = [];
+frame.contentWindow.postMessage = (...a) => handed.push(a);
+{ const e = new w.Event("message"); Object.defineProperty(e, "source", { value: w }); Object.defineProperty(e, "data", { value: { botdle: "pdf", type: "ready" } }); w.dispatchEvent(e); }
+check("a message from another window gets no file", handed.length === 0);
+fromFrame(frame, { type: "ready" });
+check("the frame gets the bytes, and only the bytes", handed.length === 1 && Object.keys(handed[0][0]).join() === "bytes"
+  && new TextDecoder().decode(handed[0][0].bytes) === "%PDF-1.7 fake", JSON.stringify(handed));
+fromFrame(frame, { type: "shown" });
+check("the loading note goes once a page is drawn", !vbody.textContent.includes("載入") && vbody.contains(frame));
+viewer.close();
+cards[0].querySelector("button").click(); await wait();
+frame = vbody.querySelector("iframe");
+fromFrame(frame, { type: "error", code: "password" });
+check("a PDF with a password says to download it", vbody.textContent.includes("有密碼") && !vbody.querySelector("iframe"), vbody.textContent);
+viewer.close();
+
+uploads.length = 0;
+const picked = [new File(["# hi"], "筆記.md", { type: "" }), new File(["%PDF"], "報告.pdf", { type: "application/pdf" }), new File(["PK"], "a.zip", { type: "application/zip" })];
+pick(...picked);
+const tiles = [...d.querySelectorAll("#attach-list .tile")];
+check("picked files show as tiles; those with a preview can be opened", tiles.length === 3 && tiles.map((t) => !!t.querySelector("button.open")).join() === "true,true,false", d.getElementById("attach-list").innerHTML);
+tiles[0].querySelector("button.open").click(); await wait();
+check("a picked text file is previewed before sending, with no download link", vbody.querySelector("pre")?.textContent === "# hi" && d.getElementById("viewer-download").hidden, vbody.innerHTML);
+viewer.close();
+tiles[2].querySelector("button.x").click();
+check("× takes one file out", d.querySelectorAll("#attach-list .tile").length === 2 && !d.getElementById("attach-list").textContent.includes("a.zip"));
+slotMime = "text/plain";
+d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
+await wait(100);
+check("a file is uploaded as the type the hub picked", uploads.length === 2 && uploads[0].file.type === "text/plain" && uploads[0].opts.contentType === "text/plain", JSON.stringify(uploads.map((u) => [u.file.type, u.opts])));
+
+// --- pdf-view.html: the CSP allows its own script and PDF.js, nothing else
+const pv = fs.readFileSync(dir + "pdf-view.html", "utf8");
+const csp = pv.match(/Content-Security-Policy" content="([^"]*)"/)[1];
+const want = `'sha256-${crypto.createHash("sha256").update(pv.match(/<script>([\s\S]*?)<\/script>/)[1]).digest("base64")}'`;
+const scripts = csp.match(/script-src ([^;]*)/)[1].split(" ");
+check("pdf-view.html's CSP has the hash of its script", scripts.includes(want), `should be ${want}`);
+check("pdf-view.html can load only PDF.js", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
+  && (csp.match(/https:[^ ;]*/g) ?? []).every((u) => /^https:\/\/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@\d+\.\d+\.\d+\/$/.test(u)), csp);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

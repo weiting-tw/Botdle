@@ -12,6 +12,7 @@ State lives in $FAKE_HERMES_DIR (sessions.json, calls.jsonl). $FAKE_HERMES_MODE:
   compress   on resume, continue under a new session id (like compression)
   silent     complete the turn with no text
   slow       sleep 5 s before answering
+A prompt with BOTDLE-OUT writes a PDF to the outbox and lists the files it got.
 """
 import json
 import os
@@ -76,6 +77,10 @@ else:
 sessions[sid].append(query)
 sp.write_text(json.dumps(sessions))
 
+if "BOTDLE-OUT" in query:
+    Path(os.environ["BOTDLE_OUTBOX"], "answer.pdf").write_bytes(b"%PDF-1.4 fake")
+    for it in json.loads(os.environ["BOTDLE_ATTACHMENTS"]):
+        print(it["name"], Path(it["path"]).stat().st_size, it["path"] in query)
 if mode != "silent":
     last = query.strip().splitlines()[-1]
     print(f"hermes[{len(sessions[sid])}] {last}")

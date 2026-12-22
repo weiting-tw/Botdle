@@ -20,7 +20,17 @@ const S = {
 const ATTACH_LIMIT = {
   "image/png": 10 << 20, "image/jpeg": 10 << 20, "image/webp": 10 << 20, "image/gif": 10 << 20,
   "video/mp4": 50 << 20, "video/webm": 50 << 20,
+  "application/pdf": 25 << 20, "text/plain": 25 << 20, "application/octet-stream": 25 << 20,
 };
+// The hub stores a file as one of the types above, picked from its type and
+// name (private.attachment_type); these two follow the same rules so the
+// composer can show the right preview and refuse early. The hub decides.
+const TEXT_EXT = new Set(("txt md markdown csv tsv log json jsonl xml yaml yml toml ini conf env diff patch srt vtt ics "
+  + "html htm svg css js mjs cjs jsx ts tsx vue py rb php java kt swift go rs c h cpp hpp cs csproj sln sql sh bash zsh "
+  + "ps1 bat cmd lua r tex").split(" "));
+const BLOCKED_EXT = new Set(("exe msi msp msix appx com scr pif cpl hta lnk vbs vbe jse wsf wsh apk apks xapk aab ipa "
+  + "dmg pkg deb rpm appimage jar").split(" "));
+const TEXT_PREVIEW = 512 * 1024; // bytes of a text file shown
 const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`;
 
 // ---------------------------------------------------------------------------
@@ -43,9 +53,11 @@ function toast(msg, ms = 3500) {
 // Hub and Supabase errors come back in English; say them in plain Chinese with a fix.
 function friendly(err) {
   const raw = String(err?.message || err || "");
+  const limit = raw.match(/over the (\d+) MB limit/i);
+  if (limit) return `檔案太大，這種檔案最多 ${limit[1]} MB`;
   const table = [
-    [/file type .* is not allowed|which is not allowed/i, "只能附 png、jpeg、webp、gif 圖片或 mp4、webm 影片"],
-    [/MB limit/i, "檔案太大：圖片最多 10 MB，影片最多 50 MB"],
+    [/programs and installers/i, "不能傳程式或安裝檔（exe、apk、msi、dmg 等）"],
+    [/file type .* is not allowed|which is not allowed|mime type/i, "這種檔案不能傳"],
     [/was not uploaded|upload did not finish/i, "附件沒有上傳完成，請再送一次"],
     [/at most 10 attachments/i, "一則訊息最多 10 個附件"],
     [/cannot post in this channel/i, "你不能在這個頻道發言"],
@@ -364,16 +376,42 @@ function renderMessages() {
   }
   if (atBottom || renderMessages.first) { ol.scrollTop = ol.scrollHeight; renderMessages.first = false; }
 }
-// One attachment: an image (opens full size), a video player, or a name chip
-// while its link is on the way. Built with DOM APIs only; only allowed image
-// and video types, and only links signed by this project's Storage, are shown.
+// ---------------------------------------------------------------------------
+// files: what they are, cards in messages, tiles in the composer, the viewer
+// ---------------------------------------------------------------------------
+const extOf = (name) => /\.([^.]+)$/.exec(String(name).replace(/[. ]+$/, ""))?.[1].toLowerCase() ?? "";
+function storedType(f) {
+  const ext = extOf(f.name);
+  if (/^(image|video)\//.test(f.type) && ATTACH_LIMIT[f.type]) return f.type;
+  if (f.type === "application/pdf" || ext === "pdf") return "application/pdf";
+  if (/^text\/|\+(xml|json)$|^application\/(json|xml|(x-)?javascript|(x-)?yaml|toml|sql|x-sh)$/.test(f.type) || TEXT_EXT.has(ext)) return "text/plain";
+  return "application/octet-stream";
+}
+// image, video, pdf, text, file (download only), or null for a type the hub doesn't store.
+function kindOf(mime) {
+  if (!ATTACH_LIMIT[mime]) return null;
+  return { "application/pdf": "pdf", "text/plain": "text", "application/octet-stream": "file" }[mime] ?? mime.split("/")[0];
+}
+const ICON = { image: "🖼", video: "🎬", pdf: "📕", text: "📄", file: "📦" };
+const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+// Storage answers this address with Content-Disposition: attachment, so the
+// browser saves the file instead of opening it.
+const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
+const signedUrl = (u) => u?.url?.startsWith(SIGNED_PREFIX) ? u.url : null;
+
+// One attachment: an image (opens full size), a video player, a card with
+// 預覽 and 下載, or a name chip while its link is on the way. Built with DOM
+// APIs only; only types the hub stores, and only links signed by this
+// project's Storage, are used.
 function attachmentView(a) {
-  const kind = ATTACH_LIMIT[a.mime] ? a.mime.split("/")[0] : null;
+  const kind = kindOf(a.mime);
   const u = S.urls.get(a.path);
-  if (!kind || !u?.url || !u.url.startsWith(SIGNED_PREFIX)) {
+  const href = signedUrl(u);
+  if (!kind || !href) {
     const why = !kind ? "（不支援的格式）" : u?.failed ? "（無法載入）" : "";
-    return el("span", { class: "file-chip muted", title: a.name }, `${kind === "video" ? "🎬" : "🖼"} ${a.name}${why}`);
+    return el("span", { class: "file-chip muted", title: a.name }, `${ICON[kind] ?? "📦"} ${a.name}${why}`);
   }
+  if (kind !== "image" && kind !== "video") return fileCard(a, kind, href);
   let node = S.media.get(a.path);
   if (!node) {
     // A link that stopped working (expired) is signed again once; twice is a failure.
@@ -386,13 +424,124 @@ function attachmentView(a) {
       ensureUrls();
     };
     node = kind === "image"
-      ? el("a", { href: u.url, target: "_blank", rel: "noopener noreferrer", title: a.name },
-          el("img", { src: u.url, alt: a.name, loading: "lazy", onerror }))
-      : el("video", { src: u.url, controls: true, preload: "metadata", playsinline: true, title: a.name, onerror });
+      ? el("a", { href, target: "_blank", rel: "noopener noreferrer", title: a.name },
+          el("img", { src: href, alt: a.name, loading: "lazy", onerror }))
+      : el("video", { src: href, controls: true, preload: "metadata", playsinline: true, title: a.name, onerror });
     S.media.set(a.path, node);
   }
   return node;
 }
+function fileCard(a, kind, href) {
+  const canView = kind !== "file";
+  const info = [extOf(a.name).slice(0, 8).toUpperCase(), mb(a.size), canView ? "點一下預覽" : "不能預覽"].filter(Boolean).join(" · ");
+  const inside = [el("span", { class: "file-icon", "aria-hidden": "true" }, ICON[kind]),
+    el("span", { class: "file-text" }, el("span", { class: "file-name" }, a.name), el("span", { class: "muted small" }, info))];
+  return el("div", { class: "file-card", title: a.name },
+    canView ? el("button", { type: "button", class: "file-main", onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a }) }, inside)
+      : el("div", { class: "file-main" }, inside),
+    el("a", { class: "file-dl", href: downloadUrl(href, a.name), target: "_blank", rel: "noopener noreferrer", "aria-label": `下載 ${a.name}` }, "下載"));
+}
+
+// The full-screen viewer, for a file on a message (att) or one picked in the
+// composer (file). File content never becomes part of this page: text goes in
+// as text, and a PDF is drawn in a sandboxed frame without an origin.
+let viewing = 0, pdfView = null;
+async function openViewer({ name, size, kind, att, file }) {
+  const id = ++viewing;
+  const box = $("viewer-body"), dl = $("viewer-download");
+  const note = (text) => box.replaceChildren(el("p", { class: "center-note" }, text));
+  $("viewer-name").textContent = name;
+  $("viewer-size").textContent = mb(size);
+  dl.hidden = true;
+  note("載入中…");
+  if (!$("viewer").open) $("viewer").showModal();
+  try {
+    let source = file;
+    if (att) {
+      const url = await freshUrl(att);
+      if (id !== viewing) return;
+      dl.href = downloadUrl(url, name);
+      dl.hidden = false;
+      source = await fetch(url, { referrerPolicy: "no-referrer" });
+      if (!source.ok) throw new Error(`HTTP ${source.status}`);
+    }
+    if (kind === "image") box.replaceChildren(el("img", { src: thumbUrl(file), alt: name }));
+    else if (kind === "video") box.replaceChildren(el("video", { src: thumbUrl(file), controls: true, playsinline: true }));
+    else if (kind === "text") {
+      const { bytes, cut } = await firstBytes(source, TEXT_PREVIEW);
+      if (id !== viewing) return;
+      const text = decodeText(bytes, cut);
+      if (text === null) { note("這個檔案的內容不是文字，不能預覽。"); return; }
+      box.replaceChildren(...(cut ? [el("p", { class: "notice" }, `檔案比較大，只顯示前 ${mb(TEXT_PREVIEW)}。`)] : []), el("pre", {}, text));
+    } else if (kind === "pdf") {
+      const bytes = await source.arrayBuffer();
+      if (id === viewing) showPdf(box, bytes);
+    }
+  } catch (e) {
+    console.error(e);
+    if (id === viewing) note(att ? "預覽載入失敗。關掉再開一次，或直接下載。" : "這個檔案讀不出來。");
+  }
+}
+function closeViewer() { // also stops a video, the PDF frame and a download on its way
+  viewing++;
+  clearTimeout(pdfView?.slow);
+  pdfView = null;
+  $("viewer-body").replaceChildren();
+}
+async function freshUrl(a) {
+  let u = S.urls.get(a.path);
+  if (!signedUrl(u) || u.exp < Date.now()) { S.urls.delete(a.path); await ensureUrls(); u = S.urls.get(a.path); }
+  if (!signedUrl(u)) throw new Error("no download link");
+  return u.url;
+}
+// At most `max` bytes of a File or a fetch Response, without loading the rest.
+async function firstBytes(source, max) {
+  if (source instanceof Blob) return { bytes: new Uint8Array(await source.slice(0, max).arrayBuffer()), cut: source.size > max };
+  const reader = source.body.getReader();
+  const parts = [];
+  let n = 0;
+  while (n <= max) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value); n += value.length;
+  }
+  if (n > max) reader.cancel().catch(() => {});
+  const bytes = new Uint8Array(n);
+  let at = 0;
+  for (const p of parts) { bytes.set(p, at); at += p.length; }
+  return { bytes: bytes.subarray(0, max), cut: n > max };
+}
+// UTF-8 as a rule; text that isn't is often Big5 in Taiwan (Excel's CSV).
+function decodeText(bytes, cut) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  if (bytes.includes(0)) return null;
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: cut }); }
+  catch (_) { return new TextDecoder("big5").decode(bytes); }
+}
+function showPdf(box, bytes) {
+  const status = el("p", { class: "center-note" }, "載入 PDF…");
+  // allow-scripts without allow-same-origin: PDF.js runs, but as nobody.
+  const frame = el("iframe", { sandbox: "allow-scripts", src: "pdf-view.html?v=1", title: "PDF 預覽", referrerpolicy: "no-referrer" });
+  const slow = setTimeout(() => { status.textContent = "PDF 還在載入。等太久的話可以先下載。"; }, 15000);
+  pdfView = { frame, bytes, status, slow };
+  box.replaceChildren(frame, status);
+}
+window.addEventListener("message", (e) => {
+  const v = pdfView;
+  if (!v || e.source !== v.frame.contentWindow || e.data?.botdle !== "pdf") return;
+  if (e.data.type === "ready" && v.bytes) {
+    v.frame.contentWindow.postMessage({ bytes: v.bytes }, "*", [v.bytes]); // "*": a sandboxed frame has no origin to name
+    v.bytes = null;
+  } else if (e.data.type === "shown" || e.data.type === "error") {
+    clearTimeout(v.slow);
+    if (e.data.type === "shown") { v.status.remove(); return; }
+    v.frame.remove();
+    v.status.textContent = e.data.code === "password" ? "這份 PDF 有密碼，不能在這裡預覽。請下載後開啟。"
+      : e.data.code === "invalid" ? "這個檔案不是正常的 PDF，不能預覽。" : "這份 PDF 預覽不出來。請下載後開啟。";
+  }
+});
+
 // Ask the hub for download links of the shown messages' files that have none.
 async function ensureUrls() {
   const now = Date.now();
@@ -416,20 +565,35 @@ async function ensureUrls() {
     renderMessages();
   } catch (e) { console.error(e); } finally { ensureUrls.busy = false; }
 }
-const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+// Object URLs of picked images and videos, for <img> and <video> only.
+const thumbs = new Map();
+function thumbUrl(f) {
+  if (!thumbs.has(f)) thumbs.set(f, URL.createObjectURL(f));
+  return thumbs.get(f);
+}
 function renderFiles() {
+  for (const [f, u] of thumbs) if (!S.files.includes(f)) { URL.revokeObjectURL(u); thumbs.delete(f); }
   const box = $("attach-list");
   box.hidden = !S.files.length;
-  box.replaceChildren(...S.files.map((f, i) => el("span", { class: "pill big" },
-    `${f.type.startsWith("video/") ? "🎬" : "🖼"} ${f.name} · ${mb(f.size)}`, " ",
-    el("button", { type: "button", class: "x", title: `移除 ${f.name}`, "aria-label": `移除 ${f.name}`,
-      onclick: () => { S.files.splice(i, 1); renderFiles(); } }, "×"))));
+  box.replaceChildren(...S.files.map((f) => {
+    const kind = kindOf(storedType(f));
+    const shot = kind === "image" ? el("img", { class: "shot", src: thumbUrl(f), alt: "" })
+      : kind === "video" ? el("video", { class: "shot", src: `${thumbUrl(f)}#t=0.1`, muted: true, preload: "metadata", playsinline: true })
+      : el("span", { class: "shot", "aria-hidden": "true" }, ICON[kind]);
+    const inside = [shot, el("span", { class: "label" }, el("span", {}, f.name), el("span", { class: "muted" }, mb(f.size)))];
+    return el("div", { class: "tile", title: f.name },
+      kind === "file" ? el("div", { class: "open" }, inside)
+        : el("button", { type: "button", class: "open", "aria-label": `預覽 ${f.name}`, onclick: () => openViewer({ name: f.name, size: f.size, kind, file: f }) }, inside),
+      el("button", { type: "button", class: "x", title: `移除 ${f.name}`, "aria-label": `移除 ${f.name}`,
+        onclick: () => { S.files = S.files.filter((x) => x !== f); renderFiles(); } }, "×"));
+  }));
 }
 function addFiles(list) {
   for (const f of list) {
-    const lim = ATTACH_LIMIT[f.type];
-    if (!lim) { toast(`${f.name}：只能附 png、jpeg、webp、gif 圖片或 mp4、webm 影片`); continue; }
-    if (f.size > lim) { toast(`${f.name} 太大：圖片最多 10 MB，影片最多 50 MB`); continue; }
+    const lim = ATTACH_LIMIT[storedType(f)];
+    if (BLOCKED_EXT.has(extOf(f.name))) { toast(`${f.name}：不能傳程式或安裝檔`); continue; }
+    if (!f.size) { toast(`${f.name} 是空的檔案，不能傳`); continue; }
+    if (f.size > lim) { toast(`${f.name} 太大：這種檔案最多 ${lim >> 20} MB`); continue; }
     if (S.files.length >= 10) { toast("一則訊息最多 10 個附件"); break; }
     S.files.push(f);
   }
@@ -537,7 +701,10 @@ async function send(e) {
     for (const [i, f] of files.entries()) {
       btn.textContent = `上傳 ${i + 1}/${files.length}…`;
       const slot = await hub("/owner/attachments", { channel_id: S.channelId, name: f.name, mime: f.type, size: f.size });
-      const { error } = await sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f, { contentType: f.type });
+      // Upload as the type the hub picked. supabase-js takes a Blob's own type,
+      // not contentType, so give it a copy with that type.
+      const { mime } = slot.attachment;
+      const { error } = await sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime });
       if (error) throw error;
       attachments.push(slot.attachment);
     }
@@ -859,6 +1026,8 @@ $("login-form").addEventListener("submit", async (e) => {
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+$("viewer-close").addEventListener("click", () => $("viewer").close());
+$("viewer").addEventListener("close", closeViewer);
 $("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
 $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
