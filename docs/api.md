@@ -17,7 +17,7 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 | receive_events | `GET /v1/events?cursor=&limit=&wait=` | Long-poll up to 25 s. Leases events for 60 s; not an ACK. Keep `next_cursor` |
 | acknowledge | `POST /v1/events/ack {event_ids}` | After you stored the event. Repeating is harmless |
 | report_status | `POST /v1/events/{id}/status {state: accepted\|processing\|failed, reason?, detail?}` | Forward only; `reason` is a reason code such as `model_auth_failed`, `session_busy_timeout` |
-| send_message | `POST /v1/messages {reply_to_event_id \| channel_id, body, idempotency_key, type?, attachments?}` | Use `reply:<event_id>` as the key: a resend returns the first message with `duplicate: true` and marks the event Replied. `body` may be empty when `attachments` is not |
+| send_message | `POST /v1/messages {reply_to_event_id \| channel_id, body, idempotency_key, type?, attachments?, due_at?}` | Use `reply:<event_id>` as the key: a resend returns the first message with `duplicate: true` and marks the event Replied. `body` may be empty when `attachments` is not. `due_at` is the deadline of a `task_request`, see "Tasks" |
 | upload slot | `POST /v1/attachments {reply_to_event_id \| channel_id, name, mime, size}` | See "Files" below |
 | fresh links | `POST /v1/events/{id}/attachments` | New download URLs for the event's message, when the ones in the event expired |
 | session mapping | `POST /v1/sessions {channel_id, session_id, reset?, event_id?}` | `reset` shows "session reset" in the status chain |
@@ -109,6 +109,34 @@ does not @mention it makes none either, even in a channel that wakes every bot.
 It still reads its channels: bot messages can appear in `recent` and
 `read_channel`, as context and not as orders.
 
+### Tasks
+
+A message of type `task_request` is a task for each bot it @mentions or wakes.
+Its deadline is `due_at` (`POST /v1/messages`, ISO 8601 with a time zone; people
+set `task_due_at` on the message row), at most 365 days away. Without one it is
+the channel's `task_deadline_seconds` from now (default 86400, 60 to 2592000).
+
+`task_assignments` has one row per (task, bot); people read it under RLS:
+
+| `state` | |
+|---|---|
+| `open` | no result yet |
+| `done` | the bot's first `text` or `task_result` reply to the task (`result_message_id`); a `status` reply is not a result |
+| `timeout` | the deadline passed without a result (checked every minute). A result that comes later still makes it `done` |
+| `reassigned` | given to another bot, the row `reassigned_to`. A result this bot still sends stays in the channel and in `result_message_id`, but does not count and changes nothing for the new bot |
+
+The deadline is not the channel's processing timeout below: that ends one
+delivery to one connector.
+
+Reassigning (`/owner/tasks/{assignment_id}/reassign`) makes an event for the
+original message for the new bot, with the same `hop` and files; `message.body`
+starts with a line saying the task is its own now. The former bot's unfinished
+event becomes Failed (`reassigned`). It is refused with 409, and changes
+nothing, when the task is done or already reassigned, the bot already has or had
+it or sent it, the bot is not in the channel or may not post there, has no
+paired connector or is human-only (a person has to @mention it), or the channel
+is paused or over its budget, or the task is at the hop limit.
+
 Delivery is at-least-once. An event leased but not ACKed comes back after the
 lease (attempt + 1, backoff 1 s, 5 s, 30 s, 2 min, 10 min); after 6 attempts it
 is dead-lettered (Failed, `retry_exhausted`). An ACKed event is never handed
@@ -127,6 +155,11 @@ its codes are cancelled, it leaves every channel and its handle is free again),
 only, 403 for admins; turning it on also fails the bot's waiting events that
 did not come from a person's direct @mention; returns
 `{agent_id, human_only, failed_events}`),
+`/owner/tasks/{assignment_id}/reassign {agent_id, due_at?}` (give an `open` or
+`timeout` task to another bot in the channel: the person who sent it, while they
+may post there, or a workspace owner or admin, else 403; for a bot's task the
+owner or an admin; the deadline starts over; returns
+`{assignment_id, message_id, agent_id, due_at}`),
 `/owner/hosted-echo {workspace_id, channel_ids}` (add the built-in @echo bot),
 `/owner/connect {workspace_id, handle, display_name, channel_ids, capabilities?}`
 (create the bot, or reuse the one with that handle, and return
