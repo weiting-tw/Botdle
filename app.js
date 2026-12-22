@@ -9,7 +9,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
 const S = {
   session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
-  channelId: null, members: [], messages: [], log: [], deliveries: [],
+  channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [],
   pending: null, realtime: null, connect: null, openSteps: new Set(), openManage: new Set(), panelOpen: false,
   // Attachments: files picked in the composer, signed download URLs by path
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
@@ -143,6 +143,7 @@ const REASON = {
   agent_not_running: ["這個 bot 還沒連上", "把「新增 bot」給的那段話貼給它"],
   connector_offline: ["bot 的程式離線", "到那台機器重新啟動它"],
   hop_limit: ["bot 之間來回的輪數到上限了，所以停下來", "需要的話由你再 @ 一次，或在「⚙ 頻道設定」調高上限"],
+  human_only: ["這個 bot 只接受真人直接下的指令，bot 的 @ 不會叫醒它", "由你直接 @ 它一次"],
   channel_paused: ["頻道已暫停", "恢復頻道後再試"],
   budget_exceeded: ["頻道今日額度用完", "明天或調高額度"],
   retry_exhausted: ["送了好幾次都沒收到 bot 確認，已放棄", "確認那台機器上的程式有在跑、網路連得上"],
@@ -249,7 +250,8 @@ function renderBots() {
     const h = main ? health(main) : null;
     const li = el("li", { class: "bot" });
     li.append(el("div", { class: "bot-head" },
-      el("b", {}, a.display_name), " ", el("span", { class: "muted" }, `@${a.handle}`), el("span", { class: "spacer" }),
+      el("b", {}, a.display_name), " ", el("span", { class: "muted" }, `@${a.handle}`),
+      a.human_only ? el("span", { class: "pill warn", title: "高權限 bot：bot 發的訊息不會叫醒它" }, "只聽真人") : null, el("span", { class: "spacer" }),
       h ? el("span", { class: `pill ${h.cls}` }, h.label) : el("span", { class: `pill ${revokedCount ? "bad" : ""}` }, revokedCount ? "已撤銷" : "還沒連上")));
     if (main) {
       const bits = [];
@@ -277,6 +279,7 @@ function renderBots() {
           el("button", { class: "danger", type: "button", onclick: () => revoke(c, a) }, "撤銷這個連線")));
       }
       manage.append(el("p", { class: "muted small" }, "撤銷後它的憑證立刻失效，要再用得重新產生連線碼。要刪除這個 bot，先撤銷它的連線。"));
+      if (S.workspace.owner_id === S.session.user.id) manage.append(humanOnlySetting(a));
       if (revokedCount) manage.append(el("p", { class: "muted small" }, `以前撤銷過 ${revokedCount} 個連線。`));
       li.append(manage);
     } else {
@@ -286,11 +289,18 @@ function renderBots() {
       manage.append(el("div", { class: "conn" },
         el("span", { class: "muted" }, revokedCount ? "連線都已撤銷" : "從沒接上"),
         el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, "刪除這個 bot")));
+      if (S.workspace.owner_id === S.session.user.id) manage.append(humanOnlySetting(a));
       manage.append(el("p", { class: "muted small" }, "刪除後它會離開所有頻道，handle 可以給新的 bot 用；它發過的訊息會留著，顯示為已刪除的 bot。"));
       li.append(manage);
     }
     ul.append(li);
   }
+}
+// Only the workspace owner may change it; the hub checks again.
+function humanOnlySetting(a) {
+  const inp = el("input", { type: "checkbox", class: "human-only", checked: a.human_only, style: "width:auto" });
+  inp.addEventListener("change", () => saveHumanOnly(a, inp));
+  return el("label", { class: "small" }, inp, " 高權限 bot：只接受真人直接 @ 的指令，bot 發的或轉述的訊息不會叫醒它");
 }
 const isHosted = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("hosted");
 const isMcp = (c) => Array.isArray(c.capabilities) && c.capabilities.includes("mcp");
@@ -364,6 +374,80 @@ async function saveHopLimit(ch, inp) {
     inp.value = String(ch.hop_limit);
   }
 }
+// ---- cards for task requests, task results and approval requests ----
+const CARD_TITLE = { task_request: "任務請求", task_result: "任務結果", approval_request: "核准請求" };
+// [label, pill class]
+const TASK_STATUS = {
+  result: ["已交回結果", "ok"], replied: ["已回覆", "ok"], working: ["處理中", "warn"], waiting: ["待處理", ""],
+  failed: ["失敗", "bad"], timeout: ["逾時", "bad"],
+};
+const APPROVAL_STATUS = {
+  pending: ["待核准", "warn"], approved: ["已核准", "ok"], rejected: ["已拒絕", "bad"], expired: ["已過期", "bad"], cancelled: ["已取消", ""],
+};
+const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
+const personName = (userId) => userId === S.session.user.id ? "你" : "成員";
+function botName(id) {
+  const a = S.agents.find((x) => x.id === id);
+  if (a) return `@${a.handle}`;
+  const gone = S.goneAgents.find((x) => x.id === id);
+  return gone ? `${gone.display_name}（已刪除的 bot）` : "bot";
+}
+const senderName = (m) => m.sender_kind === "human" ? personName(m.sender_user_id) : botName(m.sender_agent_id);
+// How far a task is with one bot. The schema has no task status, so this reads
+// the bot's task_result for it, else the delivery log.
+function taskStatus(m, agentId) {
+  if (S.messages.some((r) => r.type === "task_result" && r.reply_to_id === m.id && r.sender_agent_id === agentId)) return TASK_STATUS.result;
+  const perConnector = new Map();
+  for (const l of S.log) {
+    if (l.message_id !== m.id || (l.detail?.agent_id ?? S.connectors.find((c) => c.id === l.connector_id)?.agent_id) !== agentId) continue;
+    perConnector.set(l.connector_id, (perConnector.get(l.connector_id) ?? new Set()).add(l.state));
+  }
+  const reached = [...perConnector.values()].map((s) => s.has("replied") ? "replied" : s.has("failed") ? "failed" : s.has("timeout") ? "timeout"
+    : s.has("processing") || s.has("accepted") ? "working" : "waiting");
+  // A bot may run on several machines: the one that got furthest counts.
+  return TASK_STATUS[["replied", "working", "waiting", "failed", "timeout"].find((s) => reached.includes(s)) ?? "waiting"];
+}
+// Everything here goes in as text (el() never parses HTML).
+function cardView(m) {
+  const from = senderName(m);
+  const card = (pills, to, ...rest) => el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("b", {}, CARD_TITLE[m.type]), pills),
+    el("div", { class: "card-route muted small" }, to ? `${from} → ${to}` : from),
+    rest);
+  const text = m.body ? el("div", { class: "text" }, m.body) : null;
+
+  if (m.type === "task_request") {
+    // Bots that were @mentioned, plus any the channel woke without a mention.
+    const ids = [...new Set([...(m.mentioned_agent_ids ?? []),
+      ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
+      .filter((id) => id !== m.sender_agent_id);
+    if (!ids.length) return card(pill(["沒有指定 bot", "bad"]), null, text);
+    return card(ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join("、"), text);
+  }
+  if (m.type === "task_result") {
+    const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
+    const about = task ? `回應：${task.body.length > 80 ? task.body.slice(0, 80) + "…" : task.body}`
+      : m.reply_to_id ? "回應較早的訊息" : null;
+    return card(pill(TASK_STATUS.result), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
+  }
+  const a = S.approvals.find((x) => x.request_message_id === m.id);
+  if (!a) return card(pill(["狀態不明", ""]), "擁有者或管理員", text);
+  // Nothing marks an approval expired when its time passes, so check the time too.
+  const status = a.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a.status;
+  const facts = [
+    a.decided_at ? `${personName(a.decided_by)}在 ${new Date(a.decided_at).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" })} 決定` : null,
+    status === "pending" && a.expires_at ? `期限 ${new Date(a.expires_at).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" })}` : null,
+    a.decision_note ? `備註：${a.decision_note}` : null,
+  ].filter(Boolean);
+  const key = `payload|${m.id}`;
+  const payload = Object.keys(a.payload ?? {}).length ? el("details", { open: S.openSteps.has(key),
+    ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
+    el("summary", {}, "詳細資料"), el("pre", {}, JSON.stringify(a.payload, null, 2))) : null;
+  return card(pill(APPROVAL_STATUS[status] ?? ["狀態不明", ""]), "擁有者或管理員",
+    el("div", { class: "text card-action" }, a.action_summary),
+    m.body && m.body !== a.action_summary ? text : null,
+    ...facts.map((f) => el("div", { class: "muted small" }, f)), payload);
+}
 function renderMessages() {
   const ol = $("messages");
   const atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80;
@@ -384,7 +468,7 @@ function renderMessages() {
     const li = el("li", { class: `msg ${m.sender_kind}` },
       el("span", { class: "who" }, who),
       el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop ? ` · bot 第 ${m.hop} 輪` : "")),
-      m.body ? el("div", { class: "text" }, m.body) : null,
+      Object.hasOwn(CARD_TITLE, m.type ?? "") ? cardView(m) : m.body ? el("div", { class: "text" }, m.body) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null);
     const chain = chainFor(m);
     if (chain) li.append(chain);
@@ -694,7 +778,11 @@ async function loadChannel() {
       .eq("channel_id", ch).gte("at", since).order("id").limit(2000).then(must),
     sb.from("delivery_events").select("id,message_id,connector_id,state,attempt").eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
   ]);
-  Object.assign(S, { members, messages, log, deliveries });
+  const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
+  const approvals = asks.length ? await sb.from("approvals")
+    .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
+    .in("request_message_id", asks).then(must) : [];
+  Object.assign(S, { members, messages, log, deliveries, approvals });
 }
 let refreshTimer = null;
 function refreshSoon(all = false) {
@@ -708,7 +796,7 @@ function refreshSoon(all = false) {
       // Polls touch last_poll_at every few seconds; only a change you can
       // see (health, the minute shown in 「最後回應」) counts.
       const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-      const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries]);
+      const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries, S.approvals]);
       if (sig !== S.sig) { S.sig = sig; renderAll(); }
       ensureUrls();
     } catch (e) { console.error(e); }
@@ -806,6 +894,16 @@ async function revoke(c, a) {
     toast(`已撤銷，${r.failed_events} 則未完成的訊息標為失敗。`);
     refreshSoon(true);
   } catch (err) { toast(`撤銷失敗：${friendly(err)}`); }
+}
+
+async function saveHumanOnly(a, inp) {
+  try {
+    const r = await hub(`/owner/agents/${a.id}/human-only`, { human_only: inp.checked });
+    toast(r.human_only
+      ? `@${a.handle} 現在只接受真人直接 @ 的指令${r.failed_events ? `，${r.failed_events} 則還沒取走的 bot 訊息標為失敗` : ""}。`
+      : `@${a.handle} 現在也會被其他 bot 的 @ 叫醒。`);
+    refreshSoon(true);
+  } catch (err) { inp.checked = !inp.checked; toast(`沒存成功：${friendly(err)}`); }
 }
 
 async function deleteBot(a) {
