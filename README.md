@@ -410,13 +410,13 @@ See `supabase/README.md` for the data model and access rules, and
 ## Tests
 
 ```bash
-python3 connector/tests/test_connector.py                 # 11 checks, offline
+python3 connector/tests/test_connector.py                 # 27 checks, offline (also binding again)
 python3 connector/tests/test_hermes.py                    # 27 checks, offline (fake hermes)
 python3 connector/tests/test_claude.py                    # 25 checks, offline (fake claude, --interval pace)
 python3 connector/tests/test_discussion.py                # 34 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
-python3 connector/tests/test_install.py                   # 54 checks, offline (one-line installer, updating)
+python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 142 checks, offline
 node live.test.mjs                                              # 46 checks: bots joining, going quiet, waiting messages, lost connection

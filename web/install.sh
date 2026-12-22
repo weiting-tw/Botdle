@@ -170,7 +170,15 @@ case "$(uname -s)" in
 </dict></plist>
 P
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-    launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "launchctl 沒辦法載入 $PLIST"
+    # bootout returns before the old process is gone (launchd gives it 20 s to
+    # finish), and until then bootstrap fails: keep trying for a while.
+    TRIES=0
+    until ERR="$(launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>&1)"; do
+      TRIES=$((TRIES + 1))
+      [ "$TRIES" -lt 40 ] || die "launchctl 沒辦法載入 ${PLIST}（${ERR}）"
+      [ "$TRIES" -ne 1 ] || say "等舊的服務停下來…"
+      sleep 1
+    done
     say "已設定開機自動啟動（launchd：${LABEL}），紀錄在 $LOGDIR/$PROFILE.log"
     say "停用：launchctl bootout gui/$(id -u)/$LABEL && rm $(q "$PLIST")"
     ;;
@@ -194,7 +202,8 @@ RestartSec=10
 WantedBy=default.target
 U
     systemctl --user daemon-reload
-    systemctl --user enable --now "botdle-$PROFILE.service" || die "systemd 沒辦法啟動 botdle-$PROFILE"
+    # Not `enable --now`: that leaves a running service on the old credential.
+    { systemctl --user enable "botdle-$PROFILE.service" && systemctl --user restart "botdle-$PROFILE.service"; } || die "systemd 沒辦法啟動 botdle-$PROFILE"
     say "已設定開機自動啟動（systemd --user：botdle-${PROFILE}），紀錄：journalctl --user -u botdle-$PROFILE"
     say "停用：systemctl --user disable --now botdle-$PROFILE"
     ;;

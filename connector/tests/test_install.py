@@ -133,6 +133,49 @@ def update_tests(shell):
        r.returncode != 0 and "git pull" in out and (clone / "connector" / "botdle.py").read_text() == old_src, out)
 
 
+def autostart_tests(shell):
+    """--autostart over a service that is still running."""
+    tmp = Path(tempfile.mkdtemp())
+    stub, log = tmp / "stub", tmp / "calls.log"
+    stub.mkdir()
+    st = State()
+    srv, url = serve(st)
+    for name, body in {
+            "uname": 'echo "$OS_NAME"', "sleep": 'echo "sleep $*" >> "$HOME/calls.log"',
+            # Like launchd while the old process is still ending.
+            "launchctl": 'echo "launchctl $*" >> "$HOME/calls.log"\n[ "$1" = bootstrap ] || exit 0\n'
+                         '[ "$(grep -c "launchctl bootstrap" "$HOME/calls.log")" -gt "$BUSY" ] && exit 0\n'
+                         'echo "Bootstrap failed: 5: Input/output error" >&2; exit 5',
+            "systemctl": 'echo "systemctl $*" >> "$HOME/calls.log"'}.items():
+        (stub / name).write_text("#!/bin/sh\n" + body + "\n")
+        (stub / name).chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BOTDLE_")}
+    env.update(HOME=str(tmp), PATH=f"{stub}:{os.environ['PATH']}", BOTDLE_HUB=url,
+               BOTDLE_CONNECTOR_URL=(ROOT / "connector" / "botdle.py").as_uri())
+
+    def auto(os_name, busy):
+        code = f"bdd_a{len(st.pairings)}"
+        st.pairings[code] = {"status": "approved"}
+        log.write_text("")
+        r = subprocess.run([shell, str(INSTALL), code, "--echo", "--autostart"], env=dict(env, OS_NAME=os_name, BUSY=str(busy)),
+                           capture_output=True, text=True, timeout=60)
+        return r, r.stdout + r.stderr, log.read_text()
+
+    r, out, calls = auto("Darwin", 0)
+    check(f"[{shell}] --autostart loads the service without waiting when nothing is in the way",
+          r.returncode == 0 and "已設定開機自動啟動" in out and calls.count("bootstrap") == 1 and "sleep" not in calls, calls + out)
+    r, out, calls = auto("Darwin", 3)
+    check(f"[{shell}] --autostart waits for the old service to end, then loads the new one",
+          r.returncode == 0 and "已設定開機自動啟動" in out and calls.count("bootstrap") == 4 and "Bootstrap failed" not in out, calls + out)
+    r, out, calls = auto("Darwin", 999)
+    check(f"[{shell}] --autostart gives up in the end and says why",
+          r.returncode != 0 and "launchctl 沒辦法載入" in out and "Input/output error" in out and calls.count("sleep") < 60, out)
+    r, out, calls = auto("Linux", 0)
+    check(f"[{shell}] --autostart on Linux restarts a service that is already running",
+          r.returncode == 0 and "enable botdle-echo.service" in calls and "restart botdle-echo.service" in calls, calls + out)
+    srv.shutdown()
+
+
 def main():
     st = State(auto_approve=True)
     srv, url = serve(st)
@@ -191,6 +234,7 @@ def main():
           not re.search(r"\$\w+(?=[^\x00-\x7f])", text, re.A), re.findall(r"\$\w+[^\x00-\x7f]", text, re.A))
     for shell in ("dash", "/bin/sh"):
         update_tests(shell)
+        autostart_tests(shell)
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     return 1 if failed else 0

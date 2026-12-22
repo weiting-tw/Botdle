@@ -68,7 +68,7 @@ from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.4.0"
+VERSION = "botdle-py/0.4.1"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -214,12 +214,25 @@ class Journal:
             d = json.loads(path.read_text())
         else:
             d = {}
+        self.connector_id: Optional[str] = d.get("connector_id")
         self.cursor: int = int(d.get("cursor", 0))
         self.pending: dict = d.get("pending", {})
         self.done: list = d.get("done", [])
 
     def _save(self):
-        _write_private(self.path, {"cursor": self.cursor, "pending": self.pending, "done": self.done})
+        _write_private(self.path, {"connector_id": self.connector_id, "cursor": self.cursor,
+                                   "pending": self.pending, "done": self.done})
+
+    def bind(self, connector_id: str):
+        """The hub numbers events per connector, so a cursor is only good for
+        the connector it was made with: after binding again it starts at 0. So
+        does one from a file that doesn't say which connector it belongs to.
+        That is safe: at any cursor the hub only hands out events nobody has
+        ACKed yet, and `done` (ids are unique across connectors) is kept."""
+        with self.lock:
+            if connector_id != self.connector_id:
+                self.connector_id, self.cursor = connector_id, 0
+                self._save()
 
     def is_done(self, event_id: int) -> bool:
         return event_id in self.done
@@ -796,6 +809,7 @@ class Connector:
             "version": VERSION, "capabilities": self.capabilities,
             "can_wake_session": self.can_wake_session, "supports_thread_sessions": False,
         })
+        self.journal.bind(info["connector"]["id"])
         chans = ", ".join("#" + c["name"] for c in info.get("channels", [])) or "（尚未加入頻道）"
         self.log(f"已上線：@{info['agent']['handle']}，頻道 {chans}，待處理 {info.get('pending_events', 0)} 則")
         return info
@@ -907,8 +921,18 @@ class Connector:
 
     def resume_pending(self):
         """Events ACKed before a crash but not finished: run them again. The
-        reply idempotency key makes a second run post nothing new."""
+        reply idempotency key makes a second run post nothing new. An event of
+        an earlier connector can't be answered any more: the hub failed it when
+        that one was revoked, and doesn't know it under this credential."""
         for raw in list(self.journal.pending.values()):
+            try:
+                self.report(raw["event_id"], "accepted")
+            except HubError as e:
+                if e.status != 404:
+                    raise
+                self.log(f"略過事件 {raw['event_id']}：它屬於以前的連線，不能再回覆")
+                self.journal.finish(raw["event_id"])
+                continue
             self.log(f"恢復未完成的事件 {raw['event_id']}")
             self.process(raw)
 
