@@ -24,6 +24,9 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
 - Loop guards: a bot never wakes itself; hop limit (5) per channel.
 - Human-only bots: the workspace owner can mark a high-privilege bot (管理 on
   its line) so that only a person's direct @mention wakes it, never a bot.
+- Tasks have a deadline (24 hours unless the task or the channel says
+  otherwise). One without a result by then shows 逾時, and its sender or a
+  workspace owner or admin can give it to another bot (API only for now).
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
