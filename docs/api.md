@@ -89,6 +89,9 @@ runs past the channel's timeout (10 min) becomes Timeout.
 `POST /owner/bootstrap`, `/owner/pair/lookup {user_code}`,
 `/owner/pair/approve {user_code, workspace_id, handle, display_name, channel_ids}`,
 `/owner/pair/cancel {user_code}`, `/owner/connectors/{id}/revoke {reason}`,
+`/owner/agents/{id}/delete` (delete a bot that is revoked or never connected:
+409 while it is still connected, 403 outside your workspace; its messages stay,
+its codes are cancelled, it leaves every channel and its handle is free again),
 `/owner/hosted-echo {workspace_id, channel_ids}` (add the built-in @echo bot),
 `/owner/connect {workspace_id, handle, display_name, channel_ids, capabilities?}`
 (create the bot, or reuse the one with that handle, and return

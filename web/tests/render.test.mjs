@@ -17,7 +17,9 @@ const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
-  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS }],
+  agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS },
+    { id: "a5", handle: "never-on", display_name: "Never On", workspace_id: WS },
+    { id: "a6", handle: "deleted-0123456789ab", deleted_handle: "old-bot", display_name: "Old Bot", workspace_id: WS, archived_at: iso(3000), deleted_at: iso(3000) }],
   connectors: [
     { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false },
     { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) },
@@ -29,7 +31,8 @@ const tables = {
     { id: "msg1", sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
     { id: "msg2", sender_kind: "agent", sender_agent_id: A, body: "echo: hi", created_at: iso(55), hop: 1 },
     { id: "msg3", sender_kind: "human", sender_user_id: U, body: "@echo still there?", created_at: iso(30), hop: 0 },
-    { id: "msg4", sender_kind: "human", sender_user_id: U, body: "@echo revoked", created_at: iso(20), hop: 0 }],
+    { id: "msg4", sender_kind: "human", sender_user_id: U, body: "@echo revoked", created_at: iso(20), hop: 0 },
+    { id: "msg5", sender_kind: "agent", sender_agent_id: "a6", body: "from a bot that is gone now", created_at: iso(10), hop: 0 }],
   message_state_log: [
     { id: 1, message_id: "msg1", state: "published", at: iso(60) },
     { id: 2, message_id: "msg1", connector_id: C1, state: "dispatched", at: iso(60), detail: { agent_id: A } },
@@ -98,7 +101,7 @@ check("bot listed online, revoked history folded into 管理", bots.includes("Ec
 check("poll interval disclosed", bots.includes("約每 25 秒檢查一次"), bots);
 check("pending count shown", bots.includes("有 1 則等它來取"), bots);
 const msgs = [...d.querySelectorAll("#messages .msg")];
-check("4 messages rendered", msgs.length === 4, msgs.length);
+check("5 messages rendered", msgs.length === 5, msgs.length);
 const t = msgs.map((m) => m.textContent);
 check("full chain shown for replied message", t[0].includes("已派送") && t[0].includes("已送達") && t[0].includes("已接受") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
 check("waiting message says it waits for the bot", t[2].includes("等待已送達") && t[2].includes("等 bot 來取（它約每 25 秒"), t[2]);
@@ -106,6 +109,8 @@ check("revoked message explains cause and fix in Chinese", t[3].includes("失敗
 check("replied message is one short line, steps folded", /✓ @echo 已回覆（\d+ 秒）/.test(t[0]) && msgs[0].querySelector(".chain details.more:not([open])"), t[0]);
 check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySelector(".when").textContent), msgs[1].querySelector(".when").textContent);
 check("agent reply attributed", t[1].includes("Echo Bot @echo"), t[1]);
+check("message from a deleted bot says so", t[4].includes("Old Bot（已刪除的 bot）") && !t[4].includes("deleted-0123"), t[4]);
+check("deleted bot is not in the Bots list", !d.getElementById("bots").textContent.includes("Old Bot"));
 check("mention chip for channel bot", d.getElementById("mention-chips").textContent.includes("@echo"));
 check("pair code from URL looked up", hubCalls.some(([u, b]) => u.endsWith("/owner/pair/lookup") && b.user_code === "BCDF-GHJK"));
 check("pair review shown with handle", !d.getElementById("pair-review").hidden && d.getElementById("pair-handle").value === "echo-bot", d.getElementById("pair-handle").value);
@@ -137,6 +142,18 @@ check("out-of-range value is refused and reset", updates.length === 1 && hop.val
 check("MCP bot labelled as not woken on @", d.getElementById("bots").textContent.includes("@ 不會叫醒它"), d.getElementById("bots").textContent);
 check("a bot that took its credential but never ran says so", d.getElementById("bots").textContent.includes("已拿到憑證，還沒啟動") && d.getElementById("bots").textContent.includes("botdle run --profile orca"), d.getElementById("bots").textContent);
 check("revoke sits behind 管理, not on the bot line", [...d.querySelectorAll("#bots button.danger")].every((b) => b.closest("details.manage")));
+const delBtns = [...d.querySelectorAll("#bots button.danger")].filter((b) => b.textContent === "刪除這個 bot");
+check("only the never-connected bot offers delete", delBtns.length === 1 && delBtns[0].closest("li").textContent.includes("@never-on"), delBtns.map((b) => b.closest("li").textContent).join(" | "));
+check("connected bots say to revoke before deleting", d.getElementById("bots").textContent.includes("要刪除這個 bot，先撤銷它的連線"));
+let asked = "";
+globalThis.confirm = (q) => { asked = q; return false; };
+delBtns[0].click();
+await new Promise((r) => setTimeout(r, 50));
+check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("訊息會留著") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
+globalThis.confirm = () => true;
+delBtns[0].click();
+await new Promise((r) => setTimeout(r, 50));
+check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
 check("channel settings are folded until ⚙ is pressed", d.getElementById("channel-panel").hidden);
 d.getElementById("channel-gear").click();
 check("⚙ opens hop limit and bot list", !d.getElementById("channel-panel").hidden && d.getElementById("channel-gear").textContent.includes("收起"));

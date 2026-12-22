@@ -22,6 +22,7 @@
 //     POST /api/owner/pair/approve       {user_code, workspace_id, handle, display_name?, channel_ids}
 //     POST /api/owner/pair/cancel        {user_code}
 //     POST /api/owner/connectors/:id/revoke  {reason?}
+//     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
@@ -404,6 +405,10 @@ async function route(req: Request): Promise<Response> {
         p_workspace_id: b.workspace_id ?? null,
         p_channel_ids: Array.isArray(b.channel_ids) ? b.channel_ids : [],
       }));
+    }
+    const del = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/delete$/);
+    if (del) {
+      return json(await rpc("hub_delete_agent", { p_user_id: uid, p_agent_id: del[1] }));
     }
     const rv = path.match(/^\/owner\/connectors\/([0-9a-f-]{36})\/revoke$/);
     if (rv) {

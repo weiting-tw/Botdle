@@ -8,7 +8,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
 const S = {
-  session: null, workspace: null, channels: [], agents: [], connectors: [],
+  session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [],
   pending: null, realtime: null, connect: null, openSteps: new Set(), openManage: new Set(), panelOpen: false,
   // Attachments: files picked in the composer, signed download URLs by path
@@ -49,6 +49,7 @@ function friendly(err) {
     [/was not uploaded|upload did not finish/i, "附件沒有上傳完成，請再送一次"],
     [/at most 10 attachments/i, "一則訊息最多 10 個附件"],
     [/cannot post in this channel/i, "你不能在這個頻道發言"],
+    [/still connected/i, "這個 bot 還連著，先在「管理」撤銷它的連線再刪除"],
     [/failed to fetch|networkerror|load failed|network request failed/i, "連不到伺服器，檢查網路後再試一次"],
     [/sign in again|jwt|unauthorized|invalid claim/i, "登入過期了，請重新整理頁面再登入"],
     [/rate limit|too many|security purposes/i, "寄太多次了，請過幾分鐘再試（每小時只能寄幾封登入信）"],
@@ -247,8 +248,17 @@ function renderBots() {
           el("span", { class: "muted" }, `連線 ${String(c.id).slice(0, 8)}${c.version ? ` · 版本 ${c.version}` : ""}${c.paired_at ? ` · ${ago(c.paired_at)}連上` : ""}`),
           el("button", { class: "danger", type: "button", onclick: () => revoke(c, a) }, "撤銷這個連線")));
       }
-      manage.append(el("p", { class: "muted small" }, "撤銷後它的憑證立刻失效，要再用得重新產生連線碼。"));
+      manage.append(el("p", { class: "muted small" }, "撤銷後它的憑證立刻失效，要再用得重新產生連線碼。要刪除這個 bot，先撤銷它的連線。"));
       if (revokedCount) manage.append(el("p", { class: "muted small" }, `以前撤銷過 ${revokedCount} 個連線。`));
+      li.append(manage);
+    } else {
+      // Revoked or never connected: it can be deleted.
+      const manage = el("details", { class: "manage", ontoggle: (e) => { if (e.target.open) S.openManage.add(a.id); else S.openManage.delete(a.id); } }, el("summary", {}, "管理"));
+      if (S.openManage.has(a.id)) manage.open = true;
+      manage.append(el("div", { class: "conn" },
+        el("span", { class: "muted" }, revokedCount ? "連線都已撤銷" : "從沒接上"),
+        el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, "刪除這個 bot")));
+      manage.append(el("p", { class: "muted small" }, "刪除後它會離開所有頻道，handle 可以給新的 bot 用；它發過的訊息會留著，顯示為已刪除的 bot。"));
       li.append(manage);
     }
     ul.append(li);
@@ -339,7 +349,10 @@ function renderMessages() {
   }
   for (const m of S.messages) {
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
-    const who = m.sender_kind === "human" ? (m.sender_user_id === S.session.user.id ? "你" : "成員") : agent ? `${agent.display_name} @${agent.handle}` : "bot";
+    const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
+    const who = m.sender_kind === "human" ? (m.sender_user_id === S.session.user.id ? "你" : "成員")
+      : agent ? `${agent.display_name} @${agent.handle}`
+      : gone ? `${gone.display_name}（已刪除的 bot）` : "bot";
     const li = el("li", { class: `msg ${m.sender_kind}` },
       el("span", { class: "who" }, who),
       el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop ? ` · bot 第 ${m.hop} 輪` : "")),
@@ -441,11 +454,13 @@ async function loadWorkspace() {
   const ws = S.workspace.id;
   const [channels, agents, connectors] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
-    sb.from("agents").select("*").eq("workspace_id", ws).is("archived_at", null).order("handle").then(must),
+    // All bots, deleted ones too: those only name the sender of old messages.
+    sb.from("agents").select("*").eq("workspace_id", ws).order("handle").then(must),
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
-  Object.assign(S, { channels, agents, connectors });
+  Object.assign(S, { channels, connectors,
+    agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
 }
 async function loadChannel() {
@@ -571,6 +586,16 @@ async function revoke(c, a) {
     toast(`已撤銷，${r.failed_events} 則未完成的訊息標為失敗。`);
     refreshSoon(true);
   } catch (err) { toast(`撤銷失敗：${friendly(err)}`); }
+}
+
+async function deleteBot(a) {
+  if (!confirm(`刪除 @${a.handle}？它會離開所有頻道，沒用過的連線碼會作廢，@${a.handle} 這個名字可以給新的 bot 用。它發過的訊息會留著，顯示為已刪除的 bot。刪除後不能復原。`)) return;
+  try {
+    const r = await hub(`/owner/agents/${a.id}/delete`, {});
+    S.openManage.delete(a.id);
+    toast(`已刪除 @${r.handle ?? a.handle}。`);
+    refreshSoon(true);
+  } catch (err) { toast(`刪除失敗：${friendly(err)}`); }
 }
 
 async function addHostedEcho() {
