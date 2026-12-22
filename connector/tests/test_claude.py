@@ -145,28 +145,41 @@ def main():
           str(caps))
     check("pair --claude suggests the run line with --interval 10", "--claude --interval 10" in r.stdout, r.stdout[-200:])
     p = subprocess.Popen([sys.executable, "-I", str(BOT), "run", "--profile", "claude-test", "--claude-bin", FAKE,
-                          "--interval", "0.3", "--idle-after", "1", "--max-interval", "0.9", "--service"],
+                          "--interval", "0.3", "--idle-after", "2", "--max-interval", "1.5", "--service"],
                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def gaps(start=0):
+        t = [at for at, _ in st.polls[start:]]
+        return [b - a for a, b in zip(t, t[1:])]
+
+    def run_of(n, ok, g):
+        return any(all(map(ok, g[i:i + n])) for i in range(len(g) - n + 1))
+
+    # A busy machine only makes gaps longer. Fast is half the slowest pace, and
+    # four in a row, so a pace that keeps growing (0.3, 0.4, 0.6, 0.9) does not pass.
+    def fast(g):
+        return run_of(4, lambda x: x < 0.75, g)
+
+    def slowest(g):
+        return run_of(2, lambda x: x > 1.4, g)
+
     e1 = st.post_human("@claude-test 第一句")
     ok1 = until(lambda: st.events[e1]["state"] == "replied", 15)
-    time.sleep(4)   # idle: pace grows 0.3 -> 0.45 -> 0.68 -> 0.9 s
+    slowed = until(lambda: slowest(gaps()), 30)   # idle: pace grows 0.3 -> 0.4 -> 0.6 -> 0.9 -> 1.4 -> 1.5 s
+    before = gaps()
     n_before = len(st.polls)
     e2 = st.post_human("@claude-test 第二句")
     ok2 = until(lambda: st.events[e2]["state"] == "replied", 15)
-    time.sleep(1)
+    back = until(lambda: fast(gaps(n_before)), 10)
     check("profile with claude capability runs Claude Code by default; replies", ok1 and ok2,
           str([st.events[e]["state"] for e in (e1, e2)]))
     check("second message continued the channel's session",
           len(st.messages) > 1 and st.messages[1]["body"].startswith("claude[2]"),
           st.messages[1]["body"] if len(st.messages) > 1 else "")
     check("--interval polls without long-poll (wait=0)", st.polls and all(w == 0 for _, w in st.polls))
-    gaps = [b[0] - a[0] for a, b in zip(st.polls, st.polls[1:])]
-    early = [g for g in gaps[:3]]
-    idle = gaps[:n_before - 1][-2:]
-    late = gaps[n_before + 1:n_before + 3]
     check("polls every interval at first, slower once idle, back to the interval after a message",
-          early and max(early) < 0.7 and idle and min(idle) > 0.8 and late and max(late) < 0.7,
-          f"early={early} idle={idle} late={late}")
+          fast(before) and slowed and back,
+          f"before={[round(x, 2) for x in before]} after={[round(x, 2) for x in gaps(n_before)]}")
     p.terminate()
     try:
         p.wait(timeout=10)
