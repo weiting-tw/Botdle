@@ -22,6 +22,7 @@ project's migration history.
 | `20261222025909_connect_code_single_use` | A connect or pairing code is exchanged once: asking pair/token again is 409 and issues nothing (ends the 10-minute reissue). The code is claimed with one conditional UPDATE, so concurrent exchanges give one token |
 | `20261222025912_mcp_bot_check` | `hub_bot_check`: the `mcp` function checks a `bdl_` token on every request, so a revoked one gets 401 for initialize and tools/list too |
 | `20261222030859_attachments` | Images and videos: private Storage bucket `attachments` (50 MB, png/jpeg/webp/gif/mp4/webm), `messages.attachments` checked by a trigger, upload slots (`hub_attachment_slot`, `attachment_slot_for_me`), `hub_event_attachments` / `hub_bot_attachment`, `hub_message_attachments` (the functions add files by message id to what `hub_poll` / `hub_bot_read` return; those two are unchanged); `hub_send_message` takes attachments |
+| `20261222052256_attachment_followups` | Hourly clean-up of files over 24 hours old that are on no message: `pg_cron` + `pg_net` call the `api` function, which deletes them through the Storage API (needs the Vault secret `botdle_api_url`, see below); `hub_bot_attachment` answers a malformed id with 22023 |
 
 ## Tables
 
@@ -70,6 +71,13 @@ project's migration history.
   path is in the message's workspace and channel, the object exists, and its
   stored type and size are allowed and match. The row keeps Storage's type and
   size.
+- **Unsent attachments** are deleted (file and row) by the hourly job
+  `botdle-attachment-sweep` once they are 24 hours old and on no message; that
+  includes files whose message was deleted. A file has to be sent within 24
+  hours of its upload. The job calls `/internal/attachments/sweep` of the `api`
+  function with a key kept only in Vault. Each project sets the function's
+  address once:
+  `select vault.create_secret('https://<ref>.supabase.co/functions/v1/api', 'botdle_api_url');`
 - Helper functions live in the `private` schema (not exposed by the Data API),
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
@@ -92,9 +100,10 @@ the reason, never dropped silently.
 as owner, member, outsider and `anon`, and always ends by raising an
 exception, so nothing is kept. Run it with psql or the SQL editor; the error
 message says `RLS TESTS PASSED: 39 checks` or lists what failed.
-`tests/attachments_smoke.sql` does the same for attachments (43 checks: wrong
+`tests/attachments_smoke.sql` does the same for attachments (52 checks: wrong
 workspace or channel, missing object, wrong type, oversized, mismatched
-type/size, who may get an upload slot or a link, no bucket policies).
+type/size, who may get an upload slot or a link, malformed ids, which files the
+clean-up picks, no bucket policies).
 
 The other checks run on a scratch stack, never on the hosted project:
 `supabase start` applies every migration and serves the functions. With the
@@ -106,6 +115,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 ```
 
 Without a local `psql`, pipe the files into
