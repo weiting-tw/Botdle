@@ -27,8 +27,9 @@ GENERAL = {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"}
 FAMILY = {"id": "fa000000-0000-0000-0000-000000000000", "name": "family"}
 
 
-class FakeCtx:
+class FakeCtx(botdle.Context):
     def __init__(self):
+        super().__init__(None, event("x"))
         self.sessions = []
 
     def set_session(self, session_id, reset=False):
@@ -75,6 +76,8 @@ def main():
     check("argv: -p --output-format json, --resume, extra; prompt not on the command line",
           r.argv("s_1") == ["/x/claude", "-p", "--output-format", "json", "--resume", "s_1", "--model", "sonnet"],
           " ".join(r.argv("s_1")))
+    check("argv: the folder with the message's files is readable (--add-dir)",
+          r.argv(None, "/t/x") == ["/x/claude", "-p", "--output-format", "json", "--add-dir", "/t/x", "--model", "sonnet"])
 
     # -- one session per channel -------------------------------------------------
     h, ctx = handler(), FakeCtx()

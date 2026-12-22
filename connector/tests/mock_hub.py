@@ -17,7 +17,20 @@ def key_name(name):
 
 
 LIMITS = {"image/png": 10 << 20, "image/jpeg": 10 << 20, "image/webp": 10 << 20, "image/gif": 10 << 20,
-          "video/mp4": 50 << 20, "video/webm": 50 << 20}
+          "video/mp4": 50 << 20, "video/webm": 50 << 20,
+          "application/pdf": 25 << 20, "text/plain": 25 << 20, "application/octet-stream": 25 << 20}
+
+
+def stored_type(mime, name):
+    """Short form of the hub's private.attachment_type."""
+    ext = (name or "").rsplit(".", 1)[-1].lower()
+    if mime in LIMITS and mime.split("/")[0] in ("image", "video"):
+        return mime
+    if mime == "application/pdf" or ext == "pdf":
+        return "application/pdf"
+    if (mime or "").startswith("text/") or ext in ("txt", "md", "csv", "json", "html", "svg"):
+        return "text/plain"
+    return "application/octet-stream"
 
 
 class State:
@@ -213,11 +226,12 @@ def make_handler(st: State):
                             res.append({"event_id": i, "result": "already_" + (e["state"] if e else "missing")})
                 return self._send(200, {"results": res})
             if p == "/v1/attachments":
-                mime, size = b.get("mime"), int(b.get("size") or 0)
-                if mime not in LIMITS:
-                    return self._send(400, {"error": "bad_request", "message": f'file type "{mime}" is not allowed'})
+                mime, size = stored_type(b.get("mime"), b.get("name")), int(b.get("size") or 0)
+                if (b.get("name") or "").lower().endswith((".exe", ".apk")):
+                    return self._send(400, {"error": "bad_request", "message": "programs and installers (.exe) are not allowed"})
                 if size <= 0 or size > LIMITS[mime]:
-                    return self._send(400, {"error": "bad_request", "message": "over the size limit"})
+                    return self._send(400, {"error": "bad_request", "message":
+                                            f"file is {size} bytes, over the {LIMITS[mime] >> 20} MB limit for {mime}"})
                 path = f"ws-1/{GENERAL['id']}/{uuid.uuid4()}-{key_name(b.get('name'))}"
                 return self._send(200, {"path": path, "upload_url": f"{st.base}/upload/{path}", "method": "PUT",
                                         "headers": {"Content-Type": mime}, "expires_in": 7200,

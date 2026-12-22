@@ -27,8 +27,9 @@ GENERAL = {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"}
 FAMILY = {"id": "fa000000-0000-0000-0000-000000000000", "name": "family"}
 
 
-class FakeCtx:
+class FakeCtx(botdle.Context):
     def __init__(self):
+        super().__init__(None, event("x"))
         self.sessions = []
 
     def set_session(self, session_id, reset=False):
@@ -99,7 +100,7 @@ def main():
 
     bot_sender = {"kind": "agent", "display_name": "Jobs", "agent_handle": "jobs"}
     h(event("簽到好了嗎", session_id=sid, sender=bot_sender, eid=4), FakeCtx())
-    check("a bot sender is named by its handle", calls()[-1]["argv"][-1] == "--query=@jobs（bot）：簽到好了嗎")
+    check("a bot sender is named by its handle", calls()[-1]["argv"][-1].endswith("會附在你的回覆裡。]\n\n@jobs（bot）：簽到好了嗎"))
 
     # -- session lost, compressed ----------------------------------------------------
     ctx4 = FakeCtx()
@@ -164,6 +165,13 @@ def main():
           len(st.sessions) == 2 and st.sessions[GENERAL["id"]] != st.sessions[FAMILY["id"]], str(st.sessions))
     check("second message in #general continued the first session",
           st.messages[1]["body"].startswith("hermes[2]"), st.messages[1]["body"] if len(st.messages) > 1 else "")
+    doc = st.put_file("報告.pdf", b"%PDF-1.7 abc", "application/pdf")
+    e4 = st.post_human("@hermes BOTDLE-OUT 看這份", attachments=[doc])
+    ok4 = until(lambda: st.events[e4]["state"] == "replied", 15)
+    m4 = next((m for m in st.messages if m["event"] == e4), {"body": "", "attachments": []})
+    check("a PDF on the message is downloaded and its path is in the prompt", ok4 and "報告.pdf 12 True" in m4["body"], m4)
+    check("a file Hermes writes to the outbox goes with the reply",
+          [(a["name"], a["mime"]) for a in m4["attachments"]] == [("answer.pdf", "application/pdf")], m4)
     states = [s for i, s in st.log if i == e1]
     check("state chain ends in replied", states[-1:] == ["replied"], ">".join(states))
 
