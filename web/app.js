@@ -9,7 +9,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
 const S = {
   session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
-  channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [],
+  channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
   pending: null, connect: null,
   // The live connection: the current subscription, when it was started, and
   // since when it is down (0: it is up). refreshedAt: the last full read.
@@ -178,6 +178,8 @@ const REASON = {
   channel_paused: ["頻道已暫停", "恢復頻道後再試"],
   budget_exceeded: ["頻道今日額度用完", "明天或調高額度"],
   retry_exhausted: ["送了好幾次都沒收到 bot 確認，已放棄", "確認那台機器上的程式有在跑、網路連得上"],
+  task_overdue: ["到期限時還沒交回結果", ""],
+  reassigned: ["任務已改派給別的 bot", ""],
   processing_timeout: ["處理超過時限沒有回覆", "看 bot 那邊的日誌"],
   model_auth_failed: ["bot 的模型認證失敗", "檢查 bot 的模型 API key"],
   session_busy_timeout: ["bot 的 session 忙碌逾時", "稍後再 @ 一次"],
@@ -417,6 +419,8 @@ const CARD_TITLE = { task_request: "任務請求", task_result: "任務結果", 
 const TASK_STATUS = {
   result: ["已交回結果", "ok"], replied: ["已回覆", "ok"], working: ["處理中", "warn"], waiting: ["待處理", ""],
   failed: ["失敗", "bad"], timeout: ["逾時", "bad"],
+  // The bot stopped answering, but the task's deadline has not passed.
+  stalled: ["處理中斷", "bad"],
 };
 const APPROVAL_STATUS = {
   pending: ["待核准", "warn"], approved: ["已核准", "ok"], rejected: ["已拒絕", "bad"], expired: ["已過期", "bad"], cancelled: ["已取消", ""],
@@ -430,9 +434,21 @@ function botName(id) {
   return gone ? `${gone.display_name}（已刪除的 bot）` : "bot";
 }
 const senderName = (m) => m.sender_kind === "human" ? personName(m.sender_user_id) : botName(m.sender_agent_id);
-// How far a task is with one bot. The schema has no task status, so this reads
-// the bot's task_result for it, else the delivery log.
+const assignment = (messageId, agentId) => S.assignments.find((a) => a.message_id === messageId && a.agent_id === agentId);
+// A result from a bot whose task had been given to another one.
+const notUsed = (m) => m.sender_kind === "agent" && !!m.reply_to_id && ["text", "task_result"].includes(m.type)
+  && assignment(m.reply_to_id, m.sender_agent_id)?.state === "reassigned";
+const NOT_USED = ["已改派，不採用", "bad"];
+// How far a task is with one bot: its assignment once that is settled, else
+// the delivery log. Tasks from before assignments have only the log and results.
 function taskStatus(m, agentId) {
+  const a = assignment(m.id, agentId);
+  if (a?.state === "done") return TASK_STATUS.result;
+  if (a?.state === "timeout") return TASK_STATUS.timeout;
+  if (a?.state === "reassigned") {
+    const to = S.assignments.find((x) => x.id === a.reassigned_to);
+    return [to ? `已改派給 ${botName(to.agent_id)}` : "已改派", ""];
+  }
   if (S.messages.some((r) => r.type === "task_result" && r.reply_to_id === m.id && r.sender_agent_id === agentId)) return TASK_STATUS.result;
   const perConnector = new Map();
   for (const l of S.log) {
@@ -442,7 +458,9 @@ function taskStatus(m, agentId) {
   const reached = [...perConnector.values()].map((s) => s.has("replied") ? "replied" : s.has("failed") ? "failed" : s.has("timeout") ? "timeout"
     : s.has("processing") || s.has("accepted") ? "working" : "waiting");
   // A bot may run on several machines: the one that got furthest counts.
-  return TASK_STATUS[["replied", "working", "waiting", "failed", "timeout"].find((s) => reached.includes(s)) ?? "waiting"];
+  const status = ["replied", "working", "waiting", "failed", "timeout"].find((s) => reached.includes(s)) ?? "waiting";
+  // Open: a reply so far was only a status, and a time-out only one delivery's.
+  return TASK_STATUS[a ? { replied: "working", timeout: "stalled" }[status] ?? status : status];
 }
 // Everything here goes in as text (el() never parses HTML).
 function cardView(m) {
@@ -465,7 +483,7 @@ function cardView(m) {
     const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
     const about = task ? `回應：${task.body.length > 80 ? task.body.slice(0, 80) + "…" : task.body}`
       : m.reply_to_id ? "回應較早的訊息" : null;
-    return card(pill(TASK_STATUS.result), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
+    return card(pill(notUsed(m) ? NOT_USED : TASK_STATUS.result), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
   }
   const a = S.approvals.find((x) => x.request_message_id === m.id);
   if (!a) return card(pill(["狀態不明", ""]), "擁有者或管理員", text);
@@ -520,6 +538,7 @@ function renderMessages() {
       el("span", { class: "who" }, who),
       el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop ? ` · bot 第 ${m.hop} 輪` : "")),
       Object.hasOwn(CARD_TITLE, m.type ?? "") ? cardView(m) : m.body ? el("div", { class: "text" }, m.body) : null,
+      m.type === "text" && notUsed(m) ? pill(NOT_USED) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null);
     const chain = chainFor(m);
     if (chain) li.append(chain);
@@ -838,24 +857,26 @@ async function loadChannel() {
   ]);
   messages.reverse();
   const since = messages[0]?.created_at ?? new Date().toISOString();
-  const [log, deliveries] = await Promise.all([
+  const [log, deliveries, assignments] = await Promise.all([
     sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
       .eq("channel_id", ch).gte("at", since).order("id").limit(2000).then(must),
     sb.from("delivery_events").select("id,message_id,connector_id,state,attempt").eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
+    sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to")
+      .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
   ]);
   const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
   const approvals = asks.length ? await sb.from("approvals")
     .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
     .in("request_message_id", asks).then(must) : [];
   if (S.channelId !== ch) return; // another channel was opened meanwhile
-  Object.assign(S, { members, messages, log, deliveries, approvals });
+  Object.assign(S, { members, messages, log, deliveries, approvals, assignments });
 }
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in 「最後回應」) counts.
 function redraw() {
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries, S.approvals]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries, S.approvals, S.assignments]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
