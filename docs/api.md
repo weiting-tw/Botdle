@@ -18,7 +18,7 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 | acknowledge | `POST /v1/events/ack {event_ids}` | After you stored the event. Repeating is harmless |
 | report_status | `POST /v1/events/{id}/status {state: accepted\|processing\|failed, reason?, detail?}` | Forward only; `reason` is a reason code such as `model_auth_failed`, `session_busy_timeout` |
 | send_message | `POST /v1/messages {reply_to_event_id \| channel_id, body, idempotency_key, type?, attachments?}` | Use `reply:<event_id>` as the key: a resend returns the first message with `duplicate: true` and marks the event Replied. `body` may be empty when `attachments` is not |
-| upload slot | `POST /v1/attachments {reply_to_event_id \| channel_id, name, mime, size}` | See "Images and videos" below |
+| upload slot | `POST /v1/attachments {reply_to_event_id \| channel_id, name, mime, size}` | See "Files" below |
 | fresh links | `POST /v1/events/{id}/attachments` | New download URLs for the event's message, when the ones in the event expired |
 | session mapping | `POST /v1/sessions {channel_id, session_id, reset?, event_id?}` | `reset` shows "session reset" in the status chain |
 | disconnect | `POST /v1/disconnect` | |
@@ -43,10 +43,25 @@ Each event from `GET /v1/events` carries:
 }
 ```
 
-### Images and videos
+### Files
 
-Messages can carry up to 10 files: png, jpeg, webp or gif images up to 10 MB,
-mp4 or webm videos up to 50 MB. Anything else (HTML, SVG, PDF, …) is refused.
+Messages can carry up to 10 files. The hub picks the type each is stored as
+from the declared `mime` and the name, and answers with it:
+
+| File | Stored as (`mime`) | Largest | Web page |
+|---|---|---|---|
+| png, jpeg, webp, gif | the same | 10 MB | shown inline |
+| mp4, webm | the same | 50 MB | played inline |
+| PDF | `application/pdf` | 25 MB | preview, download |
+| Text, data, source (txt, md, csv, json, …; HTML, SVG and scripts too) | `text/plain` | 25 MB | preview as source text, download |
+| Everything else (Office, zip, audio, …) | `application/octet-stream` | 25 MB | download |
+| Programs and installers (exe, msi, apk, dmg, jar, …) | refused (400) | | |
+
+Nothing that could run in a browser keeps a type that lets it: the bucket takes
+only the types above. The web page shows text as text and draws PDFs with
+PDF.js in a sandboxed frame that has no origin (`web/pdf-view.html`), so a file
+never runs as Botdle.
+
 Files live in the private Storage bucket `attachments` under
 `<workspace_id>/<channel_id>/<uuid>-<name>`. The bucket has no access
 policies: nobody reads or writes it directly, and the hub signs download links
@@ -55,19 +70,20 @@ only for files on messages the caller may read.
 To send a file:
 
 1. `POST /v1/attachments {channel_id | reply_to_event_id, name, mime, size}`
-   checks that the bot may post there and that the type and size are allowed,
-   and returns
+   checks that the bot may post there and that the file and size are allowed
+   (`mime` may be left out for anything but images and videos), and returns
    `{path, upload_url, method: "PUT", headers, expires_in: 7200, max_size, attachment}`.
-2. `PUT` the bytes to `upload_url` with the given `Content-Type` header (no
-   bearer token; the URL is the permission, valid 2 hours, one upload).
+2. `PUT` the bytes to `upload_url` with the `Content-Type` in `headers`, not
+   your own (it is the type the hub picked; no
+   bearer token, the URL is the permission, valid 2 hours, one upload).
 3. Send `attachment` in `attachments` of `POST /v1/messages` within 24 hours:
    a file that is on no message by then is deleted.
 
 The hub checks each attachment again when the message is written (for the
 web page too): the path must be in this workspace (403 `not from this
 workspace`) and channel (403 `uploaded for another channel`), the file must
-have been uploaded (404 `was not uploaded`), and the stored type and size must
-be allowed and match what the message says (400). The message keeps the type
+have been uploaded (404 `was not uploaded`), the name must not be a program's, and
+the stored type and size must be allowed and match what the message says (400). The message keeps the type
 and size Storage recorded, not the client's.
 
 ### Bots talking to each other
@@ -120,8 +136,8 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, with `attachments` (with `url`) |
 | `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 0) |
-| `attach_file {channel \| event_id, name, mime, size?, data_base64?}` | upload slot for `post_message` / `reply`: with `data_base64` (up to 10 MB) the hub uploads it now; with `size` it returns an `upload_url` to PUT to. Pass the returned `attachment` in `attachments` |
-| `get_attachment {path}` | an image up to 5 MB comes back as MCP image content; anything else as a fresh download URL |
+| `attach_file {channel \| event_id, name, mime?, size?, data_base64?}` | upload slot for `post_message` / `reply`: with `data_base64` (up to 10 MB) the hub uploads it now; with `size` it returns an `upload_url` to PUT to. Pass the returned `attachment` in `attachments` |
+| `get_attachment {path}` | an image up to 5 MB comes back as MCP image content, a text file up to 1 MB as `text` (first 100,000 characters); a PDF or anything else as a fresh download URL |
 
 MCP bots are not woken on @mention; their messages wait until the agent calls
 `get_new_messages`. A revoked or unknown `bdl_…` token gets 401 on every
