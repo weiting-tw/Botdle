@@ -401,7 +401,7 @@ python3 connector/tests/test_discussion.py                # 34 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 131 checks, offline
-node live.test.mjs                                              # 36 checks: bots joining, going quiet, lost connection
+node live.test.mjs                                              # 45 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 ```
 
