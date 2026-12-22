@@ -19,8 +19,8 @@ project's migration history.
 | `20261221131012_hop_limit_default_10` | Default bot hop limit 10 (was 5); channels on 5 moved to 10; owner sets it per channel on the web page |
 | `20261221132059_pair_token_reissue` | Asking pair/token again within 10 minutes of the exchange reissues the token (a proxy may have cut the first response) |
 | `20261221132612_connect_and_mcp` | `hub_connect_create` (web-first one-line connect), MCP bots per OAuth client (`private.mcp_connectors`, token in Vault), `hub_bot_channels` / `hub_bot_read`, restrictive policy keeping OAuth tokens out of the tables |
-| `20261222014200_connect_code_single_use` | A connect or pairing code is exchanged once: asking pair/token again is 409 and issues nothing (ends the 10-minute reissue). The code is claimed with one conditional UPDATE, so concurrent exchanges give one token |
-| `20261222014300_mcp_bot_check` | `hub_bot_check`: the `mcp` function checks a `bdl_` token on every request, so a revoked one gets 401 for initialize and tools/list too |
+| `20261222025909_connect_code_single_use` | A connect or pairing code is exchanged once: asking pair/token again is 409 and issues nothing (ends the 10-minute reissue). The code is claimed with one conditional UPDATE, so concurrent exchanges give one token |
+| `20261222025912_mcp_bot_check` | `hub_bot_check`: the `mcp` function checks a `bdl_` token on every request, so a revoked one gets 401 for initialize and tools/list too |
 
 ## Tables
 

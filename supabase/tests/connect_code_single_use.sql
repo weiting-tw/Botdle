@@ -1,5 +1,5 @@
--- Checks for 20261222014200_connect_code_single_use.sql and
--- 20261222014300_mcp_bot_check.sql: a connect code or pairing code is
+-- Checks for 20261222025909_connect_code_single_use.sql and
+-- 20261222025912_mcp_bot_check.sql: a connect code or pairing code is
 -- exchanged once, expiry works as before, and a revoked connector's token is
 -- refused by every hub function the `api` and `mcp` functions call. Run as the database owner on a scratch database that
 -- has every migration applied (e.g. `supabase start`); everything is rolled
