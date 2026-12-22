@@ -1,4 +1,4 @@
--- Botdle attachment checks (migration 20261222030859_attachments).
+-- Botdle attachment checks (migrations 20261222030859_attachments and 20261222060000_general_files).
 -- Runs inside one transaction and ALWAYS ends by raising an exception, so
 -- nothing it creates is kept (Storage rows here are fake metadata rows, no
 -- files). Read the result from the error message:
@@ -28,7 +28,7 @@ declare
   slot jsonb; res jsonb; poll jsonb; ev jsonb; files jsonb;
   p_png text; p_mp4 text; p_dev text; p_b text; p_big text; p_html text; p_none text;
   msg_id uuid; ev_id bigint; ev_other bigint;
-  got text; n int; checks int := 0; failures text[] := '{}';
+  got text; want text; nm text; n int; p_pdf text; p_zip text; checks int := 0; failures text[] := '{}';
   many jsonb := '[]'::jsonb;
   sweep_key text;
 begin
@@ -63,13 +63,37 @@ begin
   p_dev := (public.hub_attachment_slot(tok_shot, ch_dev, null, 'dev.png', 'image/png', 10))->>'path';
   p_big := (public.hub_attachment_slot(tok_shot, ch_gen, null, 'big.png', 'image/png', 10))->>'path';
   p_html := (public.hub_attachment_slot(tok_shot, ch_gen, null, 'x.png', 'image/png', 10))->>'path';
+  p_pdf := (public.hub_attachment_slot(tok_shot, ch_gen, null, '報告.pdf', '', 2000))->>'path';
+  p_zip := (public.hub_attachment_slot(tok_shot, ch_gen, null, 'src.zip', '', 3000))->>'path';
   p_none := (public.hub_attachment_slot(tok_shot, ch_gen, null, 'never.png', 'image/png', 10))->>'path';
   p_b := ws_b || '/' || ch_b || '/' || gen_random_uuid() || '-b.png';
 
-  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, 100)', tok_shot, ch_gen, 'a.pdf', 'application/pdf'));
-  if got <> '22023' then failures := failures || format('slot pdf: %s', got); end if;
-  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, 100)', tok_shot, ch_gen, 'a.svg', 'image/svg+xml'));
-  if got <> '22023' then failures := failures || format('slot svg: %s', got); end if;
+  -- PDF, text and general files: the type each is stored as.
+  for want, nm in select * from (values
+      ('application/pdf|application/pdf', '報告.pdf'), ('|application/pdf', 'scan.PDF'),
+      ('text/markdown|text/plain', 'notes.md'), ('video/mp2t|text/plain', 'index.ts'), ('|text/plain', 'data.csv'),
+      ('text/html|text/plain', 'page.html'), ('image/svg+xml|text/plain', 'logo.svg'),
+      ('text/plain; charset=utf-8|text/plain', 'readme'),
+      ('application/zip|application/octet-stream', 'a.zip'), ('|application/octet-stream', 'noext'),
+      ('application/vnd.openxmlformats-officedocument.wordprocessingml.document|application/octet-stream', '合約.docx'),
+      ('image/png|image/png', 'x.html')) v loop
+    checks := checks + 1;
+    slot := public.hub_attachment_slot(tok_shot, ch_gen, null, nm, split_part(want, '|', 1), 100);
+    if slot->>'mime' <> split_part(want, '|', 2) or slot->>'name' <> nm
+       or (slot->>'max_size')::bigint <> (case when slot->>'mime' = 'image/png' then 10485760 else 26214400 end) then
+      failures := failures || format('stored type of %s (%s): %s', nm, want, slot);
+    end if;
+  end loop;
+  foreach nm in array array['setup.exe', 'Setup.EXE. ', 'app.apk', 'x.msi', 'a.pdf.scr', 'run.jar', E'invoice\u202Efdp.exe'] loop
+    checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, 100)', tok_shot, ch_gen, nm, 'application/pdf'));
+    if got <> '22023' then failures := failures || format('slot for %s: %s', nm, got); end if;
+  end loop;
+  checks := checks + 1; slot := public.hub_attachment_slot(tok_shot, ch_gen, null, E'a\u202Efdp.zip\n', '', 100);
+  if slot->>'name' <> 'afdp.zip' then failures := failures || format('name not cleaned: %s', slot); end if;
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, %s)', tok_shot, ch_gen, 'a.pdf', 'application/pdf', 26214401));
+  if got <> '22023' then failures := failures || format('slot PDF over 25 MB: %s', got); end if;
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, %s)', tok_shot, ch_gen, 'a.zip', '', 26214401));
+  if got <> '22023' then failures := failures || format('slot zip over 25 MB: %s', got); end if;
   checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, %s)', tok_shot, ch_gen, 'a.png', 'image/png', 10485761));
   if got <> '22023' then failures := failures || format('slot image over 10 MB: %s', got); end if;
   checks := checks + 1; got := pg_temp.outcome(format('select public.hub_attachment_slot(%L, %L, null, %L, %L, %s)', tok_shot, ch_gen, 'a.webm', 'video/webm', 52428801));
@@ -89,6 +113,8 @@ begin
     ('attachments', p_dev, '{"size": 10, "mimetype": "image/png"}'),
     ('attachments', p_big, '{"size": 10485761, "mimetype": "image/png"}'),
     ('attachments', p_html, '{"size": 10, "mimetype": "text/html"}'),
+    ('attachments', p_pdf, '{"size": 2000, "mimetype": "application/pdf"}'),
+    ('attachments', p_zip, '{"size": 3000, "mimetype": "application/octet-stream"}'),
     ('attachments', p_b, '{"size": 10, "mimetype": "image/png"}');
 
   -- Sending (bot) ---------------------------------------------------------
@@ -104,6 +130,23 @@ begin
   end if;
   msg_id := (res->>'message_id')::uuid;
 
+  -- (rolled back, so the counts below stay as they are)
+  checks := checks + 1;
+  begin
+    res := public.hub_send_message(tok_shot, ch_gen, '檔案', 'k-files', null, 'text',
+      jsonb_build_array(jsonb_build_object('path', p_pdf, 'name', E'報\u202E告.pdf', 'mime', 'application/pdf', 'size', 2000),
+                        jsonb_build_object('path', p_zip)));
+    raise exception using errcode = 'ZZ001';
+  exception when sqlstate 'ZZ001' then
+    if res->'attachments' <> jsonb_build_array(
+         jsonb_build_object('path', p_pdf, 'name', '報告.pdf', 'mime', 'application/pdf', 'size', 2000),
+         jsonb_build_object('path', p_zip, 'name', 'src.zip', 'mime', 'application/octet-stream', 'size', 3000)) then
+      failures := failures || format('stored files: %s', res->'attachments');
+    end if;
+  when others then failures := failures || format('sending a PDF and a zip: %s %s', sqlstate, sqlerrm);
+  end;
+  checks := checks + 1; got := pg_temp.outcome(format('select public.hub_send_message(%L, %L, %L, null, null, null, %L)', tok_shot, ch_gen, 'x', jsonb_build_array(jsonb_build_object('path', p_zip, 'name', 'setup.exe'))));
+  if got <> '22023' then failures := failures || format('file renamed to .exe in the message: %s', got); end if;
   checks := checks + 1; got := pg_temp.outcome(format('select public.hub_send_message(%L, %L, %L, null, null, null, %L)', tok_shot, ch_gen, 'x', jsonb_build_array(jsonb_build_object('path', p_b))));
   if got <> '42501' then failures := failures || format('path from another workspace: %s', got); end if;
   checks := checks + 1; got := pg_temp.outcome(format('select public.hub_send_message(%L, %L, %L, null, null, null, %L)', tok_shot, ch_gen, 'x', jsonb_build_array(jsonb_build_object('path', p_dev))));
@@ -261,6 +304,10 @@ begin
   checks := checks + 1;
   if not exists (select 1 from storage.buckets where id = 'attachments' and not public and file_size_limit = 52428800) then
     failures := failures || 'bucket missing or public'::text;
+  end if;
+  checks := checks + 1;
+  if (select allowed_mime_types from storage.buckets where id = 'attachments') && array['text/html', 'image/svg+xml', 'application/xhtml+xml', 'text/xml'] then
+    failures := failures || 'bucket takes a type that runs in a browser'::text;
   end if;
   checks := checks + 1; select count(*) into n from pg_policies where schemaname = 'storage' and tablename = 'objects'
     and ((coalesce(qual, '') || coalesce(with_check, '')) ilike '%attachments%'
