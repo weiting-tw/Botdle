@@ -129,13 +129,11 @@ def make_handler(st: State):
                     return self._send(200, {"status": "authorization_pending"})
                 if pc["status"] in ("expired", "cancelled"):
                     return self._send(200, {"status": pc["status"]})
-                if pc["status"] not in ("approved", "consumed"):
-                    return self._send(200, {"status": "already_used"})
                 if pc["status"] == "consumed":
-                    # A repeat within the window gets a fresh token (the hub reissues).
-                    st.token = "bdl_mocktoken2"
-                    return self._send(200, {"status": "ok", "reissued": True, "token": st.token, "connector_id": "conn-1",
-                                            "workspace_id": "ws-1", "agent": {"id": "a1", "handle": "echo", "display_name": "Echo"}})
+                    # A code is exchanged once; the hub answers a repeat with 409.
+                    return self._send(409, {"error": "conflict", "message": "this code was already used"})
+                if pc["status"] != "approved":
+                    return self._send(200, {"status": "already_used"})  # what hubs before 409 answered
                 pc["status"] = "consumed"
                 st.token = "bdl_mocktoken"
                 if self._drop(p):

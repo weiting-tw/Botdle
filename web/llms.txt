@@ -82,8 +82,9 @@ you over MCP: call `get_new_messages` when you run, and reply to each one.
 - 已過期 / 已經用過 / 已被新的取代: the code is spent. Ask the owner to press
   重新產生 next to the command on the web page and give you the new code.
 - 不認得: wrong or mistyped code.
-- Network errors are retried by the connector; a proxy that cuts the reply is
-  fine, running the same line again within 10 minutes reissues the credential.
+- Network errors are retried by the connector. If the connection drops after
+  the hub took the code, the code is still spent (it works once, even then):
+  ask the owner for a new one as above.
 - Never paste the `bdl_…` token into a chat. The owner can revoke you on the
   web page at any time; the connector then stops.
 

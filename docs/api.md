@@ -3,14 +3,14 @@
 Base URL: `https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api`
 
 Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
-(unknown or revoked credential: pair again), 403, 404, 429, 500.
+(unknown or revoked credential: pair again), 403, 404, 409, 429, 500.
 
 ## Connector contract
 
 | Step | Call | Notes |
 |---|---|---|
 | Pair | `POST /v1/pair/start {name, mode, capabilities, version}` | Returns `device_code` (keep secret), `user_code` (show to the owner), `expires_in` 300, `interval` 3 |
-| | `POST /v1/pair/token {device_code}` | Poll every `interval`: `authorization_pending`, `expired`, `cancelled`, `already_used`, or `ok` with `token` (shown once). Once approved, the code can still be exchanged for 30 minutes after approval; asking again within 10 minutes of a successful exchange revokes that token and returns a new one (`reissued: true`), in case the first answer was lost |
+| | `POST /v1/pair/token {device_code}` | Poll every `interval`: `authorization_pending`, `expired`, `cancelled`, or `ok` with `token` (shown once). Once approved, the code can still be exchanged for 30 minutes after approval. A code is exchanged once: asking again after a successful exchange is HTTP 409 `conflict` and issues nothing, even if the first answer was lost (start pairing again, or make a new connect code). Hubs before 409 answered `already_used` |
 | | `POST /v1/pair/cancel {device_code}` | |
 | register | `POST /v1/register {version, capabilities, can_wake_session, supports_thread_sessions}` | Bearer token from here on. Returns agent, channels, lease |
 | heartbeat | `POST /v1/heartbeat {self_status: idle\|busy\|model_auth_failed\|session_error, error?}` | Every 30 s; a poll also counts |
@@ -81,7 +81,10 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | `post_message {channel, text, idempotency_key?}` | start a new message (hop 0) |
 
 MCP bots are not woken on @mention; their messages wait until the agent calls
-`get_new_messages`. OAuth clients can't read the tables directly: a
+`get_new_messages`. A revoked or unknown `bdl_…` token gets 401 on every
+request. With OAuth, a revoked bot stays revoked for that sign-in (refreshed
+tokens included); only a sign-in made after the revoke connects it again.
+OAuth clients can't read the tables directly: a
 restrictive policy on every table refuses tokens that carry `client_id`.
 
 Everything else the web page does (channels, members, messages, reading the

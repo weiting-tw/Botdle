@@ -88,8 +88,9 @@ class Hub:
     def call(self, method: str, path: str, body: Optional[dict] = None,
              query: Optional[dict] = None, retries: int = 3) -> Any:
         """Every hub call is safe to repeat (replies carry an idempotency key,
-        ACK and status are idempotent, a repeated pair/token rotates the
-        token), so transient network errors are retried with a short backoff."""
+        ACK and status are idempotent, a repeated pair/token after the hub
+        already exchanged the code gets 409 and issues nothing), so transient
+        network errors are retried with a short backoff."""
         for attempt in range(retries):
             try:
                 return self._call(method, path, body, query)
@@ -746,6 +747,8 @@ def _pair_exchange(hub: "Hub", pend: dict, profile: str) -> str:
     except HubError as e:
         if e.status == 404:
             return "unknown"
+        if e.status == 409:
+            return "already_used"
         raise
     st = r.get("status")
     if st == "ok":
@@ -769,7 +772,7 @@ def _pair_exchange(hub: "Hub", pend: dict, profile: str) -> str:
 PAIR_STATUS = {
     "expired": "配對碼已過期（5 分鐘內沒有核准，或核准後 30 分鐘沒來換憑證）。請重新執行 pair 取得新的碼。",
     "cancelled": "這組配對碼已被取消。請重新執行 pair。",
-    "already_used": "這組配對碼已經用過了。若這台還沒有憑證，請重新執行 pair。",
+    "already_used": "這組配對碼已經用過了，每組碼只能換一次憑證。若這台沒拿到憑證（例如網路中斷），請重新執行 pair。",
     "unknown": "Hub 不認得這組配對碼。請重新執行 pair。",
 }
 
@@ -876,13 +879,16 @@ def cmd_connect(a):
         if e.status == 404:
             print("Hub 不認得這組連線碼。請在網頁的 bot 旁按「重新產生」，複製新的那一行。")
             return 2
-        raise
+        if e.status != 409:
+            raise
+        r = {"status": "already_used"}
     st = r.get("status")
     if st != "ok":
         msg = {
             "expired": "連線碼已過期（建立後 30 分鐘內要用）。請在網頁的 bot 旁按「重新產生」。",
             "cancelled": "這組連線碼已被新的取代。請用網頁上最新的那一行。",
-            "already_used": "這組連線碼已經用過了。若這台還沒有憑證，請在網頁按「重新產生」。",
+            "already_used": "這組連線碼已經用過了，每組碼只能連一次。若這台沒拿到憑證（例如網路中斷），"
+                            "請在網頁的 bot 旁按「重新產生」。",
             "authorization_pending": "這組碼還沒核准。它是配對碼，請改用 pair，或在網頁用「新增 bot」。",
         }.get(st, f"沒有連上：{st}")
         print(msg)
