@@ -831,6 +831,7 @@ async function goTo({ id, channel_id, created_at }) {
   } catch (err) { S.found = null; toast(t("load.failed", { why: friendly(err) })); return; }
   const shown = () => [...$("messages").children].find((x) => x.dataset.id === id);
   shown()?.scrollIntoView({ block: "center" });
+  stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
   goTo.t = setTimeout(() => { S.found = null; shown()?.classList.remove("found"); }, 4000);
 }
 // Put the new rows in place of the old ones. A row that says the same stays the

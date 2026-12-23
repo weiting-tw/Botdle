@@ -28,6 +28,11 @@ Object.defineProperties(ol, {
   scrollHeight: { get: () => Math.max(VIEW, total()) },
   scrollTop: { get: () => (top = Math.max(0, Math.min(top, ol.scrollHeight - VIEW))), set: (v) => { top = v; } },
 });
+// The note about old messages takes some of the height, and the page is told of that.
+Object.defineProperty(ol, "offsetHeight", { get: () => VIEW - (d.getElementById("old-note").hidden ? 0 : 40) });
+const sized = [];
+globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe(box) { if (box === ol) sized.push(this.fn); } };
+w.HTMLElement.prototype.scrollIntoView = function () { if (this.parentNode === ol) { ol.scrollTop += at(this.dataset.id) - BOX - 100; ol.dispatchEvent(new w.Event("scroll")); } };
 const rect = (y, height) => ({ x: 0, y, top: y, bottom: y + height, height, left: 0, right: 0, width: 0 });
 w.HTMLElement.prototype.getBoundingClientRect = function () {
   if (this === ol) return rect(BOX, VIEW);
@@ -69,6 +74,8 @@ function from(t) {
     select: () => q,
     eq: (k, v) => { has.push((r) => !(k in r) || r[k] === v); return q; },
     in: (k, vs) => { has.push((r) => vs.includes(r[k])); return q; },
+    lte: (k, v) => { has.push((r) => r[k] <= v); return q; },
+    gt: (k, v) => { has.push((r) => r[k] > v); return q; },
     gte: (k, v) => { has.push((r) => r[k] >= v); return q; },
     order: (_, o) => { down = o?.ascending === false; return q; },
     limit: (n) => { most = n; return q; },
@@ -178,6 +185,16 @@ d.getElementById("body").value = "hi";
 d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
 await wait(); await push("messages");
 check("your own message scrolls down to it", li("mine") && fromBottom() === 0, fromBottom());
+sized.forEach((fn) => fn());
+T.messages.push({ ...say(), reply_to_id: "m5" });
+await push("messages");
+[...ol.querySelectorAll(".quote")].at(-1).click(); await wait();
+sized.forEach((fn) => fn()); // the note came
+check("from the bottom to a message far back: it is on the screen", at("m5") === BOX + 100, `m5 is at ${at("m5")}`);
+y = at("m5"); await arrives();
+check("and stays there", at("m5") === y, `m5 went from ${y} to ${at("m5")}`);
+d.getElementById("to-latest").click(); await wait();
+check("and back to the newest", fromBottom() === 0 && li(`m${count - 1}`), fromBottom());
 T.messages.push(...Array.from({ length: 20 }, () => say("ch2")));
 scrollTo(500);
 d.querySelectorAll("#channels li")[1].click(); await wait();
