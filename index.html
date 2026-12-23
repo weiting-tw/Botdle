@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#191a2e">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
@@ -57,16 +57,20 @@
         <h1 id="channel-title"></h1>
         <span id="channel-sub"></span>
       </div>
+      <button id="search-open" type="button" class="icon-btn" aria-haspopup="dialog" data-i18n-label="search.title" data-i18n-title="search.title"><span class="i i-search"></span></button>
       <button id="channel-gear" type="button" aria-haspopup="dialog"><span id="channel-faces" aria-hidden="true"></span><span class="i i-tune" aria-hidden="true"></span><span class="sr" data-i18n="channel.settings"></span></button>
     </div>
     <div id="live-note" role="status" data-i18n="live.lost" hidden></div>
+    <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <ol id="messages"></ol>
     <form id="composer">
       <div id="composer-top">
         <div id="mention-chips"></div>
         <button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span class="sr" data-i18n="latest"></span></button>
       </div>
+      <div id="reply-to" hidden></div>
       <div id="attach-list" hidden></div>
+      <p id="all-note" class="help" role="status" hidden></p>
       <div id="composer-row">
         <label id="attach-btn" data-i18n-title="attach.title"><span class="i i-clip" aria-hidden="true"></span><span class="sr" data-i18n="attach"></span>
           <input id="attach-input" type="file" multiple></label>
@@ -76,6 +80,17 @@
     </form>
   </section>
 </main>
+
+<!-- 搜尋訊息 -->
+<dialog id="search-sheet" class="sheet" aria-labelledby="search-title">
+  <div class="sheet-head"><h2 id="search-title" data-i18n="search.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <form id="search-form" role="search">
+    <input id="search-text" type="search" maxlength="100" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-placeholder="search.placeholder" data-i18n-label="search.title">
+    <label><input id="search-here" type="checkbox"> <span id="search-here-name"></span></label>
+    <p id="search-note" class="help" role="status"></p>
+  </form>
+  <div class="sheet-body"><ol id="search-results"></ol></div>
+</dialog>
 
 <!-- 建立頻道 -->
 <dialog id="new-sheet" class="sheet" aria-labelledby="new-title">
@@ -214,7 +229,7 @@
   <div id="viewer-body"></div>
 </dialog>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=27"></script>
-<script type="module" src="app.js?v=27"></script>
+<script type="module" src="i18n.js?v=29"></script>
+<script type="module" src="app.js?v=29"></script>
 </body>
 </html>
