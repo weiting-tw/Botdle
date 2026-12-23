@@ -44,7 +44,7 @@ const T = {
     bot("marks", "a2", "結論：**先改登入頁**", 415),
     { ...human("sys", "Orca joined 部署", 410), sender_kind: "system", sender_user_id: null, type: "system", meta: { event: "bot_joined", agent_id: "a1", handle: "orca", display_name: "Orca" } },
   ],
-  message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
 };
 const inserts = [], searches = [], selected = [];
 let refuse = null, delays = [], signedOut = 0;

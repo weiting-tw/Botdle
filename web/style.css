@@ -240,9 +240,23 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg.me > .card { width: min(100%, 560px); }
 .msg.me > .chain { order: 6; max-width: 100%; }
 /* Replying: the button under each message, and what a message answers. */
-.reply-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 2px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
+.reply-btn, .react-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 2px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
 .reply-btn .i { width: 16px; height: 16px; }
-.msg.me .msg-head { align-items: center; } .msg.me .reply-btn { margin: 0 -8px 0 0; }
+.msg.me .msg-head { align-items: center; } .msg.me .acts > * { margin: 0; } .msg.me .msg-head .acts { margin-right: -8px; }
+/* Emoji on a message, in one row with the buttons that answer it. */
+.i-smile { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14c.8 1.300 2 2 3.500 2s2.700-.7 3.500-2M9 9.500v.5M15 9.500v.5%22/%3E%3C/svg%3E"); }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .acts:empty { display: none; }
+.acts > .reaction + .reply-btn { margin-left: 2px; } .msg:not(.me) > .acts > * { margin-top: 0; } .msg:not(.me) > .acts { margin-top: 2px; }
+.msg.me > .acts { justify-content: flex-end; margin-top: 4px; max-width: min(86%, 560px); }
+.react-btn { justify-content: center; min-width: 32px; } .react-btn .i { width: 18px; height: 18px; }
+.reaction { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 2px 10px 2px 8px; border: 1px solid var(--line); border-radius: 99px; background: var(--paper); color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
+.reaction .emoji { font-size: 16px; line-height: 1.2; }
+.reaction[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-press); }
+#emoji-pick { position: fixed; z-index: 4; display: flex; gap: 2px; width: min(362px, calc(100vw - 16px)); padding: 5px; border: 1px solid var(--edge); border-radius: 99px; background: var(--paper); box-shadow: 0 8px 30px rgba(25, 26, 46, .16); }
+#emoji-pick[hidden] { display: none; }
+#emoji-pick button { flex: 0 1 42px; min-width: 0; height: 42px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 23px; line-height: 1; }
+#emoji-pick button:hover { background: var(--mist); } #emoji-pick button[aria-pressed="true"] { background: var(--accent-soft); }
+@media (max-width: 760px) { .react-btn, .reaction { min-height: 36px; font-size: 14px; } .react-btn { min-width: 40px; } }
 .quote { justify-self: start; display: block; max-width: 100%; min-height: 0; margin: 4px 0; padding: 5px 12px; border: 0; border-left: 3px solid var(--edge); border-radius: 4px 10px 10px 4px; background: none; color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.45; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quote b { color: var(--text); font-weight: 600; }
 .msg.me > .quote { max-width: min(86%, 560px); }
