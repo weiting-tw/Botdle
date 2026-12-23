@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=32";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=39";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -278,7 +278,7 @@ function chainFor(msg) {
     }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
-    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${stepLabel(s)} ${fmtTime(hit.at)}`)); }
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t("step.read") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     const more = el("details", { class: "more", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
@@ -447,7 +447,8 @@ function renderChannelHead() {
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
   $("channel-sub").textContent = !ch ? "" : inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
-  $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))));
+  $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
+    ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
@@ -478,7 +479,7 @@ function renderChannelPanel(ch, inIds, inBots) {
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
   const all = inBots.filter((a) => !a.human_only).length;
-  if (all > 1) chips.append(el("button", { type: "button", class: "all-chip", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all", el("span", { class: "muted" }, all)));
+  if (all > 1) chips.append(el("button", { type: "button", class: "all-chip", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
   for (const a of inBots) {
     const h = botHealth(a);
     chips.append(el("button", { type: "button", title: h.label, onclick: () => mention(a.handle) },
@@ -486,6 +487,7 @@ function renderMentionChips(inBots) {
   }
   chipsEdge();
   renderAllNote();
+  renderPicker();
 }
 // "@all" as the hub reads it. It wakes every bot here but the human-only ones;
 // say so before the message goes out.
@@ -493,7 +495,7 @@ const names = (text, handle) => new RegExp(`(?:^|[^A-Za-z0-9_.])@${handle}(?![A-
 const botsHere = () => S.agents.filter((a) => S.members.some((m) => m.kind === "agent" && m.agent_id === a.id));
 function renderAllNote() {
   const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only);
-  note.hidden = !names($("body").value, "all");
+  note.hidden = !names(halfWidthAt($("body").value), "all");
   if (note.hidden) return;
   const n = here.length - only.length;
   note.textContent = t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
@@ -511,12 +513,85 @@ function fitBody() {
   box.style.height = "auto";
   if (box.value) box.style.height = `${box.scrollHeight}px`;
 }
-function bodyChanged() { fitBody(); renderAllNote(); }
+function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); }
+// Pale while there is nothing to send. Not `disabled`: it can still be reached.
+function renderSend() {
+  if (!S.sending) $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
+}
+// The buttons above the box: finish a half-typed name, or put one at the caret.
 function mention(handle) {
-  const box = $("body");
-  if (!new RegExp(`@${handle}(\\s|$)`).test(box.value)) box.value += (box.value && !box.value.endsWith(" ") ? " " : "") + `@${handle} `;
-  bodyChanged();
+  const box = $("body"), at = box.selectionStart, half = halfName(box);
+  if (half) insertMention(handle, half);
+  else if (!names(box.value, handle)) insertMention(handle, { start: at, end: at }, /\S$/.test(box.value.slice(0, at)) ? " " : "");
   box.focus();
+}
+// ---- the list that opens on typing @ ----
+// The @ being typed at the caret, where the hub would read one. A Chinese
+// keyboard may type a full-width ＠; the hub only reads @, so it is swapped.
+const halfWidthAt = (text) => text.replace(/\uFF20([A-Za-z0-9][A-Za-z0-9_-]*)/g, (all, name) => (isName(name) ? `@${name}` : all));
+const isName = (name) => name.toLowerCase() === "all" || botsHere().some((a) => a.handle.toLowerCase() === name.toLowerCase());
+function halfName(box) {
+  const at = box.selectionStart, m = /(?:^|[^A-Za-z0-9_.])[@\uFF20]([^\s@\uFF20]{0,40})$/.exec(box.value.slice(0, at));
+  if (!m || at !== box.selectionEnd) return null;
+  // With the caret inside a whole name, the rest of it is part of it.
+  const rest = /^[A-Za-z0-9_-]*/.exec(box.value.slice(at))[0];
+  return { start: at - m[1].length - 1, end: at + (rest && m[1] && isName(m[1] + rest) ? rest.length : 0), text: m[1].normalize("NFKC").toLowerCase() };
+}
+function insertMention(handle, { start, end }, before = "") {
+  const box = $("body"), after = box.value.slice(end), gap = /^\s/.test(after);
+  box.value = `${box.value.slice(0, start)}${before}@${handle}${gap ? "" : " "}${after}`;
+  const at = start + before.length + handle.length + 2;
+  box.setSelectionRange(at, at);
+  bodyChanged();
+}
+// Who can be picked: all, then the bots of this channel, those that answer now first.
+function candidates(text) {
+  const here = botsHere(), wakes = here.filter((a) => !a.human_only).length;
+  const bots = here.map((a) => ({ handle: a.handle, name: a.display_name, only: a.human_only, h: botHealth(a) })).sort((a, b) => b.h.online - a.h.online);
+  const starts = (c) => c.handle.toLowerCase().startsWith(text);
+  return [...(wakes > 1 ? [{ handle: "all", wakes }] : []), ...bots]
+    .filter((c) => starts(c) || (c.name && (c.handle.toLowerCase().includes(text) || c.name.toLowerCase().includes(text))))
+    .sort((a, b) => starts(b) - starts(a));
+}
+const picker = { half: null, found: [], on: 0, closed: null, drawn: "" };
+function closePicker() { picker.half = null; picker.drawn = ""; $("mention-list").hidden = true; $("body").removeAttribute("aria-activedescendant"); }
+function renderPicker() {
+  const box = $("body"), half = document.activeElement === box ? halfName(box) : null;
+  if (half?.start !== picker.closed) picker.closed = null; // Esc closes it for one @ only
+  const found = half && picker.closed === null ? candidates(half.text) : [];
+  if (!found.length) return closePicker();
+  const same = picker.half?.start === half.start && picker.half.text === half.text;
+  const was = same ? picker.found[picker.on]?.handle : null;
+  Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => c.handle === was)) });
+  // Drawn again only when something changed, so that a refresh can't take away the row being tapped.
+  const drawn = JSON.stringify([lang, found]);
+  if (drawn !== picker.drawn) {
+    picker.drawn = drawn;
+    $("mention-list").replaceChildren(...found.map((c, i) => el("div", { role: "option", id: `mention-${i}`, "data-handle": c.handle, onclick: () => insertMention(c.handle, picker.half) },
+      c.h ? face(c.handle, c.h) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
+      el("span", { class: "who" }, el("b", {}, c.name ?? "@all"), c.h ? el("span", { class: "muted" }, `@${c.handle}`) : null),
+      c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
+      el("span", { class: "muted" }, c.h ? c.h.label : t("mention.all", { n: c.wakes })))));
+  }
+  $("mention-list").hidden = false;
+  pickRow(picker.on);
+}
+function pickRow(i) {
+  picker.on = (i + picker.found.length) % picker.found.length;
+  for (const [n, row] of [...$("mention-list").children].entries()) row.setAttribute("aria-selected", String(n === picker.on));
+  const row = $("mention-list").children[picker.on];
+  $("body").setAttribute("aria-activedescendant", row.id);
+  row.scrollIntoView({ block: "nearest" });
+}
+// Keys while the list is open. true: the key was for the list.
+function pickerKey(e) {
+  if (!picker.half || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.key === "ArrowDown") pickRow(picker.on + 1);
+  else if (e.key === "ArrowUp") pickRow(picker.on - 1);
+  else if (e.key === "Enter" || e.key === "Tab") insertMention(picker.found[picker.on].handle, picker.half);
+  else if (e.key === "Escape") { picker.closed = picker.half.start; closePicker(); }
+  else return false;
+  return true;
 }
 async function saveHopLimit(ch, inp) {
   const n = Math.round(Number(inp.value));
@@ -556,10 +631,11 @@ const gist = (m) => plain(m.body || (m.attachments ?? []).map((a) => a.name).joi
 // ---- replying to a chosen message ----
 // Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
 // in plain sight: take it out and the bot is not woken.
-function startReply(m) {
+// `answer`: what the message says already, for an approval request.
+function startReply(m, answer = "") {
   endReply();
   const box = $("body"), a = botsHere().find((x) => x.id === m.sender_agent_id);
-  const at = a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
+  const at = answer ? `@${a.handle} ${answer}${box.value && "\n"}` : a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
   box.value = at + box.value;
   S.replyTo = { m, at };
   renderReplyTo(); bodyChanged();
@@ -653,12 +729,15 @@ function cardView(m) {
   const payload = Object.keys(a.payload ?? {}).length ? el("details", { open: S.openSteps.has(key),
     ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, t("approval.details")), el("pre", {}, JSON.stringify(a.payload, null, 2))) : null;
+  const canAnswer = S.decides && botsHere().some((x) => x.id === m.sender_agent_id);
   return card(pill(Object.hasOwn(APPROVAL_CLASS, status) ? [t(`approval.${status}`), APPROVAL_CLASS[status]] : [t("approval.unknown"), ""]), t("approval.to"),
     el("div", { class: "text card-action" }, a.action_summary),
     m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload,
-    // The hub can't pass a decision on to a bot yet, so there is nothing to press.
-    status === "pending" ? el("div", { class: "card-note" }, t("approval.reply", { who: from })) : null);
+    // The hub can't pass a decision on to a bot yet: the buttons only start a message.
+    status === "pending" && canAnswer ? el("div", { class: "card-decide", role: "group", "aria-label": a.action_summary }, ["yes", "no"].map((x) =>
+      el("button", { type: "button", onclick: () => startReply(m, t(`approval.say.${x}`)) }, t(`approval.say.${x}.button`)))) : null,
+    status === "pending" ? el("div", { class: "card-note" }, t(canAnswer ? "approval.say.note" : "approval.reply", { who: from })) : null);
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
 // # headings, lists, web links and @names of bots here. Built from text nodes only,
@@ -721,7 +800,7 @@ function emptyView() {
   const first = S.agents.find((a) => inIds.has(a.id));
   const button = (label, onclick) => el("button", { type: "button", class: "primary", onclick }, label);
   if (first) return el("li", { class: "empty" }, face(first.handle, botHealth(first)), el("b", {}, t("empty.ready", { name: first.display_name })), el("p", {}, t("empty.ready.help")),
-    button(t("empty.hello.button", { handle: first.handle }), () => { $("body").value = t("empty.hello", { handle: first.handle }); $("body").focus(); }));
+    button(t("empty.hello.button", { handle: first.handle }), () => { $("body").value = t("empty.hello", { handle: first.handle }); bodyChanged(); $("body").focus(); }));
   if (S.agents.length) return el("li", { class: "empty" }, face(S.agents[0].handle), el("b", {}, t("empty.nobots")), el("p", {}, t("empty.nobots.help")),
     button(t("empty.nobots.button"), () => openSheet("channel-sheet")));
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.first")), el("p", {}, t("empty.first.help")), button(t("add.title"), openAdd));
@@ -761,19 +840,21 @@ function renderMessages() {
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const me = m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
-    // The same sender again within five minutes: no second face and name.
+    // The same sender again within five minutes: no second name, and the face only
+    // comes out when you scroll down beside it (see .msg.cont::before in style.css).
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
-      me ? null : el("span", { class: "avatar" }, cont ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
+    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
+      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
       el("div", { class: "msg-head" },
         el("span", { class: "who" }, m.sender_kind === "human" ? t(me ? "you" : "member") : agent ? agent.display_name : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         agent ? [" ", el("span", { class: "at" }, `@${agent.handle}`)] : null,
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         me ? replyButton(m) : null),
-      quoteView(m, above),
-      CARDS.includes(m.type) ? cardView(m) : m.body ? textView(m) : null,
+      quote,
+      CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
       me ? null : replyButton(m));
@@ -878,6 +959,7 @@ function fileCard(a, kind, href, broken = false) {
 // composer (file). File content never becomes part of this page: text goes in
 // as text, and PDF and Office files are drawn in a sandboxed frame without an origin.
 let viewing = 0, frameView = null;
+let stepLeaving = false; // our history step is being taken out, which takes the browser a moment
 const isPhoto = (kind, mime) => kind === "image" && !(mime === "image/heic" && noHeic);
 // Images of one message, or picked for one, open as a set to go through.
 const openPhoto = (a, all) => {
@@ -899,7 +981,7 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
   note(t("loading"));
   if (!$("viewer").open) {
     $("viewer").showModal();
-    history.pushState({ viewer: true }, ""); // so the phone's back button closes it
+    addViewerStep();
   }
   try {
     if (photo) {
@@ -953,12 +1035,18 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
     if (id === viewing) note(t(att ? "viewer.failed" : "viewer.unreadable"));
   }
 }
+// One step in the history while the viewer is open, so the phone's back button
+// closes it. The browser's forward button can lead back to an old one: use that.
+function addViewerStep() {
+  if (!history.state?.viewer) history.pushState({ viewer: true }, "");
+}
 function closeViewer() { // also stops a video, the frame and a download on its way
+  if ($("viewer").open) return; // opened again before the browser told us it was closed
   viewing++;
   clearTimeout(frameView?.slow);
   frameView = null;
   $("viewer-body").replaceChildren();
-  if (history.state?.viewer) history.back(); // closed some other way: take its step out again
+  if (history.state?.viewer && !stepLeaving) { stepLeaving = true; history.back(); } // closed some other way: take its step out again
 }
 // Pinch, double tap, wheel or click to zoom in and out; drag to look around, or
 // sideways to the next image when not zoomed in. A tap beside the image closes.
@@ -1118,6 +1206,7 @@ function renderFiles() {
   for (const [f, u] of thumbs) if (!S.files.includes(f)) { URL.revokeObjectURL(u); thumbs.delete(f); }
   const box = $("attach-list");
   box.hidden = !S.files.length;
+  renderSend();
   const picked = () => S.files.filter((f) => kindOf(storedType(f), f.name) === "image").map((f) => ({ name: f.name, size: f.size, kind: "image", file: f }));
   box.replaceChildren(...S.files.map((f) => {
     const kind = kindOf(storedType(f), f.name);
@@ -1156,7 +1245,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -1230,15 +1319,24 @@ async function loadChannel() {
   const approvals = asks.length ? await sb.from("approvals")
     .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
     .in("request_message_id", asks).then(must) : [];
+  const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
-  Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, assignments });
+  Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, decides, assignments });
+}
+// Approval requests are for the workspace's owner and admins.
+async function mayDecide() {
+  if (S.workspace.owner_id === S.session.user.id) return true;
+  try {
+    const [me] = must(await sb.from("workspace_members").select("role").eq("workspace_id", S.workspace.id).eq("user_id", S.session.user.id));
+    return ["owner", "admin"].includes(me?.role);
+  } catch { return false; } // the card then says to answer with a message
 }
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.assignments]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -1325,25 +1423,135 @@ async function openChannel(id, at = null) {
 const MAX_HITS = 50;
 const literal = (s) => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 let searching = 0;
+// state: how far the messages are ("" nothing to look for, "busy", "done" or
+// "failed"). on: the id of the row that Enter chooses. keep: the panel was left
+// for one of several messages, so the next time it still shows them.
+const search = { here: false, state: "", more: false, why: null, on: null, keep: false, caret: null, rows: new Map() };
+const typed = () => $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
+const channelName = (id = S.channelId) => S.channels.find((c) => c.id === id)?.name ?? "";
+// A finger presses the row it wants; the keyboard's search key then only
+// searches, so nothing is chosen before the arrow keys are used.
+const touch = !!globalThis.matchMedia?.("(hover: none)").matches;
 function openSearch() {
-  const name = () => S.channels.find((c) => c.id === S.channelId)?.name ?? "";
-  say($("search-here-name"), () => t("search.here", { channel: name() }));
+  if (!search.keep) clearSearch();
+  search.keep = false;
+  const box = $("body");
+  search.caret = document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
   openSheet("search-sheet");
-  $("search-text").focus(); $("search-text").select?.();
+  $("search-text").focus(); $("search-text").select();
   runSearch(); // again: there may be new messages, or another channel is open
 }
-function searchSoon() { clearTimeout(searchSoon.t); searchSoon.t = setTimeout(runSearch, 300); }
-async function runSearch() {
+// Closing gives the message box its focus back, but in Chrome the caret can
+// land at the start of the text.
+function caretBack() {
+  if (search.caret) $("body").setSelectionRange(...search.caret);
+  search.caret = null;
+}
+function clearSearch() {
   clearTimeout(searchSoon.t);
-  const id = ++searching, words = $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
-  const show = (hits, note) => { S.hits = hits; S.words = words; say($("search-note"), note); renderHits(); };
-  if (!words.length) { show([], () => t("search.hint")); return; }
+  searching++; // an answer that is still on its way is not wanted
+  Object.assign(S, { hits: [], words: [] });
+  Object.assign(search, { here: false, state: "", on: null, keep: false });
+  $("search-form").reset();
+  $("search-note").textContent = "";
+  for (const id of ["search-jumps", "search-results", "search-none"]) $(id).replaceChildren();
+  search.rows.clear();
+}
+// What is on the page is found at once, messages a moment later.
+function searchSoon() {
+  clearTimeout(searchSoon.t);
+  searching++;
+  S.hits = []; S.words = typed();
+  Object.assign(search, { state: S.words.length ? "busy" : "", on: null });
+  renderJumps(); renderHits();
+  $("search-body").scrollTop = 0;
+  if (S.words.length) searchSoon.t = setTimeout(findMessages, 300);
+}
+function runSearch() { searchSoon(); clearTimeout(searchSoon.t); return findMessages(); }
+async function findMessages() {
+  const id = ++searching, words = S.words;
+  if (!words.length) return;
   try {
-    const rows = must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: $("search-here").checked ? S.channelId : null, p_limit: MAX_HITS + 1 }));
+    const rows = must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
     if (id !== searching) return; // something else was typed meanwhile
-    const more = rows.length > MAX_HITS;
-    show(rows.slice(0, MAX_HITS), () => !rows.length ? t("search.none") : more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n: rows.length }));
-  } catch (err) { if (id === searching) show([], () => t("search.failed", { why: friendly(err) })); }
+    S.hits = rows.slice(0, MAX_HITS);
+    Object.assign(search, { state: "done", more: rows.length > MAX_HITS });
+  } catch (err) {
+    if (id !== searching) return;
+    Object.assign(search, { state: "failed", why: err });
+  }
+  renderHits(); // only these: what is above stays where it is
+}
+function setScope(here) { search.here = here; runSearch(); }
+
+// ---- what the panel can go to ----
+const inLocales = (key) => Object.values(LOCALES).map((l) => l.text[key]).join(" ");
+// Each is there when its own button on the page is. The words for finding it
+// are looked up in every language, whichever one the page is in.
+const ACTIONS = [
+  { id: "new", icon: "plus", button: "new-open", label: () => t("new.title"), words: () => inLocales("new.title") + inLocales("search.words.new"), common: true },
+  { id: "add", icon: "plus", button: "add-open", label: () => t("add.title"), words: () => inLocales("add.title") + inLocales("search.words.add"), common: true },
+  { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
+  ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
+  { id: "signout", icon: "out", button: "signout", label: () => t("side.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
+];
+// Latin letters count from the start of a word ("age" is not in "language").
+const hasWord = (text, word) => new RegExp((/^[a-z0-9]/i.test(word) ? "(?<![a-z0-9])" : "") + literal(word), "i").test(text);
+// The same text first, then what starts with it, then the rest.
+const closeness = (name) => { const n = name.toLowerCase(), q = S.words.join(" ").toLowerCase(); return n === q ? 0 : n.startsWith(q) ? 1 : 2; };
+const hasAll = (text) => S.words.every((w) => text.toLowerCase().includes(w.toLowerCase()));
+function foundChannels() {
+  if (S.words.length) return S.channels.filter((c) => hasAll(`#${c.name}`)).sort((a, b) => closeness(a.name) - closeness(b.name)).slice(0, 6);
+  // Someone who opens this wants to go elsewhere: where they are comes last.
+  return [...S.channels.filter((c) => c.id !== S.channelId).slice(0, 3), ...S.channels.filter((c) => c.id === S.channelId)];
+}
+const readiness = ({ online, cls }) => !online || cls === "bad" ? 2 : cls === "warn" ? 1 : 0;
+function foundBots() {
+  const bots = S.agents.filter((a) => hasAll(`${a.display_name} @${a.handle}`)).map((a) => ({ a, h: botHealth(a) }));
+  return bots.sort((x, y) => readiness(x.h) - readiness(y.h)).slice(0, S.words.length ? 6 : 4);
+}
+const foundActions = () => ACTIONS.filter((x) => !(x.button ? $(x.button).hidden : x.hidden())
+  && (S.words.length ? S.words.every((w) => hasWord(x.words(), w)) : x.common));
+
+// ---- drawing it ----
+// One row. `run` happens once the panel is closed, so the focus ends up where it leads.
+function row(id, run, ...kids) {
+  search.rows.set(id, run);
+  return el("div", { role: "option", id, class: "hit", "aria-selected": "false", onclick: () => choose(id), onmousemove: () => { if (search.on !== id && !onlyByHand(id)) pickHit(id); } }, kids);
+}
+function choose(id) {
+  const run = search.rows.get(id);
+  if (!run) return;
+  search.keep = id.startsWith("hit-m-");
+  closeSheet("search-sheet"); caretBack(); closeMenu();
+  run();
+}
+function group(id, title, rows, note) {
+  return rows.length || note ? [el("div", { role: "group", "aria-labelledby": `hits-${id}` },
+    el("div", { class: "hits-title", role: "presentation" }, el("span", { id: `hits-${id}` }, title), note ? el("span", {}, note) : null), rows)] : [];
+}
+function forget(prefixes) { for (const id of search.rows.keys()) if (prefixes.some((p) => id.startsWith(p))) search.rows.delete(id); }
+function renderJumps() {
+  forget(["hit-c-", "hit-b-", "hit-f-"]);
+  const here = new Set(botsHere().map((a) => a.id));
+  $("search-jumps").replaceChildren(...(search.here ? [] : [
+    ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => openChannel(c.id),
+      el("span", { class: "hit-icon", "aria-hidden": "true" }, "#"), el("span", { class: "hit-name" }, c.name),
+      c.id === S.channelId ? el("span", { class: "pill" }, t("search.current")) : null))),
+    // The button for a bot's page is an option too: a list may hold nothing else.
+    ...group("b", t("side.bots"), foundBots().map(({ a, h }) => {
+      const view = () => openBot(a.id), id = `hit-b-${a.id}`, inHere = here.has(a.id);
+      const main = row(id, inHere ? () => mention(a.handle) : view, face(a.handle, h),
+        el("span", { class: "hit-name" }, a.display_name, " ", el("span", { class: "muted" }, `${h.label} · @${a.handle}`)),
+        el("span", { class: "hit-do" }, t(inHere ? "search.mention" : "search.elsewhere")));
+      if (!inHere) return main;
+      search.rows.set(`${id}-view`, view);
+      return el("div", { class: "hit-pair", role: "presentation" }, main,
+        el("button", { type: "button", role: "option", "aria-selected": "false", class: "small-btn", "aria-label": t("search.view.label", { name: a.display_name }), onclick: () => choose(`${id}-view`) }, t("search.view")));
+    })),
+    ...group("f", t(S.words.length ? "search.actions" : "search.common"), foundActions().map((x) => row(`hit-f-${x.id}`, x.run ?? (() => $(x.button).click()),
+      el("span", { class: "hit-icon" }, icon(x.icon)), el("span", { class: "hit-name" }, x.label(), x.note ? [" ", el("span", { class: "muted" }, x.note())] : null)))),
+  ]));
 }
 // The part of the message around the first hit, with the words marked.
 function excerpt(body) {
@@ -1352,11 +1560,81 @@ function excerpt(body) {
   const from = Math.max(0, flat.search(new RegExp(any, "i")) - 24), to = from + 140;
   return [from ? "…" : null, ...flat.slice(from, to).split(new RegExp(`(${any})`, "gi")).map((part, i) => i % 2 ? el("mark", {}, part) : part), to < flat.length ? "…" : null];
 }
+// Today the time says enough, this year the day.
+function shortWhen(iso) {
+  if (dayOf(iso) === dayOf(Date.now())) return hhmm(iso);
+  return date(iso, new Date(iso).getFullYear() === new Date().getFullYear() ? { month: "numeric", day: "numeric" } : { dateStyle: "short" });
+}
+function senderFace(m) {
+  if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : t("member.letter"));
+  const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
+  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
+}
 function renderHits() {
-  $("search-results").replaceChildren(...S.hits.map((m) => el("li", {}, el("button", { type: "button", onclick: () => { closeSheet("search-sheet"); goTo(m); } },
-    el("span", { class: "hit-head" }, el("b", {}, senderName(m)), el("span", {}, `#${S.channels.find((c) => c.id === m.channel_id)?.name ?? ""}`),
-      el("span", { class: "when" }, date(m.created_at, { dateStyle: "short", timeStyle: "short" }))),
-    el("span", { class: "hit-text" }, excerpt(m.body))))));
+  forget(["hit-m-"]);
+  const { state, here } = search, n = S.hits.length;
+  const note = state === "busy" ? t("search.busy") : state === "failed" ? t("search.failed", { why: friendly(search.why) })
+    : !n ? null : search.more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n });
+  $("search-results").replaceChildren(...group("m", t("search.messages"), S.hits.map((m) => row(`hit-m-${m.id}`, () => goTo(m), senderFace(m),
+    el("span", { class: "hit-body" },
+      el("span", { class: "hit-head" }, el("b", {}, senderName(m)), el("span", { class: "pill" }, `#${channelName(m.channel_id)}`),
+        el("span", { class: "when", title: date(m.created_at, { dateStyle: "short", timeStyle: "short" }) }, shortWhen(m.created_at))),
+      el("span", { class: "hit-text" }, excerpt(m.body))))), note));
+
+  const nothing = state === "done" && !search.rows.size, ask = here && !state;
+  $("search-none").hidden = !nothing && !ask;
+  $("search-none").replaceChildren(...(ask ? [el("p", {}, t("search.ask", { channel: channelName() }))]
+    : nothing ? [icon("search"), el("p", {}, t("search.none", { words: $("search-text").value.trim() })),
+      el("button", { type: "button", onclick: () => { if (here) setScope(false); else emptySearch(); $("search-text").focus(); } }, t(here ? "search.widen" : "search.clear"))] : []));
+  $("search-list").hidden = nothing || ask;
+  $("search-text").setAttribute("aria-expanded", String(search.rows.size > 0));
+  $("search-text").placeholder = here ? t("search.placeholder.here", { channel: channelName() }) : t("search.placeholder");
+  $("search-clear").hidden = !$("search-text").value;
+  $("search-here").textContent = t("search.here", { channel: channelName() });
+  $("search-here").setAttribute("aria-pressed", String(here));
+  $("search-all").setAttribute("aria-pressed", String(!here));
+  // Said once the messages are in, not at every key.
+  if (state !== "busy") $("search-note").textContent = !state ? "" : nothing ? $("search-none").querySelector("p").textContent
+    : state === "failed" ? note : [t("search.count", { n: hitRows().length }), search.more ? note : ""].join(" ").trim();
+  // What was picked stays picked when the messages come in.
+  pickHit(search.rows.has(search.on) ? search.on : touch ? null : hitRows().find((r) => !onlyByHand(r.id))?.id ?? null);
+}
+function emptySearch() { $("search-text").value = ""; runSearch(); }
+// Signing out and changing the language: someone may be looking for messages with
+// these words and press Enter out of habit. Only the arrow keys or a press pick them.
+const onlyByHand = (id) => id === "hit-f-signout" || id.startsWith("hit-f-lang-");
+const hitRows = () => [...$("search-list").querySelectorAll(".hit")];
+function pickHit(id, show = false) {
+  search.on = id;
+  for (const r of hitRows()) r.setAttribute("aria-selected", String(r.id === id));
+  if (id) $("search-text").setAttribute("aria-activedescendant", id); else $("search-text").removeAttribute("aria-activedescendant");
+  if (!show) return;
+  if (hitRows()[0]?.id === id) $("search-body").scrollTop = 0; // its title too
+  else $(id).scrollIntoView({ block: "nearest" });
+}
+function searchKey(e) {
+  if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const ids = hitRows().map((r) => r.id), at = ids.indexOf(search.on), by = e.key === "ArrowDown" ? 1 : -1;
+    if (ids.length) pickHit(ids[at < 0 ? (by > 0 ? 0 : ids.length - 1) : (at + by + ids.length) % ids.length], true);
+    $("search-text").focus();
+  } else if (e.key === "Enter" && e.target === $("search-text")) {
+    e.preventDefault();
+    if (search.on) choose(search.on); else { runSearch(); if (touch) $("search-text").blur(); }
+  }
+}
+// Command-K on a Mac, where Ctrl-K cuts the rest of a line; Ctrl-K elsewhere.
+const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
+function searchShortcut(e) {
+  // A keyboard in another script may give its own letter for that key.
+  const k = e.key?.toLowerCase() === "k" || (e.code === "KeyK" && !/^[a-z]$/i.test(e.key));
+  if (!k || e.shiftKey || e.altKey || e.isComposing || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+  if (!S.session || $("app").hidden) return;
+  e.preventDefault();
+  if ($("search-sheet").open) closeSheet("search-sheet");
+  else if (!document.querySelector("dialog[open]")) openSearch(); // not over a question or a half-filled form
 }
 
 // ---------------------------------------------------------------------------
@@ -1364,7 +1642,7 @@ function renderHits() {
 // ---------------------------------------------------------------------------
 async function send(e) {
   e.preventDefault();
-  const body = $("body").value.trim();
+  const body = halfWidthAt($("body").value).trim();
   const files = S.files.slice(), replyTo = S.replyTo, channel_id = S.channelId; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || S.sending) return;
   const btn = $("send-btn");
@@ -1397,7 +1675,7 @@ async function send(e) {
     $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = files; renderFiles();
     toast(t("send.failed", { why: friendly(err) }));
   } finally {
-    S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy");
+    S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy"); renderSend();
   }
 }
 function openNewChannel() {
@@ -1617,7 +1895,7 @@ async function greet(channelId, handle) {
   closeMenu();
   connectDone();
   await openChannel(channelId);
-  $("body").value = t("add.greeting", { handle });
+  $("body").value = t("add.greeting", { handle }); bodyChanged();
   $("body").focus();
 }
 // Copy that works on phones too: the Clipboard API where allowed, otherwise
@@ -1668,7 +1946,7 @@ async function pairLookup(e) {
   } catch (err) { say($("pair-msg"), () => t("pair.notfound", { why: err.message })); }
 }
 async function pairApprove() {
-  const p = S.pending; if (!p) return;
+  const p = S.pending; if (!p || !$("pair-handle").reportValidity()) return;
   const channel_ids = [...document.querySelectorAll("#pair-channels input:checked")].map((i) => i.value);
   try {
     const r = await hub("/owner/pair/approve", {
@@ -1701,7 +1979,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=32").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=39").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -1751,7 +2029,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
-  endReply(); S.hits = []; renderHits(); $("search-form").reset(); // nothing of theirs is left for the next person
+  endReply(); clearSearch(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
   syncMenu(); showHome(true);
 }
@@ -1810,9 +2088,24 @@ $("viewer-close").addEventListener("click", () => $("viewer").close());
 $("viewer").addEventListener("close", closeViewer);
 $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
 if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
-window.addEventListener("popstate", () => { if ($("viewer").open && !history.state?.viewer) $("viewer").close(); });
+window.addEventListener("popstate", () => {
+  const ours = stepLeaving;
+  stepLeaving = false;
+  if (!$("viewer").open || history.state?.viewer) return;
+  if (ours) addViewerStep(); // opened again while the old step was going
+  else $("viewer").close();
+});
 $("body").addEventListener("input", bodyChanged);
-$("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
+$("body").addEventListener("keydown", (e) => {
+  if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
+  if (pickerKey(e)) e.preventDefault();
+  else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); }
+});
+$("body").addEventListener("compositionend", bodyChanged);
+$("body").addEventListener("click", renderPicker);
+$("body").addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) renderPicker(); });
+$("body").addEventListener("blur", closePicker);
+$("mention-list").addEventListener("mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
 $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
@@ -1840,9 +2133,20 @@ $("ask-yes").addEventListener("click", () => ask.answer?.(true));
 $("ask-no").addEventListener("click", () => ask.answer?.(false));
 for (const id of ["to-latest", "old-latest"]) $(id).addEventListener("click", toLatest);
 $("search-open").addEventListener("click", openSearch);
-$("search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); $("search-text").blur(); });
+$("search-form").addEventListener("submit", (e) => e.preventDefault());
 $("search-text").addEventListener("input", searchSoon);
-$("search-here").addEventListener("change", runSearch);
+$("search-all").addEventListener("click", () => setScope(false));
+$("search-here").addEventListener("click", () => setScope(true));
+$("search-clear").addEventListener("click", () => { emptySearch(); $("search-text").focus(); });
+$("search-close").addEventListener("click", () => closeSheet("search-sheet"));
+$("search-sheet").addEventListener("click", (e) => { if (e.target === $("search-sheet")) closeSheet("search-sheet"); });
+$("search-sheet").addEventListener("close", caretBack);
+$("search-sheet").addEventListener("keydown", searchKey);
+// Pressing something here leaves the cursor in the box, and a phone's keyboard as it was.
+$("search-sheet").addEventListener("mousedown", (e) => { if (e.target.closest("button, .hit")) e.preventDefault(); });
+document.addEventListener("keydown", searchShortcut);
+$("search-shortcut").textContent = mac ? "⌘K" : "Ctrl K";
+$("search-open").setAttribute("aria-keyshortcuts", mac ? "Meta+K" : "Control+K");
 // Stay at the newest message when the keyboard opens or the box grows; offer
 // the way back when reading further up.
 let stick = true;
@@ -1894,7 +2198,7 @@ onLang(() => {
   if (S.workspace && S.session) renderAll();
   renderFiles();
   renderReplyTo();
-  if (S.session) renderHits();
+  if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
   renderConnectPreview();
   showConnect();
 });

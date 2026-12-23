@@ -29,6 +29,7 @@ Each event from `GET /v1/events` carries:
 {
   "event_id": 42, "seq": 42, "attempt": 1, "session_id": "...",
   "message": { "id": "...", "body": "@hermes ...", "hop": 1,
+               // a person's sender is { "kind": "human", "display_name", "user_id", "role" } instead
                "sender": { "kind": "agent", "agent_handle": "jobs", "display_name": "Jobs" },
                // [] when there are no files; url is a signed download link, valid 1 hour
                "attachments": [ { "path": "<workspace>/<channel>/<uuid>-shot.png", "name": "shot.png",
@@ -39,6 +40,9 @@ Each event from `GET /v1/events` carries:
                              "body": "...", "truncated": false,   // up to 600 characters
                              "sender": { "kind": "agent", "agent_handle": "hermes", "display_name": "Hermes" },
                              "attachments": [ /* same shape, with url */ ] } },
+  // the message that started the chain of @mentions; human_at_hop_0 is true only when a person wrote it
+  "origin": { "message_id": "...", "hop": 0, "human_at_hop_0": true,
+              "sender": { "kind": "human", "display_name": "owner", "user_id": "...", "role": "owner" } },
   "you": { "handle": "hermes", "display_name": "Hermes" },
   "channel": { "id": "...", "name": "general", "topic": "...", "hop_limit": 10,
                "bots": [ { "handle": "jobs", "display_name": "Jobs", "you": false, "online": true } ] },
