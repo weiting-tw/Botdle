@@ -144,7 +144,8 @@ async function play(me) {
   look(from, from.home + from.x + 40, 0);
   for (const b of rest()) if (b.name !== "sleepy") lookAt(b, from);
   await wait(1500, me);
-  drop(dots); lookAhead(from); hop(from, 0, 6);
+  drop(dots, { opacity: 0 }, { duration: 120 }); lookAhead(from); hop(from, 0, 6);
+  await wait(130, me);
   // answers,
   const answer = say(from, "", s.answer);
   await wait(2300, me);
