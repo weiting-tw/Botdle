@@ -10,6 +10,7 @@ State lives in $FAKE_CLAUDE_DIR (sessions.json, calls.jsonl). $FAKE_CLAUDE_MODE:
   silent     success with an empty result
   slow       sleep 5 s before answering
   garbage    print something that is not JSON, exit 1
+$FAKE_CLAUDE_DENIED names a tool to report as refused (permission_denials).
 """
 import json
 import os
@@ -55,6 +56,8 @@ sid = resume or str(uuid.uuid4())
 turn = sessions.get(sid, 0) + 1
 sessions[sid] = turn
 sp.write_text(json.dumps(sessions))
+denied = os.environ.get("FAKE_CLAUDE_DENIED")
 last = prompt.strip().splitlines()[-1] if prompt.strip() else ""
 out({"type": "result", "subtype": "success", "is_error": False,
-     "result": "" if mode == "silent" else f"claude[{turn}] {last}", "session_id": sid})
+     "result": "" if mode == "silent" else f"claude[{turn}] {last}", "session_id": sid,
+     "permission_denials": [{"tool_name": denied, "tool_use_id": "t1", "tool_input": {}}] if denied else []})
