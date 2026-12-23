@@ -562,14 +562,14 @@ python3 connector/tests/test_macos_service.py             # 23 checks, offline (
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 193 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reply-search.test.mjs                                      # 110 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
-node side-preview.test.mjs                                # 51 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
+node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 ```
 

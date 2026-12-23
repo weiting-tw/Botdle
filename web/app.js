@@ -349,8 +349,10 @@ function botHealth(a) {
 const waitingFor = (c) => S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
 function renderBots() {
   const ul = $("bots"); ul.replaceChildren();
-  // A bot that stopped working is still noticed. A revoked one was stopped on purpose.
-  const folded = showFold("bots", S.agents.length, S.agents.filter((a) => liveConnector(a.id) && botHealth(a).cls === "bad").length);
+  // A bot that stopped working is still noticed, also one that hasn't come by for
+  // long. A revoked one was stopped on purpose.
+  const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.overdue); };
+  const folded = showFold("bots", S.agents.length, S.agents.filter(stopped).length);
   if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
   for (const a of folded ? [] : S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);

@@ -14,6 +14,7 @@ const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><
 const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
 for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
 globalThis.window = w;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } }); // Ctrl-K, on whatever computer this runs
 const $ = (id) => document.getElementById(id);
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -110,6 +111,13 @@ const fold = (id) => $(`${id}-fold`), isFolded = (id) => fold(id).getAttribute("
 const names = () => [...document.querySelectorAll("#channels .cname")].map((n) => n.textContent).join();
 check("a list folded last time starts folded, the other doesn't", isFolded("bots") && !$("bots").children.length && !isFolded("channels") && names() === "general,other", names());
 check("its heading says how many there are and that one isn't working", fold("bots").textContent.replace(/\s+/g, "") === "Bot1·1個有狀況", fold("bots").textContent);
+const conn = T.connectors[0], asItWas = { ...conn };
+const readAgain = async (change) => { Object.assign(conn, change); document.dispatchEvent(new w.Event("visibilitychange")); await wait(400); };
+await readAgain({ status: "connected", version: "other/1", last_heartbeat_at: iso(5 * 3600), last_poll_at: iso(5 * 3600) });
+check("so does one that hasn't come by for hours", fold("bots").textContent.replace(/\s+/g, "") === "Bot1·1個有狀況", fold("bots").textContent);
+await readAgain({ last_heartbeat_at: iso(), last_poll_at: iso() });
+check("but not one that has just been", fold("bots").textContent.replace(/\s+/g, "") === "Bot1", fold("bots").textContent);
+await readAgain({ version: undefined, ...asItWas });
 await press(fold("bots"));
 check("it unfolds, and that is remembered", !isFolded("bots") && $("bots").querySelectorAll(".bot").length === 1 && !fold("bots").querySelector(".fold-note").textContent && localStorage.getItem("botdle.folded") === null);
 await press(fold("channels"));
@@ -159,6 +167,27 @@ await press($("viewer-full"));
 check("and back to the side", place() === "beside" && $("viewer-body").querySelector("pre") === pre, place());
 await press($("viewer-full")); viewer.close(); await wait();
 check("closing it there closes it", place() === "closed" && !history.state?.viewer, place());
+// The close event comes a moment later, and so does the end of a step back.
+let backs = 0; const back = history.back.bind(history); history.back = () => { backs++; back(); };
+await press(card("plan.txt")); $("viewer-full").click(); viewer.close(); await wait();
+check("closed right after going to the full screen: one step back, not two", place() === "closed" && backs === 1 && !history.state?.viewer, `${place()} ${backs}`);
+delete history.back;
+for (const over of [false, true]) {
+  const where = over ? "over everything" : "beside";
+  await press(card("plan.txt")); if (over) await press($("viewer-full"));
+  if (over) { // beside the conversation: see the back button below
+    $("viewer-close").click(); card("notes.txt").click(); await wait(150);
+    check("over everything: another file opened right after closing stays", place() === "beside" && text().includes("notes.txt") && history.state?.viewer, `${place()} ${text()}`);
+    await press($("viewer-full"));
+    viewer.addEventListener("close", () => card("plan.txt").click(), { once: true }); // while the step is being taken out
+    $("viewer-close").click(); await wait(150);
+    check("over everything: and one opened a moment later", place() === "beside" && text().includes("plan.txt") && history.state?.viewer, `${place()} ${text()}`);
+  }
+  await press($("viewer-close")); await wait(150); history.forward(); await wait(150);
+  await press(card("plan.txt")); if (over) await press($("viewer-full"));
+  await press($("viewer-close")); await wait(150);
+  check(`${where}: opened after the forward button, closing leaves no step behind`, place() === "closed" && !history.state?.viewer, `${place()} ${JSON.stringify(history.state)}`);
+}
 await press(card("plan.txt"));
 check("the next file is beside the conversation again", place() === "beside", place());
 
