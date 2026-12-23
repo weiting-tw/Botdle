@@ -69,7 +69,7 @@ window.fetch = async (url, o) => {
     : p === "/owner/attachments/urls" ? { urls, expires_in: 3600 }
     : p === "/owner/connect" ? (() => { T.agents.push(agent("a9", b.handle, b.display_name)); T.channel_members.push({ id: "m9", kind: "agent", agent_id: "a9", channel_id: "c-general" });
         if (scene === "done") setTimeout(() => T.connectors.push(conn("k9", "a9", { paired_at: new Date().toISOString(), last_poll_at: new Date().toISOString() })), 50);
-        return { connect_code: "bdd_sample-code-only", agent: { handle: b.handle, display_name: b.display_name }, expires_at: new Date(Date.now() + 1800000).toISOString() }; })()
+        return { connect_code: "bdd_SAMPLE0not0a0real0code0123456789abcdefghijk", agent: { handle: b.handle, display_name: b.display_name }, expires_at: new Date(Date.now() + 1800000).toISOString() }; })()
     : p === "/owner/hosted-echo" ? { created: false } : { failed_events: 0 };
   return { ok: true, json: async () => out };
 };
