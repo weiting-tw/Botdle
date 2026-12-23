@@ -14,10 +14,10 @@
 // first one. The key n shows the next one; ?i=3 starts at the 4th. At the end,
 // n shows where things were on each still, as JSON, for compose.py.
 //
-// The phone is 390 x 700 CSS px at 2.2x, taller than a browser window: its
+// The phone is 390 x 760 CSS px at 2x, taller than a browser window: its
 // upper half is drawn at the left and its lower half at the right.
 import { SHOTS } from "./shots.js";
-const W = 390, H = 700, Z = 2.2, WIDE = [1180, 760, 1.3];
+const W = 390, H = 760, Z = 2, WIDE = [900, 680, 1.1];
 const metrics = {};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const web = new URL("../web/", location.href).href;
