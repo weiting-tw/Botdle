@@ -308,9 +308,9 @@ await new Promise((r) => setTimeout(r, 400));
 check("download links asked for the message with files", hubCalls.some(([u, b]) => u.endsWith("/owner/attachments/urls") && b.message_ids?.includes("msg5")));
 const last = [...d.querySelectorAll("#messages .msg")].pop();
 const img = last.querySelector(".attachments img");
-check("image shown inline from its signed link, opening full size in a new tab",
-  img && img.getAttribute("src") === signedUrls[P1] && img.alt === "首頁 shot.png" && img.parentElement.tagName === "A"
-  && img.parentElement.target === "_blank" && img.parentElement.rel.includes("noopener"), img && img.outerHTML);
+check("image shown inline from its signed link, as a button that opens it here",
+  img && img.getAttribute("src") === signedUrls[P1] && img.alt === "首頁 shot.png" && img.parentElement.tagName === "BUTTON"
+  && img.parentElement.getAttribute("aria-label") === "放大圖片 首頁 shot.png" && !last.querySelector(".attachments a"), img && img.outerHTML);
 const vid = last.querySelector(".attachments video");
 check("video shown with <video controls>", vid && vid.hasAttribute("controls") && vid.getAttribute("src") === signedUrls[P2], vid && vid.outerHTML);
 check("a link that is not this project's signed Storage URL is not used", !d.querySelector('[href^="javascript"], [src^="javascript"]')
@@ -408,6 +408,46 @@ frame = vbody.querySelector("iframe");
 fromFrame(frame, { type: "error", code: "password" });
 check("a PDF with a password says to download it", vbody.textContent.includes("有密碼") && !vbody.querySelector("iframe"), vbody.textContent);
 viewer.close();
+
+// --- images open over the chat
+const shots = [{ path: F(2, "a.png"), name: "a.png", mime: "image/png", size: 2048 }, { path: F(3, "n.pdf"), name: "n.pdf", mime: "application/pdf", size: 9 }, { path: F(4, "b.png"), name: "b.png", mime: "image/png", size: 4096 }];
+signedUrls = Object.fromEntries(shots.map((f) => [f.path, `${SIGN}${f.path}?token=one`]));
+stored[signedUrls[shots[1].path]] = stored[signedUrls[shots[1].path].replace("=one", "=two")] = enc.encode("%PDF");
+tables.messages.push({ id: "msg8", sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: shots });
+d.dispatchEvent(new w.Event("visibilitychange"));
+await wait(400);
+const photos = () => [...[...d.querySelectorAll("#messages .msg")].pop().querySelectorAll("button.photo")];
+const big = () => vbody.querySelector(".stage img"), size = () => d.getElementById("viewer-size").textContent;
+const kept = photos()[0];
+photos()[0].click(); await wait();
+check("an image opens in the viewer, on dark, with its name and download", viewer.open && viewer.classList.contains("dark") && big()?.getAttribute("src") === signedUrls[shots[0].path] && big().alt === "a.png"
+  && d.getElementById("viewer-name").textContent === "a.png" && d.getElementById("viewer-download").getAttribute("href").endsWith("&download=a.png"), vbody.innerHTML);
+check("images of one message are a set; other files are not in it", size() === "1 / 2 · 2 KB" && !vbody.querySelector(".turn.back") && vbody.querySelector(".turn.next")?.getAttribute("aria-label") === "下一張", size());
+vbody.querySelector(".turn.next").click(); await wait();
+check("the arrow shows the next image", big()?.alt === "b.png" && size() === "2 / 2 · 4 KB" && !vbody.querySelector(".turn.next"), size());
+{ const e = new w.Event("keydown"); e.key = "ArrowLeft"; viewer.dispatchEvent(e); } await wait();
+check("so do the arrow keys", big()?.alt === "a.png", big()?.alt);
+{ const e = new w.Event("click"); Object.defineProperty(e, "target", { value: vbody.querySelector(".stage") }); vbody.querySelector(".stage").onclick(e); } await wait();
+check("a tap beside the image closes it and takes its history step out", !viewer.open && vbody.children.length === 0 && !w.history.state?.viewer);
+check("the image in the chat is still the same one", photos()[0] === kept && kept.isConnected !== false);
+photos()[0].click(); await wait();
+check("opening adds a history step", w.history.state?.viewer === true);
+w.history.back(); await wait();
+check("the phone's back button closes the image", !viewer.open && !w.history.state?.viewer);
+photos()[0].click(); await wait();
+signedUrls = Object.fromEntries(shots.map((f) => [f.path, `${SIGN}${f.path}?token=two`]));
+big().dispatchEvent(new w.Event("error")); await wait(100);
+check("an expired link is signed again", big()?.getAttribute("src").endsWith("?token=two"), vbody.innerHTML);
+big().dispatchEvent(new w.Event("error")); await wait();
+check("failing with a new link too says to download it", !big() && vbody.textContent.includes("請下載") && !d.getElementById("viewer-download").hidden, vbody.textContent);
+viewer.close(); await wait();
+{
+  const pdf = [...d.querySelectorAll("#messages .msg")].pop().querySelector(".file-card button");
+  pdf.click(); await wait();
+  check("other files still open on white", viewer.open && !viewer.classList.contains("dark") && !big());
+  w.history.back(); await wait();
+  check("and the back button closes them too", !viewer.open && !w.history.state?.viewer);
+}
 
 uploads.length = 0;
 const picked = [new File(["# hi"], "筆記.md", { type: "" }), new File(["%PDF"], "報告.pdf", { type: "application/pdf" }), new File(["PK"], "a.zip", { type: "application/zip" })];
