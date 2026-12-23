@@ -3,7 +3,9 @@
     python3 connector/tests/test_discussion.py
 """
 import importlib.util
+import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -148,6 +150,65 @@ def main():
           and not (Path(tmp) / "cfg" / "drop.json").exists() and st2.token == "bdl_mocktoken",
           r.stdout[-300:] + r.stderr[-300:])
     srv2.shutdown()
+
+    # Losing the connection does not waste the code. Each hub call tries three times by itself.
+    st3 = State(auto_approve=True)
+    srv3, url3 = serve(st3)
+    st3.pair_calls = ["cut"] * 4
+    r = run_bot(env, "pair", "--profile", "n1", "--name", "N", "--hub", url3)
+    check("pair goes on waiting when the connection drops, with the same code",
+          r.returncode == 0 and r.stdout.count("連線中斷") == 1 and st3.pair_starts == 1 and (Path(tmp) / "cfg" / "n1.json").exists(),
+          r.stdout[-300:] + r.stderr[-300:])
+    waiting = Path(tmp) / "cfg" / "n2.pending.json"
+
+    def leave(left):  # a code from before, approved meanwhile
+        st3.pairings["bdd_left"] = {"status": "approved"}
+        waiting.write_text(json.dumps({"hub": url3, "device_code": "bdd_left", "user_code": "BCDF-GHJK", "name": "N",
+                                       "capabilities": [], "interval": 0.2, "expires_at": time.time() + left}))
+
+    for how in (("--finish",), ("--name", "N")):
+        leave(200)
+        st3.pair_calls = ["cut"] * 3
+        r = run_bot(env, "pair", "--profile", "n2", *how, "--hub", url3)
+        check(f"pair {how[0]} without a connection says so and keeps the code (exit 1)",
+              r.returncode == 1 and "連不上 hub" in r.stdout and "Traceback" not in r.stderr and waiting.exists(), r.stdout[-200:] + r.stderr[-300:])
+    r = run_bot(env, "pair", "--profile", "n2", "--finish", "--hub", url3)
+    check("the next try gets the credential with it", r.returncode == 0 and (Path(tmp) / "cfg" / "n2.json").exists(), r.stdout[-300:])
+    leave(-28)
+    st3.pairings["bdd_left"]["status"] = "pending"
+    st3.pair_calls = [None] + ["cut"] * 3
+    r = run_bot(env, "pair", "--profile", "n2", "--name", "N", "--hub", url3)
+    check("time runs out while there is no connection: the code is kept, it may be approved (exit 1)",
+          r.returncode == 1 and "配對碼還留著" in r.stdout and waiting.exists(), r.stdout[-300:] + r.stderr[-300:])
+    leave(-29)
+    st3.pairings["bdd_left"]["status"] = "pending"
+    r = run_bot(env, "pair", "--profile", "n2", "--name", "N", "--hub", url3)
+    check("time runs out with a connection: expired, the code is gone (exit 2)",
+          r.returncode == 2 and "已過期" in r.stdout and not waiting.exists(), r.stdout[-300:] + r.stderr[-300:])
+    for status in ("expired", "cancelled"):
+        leave(200)
+        st3.pairings["bdd_left"]["status"] = status
+        r = run_bot(env, "pair", "--profile", "n2", "--finish", "--hub", url3)
+        check(f"a code that is {status} is not tried again (exit 2)", r.returncode == 2 and not waiting.exists(), r.stdout[-200:])
+    leave(200)
+    st3.pairings["bdd_left"]["status"] = "pending"
+    st3.pair_calls = [None, "error", "cut"]
+    r = run_bot(env, "pair", "--profile", "n2", "--name", "N", "--hub", url3)
+    check("an error the hub answers with is shown, not waited out",
+          r.returncode == 1 and "500 internal" in r.stderr and st3.pair_calls == ["cut"], r.stdout[-200:] + r.stderr[-300:])
+    leave(200)
+    st3.pairings["bdd_left"]["status"] = "pending"
+    st3.pair_calls = []
+    p = subprocess.Popen([sys.executable, "-I", "-u", str(BOT), "pair", "--profile", "n2", "--name", "N", "--hub", url3],
+                         env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         # a shell that runs the tests in the background has Ctrl+C turned off
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
+    p.stdout.readline(); time.sleep(1.5)
+    srv3.shutdown(); srv3.server_close()
+    p.send_signal(signal.SIGINT)
+    out, err = p.communicate(timeout=60)
+    check("Ctrl+C without a connection: cancelled, no traceback (exit 130)",
+          p.returncode == 130 and "已取消配對" in out and "Traceback" not in err and not waiting.exists(), out[-200:] + err[-300:])
 
     # run --once: handle what is waiting, then exit without going offline
     e1 = st.post_human("@echo first")
