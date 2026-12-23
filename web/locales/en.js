@@ -541,6 +541,8 @@ export default {
     "file.toobig": "{name} is too big. The limit for this type is {n} MB",
     "file.toomany": "You can attach up to 10 files to a message",
     "viewer.close": "Close preview",
+    "viewer.full": "Full screen",
+    "viewer.side": "Back to the side",
     "viewer.prev": "Previous image",
     "viewer.next": "Next image",
     "viewer.cannot": "This browser can't preview this format, but you can still send it for others to download.",

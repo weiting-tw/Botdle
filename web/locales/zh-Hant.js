@@ -541,6 +541,8 @@ export default {
     "file.toobig": "{name} 太大：這種檔案最多 {n} MB",
     "file.toomany": "一則訊息最多 10 個附件",
     "viewer.close": "關閉預覽",
+    "viewer.full": "全螢幕",
+    "viewer.side": "放回右側",
     "viewer.prev": "上一張",
     "viewer.next": "下一張",
     "viewer.cannot": "這個瀏覽器不能預覽這種格式，但還是可以傳出去，對方可以下載。",
