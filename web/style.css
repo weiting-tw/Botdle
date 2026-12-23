@@ -571,7 +571,7 @@ kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--l
 @keyframes rise { from { transform: translateY(40px); opacity: .4; } }
 @media (min-width: 761px) {
   #login { flex-direction: row; } #login-art { --s1: clamp(76px, 10vw, 132px); --s2: clamp(60px, 8vw, 106px); --s3: clamp(46px, 6vw, 80px); max-height: none; gap: clamp(10px, 2.4vw, 36px); padding: 0 0 max(60px, 38vh); }
-  #login-card { width: min(480px, 46%); min-height: max-content; padding: 56px; border-radius: 0; align-content: center; }
+  #login-card { width: min(480px, 46%); align-self: flex-start; min-height: 100%; padding: 56px; border-radius: 0; align-content: center; }
 }
 /* In the installed app nothing of the browser lies over the notch, the round
    corners and the bar at the bottom. In a browser these are 0 as a rule. */
