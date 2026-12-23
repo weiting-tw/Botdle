@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>Botdle preview</title>
+<style>body{margin:0;background:#dcdcd8;font:600 19px/1.2 sans-serif;color:#222}#r{display:flex;gap:24px;padding:14px 20px;align-items:flex-start}#r.col{flex-direction:column}figure{margin:0}figcaption{margin:0 0 12px}
+.b{overflow:hidden;border-radius:18px;background:#fff}iframe{border:0;transform-origin:0 0;display:block}pre{font:12px/1.4 monospace;white-space:pre-wrap;padding:12px}</style><div id="r"></div>
+<script>
+// Pictures: ?s=chat,menu&l=zh-Hant,en&w=390&h=844&z=1. Check: ?check=360,390,1200&l=en lists text that is cut off or sticks out.
+const q=new URLSearchParams(location.search),w=+(q.get("w")||390),h=+(q.get("h")||844),z=+(q.get("z")||1),L=(q.get("l")||"zh-Hant").split(",");
+const r=document.getElementById("r");if(q.get("col"))r.className="col";const cap={"zh-Hant":"繁體中文",en:"English"};
+const ALL="login,sent,first,empty,chat,top,stuck,steps,files,menu,bot,coder,keeper,add,name,code,cmd,done,mcp,pair,settings,channel,ask,docx,xlsx,pptx,pdf,consent".split(",");
+const src=(s,l)=>s==="consent"?`page/oauth/consent/index.html?authorization_id=x&lang=${l}`:`page/index.html?${s.replace(/[+]/g,"&").replace(/[|]/g,",")}&lang=${l}`;
+const make=(s,l,w,h,z=1)=>{const b=document.createElement("div"),i=document.createElement("iframe");b.className="b";b.setAttribute("aria-hidden","true");b.style.width=w*z+"px";b.style.height=h*z+"px";i.style.width=w+"px";i.style.height=h+"px";i.style.transform=`scale(${z})`;i.src=src(s,l);b.append(i);return b};
+if(!q.get("check"))setTimeout(()=>{for(const s of (q.get("s")||"chat").split(","))for(const l of L){const f=document.createElement("figure"),c=document.createElement("figcaption");c.textContent=cap[l];f.append(c,make(s,l,w,h,z));r.append(f)}},2500);
+else (async()=>{const out=[],wait=(ms)=>new Promise((k)=>setTimeout(k,ms));document.title="checking";
+const jobs=[];for(const wd of q.get("check").split(","))for(const l of L)for(const s of (q.get("s")?.split(",")??ALL))jobs.push([+wd,l,s]);
+const one=async([wd,l,s])=>{const b=make(s,l,wd,wd>760?800:780);b.style.position="absolute";b.style.left="0";b.style.top="0";b.style.opacity=".01";document.body.append(b);const i=b.firstChild;
+for(let n=0;n<60;n++){await wait(150);try{if(i.contentDocument.documentElement.dataset.ready)break;if(s==="consent"&&n>12)break}catch{}}
+await wait(500);const d=i.contentDocument,W=i.contentWindow;let seen=0;
+for(const n of d.querySelectorAll("body *")){if(n.closest(".sr,script,option,#mention-chips,#attach-list"))continue;const own=[...n.childNodes].some((c)=>c.nodeType===3&&c.data.trim());if(!own)continue;const g=n.getBoundingClientRect();if(!g.width||!g.height)continue;const st=W.getComputedStyle(n);if(st.visibility==="hidden")continue;
+const p=n.closest("button,.pill,.card,.sheet,.msg,.member,#sidebar,#login-card,main")?.getBoundingClientRect();seen++;
+const range=d.createRange();range.selectNodeContents(n);const t=range.getBoundingClientRect(),name=`${n.localName}${n.id?"#"+n.id:""}${n.className?"."+String(n.className).split(" ").join("."):""}`,txt=n.textContent.trim().slice(0,70);
+if(n.scrollWidth>n.clientWidth+1&&st.overflow!=="visible"&&!/auto|scroll/.test(st.overflowX))out.push(`${wd} ${l} ${s} CUT ${name}: ${txt}`);
+else if(!n.closest(".i,pre,code")&&(t.right>wd+1||t.left<-1))out.push(`${wd} ${l} ${s} OFFSCREEN ${name}: ${txt}`);
+else if(p&&(t.right>p.right+1||t.left<p.left-1))out.push(`${wd} ${l} ${s} OUT ${name}: ${txt}`);
+if(n.localName==="button"&&t.height>n.clientHeight+1)out.push(`${wd} ${l} ${s} TALL ${name}: ${txt}`)}
+if(!d.documentElement.dataset.ready&&s!=="consent")out.push(`${wd} ${l} ${s} NOT READY`);if(!seen)out.push(`${wd} ${l} ${s} EMPTY`);b.remove()};
+const next=async()=>{while(jobs.length){const j=jobs.shift();try{await one(j)}catch(e){out.push(j.join(" ")+" ERROR "+e.message)}}};
+await Promise.all(Array.from({length:6},next));const p=document.createElement("pre");p.id="out";p.textContent=out.join("\n")||"nothing found";document.body.append(p);document.title="checked"})();
+</script>
