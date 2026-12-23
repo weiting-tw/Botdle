@@ -1,3 +1,4 @@
+import { FILES } from "./files.js";
 // Sample data only: a stand-in for supabase-js and the hub, for looking at the page.
 const q = new URLSearchParams(location.search), scene = q.get("scene") || "chat", EN = q.get("lang") === "en", L = (zh, en) => (EN ? en : zh);
 export const SUPABASE_URL = new URL("../mock", import.meta.url).href;
@@ -65,6 +66,8 @@ const real = window.fetch.bind(window);
 window.fetch = async (url, o) => {
   url = String(url);
   if (url.endsWith("/connector/botdle.py")) return new Response('VERSION = "botdle-py/0.10.0"\n');
+  const file = url.match(/attachments\/sample\.(\w+)\?/);
+  if (file && FILES[file[1]]) return new Response(Uint8Array.from(atob(FILES[file[1]]), (c) => c.charCodeAt(0)));
   if (!url.startsWith(HUB_API)) return real(url, o);
   const p = url.slice(HUB_API.length), b = JSON.parse(o.body || "{}");
   const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments ?? []).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path.includes("/9-") ? a.name : "sample.csv"}?token=1`]));
