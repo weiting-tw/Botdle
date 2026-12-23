@@ -213,7 +213,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* The same sender again: the face waits behind this until you scroll past the
    start, so there is one face to a run of messages. */
 .msg.cont.talk > .avatar { grid-row: 1; } .msg.cont.talk.quoted > .avatar { grid-row: 2; }
-.msg.cont.talk:not(.me)::before { content: ""; grid-area: 1 / 1; align-self: start; z-index: 1; height: calc(var(--over) + var(--face) + var(--under)); margin-right: calc(-1 * var(--gap)); background: var(--paper); }
+.msg.cont.talk:not(.me)::before { content: ""; grid-area: 1 / 1; align-self: start; z-index: 1; height: calc(var(--over) + var(--face) + var(--under)); margin: 0 calc(-1 * var(--gap)) 0 -2px; background: var(--paper); }
 .msg.cont.talk.quoted:not(.me)::before { grid-row: 2; }
 .msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; line-height: 1.4; margin-bottom: 2px; }
 .msg .who { font-weight: 650; }
