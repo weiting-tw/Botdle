@@ -189,7 +189,8 @@ await new Promise((r) => setTimeout(r, 50));
 check("ticking it calls the owner endpoint for that bot", hubCalls.some(([u, b]) => u.endsWith("/owner/agents/a4/human-only") && b.human_only === true));
 check("and says how many waiting messages failed", d.getElementById("toast").textContent.includes("@orca") && d.getElementById("toast").textContent.includes("2 則"), d.getElementById("toast").textContent);
 workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
-await new Promise((r) => setTimeout(r, 300));
+d.dispatchEvent(new w.Event("visibilitychange")); // read again: the read after the tick may have been before this
+await new Promise((r) => setTimeout(r, 400));
 check("someone who is not the owner sees the label but no setting", row("orca").textContent.includes("只聽真人") && !sheet("orca").querySelector("input.human-only"), row("orca").textContent);
 workspace.owner_id = U;
 check("channel settings are closed until their button is pressed", !d.getElementById("channel-sheet").open);
@@ -357,7 +358,8 @@ check("a text-only message carries no attachments field", !("attachments" in ins
 const wait = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 const viewer = d.getElementById("viewer"), vbody = d.getElementById("viewer-body");
 viewer.showModal ??= function () { this.open = true; }; // jsdom has no showModal
-viewer.close ??= function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
+// As in a browser, the event comes a moment after the dialog is closed.
+viewer.close ??= function () { if (!this.open) return; this.open = false; setTimeout(() => this.dispatchEvent(new w.Event("close"))); };
 const F = (n, name) => `ws1/ch1/${String(n).repeat(8)}-1111-1111-1111-111111111111-${name}`;
 const files = [
   { path: F(5, "a.pdf"), name: "合約 #1&2.pdf", mime: "application/pdf", size: 3 << 20 },
@@ -385,7 +387,7 @@ cards[1].querySelector("button").click(); await wait();
 check("HTML is previewed as its source, not run", viewer.open && vbody.querySelector("pre")?.textContent.startsWith("<script>alert(1)") && vbody.textContent.includes("中文")
   && !vbody.querySelector("script, img, iframe"), vbody.innerHTML);
 check("the viewer offers the download", !d.getElementById("viewer-download").hidden && d.getElementById("viewer-download").getAttribute("href").includes("&download=x.html"));
-viewer.close();
+viewer.close(); await wait();
 check("closing the viewer drops the content", !viewer.open && vbody.children.length === 0);
 cards[2].querySelector("button").click(); await wait();
 check("a Big5 text file is readable", vbody.querySelector("pre")?.textContent === "中文", vbody.textContent);
@@ -441,6 +443,24 @@ photos()[0].click(); await wait();
 check("opening adds a history step", w.history.state?.viewer === true);
 w.history.back(); await wait();
 check("the phone's back button closes the image", !viewer.open && !w.history.state?.viewer);
+w.history.forward(); await wait();
+photos()[0].click(); await wait();
+{ const steps = w.history.length; w.history.back(); await wait();
+  check("it also does after the forward button was used", !viewer.open && !w.history.state?.viewer && steps === w.history.length, `${viewer.open} ${JSON.stringify(w.history.state)}`); }
+w.history.pushState({ here: true }, ""); // where the page was: closing must not go back past it
+photos()[0].click(); await wait();
+{ const steps = w.history.length;
+  viewer.close(); photos()[1].click(); await wait();
+  check("an image opened right after closing one is shown", viewer.open && big()?.alt === "b.png" && w.history.state?.viewer === true, vbody.innerHTML);
+  viewer.addEventListener("close", () => photos()[0].click(), { once: true });
+  viewer.close(); await wait();
+  check("so is one opened while the step of the last is taken out", viewer.open && big()?.alt === "a.png" && w.history.state?.viewer === true, vbody.innerHTML);
+  viewer.addEventListener("close", () => { photos()[0].click(); viewer.close(); }, { once: true });
+  viewer.close(); await wait();
+  check("and closing that at once takes out one step, not two", !viewer.open && w.history.state?.here && steps === w.history.length);
+  photos()[0].click(); await wait();
+  w.history.back(); await wait();
+  check("after which the back button still closes it", !viewer.open && !w.history.state?.viewer); }
 photos()[0].click(); await wait();
 signedUrls = Object.fromEntries(shots.map((f) => [f.path, `${SIGN}${f.path}?token=two`]));
 big().dispatchEvent(new w.Event("error")); await wait(100);
@@ -640,11 +660,12 @@ await fail("a.mov");
 check("a format the browser can't play becomes a card with the reason and a download", !media("a.mov") && of("IMG_1.MOV")?.textContent.includes("播不了") && !!of("IMG_1.MOV").querySelector("a.file-dl"), of("IMG_1.MOV")?.outerHTML);
 await fail("c.heic"); await fail("c.heic");
 check("a picture the browser can't show does too", !media("c.heic") && of("IMG_3.HEIC")?.textContent.includes("顯示不了"));
+const pictureWidth = (part, value) => Object.defineProperty(media(part), "videoWidth", { value, configurable: true }); // jsdom plays nothing
 await show({ path: P(6, "hevc.mp4"), name: "hevc.mp4", mime: "video/mp4", size: 99 });
-media("hevc.mp4").videoWidth = 0; media("hevc.mp4").dispatchEvent(new w.Event("loadedmetadata")); await wait();
+pictureWidth("hevc.mp4", 0); media("hevc.mp4").dispatchEvent(new w.Event("loadedmetadata")); await wait();
 check("a video with sound but no picture is not left as a black box", !media("hevc.mp4") && of("hevc.mp4")?.textContent.includes("播不了"));
 await show({ path: P(7, "ok.mp4"), name: "ok.mp4", mime: "video/mp4", size: 99 });
-await fail("ok.mp4"); media("ok.mp4").videoWidth = 640; media("ok.mp4").dispatchEvent(new w.Event("loadedmetadata")); await fail("ok.mp4");
+await fail("ok.mp4"); pictureWidth("ok.mp4", 640); media("ok.mp4").dispatchEvent(new w.Event("loadedmetadata")); await fail("ok.mp4");
 check("a link that expires again after working doesn't count as a bad format", !!media("ok.mp4"));
 
 check("an old .doc is download only", !of("舊.doc").querySelector("button") && of("舊.doc").textContent.includes("不能預覽"));

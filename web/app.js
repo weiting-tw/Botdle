@@ -946,6 +946,7 @@ function fileCard(a, kind, href, broken = false) {
 // composer (file). File content never becomes part of this page: text goes in
 // as text, and PDF and Office files are drawn in a sandboxed frame without an origin.
 let viewing = 0, frameView = null;
+let stepLeaving = false; // our history step is being taken out, which takes the browser a moment
 const isPhoto = (kind, mime) => kind === "image" && !(mime === "image/heic" && noHeic);
 // Images of one message, or picked for one, open as a set to go through.
 const openPhoto = (a, all) => {
@@ -967,7 +968,7 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
   note(t("loading"));
   if (!$("viewer").open) {
     $("viewer").showModal();
-    history.pushState({ viewer: true }, ""); // so the phone's back button closes it
+    addViewerStep();
   }
   try {
     if (photo) {
@@ -1021,12 +1022,18 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
     if (id === viewing) note(t(att ? "viewer.failed" : "viewer.unreadable"));
   }
 }
+// One step in the history while the viewer is open, so the phone's back button
+// closes it. The browser's forward button can lead back to an old one: use that.
+function addViewerStep() {
+  if (!history.state?.viewer) history.pushState({ viewer: true }, "");
+}
 function closeViewer() { // also stops a video, the frame and a download on its way
+  if ($("viewer").open) return; // opened again before the browser told us it was closed
   viewing++;
   clearTimeout(frameView?.slow);
   frameView = null;
   $("viewer-body").replaceChildren();
-  if (history.state?.viewer) history.back(); // closed some other way: take its step out again
+  if (history.state?.viewer && !stepLeaving) { stepLeaving = true; history.back(); } // closed some other way: take its step out again
 }
 // Pinch, double tap, wheel or click to zoom in and out; drag to look around, or
 // sideways to the next image when not zoomed in. A tap beside the image closes.
@@ -2044,7 +2051,13 @@ $("viewer-close").addEventListener("click", () => $("viewer").close());
 $("viewer").addEventListener("close", closeViewer);
 $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
 if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
-window.addEventListener("popstate", () => { if ($("viewer").open && !history.state?.viewer) $("viewer").close(); });
+window.addEventListener("popstate", () => {
+  const ours = stepLeaving;
+  stepLeaving = false;
+  if (!$("viewer").open || history.state?.viewer) return;
+  if (ours) addViewerStep(); // opened again while the old step was going
+  else $("viewer").close();
+});
 $("body").addEventListener("input", bodyChanged);
 $("body").addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
