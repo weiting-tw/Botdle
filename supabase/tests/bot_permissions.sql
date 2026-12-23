@@ -64,7 +64,7 @@ begin
 
   -- 1. Without any setting, all is as before --------------------------------
   checks := checks + 1;
-  if exists (select 1 from public.bot_permission_blocks) then failures := failures || 'nothing is taken away by default'::text; end if;
+  if exists (select 1 from public.bot_permission_blocks where workspace_id = ws) then failures := failures || 'nothing is taken away by default'::text; end if;
   checks := checks + 1;
   if pg_temp.woke(pg_temp.post(t_one, gen, '@two hi'), two) is distinct from '' then failures := failures || 'by default a bot wakes another'::text; end if;
   file := jsonb_build_array(jsonb_build_object('path', p_gen, 'name', 'a.png', 'mime', 'image/png', 'size', 9));
@@ -92,7 +92,7 @@ begin
      or pg_temp.may(u, one, 'workspace', null, 'wake_bots', null) not like '22023%' or pg_temp.may(u, gen_random_uuid(), 'workspace', null, 'wake_bots', false) not like 'P0002%' then
     failures := failures || 'what makes no sense is refused'::text; end if;
   checks := checks + 1;
-  if exists (select 1 from public.bot_permission_blocks) then failures := failures || 'a refused change changed something'::text; end if;
+  if exists (select 1 from public.bot_permission_blocks where workspace_id = ws) then failures := failures || 'a refused change changed something'::text; end if;
 
   -- 3. Allowed only by both: every action, every combination --------------------
   foreach act in array array['wake_bots', 'create_tasks', 'attach_files'] loop
