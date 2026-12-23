@@ -176,7 +176,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg.cont .msg-head { display: none; }
 .msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg .text pre { margin: 8px 0; }
-.msg .text .item { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .35em; }
+.msg .text .item { display: grid; grid-template-columns: minmax(1.1em, auto) minmax(0, 1fr); column-gap: .35em; font-variant-numeric: tabular-nums; }
 .msg .text :not(pre) > code { background: var(--mist); padding: 2px 5px; border-radius: 6px; }
 .msg .text a { color: var(--accent); }
 .msg .text .at-bot { color: var(--accent); font-weight: 550; }
@@ -193,8 +193,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #messages .empty .face { --s: 84px; margin-bottom: 8px; }
 #messages .empty b { color: var(--text); font-size: 20px; }
 #messages .empty p { max-width: 22em; }
-#to-latest { position: absolute; left: 50%; bottom: 148px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; min-height: 40px; border-radius: 99px; background: var(--ink); border: 0; color: #fff; font-size: 14px; box-shadow: 0 4px 16px rgba(25, 26, 46, .25); }
-#to-latest .i { width: 18px; height: 18px; }
+#to-latest { position: absolute; right: 16px; bottom: 142px; display: grid; place-items: center; width: 44px; padding: 0; border-radius: 99px; background: var(--ink); border: 0; color: #fff; box-shadow: 0 4px 16px rgba(25, 26, 46, .25); }
 
 /* Where a message is with each bot. */
 .chain { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.5; }
