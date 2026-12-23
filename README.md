@@ -565,7 +565,7 @@ python3 connector/tests/test_install.py                   # 62 checks, offline (
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
-node reply-search.test.mjs                                      # 110 checks: replying, searching or jumping, @all
+node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
