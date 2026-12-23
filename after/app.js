@@ -472,9 +472,18 @@ function renderMentionChips(inBots) {
       face(a.handle, h), `@${a.handle}`, el("span", { class: "sr" }, `（${h.label}）`)));
   }
 }
+// The box grows with its text; browsers without field-sizing need a hand.
+const growsAlone = !!globalThis.CSS?.supports?.("field-sizing", "content");
+function fitBody() {
+  if (growsAlone) return;
+  const t = $("body");
+  t.style.height = "auto";
+  if (t.value) t.style.height = `${t.scrollHeight}px`;
+}
 function mention(handle) {
   const t = $("body");
   if (!new RegExp(`@${handle}(\\s|$)`).test(t.value)) t.value += (t.value && !t.value.endsWith(" ") ? " " : "") + `@${handle} `;
+  fitBody();
   t.focus();
 }
 async function saveHopLimit(ch, inp) {
@@ -1104,7 +1113,7 @@ async function send(e) {
   if ((!body && !files.length) || S.sending) return;
   const btn = $("send-btn");
   S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
-  $("body").value = ""; S.files = []; renderFiles();
+  $("body").value = ""; fitBody(); S.files = []; renderFiles();
   renderMessages.first = true; // your own message: always scroll down to it
   try {
     // Same flow as a bot: ask the hub for an upload slot, upload, then name
@@ -1127,7 +1136,7 @@ async function send(e) {
     }));
     refreshSoon();
   } catch (err) {
-    $("body").value = body; S.files = files; renderFiles();
+    $("body").value = body; fitBody(); S.files = files; renderFiles();
     toast(`送出失敗：${friendly(err)}`);
   } finally {
     S.sending = false; btn.disabled = false; btn.textContent = "送出"; btn.classList.remove("busy");
@@ -1492,6 +1501,7 @@ $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
 $("viewer-close").addEventListener("click", () => $("viewer").close());
 $("viewer").addEventListener("close", closeViewer);
+$("body").addEventListener("input", fitBody);
 $("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
 $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
