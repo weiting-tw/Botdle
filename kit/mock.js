@@ -1,12 +1,12 @@
 // Sample data only: a stand-in for supabase-js and the hub, for looking at the page.
 if (location.search.includes("look=line")) document.head.insertAdjacentHTML("beforeend", "<style>.msg:not(.me) > .text { background: #fff !important; border: 1px solid #e2e4ea; } .msg:not(.me) > .text :not(pre) > code, .msg:not(.me) > .text pre { background: #f4f5f7 !important; }</style>");
 const LOOK = {
-  head: `.msg:not(.me, .cont) > .msg-head { grid-column: 1 / -1 !important; grid-row: 1; position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 7px 0 6px 36px; align-items: center; }
-    .msg:not(.me, .cont) > .avatar { grid-row: 1; position: sticky; top: 9px; z-index: 3; align-self: center; }
+  head: `.msg:not(.me, .cont) > .msg-head { grid-column: 1 / -1 !important; grid-row: 1; position: sticky; top: -16px; z-index: 2; background: var(--paper); padding: 9px 0 6px 36px; align-items: center; }
+    .msg:not(.me, .cont) > .avatar { grid-area: 1 / 1; position: sticky; top: -8px; z-index: 3; align-self: center; margin-top: 3px; }
     .msg:not(.me) > .text { margin-top: 0 !important; }`,
   side: `.msg:not(.me) > :not(.avatar) { grid-column: 2 !important; } .msg:not(.me) > .msg-head { grid-row: 1; }
-    .msg:not(.me, .cont) > .avatar { grid-row: 2; align-self: start; position: sticky; top: 14px; margin: 9px 0 6px; }
-    .msg:not(.me, .cont) > .avatar::after { content: ""; position: absolute; left: 100%; top: 50%; margin: -7px 0 0 1px; border: 7px solid transparent; border-right-color: #f1f2f6; border-left: 0; }
+    .msg:not(.me, .cont) > .avatar { grid-row: 2; align-self: start; position: sticky; top: -2px; margin: 9px 0 8px; }
+    .msg:not(.me, .cont) > .avatar::after { content: ""; position: absolute; left: 100%; top: 50%; margin: -8px 0 0 0; border: 8px solid transparent; border-right: 9px solid #f1f2f6; border-left: 0; }
     .msg:not(.me) > .text { border-radius: 14px 20px 20px 14px !important; margin-top: 5px !important; }`,
 };
 { const l = new URLSearchParams(location.search).get("look"); if (LOOK[l]) document.head.insertAdjacentHTML("beforeend", `<style>${LOOK[l]}</style>`); }
