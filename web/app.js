@@ -874,7 +874,7 @@ function noticeView(m) {
   const { event, agent_id, handle, display_name } = m.meta ?? {};
   const known = Object.hasOwn(NOTICE, event ?? "");
   const a = S.agents.find((x) => x.id === agent_id) ?? { handle, display_name };
-  return el("li", { class: "notice-line" },
+  return el("li", { class: "notice-line", "data-id": m.id },
     known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
     el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
 }
@@ -898,7 +898,7 @@ function emptyView() {
 const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
 async function toLatest() {
-  if (S.at) { S.at = null; await loadChannel(); renderAll(); ensureUrls(); }
+  if (S.at) { S.at = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
   toBottom();
 }
 // Show one message where it was said, wherever that is.
@@ -912,21 +912,45 @@ async function goTo({ id, channel_id, created_at }) {
   } catch (err) { S.found = null; toast(t("load.failed", { why: friendly(err) })); return; }
   const shown = () => [...$("messages").children].find((x) => x.dataset.id === id);
   shown()?.scrollIntoView({ block: "center" });
+  stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
   goTo.t = setTimeout(() => { S.found = null; shown()?.classList.remove("found"); }, 4000);
 }
+// Put the new rows in place of the old ones. A row that says the same stays the
+// very element it was, so a selection in it and the browser's own hold on the
+// place are kept.
+function putRows(ol, rows) {
+  const old = new Map([...ol.children].filter((li) => li.dataset.id).map((li) => [li.dataset.id, li]));
+  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) ? was : li; });
+  const stays = new Set(next);
+  for (const li of [...ol.children]) if (!stays.has(li)) li.remove();
+  next.forEach((li, i) => { if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null); });
+}
+// The messages on the screen, the top one first, and how high each one starts.
+function rowsInView(ol) {
+  const { top, bottom } = ol.getBoundingClientRect(), seen = [];
+  for (const li of ol.children) {
+    const box = li.getBoundingClientRect();
+    if (box.top >= bottom) break;
+    if (li.dataset.id && box.bottom > top) seen.push([li.dataset.id, box.top]);
+  }
+  return seen;
+}
+const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.dataset.id;
 function renderMessages() {
-  const ol = $("messages");
-  const atBottom = nearBottom();
-  ol.replaceChildren();
+  const ol = $("messages"), rows = [];
+  // Go down with a new message, or with one that grows while you are right at
+  // the bottom. Everywhere else what you read stays where it is.
+  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   // Only bots coming and going so far: still say how to start.
   const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
   let last = null, above = null; // above: the last message that is no notice
   for (const m of S.messages) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
-      if (!empty) ol.append(el("li", { class: "day" }, dayLabel(m.created_at)));
+      if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
     }
-    if (m.sender_kind === "system") { ol.append(noticeView(m)); last = m; continue; }
+    if (m.sender_kind === "system") { rows.push(noticeView(m)); last = m; continue; }
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const me = m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
@@ -951,12 +975,20 @@ function renderMessages() {
     above = m;
     const chain = chainFor(m);
     if (chain) li.append(chain);
-    ol.append(li);
+    rows.push(li);
   }
-  if (empty) ol.append(empty);
+  if (empty) rows.push(empty);
+  putRows(ol, rows);
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
-  if (atBottom || renderMessages.first) { toBottom(); renderMessages.first = false; }
+  if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) { toBottom(); renderMessages.first = false; return; }
+  for (const [id, top] of seen) {
+    const li = [...ol.children].find((x) => x.dataset.id === id);
+    if (!li) continue; // gone: hold on to the next one
+    const moved = li.getBoundingClientRect().top - top;
+    if (moved) ol.scrollTop += moved;
+    return;
+  }
 }
 // ---------------------------------------------------------------------------
 // files: what they are, cards in messages, tiles in the composer, the viewer
@@ -1379,11 +1411,12 @@ async function loadWorkspace() {
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
-// than 50 after it, that is among the latest 100 anyway.
+// than 50 after it, that is among the latest 100 anyway. `from`: all since then,
+// but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
 const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at";
-async function readMessages(ch, at) {
+async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
     const [before, after] = await Promise.all([
@@ -1392,7 +1425,8 @@ async function readMessages(ch, at) {
     ]);
     if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
   }
-  return { at: null, messages: (await some().order("created_at", { ascending: false }).limit(100).then(must)).reverse() };
+  const latest = from ? some().gte("created_at", from).limit(200) : some().limit(100);
+  return { at: null, messages: (await latest.order("created_at", { ascending: false }).then(must)).reverse() };
 }
 // Messages that loaded ones answer, from further back.
 async function readQuoted(messages) {
@@ -1405,9 +1439,12 @@ async function readQuoted(messages) {
 async function loadChannel() {
   if (!S.channelId) return;
   const ch = S.channelId, wanted = S.at;
+  // New messages push the oldest out of the latest 100. While you read further up
+  // it reads from the oldest one shown, until you are back at the bottom.
+  const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
   const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
-    readMessages(ch, wanted),
+    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
     $("channel-sheet").open && loadAbout().catch(console.error),
   ]);
   const since = messages[0]?.created_at ?? new Date().toISOString();
