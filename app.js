@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=35";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=38";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -827,19 +827,21 @@ function renderMessages() {
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const me = m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
-    // The same sender again within five minutes: no second face and name.
+    // The same sender again within five minutes: no second name, and the face only
+    // comes out when you scroll down beside it (see .msg.cont::before in style.css).
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
-      me ? null : el("span", { class: "avatar" }, cont ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
+    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
+      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
       el("div", { class: "msg-head" },
         el("span", { class: "who" }, m.sender_kind === "human" ? t(me ? "you" : "member") : agent ? agent.display_name : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         agent ? [" ", el("span", { class: "at" }, `@${agent.handle}`)] : null,
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         me ? replyButton(m) : null),
-      quoteView(m, above),
-      CARDS.includes(m.type) ? cardView(m) : m.body ? textView(m) : null,
+      quote,
+      CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
       me ? null : replyButton(m));
@@ -1956,7 +1958,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=35").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=38").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
