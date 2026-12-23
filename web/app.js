@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=27";
+import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=28";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -17,6 +17,11 @@ const S = {
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
   openSteps: new Set(),
   botId: null, // the bot whose sheet is open
+  replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
+  quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
+  at: null, // reading around this time instead of the latest messages
+  found: null, // the message a quote or a search hit led to, marked for a moment
+  hits: [], words: [], // what the search found, and the words it looked for
   // Attachments: files picked in the composer, signed download URLs by path
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
@@ -110,6 +115,7 @@ const ERRORS = [
   [/rate limit|too many|security purposes/i, "err.rate"],
   [/duplicate key|already exists/i, "err.taken"],
   [/not in that channel/i, "err.notinchannel"],
+  [/is reserved/i, "err.reserved"],
   [/handle/i, "err.handle"],
   [/invalid.*email|email.*invalid/i, "err.email"],
 ];
@@ -455,12 +461,26 @@ function renderChannelPanel(ch, inIds, inBots) {
 }
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
+  const all = inBots.filter((a) => !a.human_only).length;
+  if (all > 1) chips.append(el("button", { type: "button", class: "all-chip", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all", el("span", { class: "muted" }, all)));
   for (const a of inBots) {
     const h = botHealth(a);
     chips.append(el("button", { type: "button", title: h.label, onclick: () => mention(a.handle) },
       face(a.handle, h), `@${a.handle}`, el("span", { class: "sr" }, t("aside", { text: h.label }))));
   }
   chipsEdge();
+  renderAllNote();
+}
+// "@all" as the hub reads it. It wakes every bot here but the human-only ones;
+// say so before the message goes out.
+const names = (text, handle) => new RegExp(`(?:^|[^A-Za-z0-9_.])@${handle}(?![A-Za-z0-9_-])`, "i").test(text);
+const botsHere = () => S.agents.filter((a) => S.members.some((m) => m.kind === "agent" && m.agent_id === a.id));
+function renderAllNote() {
+  const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only);
+  note.hidden = !names($("body").value, "all");
+  if (note.hidden) return;
+  const n = here.length - only.length;
+  note.textContent = t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
 }
 // Fade the right edge while there are more bots to swipe to.
 function chipsEdge() {
@@ -475,10 +495,11 @@ function fitBody() {
   box.style.height = "auto";
   if (box.value) box.style.height = `${box.scrollHeight}px`;
 }
+function bodyChanged() { fitBody(); renderAllNote(); }
 function mention(handle) {
   const box = $("body");
   if (!new RegExp(`@${handle}(\\s|$)`).test(box.value)) box.value += (box.value && !box.value.endsWith(" ") ? " " : "") + `@${handle} `;
-  fitBody();
+  bodyChanged();
   box.focus();
 }
 async function saveHopLimit(ch, inp) {
@@ -512,6 +533,43 @@ function botName(id) {
   if (a) return `@${a.handle}`;
   const gone = S.goneAgents.find((x) => x.id === id);
   return gone ? t("bot.gone", { name: gone.display_name }) : "bot";
+}
+// What a message says, in one line and without its marks, for quoting it.
+const plain = (text) => text.replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
+const gist = (m) => plain(m.body || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"))).slice(0, 160);
+// ---- replying to a chosen message ----
+// Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
+// in plain sight: take it out and the bot is not woken.
+function startReply(m) {
+  endReply();
+  const box = $("body"), a = botsHere().find((x) => x.id === m.sender_agent_id);
+  const at = a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
+  box.value = at + box.value;
+  S.replyTo = { m, at };
+  renderReplyTo(); bodyChanged();
+  box.focus();
+}
+function endReply() {
+  const box = $("body"), at = S.replyTo?.at;
+  if (at && box.value.startsWith(at)) box.value = box.value.slice(at.length);
+  S.replyTo = null;
+  renderReplyTo(); bodyChanged();
+}
+function renderReplyTo() {
+  const box = $("reply-to"), m = S.replyTo?.m;
+  box.hidden = !m;
+  box.replaceChildren(...(m ? [icon("reply"),
+    el("div", {}, el("b", {}, t("reply.to", { who: senderName(m) })), el("span", {}, gist(m))),
+    el("button", { type: "button", class: "icon-btn", "aria-label": t("reply.cancel"), title: t("reply.cancel"), onclick: endReply }, icon("x"))] : []));
+}
+const replyButton = (m) => el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), onclick: () => startReply(m) }, icon("reply"), t("reply"));
+// The message this one answers. A bot always answers something: only say what
+// when it is not the message right above.
+const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id);
+function quoteView(m, above) {
+  if (!m.reply_to_id || m.type === "task_result" || (m.sender_kind === "agent" && above?.id === m.reply_to_id)) return null;
+  const q = answered(m);
+  return q ? el("button", { type: "button", class: "quote", title: t("reply.show"), onclick: () => goTo(q) }, el("b", {}, senderName(q)), " ", gist(q)) : null;
 }
 const senderName = (m) => m.sender_kind === "human" ? personName(m.sender_user_id) : botName(m.sender_agent_id);
 const assignment = (messageId, agentId) => S.assignments.find((a) => a.message_id === messageId && a.agent_id === agentId);
@@ -549,7 +607,7 @@ function cardView(m) {
     el("div", { class: "card-head" }, el("b", {}, t(`card.${m.type}`)), pills),
     el("div", { class: "card-route muted small" }, to ? `${from} → ${to}` : from),
     rest);
-  const text = m.body ? textView(m.body) : null;
+  const text = m.body ? textView(m) : null;
 
   if (m.type === "task_request") {
     // Bots that were @mentioned, plus any the channel woke without a mention.
@@ -590,7 +648,7 @@ function cardView(m) {
 // # headings, lists, web links and @names of bots here. Built from text nodes only,
 // so nothing in a message is ever read as HTML.
 const MARKS = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>"'`，。、；：！？（）「」]+)|@([a-z0-9][a-z0-9_-]*)/g;
-function inline(text) {
+function inline(text, everyone) {
   const out = [];
   let at = 0;
   for (const m of text.matchAll(MARKS)) {
@@ -600,7 +658,7 @@ function inline(text) {
     else if (link) {
       link = all = link.replace(/[.,;:!?)\]]+$/, "");
       node = el("a", { href: link, target: "_blank", rel: "noopener noreferrer nofollow" }, link);
-    } else if (name && S.agents.some((a) => a.handle === name) && !/[\w.]/.test(text[m.index - 1] ?? "")) node = el("span", { class: "at-bot" }, all);
+    } else if (name && ((everyone && name.toLowerCase() === "all") || S.agents.some((a) => a.handle === name)) && !/[\w.]/.test(text[m.index - 1] ?? "")) node = el("span", { class: "at-bot" }, all);
     if (!node) continue;
     if (m.index > at) out.push(text.slice(at, m.index));
     out.push(node);
@@ -610,18 +668,19 @@ function inline(text) {
   return out;
 }
 // A list item keeps its later lines clear of its mark.
-function lines(text) {
-  const all = text.split("\n");
-  return all.flatMap((line, i) => {
-    const item = /^(\s*)([-*•]|\d{1,3}[.)]) +(\S.*)$/.exec(line), end = i < all.length - 1 ? "\n" : "";
-    if (item) return [el("div", { class: "item", style: item[1] ? `margin-left:${Math.min(item[1].length, 8) * .5}em` : null }, el("span", {}, /\d/.test(item[2]) ? item[2] : "•", " "), el("div", {}, inline(item[3])))];
-    return [...(/^#{1,4} /.test(line) ? [el("b", {}, inline(line.replace(/^#+ /, "")))] : inline(line)), end].filter((x) => x !== "");
+function lines(text, everyone) {
+  const each = text.split("\n");
+  return each.flatMap((line, i) => {
+    const item = /^(\s*)([-*•]|\d{1,3}[.)]) +(\S.*)$/.exec(line), end = i < each.length - 1 ? "\n" : "";
+    if (item) return [el("div", { class: "item", style: item[1] ? `margin-left:${Math.min(item[1].length, 8) * .5}em` : null }, el("span", {}, /\d/.test(item[2]) ? item[2] : "•", " "), el("div", {}, inline(item[3], everyone)))];
+    return [...(/^#{1,4} /.test(line) ? [el("b", {}, inline(line.replace(/^#+ /, ""), everyone))] : inline(line, everyone)), end].filter((x) => x !== "");
   });
 }
-function rich(text) {
-  return String(text).split(/^```[^\n]*\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m).flatMap((part, i) => i % 2 ? [el("pre", {}, part)] : lines(part));
+function rich(text, everyone) {
+  return String(text).split(/^```[^\n]*\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m).flatMap((part, i) => i % 2 ? [el("pre", {}, part)] : lines(part, everyone));
 }
-const textView = (text) => el("div", { class: "text" }, rich(text));
+// @all means something only when a person writes it.
+const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind === "human"));
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
@@ -652,14 +711,31 @@ function emptyView() {
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.first")), el("p", {}, t("empty.first.help")), button(t("add.title"), openAdd));
 }
 const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
-function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = true; }
+function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
+async function toLatest() {
+  if (S.at) { S.at = null; await loadChannel(); renderAll(); ensureUrls(); }
+  toBottom();
+}
+// Show one message where it was said, wherever that is.
+async function goTo({ id, channel_id, created_at }) {
+  S.found = id;
+  clearTimeout(goTo.t);
+  try {
+    if (channel_id !== S.channelId) await openChannel(channel_id, created_at);
+    else if (!S.messages.some((m) => m.id === id)) { S.at = created_at; await loadChannel(); renderAll(); ensureUrls(); }
+    else renderMessages();
+  } catch (err) { S.found = null; toast(t("load.failed", { why: friendly(err) })); return; }
+  const shown = () => [...$("messages").children].find((x) => x.dataset.id === id);
+  shown()?.scrollIntoView({ block: "center" });
+  goTo.t = setTimeout(() => { S.found = null; shown()?.classList.remove("found"); }, 4000);
+}
 function renderMessages() {
   const ol = $("messages");
   const atBottom = nearBottom();
   ol.replaceChildren();
   // Only bots coming and going so far: still say how to start.
   const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
-  let last = null;
+  let last = null, above = null; // above: the last message that is no notice
   for (const m of S.messages) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
       if (!empty) ol.append(el("li", { class: "day" }, dayLabel(m.created_at)));
@@ -673,20 +749,26 @@ function renderMessages() {
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}` },
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
       me ? null : el("span", { class: "avatar" }, cont ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
       el("div", { class: "msg-head" },
         el("span", { class: "who" }, m.sender_kind === "human" ? t(me ? "you" : "member") : agent ? agent.display_name : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         agent ? [" ", el("span", { class: "at" }, `@${agent.handle}`)] : null,
-        el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : ""))),
-      CARDS.includes(m.type) ? cardView(m) : m.body ? textView(m.body) : null,
+        el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
+        me ? replyButton(m) : null),
+      quoteView(m, above),
+      CARDS.includes(m.type) ? cardView(m) : m.body ? textView(m) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
-      m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null);
+      m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
+      me ? null : replyButton(m));
+    above = m;
     const chain = chainFor(m);
     if (chain) li.append(chain);
     ol.append(li);
   }
   if (empty) ol.append(empty);
+  $("old-note").hidden = !S.at;
+  if (S.at) $("to-latest").hidden = false;
   if (atBottom || renderMessages.first) { toBottom(); renderMessages.first = false; }
 }
 // ---------------------------------------------------------------------------
@@ -1085,18 +1167,40 @@ async function loadWorkspace() {
   Object.assign(S, { channels,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
+  if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
+}
+// The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
+// than 50 after it, that is among the latest 100 anyway.
+async function readMessages(ch, at) {
+  const some = () => sb.from("messages").select("*").eq("channel_id", ch);
+  if (at) {
+    const [before, after] = await Promise.all([
+      some().lte("created_at", at).order("created_at", { ascending: false }).limit(50).then(must),
+      some().gt("created_at", at).order("created_at", { ascending: true }).limit(50).then(must),
+    ]);
+    if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
+  }
+  return { at: null, messages: (await some().order("created_at", { ascending: false }).limit(100).then(must)).reverse() };
+}
+// Messages that loaded ones answer, from further back.
+async function readQuoted(messages) {
+  const have = new Set(messages.map((m) => m.id));
+  const ids = [...new Set(messages.map((m) => m.reply_to_id).filter((id) => id && !have.has(id)))];
+  const missing = ids.filter((id) => !S.quoted.has(id));
+  const rows = missing.length ? await sb.from("messages").select("id,channel_id,sender_kind,sender_user_id,sender_agent_id,type,body,attachments,created_at").in("id", missing).then(must) : [];
+  return new Map([...ids.filter((id) => S.quoted.has(id)).map((id) => [id, S.quoted.get(id)]), ...rows.map((m) => [m.id, m])]);
 }
 async function loadChannel() {
   if (!S.channelId) return;
-  const ch = S.channelId;
-  const [members, messages] = await Promise.all([
+  const ch = S.channelId, wanted = S.at;
+  const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
-    sb.from("messages").select("*").eq("channel_id", ch).order("created_at", { ascending: false }).limit(100).then(must),
+    readMessages(ch, wanted),
   ]);
-  messages.reverse();
   const since = messages[0]?.created_at ?? new Date().toISOString();
-  const [log, deliveries, assignments] = await Promise.all([
+  const [quoted, log, deliveries, assignments] = await Promise.all([
+    readQuoted(messages),
     sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
       .eq("channel_id", ch).gte("at", since).order("id").limit(2000).then(must),
     sb.from("delivery_events").select("id,message_id,connector_id,state,attempt").eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
@@ -1107,15 +1211,15 @@ async function loadChannel() {
   const approvals = asks.length ? await sb.from("approvals")
     .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
     .in("request_message_id", asks).then(must) : [];
-  if (S.channelId !== ch) return; // another channel was opened meanwhile
-  Object.assign(S, { members, messages, log, deliveries, approvals, assignments });
+  if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
+  Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, assignments });
 }
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.messages, S.log, S.deliveries, S.approvals, S.assignments]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.assignments]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -1181,14 +1285,62 @@ function tick() {
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
 }
-async function openChannel(id) {
+// `at`: open it at the messages from around then.
+async function openChannel(id, at = null) {
+  if (id !== S.channelId) endReply(); // a reply stays in its channel
   S.channelId = id;
-  renderMessages.first = true;
+  S.at = at;
+  renderMessages.first = !at;
   await loadChannel();
   renderAll();
   subscribe();
-  toBottom();
+  if (!at) toBottom();
   ensureUrls();
+}
+
+// ---------------------------------------------------------------------------
+// search
+// ---------------------------------------------------------------------------
+// Word for word, so it finds Chinese without needing to split it into words.
+// The database gives only what this person may read (Row Level Security).
+const MAX_HITS = 50;
+const literal = (s) => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+let searching = 0;
+function openSearch() {
+  const name = () => S.channels.find((c) => c.id === S.channelId)?.name ?? "";
+  say($("search-here-name"), () => t("search.here", { channel: name() }));
+  openSheet("search-sheet");
+  $("search-text").focus(); $("search-text").select?.();
+  runSearch(); // again: there may be new messages, or another channel is open
+}
+function searchSoon() { clearTimeout(searchSoon.t); searchSoon.t = setTimeout(runSearch, 300); }
+async function runSearch() {
+  clearTimeout(searchSoon.t);
+  const id = ++searching, words = $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
+  const show = (hits, note) => { S.hits = hits; S.words = words; say($("search-note"), note); renderHits(); };
+  if (!words.length) { show([], () => t("search.hint")); return; }
+  try {
+    let q = sb.from("messages").select("id,channel_id,sender_kind,sender_user_id,sender_agent_id,body,created_at").eq("workspace_id", S.workspace.id).neq("sender_kind", "system");
+    if ($("search-here").checked) q = q.eq("channel_id", S.channelId);
+    for (const word of words) q = q.filter("body", "imatch", literal(word));
+    const rows = await q.order("created_at", { ascending: false }).limit(MAX_HITS + 1).then(must);
+    if (id !== searching) return; // something else was typed meanwhile
+    const more = rows.length > MAX_HITS;
+    show(rows.slice(0, MAX_HITS), () => !rows.length ? t("search.none") : more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n: rows.length }));
+  } catch (err) { if (id === searching) show([], () => t("search.failed", { why: friendly(err) })); }
+}
+// The part of the message around the first hit, with the words marked.
+function excerpt(body) {
+  const any = S.words.map(literal).join("|"), tidy = plain(body);
+  const flat = new RegExp(any, "i").test(tidy) ? tidy : body.replace(/\s+/g, " ");
+  const from = Math.max(0, flat.search(new RegExp(any, "i")) - 24), to = from + 140;
+  return [from ? "…" : null, ...flat.slice(from, to).split(new RegExp(`(${any})`, "gi")).map((part, i) => i % 2 ? el("mark", {}, part) : part), to < flat.length ? "…" : null];
+}
+function renderHits() {
+  $("search-results").replaceChildren(...S.hits.map((m) => el("li", {}, el("button", { type: "button", onclick: () => { closeSheet("search-sheet"); goTo(m); } },
+    el("span", { class: "hit-head" }, el("b", {}, senderName(m)), el("span", {}, `#${S.channels.find((c) => c.id === m.channel_id)?.name ?? ""}`),
+      el("span", { class: "when" }, date(m.created_at, { dateStyle: "short", timeStyle: "short" }))),
+    el("span", { class: "hit-text" }, excerpt(m.body))))));
 }
 
 // ---------------------------------------------------------------------------
@@ -1197,11 +1349,11 @@ async function openChannel(id) {
 async function send(e) {
   e.preventDefault();
   const body = $("body").value.trim();
-  const files = S.files.slice();
+  const files = S.files.slice(), replyTo = S.replyTo, channel_id = S.channelId; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || S.sending) return;
   const btn = $("send-btn");
   S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
-  $("body").value = ""; fitBody(); S.files = []; renderFiles();
+  $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   renderMessages.first = true; // your own message: always scroll down to it
   try {
     // Same flow as a bot: ask the hub for an upload slot, upload, then name
@@ -1209,7 +1361,7 @@ async function send(e) {
     const attachments = [];
     for (const [i, f] of files.entries()) {
       say(btn, () => t("send.uploading", { i: i + 1, n: files.length }));
-      const slot = await hub("/owner/attachments", { channel_id: S.channelId, name: f.name, mime: f.type, size: f.size });
+      const slot = await hub("/owner/attachments", { channel_id, name: f.name, mime: f.type, size: f.size });
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
@@ -1218,13 +1370,15 @@ async function send(e) {
       attachments.push(slot.attachment);
     }
     must(await sb.from("messages").insert({
-      workspace_id: S.workspace.id, channel_id: S.channelId, sender_kind: "human",
+      workspace_id: S.workspace.id, channel_id, sender_kind: "human",
       sender_user_id: S.session.user.id, body, idempotency_key: crypto.randomUUID(),
       ...(attachments.length ? { attachments } : {}),
+      ...(replyTo ? { reply_to_id: replyTo.m.id } : {}),
     }));
+    if (S.channelId === channel_id) S.at = null; // the new message is among the latest
     refreshSoon();
   } catch (err) {
-    $("body").value = body; fitBody(); S.files = files; renderFiles();
+    $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = files; renderFiles();
     toast(t("send.failed", { why: friendly(err) }));
   } finally {
     S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy");
@@ -1523,7 +1677,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=27").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=28").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
@@ -1557,6 +1711,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
+  endReply(); S.hits = []; renderHits(); $("search-form").reset(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
   syncMenu(); showHome(true);
 }
@@ -1616,7 +1771,7 @@ $("viewer").addEventListener("close", closeViewer);
 $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
 if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
 window.addEventListener("popstate", () => { if ($("viewer").open && !history.state?.viewer) $("viewer").close(); });
-$("body").addEventListener("input", fitBody);
+$("body").addEventListener("input", bodyChanged);
 $("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
 $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
@@ -1643,11 +1798,15 @@ $("bot-sheet").addEventListener("close", () => { S.botId = null; });
 $("ask").addEventListener("close", () => ask.answer?.(false));
 $("ask-yes").addEventListener("click", () => ask.answer?.(true));
 $("ask-no").addEventListener("click", () => ask.answer?.(false));
-$("to-latest").addEventListener("click", toBottom);
+for (const id of ["to-latest", "old-latest"]) $(id).addEventListener("click", toLatest);
+$("search-open").addEventListener("click", openSearch);
+$("search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); $("search-text").blur(); });
+$("search-text").addEventListener("input", searchSoon);
+$("search-here").addEventListener("change", runSearch);
 // Stay at the newest message when the keyboard opens or the box grows; offer
 // the way back when reading further up.
 let stick = true;
-$("messages").addEventListener("scroll", () => { stick = nearBottom(); $("to-latest").hidden = $("messages").scrollHeight - $("messages").scrollTop - $("messages").clientHeight < 400; });
+$("messages").addEventListener("scroll", () => { stick = nearBottom(); $("to-latest").hidden = !S.at && $("messages").scrollHeight - $("messages").scrollTop - $("messages").clientHeight < 400; });
 $("mention-chips").addEventListener("scroll", chipsEdge);
 if (globalThis.ResizeObserver) {
   new ResizeObserver(() => { if (stick) toBottom(); }).observe($("messages"));
@@ -1694,6 +1853,8 @@ window.addEventListener("online", () => catchUp(true));
 onLang(() => {
   if (S.workspace && S.session) renderAll();
   renderFiles();
+  renderReplyTo();
+  if (S.session) renderHits();
   renderConnectPreview();
   showConnect();
 });
