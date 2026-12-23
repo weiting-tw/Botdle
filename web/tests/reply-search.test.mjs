@@ -25,7 +25,7 @@ const bot = (id, agent, body, ago, x = {}) => human(id, body, ago, { sender_kind
 const EVIL = `<img src=x onerror="boom()">`;
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
-  agents: [["a1", "orca", "Orca"], ["a2", "muse", "Muse"], ["a3", "boss", "Boss", { human_only: true }], ["a4", "away", "Away"]].map(([id, handle, display_name, x]) => ({ id, handle, display_name, workspace_id: WS, ...x })),
+  agents: [["a1", "orca", "Orca"], ["a2", "muse", "Muse"], ["a3", "boss", "Boss", { human_only: true }], ["a4", "away", "Away"], ["a5", "old", "Olga", { archived_at: iso(50) }]].map(([id, handle, display_name, x]) => ({ id, handle, display_name, workspace_id: WS, ...x })),
   connectors: [],
   channel_members: ["a1", "a2", "a3"].map((a, i) => ({ id: `m${i}`, kind: "agent", agent_id: a, channel_id: "ch1" })),
   messages: [
@@ -238,6 +238,12 @@ open();
 check("before typing: channels, bots, common functions", titles() === "頻道,Bot,常用功能" && $("search-text").value === "", titles());
 check("4 channels, this one last and marked", texts("c").length === 4 && texts("c")[3].includes("general") && texts("c")[3].includes("目前頻道") && !texts("c").slice(0, 3).join().includes("目前"), texts("c").join("|"));
 check("bots: online, then busy, then offline, with their state in words", rows("b").map((r) => r.id).join() === "hit-b-a4,hit-b-a2,hit-b-a3,hit-b-a1" && ["在線", "忙碌中", "還沒連上", "離線"].every((s, i) => texts("b")[i].includes(s)) && rows("b").every((r) => r.querySelector(".face")), texts("b").join("|"));
+const parts = (r) => [...r.children].slice(2).map((x) => x.textContent).join("|");
+check("a bot of this channel: what pressing the row does; its page has a button of its own", parts(rows("b")[1]) === "在訊息裡叫它" && rows("b")[1].parentElement.querySelector("button.hit-view")?.textContent === "查看", parts(rows("b")[1]));
+check("a bot that is elsewhere: that it is, and apart from it what pressing does", parts(rows("b")[0]) === "不在這個頻道|查看" && !rows("b")[0].closest(".hit-pair"), parts(rows("b")[0]));
+const hint = () => [...$("search-keys").children].filter((x) => !x.hidden).map((x) => x.textContent).join(" ");
+check("the keys are shown when there is something to choose", hint() === "↑ ↓ 移動　Enter 選擇 Esc 關閉", hint());
+check("nothing is marked before typing", !$("search-list").querySelector("mark"));
 check("no signing out or language among the common functions", texts("f").length === 3 && !/登出|語言/.test(texts("f").join()), texts("f").join());
 $("new-open").hidden = true; await find("");
 check("a function whose button this person does not have is not offered", texts("f").length === 2 && !texts("f").join().includes("建立頻道"), texts("f").join()); $("new-open").hidden = false;
@@ -247,6 +253,13 @@ for (const [q, want] of [["sign out", "登出"], ["logout", "登出"], ["語言"
   type("search-text", q); check(`"${q}" finds ${want}`, texts("f").includes(want), texts("f").join());
 }
 type("search-text", "nguage"); check("not in the middle of an English word", !rows("f").length, texts("f").join());
+
+// The words are marked in the names as they are in messages.
+const marks = (r) => [...r.querySelectorAll("mark")].map((x) => x.textContent).join("|");
+for (const [q, what, want] of [["ENE", "c", "ene"], ["#gen", "c", "gen"], ["# gen", "c", "gen"], ["orc", "b", "Orc|orc"], ["@orc", "b", "@orc"], ["r a", "b", "r|a|r|a"]]) {
+  type("search-text", q); check(`"${q}" is marked`, rows(what).length === 1 && marks(rows(what)[0]) === want, rows(what).map(marks).join(" / "));
+}
+type("search-text", "#"); check("# alone finds the channels and marks nothing", rows("c").length > 1 && !rows("c").some(marks) && rows("c").some((r) => r.querySelector(".hit-name").textContent === "general"));
 
 // The answer for messages comes late: what is above keeps its place and its nodes.
 delays = [300]; type("search-text", "a"); const before = rows(), on = picked(); await wait(900);
@@ -309,11 +322,17 @@ open(); await find("語言"); check("back again, found in either language", text
 open(); await find("dev"); $("search-here").click(); await wait(100);
 check("only this channel: its messages and nothing else", $("search-here").getAttribute("aria-pressed") === "true" && $("search-all").getAttribute("aria-pressed") === "false" && !rows().length && $("search-here").textContent === "只找 #general");
 const none = () => $("search-none").hidden ? null : $("search-none").textContent;
-check("nothing found: says so, with one way on", none()?.includes("找不到「dev」") && $("search-list").hidden && $("search-text").getAttribute("aria-expanded") === "false" && $("search-note").textContent.includes("找不到") && $("search-none").querySelectorAll("button").length === 1, none());
+check("nothing found: says so, with one way on", none()?.includes("在 #general 找不到「dev」") && $("search-list").hidden && $("search-text").getAttribute("aria-expanded") === "false" && $("search-note").textContent === "在 #general 找不到「dev」" && $("search-none").querySelectorAll("button").length === 1, none());
+check("nothing to choose: only how to close", hint() === "Esc 關閉", hint());
+await find(""); check("nor before typing", hint() === "Esc 關閉" && none()?.includes("只會找 #general"), hint());
+delays = [300]; type("search-text", "filler"); check("while it looks the keys stay", hint().includes("選擇")); await wait(900);
+check("and with messages to choose from", rows("m").length > 1 && hint().includes("選擇"), hint());
+refuse = "Failed to fetch"; await find("filler"); refuse = null;
+check("a search that failed has nothing to choose either", !rows().length && hint() === "Esc 關閉", hint()); await find("dev");
 $("search-none").querySelector("button").click(); await wait(100);
 check("which looks in all channels", !none() && rows("c").length === 1 && rows("m").length === 1 && $("search-text").value === "dev");
 await find("露營");
-check("in all channels it clears the text", none()?.includes("清除文字")); $("search-none").querySelector("button").click();
+check("in all channels it clears the text", $("search-note").textContent === "找不到「露營」" && hint() === "Esc 關閉" && none()?.includes("清除文字"), none()); $("search-none").querySelector("button").click();
 check("and the suggestions are back", $("search-text").value === "" && titles() === "頻道,Bot,常用功能" && $("search-clear").hidden);
 await find(EVIL); check("what was typed is only ever text", !$("search-sheet").querySelector("img"));
 
@@ -323,7 +342,16 @@ const whens = rows("m").map((r) => r.querySelector(".when").textContent), year =
 check("times: the day this year, with the year before that", (!sameYear(90000) || /^\d+\/\d+$/.test(whens[1])) && /^\d{4}\/\d+\/\d+$/.test(whens.at(-1)), whens.join());
 await find("照這個計畫"); const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
 check("today: the time only", Date.now() - midnight < 470000 || /:\d\d$/.test(rows("m")[0].querySelector(".when").textContent), rows("m")[0].textContent);
+T.messages.push(bot("table", "a2", "行程如下\n\n| 地點 | 停車費 |\n|:---|---:|\n| 美術館 | 免費 |\n| 科博館 | **50 元** |", 310));
+for (const q of ["行程", "停車費", "科博館", "50"]) { await find(q); const hit = rows("m").find((r) => r.id === "hit-m-table")?.querySelector(".hit-text").textContent; check(`a table found by "${q}" shows what is in it, without its lines`, hit === "行程如下 地點 停車費 美術館 免費 科博館 50 元", hit); }
 await find("結論"); check("the sender's face and the channel", rows("m")[0].querySelector(".face") && rows("m")[0].querySelector(".pill").textContent === "#general");
+
+const from_ = () => rows("m")[0].querySelector(".hit-head b").textContent;
+check("a bot by its name", from_() === "Muse", from_());
+T.messages.push(bot("from-gone", "a5", "臨別贈言", 300), bot("from-nobody", "a9", "查無此人", 290));
+await find("臨別贈言"); check("also a deleted one, which it says", from_() === "Olga（已刪除的 bot）", from_());
+await find("查無此人"); check("one that is not known is a bot", from_() === "bot", from_());
+check("elsewhere it keeps its @", li("q3").querySelector(".quote b").textContent === "@orca", li("q3").querySelector(".quote")?.textContent);
 
 // ---- signing out ----
 delays = [300]; $("search-here").click(); await wait(20);
