@@ -43,7 +43,8 @@ class State:
         self.pairings = {}      # device_code -> dict
         self.token = None
         self.revoked = False
-        self.seq = 0
+        self.conn = 1           # number of the current connector
+        self.seq = 0            # event numbers count per connector, as in the hub
         self.events = {}        # id -> dict
         self.messages = []      # bot replies
         self.log = []           # (event_id, state)
@@ -77,11 +78,24 @@ class State:
             self.seq += 1
             eid = self.next_id
             self.next_id += 1
-            self.events[eid] = {"id": eid, "seq": self.seq, "state": "dispatched", "attempt": 0,
+            self.events[eid] = {"id": eid, "conn": self.conn, "seq": self.seq, "state": "dispatched", "attempt": 0,
                                 "leased_until": 0, "body": text, "attachments": attachments or [],
                                 "channel": channel or GENERAL, "extra": extra or {}}
             self.log.append((eid, "dispatched"))
             return eid
+
+    def event(self, eid):
+        """An event of the current connector; the hub finds no others."""
+        e = self.events.get(eid)
+        return e if e and e.get("conn", self.conn) == self.conn else None
+
+    def new_connector(self):
+        """Pairing after a revoke makes a new connector: a new token, events
+        numbered from 1 again, and the old one's open events failed."""
+        for e in self.events.values():
+            if RANK[e["state"]] < RANK["replied"]:
+                e["state"] = "failed"
+        self.conn, self.seq, self.revoked = self.conn + 1, 0, False
 
 
 def make_handler(st: State):
@@ -154,7 +168,7 @@ def make_handler(st: State):
                         now = time.time()
                         out = []
                         for e in sorted(st.events.values(), key=lambda e: e["seq"]):
-                            if e["state"] == "dispatched" and e["leased_until"] < now and (e["seq"] > cur or e["attempt"] > 0):
+                            if st.event(e["id"]) and e["state"] == "dispatched" and e["leased_until"] < now and (e["seq"] > cur or e["attempt"] > 0):
                                 e["attempt"] += 1
                                 e["leased_until"] = now + st.lease
                                 out.append({"event_id": e["id"], "seq": e["seq"], "attempt": e["attempt"],
@@ -192,17 +206,19 @@ def make_handler(st: State):
                 if pc["status"] != "approved":
                     return self._send(200, {"status": "already_used"})  # what hubs before 409 answered
                 pc["status"] = "consumed"
-                st.token = "bdl_mocktoken"
+                if st.revoked:
+                    st.new_connector()
+                st.token = "bdl_mocktoken" + (str(st.conn) if st.conn > 1 else "")
                 if self._drop(p):
                     return
-                return self._send(200, {"status": "ok", "token": st.token, "connector_id": "conn-1",
+                return self._send(200, {"status": "ok", "token": st.token, "connector_id": f"conn-{st.conn}",
                                         "workspace_id": "ws-1", "agent": {"id": "a1", "handle": "echo", "display_name": "Echo"}})
             if p == "/v1/pair/cancel":
                 return self._send(200, {"cancelled": True})
             if not self._auth():
                 return
             if p == "/v1/register":
-                return self._send(200, {"connector": {"id": "conn-1"}, "agent": {"id": "a1", "handle": "echo"},
+                return self._send(200, {"connector": {"id": f"conn-{st.conn}"}, "agent": {"id": "a1", "handle": "echo"},
                                         "channels": [{"id": "c0ffee00", "name": "general"}], "pending_events": 0})
             if p == "/v1/heartbeat":
                 return self._send(200, {"ok": True})
@@ -217,7 +233,7 @@ def make_handler(st: State):
                 res = []
                 with st.lock:
                     for i in b.get("event_ids", []):
-                        e = st.events.get(i)
+                        e = st.event(i)
                         if e and e["state"] == "dispatched":
                             e["state"] = "delivered"
                             st.log.append((i, "delivered"))
@@ -240,20 +256,24 @@ def make_handler(st: State):
                 i = int(p.split("/")[3])
                 with st.lock:
                     st.resigned += 1
-                    e = st.events.get(i)
+                    e = st.event(i)
                     if not e:
                         return self._send(404, {"error": "not_found", "message": "event not found"})
                     return self._send(200, {"event_id": i, "attachments": [st.signed(a, fresh=True) for a in e["attachments"]]})
             if p.startswith("/v1/events/") and p.endswith("/status"):
                 i = int(p.split("/")[3])
                 with st.lock:
-                    e = st.events[i]
+                    e = st.event(i)
+                    if not e:
+                        return self._send(404, {"error": "not_found", "message": "event not found"})
                     if RANK[b["state"]] > RANK[e["state"]]:
                         e["state"] = b["state"]
                         st.log.append((i, b["state"]))
                 return self._send(200, {"event_id": i, "state": e["state"]})
             if p == "/v1/messages":
                 with st.lock:
+                    if b.get("reply_to_event_id") and not st.event(b["reply_to_event_id"]):
+                        return self._send(404, {"error": "not_found", "message": "event not found"})
                     key = b.get("idempotency_key")
                     for m in st.messages:
                         if key and m["key"] == key:
