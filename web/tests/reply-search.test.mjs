@@ -45,36 +45,42 @@ const T = {
   ],
   message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
 };
-const inserts = [], searches = [];
+const inserts = [], searches = [], selected = [];
 let refuse = null, delays = [];
 function from(t) {
-  let test = [], sort = null, max = Infinity, find = false, one = false;
+  let test = [], sort = null, max = Infinity;
   const q = { then: async (ok, no) => {
-    const late = find ? delays.shift() : 0;
-    if (find) searches.push(find);
-    if (late) await wait(late);
-    if (find && refuse) return Promise.resolve({ data: null, error: new Error(refuse) }).then(ok, no);
     let rows = structuredClone(T[t]).filter((r) => test.every((f) => f(r)));
     if (sort) rows.sort((a, b) => (a[sort[0]] < b[sort[0]] ? -1 : a[sort[0]] > b[sort[0]] ? 1 : 0) * (sort[1] ? 1 : -1));
     return Promise.resolve({ data: rows.slice(0, max), error: null }).then(ok, no);
   } };
   const has = (k, f) => (r) => !(k in r) || f(r[k]);
-  q.select = () => q;
+  q.select = (columns) => { if (t === "messages") selected.push(columns); return q; };
   q.eq = (k, v) => { test.push(has(k, (x) => x === v)); return q; };
   q.neq = (k, v) => { test.push(has(k, (x) => x !== v)); return q; };
   q.in = (k, v) => { test.push(has(k, (x) => v.includes(x))); return q; };
   q.gte = (k, v) => { test.push(has(k, (x) => x >= v)); return q; };
   q.gt = (k, v) => { test.push(has(k, (x) => x > v)); return q; };
   q.lte = (k, v) => { test.push(has(k, (x) => x <= v)); return q; };
-  q.filter = (k, op, v) => { if (op !== "imatch") throw new Error(op); find = [...(find || []), v]; test.push(has(k, (x) => new RegExp(v, "i").test(x))); return q; };
   q.order = (k, { ascending = true } = {}) => { sort = [k, ascending]; return q; };
   q.limit = (n) => { max = n; return q; };
   q.insert = (row) => { q.then = async (ok, no) => { const no_ = refuse; await wait(30); if (no_) return Promise.resolve({ data: null, error: new Error(no_) }).then(ok, no); inserts.push(row); return Promise.resolve({ data: null, error: null }).then(ok, no); }; return q; };
   return q;
 }
+// public.search_messages: every word in the text, any case, newest first.
+async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit }) {
+  if (name !== "search_messages") throw new Error(name);
+  const late = delays.shift();
+  searches.push(p_words);
+  if (late) await wait(late);
+  if (refuse) return { data: null, error: new Error(refuse) };
+  const rows = T.messages.filter((m) => m.workspace_id === p_workspace_id && m.sender_kind !== "system" && (!p_channel_id || m.channel_id === p_channel_id)
+    && p_words.every((word) => m.body.toLowerCase().includes(word.toLowerCase())));
+  return { data: structuredClone(rows).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, p_limit), error: null };
+}
 let authCb;
 globalThis.__mock = { createClient: () => ({
-  from,
+  from, rpc,
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
   removeChannel: () => {},
@@ -136,6 +142,8 @@ check("it does not come back in a channel opened meanwhile", $("reply-to").hidde
 await go("general"); type("body", "");
 reply("evil");
 check("quoted text is only ever text", $("reply-to").textContent.includes(EVIL) && !$("reply-to").querySelector("img"));
+
+check("messages are read by the column that gives the text in the clear, never the stored one", selected.length > 0 && selected.every((c) => /(^|,)body:body_text(,|$)/.test(c) && !/\*|(^|,)body(_enc)?(,|$)/.test(c)), selected[0]);
 
 // ---- quotes ----
 const quote = (id) => li(id).querySelector(".quote");

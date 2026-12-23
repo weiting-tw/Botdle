@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=28";
+import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=30";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -1172,8 +1172,11 @@ async function loadWorkspace() {
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
 // than 50 after it, that is among the latest 100 anyway.
+// Text may be stored encrypted: body_text gives it in the clear, to whoever may
+// read the message.
+const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,created_at";
 async function readMessages(ch, at) {
-  const some = () => sb.from("messages").select("*").eq("channel_id", ch);
+  const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
     const [before, after] = await Promise.all([
       some().lte("created_at", at).order("created_at", { ascending: false }).limit(50).then(must),
@@ -1188,7 +1191,7 @@ async function readQuoted(messages) {
   const have = new Set(messages.map((m) => m.id));
   const ids = [...new Set(messages.map((m) => m.reply_to_id).filter((id) => id && !have.has(id)))];
   const missing = ids.filter((id) => !S.quoted.has(id));
-  const rows = missing.length ? await sb.from("messages").select("id,channel_id,sender_kind,sender_user_id,sender_agent_id,type,body,attachments,created_at").in("id", missing).then(must) : [];
+  const rows = missing.length ? await sb.from("messages").select(MESSAGE).in("id", missing).then(must) : [];
   return new Map([...ids.filter((id) => S.quoted.has(id)).map((id) => [id, S.quoted.get(id)]), ...rows.map((m) => [m.id, m])]);
 }
 async function loadChannel() {
@@ -1320,10 +1323,7 @@ async function runSearch() {
   const show = (hits, note) => { S.hits = hits; S.words = words; say($("search-note"), note); renderHits(); };
   if (!words.length) { show([], () => t("search.hint")); return; }
   try {
-    let q = sb.from("messages").select("id,channel_id,sender_kind,sender_user_id,sender_agent_id,body,created_at").eq("workspace_id", S.workspace.id).neq("sender_kind", "system");
-    if ($("search-here").checked) q = q.eq("channel_id", S.channelId);
-    for (const word of words) q = q.filter("body", "imatch", literal(word));
-    const rows = await q.order("created_at", { ascending: false }).limit(MAX_HITS + 1).then(must);
+    const rows = must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: $("search-here").checked ? S.channelId : null, p_limit: MAX_HITS + 1 }));
     if (id !== searching) return; // something else was typed meanwhile
     const more = rows.length > MAX_HITS;
     show(rows.slice(0, MAX_HITS), () => !rows.length ? t("search.none") : more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n: rows.length }));
@@ -1677,7 +1677,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=28").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=30").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
