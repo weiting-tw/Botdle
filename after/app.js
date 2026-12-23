@@ -585,7 +585,7 @@ function cardView(m) {
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload);
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
-// # headings, web links and @names of bots here. Built from text nodes only,
+// # headings, lists, web links and @names of bots here. Built from text nodes only,
 // so nothing in a message is ever read as HTML.
 const MARKS = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>"'`，。、；：！？（）「」]+)|@([a-z0-9][a-z0-9_-]*)/g;
 function inline(text) {
@@ -607,11 +607,19 @@ function inline(text) {
   if (at < text.length) out.push(text.slice(at));
   return out;
 }
-function rich(text) {
-  return String(text).split(/^```[^\n]*\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m).flatMap((part, i) => i % 2 ? [el("pre", {}, part)]
-    : part.split(/^(#{1,4} .*)$/m).flatMap((p, k) => k % 2 ? [el("b", {}, inline(p.replace(/^#+ /, "")))] : inline(p)));
+// A list item keeps its later lines clear of its mark.
+function lines(text) {
+  const all = text.split("\n");
+  return all.flatMap((line, i) => {
+    const item = /^(\s*)([-*•]|\d{1,3}[.)]) +(\S.*)$/.exec(line), end = i < all.length - 1 ? "\n" : "";
+    if (item) return [el("div", { class: "item", style: item[1] ? `margin-left:${Math.min(item[1].length, 8) * .5}em` : null }, el("span", {}, /\d/.test(item[2]) ? item[2] : "•", " "), el("div", {}, inline(item[3])))];
+    return [...(/^#{1,4} /.test(line) ? [el("b", {}, inline(line.replace(/^#+ /, "")))] : inline(line)), end].filter((x) => x !== "");
+  });
 }
-const textView = (text, cls = "") => el("div", { class: `text${cls}` }, rich(text));
+function rich(text) {
+  return String(text).split(/^```[^\n]*\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m).flatMap((part, i) => i % 2 ? [el("pre", {}, part)] : lines(part));
+}
+const textView = (text) => el("div", { class: "text" }, rich(text));
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.

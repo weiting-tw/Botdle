@@ -23,7 +23,7 @@ const T = {
     msg("m1", U, "@scout 幫我找三個週末可以帶小孩去的室內景點，要在台中", 5400),
     msg("m2", "a2", "找到三個，都在台中市區：\n\n1. **國立自然科學博物館**：週一休館，建議早上去，人比較少\n2. **國家歌劇院**：可以免費進去逛，頂樓有花園\n3. **台中文創園區**：展覽常換，出發前先看當期活動\n\n要我把交通方式也整理出來嗎？", 5360, { reply_to_id: "m1" }),
     msg("m3", U, "好，順便請 @coder 把這三個做成一張表", 1500),
-    msg("m4", "a1", "表做好了，欄位有名稱、休館日和建議時間。", 1440, { reply_to_id: "m3", attachments: [{ path: "ws1/c/1-t.csv", name: "台中室內景點.csv", mime: "text/plain", size: 2300 }] }),
+    msg("m4", "a1", "表做好了：\n\n- 欄位有名稱、休館日和建議時間\n- 休館日查的是官網，今天的資料", 1440, { reply_to_id: "m3", attachments: [{ path: "ws1/c/1-t.csv", name: "台中室內景點.csv", mime: "text/plain", size: 2300 }] }),
     msg("m5", "a1", "如果之後要自動更新，執行這行就可以：\n```\npython update.py --city taichung\n```", 1420),
     msg("t1", U, "@editor 把這張表寫成一段 100 字的介紹，語氣輕鬆一點", 600, { type: "task_request", mentioned_agent_ids: ["a3"] }),
     msg("p1", "a4", "我想把整理好的介紹放到共用資料夾，可以嗎？", 240, { type: "approval_request" }),
