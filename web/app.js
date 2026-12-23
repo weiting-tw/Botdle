@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=40";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=42";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -308,10 +308,28 @@ function face(handle, h) {
   return el("span", { class: `face f${faceColor(handle)} e${(hash(handle) >>> 4) % 4}${asleep}`, "aria-hidden": "true" }, el("i"), el("i"),
     h ? el("span", { class: `dot ${h.cls}` }) : null);
 }
+// The channels and the bots can each be folded under their heading, which then
+// says how many there are. Remembered on this device.
+const FOLDED = "botdle.folded"; // the ids of the folded lists
+const foldedLists = new Set();
+try { for (const id of (localStorage.getItem(FOLDED) ?? "").split(" ")) if (id) foldedLists.add(id); } catch { /* storage may be blocked */ }
+function showFold(id, count, trouble = 0) {
+  const folded = foldedLists.has(id), b = $(`${id}-fold`);
+  b.setAttribute("aria-expanded", String(!folded));
+  b.querySelector(".fold-note").replaceChildren(...(folded ? [trouble ? `${count} · ` : String(count), trouble ? el("span", { class: "bad" }, t("side.trouble", { n: trouble })) : ""] : []));
+  return folded;
+}
+function toggleFold(id) {
+  if (!foldedLists.delete(id)) foldedLists.add(id);
+  try { if (foldedLists.size) localStorage.setItem(FOLDED, [...foldedLists].join(" ")); else localStorage.removeItem(FOLDED); } catch { /* kept until the page closes */ }
+  if (id === "channels") renderChannels(); else renderBots();
+}
 function renderChannels() {
   const ul = $("channels"); ul.replaceChildren();
+  const folded = showFold("channels", S.channels.length);
   for (const c of S.channels) {
     const on = c.id === S.channelId;
+    if (folded && !on) continue; // where you are stays in sight
     ul.append(el("li", { class: on ? "active" : "", onclick: () => { closeMenu(); openChannel(c.id); } },
       el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name))));
   }
@@ -332,8 +350,12 @@ function botHealth(a) {
 const waitingFor = (c) => S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
 function renderBots() {
   const ul = $("bots"); ul.replaceChildren();
-  if (!S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
-  for (const a of S.agents) {
+  // A bot that stopped working is still noticed, also one that hasn't come by for
+  // long. A revoked one was stopped on purpose.
+  const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.overdue); };
+  const folded = showFold("bots", S.agents.length, S.agents.filter(stopped).length);
+  if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
+  for (const a of folded ? [] : S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);
     const update = S.connectors.some((c) => c.agent_id === a.id && c.status !== "revoked" && outdated(c));
     const pending = main ? waitingFor(main) : 0;
@@ -832,7 +854,7 @@ function noticeView(m) {
   const { event, agent_id, handle, display_name } = m.meta ?? {};
   const known = Object.hasOwn(NOTICE, event ?? "");
   const a = S.agents.find((x) => x.id === agent_id) ?? { handle, display_name };
-  return el("li", { class: "notice-line" },
+  return el("li", { class: "notice-line", "data-id": m.id },
     known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
     el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
 }
@@ -856,7 +878,7 @@ function emptyView() {
 const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
 async function toLatest() {
-  if (S.at) { S.at = null; await loadChannel(); renderAll(); ensureUrls(); }
+  if (S.at) { S.at = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
   toBottom();
 }
 // Show one message where it was said, wherever that is.
@@ -870,21 +892,45 @@ async function goTo({ id, channel_id, created_at }) {
   } catch (err) { S.found = null; toast(t("load.failed", { why: friendly(err) })); return; }
   const shown = () => [...$("messages").children].find((x) => x.dataset.id === id);
   shown()?.scrollIntoView({ block: "center" });
+  stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
   goTo.t = setTimeout(() => { S.found = null; shown()?.classList.remove("found"); }, 4000);
 }
+// Put the new rows in place of the old ones. A row that says the same stays the
+// very element it was, so a selection in it and the browser's own hold on the
+// place are kept.
+function putRows(ol, rows) {
+  const old = new Map([...ol.children].filter((li) => li.dataset.id).map((li) => [li.dataset.id, li]));
+  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) ? was : li; });
+  const stays = new Set(next);
+  for (const li of [...ol.children]) if (!stays.has(li)) li.remove();
+  next.forEach((li, i) => { if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null); });
+}
+// The messages on the screen, the top one first, and how high each one starts.
+function rowsInView(ol) {
+  const { top, bottom } = ol.getBoundingClientRect(), seen = [];
+  for (const li of ol.children) {
+    const box = li.getBoundingClientRect();
+    if (box.top >= bottom) break;
+    if (li.dataset.id && box.bottom > top) seen.push([li.dataset.id, box.top]);
+  }
+  return seen;
+}
+const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.dataset.id;
 function renderMessages() {
-  const ol = $("messages");
-  const atBottom = nearBottom();
-  ol.replaceChildren();
+  const ol = $("messages"), rows = [];
+  // Go down with a new message, or with one that grows while you are right at
+  // the bottom. Everywhere else what you read stays where it is.
+  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   // Only bots coming and going so far: still say how to start.
   const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
   let last = null, above = null; // above: the last message that is no notice
   for (const m of S.messages) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
-      if (!empty) ol.append(el("li", { class: "day" }, dayLabel(m.created_at)));
+      if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
     }
-    if (m.sender_kind === "system") { ol.append(noticeView(m)); last = m; continue; }
+    if (m.sender_kind === "system") { rows.push(noticeView(m)); last = m; continue; }
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const me = m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
@@ -909,12 +955,20 @@ function renderMessages() {
     above = m;
     const chain = chainFor(m);
     if (chain) li.append(chain);
-    ol.append(li);
+    rows.push(li);
   }
-  if (empty) ol.append(empty);
+  if (empty) rows.push(empty);
+  putRows(ol, rows);
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
-  if (atBottom || renderMessages.first) { toBottom(); renderMessages.first = false; }
+  if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) { toBottom(); renderMessages.first = false; return; }
+  for (const [id, top] of seen) {
+    const li = [...ol.children].find((x) => x.dataset.id === id);
+    if (!li) continue; // gone: hold on to the next one
+    const moved = li.getBoundingClientRect().top - top;
+    if (moved) ol.scrollTop += moved;
+    return;
+  }
 }
 // ---------------------------------------------------------------------------
 // files: what they are, cards in messages, tiles in the composer, the viewer
@@ -948,7 +1002,7 @@ const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ma
 const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
 const signedUrl = (u) => u?.url?.startsWith(SIGNED_PREFIX) ? u.url : null;
 
-// One attachment: an image (opens over the chat), a video or audio player, a card
+// One attachment: an image (opens in the viewer), a video or audio player, a card
 // with preview and download, or a name chip while its link is on the way. A picture or
 // recording this browser can't show becomes a card with the reason. Built with
 // DOM APIs only; only types the hub stores, and only links signed by this
@@ -981,7 +1035,7 @@ function attachmentView(a, _i, all) {
     const works = () => S.mediaErrors.delete(a.path);
     const onloadedmetadata = () => { if (kind === "video" && noPicture(node)) giveUp(); else works(); };
     node = kind === "image"
-      ? el("button", { type: "button", class: "photo", title: a.name, onclick: () => openPhoto(a, all) },
+      ? el("button", { type: "button", class: "photo", title: a.name, "data-file": a.path, onclick: () => openPhoto(a, all) },
           el("img", { src: href, alt: a.name, loading: "lazy", onload: works, onerror }))
       : el(kind, { src: href, controls: true, preload: "metadata", playsinline: kind === "video", title: a.name, onerror, onloadedmetadata });
     S.media.set(a.path, node);
@@ -998,16 +1052,18 @@ function fileCard(a, kind, href, broken = false) {
     el("span", { class: "file-text" }, el("span", { class: "file-name" }, a.name), el("span", { class: "muted small" }, info))];
   return el("div", { class: "file-card", title: a.name },
     canView
-      ? el("button", { type: "button", class: "file-main", onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a }) }, inside)
+      ? el("button", { type: "button", class: "file-main", "data-file": a.path, onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a }) }, inside)
       : el("div", { class: "file-main" }, inside),
     el("a", { class: "file-dl", href: downloadUrl(href, a.name), target: "_blank", rel: "noopener noreferrer", "aria-label": t("file.download.label", { name: a.name }) }, t("file.download")));
 }
 
-// The full-screen viewer, for a file on a message (att) or one picked in the
-// composer (file). File content never becomes part of this page: text goes in
-// as text, and PDF and Office files are drawn in a sandboxed frame without an origin.
+// The viewer, for a file on a message (att) or one picked in the composer (file):
+// beside the conversation when both fit, else over everything (see the layout part
+// further down). File content never becomes part of this page: text goes in as
+// text, and PDF and Office files are drawn in a sandboxed frame without an origin.
 let viewing = 0, frameView = null;
 let stepLeaving = false; // our history step is being taken out, which takes the browser a moment
+let opened = null; // the file in it, and full: over everything although it fits beside
 const isPhoto = (kind, mime) => kind === "image" && !(mime === "image/heic" && noHeic);
 // Images of one message, or picked for one, open as a set to go through.
 const openPhoto = (a, all) => {
@@ -1017,20 +1073,18 @@ const openPhoto = (a, all) => {
 async function openViewer({ name, size, kind, att, file, set = [] }) {
   const id = ++viewing;
   const photo = kind === "image";
-  const focused = document.activeElement;
+  const v = $("viewer"), focused = document.activeElement, inside = v.contains(focused);
   const at = set.findIndex((x) => (att ? x.att === att : x.file === file));
   const box = $("viewer-body"), dl = $("viewer-download");
   const note = (text) => box.replaceChildren(el("p", { class: "center-note" }, text));
   $("viewer-name").textContent = name;
   $("viewer-size").textContent = [set.length > 1 ? `${at + 1} / ${set.length}` : "", mb(size)].filter(Boolean).join(" · ");
-  $("viewer").classList.toggle("dark", photo);
-  $("viewer-close").querySelector(".i").className = photo ? "i i-x" : "i i-back";
   dl.hidden = true;
   note(t("loading"));
-  if (!$("viewer").open) {
-    $("viewer").showModal();
-    addViewerStep();
-  }
+  opened = { att, file, photo, full: v.open && opened.full };
+  placeViewer();
+  addViewerStep();
+  if (!inside) $("viewer-close").focus(); // also when another file was still open there
   try {
     if (photo) {
       const turned = focused?.classList?.contains("turn") && (focused.classList.contains("next") ? "next" : "back"); // keep the focus on the arrows
@@ -1088,8 +1142,19 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
 function addViewerStep() {
   if (!history.state?.viewer) history.pushState({ viewer: true }, "");
 }
+function shutViewer() {
+  const v = $("viewer");
+  if (v.open) keepPlace(() => { v.close(); syncLayout(); });
+}
 function closeViewer() { // also stops a video, the frame and a download on its way
-  if ($("viewer").open) return; // opened again before the browser told us it was closed
+  if ($("viewer").open) return; // it only moved (see placeViewer), or was opened again before the browser told us
+  // Back to the card of this file: the browser only knows the first one that was
+  // opened, and new messages draw the cards again.
+  const at = document.activeElement;
+  if (opened?.att && (!at || at === document.body || at.dataset?.file)) {
+    [...$("messages").querySelectorAll("[data-file]")].find((n) => n.dataset.file === opened.att.path)?.focus({ preventScroll: true });
+  }
+  opened = null;
   viewing++;
   clearTimeout(frameView?.slow);
   frameView = null;
@@ -1097,7 +1162,8 @@ function closeViewer() { // also stops a video, the frame and a download on its 
   if (history.state?.viewer && !stepLeaving) { stepLeaving = true; history.back(); } // closed some other way: take its step out again
 }
 // Pinch, double tap, wheel or click to zoom in and out; drag to look around, or
-// sideways to the next image when not zoomed in. A tap beside the image closes.
+// sideways to the next image when not zoomed in. A tap beside the image closes it
+// when it is over everything.
 const MAX_ZOOM = 6;
 function zoomable(stage, img, go) {
   const on = new Map(); // the fingers (or mouse button) that are down
@@ -1147,7 +1213,7 @@ function zoomable(stage, img, go) {
   stage.onpointerup = stage.onpointercancel = up;
   stage.onclick = (e) => {
     if (moved) { moved = false; return; }
-    if (e.target !== img) { $("viewer").close(); return; }
+    if (e.target !== img) { if (!isBeside()) shutViewer(); return; }
     const twice = e.timeStamp - lastTap < 320;
     lastTap = twice ? 0 : e.timeStamp;
     if (mouse || twice) zoom(s > 1 ? 1 : 2.5, e.clientX, e.clientY, true);
@@ -1252,6 +1318,7 @@ function thumbUrl(f) {
 }
 function renderFiles() {
   for (const [f, u] of thumbs) if (!S.files.includes(f)) { URL.revokeObjectURL(u); thumbs.delete(f); }
+  if (opened?.file && !S.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = $("attach-list");
   box.hidden = !S.files.length;
   renderSend();
@@ -1320,15 +1387,16 @@ async function loadWorkspace() {
   Object.assign(S, { channels,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
-  if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); }
+  if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); shutViewer(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
-// than 50 after it, that is among the latest 100 anyway.
+// than 50 after it, that is among the latest 100 anyway. `from`: all since then,
+// but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
 const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,created_at";
-async function readMessages(ch, at) {
+async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
     const [before, after] = await Promise.all([
@@ -1337,7 +1405,8 @@ async function readMessages(ch, at) {
     ]);
     if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
   }
-  return { at: null, messages: (await some().order("created_at", { ascending: false }).limit(100).then(must)).reverse() };
+  const latest = from ? some().gte("created_at", from).limit(200) : some().limit(100);
+  return { at: null, messages: (await latest.order("created_at", { ascending: false }).then(must)).reverse() };
 }
 // Messages that loaded ones answer, from further back.
 async function readQuoted(messages) {
@@ -1362,9 +1431,12 @@ async function readReactions(ch, messages) {
 async function loadChannel() {
   if (!S.channelId) return;
   const ch = S.channelId, wanted = S.at;
+  // New messages push the oldest out of the latest 100. While you read further up
+  // it reads from the oldest one shown, until you are back at the bottom.
+  const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
   const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
-    readMessages(ch, wanted),
+    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
   ]);
   const since = messages[0]?.created_at ?? new Date().toISOString();
   const [quoted, log, deliveries, assignments, reactions] = await Promise.all([
@@ -1465,7 +1537,7 @@ function tick() {
 }
 // `at`: open it at the messages from around then.
 async function openChannel(id, at = null) {
-  if (id !== S.channelId) endReply(); // a reply stays in its channel
+  if (id !== S.channelId) { endReply(); shutViewer(); } // a reply stays in its channel, and so does a file
   S.channelId = id;
   S.at = at;
   renderMessages.first = !at;
@@ -1696,7 +1768,7 @@ function searchShortcut(e) {
   if (!S.session || $("app").hidden) return;
   e.preventDefault();
   if ($("search-sheet").open) closeSheet("search-sheet");
-  else if (!document.querySelector("dialog[open]")) openSearch(); // not over a question or a half-filled form
+  else if (!document.querySelector(MODAL)) openSearch(); // not over a question or a half-filled form
 }
 
 // ---------------------------------------------------------------------------
@@ -2033,7 +2105,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=40").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=42").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
@@ -2047,7 +2119,7 @@ async function signedIn(session) {
     S.workspace = r.workspace;
     $("ws-name").textContent = S.workspace.name;
     await loadWorkspace();
-    showLoading(null); $("app").hidden = false; syncMenu();
+    showLoading(null); $("app").hidden = false; syncLayout();
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
@@ -2070,7 +2142,7 @@ function signedOut() {
   S.reactions = null;
   endReply(); clearSearch(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
-  syncMenu(); showHome(true);
+  syncLayout(); showHome(true);
 }
 
 const url = new URL(location.href);
@@ -2123,7 +2195,8 @@ $("login-form").addEventListener("submit", async (e) => {
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
-$("viewer-close").addEventListener("click", () => $("viewer").close());
+$("viewer-close").addEventListener("click", shutViewer);
+$("viewer-full").addEventListener("click", () => { opened.full = !opened.full; placeViewer(); $("viewer-full").focus(); });
 $("viewer").addEventListener("close", closeViewer);
 $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
 if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
@@ -2132,7 +2205,7 @@ window.addEventListener("popstate", () => {
   stepLeaving = false;
   if (!$("viewer").open || history.state?.viewer) return;
   if (ours) addViewerStep(); // opened again while the old step was going
-  else $("viewer").close();
+  else shutViewer(); // beside the conversation too: back puts the file away and stays in the channel
 });
 $("body").addEventListener("input", bodyChanged);
 $("body").addEventListener("keydown", (e) => {
@@ -2164,6 +2237,7 @@ $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidde
 $("connect-other").addEventListener("click", forgetConnect);
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", () => { renderChannelHead(); openSheet("channel-sheet"); });
+for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
 $("add-back").addEventListener("click", () => showAdd("pick"));
@@ -2196,11 +2270,18 @@ $("search-shortcut").textContent = mac ? "⌘K" : "Ctrl K";
 $("search-open").setAttribute("aria-keyshortcuts", mac ? "Meta+K" : "Control+K");
 // Stay at the newest message when the keyboard opens or the box grows; offer
 // the way back when reading further up.
-let stick = true;
-$("messages").addEventListener("scroll", () => { stick = nearBottom(); $("to-latest").hidden = !S.at && $("messages").scrollHeight - $("messages").scrollTop - $("messages").clientHeight < 400; });
+let stick = true, size = null;
+const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
+function scrolled() {
+  const box = $("messages");
+  if (size && size !== sizeOf(box)) return; // the browser, fitting the text to another width: not someone reading
+  stick = nearBottom();
+  $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
+}
+$("messages").addEventListener("scroll", scrolled);
 $("mention-chips").addEventListener("scroll", chipsEdge);
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { if (stick) toBottom(); }).observe($("messages"));
+  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(); else scrolled(); }).observe($("messages"), { box: "border-box" });
   new ResizeObserver(chipsEdge).observe($("mention-chips"));
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {
@@ -2212,16 +2293,102 @@ $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dat
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; renderConnectPreview(); });
 $("mcp-url").textContent = MCP_URL;
 loadLatestVersion();
-function setMenu(open) {
-  document.body.classList.toggle("menu-open", open);
-  $("menu").setAttribute("aria-expanded", String(open));
+
+// ---------------------------------------------------------------------------
+// layout: the left side, the conversation, and a file on the right
+// ---------------------------------------------------------------------------
+// The left side is a column that can be put away, or a drawer over the page
+// where there is no room for it: on a phone, and on a smaller screen while a
+// file is open beside the conversation.
+const media = (query, without) => globalThis.matchMedia?.(query) ?? { matches: without };
+const narrow = media("(max-width: 760px)", false);
+const beside = media("(min-width: 960px)", false); // the conversation and a file, 480 px each
+const roomy = media("(min-width: 1240px)", true); // and the left side as well
+const SIDE = "botdle.side"; // "off" when it was put away, on this device
+const layout = { drawer: false, side: true }; // is the drawer open; is the column there
+try { layout.side = localStorage.getItem(SIDE) !== "off"; } catch { /* storage may be blocked */ }
+const MODAL = "dialog[open]:not(.beside)"; // what has to be answered or closed first
+const isBeside = () => $("viewer").open && $("viewer").classList.contains("beside");
+const isDrawer = () => narrow.matches || (isBeside() && !roomy.matches);
+
+function syncLayout() {
+  const drawer = isDrawer();
+  if (!drawer) layout.drawer = false;
+  document.body.classList.toggle("side-drawer", drawer);
+  document.body.classList.toggle("menu-open", layout.drawer);
+  document.body.classList.toggle("side-off", !drawer && !layout.side);
+  $("channel").inert = $("viewer").inert = layout.drawer; // they are under it
+  $("menu").hidden = !S.session || !S.workspace || (!drawer && layout.side);
+  $("menu").setAttribute("aria-expanded", String(layout.drawer));
+  $("menu").querySelector(".i").className = drawer ? "i i-menu" : "i i-side";
+  $("menu-close").querySelector(".i").className = drawer ? "i i-x" : "i i-side";
 }
-function closeMenu() { setMenu(false); }
+function setMenu(open) {
+  if (isDrawer()) layout.drawer = open;
+  else {
+    layout.side = open;
+    try { if (open) localStorage.removeItem(SIDE); else localStorage.setItem(SIDE, "off"); } catch { /* kept until the page closes */ }
+  }
+  keepPlace(syncLayout);
+  $(open ? "menu-close" : "menu").focus({ preventScroll: true }); // the button that was pressed is gone
+}
+// After going somewhere from the drawer. The column stays.
+function closeMenu() {
+  if (!layout.drawer) return;
+  const inside = $("sidebar").contains(document.activeElement);
+  layout.drawer = false;
+  syncLayout();
+  if (inside) $("menu").focus({ preventScroll: true });
+}
+// The conversation gets wider or narrower: what is being read stays in place.
+function keepPlace(change) {
+  const box = $("messages"), view = box.getBoundingClientRect();
+  const top = (li) => li.getBoundingClientRect().top;
+  const seen = (li) => li.getBoundingClientRect().bottom > view.top && top(li) < view.bottom;
+  const pressed = document.activeElement?.closest?.("#messages > li");
+  const li = stick ? null : pressed && seen(pressed) ? pressed : [...box.children].find(seen);
+  const before = li && top(li), width = box.clientWidth;
+  change();
+  if (box.clientWidth === width) return;
+  if (stick) toBottom(); else if (li) box.scrollTop += top(li) - before;
+}
+// Puts the open file on the right, or over everything when it doesn't fit there
+// or that was asked for.
+function placeViewer() {
+  const v = $("viewer"), side = beside.matches && !opened.full;
+  if (!v.open || isBeside() !== side) {
+    keepPlace(() => {
+      layout.drawer = false;
+      // An open dialog can't change from one to the other. By the time its
+      // close event comes it is open again, so closeViewer leaves it alone.
+      if (v.open) v.close();
+      v.classList.toggle("beside", side);
+      if (side) v.show(); else v.showModal();
+      syncLayout();
+    });
+  }
+  v.classList.toggle("photo", opened.photo);
+  v.classList.toggle("dark", opened.photo && !side);
+  $("viewer-close").querySelector(".i").className = opened.photo || side ? "i i-x" : "i i-back";
+  const full = $("viewer-full"), label = side ? "viewer.full" : "viewer.side";
+  full.hidden = !beside.matches;
+  full.querySelector(".i").className = side ? "i i-full" : "i i-right";
+  for (const [data, attr] of [["data-i18n-label", "aria-label"], ["data-i18n-title", "title"]]) {
+    full.setAttribute(data, label); full.setAttribute(attr, t(label));
+  }
+}
+// A dialog over everything closes with Esc by itself; these two don't. In the
+// conversation Esc is left alone, so that writing beside a file doesn't lose it.
+function escapeKey(e) {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || document.querySelector(MODAL)) return;
+  if (layout.drawer) setMenu(false);
+  else if (isBeside() && !$("channel").contains(document.activeElement)) shutViewer();
+}
 $("menu").addEventListener("click", () => setMenu(true));
-for (const id of ["menu-close", "scrim"]) $(id).addEventListener("click", closeMenu);
-const narrow = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
-const syncMenu = () => { $("menu").hidden = !narrow.matches || !S.session || !S.workspace; };
-narrow.addEventListener?.("change", syncMenu);
+for (const id of ["menu-close", "scrim"]) $(id).addEventListener("click", () => setMenu(false));
+document.addEventListener("keydown", escapeKey);
+for (const m of [narrow, beside, roomy]) m.addEventListener?.("change", () => { if ($("viewer").open) placeViewer(); syncLayout(); });
+
 setInterval(tick, 5000);
 // Phones pause background tabs and may drop the live connection while you are
 // in another app (say, pasting the connect sentence to an agent). Catch up and

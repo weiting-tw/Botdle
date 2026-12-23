@@ -133,10 +133,18 @@ chip("r1", "👍").click(); await wait(400);
 check("and again leaves theirs", chips("r1")[0] === "👍成員、@orca" && T.message_reactions.filter((r) => r.message_id === "r1" && r.emoji === "👍").length === 2, chips("r1").join("|"));
 
 // ---- live, and going wrong ----
+const rowQ = li("q1"), rowR = li("r1");
 T.message_reactions.push(given("q1", "🎉", "a2", 0));
 check("nothing subscribes to the new table", !subs.some(([f]) => f.table === "message_reactions"));
 subs.filter(([f]) => f.table === "messages").at(-1)[1]({ eventType: "UPDATE", new: { id: "q1" } }); await wait(400);
 check("one from elsewhere shows when its message changes", chips("q1").join() === "👌@orca,🎉@muse", chips("q1").join());
+check("only its row is drawn again, the others stay as they are", li("q1") !== rowQ && li("r1") === rowR);
+rowR.querySelector(".react-btn").click(); await pick("🙏"); await wait(400);
+check("a row that stayed still takes one", chips("r1").includes("🙏你*") && li("q1").isConnected, chips("r1").join("|"));
+chip("r1", "🙏").click(); await wait(400);
+T.message_reactions = T.message_reactions.filter((r) => r.message_id !== "r1" || r.agent_id !== "a1");
+subs.filter(([f]) => f.table === "messages").at(-1)[1]({ eventType: "UPDATE", new: { id: "r1" } }); await wait(400);
+check("one taken back elsewhere goes, and the name with it", chips("r1")[0] === "👍成員" && !chip("r1", "🙏"), chips("r1").join("|"));
 refuse = { code: "42501", message: 'new row violates row-level security policy for table "message_reactions"' };
 open("q1"); await pick("👍"); await wait(50);
 check("refused: it goes away again, with the reason", !chip("q1", "👍") && $("toast").textContent.includes("你不能在這個頻道發言"), $("toast").textContent);
