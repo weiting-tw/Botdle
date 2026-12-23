@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>loading</title>
+<style>body{margin:0;background:#191a2e;display:flex;flex-wrap:wrap;align-content:flex-start}div{overflow:hidden;position:relative}iframe{border:0;position:absolute}</style>
+<script>
+const p = new URLSearchParams(location.search), n = (k, d) => +(p.get(k) ?? d);
+const w = n("w", 390), h = n("h", 844), x = n("x", 0), y = n("y", 0), cw = n("cw", w), chh = n("ch", h), fps = n("fps", 15), from = n("from", 0), count = n("n", 24);
+let left = count; addEventListener("message", () => { if (!--left) document.title = "ready"; });
+for (let i = 0; i < count; i++) {
+  const d = document.body.appendChild(document.createElement("div")); d.style.cssText = `width:${cw}px;height:${chh}px`;
+  const f = d.appendChild(document.createElement("iframe")); f.style.cssText = `width:${w}px;height:${h}px;left:${-x}px;top:${-y}px`;
+  f.src = `after/index.html?scene=login&at=${Math.round((from + i) * 1000 / fps)}`;
+}
+</script>

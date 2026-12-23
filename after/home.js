@@ -102,7 +102,7 @@ function drop(el, frames = { opacity: 0 }, options = { duration: 250 }) {
   end.onfinish = end.oncancel = () => el.remove();
 }
 const over = (b) => b.top - b.size * .1 - 14;
-const say = (b, ...inside) => put("say", b.home + b.x, over(b), ...inside);
+const say = (b, cls, ...inside) => put(`say ${cls}`, b.home + b.x, over(b), ...inside);
 function icon(name) {
   const box = document.createElement("span");
   box.innerHTML = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name]}"/></svg>`;
@@ -140,14 +140,13 @@ async function play(me) {
   drop(ask, { opacity: [1, 1, 0], transform: ["none", "translateY(34px) scale(.25)"] }, { duration: 260, easing: "ease-in" });
   await wait(420, me);
   // It thinks,
-  const dots = say(from, ...[0, 1, 2].map(() => document.createElement("i")));
-  dots.classList.add("dots");
+  const dots = say(from, "dots", ...[0, 1, 2].map(() => document.createElement("i")));
   look(from, from.home + from.x + 40, 0);
   for (const b of rest()) if (b.name !== "sleepy") lookAt(b, from);
   await wait(1500, me);
   drop(dots); lookAhead(from); hop(from, 0, 6);
   // answers,
-  const answer = say(from, s.answer);
+  const answer = say(from, "", s.answer);
   await wait(2300, me);
   // and hands a note to the next one.
   wake(to, true); lookAt(from, to); lookAt(to, from);
@@ -160,8 +159,7 @@ async function play(me) {
   for (const b of bots) if (b !== to && b.name !== "sleepy") lookAt(b, to);
   await wait(420, me);
   look(to, to.home + to.x, 0);
-  const done = say(to, icon(s.result));
-  done.classList.add("done");
+  const done = say(to, "done", icon(s.result));
   await wait(2000, me);
   drop(done, { opacity: 0 }, { duration: 500 });
   await wait(500, me);

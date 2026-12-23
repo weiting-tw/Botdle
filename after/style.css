@@ -109,12 +109,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 /* ---- sign in ---- */
 #login { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--ink); }
-#login-art { --s1: 74px; --s2: 58px; --s3: 50px; position: relative; flex: 1; min-height: 210px; max-height: 420px; display: flex; align-items: flex-end; justify-content: center; gap: 34px; padding: 48px 0 30px; overflow: hidden; }
-.bot { --s: var(--s2); position: relative; flex: none; }
+#login-art { --s1: 86px; --s2: 68px; --s3: 56px; position: relative; flex: 1; min-height: 210px; max-height: 420px; display: flex; align-items: flex-end; justify-content: center; gap: 24px; padding: 48px 0 34px; overflow: hidden; }
+.bot { --s: var(--s2); position: relative; isolation: isolate; flex: none; }
 .bot:nth-child(1), .bot:nth-child(5) { --s: var(--s3); }
 .bot:nth-child(3) { --s: var(--s1); z-index: 2; }
 .bot .face { --s: inherit; transform-origin: 50% 100%; box-shadow: 0 0 0 4px var(--ink); }
-.bot .face::before { box-shadow: 0 0 0 4px var(--ink); z-index: -1; }
 .bot .face i { translate: var(--ex, 0) var(--ey, 0); transition: translate .18s ease-out, scale .18s ease-out; }
 .bot::after { content: ""; position: absolute; z-index: -1; left: 12%; right: 12%; bottom: -10px; height: 8px; border-radius: 50%; background: #10111f; }
 .bot.doze .face i { scale: 1.3 .2; }

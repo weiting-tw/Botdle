@@ -138,3 +138,31 @@ window.addEventListener("load", async () => {
   if (scene === "file") $("messages").scrollTop += document.querySelector("#messages .file-card").closest("li").getBoundingClientRect().top - $("messages").getBoundingClientRect().top - 12;
   if (scene === "stuck") $("messages").scrollTop += document.querySelector("#messages .card").getBoundingClientRect().top - $("messages").getBoundingClientRect().top - 12;
 });
+
+// ?at=<ms>: a clock of our own, to show the sign-in page exactly that far into its act (for clips).
+{
+  const at = new URLSearchParams(location.search).get("at");
+  if (at !== null) {
+    let now = 0, id = 1, seed = 11; const q = new Map(), STEP = 1000 / 60;
+    window.setTimeout = (fn, ms = 0) => { q.set(++id, { fn, t: now + ms }); return id; };
+    window.clearTimeout = (i) => { q.delete(i); };
+    Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const ch = new MessageChannel(); let go; ch.port1.onmessage = () => go();
+    const turn = () => new Promise((ok) => { go = ok; ch.port2.postMessage(0); });
+    const step = async () => {
+      now += STEP;
+      for (const a of document.getAnimations()) {
+        const end = a.effect.getComputedTiming().endTime, t = (a._t ?? 0) + STEP; a._t = t;
+        if (t >= end) a.finish(); else { a.pause(); a.currentTime = t; }
+      }
+      for (const [i, j] of [...q].filter(([, j]) => j.t <= now).sort((a, b) => a[1].t - b[1].t)) { q.delete(i); j.fn(); }
+      await turn();
+    };
+    (async () => {
+      while (!document.querySelector("#login-art.live")) { await step(); await new Promise(requestAnimationFrame); }
+      for (let t = 0; t < +at; t += STEP) await step();
+      for (const a of document.getAnimations()) a.pause();
+      document.title = "ready"; parent.postMessage("ready", "*");
+    })();
+  }
+}
