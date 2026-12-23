@@ -68,7 +68,9 @@ const sub = () => subs.at(-1);
 const push = (table, eventType, row) => { for (const [f, fn] of sub().h) if (f.table === table) fn({ eventType, new: row, old: {} }); };
 const lines = () => [...d.querySelectorAll("#messages .notice-line")].map((n) => n.textContent);
 const chip = (h) => [...d.querySelectorAll("#mention-chips button")].find((b) => b.textContent.includes(`@${h}`));
-const bot = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.querySelector(".bot-head").textContent.includes(`@${h}`));
+const row = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`));
+// A bot's line in the list together with its sheet, which opens on a tap.
+const bot = (h) => { if (!row(h)) return undefined; row(h).click(); return { textContent: row(h).textContent + d.getElementById("bot-body").textContent }; };
 const toast = () => d.getElementById("toast").hidden ? "" : d.getElementById("toast").textContent;
 const note = () => !d.getElementById("live-note").hidden;
 const notice = (id, event, a, channel_id = "ch1") => ({ id, channel_id, sender_kind: "system", type: "status", body: `${a.display_name}（${a.handle}）…`, hop: 0, created_at: iso(), attachments: [],
@@ -102,6 +104,7 @@ await wait();
 check("first check-in: online in the list and on its chip", bot("jobs").textContent.includes("在線") && chip("jobs").querySelector(".dot.ok"), bot("jobs").textContent);
 check("the channel says it joined", lines().length === 1 && lines()[0].includes("Jobs @jobs 加入了頻道"), lines().join());
 check("a toast says so wherever you are", toast().includes("@jobs 連上了"), toast());
+check("the bot's open sheet follows it", (() => { row("jobs").click(); return d.getElementById("bot-body").querySelector(".pill")?.textContent === "在線" && d.getElementById("bot-title").textContent === "Jobs"; })(), d.getElementById("bot-body").textContent);
 check("a channel with only such lines still says how to start", d.querySelector("#messages .empty")?.textContent.includes("你好"), d.getElementById("messages").textContent);
 check("the line is not a message from 「bot」", !d.querySelector("#messages .msg"));
 

@@ -13,7 +13,6 @@ const dom = new JSDOM(html, { url: "http://localhost:3000/?pair=BCDF-GHJK", pret
 const w = dom.window;
 for (const k of ["window", "document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = k === "window" ? w : w[k];
 w.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new w.Event("submit", { cancelable: true })); };
-globalThis.confirm = () => true;
 const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
@@ -102,19 +101,25 @@ const check = (n, ok, info) => { results.push(ok); console.log((ok ? "PASS " : "
 check("app visible after sign-in", !d.getElementById("app").hidden && d.getElementById("login").hidden);
 check("workspace name shown", d.getElementById("ws-name").textContent === "My Botdle");
 check("channel list", d.getElementById("channels").textContent.includes("# general"));
-const bots = d.getElementById("bots").textContent;
+const row = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`) && !li.textContent.includes(`@${h}2`));
+// Tap a bot in the list: its sheet, with its status and everything to manage it.
+const sheet = (h) => { row(h).click(); return d.getElementById("bot-body"); };
+const answer = async (yes = true) => { d.getElementById(yes ? "ask-yes" : "ask-no").click(); await new Promise((r) => setTimeout(r, 50)); };
+check("a bot's line says how it is, without opening it", row("echo").textContent.includes("在線") && row("echo").textContent.includes("1 則等它來收") && row("echo").querySelector(".face .dot.ok"), row("echo").textContent);
+const bots = row("echo").textContent + sheet("echo").textContent;
+check("tapping a bot opens its sheet", d.getElementById("bot-sheet").open && d.getElementById("bot-title").textContent === "Echo Bot");
 check("bot listed online, revoked history folded into 管理", bots.includes("Echo Bot") && bots.includes("在線") && bots.includes("以前撤銷過 1 個連線"), bots);
 check("poll interval disclosed", bots.includes("約每 25 秒檢查一次"), bots);
-check("pending count shown", bots.includes("有 1 則等它來取"), bots);
+check("pending count shown", bots.includes("有 1 則等它來收"), bots);
 const msgs = [...d.querySelectorAll("#messages .msg")];
 check("5 messages rendered", msgs.length === 5, msgs.length);
 const t = msgs.map((m) => m.textContent);
 check("full chain shown for replied message", t[0].includes("已派送") && t[0].includes("已送達") && t[0].includes("已接受") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
-check("waiting message says it waits for the bot", t[2].includes("等待已送達") && t[2].includes("等 bot 來取（它約每 25 秒"), t[2]);
-check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("產生新連線碼"), t[3]);
-check("replied message is one short line, steps folded", /✓ @echo 已回覆（\d+ 秒）/.test(t[0]) && msgs[0].querySelector(".chain details.more:not([open])"), t[0]);
+check("waiting message says it waits for the bot", t[2].includes("@echo 等它來收") && t[2].includes("等 bot 來取（它約每 25 秒"), t[2]);
+check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("拿一組新連線碼"), t[3]);
+check("replied message is one short line, steps folded", /✓@echo 已回覆（\d+ 秒）/.test(t[0]) && msgs[0].querySelector(".chain details.more:not([open])"), t[0]);
 check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySelector(".when").textContent), msgs[1].querySelector(".when").textContent);
-check("agent reply attributed", t[1].includes("Echo Bot @echo"), t[1]);
+check("agent reply attributed", t[1].startsWith("Echo Bot @echo"), t[1]);
 check("message from a deleted bot says so", t[4].includes("Old Bot（已刪除的 bot）") && !t[4].includes("deleted-0123"), t[4]);
 check("deleted bot is not in the Bots list", !d.getElementById("bots").textContent.includes("Old Bot"));
 check("mention chip for channel bot", d.getElementById("mention-chips").textContent.includes("@echo"));
@@ -129,10 +134,13 @@ d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: t
 await new Promise((r) => setTimeout(r, 50));
 const ins = inserts.find(([tb]) => tb === "messages");
 check("send inserts a human message with idempotency key", ins && ins[1].body === "@echo hello" && ins[1].sender_user_id === U && ins[1].idempotency_key, JSON.stringify(ins));
-d.querySelector("#bots button.danger").click();
-await new Promise((r) => setTimeout(r, 50));
+sheet("echo").querySelector("button.danger").click();
+await answer(false);
+check("revoke asks first and does nothing on cancel", d.getElementById("ask-title").textContent.includes("@echo") && !d.getElementById("ask").open && !hubCalls.some(([u]) => u.includes("/revoke")));
+sheet("echo").querySelector("button.danger").click();
+await answer();
 check("revoke calls the owner endpoint", hubCalls.some(([u]) => u.endsWith(`/owner/connectors/${C1}/revoke`)));
-check("hosted bot labelled as running in the cloud", d.getElementById("bots").textContent.includes("內建，跑在雲端"));
+check("hosted bot labelled as running in the cloud", sheet("echo2").textContent.includes("內建，跑在雲端"));
 check("add-hosted button offered when it is not in the channel", !d.getElementById("add-hosted-echo").hidden);
 d.getElementById("add-hosted-echo").click();
 await new Promise((r) => setTimeout(r, 50));
@@ -145,46 +153,66 @@ check("changing it updates the channel", updates.some(([t, r]) => t === "channel
 hop.value = "30"; hop.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("out-of-range value is refused and reset", updates.length === 1 && hop.value === "12", hop.value);
-check("MCP bot labelled as not woken on @", d.getElementById("bots").textContent.includes("@ 不會叫醒它"), d.getElementById("bots").textContent);
-check("a bot that took its credential but never ran says so", d.getElementById("bots").textContent.includes("已拿到憑證，還沒啟動") && d.getElementById("bots").textContent.includes("botdle run --profile orca"), d.getElementById("bots").textContent);
-check("revoke sits behind 管理, not on the bot line", [...d.querySelectorAll("#bots button.danger")].every((b) => b.closest("details.manage")));
-const delBtns = [...d.querySelectorAll("#bots button.danger")].filter((b) => b.textContent === "刪除這個 bot");
-check("only the never-connected bot offers delete", delBtns.length === 1 && delBtns[0].closest("li").textContent.includes("@never-on"), delBtns.map((b) => b.closest("li").textContent).join(" | "));
-check("connected bots say to revoke before deleting", d.getElementById("bots").textContent.includes("要刪除這個 bot，先撤銷它的連線"));
-let asked = "";
-globalThis.confirm = (q) => { asked = q; return false; };
-delBtns[0].click();
-await new Promise((r) => setTimeout(r, 50));
-check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("訊息會留著") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
-globalThis.confirm = () => true;
-delBtns[0].click();
-await new Promise((r) => setTimeout(r, 50));
+check("MCP bot labelled as not woken on @", sheet("muse").textContent.includes("@ 不會叫醒它"), sheet("muse").textContent);
+check("a bot that took its credential but never ran says so", row("orca").textContent.includes("已拿到憑證，還沒啟動") && sheet("orca").textContent.includes("botdle run --profile orca"), sheet("orca").textContent);
+check("the list itself has no dangerous buttons", !d.querySelector("#bots button.danger"));
+const handles = ["echo", "echo2", "muse", "orca", "never-on"];
+const delBtn = (h) => [...sheet(h).querySelectorAll("button.danger")].find((b) => b.textContent === "刪除這個 bot");
+check("only the never-connected bot offers delete", handles.filter(delBtn).join() === "never-on", handles.filter(delBtn).join());
+check("connected bots say to revoke before deleting", sheet("echo").textContent.includes("要刪除這個 bot，先撤銷它的連線"));
+delBtn("never-on").click();
+const asked = d.getElementById("ask-title").textContent + d.getElementById("ask-text").textContent;
+await answer(false);
+check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("訊息會留著") && asked.includes("不能復原") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
+delBtn("never-on").click();
+await answer();
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
-const botLine = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.querySelector(".bot-head").textContent.includes(`@${h}`));
-check("only the human-only bot carries the label", d.querySelectorAll("#bots .bot-head .pill.warn[title]").length === 1 && botLine("muse").querySelector(".bot-head").textContent.includes("只聽真人"), botLine("muse").textContent);
-const hint = (h) => botLine(h).querySelector(".update");
+check("only the human-only bot carries the label", d.querySelectorAll("#bots .pill.only").length === 1 && row("muse").querySelector(".pill.only")?.textContent === "只聽真人", row("muse").textContent);
+const hint = (h) => sheet(h).querySelector(".update");
 check("an outdated connector shows 有新版 with the one-line command and no new code needed", hint("echo")?.textContent.includes("有新版 0.10.0")
   && hint("echo").querySelector("code").textContent === "curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh" && hint("echo").textContent.includes("不用新的連線碼")
-  && botLine("echo").querySelector("details.manage summary").textContent === "管理 · 有新版", botLine("echo").textContent);
-check("no update hint for a current, MCP, built-in or never-connected bot", ["orca", "muse", "echo2", "never-on"].every((h) => !hint(h) && !botLine(h).textContent.includes("有新版")));
-const noNeed = (h) => botLine(h).textContent.includes("更新程式不用撤銷、刪除");
-check("管理 says updating needs no revoke, only where there is a connector to update", noNeed("echo") && noNeed("orca") && !noNeed("muse") && !noNeed("echo2"));
-const humanOnly = (h) => botLine(h).querySelector("details.manage input.human-only");
+  && row("echo").textContent.includes("有新版"), sheet("echo").textContent);
+check("no update hint for a current, MCP, built-in or never-connected bot", ["orca", "muse", "echo2", "never-on"].every((h) => !hint(h) && !row(h).textContent.includes("有新版")));
+const noNeed = (h) => sheet(h).textContent.includes("更新程式不用撤銷、刪除");
+check("the sheet says updating needs no revoke, only where there is a connector to update", noNeed("echo") && noNeed("orca") && !noNeed("muse") && !noNeed("echo2"));
+const humanOnly = (h) => sheet(h).querySelector("input.human-only");
 check("the owner sees the current setting on each bot", humanOnly("muse")?.checked === true && humanOnly("orca")?.checked === false && humanOnly("never-on")?.checked === false);
-humanOnly("orca").checked = true; humanOnly("orca").dispatchEvent(new w.Event("change"));
+const box = humanOnly("orca"); box.checked = true; box.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("ticking it calls the owner endpoint for that bot", hubCalls.some(([u, b]) => u.endsWith("/owner/agents/a4/human-only") && b.human_only === true));
 check("and says how many waiting messages failed", d.getElementById("toast").textContent.includes("@orca") && d.getElementById("toast").textContent.includes("2 則"), d.getElementById("toast").textContent);
 workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
 await new Promise((r) => setTimeout(r, 300));
-check("someone who is not the owner sees the label but no setting", botLine("orca").querySelector(".bot-head").textContent.includes("只聽真人") && !d.querySelector("input.human-only"), botLine("orca").textContent);
+check("someone who is not the owner sees the label but no setting", row("orca").textContent.includes("只聽真人") && !sheet("orca").querySelector("input.human-only"), row("orca").textContent);
 workspace.owner_id = U;
-check("channel settings are folded until ⚙ is pressed", d.getElementById("channel-panel").hidden);
+check("channel settings are closed until their button is pressed", !d.getElementById("channel-sheet").open);
 d.getElementById("channel-gear").click();
-check("⚙ opens hop limit and bot list", !d.getElementById("channel-panel").hidden && d.getElementById("channel-gear").textContent.includes("收起"));
+check("the button opens hop limit and the bots in and out of the channel", d.getElementById("channel-sheet").open && d.querySelectorAll("#channel-bots .remove-bot").length === 1 && d.querySelectorAll("#channel-bots .add-bot").length === 4,
+  d.getElementById("channel-bots").textContent);
+d.querySelector("#channel-bots .add-bot").click();
+await new Promise((r) => setTimeout(r, 50));
+check("加入 puts that bot in this channel", inserts.some(([t, r]) => t === "channel_members" && r.channel_id === CH && r.agent_id === "a2"));
+d.querySelector("#channel-sheet .sheet-close").click();
+check("✕ closes the sheet", !d.getElementById("channel-sheet").open);
+// Making a channel, with its bots at once.
+d.getElementById("new-open").click();
+const submitNew = async (name) => { d.getElementById("new-channel-name").value = name; d.getElementById("new-channel").dispatchEvent(new w.Event("submit", { cancelable: true })); await new Promise((r) => setTimeout(r, 100)); };
+await submitNew("旅行");
+check("a channel name the database refuses is explained in the sheet", d.getElementById("new-sheet").open && d.getElementById("new-channel-msg").textContent.includes("英文小寫") && !inserts.some(([t]) => t === "channels"));
+d.querySelector('#new-channel-bots input[value="a3"]').checked = true;
+await submitNew(" Book Club ");
+check("spaces and capitals in the name are fixed", inserts.find(([t]) => t === "channels")?.[1].name === "book-club", JSON.stringify(inserts.find(([t]) => t === "channels")));
+check("the picked bots join the new channel", inserts.some(([t, r]) => t === "channel_members" && Array.isArray(r) && r.length === 1 && r[0].agent_id === "a3"), JSON.stringify(inserts.at(-1)));
+check("and the sheet closes", !d.getElementById("new-sheet").open);
 check("MCP address shown", d.getElementById("mcp-url").textContent === "https://x.supabase.co/functions/v1/mcp");
+d.getElementById("add-sheet").open = false;
+d.getElementById("add-open").click();
+check("新增 bot first asks how the bot connects", d.getElementById("add-sheet").open && !d.getElementById("add-pick").hidden && d.getElementById("add-code").hidden && d.getElementById("add-mcp").hidden);
+d.getElementById("pick-code").click();
+check("then shows only that way, with a way back", d.getElementById("add-pick").hidden && !d.getElementById("add-code").hidden && !d.getElementById("add-back").hidden);
 check("connect form pre-checks the current channel", d.querySelector("#connect-channels input:checked")?.value === CH);
 d.getElementById("connect-name").value = "Jobs Bot"; d.getElementById("connect-name").dispatchEvent(new w.Event("input"));
+check("the preview shows the name and @handle", d.getElementById("connect-preview").textContent === "Jobs Bot@jobs-bot", d.getElementById("connect-preview").textContent);
 check("handle follows the name", d.getElementById("connect-handle").value === "jobs-bot", d.getElementById("connect-handle").value);
 d.getElementById("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
 await new Promise((r) => setTimeout(r, 50));
@@ -193,6 +221,10 @@ check("connect sends workspace, handle, name and channels",
   cc.length === 1 && cc[0][1].workspace_id === WS && cc[0][1].handle === "jobs-bot" && cc[0][1].display_name === "Jobs Bot" && cc[0][1].channel_ids[0] === CH, JSON.stringify(cc));
 const cmd = d.getElementById("connect-cmd").textContent;
 check("result replaces the form and waits for the bot", d.getElementById("connect-form").hidden && d.getElementById("connect-status").textContent.includes("等 @jobs-bot 用這組碼連上"), d.getElementById("connect-status").textContent);
+check("the steps are at the second, and the code can't be left by mistake", d.querySelectorAll("#add-steps .on").length === 2 && d.getElementById("add-back").hidden);
+check("the sentence for the agent is shown first, the command on the other tab", !d.getElementById("way-prompt").hidden && d.getElementById("way-cmd").hidden);
+d.getElementById("way-cmd-tab").click();
+check("the other tab shows the command", d.getElementById("way-prompt").hidden && !d.getElementById("way-cmd").hidden);
 check("button is back to normal after creating", !d.getElementById("connect-submit").disabled);
 check("one-line command with the code is shown",
   !d.getElementById("connect-result").hidden && /^curl -fsSL https:\/\/weiting-tw\.github\.io\/Botdle\/install\.sh \| sh -s -- bdd_code\d+$/.test(cmd), cmd);
@@ -219,6 +251,7 @@ await new Promise((r) => setTimeout(r, 400));
 check("connect status turns green once it runs and offers a greeting", d.getElementById("connect-status").textContent.includes("✓ @jobs-bot 已連上") && d.getElementById("connect-status").textContent.includes("打招呼"), d.getElementById("connect-status").textContent);
 d.querySelector("#connect-status button.primary").click();
 await new Promise((r) => setTimeout(r, 100));
+check("and closes the sheet", !d.getElementById("add-sheet").open);
 check("greeting closes the panel and fills the composer", d.getElementById("body").value.startsWith("@jobs-bot ") && !d.getElementById("connect-form").hidden && d.getElementById("connect-result").hidden, d.getElementById("body").value);
 d.querySelectorAll("#connect-channels input").forEach((i) => (i.checked = false));
 d.getElementById("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
@@ -465,6 +498,27 @@ tables.task_assignments = []; tables.messages.splice(-3); tables.message_state_l
 tables.approvals[0].status = "approved";
 await refresh();
 check("a changed approval is drawn on the next refresh", pills("p-wait") === "已核准", pills("p-wait"));
+}
+
+// --- marks in text, days, and one face for several messages in a row
+{
+const old = tables.messages;
+const say = (id, body, ago, x = {}) => ({ id, type: "text", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(ago), hop: 1, ...x });
+tables.messages = [say("d1", "yesterday", 86400), say("d2", "# 標題\n**粗體** 和 `code<b>` 找 @muse，不是 a@muse\n```js\nlet x = '<img src=x>';\n```\n看 https://example.com/a?b=1。", 20), say("d3", "javascript:alert(1) ** 不是粗體", 10), say("d4", "mine", 5, { sender_kind: "human", sender_agent_id: undefined, sender_user_id: U })];
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+const list = [...d.querySelectorAll("#messages .msg")], txt = list[1].querySelector(".text");
+check("bold, code, code blocks, headings, links and @names are drawn", [...txt.querySelectorAll("b")].map((n) => n.textContent).join() === "標題,粗體" && txt.querySelector("code").textContent === "code<b>"
+  && txt.querySelector("pre").textContent === "let x = '<img src=x>';" && txt.querySelectorAll(".at-bot").length === 1 && txt.querySelector("a").getAttribute("href") === "https://example.com/a?b=1" && txt.querySelector("a").rel.includes("noopener"), txt.outerHTML);
+tables.messages.push(say("d5", "三件事：\n- 一\n- **二**\n10. 三\n完", 1));
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+const listed = [...d.querySelectorAll("#messages .msg")].pop();
+check("list lines are drawn as items, with the text around them", [...listed.querySelectorAll(".item")].map((n) => n.textContent).join("|") === "• 一|• 二|10. 三" && listed.querySelector(".item b")?.textContent === "二" && listed.querySelector(".text").textContent.startsWith("三件事：\n") && listed.querySelector(".text").textContent.endsWith("完"), listed.outerHTML);
+tables.messages.pop();
+check("nothing in them is read as HTML, and other links stay text", !txt.querySelector("img") && list[2].querySelector(".text").textContent === "javascript:alert(1) ** 不是粗體" && !list[2].querySelector(".text a, .text b"));
+check("each day is named", d.querySelectorAll("#messages .day").length === 2 && [...d.querySelectorAll("#messages .day")].pop().textContent === "今天", [...d.querySelectorAll("#messages .day")].map((n) => n.textContent).join());
+check("the same sender in a row gets one face; your own are marked", list[1].querySelector(".face") && list[2].classList.contains("cont") && !list[2].querySelector(".face") && list[3].classList.contains("me") && !list[3].classList.contains("cont"));
+tables.messages = old;
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
 }
 
 // --- pdf-view.html: the CSP allows its own script and PDF.js, nothing else
