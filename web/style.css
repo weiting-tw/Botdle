@@ -304,7 +304,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #reply-to b, #reply-to span:not(.i) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #reply-to b { color: var(--text); font-weight: 600; } #reply-to > .i { width: 18px; height: 18px; }
 #attach-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 8px; }
-#composer-row { display: flex; align-items: flex-end; gap: 2px; padding: 5px; border: 1px solid var(--edge); border-radius: 26px; background: var(--paper); }
+#composer-row { position: relative; display: flex; align-items: flex-end; gap: 2px; padding: 5px; border: 1px solid var(--edge); border-radius: 26px; background: var(--paper); }
+#mention-list { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(100% + 6px); max-height: min(254px, 40dvh); overflow-y: auto; overscroll-behavior: contain; padding: 5px; border: 1px solid var(--edge); border-radius: 18px; background: var(--paper); box-shadow: 0 8px 30px rgba(25, 26, 46, .16); scrollbar-width: thin; }
+#mention-list > div { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px; border-radius: 12px; font-size: 14px; line-height: 1.35; cursor: pointer; -webkit-user-select: none; user-select: none; }
+#mention-list > [aria-selected="true"] { background: var(--accent-soft); }
+#mention-list .face, #mention-list .everyone { --s: 28px; flex: none; } #mention-list .face::before { display: none; }
+#mention-list .everyone { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 650; }
+#mention-list .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #mention-list .who .muted { margin-left: 6px; }
+#mention-list > div > .muted, #mention-list .pill { flex: none; font-size: 13px; }
 #composer-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 #attach-btn { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 99px; cursor: pointer; color: var(--muted); }
 #attach-btn:hover { background: var(--mist); }
