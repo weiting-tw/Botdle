@@ -185,6 +185,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg .text :not(pre) > code { background: var(--mist); padding: 2px 5px; border-radius: 6px; }
 .msg .text a { color: var(--accent); }
 .msg .text .at-bot { color: var(--accent); font-weight: 550; }
+/* What bots and other people say: a light frame that fits the words. Cards and
+   files bring their own frame, so they stay outside this one. */
+.msg:not(.me) > .text { justify-self: start; max-width: 100%; margin-top: 2px; background: #f1f2f6; padding: 10px 15px; border-radius: 6px 20px 20px 20px; }
+.msg:not(.me) > .text :not(pre) > code, .msg:not(.me) > .text pre { background: var(--paper); }
+.msg > .text pre:last-child { margin-bottom: 5px; }
 /* What you say yourself: a bubble on the right. */
 .msg.me { display: flex; flex-direction: column; align-items: flex-end; }
 .msg.me > .text { max-width: min(86%, 560px); background: var(--accent-soft); padding: 10px 15px; border-radius: 20px 20px 6px 20px; }
@@ -366,7 +371,13 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
   #channels button { min-height: 48px; }
   #channel-head { min-height: 60px; padding: 4px 6px; }
   #messages { padding: 16px 16px 20px; }
-  .msg { column-gap: 10px; }
+  /* The face goes beside the name, so the frame gets the whole width. */
+  .msg { grid-template-columns: 28px minmax(0, 1fr); column-gap: 8px; }
+  .msg > .avatar { grid-row: 1; align-self: center; }
+  .msg > .avatar .face { --s: 28px; } .msg > .avatar .person { width: 28px; height: 28px; font-size: 14px; }
+  .msg:not(.me) > .msg-head { align-self: center; margin-bottom: 0; }
+  .msg > :not(.avatar, .msg-head) { grid-column: 1 / -1; }
+  .msg:not(.me) > .text, .msg:not(.me) > .card { margin-top: 6px; }
   #composer { padding: 4px 12px max(12px, env(safe-area-inset-bottom)); }
   .sheet { width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 24px 24px 0 0; }
   .sheet[open] { animation: rise .22s ease; }
