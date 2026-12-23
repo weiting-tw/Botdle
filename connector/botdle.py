@@ -74,7 +74,7 @@ from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.7.0"
+VERSION = "botdle-py/0.8.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
