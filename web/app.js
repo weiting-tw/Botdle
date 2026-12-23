@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=32";
+import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=33";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -270,7 +270,7 @@ function chainFor(msg) {
     }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
-    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${stepLabel(s)} ${fmtTime(hit.at)}`)); }
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t("step.read") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     const more = el("details", { class: "more", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
@@ -434,7 +434,8 @@ function renderChannelHead() {
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
   $("channel-sub").textContent = !ch ? "" : inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
-  $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))));
+  $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
+    ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
@@ -499,7 +500,11 @@ function fitBody() {
   box.style.height = "auto";
   if (box.value) box.style.height = `${box.scrollHeight}px`;
 }
-function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); }
+function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); }
+// Pale while there is nothing to send. Not `disabled`: it can still be reached.
+function renderSend() {
+  if (!S.sending) $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
+}
 // The buttons above the box: finish a half-typed name, or put one at the caret.
 function mention(handle) {
   const box = $("body"), at = box.selectionStart, half = halfName(box);
@@ -613,10 +618,11 @@ const gist = (m) => plain(m.body || (m.attachments ?? []).map((a) => a.name).joi
 // ---- replying to a chosen message ----
 // Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
 // in plain sight: take it out and the bot is not woken.
-function startReply(m) {
+// `answer`: what the message says already, for an approval request.
+function startReply(m, answer = "") {
   endReply();
   const box = $("body"), a = botsHere().find((x) => x.id === m.sender_agent_id);
-  const at = a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
+  const at = answer ? `@${a.handle} ${answer}${box.value && "\n"}` : a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
   box.value = at + box.value;
   S.replyTo = { m, at };
   renderReplyTo(); bodyChanged();
@@ -710,12 +716,15 @@ function cardView(m) {
   const payload = Object.keys(a.payload ?? {}).length ? el("details", { open: S.openSteps.has(key),
     ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, t("approval.details")), el("pre", {}, JSON.stringify(a.payload, null, 2))) : null;
+  const canAnswer = S.decides && botsHere().some((x) => x.id === m.sender_agent_id);
   return card(pill(Object.hasOwn(APPROVAL_CLASS, status) ? [t(`approval.${status}`), APPROVAL_CLASS[status]] : [t("approval.unknown"), ""]), t("approval.to"),
     el("div", { class: "text card-action" }, a.action_summary),
     m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload,
-    // The hub can't pass a decision on to a bot yet, so there is nothing to press.
-    status === "pending" ? el("div", { class: "card-note" }, t("approval.reply", { who: from })) : null);
+    // The hub can't pass a decision on to a bot yet: the buttons only start a message.
+    status === "pending" && canAnswer ? el("div", { class: "card-decide", role: "group", "aria-label": a.action_summary }, ["yes", "no"].map((x) =>
+      el("button", { type: "button", onclick: () => startReply(m, t(`approval.say.${x}`)) }, t(`approval.say.${x}.button`)))) : null,
+    status === "pending" ? el("div", { class: "card-note" }, t(canAnswer ? "approval.say.note" : "approval.reply", { who: from })) : null);
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
 // # headings, lists, web links and @names of bots here. Built from text nodes only,
@@ -778,7 +787,7 @@ function emptyView() {
   const first = S.agents.find((a) => inIds.has(a.id));
   const button = (label, onclick) => el("button", { type: "button", class: "primary", onclick }, label);
   if (first) return el("li", { class: "empty" }, face(first.handle, botHealth(first)), el("b", {}, t("empty.ready", { name: first.display_name })), el("p", {}, t("empty.ready.help")),
-    button(t("empty.hello.button", { handle: first.handle }), () => { $("body").value = t("empty.hello", { handle: first.handle }); $("body").focus(); }));
+    button(t("empty.hello.button", { handle: first.handle }), () => { $("body").value = t("empty.hello", { handle: first.handle }); bodyChanged(); $("body").focus(); }));
   if (S.agents.length) return el("li", { class: "empty" }, face(S.agents[0].handle), el("b", {}, t("empty.nobots")), el("p", {}, t("empty.nobots.help")),
     button(t("empty.nobots.button"), () => openSheet("channel-sheet")));
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.first")), el("p", {}, t("empty.first.help")), button(t("add.title"), openAdd));
@@ -1175,6 +1184,7 @@ function renderFiles() {
   for (const [f, u] of thumbs) if (!S.files.includes(f)) { URL.revokeObjectURL(u); thumbs.delete(f); }
   const box = $("attach-list");
   box.hidden = !S.files.length;
+  renderSend();
   const picked = () => S.files.filter((f) => kindOf(storedType(f), f.name) === "image").map((f) => ({ name: f.name, size: f.size, kind: "image", file: f }));
   box.replaceChildren(...S.files.map((f) => {
     const kind = kindOf(storedType(f), f.name);
@@ -1213,7 +1223,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -1287,15 +1297,24 @@ async function loadChannel() {
   const approvals = asks.length ? await sb.from("approvals")
     .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
     .in("request_message_id", asks).then(must) : [];
+  const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
-  Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, assignments });
+  Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, decides, assignments });
+}
+// Approval requests are for the workspace's owner and admins.
+async function mayDecide() {
+  if (S.workspace.owner_id === S.session.user.id) return true;
+  try {
+    const [me] = must(await sb.from("workspace_members").select("role").eq("workspace_id", S.workspace.id).eq("user_id", S.session.user.id));
+    return ["owner", "admin"].includes(me?.role);
+  } catch { return false; } // the card then says to answer with a message
 }
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.assignments]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -1454,7 +1473,7 @@ async function send(e) {
     $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = files; renderFiles();
     toast(t("send.failed", { why: friendly(err) }));
   } finally {
-    S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy");
+    S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy"); renderSend();
   }
 }
 function openNewChannel() {
@@ -1666,7 +1685,7 @@ async function greet(channelId, handle) {
   closeMenu();
   connectDone();
   await openChannel(channelId);
-  $("body").value = t("add.greeting", { handle });
+  $("body").value = t("add.greeting", { handle }); bodyChanged();
   $("body").focus();
 }
 // Copy that works on phones too: the Clipboard API where allowed, otherwise
@@ -1717,7 +1736,7 @@ async function pairLookup(e) {
   } catch (err) { say($("pair-msg"), () => t("pair.notfound", { why: err.message })); }
 }
 async function pairApprove() {
-  const p = S.pending; if (!p) return;
+  const p = S.pending; if (!p || !$("pair-handle").reportValidity()) return;
   const channel_ids = [...document.querySelectorAll("#pair-channels input:checked")].map((i) => i.value);
   try {
     const r = await hub("/owner/pair/approve", {
@@ -1750,7 +1769,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=32").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=33").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
