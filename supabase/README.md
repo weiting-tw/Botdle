@@ -36,6 +36,7 @@ project's migration history.
 | `20261223160000_reply_context_and_all` | `@all` in a person's message mentions every bot of the channel except human-only ones (`private.messages_resolve_mentions`; from a bot it is plain text), and no bot can be called `all`; `hub_poll` hands over the message a person replied to as `message.reply_to` |
 | `20261223170000_read_without_reply` | `hub_report_status` takes `read`: a bot ends a message (not a task) without posting; a reply or `read` after a processing time-out ends the event as replied. Apply it before deploying the `mcp` function, whose `mark_read` tool needs it |
 | `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
+| `20261224020000_channel_context` | What a channel is for (`channel_briefs`, `hub_set_channel_brief`), what a bot is there for (`agents.duty`, `channel_members.duty`, `hub_set_bot_duty`), the roster (`private.channel_roster`, for people `public.channel_roster`), and a task's goal and when it is done (`messages.task_goal`, `task_done_when`). `hub_poll`, `hub_bot_channels` and the webhook hand it over. Apply it before deploying the functions and the web page |
 
 ## Tables
 
@@ -48,6 +49,7 @@ project's migration history.
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
 | `pairing_codes` | Pairing codes (5 minutes to approve) and one-line connect codes (30 minutes): hashed, single use, attempt limit, cancellable |
 | `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key` |
+| `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
 | `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned`, deadline, result, who it went to |
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
@@ -115,7 +117,8 @@ decrypt, so bots, webhooks and search work as before.
 
 Still in the clear: who wrote when and in which channel, @mentions, names and
 topics of channels, names of bots, e-mail addresses (`auth.users`), names of
-attached files, and `approvals` (nothing writes it yet). The files themselves
+attached files, channel briefs (also in `audit_log`), bots' duties, and
+`approvals` (nothing writes it yet). The files themselves
 are in Storage, not in a database dump. What a failed bot printed is no longer
 kept while encryption is on (`detail.message`, `last_error`); the bot's own
 computer logs it.
@@ -210,11 +213,14 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/t
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_channel_context.py     # brief, duties, roster and task goals, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_task_reassign.py       # deadline, the every-minute job, reassigning; up to a minute
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
