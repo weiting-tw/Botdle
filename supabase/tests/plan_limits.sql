@@ -399,6 +399,12 @@ begin
   update private.plans set price_year = 50 where id = 'pro';
   checks := checks + 1;
   if pg_temp.pro(u)->>'price_year' is distinct from '50.00' then failures := failures || 'a yearly price can be set'::text; end if;
+  -- The hub functions run as service_role, not as the owner of the database.
+  set local role service_role;
+  got := pg_temp.outcome(format('select public.hub_plan_status(%L)', u));
+  reset role;
+  checks := checks + 1;
+  if got <> 'ok' then failures := failures || format('service_role can read the plans (%s)', got); end if;
 
   -- 9. Off again ----------------------------------------------------------------------
   perform public.hub_task_sweep();

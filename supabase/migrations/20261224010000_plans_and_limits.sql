@@ -654,6 +654,7 @@ revoke all on function
   private.plan_settings_changed(), public.hub_resume_agent(uuid, uuid), public.hub_plan_status(uuid)
 from public, anon, authenticated;
 grant usage on type private.plans to service_role;
+grant select on private.plans to service_role;
 grant execute on function
   private.plan_enforced(), private.account_plan(uuid), private.bot_messages_used(uuid), private.live_seats(uuid),
   private.plan_block(uuid), private.plan_sweep(), public.hub_resume_agent(uuid, uuid), public.hub_plan_status(uuid)
