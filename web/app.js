@@ -1357,8 +1357,8 @@ function decodeText(bytes, cut) {
 }
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=44", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=44", errors: ["old", "invalid", "big"] },
+  pdf: { src: "pdf-view.html?v=2", errors: ["password", "invalid"] },
+  office: { src: "office-view.html?v=2", errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
