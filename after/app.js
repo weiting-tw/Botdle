@@ -264,7 +264,7 @@ function chainFor(msg) {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
         if (fix) cls = "now stuck";
-        hint = fix ? `卡在 bot 那邊：${fix.text}${fix.cmd ? `${fix.cmd}。` : ""}它上線後會自動收到這則。`
+        hint = fix ? el("span", {}, `卡在 bot 那邊：${fix.text}`, fix.cmd ? [el("code", {}, fix.cmd), "。"] : null, "它上線後會自動收到這則。")
           : conn && isMcp(conn) ? `它用 MCP 連，要等它自己來讀訊息時才會收到這則。上次來：${lastSeen(conn)}。`
           : conn && isVisitor(conn) ? `它會定時來收訊息，下次來就會收到這則。上次來收：${lastSeen(conn)}${every ? `，和再前一次隔了 ${everyText(every)}` : ""}。`
           : `等 bot 來取${every ? `（它約每 ${everyText(every)}檢查一次）` : ""}。`;
@@ -286,13 +286,27 @@ function chainFor(msg) {
 // ---------------------------------------------------------------------------
 // rendering
 // ---------------------------------------------------------------------------
-// A bot's face: colour and eyes come from its handle, so it looks the same
+// A bot's face: eyes and colour come from its handle, so it looks the same
 // everywhere. Eyes closed: it is not connected. The dot says how it is.
+function hash(text) {
+  let n = 2166136261;
+  for (const ch of String(text ?? "")) n = Math.imul(n ^ ch.codePointAt(0), 16777619) >>> 0;
+  return n ^ (n >>> 15);
+}
+// Two bots here with the same colour: the newer one takes the next free one.
+function faceColor(handle) {
+  const sorted = [...S.agents].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.handle.localeCompare(b.handle));
+  const taken = new Set();
+  for (const name of [...sorted.map((a) => a.handle), handle]) {
+    let c = (hash(name) >>> 0) % 8;
+    if (taken.size < 8) while (taken.has(c)) c = (c + 1) % 8;
+    if (name === handle) return c;
+    taken.add(c);
+  }
+}
 function face(handle, h) {
-  let n = 0;
-  for (const ch of String(handle ?? "")) n = (n * 31 + ch.codePointAt(0)) >>> 0;
   const asleep = h && !h.online ? " asleep" : "";
-  return el("span", { class: `face f${n % 8} e${(n >>> 3) % 4}${asleep}`, "aria-hidden": "true" }, el("i"), el("i"),
+  return el("span", { class: `face f${faceColor(handle)} e${(hash(handle) >>> 4) % 4}${asleep}`, "aria-hidden": "true" }, el("i"), el("i"),
     h ? el("span", { class: `dot ${h.cls}` }) : null);
 }
 function renderChannels() {

@@ -213,6 +213,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .fail { background: var(--bad-soft); }
 .chain .stuck summary { color: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
+.chain .hint code { background: rgba(255, 255, 255, .75); padding: 1px 6px; border-radius: 6px; }
 .chain .fail .small-btn { margin-top: 8px; display: block; }
 @keyframes pulse { 50% { opacity: .25; } }
 
@@ -257,8 +258,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #attach-btn:focus-within { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 #attach-btn input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
 #body { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; padding: 10px 6px; border: 0; background: none; box-shadow: none; resize: none; line-height: 1.5; field-sizing: content; }
-#send-btn { flex: none; min-width: 44px; height: 44px; padding: 0; border-radius: 99px; font-size: 0; display: grid; place-items: center; }
-#send-btn::before { --i: var(--up); content: ""; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+#send-btn { flex: none; min-width: 44px; height: 44px; padding: 0; border-radius: 99px; font-size: 0; position: relative; }
+#send-btn::before { --i: var(--up); content: ""; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 #send-btn.busy { font-size: 14px; padding: 0 14px; } #send-btn.busy::before { display: none; }
 .tile { position: relative; flex: none; width: 108px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); overflow: hidden; }
 .tile .open { display: flex; flex-direction: column; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; }
