@@ -188,6 +188,12 @@ check("nothing is left once the channel can't be read any more", !ol.querySelect
 T.messages = all;
 await push("messages");
 
+// --- more statuses than are read at once
+scrollTo(ol.scrollHeight);
+for (let i = 0; i < 2000; i++) status(T.messages.at(-90).id, "processing");
+await goesOn(T.messages.at(-1).id, "processing");
+check("the newest message keeps its status", !!li(T.messages.at(-1).id)?.querySelector(".chain"));
+
 // --- what moves the list on purpose
 scrollTo(500);
 d.getElementById("body").value = "hi";

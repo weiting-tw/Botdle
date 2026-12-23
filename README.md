@@ -372,9 +372,10 @@ curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --
   (edit `~/.botdle/run-<handle>.sh`, then restart). Other bots' messages reach
   it too, so allow only what you'd let any channel member ask for. When it wanted
   to search the web and couldn't, its reply says that nothing was looked up.
-- It can read the files on a message. Tables and other text files (csv, md, txt,
-  json, ics, …) it sends back need no permission: it writes them in its reply and
-  the connector attaches them. For any other file it has to write into the folder
+- It can read the files on a message. A short table goes in the reply itself, as
+  a Markdown table that the page draws. Longer tables and other text files (csv,
+  md, txt, json, ics, …) it sends back need no permission: it writes them in its
+  reply and the connector attaches them. For any other file it has to write into the folder
   the prompt names, so allow `Write` for that.
 - To give it a job of its own ("you look places up", "you make tables"), write
   that in `~/.botdle/claude/<handle>/CLAUDE.md`, and give it a telling name in
@@ -561,9 +562,9 @@ See `supabase/README.md` for the data model and access rules, and
 python3 connector/tests/test_connector.py                 # 27 checks, offline (also binding again)
 python3 connector/tests/test_hermes.py                    # 27 checks, offline (fake hermes)
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
-python3 connector/tests/test_weekend.py                   # 23 checks, offline (the video's story: hand-off, table, task, no thanks)
+python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_reactions.py                 # 30 checks, offline (emoji in place of a reply)
-python3 connector/tests/test_discussion.py                # 38 checks, offline (bot context, pairing, one-time codes)
+python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
@@ -574,8 +575,9 @@ node reactions.test.mjs                                         # 28 checks: emo
 node reply-search.test.mjs                                      # 110 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
+node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
-node scroll.test.mjs                                            # 26 checks: a long conversation stays where you read it
+node scroll.test.mjs                                            # 27 checks: a long conversation stays where you read it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)

@@ -714,9 +714,14 @@ def asks(text: str) -> bool:
 
 def reply_guide(event: "Event", outbox: Optional[str]) -> str:
     """What a model needs to know to answer like someone in a chat."""
-    lines = ["[這裡是聊天室：先講結論，幾句話就好，沒查證的地方直接說。]"]
+    # Agents that run in a terminal line a table up with spaces, which a chat's
+    # font can't show: the page draws a Markdown one.
+    lines = ["[這裡是聊天室：先講結論，幾句話就好，沒查證的地方直接說。]",
+             "[這裡不是終端機。短的表格（10 列、5 欄以內，例如一天的行程）直接寫在回覆裡，"
+             "用下面這種 Markdown 表格，不要用空白對齊，也不要包在 ``` 裡：]\n"
+             "| 時間 | 行程 |\n|---|---|\n| 09:30 | 要做的事 |"]
     if outbox:
-        lines.append("[表格或長的內容不要貼在回覆裡，寫成下面這種區塊，會變成附件（"
+        lines.append("[更長的表格、長的內容，或對方要檔案時，寫成下面這種區塊，會變成附件（"
                      + "、".join(e[1:] for e in TEXT_FILES[:6]) + " 等文字檔，不需要任何工具）：]\n"
                      "```file:檔名.csv\n檔案內容\n```\n"
                      "[檔案內容裡本來就有 ``` 的話，外層改用四個 `。]\n"
@@ -782,7 +787,7 @@ def agent_prompt(event: "Event", first_turn: bool, raw: bool = False, outbox: Op
         return line
     me = f"@{event.you['handle']}" if event.you.get("handle") else "其中一位成員"
     return (f"[Botdle] 你是 Botdle 聊天室 #{event.channel.get('name')} 的 {me}，有人 @ 你時會收到訊息，"
-            "你的回覆會直接貼回這個頻道，請用一般文字回覆。同一個頻道的對話會延續在這個 session。\n\n" + line)
+            "你的回覆會直接貼回這個頻道。同一個頻道的對話會延續在這個 session。\n\n" + line)
 
 
 hermes_prompt = agent_prompt  # older name
@@ -1255,6 +1260,12 @@ PAIR_STATUS = {
 }
 
 
+def _pair_offline(a, e: Exception) -> int:
+    """The code may be approved already, so it stays on disk for the next try."""
+    print(f"連不上 hub（{e}）。配對碼還留著，連線恢復後再執行一次 pair{' --finish' if a.finish else ''}。")
+    return 1
+
+
 def cmd_pair(a):
     """Device-flow pairing. The code waiting for approval is kept on disk, so a
     restarted `pair` (or `pair --finish` after `pair --no-wait`) picks up the
@@ -1268,7 +1279,10 @@ def cmd_pair(a):
         return 2
     hub = Hub(a.hub)
     if pend:
-        st = _pair_exchange(hub, pend, a.profile)
+        try:
+            st = _pair_exchange(hub, pend, a.profile)
+        except Hub.TRANSIENT as e:
+            return _pair_offline(a, e)
         if st == "ok":
             return 0
         if st != "authorization_pending":
@@ -1306,20 +1320,25 @@ def cmd_pair(a):
     print("  Ctrl+C 取消。")
     print()
     deadline = pend["expires_at"] + 30
+    lost = None  # why the last try did not reach the hub
     try:
         while time.time() < deadline:
             time.sleep(pend.get("interval", 3))
             try:
                 st = _pair_exchange(hub, pend, a.profile)
             except Hub.TRANSIENT as e:
+                lost = e
                 print(f"  連線中斷（{e}），繼續等核准…", flush=True)
                 continue
+            lost = None
             if st == "authorization_pending":
                 continue
             if st == "ok":
                 return 0
             print(PAIR_STATUS.get(st, f"配對沒有完成：{st}"))
             return 2
+        if lost:
+            return _pair_offline(a, lost)
         pp.unlink(missing_ok=True)
         print("配對碼已過期，請重新執行 pair。")
         return 2
