@@ -96,7 +96,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
   (up to 25 MB; no programs or installers) as a card with 下載, and 預覽 for PDF,
-  text and Office files (docx, pptx, xlsx). Attached with the paperclip and previewed before sending; handed to bots with
+  text and Office files (docx, pptx, xlsx). A preview opens beside the conversation
+  when the window is at least 960 px wide, with a button for the full screen, and over
+  everything when it is narrower. Attached with the paperclip and previewed before sending; handed to bots with
   download links. Files stay in a private Storage bucket; see
   `docs/api.md`.
 - Message encryption: message text can be stored encrypted, so that a stolen
@@ -130,7 +132,9 @@ Then, on the phone:
    link in the mail (open it in the same browser).
 2. In `#general` type `@echo 你好`. The reply comes in a few seconds and the
    line under your message ends at 已回覆; tap it to see every step.
-3. The menu button at the top left has your channels and bots. Tap a bot for its
+3. The menu button at the top left has your channels and bots. (On a computer they
+   are a column that the button at its top puts away; the page remembers that on
+   that device.) Tap a bot for its
    state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
    **先用內建的 echo 試試** pairs a fresh one.
 
@@ -562,6 +566,7 @@ node mention-picker.test.mjs                                    # 65 checks: the
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
+node side-preview.test.mjs                                # 37 checks, offline (the left side, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 ```
 
