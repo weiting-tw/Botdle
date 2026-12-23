@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<title>Botdle video cards</title>
+<link rel="stylesheet" href="../web/style.css">
+<style>
+  /* Words for the video, drawn by the browser because it has the Chinese font. */
+  html, body { background: #191a2e; }
+  body { display: block; margin: 0; color: #fff; overflow: hidden; }
+  .cap { position: absolute; width: 1080px; height: 290px; display: grid; align-content: center; justify-items: center; gap: 14px; text-align: center; }
+  .cap b { font-size: 70px; line-height: 1.2; font-weight: 700; letter-spacing: .01em; }
+  .cap span { font-size: 40px; line-height: 1.35; color: #c9cbe6; }
+  .big { height: 480px; } .big b { font-size: 92px; } .big.name b { font-size: 168px; letter-spacing: -.02em; } .big span { font-size: 46px; }
+  .foot { position: absolute; width: 1080px; height: 60px; display: grid; place-content: center; font-size: 30px; color: #a3a6cc; }
+  .faces { position: absolute; display: flex; gap: 0; } .faces .face { margin: 40px; --s: 160px; }
+</style>
+<body>
+<script type="module">
+// cards.html?i=0, 1, 2 …: captions, three to a sheet; then the big words; then
+// the faces and the line at the bottom. compose.py knows where each one is.
+const { captions, big, foot } = await fetch("captions.json").then((r) => r.json());
+const el = (cls, parts) => { const d = document.createElement("div"); d.className = cls; parts.forEach((t, k) => { const n = document.createElement(k ? "span" : "b"); n.textContent = t; d.append(n); }); document.body.append(d); return d; };
+const i = Number(new URLSearchParams(location.search).get("i") || 0);
+const caps = Object.values(captions), bigs = Object.values(big), capSheets = Math.ceil(caps.length / 3), bigSheets = Math.ceil(bigs.length / 2);
+if (i < capSheets) caps.slice(i * 3, i * 3 + 3).forEach((c, k) => { el("cap", c).style.top = `${k * 290}px`; });
+else if (i < capSheets + bigSheets) bigs.slice((i - capSheets) * 2, (i - capSheets) * 2 + 2).forEach((c, k) => { el(c.length > 1 ? "cap big name" : "cap big", c).style.top = `${k * 480}px`; });
+else {
+  const row = document.createElement("div"); row.className = "faces";
+  row.innerHTML = ["f0 e1", "f1 e0", "f2 e3", "f4 e2", "f5 e0"].map((c) => `<span class="face ${c}"><i></i><i></i></span>`).join("");
+  document.body.append(row);
+  const f = document.createElement("div"); f.className = "foot"; f.textContent = foot; f.style.top = "300px"; document.body.append(f);
+}
+document.title = `ready card ${i} of ${capSheets + bigSheets + 1}`;
+</script>
