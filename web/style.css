@@ -199,9 +199,22 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .notice-line { color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 .when { color: var(--muted); font-size: 13px; font-weight: 400; }
 .notice-line .when { margin-left: 6px; }
-.msg { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; }
-.msg > .avatar { grid-row: 1 / 9; }
+.msg { --face: 32px; --gap: 12px; --over: 8px; --under: 6px; --stop: -12px; display: grid; grid-template-columns: var(--face) minmax(0, 1fr); column-gap: var(--gap); }
 .msg > :not(.avatar) { grid-column: 2; min-width: 0; }
+.msg > .avatar { grid-area: 1 / 1; align-self: start; } .msg > .avatar .face { --s: var(--face); } .msg > .avatar .person { width: var(--face); height: var(--face); font-size: 14px; }
+/* Beside what is said the face goes down with you as you read, as far as the
+   frame goes, with the frame's little corner at its side. --stop is counted from
+   the padding of #messages: 8px under the edge. The box around the face is as high
+   as the frame and holds it there; the grid row alone would not. */
+.msg.talk > .avatar { grid-row: 2; align-self: stretch; }
+.msg.talk > .avatar > * { position: sticky; top: var(--stop); margin: var(--over) 0 var(--under); }
+.msg.talk.quoted > .avatar { grid-row: 3; }
+.msg.talk > .avatar > *::after { content: ""; position: absolute; left: calc(100% + var(--gap) - 8px); top: 50%; margin-top: -8px; border: solid transparent; border-width: 8px 9px 8px 0; border-right-color: #f1f2f6; }
+/* The same sender again: the face waits behind this until you scroll past the
+   start, so there is one face to a run of messages. */
+.msg.cont.talk > .avatar { grid-row: 1; } .msg.cont.talk.quoted > .avatar { grid-row: 2; }
+.msg.cont.talk:not(.me)::before { content: ""; grid-area: 1 / 1; align-self: start; z-index: 1; height: calc(var(--over) + var(--face) + var(--under)); margin: 0 calc(-1 * var(--gap)) 0 -2px; background: var(--paper); }
+.msg.cont.talk.quoted:not(.me)::before { grid-row: 2; }
 .msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; line-height: 1.4; margin-bottom: 2px; }
 .msg .who { font-weight: 650; }
 .msg .at { color: var(--muted); font-size: 13px; font-weight: 400; }
@@ -224,7 +237,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg .text .at-bot { color: var(--accent); font-weight: 550; }
 /* What bots and other people say: a light frame that fits the words. Cards and
    files bring their own frame, so they stay outside this one. */
-.msg:not(.me) > .text { justify-self: start; max-width: 100%; margin-top: 2px; background: #f1f2f6; padding: 10px 15px; border-radius: 6px 20px 20px 20px; }
+.msg:not(.me) > .text { justify-self: start; max-width: 100%; margin-top: 2px; background: #f1f2f6; padding: 10px 15px; border-radius: 14px 20px 20px 14px; }
 .msg:not(.me) > .text :not(pre) > code, .msg:not(.me) > .text pre { background: var(--paper); }
 .msg > .text pre:last-child { margin-bottom: 5px; }
 /* What you say yourself: a bubble on the right. */
@@ -244,6 +257,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .quote b { color: var(--text); font-weight: 600; }
 .msg.me > .quote { max-width: min(86%, 560px); }
 .msg.found > .text, .msg.found > .card, .msg.found > .attachments { outline: 3px solid var(--accent); outline-offset: 2px; }
+.msg.found > .text { position: relative; z-index: 2; } /* its line stays above the cover of .msg.cont */
 #messages .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); padding: 24px 8px; }
 #messages .empty .face { --s: 84px; margin-bottom: 8px; }
 #messages .empty b { color: var(--text); font-size: 20px; }
@@ -506,13 +520,12 @@ kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--l
   #channel-faces .face:nth-child(n+3) { display: none; } /* room for the channel's name */
   #channel-faces .more { display: grid; place-items: center; min-width: 26px; height: 26px; margin-left: 3px; padding: 0 5px; border-radius: 9px; background: var(--chip); font-size: 12px; line-height: 1; }
   #messages { padding: 16px 16px 20px; }
-  /* The face goes beside the name, so the frame gets the whole width. */
-  .msg { grid-template-columns: 28px minmax(0, 1fr); column-gap: 8px; }
-  .msg > .avatar { grid-row: 1; align-self: center; }
-  .msg > .avatar .face { --s: 28px; } .msg > .avatar .person { width: 28px; height: 28px; font-size: 14px; }
-  .msg:not(.me) > .msg-head { align-self: center; margin-bottom: 0; }
-  .msg > :not(.avatar, .msg-head) { grid-column: 1 / -1; }
-  .msg:not(.me) > .text, .msg:not(.me) > .card { margin-top: 6px; }
+  .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
+  .msg:not(.me) > .text { padding-inline: 12px; }
+  /* Without a frame the face stands beside the name, and cards and files get the whole width. */
+  .msg:not(.me, .talk) > .msg-head { align-self: center; margin-bottom: 0; }
+  .msg:not(.me) > :is(.card, .attachments, .chain) { grid-column: 1 / -1; }
+  .msg:not(.me) > :is(.card, .attachments) { margin-top: 6px; }
   #composer { padding: 4px 12px max(12px, env(safe-area-inset-bottom)); }
   .sheet { width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 24px 24px 0 0; }
   .sheet[open] { animation: rise .22s ease; }
