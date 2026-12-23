@@ -192,9 +192,11 @@ nothing is counted. How to change the numbers and switch it on is in
   bot was already handed can still be answered, once, and that answer counts.
 - **409 `plan_limit: …`** on register, heartbeat or events: no connection unit is
   left. A bot that polls less than 60 s apart is 1 unit, one that polls every 60 s
-  or more 0.25; an MCP bot with a webhook subscription is 1. The hub measures the
-  gap itself. Units go to the bots that came first; they are free again after 5
-  minutes of silence (polling bots: twice their interval, 1 hour to 2 days).
+  or more 0.25; an MCP bot with a webhook subscription is 1 for as long as the
+  subscription lasts, however quiet it is. The hub measures the gap itself;
+  heartbeats are not polls and don't change it. Units go to the bots that came
+  first; they are free again after 5 minutes of silence (polling bots: twice
+  their interval, 1 hour to 2 days).
 - A paused bot is not woken: the chain shows Failed (`plan_paused`).
 - Status reports, disconnecting, revoking, deleting, human-only and pausing a
   channel are never limited.

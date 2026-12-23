@@ -36,13 +36,14 @@ globalThis.__mock = { createClient: () => ({
   auth: { onAuthStateChange: (cb) => { authCb = cb; } },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {},
 }) };
-let invited = false, refuse = null, plan = { enforced: false };
+let stale = null, invited = false, refuse = null, plan = { enforced: false };
 const calls = [];
 globalThis.fetch = async (url, opts) => {
   const p = url.split("/functions/v1/api")[1];
   if (!p) return new Response("");
   const body = JSON.parse(opts.body || "{}");
   calls.push([p, body]);
+  if (opts.headers.Authorization === `Bearer ${stale}`) return new Response(JSON.stringify({ message: "expired" }), { status: 401 });
   const no = (status, message) => new Response(JSON.stringify({ message }), { status });
   if (p === "/owner/bootstrap") return invited ? Response.json({ workspace: { id: WS, name: "Mine", owner_id: U } }) : no(403, "invite_required: enter an invite code to start using Botdle");
   if (p === "/owner/invites/redeem") { if (refuse) return no(409, refuse); invited = true; return Response.json({ status: "ok" }); }
@@ -56,7 +57,7 @@ localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})("));
+  .replace("setInterval(", "((f) => { globalThis.__tick = f; })("));
 await import(path.join(tmp, "app.mjs"));
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 let ok = 0, n = 0;
@@ -79,11 +80,15 @@ for (const [why, says] of [["invalid", "找不到"], ["revoked", "收回"], ["ex
   check(`refused as ${why}: says so, and can be tried again`, form()?.querySelector("[role=status]").textContent.includes(says) && !form().querySelector("button").disabled, loading.textContent);
 }
 refuse = null;
+// The person was away to get the code, and the sign-in was renewed meanwhile.
+authCb("TOKEN_REFRESHED", { access_token: "jwt2", user: { id: U, email: "me@example.test" } });
+stale = "jwt";
 await submit("BBBB-CCCC");
+stale = null;
 check("a good code goes to the hub and lets the person in", calls.some(([p, b]) => p === "/owner/invites/redeem" && b.code === "BBBB-CCCC") && !d.getElementById("app").hidden && loading.hidden);
 
 // --- bots stopped by the plan
-if (!invited) { invited = true; authCb("SIGNED_OUT", null); authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } }); await wait(200); }
+if (!invited || d.getElementById("app").hidden) { invited = true; authCb("SIGNED_OUT", null); authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } }); await wait(200); }
 const row = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`));
 check("the list marks the stopped bots and no other", ["fast", "spent", "nounit"].every((h) => row(h)?.textContent.includes("方案暫停")) && !row("fine")?.textContent.includes("方案暫停"));
 const sheet = (h) => { row(h).click(); return d.getElementById("bot-body"); };
@@ -118,7 +123,7 @@ await signIn(on({ intro_until: new Date(Date.now() + 86400000).toISOString() }))
 check("with an end that has not come it is the same", line().includes("試營運 US$3／月（正式 US$5）"), line());
 await signIn(on({ intro_until: new Date(Date.now() + 700).toISOString() }));
 const before = line();
-await wait(800); d.querySelector("#side-foot select[data-lang], select[data-lang]").dispatchEvent(new w.Event("change", { bubbles: true })); await wait();
+await wait(800); globalThis.__tick(); // the page's own clock, no answer from the hub yet
 check("a page left open goes to the regular price when it ends", before.includes("試營運") && line().includes("US$5／月") && !line().includes("試營運"), `${before} -> ${line()}`);
 await signIn(on({ intro_price_month: null }, "pro"));
 check("after it only the regular price", line().includes("目前方案：Pro") && line().includes("US$5／月") && !line().includes("試營運"), line());
@@ -126,6 +131,30 @@ await signIn(on({ intro_price_month: null, price_year: 50 }));
 check("a yearly price shows once it is set", line().includes("US$5／月") && line().includes("US$50／年"), line());
 await signIn(on({ intro_price_month: 2.5, currency: "TWD" }));
 check("other amounts and currencies", line().includes("TWD 2.5／月"), line());
+// --- changed in the database while the page is open
+const back = async () => { w.dispatchEvent(new w.Event("focus")); await wait(); };
+await signIn(on({}));
+plan = on({ intro_until: new Date(Date.now() + 500).toISOString() });
+await back();
+const still = line();
+await wait(600); globalThis.__tick();
+check("an end that is set later is noticed when the reader comes back", still.includes("試營運") && line().includes("US$5／月") && !line().includes("試營運"), `${still} -> ${line()}`);
+plan = on({ price_month: 6, intro_price_month: null }, "pro");
+await back();
+check("so are another plan and another price", line().includes("目前方案：Pro") && line().includes("US$6／月"), line());
+plan = null;
+await back();
+check("no answer changes nothing", line().includes("US$6／月"), line());
+plan = { enforced: false };
+const real = Date.now, asked = () => calls.filter(([p]) => p === "/owner/plan").length;
+let was = asked();
+globalThis.__tick(); await wait();
+check("a page that is only left open does not ask every few seconds", asked() === was && line() !== "", `${asked() - was}`);
+Date.now = () => real() + 6 * 60000;
+authCb("TOKEN_REFRESHED", { access_token: "jwt3", user: { id: U, email: "me@example.test" } });
+globalThis.__tick(); await wait(); Date.now = real;
+check("but within minutes it does: limits switched off, no price", asked() === was + 1 && line() === "", line());
+await signIn(on({}));
 authCb("SIGNED_OUT", null);
 check("signed out, nothing of it is left", line() === "");
 

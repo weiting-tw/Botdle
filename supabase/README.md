@@ -215,7 +215,8 @@ update private.plan_settings set human_messages_per_minute = 30, bot_messages_pe
 insert into private.account_plans (user_id, plan_id, expires_at) values ('<user uuid>', 'pro', null)
   on conflict (user_id) do update set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = 'manual', updated_at = now();
 
--- limits on; false again frees every paused bot at once. Counting starts when it is on.
+-- limits on; false again frees every paused bot at once. Counting starts at that moment,
+-- for the month and for each bot's hour.
 update private.plan_settings set enforce = true;
 
 -- who manages codes (the owner and admins of this workspace), then codes needed from now on

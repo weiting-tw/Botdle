@@ -13,7 +13,11 @@
 --              most once a minute 0.25. connectors.mode can't tell them apart (the
 --              connector and MCP bots all say 'polling'), so the hub goes by the
 --              time between polls that it measures itself. An MCP bot whose
---              platform subscribed to webhooks is reachable at any time: 1 unit.
+--              platform subscribed to webhooks is reachable at any time: 1 unit
+--              for as long as the subscription lasts. Heartbeats don't count as
+--              polls: a scheduled bot sends them all through a long job. So a
+--              client made for it can learn from frequent heartbeats that
+--              something waits, poll only then, and stay at 0.25.
 --              The hosted @echo has no connection from outside: none.
 --   Control    revoking, deleting, pausing, disconnecting and status reports write
 --              no bot message and take no seat, so no limit can stop them.
@@ -51,6 +55,8 @@ insert into private.plans (id, name, price_month, intro_price_month, connection_
 create table private.plan_settings (
   only_row boolean primary key default true check (only_row),
   enforce boolean not null default false,
+  -- When it was last switched on (kept by a trigger). What was sent before does not count.
+  enforced_at timestamptz,
   default_plan text not null default 'free' references private.plans (id),
   human_messages_per_minute integer not null default 30 check (human_messages_per_minute > 0),
   bot_messages_per_hour integer not null default 60 check (bot_messages_per_hour > 0),
@@ -145,6 +151,14 @@ as $$
   join private.plans p on p.id = coalesce(ap.plan_id, s.default_plan);
 $$;
 
+-- The month a bot message counts for.
+create function private.usage_month(p_at timestamptz)
+returns date
+language sql
+immutable
+set search_path = ''
+as $$ select date_trunc('month', p_at at time zone 'UTC')::date $$;
+
 create function private.bot_messages_used(p_user_id uuid)
 returns integer
 language sql
@@ -153,12 +167,15 @@ security definer
 set search_path = ''
 as $$
   select coalesce((select u.messages from private.bot_message_usage u
-                   where u.user_id = p_user_id and u.month = date_trunc('month', now() at time zone 'UTC')::date), 0);
+                   where u.user_id = p_user_id and u.month = private.usage_month(now())), 0);
 $$;
 
 -- The account's connections that are in use. A realtime bot is gone after 5
 -- minutes of silence. A polling one keeps its units between visits: twice its
--- usual interval, at least an hour, at most two days.
+-- usual interval, at least an hour, at most two days. One with a webhook
+-- subscription is in use while that lasts: messages reach it however quiet it is,
+-- and even if it never polled or said it disconnected. Until it has a realtime
+-- seat it stands at the end of the line (infinity), pushing nobody out.
 create function private.live_seats(p_user_id uuid)
 returns table (connector_id uuid, agent_id uuid, realtime boolean, units numeric, admitted_at timestamptz)
 language sql
@@ -166,12 +183,26 @@ stable
 security definer
 set search_path = ''
 as $$
+  with hooked as (
+    select distinct c.id
+    from private.mcp_subscriptions m
+    join public.connectors c on c.id = m.connector_id and c.status <> 'revoked'
+    join public.agents a on a.id = c.agent_id
+    join public.workspaces w on w.id = a.workspace_id
+    where m.expires_at > now() and coalesce(a.created_by, w.owner_id) = p_user_id
+  )
+  select c.id, c.agent_id, true, ps.realtime_units, case when s.realtime then s.admitted_at else 'infinity' end
+  from hooked h
+  join public.connectors c on c.id = h.id
+  left join private.connection_seats s on s.connector_id = c.id
+  cross join private.plan_settings ps
+  union all
   select c.id, c.agent_id, s.realtime,
          case when s.realtime then ps.realtime_units else ps.polling_units end, s.admitted_at
   from private.connection_seats s
   join public.connectors c on c.id = s.connector_id and c.status not in ('revoked', 'offline')
   cross join private.plan_settings ps
-  where s.user_id = p_user_id
+  where s.user_id = p_user_id and not exists (select 1 from hooked h where h.id = c.id)
     and s.last_seen_at > now() - case when s.realtime then interval '5 minutes'
       else least(greatest(make_interval(secs => 2 * coalesce(c.observed_poll_interval_seconds, 0)), interval '1 hour'), interval '2 days') end;
 $$;
@@ -216,7 +247,10 @@ begin
     return null;
   end if;
   select coalesce(sum(l.units), 0) into used from private.live_seats(v_owner) l where l.agent_id <> p_agent_id;
-  if used + (select s.polling_units from private.plan_settings s) <= plan.connection_units then
+  if used + (select case when exists (select 1 from private.mcp_subscriptions m join public.connectors c on c.id = m.connector_id
+                                      where c.agent_id = p_agent_id and c.status <> 'revoked' and m.expires_at > now())
+                         then s.realtime_units else s.polling_units end
+             from private.plan_settings s) <= plan.connection_units then
     return null;
   end if;
   return 'connections';
@@ -331,7 +365,7 @@ begin
 
   v_owner := private.agent_owner(new.sender_agent_id);
   insert into private.bot_message_usage as u (user_id, month, messages)
-  values (v_owner, date_trunc('month', now() at time zone 'UTC')::date, 1)
+  values (v_owner, private.usage_month(now()), 1)
   on conflict (user_id, month) do update set messages = u.messages + 1
   returning u.messages into used;
 
@@ -380,7 +414,7 @@ begin
   if exists (select 1 from public.agents a where a.id = new.sender_agent_id and a.plan_pause is distinct from 'rate')
      and (select count(*) from public.messages m
           where m.sender_kind = 'agent' and m.sender_agent_id = new.sender_agent_id
-            and m.created_at > greatest(now() - interval '1 hour',
+            and m.created_at > greatest(now() - interval '1 hour', s.enforced_at,
               (select a.plan_resumed_at from public.agents a where a.id = new.sender_agent_id))) > s.bot_messages_per_hour then
     perform private.plan_pause_agent(new.sender_agent_id, 'rate');
     perform private.plan_notice(new.channel_id, new.sender_agent_id, 'bot_rate_paused');
@@ -421,6 +455,7 @@ declare
   v_owner uuid;
   plan private.plans;
   seat private.connection_seats;
+  held record;
   live boolean;
   polled boolean := new.last_poll_at is distinct from old.last_poll_at;
   fast boolean;
@@ -438,7 +473,8 @@ begin
   perform pg_advisory_xact_lock(hashtext('botdle.seats.' || v_owner::text));
   plan := private.account_plan(v_owner);
   select * into seat from private.connection_seats where connector_id = new.id;
-  live := exists (select 1 from private.live_seats(v_owner) l where l.connector_id = new.id);
+  select * into held from private.live_seats(v_owner) l where l.connector_id = new.id;
+  live := found;
 
   fast := (polled and old.last_poll_at > now() - make_interval(secs => s.polling_min_seconds))
     or exists (select 1 from private.mcp_subscriptions m where m.connector_id = new.id and m.expires_at > now())
@@ -449,7 +485,7 @@ begin
   need := case when rt then s.realtime_units else s.polling_units end;
 
   -- Asking for more than before means queueing again, behind everyone.
-  since := case when live and (seat.realtime or not rt) then seat.admitted_at end;
+  since := case when live and (held.realtime or not rt) then held.admitted_at end;
   select coalesce(sum(l.units), 0) into others from private.live_seats(v_owner) l
    where l.connector_id <> new.id
      and (since is null or (l.admitted_at, l.connector_id) < (since, new.id));
@@ -460,7 +496,7 @@ begin
   end if;
 
   insert into private.connection_seats (connector_id, user_id, realtime, realtime_at, admitted_at, last_seen_at)
-  values (new.id, v_owner, rt, case when fast then now() end, coalesce(since, now()), now())
+  values (new.id, v_owner, rt, case when fast then now() end, case when isfinite(since) then since else now() end, now())
   on conflict (connector_id) do update
     set user_id = excluded.user_id, realtime = excluded.realtime,
         realtime_at = coalesce(excluded.realtime_at, connection_seats.realtime_at),
@@ -523,6 +559,21 @@ begin
   end loop;
 end;
 $$;
+
+create function private.plan_settings_on()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.enforced_at := now();
+  return new;
+end;
+$$;
+create trigger plan_settings_on
+  before update on private.plan_settings
+  for each row when (new.enforce and not old.enforce)
+  execute function private.plan_settings_on();
 
 -- Switching the limits off lets every bot go at once.
 create function private.plan_settings_changed()
@@ -638,7 +689,7 @@ begin
         'connection_units', p.connection_units, 'bot_messages_per_month', p.bot_messages_per_month) order by p.price_month, p.id)
       from private.plans p),
     'bot_messages', jsonb_build_object('used', private.bot_messages_used(p_user_id), 'limit', plan.bot_messages_per_month,
-      'resets_at', (date_trunc('month', now() at time zone 'UTC') + interval '1 month') at time zone 'UTC'),
+      'resets_at', (private.usage_month(now()) + interval '1 month') at time zone 'UTC'),
     'connection_units', jsonb_build_object('limit', plan.connection_units,
       'used', (select coalesce(sum(l.units), 0) from private.live_seats(p_user_id) l),
       'bots', (select coalesce(jsonb_agg(jsonb_build_object('agent_id', l.agent_id, 'realtime', l.realtime, 'units', l.units)
@@ -651,11 +702,12 @@ revoke all on function
   private.live_seats(uuid), private.plan_block(uuid), private.plan_close_waiting(uuid, text),
   private.plan_pause_agent(uuid, text), private.plan_notice(uuid, uuid, text), private.messages_plan_check(),
   private.messages_usage(), private.connectors_take_seat(), private.task_assignments_plan(), private.plan_sweep(),
-  private.plan_settings_changed(), public.hub_resume_agent(uuid, uuid), public.hub_plan_status(uuid)
+  private.plan_settings_on(), private.plan_settings_changed(), private.usage_month(timestamptz),
+  public.hub_resume_agent(uuid, uuid), public.hub_plan_status(uuid)
 from public, anon, authenticated;
 grant usage on type private.plans to service_role;
 grant select on private.plans to service_role;
 grant execute on function
   private.plan_enforced(), private.account_plan(uuid), private.bot_messages_used(uuid), private.live_seats(uuid),
-  private.plan_block(uuid), private.plan_sweep(), public.hub_resume_agent(uuid, uuid), public.hub_plan_status(uuid)
+  private.plan_block(uuid), private.plan_sweep(), private.usage_month(timestamptz), public.hub_resume_agent(uuid, uuid), public.hub_plan_status(uuid)
 to service_role;

@@ -126,6 +126,11 @@ begin
   delete from auth.users where id = q;
   checks := checks + 1;
   if pg_temp.redeem(pg_temp.person('jo.hn+one@gmail.com'), pg_temp.code(boss, 'trial')) <> 'trial_used' then failures := failures || 'a new account with the address gets no second trial'::text; end if;
+  p := pg_temp.person('unconfirmed@example.test');
+  update auth.users set email_confirmed_at = null where id = p;
+  got := pg_temp.redeem(p, pg_temp.code(boss, 'trial'));
+  checks := checks + 1;
+  if got <> 'no_email' or exists (select 1 from private.account_plans where user_id = p) then failures := failures || format('an address nobody confirmed gets no trial (%s)', got); end if;
   insert into private.account_plans (user_id, plan_id) values (old, 'pro');
   got := pg_temp.redeem(old, pg_temp.code(boss, 'trial'));
   checks := checks + 1;
@@ -149,6 +154,10 @@ begin
   if pg_temp.redeem(p, c) <> 'revoked' or pg_temp.outcome(format('select public.hub_bootstrap(%L)', p)) = 'ok' then failures := failures || 'a code taken back is refused'::text; end if;
   checks := checks + 1;
   if pg_temp.redeem(p, c2) <> 'ok' then failures := failures || 'other codes still work'::text; end if;
+
+  perform pg_temp.code(boss, 'trial', 1, repeat('long ', 18));
+  checks := checks + 1;
+  if (public.hub_invite_revoke(adm, null, repeat('long ', 18), 'x')->>'revoked')::int <> 1 then failures := failures || 'a label over 80 characters takes back its codes too'::text; end if;
 
   -- 7. Guessing ----------------------------------------------------------------------------
   update private.invite_settings set attempts_per_10_minutes = 5;

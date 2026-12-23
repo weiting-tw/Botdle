@@ -66,9 +66,9 @@ def main():
 
     # --- one bot over its rate
     sql("update private.plan_settings set enforce = true, bot_messages_per_hour = 7, human_messages_per_minute = 8")
-    sent = [post(a)[0] for _ in range(3)]
+    sent = [post(a)[0] for _ in range(8)]  # the 5 from before don't count
     st, r = post(a)
-    check("over its rate a bot is stopped and stays stopped", sent == [200, 200, 200] and st == 429 and "plan_limit" in r["message"]
+    check("over its rate a bot is stopped and stays stopped", sent == [200] * 8 and st == 429 and "plan_limit" in r["message"]
           and agent(a_id)["plan_pause"] == "rate", (sent, st, r, agent(a_id)["plan_pause"]))
     check("the other bot goes on", post(b)[0] == 200 and agent(b_id)["plan_pause"] is None)
     notes = rest("GET", f"messages?channel_id=eq.{gen}&sender_kind=eq.system&select=meta", None, owner)[1]
@@ -80,7 +80,7 @@ def main():
     st, r = owner_call("plan", {}, owner)
     pro = next((p for p in r.get("plans", []) if p["id"] == "pro"), {})
     check("and what Pro costs", (pro.get("price_month"), pro.get("intro_price_month"), pro.get("price_year", 0)) == (5, 3, None), r)
-    check("the plan shows what was used", st == 200 and r["bot_messages"] == {**r["bot_messages"], "used": 5, "limit": 3000}, r)
+    check("the plan shows what was used", st == 200 and r["bot_messages"] == {**r["bot_messages"], "used": 10, "limit": 3000}, r)
 
     # --- people: 5 before, 3 more, then the limit
     got = [say(owner, owner_id)[0] for _ in range(3)]

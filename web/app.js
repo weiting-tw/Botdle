@@ -20,7 +20,7 @@ const S = {
   pending: null, connect: null,
   // The live connection: the current subscription, when it was started, and
   // since when it is down (0: it is up). refreshedAt: the last full read.
-  realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
+  realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
   botId: null, // the bot whose sheet is open
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
@@ -399,10 +399,13 @@ function renderPlan() {
       x.price_year != null ? t("plan.price.year", { price: money(x, x.price_year) }) : null);
     })] : []));
 }
+// At sign-in, when the reader comes back, and every 5 minutes: nothing tells the page of a change.
 async function loadPlan() {
-  const session = S.session;
-  const plan = await hub("/owner/plan").catch(() => null); // the page works without it
-  if (S.session === session) { S.plan = plan; renderPlan(); }
+  const { id } = S.session.user;
+  S.planAt = Date.now();
+  let plan;
+  try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
+  if (S.session?.user.id === id) { S.plan = plan; renderPlan(); }
 }
 function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
 // Everything about one bot: how it is, what to do about it, and managing it.
@@ -1586,7 +1589,7 @@ function subscribe() {
 // not pushed, and start over when the live connection stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
-  renderPlan(); // an introductory price may have ended
+  if (Date.now() - S.planAt >= 300000) loadPlan(); else renderPlan(); // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
 }
@@ -2183,7 +2186,7 @@ function showHome(on) {
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
-function askInvite(session) {
+function askInvite() {
   const code = el("input", { id: "invite-code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
   const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" });
   const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg);
@@ -2192,7 +2195,7 @@ function askInvite(session) {
     send.disabled = true; msg.textContent = "";
     try {
       await hub("/owner/invites/redeem", { code: code.value });
-      signedIn(session);
+      if (S.session) signedIn(S.session); // as it is now: it may have been renewed while the person looked for the code
     } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
   });
   $("loading").replaceChildren(form);
@@ -2215,7 +2218,7 @@ async function signedIn(session) {
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
-    if (/^invite_required/.test(e.message)) { askInvite(session); return; }
+    if (/^invite_required/.test(e.message)) { askInvite(); return; }
     $("loading").replaceChildren(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
@@ -2535,6 +2538,7 @@ let hiddenSince = 0;
 function catchUp(reconnect) {
   if (!S.session || !S.workspace || document.hidden) return;
   refreshSoon(true);
+  loadPlan();
   if (reconnect && S.channelId) subscribe();
 }
 document.addEventListener("visibilitychange", () => {

@@ -204,7 +204,7 @@ as $$
 declare
   ws uuid := private.invite_admin(p_user_id);
   v_reason text := left(nullif(trim(p_reason), ''), 500);
-  v_label text := nullif(trim(p_label), '');
+  v_label text := nullif(left(trim(p_label), 80), ''); -- as it was kept
   done jsonb;
 begin
   if v_reason is null then
