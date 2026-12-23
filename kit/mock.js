@@ -97,7 +97,7 @@ window.fetch = async (url, o) => {
   if (url.endsWith("/connector/botdle.py")) return new Response('VERSION = "botdle-py/0.10.0"\n');
   if (!url.startsWith(HUB_API)) return real(url, o);
   const p = url.slice(HUB_API.length), b = JSON.parse(o.body || "{}");
-  const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments ?? []).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path.startsWith("ws1/c/") && a.path.endsWith(".png") ? a.path.split("/").pop() : "sample.csv"}?token=1`]));
+  const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments ?? []).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path.startsWith("ws1/c/") && a.path.endsWith(".png") ? a.path.split("/").pop() : "sample.csv"}?t=1`]));
   const out = p === "/owner/bootstrap" ? { workspace: { id: WS, name: "我的工作區", owner_id: U } }
     : p === "/owner/attachments/urls" ? { urls, expires_in: 3600 }
     : p === "/owner/connect" ? (() => { T.agents.push(agent("a9", b.handle, b.display_name)); T.channel_members.push({ id: "m9", kind: "agent", agent_id: "a9", channel_id: "c-general" });
