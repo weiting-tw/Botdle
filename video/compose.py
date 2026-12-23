@@ -27,6 +27,7 @@ CAP_H, BIG_H, FACE = 290, 480, 216
 # What happens, in order: (seconds, still, how it comes in, caption).
 #   cut      at once                     fade   soft change
 #   scroll   new messages push the list  sheet  a sheet comes up (or grows)
+#   settle   same messages, but the list moves a little: one fade, no double text
 #   menu     the menu comes from the left
 #   view     a full screen comes from the right, "back" goes the other way
 # "tap" at the end: the finger presses the still's tap target just before the
@@ -43,7 +44,7 @@ STORY = [
     (3.4, "viewer", "view", "file", "tap"),
     (0.8, "table", "back", "task"),
     (3.0, "task", "scroll", "task"),
-    (2.0, "taskwork", "fade", "task"),
+    (2.0, "taskwork", "settle", "task"),
     (4.8, "result", "scroll", "result", "tap"),
     (1.7, "menu", "menu", "add", "tap"),
     (3.6, "pick", "sheet", "add", "tap"),
@@ -176,6 +177,22 @@ class Film:
             out = mix(A, B, p).copy()
             out[top:] = (A[top:] * (1 - 0.55 * p) + np.array(INK) * 0.55 * p).astype(np.uint8)
             self.sheet_on(out, B[top:], y)
+            return out
+        if how == "settle":
+            p = ease(t / 0.35)
+            x, y, w, h = (int(v * Z) for v in m[b]["list"])
+            d = round((m[b]["items"][-1][1] - m[a]["items"][-1][1]) * Z)
+            now = round(d * p)
+            out = mix(A, B, p).copy()
+            # Both lists drawn at the same place on the way; what one lacks at
+            # an edge comes from the other.
+            rows = np.arange(h)
+            ra, rb = rows - now, rows - now + d
+            old = A[y + np.clip(ra, 0, h - 1)]
+            new = B[y + np.clip(rb, 0, h - 1)]
+            no_old, no_new = (ra < 0) | (ra >= h), (rb < 0) | (rb >= h)
+            old[no_old], new[no_new] = new[no_old], old[no_new]
+            out[y:y + h] = mix(old, new, p)
             return out
         if how == "scroll":
             p = ease(t / 0.5)
