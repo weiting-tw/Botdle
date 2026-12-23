@@ -315,7 +315,8 @@ class Film:
                 hop = -abs(np.sin(np.pi * min(max((t - 0.4 - i * 0.12) / 0.5, 0), 1))) * 40
                 paste(frame, face, i * FACE, round(620 + hop), mask)
             self.big(frame, "end", 880, 1)
-            yield mix(before, frame, smooth(t / 0.4))
+            # The computer goes first, so nothing shows through the name.
+            yield mix(before, self.ink, smooth(t / 0.25)) if t < 0.25 else mix(self.ink, frame, smooth((t - 0.25) / 0.3))
 
     def frames(self):
         yield from self.intro()

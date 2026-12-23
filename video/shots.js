@@ -17,7 +17,7 @@ export const SHOTS = [
   { name: "task", data: 5 },
   { name: "taskwork", data: 6 },
   { name: "result", data: 7, tap: "#menu" },
-  { name: "menu", data: 7, do: [["press", "#menu"]], tap: "#add-open" },
+  { name: "menu", data: 7, do: [["press", "#menu"]], tap: "#add-open .i" },
   { name: "pick", data: 7, do: [["press", "#menu"], ["press", "#add-open"]], tap: "#pick-code" },
   { name: "name0", data: 7, do: [["press", "#menu"], ["press", "#add-open"], ["press", "#pick-code"]], tap: "#connect-name" },
   { name: "name1", data: 7, do: [["press", "#menu"], ["press", "#add-open"], ["press", "#pick-code"], ["type", "#connect-name", "Nova"]], tap: "#connect-submit" },
