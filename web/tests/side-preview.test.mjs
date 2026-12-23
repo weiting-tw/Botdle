@@ -202,6 +202,21 @@ check("a picked file opens there too", place() === "beside" && text() === "# dra
 $("attach-list").querySelector(".x").click(); await wait();
 check("taking it out closes it", place() === "closed", place());
 
+// --- the back button with a file beside the conversation
+history.pushState({ here: true }, ""); // where the page was
+await press(card("plan.txt")); await press(card("notes.txt"));
+check("two files in a row are one step back", place() === "beside" && text() === "inside ws1/ch1/notes.txt" && history.state?.viewer);
+history.back(); await wait(100);
+check("back closes the file and stays in the conversation", place() === "closed" && history.state?.here && left() === "column", `${place()} ${JSON.stringify(history.state)}`);
+await press(card("plan.txt")); const steps = history.length;
+$("viewer-close").click(); card("notes.txt").click(); await wait();
+check("a file opened right after closing one is shown", place() === "beside" && text() === "inside ws1/ch1/notes.txt" && history.state?.viewer, `${place()} ${text()}`);
+viewer.addEventListener("close", () => card("plan.txt").click(), { once: true });
+$("viewer-close").click(); await wait(100);
+check("so is one opened while the last one's step is taken out", place() === "beside" && text() === "inside ws1/ch1/plan.txt" && history.state?.viewer, `${place()} ${text()}`);
+await press($("viewer-full")); await press($("viewer-full")); $("viewer-close").click(); await wait(100);
+check("moving it to the full screen and back adds no step", place() === "closed" && history.state?.here && history.length === steps, `${JSON.stringify(history.state)} ${history.length} ${steps}`);
+
 // --- a phone
 await resize(390);
 check("a phone has the drawer", left() === "drawer" && !$("menu").hidden, left());
