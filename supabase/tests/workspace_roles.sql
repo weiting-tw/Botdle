@@ -181,6 +181,12 @@ from public.connectors c join public.agents a on a.id = c.agent_id
 where a.handle = 'own-mcp' and a.workspace_id = pg_temp.id('ws');
 update public.workspace_members set role = 'member'
  where workspace_id = pg_temp.id('ws') and user_id in (pg_temp.id('member'), pg_temp.id('member2'));
+-- Webhooks on the shared bots, and on one of their own bots elsewhere.
+select public.hub_mcp_subscribe(token, 'mention.created', '{}', 'https://hook.test.invalid/' || replace(k, ' ', '-'), 'whsec_x', 3600, true)
+from bots where k in ('shared1 member2', 'shared2 member2', 'elsewhere', 'admin') \g /dev/null
+create function pg_temp.hooks(p_ws text) returns text language sql as $$
+  select coalesce(string_agg(s.url, ' ' order by s.url), 'none') from private.mcp_subscriptions s
+  join public.connectors c on c.id = s.connector_id where c.workspace_id = pg_temp.id(p_ws) $$;
 select pg_temp.bot('before: ' || k || ' works', k, 'ok:1') from (select k from bots order by k) b;
 
 select pg_temp.hub('member cannot remove another member', $$select public.hub_remove_member({member}, {ws}, {member2})$$, '42501');
@@ -204,6 +210,8 @@ select pg_temp.bot('their credential on a bot of someone else is cut off', 'shar
 select pg_temp.bot('... and that bot keeps running', 'shared1 admin', 'ok:1');
 select pg_temp.bot('their credential on a bot someone else joined is cut off', 'shared2 member2', '28000');
 select pg_temp.bot('... and the other person stays connected', 'shared2 admin', 'ok:1');
+select pg_temp.want('webhooks of the bots they shared are gone, others stay', pg_temp.hooks('ws'), 'https://hook.test.invalid/admin');
+select pg_temp.want('... also in the other workspace', pg_temp.hooks('ws_b'), 'https://hook.test.invalid/elsewhere');
 select pg_temp.bot('the bot of an admin keeps running', 'admin', 'ok:1');
 select pg_temp.bot('the bot of the owner keeps running', 'owner', 'ok:1');
 select pg_temp.bot('the bot of another member keeps running', 'leaver', 'ok:1');

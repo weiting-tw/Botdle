@@ -206,7 +206,8 @@ or `member`; returns `{user_id, role, previous_role}`) and
 someone, or leaving, also drops their channel memberships, cancels connect codes
 they approved that are still unused and revokes every bot they paired
 (connector, connect code or OAuth). A bot that someone else also connected keeps
-running for them and only loses the removed person's credential
+running for them and only loses the removed person's credential and its webhook
+subscriptions, which its other clients have to make again
 (`{user_id, previous_role, cancelled_codes, revoked_connectors,
 revoked_credentials}`; the last one counts credentials taken off bots that keep
 running). 403 for a member, or

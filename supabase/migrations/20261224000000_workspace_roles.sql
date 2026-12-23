@@ -82,13 +82,17 @@ $$;
 revoke all on function private.is_workspace_owner(uuid) from public, anon;
 grant execute on function private.is_workspace_owner(uuid) to authenticated;
 
+-- Waits for a role change or removal in progress in the workspace, and makes the
+-- next one wait for the caller's transaction: otherwise someone being removed
+-- could still approve a connect code that the removal does not see.
 create or replace function private.hub_require_admin(p_user_id uuid, p_workspace_id uuid)
 returns void
 language plpgsql
-stable
+volatile
 set search_path = ''
 as $$
 begin
+  perform 1 from public.workspaces w where w.id = p_workspace_id for share;
   if not private.has_workspace_role(p_user_id, p_workspace_id, 'admin') then
     raise exception 'workspace owner or admin required' using errcode = '42501';
   end if;
@@ -284,7 +288,7 @@ as $$
 begin
   if old.role = 'owner' and (tg_op = 'DELETE' or new.role <> 'owner') then
     -- Not found: the workspace itself is being deleted, so its members go too.
-    perform 1 from public.workspaces w where w.id = old.workspace_id for update;
+    perform 1 from public.workspaces w where w.id = old.workspace_id for no key update;
     if found and not exists (
       select 1 from public.workspace_members m
       where m.workspace_id = old.workspace_id and m.role = 'owner' and m.user_id <> old.user_id
@@ -311,6 +315,8 @@ drop policy workspace_members_delete on public.workspace_members;
 -- Locks the workspace, so role changes in it run one at a time, and returns the
 -- target's current role. An owner may act on anyone, an admin on anyone but
 -- owners, a member on nobody; p_allow_self lets a person act on themselves.
+-- "no key": rows that refer to the workspace can still be written meanwhile. An
+-- exchange or a revoke in flight writes one (audit_log) while this waits for it.
 create function private.member_to_manage(
   p_user_id uuid, p_workspace_id uuid, p_member_id uuid, p_allow_self boolean
 )
@@ -321,7 +327,7 @@ as $$
 declare
   target public.workspace_role;
 begin
-  perform 1 from public.workspaces w where w.id = p_workspace_id for update;
+  perform 1 from public.workspaces w where w.id = p_workspace_id for no key update;
   if not (p_allow_self and p_user_id = p_member_id
           and private.has_workspace_role(p_user_id, p_workspace_id, 'member')) then
     perform private.hub_require_admin(p_user_id, p_workspace_id);
@@ -453,7 +459,9 @@ $function$;
 --
 -- A connect code can also join a bot that is already connected, so one connector
 -- may hold credentials of several people. Only this person's credentials are
--- revoked; the connector goes with them unless someone else's still works.
+-- revoked; the connector goes with them unless someone else's still works. Its
+-- webhook subscriptions don't say who made them, so all of them end: they would
+-- keep sending messages to the removed person. Clients subscribe again.
 create function public.hub_remove_member(p_user_id uuid, p_workspace_id uuid, p_member_id uuid)
 returns jsonb
 language plpgsql
@@ -502,6 +510,7 @@ begin
                where k.connector_id = conn and k.revoked_at is null
                  and (k.expires_at is null or k.expires_at > now())) then
       credentials := credentials + n;
+      delete from private.mcp_subscriptions s where s.connector_id = conn;
     else
       perform private.revoke_connector(p_user_id, conn, 'member removed', false);
       revoked := revoked + 1;
@@ -525,3 +534,18 @@ grant execute on function
   public.hub_set_member_role(uuid, uuid, uuid, text),
   public.hub_remove_member(uuid, uuid, uuid)
 to service_role;
+
+-- hub_mcp_subscribe (20261222063419) checks the token, then waits for the
+-- connector's lock. A removal it waited for may have revoked just that token.
+do $$
+declare
+  fn regprocedure := 'public.hub_mcp_subscribe(text, text, jsonb, text, text, integer, boolean)';
+  def text := pg_get_functiondef(fn);
+  line text := '  ch := private.mcp_subscription_channel(c, p_arguments);';
+begin
+  if length(def) - length(replace(def, line, '')) <> length(line) then
+    raise exception '% has changed: cannot check the token again', fn;
+  end if;
+  execute replace(def, line, '  perform private.hub_connector(p_token);' || chr(10) || line);
+end;
+$$;
