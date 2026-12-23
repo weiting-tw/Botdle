@@ -1,9 +1,13 @@
 <!doctype html><meta charset="utf-8"><title>Botdle preview</title>
-<style>body{margin:0;background:#dcdcd8;font:600 17px/1 sans-serif;color:#222}#r{display:flex;gap:24px;padding:14px 20px;align-items:flex-start}figure{margin:0}figcaption{margin:0 0 12px}
+<style>body{margin:0;background:#dcdcd8;font:600 19px/1 sans-serif;color:#222}#r{display:flex;gap:24px;padding:14px 20px;align-items:flex-start}#r.col{flex-direction:column;gap:14px}figure{margin:0}figcaption{margin:0 0 12px}
 .b{overflow:hidden;border-radius:18px;background:#fff}iframe{border:0;transform-origin:0 0;display:block}</style><div id="r"></div>
 <script>
+// frame.html?set=<scene>;<scene>…  "n" shows the next one. Without set: ?s=a,b,c side by side.
 const q=new URLSearchParams(location.search),w=+(q.get("w")||390),h=+(q.get("h")||844),z=+(q.get("z")||1),names={before:"改之前",after:"改之後"};
-for(const s of (q.get("s")||"chat").split(","))for(const v of (q.get("v")||"after").split(",")){const f=document.createElement("figure"),b=document.createElement("div"),i=document.createElement("iframe");
+const r=document.getElementById("r");if(q.get("col"))r.className="col";
+function show(scenes){r.replaceChildren();for(const s of scenes)for(const v of (q.get("v")||"after").split(",")){const f=document.createElement("figure"),b=document.createElement("div"),i=document.createElement("iframe");
 b.className="b";b.style.width=w*z+"px";b.style.height=h*z+"px";i.style.width=w+"px";i.style.height=h+"px";i.style.transform=`scale(${z})`;i.src=s==="consent"?`${v}/oauth/consent/index.html?authorization_id=x`:`${v}/index.html?scene=${s}`;
-if(q.get("cap")!=="0"){const c=document.createElement("figcaption");c.textContent=names[v];c.style.fontSize=17*z+"px";f.append(c)}b.append(i);f.append(b);document.getElementById("r").append(f)}
+if(q.get("cap")!=="0"){const c=document.createElement("figcaption");c.textContent=names[v];f.append(c)}b.append(i);f.append(b);r.append(f)}window.focus()}
+const set=q.get("set")?.split(";");let k=0;
+if(set){addEventListener("keydown",e=>{if(e.key==="n")show(set[k++%set.length].split(","))});document.body.tabIndex=0;document.body.focus()}else show((q.get("s")||"chat").split(","));
 </script>
