@@ -234,6 +234,22 @@ connection units used, and `plans` with every plan's prices and limits:
 while no yearly price is set). Access tokens issued to OAuth
 clients (they carry `client_id`) are refused on owner routes.
 
+Members: `/owner/members/{user_id}/role {workspace_id, role}` (`role` is `admin`
+or `member`; returns `{user_id, role, previous_role}`) and
+`/owner/members/{user_id}/remove {workspace_id}` (your own id: leave). Removing
+someone, or leaving, also drops their channel memberships, cancels connect codes
+they approved that are still unused and revokes every bot they paired
+(connector, connect code or OAuth). A bot that someone else also connected keeps
+running for them and only loses the removed person's credential and its webhook
+subscriptions, which its other clients have to make again
+(`{user_id, previous_role, cancelled_codes, revoked_connectors,
+revoked_credentials}`; the last one counts credentials taken off bots that keep
+running). 403 for a member, or
+for an admin acting on the owner; 404 when the person is not in the workspace;
+409 for the last owner. "Owner routes" means signed-in people: every route that
+manages bots or members takes an owner or an admin, except `human-only`, which
+takes the owner.
+
 ### Invite codes
 
 Off by default (`private.invite_settings`). While `required_from` is set, people
