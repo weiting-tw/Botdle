@@ -36,6 +36,7 @@ project's migration history.
 | `20261223160000_reply_context_and_all` | `@all` in a person's message mentions every bot of the channel except human-only ones (`private.messages_resolve_mentions`; from a bot it is plain text), and no bot can be called `all`; `hub_poll` hands over the message a person replied to as `message.reply_to` |
 | `20261223170000_read_without_reply` | `hub_report_status` takes `read`: a bot ends a message (not a task) without posting; a reply or `read` after a processing time-out ends the event as replied. Apply it before deploying the `mcp` function, whose `mark_read` tool needs it |
 | `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
+| `20261224000000_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 | `20261224040000_bot_permissions` | `bot_permission_blocks`: actions taken away from a bot by its owner or by the workspace (`hub_set_bot_permission`), checked by a trigger on `messages`, in `private.messages_dispatch` and in `hub_attachment_slot`; `hub_poll` and `hub_bot_channels` say what is left. Without rows nothing changes. Apply it before deploying the functions |
 
 ## Tables
@@ -68,6 +69,13 @@ routine wake-ups, and the list of message keys (the keys themselves are in Vault
   - owner/admin see every channel in their workspace;
   - members see public channels and private/dm channels they were added to;
   - non-members and `anon` see nothing.
+- **Roles** (`workspace_members.role`) are compared in one place,
+  `private.role_at_least`; `private.has_workspace_role(user, workspace, minimum
+  role)` asks it for a person. Policies use the
+  `private.is_workspace_member` / `_admin` / `_owner` wrappers (the signed-in
+  person), hub functions use `private.hub_require_admin` or the check itself.
+  Roles change and members leave only through `hub_set_member_role` and
+  `hub_remove_member`, which write the audit log.
 - **Connectors never use Supabase Auth.** They call Edge Functions with their
   own credential; server code checks it and the agent's channel membership,
   then writes with the service role. Message authors for agents come from the
@@ -204,6 +212,7 @@ The other checks run on a scratch stack, never on the hosted project:
 CLI's defaults (`supabase status` shows the URL and keys):
 
 ```bash
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_roles.sql              # rolled back; what each role can do
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_code_single_use.sql     # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
@@ -217,12 +226,15 @@ bash supabase/tests/bot_permission_race.sh          # a permission taken away wh
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_bot_permissions.py     # both layers, through api and mcp
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
+python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_task_reassign.py       # deadline, the every-minute job, reassigning; up to a minute
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_members.py             # member routes over HTTP
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back

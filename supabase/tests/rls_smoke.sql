@@ -147,10 +147,11 @@ begin
   get diagnostics n = row_count;
   if n <> 0 then failures := failures || 'bob approved an approval'::text; end if;
 
-  checks := checks + 1;
-  update public.workspace_members set role = 'admin' where workspace_id = ws_a and user_id = bob;
-  get diagnostics n = row_count;
-  if n <> 0 then failures := failures || 'bob promoted himself'::text; end if;
+  checks := checks + 1; ok := false;   -- no UPDATE grant: roles change through hub_set_member_role
+  begin
+    update public.workspace_members set role = 'admin' where workspace_id = ws_a and user_id = bob;
+  exception when insufficient_privilege then ok := true; end;
+  if not ok then failures := failures || 'bob promoted himself'::text; end if;
 
   checks := checks + 1;
   delete from public.workspaces where id = ws_a;

@@ -33,6 +33,8 @@
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
 //     POST /api/owner/attachments        {channel_id, name, mime, size}  upload slot for a signed-in person
 //     POST /api/owner/attachments/urls   {message_ids}  download URLs for messages the person can read
+//     POST /api/owner/members/:user_id/role    {workspace_id, role}  make a member admin or member
+//     POST /api/owner/members/:user_id/remove  {workspace_id}  remove a member, or leave
 //
 //   Internal (Authorization: Bearer <key in Vault>, called by pg_cron every hour)
 //     POST /api/internal/attachments/sweep   delete files over 24 h old that are on no message
@@ -487,6 +489,18 @@ async function route(req: Request): Promise<Response> {
     if (rv) {
       return json(await rpc("hub_revoke_connector", {
         p_user_id: uid, p_connector_id: rv[1], p_reason: b.reason ?? null,
+      }));
+    }
+    const mr = path.match(/^\/owner\/members\/([0-9a-f-]{36})\/role$/);
+    if (mr) {
+      return json(await rpc("hub_set_member_role", {
+        p_user_id: uid, p_workspace_id: b.workspace_id ?? null, p_member_id: mr[1], p_role: b.role ?? null,
+      }));
+    }
+    const mx = path.match(/^\/owner\/members\/([0-9a-f-]{36})\/remove$/);
+    if (mx) {
+      return json(await rpc("hub_remove_member", {
+        p_user_id: uid, p_workspace_id: b.workspace_id ?? null, p_member_id: mx[1],
       }));
     }
   }
