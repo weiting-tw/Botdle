@@ -32,6 +32,82 @@ def until(cond, timeout=10):
     return False
 
 
+def rebind_tests(check):
+    """Binding the same profile again: the hub makes a new connector, whose
+    events are numbered from 1 again."""
+    import json
+    for how in ("connect", "pair"):
+        st = State()
+        srv, url = serve(st)
+        tmp = Path(tempfile.mkdtemp())
+        env = dict(os.environ, BOTDLE_CONFIG_DIR=str(tmp / "cfg"), BOTDLE_STATE_DIR=str(tmp / "state"))
+        state = tmp / "state" / "echo.state.json"
+
+        def bind():
+            if how == "pair":
+                return run_bot(env, "pair", "--profile", "echo", "--name", "Echo", "--echo", "--hub", url)
+            code = f"bdd_c{len(st.pairings)}"
+            st.pairings[code] = {"status": "approved"}
+            return run_bot(env, "connect", code, "--hub", url)
+
+        def once():
+            return run_bot(env, "run", "--profile", "echo", "--echo", "--once")
+
+        def edit(**kw):
+            j = {k: v for k, v in {**json.loads(state.read_text()), **kw}.items() if v is not None}
+            state.write_text(json.dumps(j))
+
+        def unfinished(text):
+            """An event taken and ACKed by a run that was then killed."""
+            i = st.post_human(text)
+            st.events[i]["state"] = "processing"
+            edit(pending={str(i): {"event_id": i, "channel": {"id": "c", "name": "general"}, "message": {"id": f"m{i}", "body": text}}})
+            return i
+
+        def replies(*ids):
+            return [sum(m["event"] == i for m in st.messages) for i in ids]
+
+        bind()
+        old = [st.post_human(f"@echo {n}") for n in range(3)]
+        once()
+        j = json.loads(state.read_text())
+        check(f"{how}: the first binding answers and moves its cursor", replies(*old) == [1, 1, 1] and j["cursor"] == 3, str(j["cursor"]))
+        once()
+        check(f"{how}: a restart on the same connection keeps the cursor", json.loads(state.read_text())["cursor"] == 3)
+
+        st.revoked = True
+        bind()
+        first = st.post_human("@echo first after binding again")
+        r = once()
+        check(f"{how}: after binding again the first mention is answered", replies(first) == [1], (r.stdout + r.stderr)[-300:])
+        check(f"{how}: and the old ones are not answered again", replies(*old) == [1, 1, 1], str(st.messages))
+
+        # One event was still being worked on when the connection was revoked.
+        cut = unfinished("@echo cut off")
+        st.revoked = True
+        bind()
+        second = st.post_human("@echo after a cut-off one")
+        r = once()
+        check(f"{how}: an unfinished event of the old connection doesn't stop the new one",
+              r.returncode == 0 and replies(cut, second) == [0, 1], (r.stdout + r.stderr)[-300:])
+        j = json.loads(state.read_text())
+        check(f"{how}: it is dropped, and finished events stay known", not j["pending"] and set(old) <= set(j["done"]), str(j))
+
+        # Bound again with a version that kept the old cursor: stuck, but online.
+        missed = [st.post_human(f"@echo missed {n}") for n in range(2)]
+        edit(connector_id=None, cursor=25)
+        once()
+        check(f"{how}: a bot already stuck on an old cursor gets its missed messages after updating",
+              replies(*missed) == [1, 1] and replies(*old, first, second) == [1] * 5, str(st.messages))
+
+        # The update restarted the old version in the middle of a message.
+        mid = unfinished("@echo in the middle")
+        edit(connector_id=None)
+        once()
+        check(f"{how}: a message cut off by the update itself is still answered, once", replies(mid) == [1], str(st.messages))
+        srv.shutdown()
+
+
 def main():
     results = []
 
@@ -112,6 +188,7 @@ def main():
     check("revoked credential stops the connector (exit 3)", rc == 3, f"rc={rc}")
 
     srv.shutdown()
+    rebind_tests(check)
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     return 1 if failed else 0

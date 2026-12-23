@@ -66,7 +66,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-VERSION = "botdle-py/0.3.0"
+# Raise this with every change to this file: the web page compares it with the
+# version on main to tell the owner that an update is out (test_version_bump.py).
+VERSION = "botdle-py/0.4.1"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -212,12 +214,25 @@ class Journal:
             d = json.loads(path.read_text())
         else:
             d = {}
+        self.connector_id: Optional[str] = d.get("connector_id")
         self.cursor: int = int(d.get("cursor", 0))
         self.pending: dict = d.get("pending", {})
         self.done: list = d.get("done", [])
 
     def _save(self):
-        _write_private(self.path, {"cursor": self.cursor, "pending": self.pending, "done": self.done})
+        _write_private(self.path, {"connector_id": self.connector_id, "cursor": self.cursor,
+                                   "pending": self.pending, "done": self.done})
+
+    def bind(self, connector_id: str):
+        """The hub numbers events per connector, so a cursor is only good for
+        the connector it was made with: after binding again it starts at 0. So
+        does one from a file that doesn't say which connector it belongs to.
+        That is safe: at any cursor the hub only hands out events nobody has
+        ACKed yet, and `done` (ids are unique across connectors) is kept."""
+        with self.lock:
+            if connector_id != self.connector_id:
+                self.connector_id, self.cursor = connector_id, 0
+                self._save()
 
     def is_done(self, event_id: int) -> bool:
         return event_id in self.done
@@ -794,6 +809,7 @@ class Connector:
             "version": VERSION, "capabilities": self.capabilities,
             "can_wake_session": self.can_wake_session, "supports_thread_sessions": False,
         })
+        self.journal.bind(info["connector"]["id"])
         chans = ", ".join("#" + c["name"] for c in info.get("channels", [])) or "（尚未加入頻道）"
         self.log(f"已上線：@{info['agent']['handle']}，頻道 {chans}，待處理 {info.get('pending_events', 0)} 則")
         return info
@@ -905,8 +921,18 @@ class Connector:
 
     def resume_pending(self):
         """Events ACKed before a crash but not finished: run them again. The
-        reply idempotency key makes a second run post nothing new."""
+        reply idempotency key makes a second run post nothing new. An event of
+        an earlier connector can't be answered any more: the hub failed it when
+        that one was revoked, and doesn't know it under this credential."""
         for raw in list(self.journal.pending.values()):
+            try:
+                self.report(raw["event_id"], "accepted")
+            except HubError as e:
+                if e.status != 404:
+                    raise
+                self.log(f"略過事件 {raw['event_id']}：它屬於以前的連線，不能再回覆")
+                self.journal.finish(raw["event_id"])
+                continue
             self.log(f"恢復未完成的事件 {raw['event_id']}")
             self.process(raw)
 
@@ -1258,6 +1284,24 @@ def cmd_claude_test(a):
     return 0 if res.code == 0 and res.reply else 1
 
 
+def cmd_update(a):
+    """Update this file and restart the services, by running install.sh without
+    a code: it keeps the credentials and the run scripts."""
+    here = Path(__file__).resolve()
+    if here.parent.name == "connector" and (here.parent.parent / ".git").exists():
+        print(f"這份程式在 git clone 裡（{here.parent.parent}），請用 git 更新：git pull --ff-only，再重新啟動 bot。\n"
+              f"Mac 上的 Hermes 服務：bash {here.parent / 'macos' / 'hermes-service.sh'} update")
+        return 2
+    url = os.environ.get("BOTDLE_INSTALL_URL", "https://weiting-tw.github.io/Botdle/install.sh")
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            script = r.read()
+    except (OSError, http.client.HTTPException) as e:
+        print(f"下載更新程式失敗（{url}）：{e}。原本的程式沒有動。", file=sys.stderr)
+        return 1
+    return subprocess.run(["sh", "-s"], input=script, env=dict(os.environ, BOTDLE_HOME=str(here.parent))).returncode
+
+
 def cmd_forget(a):
     forget_profile(a.profile)
     print("已刪除本機憑證與狀態。Hub 端的撤銷請在網頁上按「撤銷」。")
@@ -1369,6 +1413,8 @@ def main(argv=None):
     pq.add_argument("--timeout", type=int, default=600)
     add_claude_flags(pq)
     pq.set_defaults(fn=cmd_claude_test)
+    pu = sub.add_parser("update", help="get the newest connector and restart the services; the bot stays connected")
+    pu.set_defaults(fn=cmd_update)
     pf = sub.add_parser("forget", parents=[common], help="delete the local credential and state")
     pf.set_defaults(fn=cmd_forget)
 

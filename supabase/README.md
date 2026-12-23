@@ -26,7 +26,11 @@ project's migration history.
 | `20261222054639_general_files` | PDF and general files next to images and videos: the bucket also takes `application/pdf`, `text/plain` and `application/octet-stream` (25 MB); `private.attachment_type` picks the stored type from the declared type and the name (HTML, SVG and scripts become `text/plain`, unknown files `application/octet-stream`); programs and installers are refused by name; names lose control and direction-changing characters |
 | `20261222060745_media_types` | More types shown by the web page: heic, avif, bmp (25 MB), mov, 3gp, mkv (50 MB), and audio (25 MB); the stored type now also comes from the extension when the declared one is missing or unknown |
 | `20261222060955_human_only_bots` | `agents.human_only` for high-privilege bots: only a person's direct @mention (hop 0) makes an event, checked in `private.messages_dispatch`; `hub_set_human_only` (workspace owner only) and the reason `human_only` |
-| `20261222070000_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member; the last owner cannot be demoted or removed |
+| `20261222063419_mcp_events_webhook` | MCP Events webhooks: subscriptions (signing secrets in Vault), a trigger on `delivery_events` that queues one webhook per matching subscription, and `hub_mcp_*` for the `mcp` function, which sends them (`pg_net` calls it at once, `pg_cron` every minute for retries and clean-up). Uses the Vault secret `botdle_api_url`, with `/api` replaced by `/mcp` |
+| `20261222070334_task_deadlines` | Task deadlines (`messages.task_due_at`, default `channels.task_deadline_seconds`, 24 hours), one `task_assignments` row per (task, bot), `hub_task_sweep` every minute (`pg_cron`), `hub_send_task` (a bot's task with a deadline), `hub_reassign_task`; `hub_poll` tells a bot when a task was given to it |
+| `20261222065831_bot_join_notices` | `agents` in the Realtime publication, so new bots show without a reload; system messages `bot_joined`, `bot_reconnected` and `bot_left` written by triggers on `channel_members` and on a connection's first check-in (they wake nobody, and bots don't get them in `recent` or `read_channel`) |
+| `20261223120827_test_bot_routine_wake` | Wakes a test bot's Claude Code routine when the bot is mentioned: a trigger on `delivery_events` calls the routine's fire endpoint (`pg_net`), `pg_cron` every minute records the answers and catches what was missed. Limited per hour and day; off until a row in `private.routine_wakes` and its Vault secret exist (see below) |
+| `20261223150000_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 
 ## Tables
 
@@ -39,6 +43,7 @@ project's migration history.
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
 | `pairing_codes` | Device-flow pairing: hashed codes, at most 5 minutes, single use, attempt limit, cancellable |
 | `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender |
+| `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned`, deadline, result, who it went to |
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
@@ -125,16 +130,25 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/w
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_code_single_use.sql     # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_task_reassign.py       # deadline, the every-minute job, reassigning; up to a minute
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_members.py             # member routes over HTTP
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
+python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
+deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 ```
+
+`tests/routine_wake.sql` is rolled back too, and nothing it does is sent, so it
+may also run on the hosted project.
 
 Without a local `psql`, pipe the files into
 `docker exec -i supabase_db_<project_id> psql -U postgres -d postgres`.
@@ -163,3 +177,20 @@ select private.test_bot_forget('claude-test');                    -- revoke and 
 To pair a new one: `public.hub_pair_start(...)` gives a code for the owner to
 approve on the web page, then `private.test_bot_pair('<handle>', '<device_code>')`.
 It answers only when a session runs those calls; nothing polls it on a schedule.
+
+## Waking a test bot's routine
+
+A test bot (`private.test_bots`) can be answered by a Claude Code routine that
+polls on a schedule. To run it as soon as the bot is mentioned as well:
+
+1. In the routine's settings on claude.ai/code/routines, add an API trigger and
+   generate a token. Save the token in Vault under a name of your choice.
+2. `insert into private.routine_wakes (handle, fire_url, secret_name) values ('<handle>', '<the URL shown with the token>', '<that name>');`
+
+Each call starts a run on the plan of the routine's owner. Mentions that arrive
+before a called run has polled share that run; a mention causes at most two
+calls; `max_per_hour` (20) and `max_per_day` (100) cap the rest, which waits for
+the routine's schedule. `update private.routine_wakes set enabled = false`
+stops the calls, for example when the bot moves to a computer that polls by
+itself. `select * from private.routine_wake_times order by id desc` shows how
+long each step took.

@@ -6,3 +6,7 @@ project_id = "botdle"
 [functions.api]
 # The function checks connector tokens and user JWTs itself.
 verify_jwt = false
+
+[functions.mcp]
+# Checks connector tokens, OAuth access tokens and the database's key itself.
+verify_jwt = false

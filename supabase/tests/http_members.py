@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 
-from http_connect_and_revoke import API, BASE, KEY, call, check, results
+from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, results
 
 
 def sign_up(name):
@@ -68,8 +68,16 @@ def main():
     check("the removed member sees no workspace", (st, r) == (200, []), (st, r))
     st, r = rest("GET", "audit_log?select=action&action=like.member.*&order=id", token=admin)
     check("the audit log has both changes", [a["action"] for a in r] == ["member.role_changed", "member.removed"], (st, r))
+    bots = {}
+    for name, token in (("admin", admin), ("owner", owner)):
+        code = call("POST", API + "/owner/connect", {"workspace_id": ws, "handle": name + "-bot", "channel_ids": []}, token)[1]
+        bots[name] = exchange(code["connect_code"])[1]["token"]
     st, r = remove(admin, admin_id)
-    check("admin leaves", st == 200, (st, r))
+    check("admin leaves, and the answer counts their bot", st == 200 and r["revoked_connectors"] == 1, (st, r))
+    st, r = call("POST", API + "/v1/heartbeat", {}, bots["admin"])
+    check("the bot they paired is refused: 401", st == 401, (st, r))
+    st, r = call("POST", API + "/v1/heartbeat", {}, bots["owner"])
+    check("the owner's bot still works", st == 200, (st, r))
 
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

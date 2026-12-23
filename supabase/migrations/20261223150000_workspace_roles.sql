@@ -6,13 +6,13 @@
 --
 -- 1. private.role_at_least is the only place that compares roles, and
 --    private.has_workspace_role asks it for a person in a workspace. The RLS
---    helpers, hub_require_admin and hub_set_human_only keep their signatures
---    and now use them.
+--    helpers, hub_require_admin, hub_set_human_only and can_reassign_task keep
+--    their signatures and now use them.
 -- 2. A trigger refuses to demote or remove a workspace's last owner, whoever asks.
 -- 3. hub_set_member_role / hub_remove_member, called by the `api` function.
 --    Signed-in users could update and delete workspace_members rows directly;
---    that left no audit entry and left the person's channel access and OAuth
---    bots behind, so those grants are taken back.
+--    that left no audit entry and left the person's channel access and bots
+--    behind, so those grants are taken back.
 
 -- ---------------------------------------------------------------------------
 -- 1. One role check
@@ -152,6 +152,27 @@ begin
   return jsonb_build_object('agent_id', a.id, 'human_only', p_human_only, 'failed_events', n);
 end;
 $function$;
+
+-- As in 20261222070334_task_deadlines, with the shared check.
+create or replace function private.can_reassign_task(p_user_id uuid, m public.messages)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.workspace_members wm
+    join public.channels c on c.id = m.channel_id
+    left join public.channel_members cm
+      on cm.channel_id = c.id and cm.kind = 'human' and cm.user_id = wm.user_id
+    where wm.workspace_id = m.workspace_id and wm.user_id = p_user_id
+      and (private.has_workspace_role(p_user_id, m.workspace_id, 'admin')
+           -- As private.can_post_channel, which only answers for auth.uid().
+           or (m.sender_kind = 'human' and m.sender_user_id = p_user_id
+               and (cm.permission in ('post', 'task', 'admin')
+                    or (c.visibility = 'public' and cm.permission is null)))));
+$$;
 
 -- The channel helpers are as in p0_rls, with the shared comparison.
 create or replace function private.can_read_channel(p_channel_id uuid)
@@ -347,7 +368,10 @@ $$;
 
 -- The body of hub_revoke_connector (20261222013355) without its permission
 -- check, so removing a member can also use it: a member who leaves is no admin.
-create function private.revoke_connector(p_user_id uuid, p_connector_id uuid, p_reason text)
+-- p_cancel_codes: also cancel the bot's unused codes, whoever approved them.
+create function private.revoke_connector(
+  p_user_id uuid, p_connector_id uuid, p_reason text, p_cancel_codes boolean
+)
 returns jsonb
 language plpgsql
 set search_path = ''
@@ -355,7 +379,7 @@ as $function$
 declare
   c public.connectors;
   n integer;
-  codes integer;
+  codes integer := 0;
 begin
   select * into c from public.connectors where id = p_connector_id for update;
   if c.status = 'revoked' then
@@ -371,9 +395,11 @@ begin
 
   -- A code approved before the revoke (shown in a chat, a terminal history, a
   -- screenshot) must not bring the bot back. The owner can make a new one.
-  update public.pairing_codes set status = 'cancelled', cancelled_at = now()
-   where agent_id = c.agent_id and status = 'approved';
-  get diagnostics codes = row_count;
+  if p_cancel_codes then
+    update public.pairing_codes set status = 'cancelled', cancelled_at = now()
+     where agent_id = c.agent_id and status = 'approved';
+    get diagnostics codes = row_count;
+  end if;
 
   with t as (
     update public.delivery_events d
@@ -400,8 +426,8 @@ begin
   return jsonb_build_object('connector_id', c.id, 'failed_events', n, 'cancelled_codes', codes);
 end;
 $function$;
-revoke all on function private.revoke_connector(uuid, uuid, text) from public, anon, authenticated;
-grant execute on function private.revoke_connector(uuid, uuid, text) to service_role;
+revoke all on function private.revoke_connector(uuid, uuid, text, boolean) from public, anon, authenticated;
+grant execute on function private.revoke_connector(uuid, uuid, text, boolean) to service_role;
 
 create or replace function public.hub_revoke_connector(p_user_id uuid, p_connector_id uuid, p_reason text)
 returns jsonb
@@ -416,31 +442,18 @@ begin
     raise exception 'connector not found' using errcode = 'P0002';
   end if;
   perform private.hub_require_admin(p_user_id, ws);
-  return private.revoke_connector(p_user_id, p_connector_id, p_reason);
+  return private.revoke_connector(p_user_id, p_connector_id, p_reason, true);
 end;
 $function$;
 
--- The OAuth bots a person signed in to this workspace. private.mcp_connectors is
--- closed to service_role, hence security definer.
-create function private.member_oauth_connectors(p_workspace_id uuid, p_member_id uuid)
-returns setof uuid
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select c.id
-  from private.mcp_connectors mc
-  join public.connectors c on c.id = mc.connector_id
-  where mc.user_id = p_member_id and c.workspace_id = p_workspace_id and c.status <> 'revoked';
-$$;
-revoke all on function private.member_oauth_connectors(uuid, uuid) from public, anon, authenticated;
-grant execute on function private.member_oauth_connectors(uuid, uuid) to service_role;
-
 -- Remove a member, or leave (p_member_id = p_user_id). What gave the person
--- access goes too: channel memberships, bots they signed in with OAuth, and
--- connect codes they approved that nobody used yet. Other bots they paired keep
--- running, since a team may depend on them; the answer counts them.
+-- access to this workspace goes too: channel memberships, connect codes they
+-- approved that nobody used yet, and every bot they paired (connector, connect
+-- code or OAuth sign-in; all of them are approved by the person).
+--
+-- A connect code can also join a bot that is already connected, so one connector
+-- may hold credentials of several people. Only this person's credentials are
+-- revoked; the connector goes with them unless someone else's still works.
 create function public.hub_remove_member(p_user_id uuid, p_workspace_id uuid, p_member_id uuid)
 returns jsonb
 language plpgsql
@@ -449,9 +462,10 @@ as $$
 declare
   old_role public.workspace_role;
   conn uuid;
-  revoked integer := 0;
+  n integer;
   codes integer;
-  kept integer;
+  revoked integer := 0;
+  credentials integer := 0;
 begin
   old_role := private.member_to_manage(p_user_id, p_workspace_id, p_member_id, true);
 
@@ -459,22 +473,47 @@ begin
    where workspace_id = p_workspace_id and user_id = p_member_id;
   delete from public.channel_members
    where workspace_id = p_workspace_id and kind = 'human' and user_id = p_member_id;
+
+  -- Codes first: this waits for an exchange in flight, whose connector is then
+  -- seen below.
   update public.pairing_codes set status = 'cancelled', cancelled_at = now()
    where workspace_id = p_workspace_id and approved_by = p_member_id and status = 'approved';
   get diagnostics codes = row_count;
-  for conn in select private.member_oauth_connectors(p_workspace_id, p_member_id) loop
-    perform private.revoke_connector(p_user_id, conn, 'member removed');
-    revoked := revoked + 1;
+
+  for conn in
+    select c.id from public.connectors c
+     where c.workspace_id = p_workspace_id and c.status <> 'revoked'
+       and (c.paired_by = p_member_id
+            or exists (select 1 from public.pairing_codes pc
+                       join public.connector_credentials k on k.id = pc.credential_id
+                       where k.connector_id = c.id and k.revoked_at is null
+                         and pc.approved_by = p_member_id))
+     order by c.id
+     for update of c
+  loop
+    -- A credential belongs to whoever approved its code.
+    update public.connector_credentials k set revoked_at = now()
+      from public.connectors c
+     where c.id = conn and k.connector_id = c.id and k.revoked_at is null
+       and coalesce((select pc.approved_by from public.pairing_codes pc where pc.credential_id = k.id limit 1),
+                    c.paired_by) = p_member_id;
+    get diagnostics n = row_count;
+    if exists (select 1 from public.connector_credentials k
+               where k.connector_id = conn and k.revoked_at is null
+                 and (k.expires_at is null or k.expires_at > now())) then
+      credentials := credentials + n;
+    else
+      perform private.revoke_connector(p_user_id, conn, 'member removed', false);
+      revoked := revoked + 1;
+    end if;
   end loop;
-  select count(*) into kept from public.connectors c
-   where c.workspace_id = p_workspace_id and c.paired_by = p_member_id and c.status <> 'revoked';
 
   perform private.hub_audit(p_workspace_id, 'human', p_user_id, null, null,
     'member.removed', 'user', p_member_id::text,
-    jsonb_build_object('role', old_role, 'left', p_user_id = p_member_id, 'revoked_connectors', revoked,
-                       'cancelled_codes', codes, 'kept_connectors', kept));
-  return jsonb_build_object('user_id', p_member_id, 'previous_role', old_role,
-    'revoked_connectors', revoked, 'cancelled_codes', codes, 'kept_connectors', kept);
+    jsonb_build_object('role', old_role, 'left', p_user_id = p_member_id, 'cancelled_codes', codes,
+                       'revoked_connectors', revoked, 'revoked_credentials', credentials));
+  return jsonb_build_object('user_id', p_member_id, 'previous_role', old_role, 'cancelled_codes', codes,
+    'revoked_connectors', revoked, 'revoked_credentials', credentials);
 end;
 $$;
 

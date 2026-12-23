@@ -1,4 +1,4 @@
--- Checks for 20261222070000_workspace_roles.sql: what owner, admin, member and
+-- Checks for 20261223150000_workspace_roles.sql: what owner, admin, member and
 -- people outside the workspace can and cannot do, and the last-owner guard.
 -- Runs in one transaction that is rolled back. Every check prints PASS or FAIL;
 -- the last line is "WORKSPACE ROLES PASSED: n checks", or psql exits non-zero.
@@ -147,42 +147,79 @@ select pg_temp.rls('signed-in people cannot call hub_remove_member', 'owner', $$
 select pg_temp.rls('signed-in people cannot ask for another person''s role', 'owner', $$select private.has_workspace_role({b_owner}, {ws_b}, 'owner')$$, '42501');
 
 -- ---- removing members ------------------------------------------------------
--- member2 was admin for a while: a private channel, a team bot, an unused
--- connect code and a bot signed in with OAuth.
-update public.workspace_members set role = 'admin' where workspace_id = pg_temp.id('ws') and user_id = pg_temp.id('member2');
+-- member2 was admin for a while and paired bots; so did others.
+create temp table bots (k text primary key, token text);
+create function pg_temp.code(p_ws text, p_who text, p_handle text) returns text language sql as $$
+  select public.hub_connect_create(pg_temp.id(p_who), pg_temp.id(p_ws), p_handle, null, '{}', '[]')->>'connect_code' $$;
+create function pg_temp.pair(p_k text, p_ws text, p_who text, p_handle text) returns void language sql as $$
+  insert into bots select p_k, public.hub_pair_token(pg_temp.code(p_ws, p_who, p_handle))->>'token' $$;
+create function pg_temp.bot(p_name text, p_k text, p_want text) returns void language sql as $$
+  select pg_temp.hub(p_name, format('select public.hub_heartbeat(%L, ''idle'', null)', (select token from bots where k = p_k)), p_want) $$;
+
+update public.workspace_members set role = 'admin' where user_id in (pg_temp.id('member'), pg_temp.id('member2'));
+insert into public.workspace_members (workspace_id, user_id, role) values (pg_temp.id('ws_b'), pg_temp.id('member2'), 'admin');
 insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission)
 values (pg_temp.id('ws'), pg_temp.id('private'), 'human', pg_temp.id('member2'), 'admin');
-select public.hub_pair_token(public.hub_connect_create(pg_temp.id('member2'), pg_temp.id('ws'), 'team-bot', null, '{}', '[]')->>'connect_code') is null as x \gset
-select public.hub_connect_create(pg_temp.id('member2'), pg_temp.id('ws'), 'unused', null, '{}', '[]')->>'connect_code' as unused \gset
-select public.hub_pair_token(public.hub_connect_create(pg_temp.id('member2'), pg_temp.id('ws'), 'own-mcp', null, '{}', '[]')->>'connect_code')->>'token' as mcp_token \gset
+do $$ begin
+  perform pg_temp.pair('connector', 'ws', 'member2', 'team-bot');
+  perform pg_temp.pair('mcp', 'ws', 'member2', 'own-mcp');
+  perform pg_temp.pair('elsewhere', 'ws_b', 'member2', 'b-bot');
+  perform pg_temp.pair('leaver', 'ws', 'member', 'leaver-bot');
+  perform pg_temp.pair('admin', 'ws', 'admin', 'admin-bot');
+  perform pg_temp.pair('owner', 'ws', 'owner', 'owner-bot');
+  -- One bot, two people: the second code joins the connector of the first.
+  perform pg_temp.pair('shared1 admin', 'ws', 'admin', 'shared1');
+  perform pg_temp.pair('shared1 member2', 'ws', 'member2', 'shared1');
+  perform pg_temp.pair('shared2 member2', 'ws', 'member2', 'shared2');
+  perform pg_temp.pair('shared2 admin', 'ws', 'admin', 'shared2');
+end $$;
+select pg_temp.code('ws', 'member2', 'unused') as unused \gset
+select pg_temp.code('ws', 'admin', 'team-bot') as admin_code \gset
 insert into private.mcp_connectors (user_id, client_id, connector_id, secret_id)
-select pg_temp.id('member2'), pg_temp.id('client'), c.id, vault.create_secret(:'mcp_token')
+select pg_temp.id('member2'), pg_temp.id('client'), c.id, vault.create_secret((select token from bots where k = 'mcp'))
 from public.connectors c join public.agents a on a.id = c.agent_id
 where a.handle = 'own-mcp' and a.workspace_id = pg_temp.id('ws');
-update public.workspace_members set role = 'member' where workspace_id = pg_temp.id('ws') and user_id = pg_temp.id('member2');
+update public.workspace_members set role = 'member'
+ where workspace_id = pg_temp.id('ws') and user_id in (pg_temp.id('member'), pg_temp.id('member2'));
+select pg_temp.bot('before: ' || k || ' works', k, 'ok:1') from (select k from bots order by k) b;
 
 select pg_temp.hub('member cannot remove another member', $$select public.hub_remove_member({member}, {ws}, {member2})$$, '42501');
 select pg_temp.hub('member cannot remove an admin', $$select public.hub_remove_member({member}, {ws}, {admin})$$, '42501');
 select pg_temp.hub('admin cannot remove the owner', $$select public.hub_remove_member({admin}, {ws}, {owner})$$, '42501');
+select pg_temp.hub('the last owner still cannot be removed', $$select public.hub_remove_member({owner}, {ws}, {owner})$$, '55000');
+select pg_temp.bot('... and their bot was not touched', 'owner', 'ok:1');
 select pg_temp.hub('admin removes a member', $$select public.hub_remove_member({admin}, {ws}, {member2})$$, 'ok:1');
 select pg_temp.want('the member is gone', coalesce(pg_temp.role_of('ws', 'member2'), 'none'), 'none');
-select pg_temp.rls('a removed member sees nothing', 'member2', 'select 1 from public.workspaces union all select 1 from public.channels union all select 1 from public.messages', 'ok:0');
-select pg_temp.want('their channel memberships are gone', count(*)::text, '0') from public.channel_members where user_id = pg_temp.id('member2');
-select pg_temp.hub('their OAuth bot is cut off', format('select public.hub_heartbeat(%L, ''idle'', null)', :'mcp_token'), '28000');
+select pg_temp.rls('a removed member sees nothing of the workspace', 'member2', 'select 1 from public.workspaces where id = {ws} union all select 1 from public.channels where workspace_id = {ws} union all select 1 from public.messages where workspace_id = {ws}', 'ok:0');
+select pg_temp.want('their channel memberships are gone', count(*)::text, '0') from public.channel_members where user_id = pg_temp.id('member2') and workspace_id = pg_temp.id('ws');
+select pg_temp.bot('their connector bot is cut off', 'connector', '28000');
+select pg_temp.bot('their OAuth bot is cut off', 'mcp', '28000');
+select pg_temp.want('both show as revoked', count(*)::text, '2') from public.connectors c join public.agents a on a.id = c.agent_id
+  where a.workspace_id = pg_temp.id('ws') and a.handle in ('team-bot', 'own-mcp') and c.status = 'revoked';
 select pg_temp.hub('their OAuth sign-in cannot bring the bot back', 'select public.hub_mcp_token_for({member2}, {client}, gen_random_uuid())', '28000');
-select pg_temp.hub('their unused connect code is dead', format('select public.hub_pair_token(%L)->''token''', :'unused'), 'ok:1');
+select pg_temp.hub('their unused connect code is answered', format('select public.hub_pair_token(%L)', :'unused'), 'ok:1');
 select pg_temp.want('... and gave no connector', count(*)::text, '0') from public.connectors c join public.agents a on a.id = c.agent_id
   where a.workspace_id = pg_temp.id('ws') and a.handle = 'unused';
-select pg_temp.want('the team bot they paired keeps running', count(*)::text, '1') from public.connectors c join public.agents a on a.id = c.agent_id
-  where a.workspace_id = pg_temp.id('ws') and a.handle = 'team-bot' and c.status <> 'revoked';
-select pg_temp.want('the audit log says who removed whom, and what is left',
+select pg_temp.bot('their credential on a bot of someone else is cut off', 'shared1 member2', '28000');
+select pg_temp.bot('... and that bot keeps running', 'shared1 admin', 'ok:1');
+select pg_temp.bot('their credential on a bot someone else joined is cut off', 'shared2 member2', '28000');
+select pg_temp.bot('... and the other person stays connected', 'shared2 admin', 'ok:1');
+select pg_temp.bot('the bot of an admin keeps running', 'admin', 'ok:1');
+select pg_temp.bot('the bot of the owner keeps running', 'owner', 'ok:1');
+select pg_temp.bot('the bot of another member keeps running', 'leaver', 'ok:1');
+select pg_temp.bot('their bot in another workspace keeps running', 'elsewhere', 'ok:1');
+select pg_temp.want('a code someone else approved for the same bot still works',
+  public.hub_pair_token(:'admin_code')->>'status', 'ok');
+select pg_temp.want('the audit log says who removed whom, and what went with them',
   (select format('%s %s', actor_user_id = pg_temp.id('admin'), detail) from public.audit_log
     where workspace_id = pg_temp.id('ws') and action = 'member.removed' and target_id = pg_temp.id('member2')::text),
-  't {"left": false, "role": "member", "cancelled_codes": 1, "kept_connectors": 1, "revoked_connectors": 1}');
+  't {"left": false, "role": "member", "cancelled_codes": 1, "revoked_connectors": 2, "revoked_credentials": 2}');
 select pg_temp.hub('admin removes an admin', $$select public.hub_remove_member({admin}, {ws}, {admin2})$$, 'ok:1');
 select pg_temp.hub('a member can leave', $$select public.hub_remove_member({member}, {ws}, {member})$$, 'ok:1');
+select pg_temp.bot('... and their bot goes with them', 'leaver', '28000');
 select pg_temp.hub('someone outside cannot "leave"', $$select public.hub_remove_member({b_member}, {ws}, {b_member})$$, '42501');
 select pg_temp.hub('owner removes an admin', $$select public.hub_remove_member({owner}, {ws}, {admin})$$, 'ok:1');
+select pg_temp.bot('... and a shared bot nobody else is on goes too', 'shared2 admin', '28000');
 select pg_temp.rls('owner deletes the workspace, last owner included', 'owner', 'delete from public.workspaces where id = {ws}', 'ok:1');
 select pg_temp.want('no member rows are left', count(*)::text, '0') from public.workspace_members where workspace_id = pg_temp.id('ws');
 

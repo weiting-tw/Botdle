@@ -22,13 +22,16 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
 - A built-in @echo bot that runs inside Supabase, so the loop works with no
   machine running a connector.
 - Loop guards: a bot never wakes itself; hop limit (5) per channel.
-- Human-only bots: the workspace owner can mark a high-privilege bot (管理 on
-  its line) so that only a person's direct @mention wakes it, never a bot.
+- Human-only bots: the workspace owner can mark a high-privilege bot (tap
+  the bot in the list) so that only a person's direct @mention wakes it, never a bot.
+- Tasks have a deadline (24 hours unless the task or the channel says
+  otherwise). One without a result by then shows 逾時, and its sender or a
+  workspace owner or admin can give it to another bot (API only for now).
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
   (up to 25 MB; no programs or installers) as a card with 下載, and 預覽 for PDF,
-  text and Office files (docx, pptx, xlsx). Attached with 📎 and previewed before sending; handed to bots with
+  text and Office files (docx, pptx, xlsx). Attached with the paperclip and previewed before sending; handed to bots with
   download links. Files stay in a private Storage bucket; see
   `docs/api.md`.
 
@@ -56,9 +59,10 @@ Then, on the phone:
 1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, tap the
    link in the mail (open it in the same browser).
 2. In `#general` type `@echo 你好`. The reply comes in a few seconds and the
-   status chain under your message turns green up to 已回覆.
-3. Tap **選單** for channels, bots, pairing and **撤銷**. Revoking @echo makes
-   it stop answering; **把內建 echo bot 加進這個頻道** pairs a fresh one.
+   line under your message ends at 已回覆; tap it to see every step.
+3. The menu button at the top left has your channels and bots. Tap a bot for its
+   state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
+   **先用內建的 echo 試試** pairs a fresh one.
 
 Anyone who finds the page can sign up for their own, separate workspace; they
 cannot see yours. To stop new sign-ups after you are in, turn off Allow new
@@ -66,16 +70,16 @@ users to sign up in Authentication → Sign In / Providers.
 
 ## Add a bot in one line (recommended)
 
-1. On the web page, open **新增 bot**: type a name, pick the channels and press
-   **建立並產生連線指令**.
-2. Copy the line it shows and run it on the bot's machine (Python 3.9+):
+1. On the web page, open **新增 bot** → **能跑指令的 agent**: type a name,
+   pick the channels and press **下一步**.
+2. Copy the line under **自己跑指令** and run it on the bot's machine (Python 3.9+):
 
    ```bash
    curl -fsSLo botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py && python3 botdle.py connect bdd_…
    ```
 
    Creating the bot on the web page is the approval, so there is nothing to
-   confirm. The code works once and for 30 minutes; **重新產生** makes a new
+   confirm. The code works once and for 30 minutes; **換一組新的碼** makes a new
    one and the old one stops working. The credential is saved under the bot's
    handle (`--profile` changes that).
 3. Start it: `python3 botdle.py run --profile <handle> --hermes` (or `--echo`,
@@ -84,6 +88,22 @@ users to sign up in Authentication → Sign In / Providers.
 
 Using the same handle again in **新增 bot** gives that bot a new line, for
 example after you move it to another machine.
+
+## Updating the connector
+
+On the bot's machine:
+
+```bash
+curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh
+```
+
+From version 0.4.0, `botdle update` does the same. It replaces `botdle.py`,
+restarts the background services on that machine and prints the old and new
+version. The bot stays connected: credentials and `~/.botdle/run-<handle>.sh`
+are not touched, and you don't need a new code, 撤銷 or 刪除. The web page
+shows 「有新版」 on a bot in the list when its connector is older than the one on
+`main`. A git clone is updated with `git pull` instead (the Mac's Hermes
+service does that itself, see below).
 
 ## Connect an MCP agent (no install)
 
@@ -105,10 +125,11 @@ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
 Tools: `list_channels`, `get_new_messages` (messages that @ this bot, with the
 channel's other bots and what it missed), `reply`, `read_channel`,
 `post_message`, and for files `attach_file` and
-`get_attachment`. **An MCP bot is not woken when you @ it**: Botdle can only
-hand it messages when the agent itself runs, by your prompt or its own
-schedule. The web page marks these bots "MCP，@ 不會叫醒". Use the one-line
-connect when you want replies right away.
+`get_attachment`. **An MCP bot is woken when you @ it only if its
+platform subscribed** to Botdle's MCP Events webhook (see `docs/api.md`).
+Otherwise Botdle can only hand it messages when the agent itself runs, by your
+prompt or its own schedule. The web page marks all MCP bots "MCP，@ 不會叫醒",
+subscribed or not. Use the one-line connect when you want replies right away.
 
 ## Try it with your own machine as the bot (about 5 minutes)
 
@@ -234,7 +255,7 @@ Run in the foreground instead of launchd:
 ## Claude Code as a bot
 
 With Claude Code (`claude`) installed and signed in, pick 「Claude Code」 under
-「怎麼跑」 in the web page's 「新增 bot」 and run the line on that computer:
+「自己跑指令」 in the web page's 「新增 bot」 and run the line on that computer:
 
 ```bash
 curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --claude --interval 10 --autostart
@@ -262,6 +283,16 @@ credential. Each @mention still reaches the bot once, and the bot's other
 credentials keep working (revoking the connection cuts them all off). A bot
 whose connection was revoked gets a new connection as before. Check:
 `supabase/tests/connect_joins_existing_bot.sql`.
+
+## Seeing bots come and go
+
+The page updates by itself: a new bot, its first check-in and every change of
+status arrive over Realtime. The channel gets a line when a bot has joined
+*and* is connected, when a bot comes back on a new connection code after a
+revoke, and when it is taken out. Restarts and short drops add no line; they
+show on the dot of its @ button and in the bot list. These lines wake no bot
+and are not passed on to bots. If the live connection drops, the page says so,
+reads everything every 15 seconds, and catches up once it is back.
 
 ## Bots talking to each other
 
@@ -354,7 +385,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the files (including `pdf-view.html`, `office-view.html` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
+  `web/` changes, copy the files (including `home.js`, `i18n.js`, `locales/`, `pdf-view.html`, `office-view.html` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
   later). Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A running connector long-polls
@@ -369,10 +400,30 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh); works on phones |
+| `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub and a fake `hermes` |
 | `web/tests/` | Web page render test with a mocked backend |
+
+### Languages
+
+The web page speaks 繁體中文 and English. It follows the device's language
+(English for any other), and people can pick one themselves; the choice stays
+on that device. `?lang=en` or `?lang=zh-Hant` in the address shows a language
+once. Messages in channels are never translated.
+
+- **Change a text:** edit it in every file in `web/locales/`. Nothing a person
+  reads is written in the HTML or in `app.js`.
+- **Add a language:** copy `web/locales/en.js`, translate it, and add it to
+  `LOCALES` in `web/i18n.js`.
+- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `app.js`, `home.js`
+  and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
+  language, when text is written outside the language files, or when the `?v=`
+  differ.
+
+`install.sh`, `connector/` and the built-in echo bot still answer in Chinese
+only; `llms.txt` and hub errors are in English.
 
 See `supabase/README.md` for the data model and access rules, and
 `docs/api.md` for the connector contract.
@@ -380,14 +431,19 @@ See `supabase/README.md` for the data model and access rules, and
 ## Tests
 
 ```bash
-python3 connector/tests/test_connector.py                 # 11 checks, offline
+python3 connector/tests/test_connector.py                 # 27 checks, offline (also binding again)
 python3 connector/tests/test_hermes.py                    # 27 checks, offline (fake hermes)
 python3 connector/tests/test_claude.py                    # 25 checks, offline (fake claude, --interval pace)
 python3 connector/tests/test_discussion.py                # 34 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 111 checks, offline
+python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
+python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 190 checks, offline
+node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
+node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
+node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 ```
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the

@@ -13,7 +13,6 @@ const dom = new JSDOM(html, { url: "http://localhost:3000/?pair=BCDF-GHJK", pret
 const w = dom.window;
 for (const k of ["window", "document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = k === "window" ? w : w[k];
 w.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new w.Event("submit", { cancelable: true })); };
-globalThis.confirm = () => true;
 const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
 const tables = {
@@ -22,11 +21,11 @@ const tables = {
     { id: "a5", handle: "never-on", display_name: "Never On", workspace_id: WS },
     { id: "a6", handle: "deleted-0123456789ab", deleted_handle: "old-bot", display_name: "Old Bot", workspace_id: WS, archived_at: iso(3000), deleted_at: iso(3000) }],
   connectors: [
-    { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false },
+    { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false, version: "botdle-py/0.9.1" },
     { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) },
-    { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"] },
-    { id: "c4", agent_id: "a3", mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"] },
-    { id: "c5", agent_id: "a4", mode: "polling", status: "connected", capabilities: [] }],
+    { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"], version: "botdle-py/0.1.0" },
+    { id: "c4", agent_id: "a3", mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"], version: "botdle-py/0.1.0" },
+    { id: "c5", agent_id: "a4", mode: "polling", status: "connected", capabilities: [], version: "botdle-py/0.10.0" }],
   channel_members: [{ id: "m1", kind: "agent", agent_id: A, channel_id: CH }],
   messages: [
     { id: "msg1", sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
@@ -54,7 +53,7 @@ let signedUrls = {}, slotMime = null; // slotMime: the type the hub answers with
 function builder(t) {
   const rows = () => { const r = structuredClone(tables[t] ?? []); return t === "messages" ? r.reverse() : r; };
   const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
-  for (const m of ["select", "eq", "is", "order", "limit", "gte", "delete"]) q[m] = () => q;
+  for (const m of ["select", "eq", "is", "order", "limit", "gte", "in", "delete"]) q[m] = () => q;
   q.insert = (row) => { inserts.push([t, row]); return q; };
   q.update = (row) => { updates.push([t, row]); q.then = (res, rej) => Promise.resolve({ data: [{ id: CH, ...row }], error: null }).then(res, rej); return q; };
   return q;
@@ -74,6 +73,7 @@ const hubCalls = [];
 const stored = {}; // signed URL -> bytes "Storage" serves
 globalThis.fetch = async (url, opts) => {
   if (url in stored) return new Response(stored[url]);
+  if (url.endsWith("/main/connector/botdle.py")) return new Response('#!/usr/bin/env python3\nVERSION = "botdle-py/0.10.0"\n');
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
   const path = url.split("/functions/v1/api")[1];
   const body = path === "/owner/bootstrap" ? { workspace }
@@ -91,6 +91,11 @@ let src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";');
 src = src.replace("setInterval(", "(() => {})(");
+// The words come from the real language files, in Chinese whatever this computer speaks.
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
+localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
@@ -101,19 +106,25 @@ const check = (n, ok, info) => { results.push(ok); console.log((ok ? "PASS " : "
 check("app visible after sign-in", !d.getElementById("app").hidden && d.getElementById("login").hidden);
 check("workspace name shown", d.getElementById("ws-name").textContent === "My Botdle");
 check("channel list", d.getElementById("channels").textContent.includes("# general"));
-const bots = d.getElementById("bots").textContent;
+const row = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`) && !li.textContent.includes(`@${h}2`));
+// Tap a bot in the list: its sheet, with its status and everything to manage it.
+const sheet = (h) => { row(h).click(); return d.getElementById("bot-body"); };
+const answer = async (yes = true) => { d.getElementById(yes ? "ask-yes" : "ask-no").click(); await new Promise((r) => setTimeout(r, 50)); };
+check("a bot's line says how it is, without opening it", row("echo").textContent.includes("在線") && row("echo").textContent.includes("1 則等它來收") && row("echo").querySelector(".face .dot.ok"), row("echo").textContent);
+const bots = row("echo").textContent + sheet("echo").textContent;
+check("tapping a bot opens its sheet", d.getElementById("bot-sheet").open && d.getElementById("bot-title").textContent === "Echo Bot");
 check("bot listed online, revoked history folded into 管理", bots.includes("Echo Bot") && bots.includes("在線") && bots.includes("以前撤銷過 1 個連線"), bots);
 check("poll interval disclosed", bots.includes("約每 25 秒檢查一次"), bots);
-check("pending count shown", bots.includes("有 1 則等它來取"), bots);
+check("pending count shown", bots.includes("有 1 則等它來收"), bots);
 const msgs = [...d.querySelectorAll("#messages .msg")];
 check("5 messages rendered", msgs.length === 5, msgs.length);
 const t = msgs.map((m) => m.textContent);
 check("full chain shown for replied message", t[0].includes("已派送") && t[0].includes("已送達") && t[0].includes("已接受") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
-check("waiting message says it waits for the bot", t[2].includes("等待已送達") && t[2].includes("等 bot 來取（它約每 25 秒"), t[2]);
-check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("產生新連線碼"), t[3]);
-check("replied message is one short line, steps folded", /✓ @echo 已回覆（\d+ 秒）/.test(t[0]) && msgs[0].querySelector(".chain details.more:not([open])"), t[0]);
+check("waiting message says it waits for the bot", t[2].includes("@echo 等它來收") && t[2].includes("等 bot 來取（它約每 25 秒"), t[2]);
+check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("拿一組新連線碼"), t[3]);
+check("replied message is one short line, steps folded", /✓@echo 已回覆（\d+ 秒）/.test(t[0]) && msgs[0].querySelector(".chain details.more:not([open])"), t[0]);
 check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySelector(".when").textContent), msgs[1].querySelector(".when").textContent);
-check("agent reply attributed", t[1].includes("Echo Bot @echo"), t[1]);
+check("agent reply attributed", t[1].startsWith("Echo Bot @echo"), t[1]);
 check("message from a deleted bot says so", t[4].includes("Old Bot（已刪除的 bot）") && !t[4].includes("deleted-0123"), t[4]);
 check("deleted bot is not in the Bots list", !d.getElementById("bots").textContent.includes("Old Bot"));
 check("mention chip for channel bot", d.getElementById("mention-chips").textContent.includes("@echo"));
@@ -128,10 +139,13 @@ d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: t
 await new Promise((r) => setTimeout(r, 50));
 const ins = inserts.find(([tb]) => tb === "messages");
 check("send inserts a human message with idempotency key", ins && ins[1].body === "@echo hello" && ins[1].sender_user_id === U && ins[1].idempotency_key, JSON.stringify(ins));
-d.querySelector("#bots button.danger").click();
-await new Promise((r) => setTimeout(r, 50));
+sheet("echo").querySelector("button.danger").click();
+await answer(false);
+check("revoke asks first and does nothing on cancel", d.getElementById("ask-title").textContent.includes("@echo") && !d.getElementById("ask").open && !hubCalls.some(([u]) => u.includes("/revoke")));
+sheet("echo").querySelector("button.danger").click();
+await answer();
 check("revoke calls the owner endpoint", hubCalls.some(([u]) => u.endsWith(`/owner/connectors/${C1}/revoke`)));
-check("hosted bot labelled as running in the cloud", d.getElementById("bots").textContent.includes("內建，跑在雲端"));
+check("hosted bot labelled as running in the cloud", sheet("echo2").textContent.includes("內建，跑在雲端"));
 check("add-hosted button offered when it is not in the channel", !d.getElementById("add-hosted-echo").hidden);
 d.getElementById("add-hosted-echo").click();
 await new Promise((r) => setTimeout(r, 50));
@@ -144,39 +158,68 @@ check("changing it updates the channel", updates.some(([t, r]) => t === "channel
 hop.value = "30"; hop.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("out-of-range value is refused and reset", updates.length === 1 && hop.value === "12", hop.value);
-check("MCP bot labelled as not woken on @", d.getElementById("bots").textContent.includes("@ 不會叫醒它"), d.getElementById("bots").textContent);
-check("a bot that took its credential but never ran says so", d.getElementById("bots").textContent.includes("已拿到憑證，還沒啟動") && d.getElementById("bots").textContent.includes("botdle run --profile orca"), d.getElementById("bots").textContent);
-check("revoke sits behind 管理, not on the bot line", [...d.querySelectorAll("#bots button.danger")].every((b) => b.closest("details.manage")));
-const delBtns = [...d.querySelectorAll("#bots button.danger")].filter((b) => b.textContent === "刪除這個 bot");
-check("only the never-connected bot offers delete", delBtns.length === 1 && delBtns[0].closest("li").textContent.includes("@never-on"), delBtns.map((b) => b.closest("li").textContent).join(" | "));
-check("connected bots say to revoke before deleting", d.getElementById("bots").textContent.includes("要刪除這個 bot，先撤銷它的連線"));
-let asked = "";
-globalThis.confirm = (q) => { asked = q; return false; };
-delBtns[0].click();
-await new Promise((r) => setTimeout(r, 50));
-check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("訊息會留著") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
-globalThis.confirm = () => true;
-delBtns[0].click();
-await new Promise((r) => setTimeout(r, 50));
+check("MCP bot labelled as not woken on @", sheet("muse").textContent.includes("@ 不會叫醒它"), sheet("muse").textContent);
+check("a bot that took its credential but never ran says so", row("orca").textContent.includes("已拿到憑證，還沒啟動") && sheet("orca").textContent.includes("botdle run --profile orca"), sheet("orca").textContent);
+check("the list itself has no dangerous buttons", !d.querySelector("#bots button.danger"));
+const handles = ["echo", "echo2", "muse", "orca", "never-on"];
+const delBtn = (h) => [...sheet(h).querySelectorAll("button.danger")].find((b) => b.textContent === "刪除這個 bot");
+check("only the never-connected bot offers delete", handles.filter(delBtn).join() === "never-on", handles.filter(delBtn).join());
+{ const c = [...sheet("orca").querySelectorAll("code")].find((x) => x.textContent === "botdle run --profile orca");
+  check("a command and its copy button share one row", c?.parentNode.className === "cmd" && c.parentNode.querySelector("button")?.textContent === "複製", c?.parentNode.className); }
+check("connected bots say to revoke before deleting", sheet("echo").textContent.includes("要刪除這個 bot，先撤銷它的連線"));
+delBtn("never-on").click();
+const asked = d.getElementById("ask-title").textContent + d.getElementById("ask-text").textContent;
+await answer(false);
+check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("訊息會留著") && asked.includes("不能復原") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
+delBtn("never-on").click();
+await answer();
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
-const botLine = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.querySelector(".bot-head").textContent.includes(`@${h}`));
-check("only the human-only bot carries the label", d.querySelectorAll("#bots .bot-head .pill.warn[title]").length === 1 && botLine("muse").querySelector(".bot-head").textContent.includes("只聽真人"), botLine("muse").textContent);
-const humanOnly = (h) => botLine(h).querySelector("details.manage input.human-only");
+check("only the human-only bot carries the label", d.querySelectorAll("#bots .pill.only").length === 1 && row("muse").querySelector(".pill.only")?.textContent === "只聽真人", row("muse").textContent);
+const hint = (h) => sheet(h).querySelector(".update");
+check("an outdated connector shows 有新版 with the one-line command and no new code needed", hint("echo")?.textContent.includes("有新版 0.10.0")
+  && hint("echo").querySelector("code").textContent === "curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh" && hint("echo").textContent.includes("不用新的連線碼")
+  && row("echo").textContent.includes("有新版"), sheet("echo").textContent);
+check("no update hint for a current, MCP, built-in or never-connected bot", ["orca", "muse", "echo2", "never-on"].every((h) => !hint(h) && !row(h).textContent.includes("有新版")));
+const noNeed = (h) => sheet(h).textContent.includes("更新程式不用撤銷、刪除");
+check("the sheet says updating needs no revoke, only where there is a connector to update", noNeed("echo") && noNeed("orca") && !noNeed("muse") && !noNeed("echo2"));
+const humanOnly = (h) => sheet(h).querySelector("input.human-only");
 check("the owner sees the current setting on each bot", humanOnly("muse")?.checked === true && humanOnly("orca")?.checked === false && humanOnly("never-on")?.checked === false);
-humanOnly("orca").checked = true; humanOnly("orca").dispatchEvent(new w.Event("change"));
+const box = humanOnly("orca"); box.checked = true; box.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("ticking it calls the owner endpoint for that bot", hubCalls.some(([u, b]) => u.endsWith("/owner/agents/a4/human-only") && b.human_only === true));
 check("and says how many waiting messages failed", d.getElementById("toast").textContent.includes("@orca") && d.getElementById("toast").textContent.includes("2 則"), d.getElementById("toast").textContent);
 workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
 await new Promise((r) => setTimeout(r, 300));
-check("someone who is not the owner sees the label but no setting", botLine("orca").querySelector(".bot-head").textContent.includes("只聽真人") && !d.querySelector("input.human-only"), botLine("orca").textContent);
+check("someone who is not the owner sees the label but no setting", row("orca").textContent.includes("只聽真人") && !sheet("orca").querySelector("input.human-only"), row("orca").textContent);
 workspace.owner_id = U;
-check("channel settings are folded until ⚙ is pressed", d.getElementById("channel-panel").hidden);
+check("channel settings are closed until their button is pressed", !d.getElementById("channel-sheet").open);
 d.getElementById("channel-gear").click();
-check("⚙ opens hop limit and bot list", !d.getElementById("channel-panel").hidden && d.getElementById("channel-gear").textContent.includes("收起"));
+check("the button opens hop limit and the bots in and out of the channel", d.getElementById("channel-sheet").open && d.querySelectorAll("#channel-bots .remove-bot").length === 1 && d.querySelectorAll("#channel-bots .add-bot").length === 4,
+  d.getElementById("channel-bots").textContent);
+d.querySelector("#channel-bots .add-bot").click();
+await new Promise((r) => setTimeout(r, 50));
+check("加入 puts that bot in this channel", inserts.some(([t, r]) => t === "channel_members" && r.channel_id === CH && r.agent_id === "a2"));
+d.querySelector("#channel-sheet .sheet-close").click();
+check("✕ closes the sheet", !d.getElementById("channel-sheet").open);
+// Making a channel, with its bots at once.
+d.getElementById("new-open").click();
+const submitNew = async (name) => { d.getElementById("new-channel-name").value = name; d.getElementById("new-channel").dispatchEvent(new w.Event("submit", { cancelable: true })); await new Promise((r) => setTimeout(r, 100)); };
+await submitNew("旅行");
+check("a channel name the database refuses is explained in the sheet", d.getElementById("new-sheet").open && d.getElementById("new-channel-msg").textContent.includes("英文小寫") && !inserts.some(([t]) => t === "channels"));
+d.querySelector('#new-channel-bots input[value="a3"]').checked = true;
+await submitNew(" Book Club ");
+check("spaces and capitals in the name are fixed", inserts.find(([t]) => t === "channels")?.[1].name === "book-club", JSON.stringify(inserts.find(([t]) => t === "channels")));
+check("the picked bots join the new channel", inserts.some(([t, r]) => t === "channel_members" && Array.isArray(r) && r.length === 1 && r[0].agent_id === "a3"), JSON.stringify(inserts.at(-1)));
+check("and the sheet closes", !d.getElementById("new-sheet").open);
 check("MCP address shown", d.getElementById("mcp-url").textContent === "https://x.supabase.co/functions/v1/mcp");
+d.getElementById("add-sheet").open = false;
+d.getElementById("add-open").click();
+check("新增 bot first asks how the bot connects", d.getElementById("add-sheet").open && !d.getElementById("add-pick").hidden && d.getElementById("add-code").hidden && d.getElementById("add-mcp").hidden);
+d.getElementById("pick-code").click();
+check("then shows only that way, with a way back", d.getElementById("add-pick").hidden && !d.getElementById("add-code").hidden && !d.getElementById("add-back").hidden);
 check("connect form pre-checks the current channel", d.querySelector("#connect-channels input:checked")?.value === CH);
 d.getElementById("connect-name").value = "Jobs Bot"; d.getElementById("connect-name").dispatchEvent(new w.Event("input"));
+check("the preview shows the name and @handle", d.getElementById("connect-preview").textContent === "Jobs Bot@jobs-bot", d.getElementById("connect-preview").textContent);
 check("handle follows the name", d.getElementById("connect-handle").value === "jobs-bot", d.getElementById("connect-handle").value);
 d.getElementById("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
 await new Promise((r) => setTimeout(r, 50));
@@ -185,14 +228,24 @@ check("connect sends workspace, handle, name and channels",
   cc.length === 1 && cc[0][1].workspace_id === WS && cc[0][1].handle === "jobs-bot" && cc[0][1].display_name === "Jobs Bot" && cc[0][1].channel_ids[0] === CH, JSON.stringify(cc));
 const cmd = d.getElementById("connect-cmd").textContent;
 check("result replaces the form and waits for the bot", d.getElementById("connect-form").hidden && d.getElementById("connect-status").textContent.includes("等 @jobs-bot 用這組碼連上"), d.getElementById("connect-status").textContent);
+check("the steps are at the second, and the code can't be left by mistake", d.querySelectorAll("#add-steps .on").length === 2 && d.getElementById("add-back").hidden);
+check("while it waits the button only closes the sheet, it does not say 完成", d.getElementById("connect-done").textContent === "先關掉");
+d.getElementById("connect-done").click();
+check("closing keeps the code", !d.getElementById("add-sheet").open && d.getElementById("connect-cmd").textContent === cmd);
+d.getElementById("add-open").click();
+check("新增 bot comes back to the waiting code", d.getElementById("add-sheet").open && !d.getElementById("add-code").hidden && d.getElementById("add-pick").hidden && !d.getElementById("connect-other").hidden);
+check("the code stands out in the sentence", /^bdd_code\d+$/.test(d.querySelector("#connect-prompt b")?.textContent ?? ""));
+check("the sentence for the agent is shown first, the command on the other tab", !d.getElementById("way-prompt").hidden && d.getElementById("way-cmd").hidden);
+d.getElementById("way-cmd-tab").click();
+check("the other tab shows the command", d.getElementById("way-prompt").hidden && !d.getElementById("way-cmd").hidden);
 check("button is back to normal after creating", !d.getElementById("connect-submit").disabled);
 check("one-line command with the code is shown",
   !d.getElementById("connect-result").hidden && /^curl -fsSL https:\/\/weiting-tw\.github\.io\/Botdle\/install\.sh \| sh -s -- bdd_code\d+$/.test(cmd), cmd);
-check("agent prompt points at llms.txt with the code", /llms\.txt.*bdd_code\d+/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
+check("agent prompt points at llms.txt with the code", /llms\.txt\n[^]*\nbdd_code\d+\n/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
 const sel = d.getElementById("connect-run"); sel.value = "--hermes --autostart"; sel.dispatchEvent(new w.Event("change"));
 check("picking Hermes adds the flags", d.getElementById("connect-cmd").textContent.endsWith(" --hermes --autostart"), d.getElementById("connect-cmd").textContent);
 check("picking Hermes names path A and the full line in the agent prompt",
-  /A 路徑.*install\.sh \| sh -s -- bdd_code\d+ --hermes --autostart/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
+  /A 路徑[^]*install\.sh \| sh -s -- bdd_code\d+ --hermes --autostart/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
 sel.value = "--claude --interval 10 --autostart"; sel.dispatchEvent(new w.Event("change"));
 check("picking Claude Code adds --claude --interval 10 --autostart",
   d.getElementById("connect-cmd").textContent.endsWith(" --claude --interval 10 --autostart"), d.getElementById("connect-cmd").textContent);
@@ -209,8 +262,10 @@ tables.connectors.find((c) => c.id === "c9").last_poll_at = new Date().toISOStri
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("connect status turns green once it runs and offers a greeting", d.getElementById("connect-status").textContent.includes("✓ @jobs-bot 已連上") && d.getElementById("connect-status").textContent.includes("打招呼"), d.getElementById("connect-status").textContent);
+check("then the button says 完成, and there is no way to another bot left", d.getElementById("connect-done").textContent === "完成" && d.getElementById("connect-other").hidden);
 d.querySelector("#connect-status button.primary").click();
 await new Promise((r) => setTimeout(r, 100));
+check("and closes the sheet", !d.getElementById("add-sheet").open);
 check("greeting closes the panel and fills the composer", d.getElementById("body").value.startsWith("@jobs-bot ") && !d.getElementById("connect-form").hidden && d.getElementById("connect-result").hidden, d.getElementById("body").value);
 d.querySelectorAll("#connect-channels input").forEach((i) => (i.checked = false));
 d.getElementById("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
@@ -241,6 +296,8 @@ tables.connectors.find((c) => c.id === C1).last_poll_at = new Date(Date.now() + 
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("joined bot shows connected once its connector checks in", d.getElementById("connect-status").textContent.includes("✓ @echo 已連上"), d.getElementById("connect-status").textContent);
+d.getElementById("add-sheet").dispatchEvent(new w.Event("close"));
+check("closing once it is connected starts over next time", d.getElementById("connect-result").hidden && !d.getElementById("add-pick").hidden);
 
 // --- attachments: shown with DOM APIs, only signed links of allowed types
 const SIGN = "https://x.supabase.co/storage/v1/object/sign/attachments/";
@@ -256,9 +313,9 @@ await new Promise((r) => setTimeout(r, 400));
 check("download links asked for the message with files", hubCalls.some(([u, b]) => u.endsWith("/owner/attachments/urls") && b.message_ids?.includes("msg5")));
 const last = [...d.querySelectorAll("#messages .msg")].pop();
 const img = last.querySelector(".attachments img");
-check("image shown inline from its signed link, opening full size in a new tab",
-  img && img.getAttribute("src") === signedUrls[P1] && img.alt === "首頁 shot.png" && img.parentElement.tagName === "A"
-  && img.parentElement.target === "_blank" && img.parentElement.rel.includes("noopener"), img && img.outerHTML);
+check("image shown inline from its signed link, as a button that opens it here",
+  img && img.getAttribute("src") === signedUrls[P1] && img.alt === "首頁 shot.png" && img.parentElement.tagName === "BUTTON"
+  && img.parentElement.getAttribute("aria-label") === "放大圖片 首頁 shot.png" && !last.querySelector(".attachments a"), img && img.outerHTML);
 const vid = last.querySelector(".attachments video");
 check("video shown with <video controls>", vid && vid.hasAttribute("controls") && vid.getAttribute("src") === signedUrls[P2], vid && vid.outerHTML);
 check("a link that is not this project's signed Storage URL is not used", !d.querySelector('[href^="javascript"], [src^="javascript"]')
@@ -346,7 +403,9 @@ frame.contentWindow.postMessage = (...a) => handed.push(a);
 { const e = new w.Event("message"); Object.defineProperty(e, "source", { value: w }); Object.defineProperty(e, "data", { value: { botdle: "pdf", type: "ready" } }); w.dispatchEvent(e); }
 check("a message from another window gets no file", handed.length === 0);
 fromFrame(frame, { type: "ready" });
-check("the frame gets the bytes, and only the bytes", handed.length === 1 && Object.keys(handed[0][0]).join() === "bytes"
+const zh = (await import(path.join(tmp, "locales/zh-Hant.js"))).default.text;
+check("the frame gets the bytes and the words to show, nothing else", handed.length === 1 && Object.keys(handed[0][0]).join() === "bytes,lang,text" && handed[0][0].lang === "zh-Hant"
+  && Object.entries(handed[0][0].text).every(([k, v]) => zh[`pdf.${k}`] === v)
   && new TextDecoder().decode(handed[0][0].bytes) === "%PDF-1.7 fake", JSON.stringify(handed));
 fromFrame(frame, { type: "shown" });
 check("the loading note goes once a page is drawn", !vbody.textContent.includes("載入") && vbody.contains(frame));
@@ -356,6 +415,46 @@ frame = vbody.querySelector("iframe");
 fromFrame(frame, { type: "error", code: "password" });
 check("a PDF with a password says to download it", vbody.textContent.includes("有密碼") && !vbody.querySelector("iframe"), vbody.textContent);
 viewer.close();
+
+// --- images open over the chat
+const shots = [{ path: F(2, "a.png"), name: "a.png", mime: "image/png", size: 2048 }, { path: F(3, "n.pdf"), name: "n.pdf", mime: "application/pdf", size: 9 }, { path: F(4, "b.png"), name: "b.png", mime: "image/png", size: 4096 }];
+signedUrls = Object.fromEntries(shots.map((f) => [f.path, `${SIGN}${f.path}?token=one`]));
+stored[signedUrls[shots[1].path]] = stored[signedUrls[shots[1].path].replace("=one", "=two")] = enc.encode("%PDF");
+tables.messages.push({ id: "msg8", sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: shots });
+d.dispatchEvent(new w.Event("visibilitychange"));
+await wait(400);
+const photos = () => [...[...d.querySelectorAll("#messages .msg")].pop().querySelectorAll("button.photo")];
+const big = () => vbody.querySelector(".stage img"), size = () => d.getElementById("viewer-size").textContent;
+const kept = photos()[0];
+photos()[0].click(); await wait();
+check("an image opens in the viewer, on dark, with its name and download", viewer.open && viewer.classList.contains("dark") && big()?.getAttribute("src") === signedUrls[shots[0].path] && big().alt === "a.png"
+  && d.getElementById("viewer-name").textContent === "a.png" && d.getElementById("viewer-download").getAttribute("href").endsWith("&download=a.png"), vbody.innerHTML);
+check("images of one message are a set; other files are not in it", size() === "1 / 2 · 2 KB" && !vbody.querySelector(".turn.back") && vbody.querySelector(".turn.next")?.getAttribute("aria-label") === "下一張", size());
+vbody.querySelector(".turn.next").click(); await wait();
+check("the arrow shows the next image", big()?.alt === "b.png" && size() === "2 / 2 · 4 KB" && !vbody.querySelector(".turn.next"), size());
+{ const e = new w.Event("keydown"); e.key = "ArrowLeft"; viewer.dispatchEvent(e); } await wait();
+check("so do the arrow keys", big()?.alt === "a.png", big()?.alt);
+{ const e = new w.Event("click"); Object.defineProperty(e, "target", { value: vbody.querySelector(".stage") }); vbody.querySelector(".stage").onclick(e); } await wait();
+check("a tap beside the image closes it and takes its history step out", !viewer.open && vbody.children.length === 0 && !w.history.state?.viewer);
+check("the image in the chat is still the same one", photos()[0] === kept && kept.isConnected !== false);
+photos()[0].click(); await wait();
+check("opening adds a history step", w.history.state?.viewer === true);
+w.history.back(); await wait();
+check("the phone's back button closes the image", !viewer.open && !w.history.state?.viewer);
+photos()[0].click(); await wait();
+signedUrls = Object.fromEntries(shots.map((f) => [f.path, `${SIGN}${f.path}?token=two`]));
+big().dispatchEvent(new w.Event("error")); await wait(100);
+check("an expired link is signed again", big()?.getAttribute("src").endsWith("?token=two"), vbody.innerHTML);
+big().dispatchEvent(new w.Event("error")); await wait();
+check("failing with a new link too says to download it", !big() && vbody.textContent.includes("請下載") && !d.getElementById("viewer-download").hidden, vbody.textContent);
+viewer.close(); await wait();
+{
+  const pdf = [...d.querySelectorAll("#messages .msg")].pop().querySelector(".file-card button");
+  pdf.click(); await wait();
+  check("other files still open on white", viewer.open && !viewer.classList.contains("dark") && !big());
+  w.history.back(); await wait();
+  check("and the back button closes them too", !viewer.open && !w.history.state?.viewer);
+}
 
 uploads.length = 0;
 const picked = [new File(["# hi"], "筆記.md", { type: "" }), new File(["%PDF"], "報告.pdf", { type: "application/pdf" }), new File(["PK"], "a.zip", { type: "application/zip" })];
@@ -371,6 +470,116 @@ slotMime = "text/plain";
 d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
 await wait(100);
 check("a file is uploaded as the type the hub picked", uploads.length === 2 && uploads[0].file.type === "text/plain" && uploads[0].opts.contentType === "text/plain", JSON.stringify(uploads.map((u) => [u.file.type, u.opts])));
+
+// --- cards for task requests, task results and approval requests
+{
+const EVIL = `<img src=x onerror="globalThis.__xss=1"><script>globalThis.__xss=1</script><a href="javascript:1">x</a>`;
+const old = tables.messages;
+const card = (id) => [...d.querySelectorAll("#messages .msg")][tables.messages.findIndex((x) => x.id === id)];
+const pills = (id) => [...card(id).querySelectorAll(".card-head .pill")].map((x) => x.textContent).join("|");
+const route = (id) => card(id).querySelector(".card-route").textContent;
+const redraw = async () => { d.querySelector("#channels li").click(); await wait(); };
+const html = () => [...d.querySelectorAll("#messages .msg")].map((x) => x.outerHTML);
+await redraw();
+const plainBefore = html();
+const ask = (id, extra = {}) => ({ request_message_id: id, action_summary: `summary ${id}`, payload: {}, status: "pending", decided_by: null, decided_at: null, decision_note: null, expires_at: null, ...extra });
+const req = (id, body, agents, extra = {}) => ({ id, type: "task_request", sender_kind: "human", sender_user_id: U, body, mentioned_agent_ids: agents, created_at: iso(9), hop: 0, ...extra });
+const res = (id, body, extra = {}) => ({ id, type: "task_result", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(8), hop: 1, ...extra });
+const apr = (id, body = `summary ${id}`) => ({ id, type: "approval_request", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(7), hop: 1 });
+tables.agents.push({ id: "a7", handle: "evil", display_name: EVIL, workspace_id: WS, archived_at: iso(1), deleted_at: iso(1) });
+tables.messages = [...old,
+  req("t-wait", "@echo wait", [A]), req("t-work", "@echo work", [A]), req("t-fail", "@echo fail", [A]), req("t-time", "@echo time", [A]),
+  req("t-reply", "@echo reply", [A]), req("t-done", "@echo done", [A]), req("t-many", "@echo @muse both", [A, "a3"]), req("t-none", "nobody", []),
+  req("t-two", "@echo on two machines", [A]), req("t-other", "@echo from someone else", [A], { sender_user_id: "u2" }),
+  res("r-done", "all good", { reply_to_id: "t-done" }), res("r-old", "late", { reply_to_id: "not-loaded" }), res("r-free", "on its own"),
+  apr("p-wait"), apr("p-yes"), apr("p-no", "why I ask"), apr("p-late"), apr("p-expired"), apr("p-cancel"), apr("p-lost"),
+  req("x-req", EVIL, ["a7"]), res("x-res", EVIL, { reply_to_id: "x-req" }), apr("x-apr", EVIL),
+  { id: "s1", type: "status", sender_kind: "agent", sender_agent_id: A, body: "status line", created_at: iso(5), hop: 1 },
+  { id: "p1", type: "text", sender_kind: "human", sender_user_id: U, body: EVIL, created_at: iso(5), hop: 0 }];
+let logId = 1000;
+const logs = (id, ...states) => states.map((state) => ({ id: logId++, message_id: id, connector_id: C1, state, at: iso(5) }));
+tables.message_state_log.push(...logs("t-wait", "dispatched"), ...logs("t-work", "dispatched", "delivered", "accepted"), ...logs("t-fail", "dispatched", "failed"),
+  ...logs("t-time", "dispatched", "processing", "timeout"), ...logs("t-reply", "dispatched", "replied"), ...logs("t-done", "dispatched", "replied"), ...logs("t-many", "dispatched", "replied"),
+  ...logs("t-two", "dispatched", "accepted"), { id: logId++, message_id: "t-two", connector_id: C2, state: "failed", at: iso(5) },
+  { id: logId++, message_id: "t-many", state: "failed", reason_code: "not_in_channel", at: iso(5), detail: { agent_id: "a3" } });
+tables.approvals = [ask("p-wait", { expires_at: iso(-3600), payload: { cost: 5 } }), ask("p-yes", { status: "approved", decided_by: U, decided_at: iso(3) }),
+  ask("p-no", { status: "rejected", decided_by: "u2", decided_at: iso(3), decision_note: "too much" }), ask("p-late", { expires_at: iso(60) }),
+  ask("p-expired", { status: "expired" }), ask("p-cancel", { status: "cancelled" }),
+  ask("x-apr", { action_summary: EVIL, payload: { note: EVIL }, status: "rejected", decided_by: U, decided_at: iso(1), decision_note: EVIL })];
+const refresh = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await wait(400); };
+await refresh(); // reads the bots again too; the next one redraws only if something changed
+check("task request card: type, who to whom and the text", card("t-wait").querySelector(".card-head b")?.textContent === "任務請求"
+  && route("t-wait") === "你 → @echo" && card("t-wait").querySelector(".card .text").textContent === "@echo wait", card("t-wait").outerHTML);
+check("task request from another person", route("t-other") === "成員 → @echo", route("t-other"));
+const taskPills = ["t-wait", "t-work", "t-fail", "t-time", "t-reply", "t-done"].map(pills).join();
+check("task request status follows the delivery log and the result", taskPills === "待處理,處理中,失敗,逾時,已回覆,已交回結果", taskPills);
+check("a task for two bots shows each one's status", route("t-many") === "你 → @echo、@muse" && pills("t-many") === "@echo 已回覆|@muse 失敗", pills("t-many"));
+check("a bot on two machines counts as the one that got furthest", pills("t-two") === "處理中", pills("t-two"));
+check("a task for nobody says so", pills("t-none") === "沒有指定 bot" && route("t-none") === "你");
+check("task result card: type, who to whom, which task and the text", card("r-done").querySelector(".card-head b")?.textContent === "任務結果" && pills("r-done") === "已交回結果"
+  && route("r-done") === "@echo → 你" && card("r-done").querySelector(".card-about").textContent === "回應：@echo done" && card("r-done").querySelector(".card .text").textContent === "all good", card("r-done").outerHTML);
+check("a result whose task is not loaded, or that answers none", card("r-old").querySelector(".card-about").textContent === "回應較早的訊息" && route("r-old") === "@echo" && !card("r-free").querySelector(".card-about"));
+check("approval card: type, who to whom and what for", card("p-wait").querySelector(".card-head b")?.textContent === "核准請求" && route("p-wait") === "@echo → 擁有者或管理員"
+  && card("p-wait").querySelector(".card-action").textContent === "summary p-wait" && card("p-wait").querySelectorAll(".card .text").length === 1
+  && card("p-wait").querySelector("pre").textContent.includes('"cost": 5'), card("p-wait").outerHTML);
+const aprPills = ["p-wait", "p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].map(pills).join();
+check("approval status, overdue counted as expired", aprPills === "待核准,已核准,已拒絕,已過期,已過期,已取消,狀態不明", aprPills);
+check("a decision shows who and the note", card("p-yes").textContent.includes("你在 ") && card("p-no").textContent.includes("成員在 ") && card("p-no").textContent.includes("備註：too much") && card("p-no").textContent.includes("why I ask"), card("p-no").textContent);
+const note = (id) => card(id).querySelector(".card-note")?.textContent ?? "";
+check("only an approval still waiting says that it can't be decided here", note("p-wait") === "現在還不能在這裡核准或拒絕，先用訊息回覆 @echo。" && ["p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].every((id) => !note(id)), note("p-wait"));
+check("approval cards have no buttons", !d.querySelector("#messages .card button"));
+check("card content is never parsed as HTML", ["x-req", "x-res", "x-apr", "p1"].every((id) => !card(id).querySelector("img, script, a") && card(id).textContent.includes(EVIL)) && !globalThis.__xss
+  && route("x-req").includes(EVIL) && card("x-res").querySelector(".card-about").textContent.includes("<img") && card("x-apr").querySelector(".card-action").textContent === EVIL
+  && card("x-apr").textContent.includes(`備註：${EVIL}`) && JSON.parse(card("x-apr").querySelector("pre").textContent).note === EVIL, card("x-apr").outerHTML);
+check("text and status messages look the same as before", [...old.map((x) => x.id), "s1", "p1"].every((id) => !card(id).querySelector(".card"))
+  && plainBefore.length === old.length && html().slice(0, old.length).join() === plainBefore.join() && card("s1").querySelector(".text").outerHTML === '<div class="text">status line</div>');
+// Assignments: deadline passed, reassigned, results nobody uses.
+{
+const before = html();
+const row = (id, message_id, agent_id, state, extra = {}) => ({ id, message_id, agent_id, state, reassigned_to: null, ...extra });
+tables.task_assignments = [row(1, "t-wait", A, "timeout"), row(2, "t-work", A, "open"), row(3, "t-time", A, "open"), row(4, "t-reply", A, "open"),
+  row(5, "t-done", A, "reassigned", { reassigned_to: 6 }), row(6, "t-done", "a3", "done"), row(7, "t-fail", A, "done"), row(8, "x-req", "a7", "reassigned")];
+const text = { id: "late-text", type: "text", sender_kind: "agent", sender_agent_id: A, reply_to_id: "t-done", body: "late words", created_at: iso(4), hop: 1 };
+tables.messages.push(text, { ...text, id: "new-text", sender_agent_id: "a3", body: "used words" }, { ...text, id: "late-status", type: "status" });
+tables.message_state_log.push({ id: logId++, message_id: "t-done", state: "dispatched", at: iso(5), detail: { agent_id: "a3", reassigned_from: A } },
+  { id: logId++, message_id: "t-wait", state: "timeout", reason_code: "task_overdue", at: iso(4), detail: { agent_id: A } });
+await refresh();
+check("an overdue task shows 逾時 and why", pills("t-wait") === "逾時" && card("t-wait").querySelector(".chain").textContent.includes("到期限時還沒交回結果"), card("t-wait").textContent);
+check("a reassigned task shows both bots and who has it now", route("t-done") === "你 → @echo、@muse" && pills("t-done") === "@echo 已改派給 @muse|@muse 已交回結果", pills("t-done"));
+check("a task that is not settled still follows the delivery log", ["t-work", "t-time", "t-reply", "t-fail"].map(pills).join() === "處理中,處理中斷,處理中,已交回結果", ["t-work", "t-time", "t-reply", "t-fail"].map(pills).join());
+check("a result sent after reassigning says it is not used", pills("r-done") === "已改派，不採用" && card("late-text").querySelector(".pill")?.textContent === "已改派，不採用", card("late-text").outerHTML);
+check("the new bot's reply and a status message are not marked", !card("new-text").querySelector(".pill") && !card("late-status").querySelector(".pill"));
+check("a new bot name is never parsed as HTML", !card("x-req").querySelector("img, script") && !globalThis.__xss);
+check("messages that are not tasks look the same", html().slice(0, old.length).join() === before.slice(0, old.length).join());
+tables.task_assignments[1].state = "timeout"; await refresh();
+check("a change in assignments alone redraws the card", pills("t-work") === "逾時", pills("t-work"));
+tables.task_assignments = []; tables.messages.splice(-3); tables.message_state_log.splice(-2);
+}
+tables.approvals[0].status = "approved";
+await refresh();
+check("a changed approval is drawn on the next refresh", pills("p-wait") === "已核准", pills("p-wait"));
+}
+
+// --- marks in text, days, and one face for several messages in a row
+{
+const old = tables.messages;
+const say = (id, body, ago, x = {}) => ({ id, type: "text", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(ago), hop: 1, ...x });
+tables.messages = [say("d1", "yesterday", 86400), say("d2", "# 標題\n**粗體** 和 `code<b>` 找 @muse，不是 a@muse\n```js\nlet x = '<img src=x>';\n```\n看 https://example.com/a?b=1。", 20), say("d3", "javascript:alert(1) ** 不是粗體", 10), say("d4", "mine", 5, { sender_kind: "human", sender_agent_id: undefined, sender_user_id: U })];
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+const list = [...d.querySelectorAll("#messages .msg")], txt = list[1].querySelector(".text");
+check("bold, code, code blocks, headings, links and @names are drawn", [...txt.querySelectorAll("b")].map((n) => n.textContent).join() === "標題,粗體" && txt.querySelector("code").textContent === "code<b>"
+  && txt.querySelector("pre").textContent === "let x = '<img src=x>';" && txt.querySelectorAll(".at-bot").length === 1 && txt.querySelector("a").getAttribute("href") === "https://example.com/a?b=1" && txt.querySelector("a").rel.includes("noopener"), txt.outerHTML);
+tables.messages.push(say("d5", "三件事：\n- 一\n- **二**\n10. 三\n完", 1));
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+const listed = [...d.querySelectorAll("#messages .msg")].pop();
+check("list lines are drawn as items, with the text around them", [...listed.querySelectorAll(".item")].map((n) => n.textContent).join("|") === "• 一|• 二|10. 三" && listed.querySelector(".item b")?.textContent === "二" && listed.querySelector(".text").textContent.startsWith("三件事：\n") && listed.querySelector(".text").textContent.endsWith("完"), listed.outerHTML);
+tables.messages.pop();
+check("nothing in them is read as HTML, and other links stay text", !txt.querySelector("img") && list[2].querySelector(".text").textContent === "javascript:alert(1) ** 不是粗體" && !list[2].querySelector(".text a, .text b"));
+check("each day is named", d.querySelectorAll("#messages .day").length === 2 && [...d.querySelectorAll("#messages .day")].pop().textContent === "今天", [...d.querySelectorAll("#messages .day")].map((n) => n.textContent).join());
+check("the same sender in a row gets one face; your own are marked", list[1].querySelector(".face") && list[2].classList.contains("cont") && !list[2].querySelector(".face") && list[3].classList.contains("me") && !list[3].classList.contains("cont"));
+tables.messages = old;
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+}
 
 // --- pdf-view.html: the CSP allows its own script and PDF.js, nothing else
 const pv = fs.readFileSync(dir + "pdf-view.html", "utf8");
@@ -449,6 +658,33 @@ check("a picked file the browser can't show says it can still be sent", vbody.te
 viewer.close();
 pick(new File([new Uint8Array((25 << 20) + 1)], "long.mp3", { type: "audio/mpeg" }));
 check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
+
+// --- another language, picked in the side menu while the page is in use
+const picker = d.querySelector("#sidebar [data-lang]");
+const pickLang = (code) => { picker.value = code; picker.dispatchEvent(new w.Event("change")); };
+check("the picker offers the device's language and every language by its own name", [...picker.children].map((o) => o.textContent).join() === "跟著裝置（English）,繁體中文,English", picker.textContent);
+d.getElementById("body").value = "half a sentence";
+sheet("echo2"); d.getElementById("bot-sheet").open = false; sheet("orca"); d.getElementById("channel-gear").click(); d.getElementById("add-open").click();
+pickLang("en");
+// Everything the page says itself, with the texts for screen readers and tooltips; what people and bots wrote or named is theirs.
+const theirs = new Set(["Echo Bot（內建）", "繁體中文"]);
+for (const list of Object.values(tables)) for (const r of list) for (const k of ["body", "name", "display_name", "action_summary", "decision_note"]) if (r[k]) theirs.add(r[k]);
+for (const m of tables.messages) for (const a of m.attachments ?? []) theirs.add(a.name);
+const ours = (s) => [...theirs].sort((a, b) => b.length - a.length).reduce((x, y) => x.split(y).join(""), s ?? "");
+const leftOver = [];
+const look = (n) => {
+  if (n.classList?.contains("text") || n.localName === "script" || n.localName === "style" || n.classList?.contains("card-about")) return;
+  for (const k of ["title", "aria-label", "placeholder", "alt"]) if (/[\u3000-\u9fff\uff08-\uff5e]/.test(ours(n.getAttribute?.(k)))) leftOver.push(`${k}=${n.getAttribute(k)}`);
+  for (const c of n.childNodes) if (c.childNodes) look(c); else if (/[\u3000-\u9fff\uff08-\uff5e]/.test(ours(c.textContent))) leftOver.push(c.textContent);
+};
+look(d.body);
+check("in English nothing of the page is left in Chinese", !leftOver.length, [...new Set(leftOver)].join(" | "));
+check("English: status, chain, cards and settings", /Online|Offline/.test(d.getElementById("bots").textContent) && d.getElementById("messages").textContent.includes("@echo replied in") && d.getElementById("channel-settings").textContent.includes("Bot-to-bot turns"), d.getElementById("messages").textContent.slice(0, 300));
+check("the page says which language it is in, and the choice is kept", d.documentElement.getAttribute("lang") === "en" || d.documentElement.lang === "en", d.documentElement.lang);
+check("the choice is kept on this device", localStorage.getItem("botdle.lang") === "en");
+check("what was being typed stays", d.getElementById("body").value === "half a sentence");
+pickLang("");
+check("following the device again forgets the choice", localStorage.getItem("botdle.lang") === null);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

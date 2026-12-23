@@ -11,6 +11,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const page = fs.readFileSync(path.join(here, "../office-view.html"), "utf8");
 const js = page.match(/<script>([\s\S]*?)<\/script>/)[1];
 const log = console.error;
+// The words app.js sends with the file, in Chinese.
+const words = fs.readFileSync(path.join(here, "../locales/zh-Hant.js"), "utf8");
+const zh = (await import(`data:text/javascript;base64,${Buffer.from(words).toString("base64")}`)).default.text;
+const text = Object.fromEntries(Object.entries(zh).filter(([k]) => k.startsWith("office.")).map(([k, v]) => [k.slice(7), v]));
 
 // Runs the page's script on a file, in place of its sandboxed frame.
 async function view(bytes, origin = "null") {
@@ -27,7 +31,7 @@ async function view(bytes, origin = "null") {
     hear({ source: {}, data: { bytes: new ArrayBuffer(4) } }); // not from the parent: ignored
     const b = Uint8Array.from(bytes);
     const peak = process.memoryUsage().rss;
-    hear({ source: parent, data: { bytes: b.buffer } });
+    hear({ source: parent, data: { bytes: b.buffer, lang: "zh-Hant", text } });
     for (let i = 0; i < 1500 && said.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
     // Pictures come after "shown": wait until every place for one is filled.
     const waiting = () => [...doc.querySelectorAll(".pic")].some((p) => !p.childNodes.length);

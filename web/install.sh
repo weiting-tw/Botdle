@@ -15,6 +15,10 @@
 # --autostart  keep it running and start it at login (macOS launchd or Linux
 #              systemd --user). Without it, the bot runs only when you start it.
 #
+# To update later, run it without a code (or `botdle update`): it replaces
+# botdle.py and restarts the background services. The credentials and the
+# run-<handle>.sh files stay as they are, so no new connect code is needed.
+#
 # What it does: downloads one file (botdle.py, Python 3.9+, no packages) to
 # ~/.botdle, adds a `botdle` command in ~/.local/bin, exchanges the one-time
 # code for this bot's credential (~/.config/botdle/<handle>.json, mode 600, or
@@ -48,10 +52,60 @@ PY="$(command -v python3 || true)"
 [ -n "$PY" ] || die "找不到 python3。請先安裝 Python 3.9 以上。"
 "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || die "python3 版本太舊，需要 3.9 以上。"
 
+version_of() { [ ! -f "$1" ] || sed -n 's/^VERSION = "botdle-py\/\([^"]*\)".*/\1/p' "$1"; }
+# Is a bot already connected on this machine (credential, run script or service)?
+has_bot() {
+  for f in "${BOTDLE_CONFIG_DIR:-$HOME/.config/botdle}"/*.json "$DIR"/run-*.sh \
+           "$HOME"/Library/LaunchAgents/dev.botdle.*.plist "$HOME"/.config/systemd/user/botdle-*.service; do
+    case "$f" in *.pending.json) continue ;; esac
+    [ ! -f "$f" ] || return 0
+  done
+  return 1
+}
+# Restart every Botdle service on this machine so it runs the new file.
+restart_services() {
+  FOUND=0; FAILED=0; GUI="gui/$(id -u)"
+  for f in "$HOME"/Library/LaunchAgents/dev.botdle.*.plist; do
+    [ -f "$f" ] || continue
+    NAME="$(basename "$f" .plist)"; FOUND=1
+    if ! launchctl print "$GUI/$NAME" >/dev/null 2>&1; then
+      say "${NAME} 沒有載入，所以沒有啟動它。要啟動：launchctl bootstrap $GUI $(q "$f")"
+    elif launchctl kickstart -k "$GUI/$NAME"; then say "已重新啟動 ${NAME}"
+    else FAILED=1; say "重新啟動 ${NAME} 失敗。請手動執行：launchctl kickstart -k $GUI/$NAME"; fi
+  done
+  for f in "$HOME"/.config/systemd/user/botdle-*.service; do
+    [ -f "$f" ] || continue
+    NAME="$(basename "$f")"; FOUND=1
+    if [ "$(systemctl --user is-active "$NAME" 2>/dev/null)" = inactive ]; then
+      say "${NAME} 是停止的，所以沒有啟動它。要啟動：systemctl --user start $NAME"
+    elif systemctl --user restart "$NAME"; then say "已重新啟動 ${NAME}"
+    else FAILED=1; say "重新啟動 ${NAME} 失敗。請手動執行：systemctl --user restart $NAME"; fi
+  done
+  # Hermes set up with connector/macos/hermes-service.sh runs from a git clone
+  # and has its own updater: ask that one to check now.
+  if [ -f "$HOME/Library/LaunchAgents/app.botdle.hermes.update.plist" ]; then
+    FOUND=1
+    if launchctl kickstart "$GUI/app.botdle.hermes.update"; then say "已請 Hermes 服務檢查並更新它自己的程式（app.botdle.hermes）"
+    else FAILED=1; say "沒辦法叫 Hermes 服務更新。請手動執行：bash ~/Botdle/connector/macos/hermes-service.sh update"; fi
+  fi
+  if [ "$FOUND" -eq 0 ]; then
+    say "這台沒有 Botdle 的背景服務。如果 bot 正開著，請停掉它（Ctrl+C）再用原本的指令啟動，新版才會生效："
+    for f in "$DIR"/run-*.sh; do [ ! -f "$f" ] || say "  sh $(q "$f")"; done
+    say "用 --once 定時跑的不用重啟，下一次就是新版。"
+  fi
+  return "$FAILED"
+}
+
 mkdir -p "$DIR" "$BIN"
-curl -fsSL "$SRC" -o "$DIR/botdle.py.new" || die "下載 botdle.py 失敗（${SRC}）"
-"$PY" "$DIR/botdle.py.new" --help >/dev/null 2>&1 || die "下載的 botdle.py 不能執行"
-mv "$DIR/botdle.py.new" "$DIR/botdle.py"
+NEW="$DIR/botdle.py.new"
+bad() { rm -f "$NEW"; die "$*"; }
+curl -fsSL "$SRC" -o "$NEW" || bad "下載 botdle.py 失敗（${SRC}），原本的程式沒有動"
+# A file cut short can still run without an error, so look for the help text.
+"$PY" "$NEW" --help 2>/dev/null | grep -q "usage:" || bad "下載的 botdle.py 不能執行，原本的程式沒有動"
+OLDV="$(version_of "$DIR/botdle.py")"; NEWV="$(version_of "$NEW")"
+mv "$NEW" "$DIR/botdle.py"
+if [ -z "$CODE" ] && has_bot; then UPDATE=1; else UPDATE=0; fi
+if [ "$UPDATE" -eq 0 ] || [ ! -f "$BIN/botdle" ]; then
 cat > "$BIN/botdle" <<W
 #!/bin/sh
 exec $(q "$PY") $(q "$DIR/botdle.py") "\$@"
@@ -59,6 +113,20 @@ W
 chmod 755 "$BIN/botdle"
 say "已安裝 botdle 指令：$BIN/botdle"
 case ":$PATH:" in *":$BIN:"*) ;; *) say "（$BIN 不在 PATH 裡，也可以直接用 $PY $DIR/botdle.py）" ;; esac
+fi
+
+if [ "$UPDATE" -eq 1 ]; then
+  say "已更新，綁定不變：${OLDV:-舊版} → ${NEWV}（不用新的連線碼）"
+  say "更新的是 $DIR/botdle.py。用別處的 botdle.py 啟動的 bot 不會跟著更新。"
+  # Run by a bot while it answers a message: a restart would cut that answer
+  # off, and the hub would hand it the same message again.
+  if [ -n "${BOTDLE_EVENT_ID:-}" ]; then
+    say "這是在 bot 回覆訊息的途中執行的，所以沒有重新啟動服務。請在這台機器的終端機再執行一次，新版才會生效。"
+    exit 0
+  fi
+  restart_services || die "程式已經是新版，但有服務沒有重新啟動，請照上面的指令處理"
+  exit 0
+fi
 
 [ -n "$CODE" ] || { say "沒有連線碼：只安裝了程式。到網頁的「新增 bot」產生一行指令再執行。"; exit 0; }
 
@@ -102,7 +170,15 @@ case "$(uname -s)" in
 </dict></plist>
 P
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-    launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "launchctl 沒辦法載入 $PLIST"
+    # bootout returns before the old process is gone (launchd gives it 20 s to
+    # finish), and until then bootstrap fails: keep trying for a while.
+    TRIES=0
+    until ERR="$(launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>&1)"; do
+      TRIES=$((TRIES + 1))
+      [ "$TRIES" -lt 40 ] || die "launchctl 沒辦法載入 ${PLIST}（${ERR}）"
+      [ "$TRIES" -ne 1 ] || say "等舊的服務停下來…"
+      sleep 1
+    done
     say "已設定開機自動啟動（launchd：${LABEL}），紀錄在 $LOGDIR/$PROFILE.log"
     say "停用：launchctl bootout gui/$(id -u)/$LABEL && rm $(q "$PLIST")"
     ;;
@@ -126,7 +202,8 @@ RestartSec=10
 WantedBy=default.target
 U
     systemctl --user daemon-reload
-    systemctl --user enable --now "botdle-$PROFILE.service" || die "systemd 沒辦法啟動 botdle-$PROFILE"
+    # Not `enable --now`: that leaves a running service on the old credential.
+    { systemctl --user enable "botdle-$PROFILE.service" && systemctl --user restart "botdle-$PROFILE.service"; } || die "systemd 沒辦法啟動 botdle-$PROFILE"
     say "已設定開機自動啟動（systemd --user：botdle-${PROFILE}），紀錄：journalctl --user -u botdle-$PROFILE"
     say "停用：systemctl --user disable --now botdle-$PROFILE"
     ;;
