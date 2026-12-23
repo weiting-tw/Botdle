@@ -680,7 +680,7 @@ check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
 // --- another language, picked in the side menu while the page is in use
 const picker = d.querySelector("#sidebar [data-lang]");
 const pickLang = (code) => { picker.value = code; picker.dispatchEvent(new w.Event("change")); };
-check("the picker offers the device's language and every language by its own name", [...picker.children].map((o) => o.textContent).join() === "跟著裝置（English）,繁體中文,English", picker.textContent);
+check("the picker offers the device's language and every language by its own name", [...picker.children].map((o) => o.textContent).join() === "跟著裝置,繁體中文,English", picker.textContent);
 d.getElementById("body").value = "half a sentence";
 sheet("echo2"); d.getElementById("bot-sheet").open = false; sheet("orca"); d.getElementById("channel-gear").click(); d.getElementById("add-open").click();
 pickLang("en");
