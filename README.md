@@ -385,7 +385,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the files (including `i18n.js`, `locales/`, `pdf-view.html`, `office-view.html` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
+  `web/` changes, copy the files (including `home.js`, `i18n.js`, `locales/`, `pdf-view.html`, `office-view.html` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
   later). Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A running connector long-polls
@@ -417,8 +417,8 @@ once. Messages in channels are never translated.
   reads is written in the HTML or in `app.js`.
 - **Add a language:** copy `web/locales/en.js`, translate it, and add it to
   `LOCALES` in `web/i18n.js`.
-- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `app.js` and
-  `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
+- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `app.js`, `home.js`
+  and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
   language, when text is written outside the language files, or when the `?v=`
   differ.
 
@@ -439,10 +439,11 @@ python3 connector/tests/test_macos_service.py             # 23 checks, offline (
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 178 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 190 checks, offline
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
+node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 ```
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the

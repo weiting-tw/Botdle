@@ -52,10 +52,10 @@ const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
 check("the English texts have no Chinese in them", !keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).length, keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).join(" "));
 
 // --- the page uses them
-const pages = ["index.html", "oauth/consent/index.html"], code = ["app.js", ...pages].map(read).join("\n");
+const pages = ["index.html", "oauth/consent/index.html"], code = ["app.js", "home.js", ...pages].map(read).join("\n");
 const used = new Set([...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g), ...code.matchAll(/"([a-z][\w]*(?:\.[\w]+)*)"/g)].map((m) => m[1]));
 const inHtml = [...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g)].map((m) => m[1]);
-const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g)].map((m) => m[1]);
+const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g), ...code.matchAll(/"(home\.\w+\.\w+)"/g)].map((m) => m[1]);
 const unknown = [...inHtml, ...called].filter((k) => !(k in en));
 check("every text the page asks for exists", inHtml.length > 80 && called.length > 100 && !unknown.length, unknown.join(" "));
 // Keys put together in code, by what they start with.
@@ -66,9 +66,9 @@ const frames = ["pdf", "office"].flatMap((f) => { const s = read(`${f}-view.html
 check("every text the preview frames ask for exists", frames.length > 20 && !frames.filter((k) => !(k in en)).length, frames.filter((k) => !(k in en)).join(" "));
 // Text written straight into the page would show in one language only.
 const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
-const written = [...pages.map(read), read("app.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^const (MARKS|NOTICE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
+const written = [...pages.map(read), read("app.js"), read("home.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^const (MARKS|NOTICE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
-const versions = new Set([...["index.html", "oauth/consent/index.html", "app.js", "i18n.js"].map(read).join("\n").matchAll(/(?:style\.css|app\.js|i18n\.js|locales\/[\w-]+\.js)\?v=(\d+)/g)].map((m) => m[1]));
+const versions = new Set([...["index.html", "oauth/consent/index.html", "app.js", "home.js", "i18n.js"].map(read).join("\n").matchAll(/(?:style\.css|app\.js|home\.js|i18n\.js|locales\/[\w-]+\.js)\?v=(\d+)/g)].map((m) => m[1]));
 check("the page, its texts and its style carry the same ?v=, so a browser never mixes old and new", versions.size === 1, [...versions].join());
 
 // --- which language

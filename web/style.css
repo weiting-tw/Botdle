@@ -116,13 +116,25 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 /* ---- sign in ---- */
 #login { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--ink); }
-#login-art { flex: 1; min-height: 210px; max-height: 420px; display: flex; align-items: flex-end; justify-content: center; padding: 48px 0 36px; }
-#login-art .face { --s: 82px; margin: 0 -7px; box-shadow: 0 0 0 5px var(--ink); }
-#login-art .face:nth-child(1) { --s: 60px; transform: rotate(-9deg); }
-#login-art .face:nth-child(2) { transform: translateY(-16px) rotate(-3deg); }
-#login-art .face:nth-child(3) { --s: 108px; z-index: 1; }
-#login-art .face:nth-child(4) { transform: translateY(-20px) rotate(5deg); }
-#login-art .face:nth-child(5) { --s: 64px; transform: rotate(8deg); }
+#login-art { --s1: 86px; --s2: 68px; --s3: 56px; position: relative; flex: 1; min-height: 210px; max-height: 420px; display: flex; align-items: flex-end; justify-content: center; gap: 24px; padding: 48px 0 34px; overflow: hidden; }
+#login-art .bot { --s: var(--s2); position: relative; isolation: isolate; flex: none; }
+#login-art .bot:nth-child(1), #login-art .bot:nth-child(5) { --s: var(--s3); }
+#login-art .bot:nth-child(3) { --s: var(--s1); z-index: 2; }
+#login-art .bot .face { --s: inherit; transform-origin: 50% 100%; box-shadow: 0 0 0 4px var(--ink); }
+#login-art .bot .face i { translate: var(--ex, 0) var(--ey, 0); transition: translate .18s ease-out, scale .18s ease-out; }
+#login-art .bot::after { content: ""; position: absolute; z-index: -1; left: 12%; right: 12%; bottom: -10px; height: 8px; border-radius: 50%; background: #10111f; }
+#login-art .bot.doze .face i { scale: 1.3 .2; }
+#login-art.live .bot .face { animation: breathe 4.2s ease-in-out infinite; }
+#login-art.live .bot:nth-child(2n) .face { animation-duration: 3.6s; animation-delay: -1.3s; } #login-art.live .bot:nth-child(5n+4) .face { animation-duration: 4.8s; animation-delay: -2.9s; }
+@keyframes breathe { 50% { translate: 0 -2px; } }
+#login-art .prop { position: absolute; z-index: 4; pointer-events: none; }
+#login-art .say, #login-art .ask { padding: 9px 14px; border-radius: 16px; background: #fff; color: var(--text); font-size: 16px; line-height: 1.4; font-weight: 600; white-space: nowrap; }
+#login-art .say::after { content: ""; position: absolute; top: 100%; left: var(--tail); margin: -1px 0 0 -7px; border: 7px solid transparent; border-top-color: #fff; border-bottom: 0; }
+#login-art .ask { background: #e8ebff; border-bottom-right-radius: 5px; } #login-art .ask b { padding: 2px 8px; margin-left: -4px; border-radius: 99px; color: #fff; }
+#login-art .dots { display: flex; gap: 6px; padding: 14px 16px; } #login-art .dots i { width: 8px; height: 8px; border-radius: 99px; background: var(--muted); animation: pulse 1s ease-in-out infinite; } #login-art .dots i:nth-child(2) { animation-delay: .15s; } #login-art .dots i:nth-child(3) { animation-delay: .3s; }
+#login-art .done { padding: 9px 12px; color: var(--accent); } #login-art .done svg { display: block; }
+#login-art .note, #login-art .mail { left: 0; top: 0; width: 24px; height: 28px; margin: -28px 0 0 -12px; border-radius: 5px; background: linear-gradient(var(--edge) 2px, transparent 2px) 5px 8px / 14px 6px repeat-y #fff; background-size: 14px 6px; }
+#login-art .mail { width: 36px; height: 25px; margin: -25px 0 0 -18px; background: #fff url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 36 25%22 fill=%22none%22 stroke=%22%233a4fe0%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 6l13 9 13-9%22/%3E%3C/svg%3E"); }
 #login-card { flex: none; width: 100%; padding: 32px 24px max(32px, env(safe-area-inset-bottom)); background: var(--paper); border-radius: 26px 26px 0 0; display: grid; gap: 14px; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
 #login-form { display: grid; gap: 14px; margin-top: 8px; }
@@ -251,6 +263,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .msg.me .attachments { justify-content: flex-end; }
 .attachments img { display: block; max-width: min(100%, 360px); max-height: 280px; border-radius: var(--r); background: var(--mist); }
+.attachments .photo { display: block; align-self: flex-start; max-width: min(100%, 360px); min-height: 0; padding: 0; border: 0; border-radius: var(--r); background: none; cursor: zoom-in; }
 .attachments video { display: block; max-width: min(100%, 440px); max-height: 320px; border-radius: var(--r); background: #000; }
 .audio-card { display: flex; flex-direction: column; gap: 6px; width: min(100%, 380px); }
 .audio-card audio, #viewer-body audio { display: block; width: 100%; }
@@ -357,11 +370,27 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 #viewer-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
 #viewer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #viewer-body { flex: 1; min-height: 0; position: relative; overflow: auto; background: var(--mist); }
-#viewer-body img, #viewer-body video { display: block; max-width: 100%; max-height: 100%; margin: auto; }
+#viewer-body video { display: block; max-width: 100%; max-height: 100%; margin: auto; }
 #viewer-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 #viewer-body pre { min-height: 100%; border-radius: 0; background: var(--paper); padding: 16px; }
 #viewer-body audio { margin-top: 24px; }
 #viewer-body .center-note { position: relative; }
+/* An image: over the chat, on dark. */
+#viewer.dark { background: rgba(20, 21, 38, .96); color: #fff; }
+#viewer.dark::backdrop { background: none; }
+#viewer.dark #viewer-head { border: 0; }
+#viewer.dark #viewer-body { background: none; overflow: hidden; }
+#viewer.dark .muted, #viewer.dark .center-note { color: var(--on-ink-2); }
+#viewer.dark .icon-btn { color: #fff; }
+#viewer.dark .icon-btn:hover { background: var(--ink-2); }
+#viewer.dark .btn { background: var(--ink-2); color: #fff; }
+#viewer.dark :focus-visible { outline-color: #9ba6ff; }
+.stage { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 0 12px max(16px, env(safe-area-inset-bottom)); touch-action: none; user-select: none; -webkit-user-select: none; }
+.stage img { display: block; max-width: 100%; max-height: 100%; border-radius: 6px; cursor: zoom-in; }
+.stage.zoomed img { border-radius: 0; cursor: zoom-out; }
+#viewer .turn { position: absolute; top: calc(50% - 32px); height: 48px; width: 48px; border-radius: 99px; background: rgba(38, 40, 74, .85); }
+#viewer .turn.back { left: 10px; }
+#viewer .turn.next { right: 10px; }
 #viewer-body .notice { position: relative; padding: 10px 16px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 #toast { position: fixed; inset: 76px auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid #5a5c86; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); z-index: 20; text-align: center; box-shadow: 0 8px 30px rgba(25, 26, 46, .3); }
 
@@ -373,6 +402,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
   #sidebar { position: fixed; inset: 0 auto 0 0; z-index: 6; width: min(86vw, 340px); transform: translateX(-102%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s; }
   .menu-open #sidebar { transform: none; visibility: visible; transition: transform .22s ease; }
   .menu-open #scrim { display: block; position: fixed; inset: 0; z-index: 5; background: rgba(25, 26, 46, .55); }
+  #login-art .bot:nth-child(1), #login-art .bot:nth-child(5) { display: none; }
   #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: 0 1 44%; }
   #menu-close { display: grid; }
   #channels button { min-height: 48px; }
@@ -392,7 +422,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 }
 @keyframes rise { from { transform: translateY(40px); opacity: .4; } }
 @media (min-width: 761px) {
-  #login { flex-direction: row; } #login-art { max-height: none; align-items: center; padding: 0; } #login-art .face { --s: 118px; } #login-art .face:nth-child(1), #login-art .face:nth-child(5) { --s: 88px; } #login-art .face:nth-child(3) { --s: 156px; }
+  #login { flex-direction: row; } #login-art { --s1: clamp(76px, 10vw, 132px); --s2: clamp(60px, 8vw, 106px); --s3: clamp(46px, 6vw, 80px); max-height: none; gap: clamp(10px, 2.4vw, 36px); padding: 0 0 max(60px, 38vh); }
   #login-card { width: min(480px, 46%); padding: 56px; border-radius: 0; align-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
