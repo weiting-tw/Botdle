@@ -2129,8 +2129,10 @@ function showHome(on) {
   home ??= import("./home.js?v=42").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
+function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
 async function signedIn(session) {
   S.session = session;
+  clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   showHome(false);
   $("login").hidden = true; $("signout").hidden = false;
   $("me").textContent = session.user.email ?? "";
@@ -2188,7 +2190,7 @@ function startOver() {
   }
   lastUser(null);
   try { sessionStorage.removeItem("botdle.pair"); } catch { /* storage may be blocked */ }
-  for (const n of document.querySelectorAll("input, textarea")) n.value = "";
+  clearTyped();
   return false;
 }
 

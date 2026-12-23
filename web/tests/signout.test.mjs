@@ -117,7 +117,7 @@ for (const [way, go] of [
   const T = await busyAlice({ stored: { "botdle.pair": "ALICE-1" } });
   const before = left(T);
   check(`${way}: there was something to leave`, ["alice's draft", "blob:alice", "alice-new", "bdd_alice", "pair of ALICE-1", "alice@example.com", "botdle.pair"].every((x) => before.includes(x)), before);
-  await go(T); await wait(150);
+  await go(T); for (let i = 0; i < 50 && !(T.pages > 1 && isBobs(T)); i++) await wait();
   check(`${way}: the next person finds their own page and nothing else`, isBobs(T) && !left(T), left(T) || T.$("ws-name").textContent);
   check(`${way}: what was set for this device stays`, T.w.localStorage.getItem("botdle.lang") === "en");
 }
@@ -149,9 +149,9 @@ for (const [when, fails] of [["", false], [", which then fails", true], [", whic
 }
 
 // ---- a page the browser opens again with the text that was in it ----
-for (const [who, session, kept] of [["someone else", BOB, false], ["nobody", null, false], ["the same person", ALICE, true]]) {
-  const T = tab({ session, stored: { "botdle.user": "u-alice" }, typed: { body: "alice's draft" } }); await wait();
-  check(`opened again by ${who}: the text is ${kept ? "still there" : "gone"}`, (T.$("body").value === "alice's draft") === kept && T.pages === 1, T.$("body").value);
+for (const [who, session, last] of [["someone else", BOB, "u-alice"], ["nobody", null, "u-alice"], ["someone else who was here since", BOB, "u-bob"]]) {
+  const T = tab({ session, stored: { "botdle.user": last }, typed: { body: "alice's draft" } }); await wait();
+  check(`opened again by ${who}: the text is gone`, T.$("body").value === "" && T.pages === 1, T.$("body").value);
 }
 
 // ---- the history ----
