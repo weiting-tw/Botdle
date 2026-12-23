@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=41";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=42";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -635,7 +635,8 @@ function botName(id) {
   return gone ? t("bot.gone", { name: gone.display_name }) : "bot";
 }
 // What a message says, in one line and without its marks, for quoting it.
-const plain = (text) => text.replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
+const plain = (text) => (text.split("\n").some(isRule) ? text.split("\n").filter((l) => !isRule(l)).map((l) => l.includes("|") ? pipeCells(l).join(" ") : l).join("\n") : text)
+  .replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
 const gist = (m) => plain(m.body || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"))).slice(0, 160);
 // ---- replying to a chosen message ----
 // Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
@@ -749,7 +750,7 @@ function cardView(m) {
     status === "pending" ? el("div", { class: "card-note" }, t(canAnswer ? "approval.say.note" : "approval.reply", { who: from })) : null);
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
-// # headings, lists, web links and @names of bots here. Built from text nodes only,
+// # headings, lists, tables, web links and @names of bots here. Built from text nodes only,
 // so nothing in a message is ever read as HTML.
 const MARKS = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>"'`，。、；：！？（）「」]+)|@([a-z0-9][a-z0-9_-]*)/g;
 function inline(text, everyone) {
@@ -780,8 +781,97 @@ function lines(text, everyone) {
     return [...(/^#{1,4} /.test(line) ? [el("b", {}, inline(line.replace(/^#+ /, ""), everyone))] : inline(line, everyone)), end].filter((x) => x !== "");
   });
 }
+// A table: rows of | a | b | under a |---| line, or lines a bot lined up with
+// spaces or tabs, as for a terminal. In a chat's font those never line up. The
+// second kind has no mark of its own, so it takes a heading and three lines that
+// agree on their columns. Logs, aligned code and sentences with wide spaces look
+// much the same without one; anything else stays the text it is.
+const RULE_CELL = /^:?-+:?$/, MOST_COLUMNS = 20;
+const wide = (s) => [...s].reduce((n, c) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(c) ? 2 : 1), 0);
+const pipeCells = (line) => line.trim().replace(/\\\|/g, "\0").replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replaceAll("\0", "|"));
+const isRule = (line = "") => line.includes("|") && pipeCells(line).every((c) => RULE_CELL.test(c));
+function pipeTable(each, i) {
+  if (!each[i].includes("|") || !isRule(each[i + 1])) return null;
+  let end = i + 2;
+  while (end < each.length && each[end].includes("|")) end++;
+  const head = pipeCells(each[i]);
+  if (head.length > MOST_COLUMNS) return null;
+  const align = pipeCells(each[i + 1]).map((c) => /^:.*:$/.test(c) ? "mid" : /:$/.test(c) ? "end" : null);
+  return { head, rows: each.slice(i + 2, end).map(pipeCells), align, end };
+}
+// Each cell with where it starts, counted in letters and in terminal columns.
+function gapCells(line) {
+  if (line.length > 500) return [];
+  return [...line.matchAll(/\S+(?:[ \u3000]\S+)*/g)].map((m) => ({ text: m[0], at: [m.index, wide(line.slice(0, m.index))] }));
+}
+function gapTable(each, i) {
+  const tabs = each[i].trim().includes("\t"), split = (line) => tabs ? line.split("\t").map((c) => ({ text: c.trim() })) : gapCells(line);
+  // Lists have their own look, and two spaces after a full stop are no column.
+  const other = (line, cells) => /^\s*([-*•]|\d{1,3}[.)]|#{1,4}) /.test(line) || cells.slice(0, -1).some((c) => /[.!?\u3002\uff01\uff1f]$/.test(c.text));
+  const first = split(each[i]), n = first.length, rows = [first.map((c) => c.text)];
+  if (n < 2 || n > MOST_COLUMNS || other(each[i], first)) return null;
+  const near = (c, k, by) => Math.abs(c.at[by] - first[k].at[by]) <= 2;
+  // A heading has no number in it, and one soon comes under it. (Soon: looking
+  // through all of a very long message from each of its lines would take seconds.)
+  let end = i + 1, titled = false;
+  for (; end < each.length && each[end].trim(); end++) {
+    if (end === i + 1 && /^[-=─━ \t]+$/.test(each[end])) { titled = true; continue; }
+    if (!tabs && !titled && (/\d/.test(each[i]) || rows.length > 20)) return null;
+    const cells = split(each[end]);
+    if (cells.length < 2 || cells.length > n || other(each[end], cells)) break;
+    titled ||= /\d/.test(each[end]) && !/\d/.test(each[i]);
+    if (tabs || (n > 2 && cells.length === n)) { rows.push(cells.map((c) => c.text)); continue; }
+    // Fewer cells than the first line, or only two: each has to start under one of its columns.
+    const under = [0, 1].map((by) => cells.map((c) => first.findIndex((_, k) => near(c, k, by)))).find((ks) => ks.every((k, j) => k > (j ? ks[j - 1] : -1)));
+    if (!under) break;
+    rows.push(first.map((_, k) => cells[under.indexOf(k)]?.text ?? ""));
+  }
+  if (rows.length < 3) return null;
+  if (!titled && !tabs) return null;
+  return { head: titled ? rows[0] : null, rows: titled ? rows.slice(1) : rows, align: [], end };
+}
+const tableAt = (each, i) => pipeTable(each, i) ?? gapTable(each, i);
+function tableView({ head, rows, align }, everyone) {
+  const n = (head ?? rows[0]).length;
+  // What a short row lacks is one empty cell: 20 columns of nothing in each of
+  // thousands of rows would hold the page up.
+  const row = (tag) => (cells) => el("tr", {}, Array.from({ length: Math.min(n, cells.length) }, (_, k) => {
+    const text = (k < n - 1 ? cells[k] : cells.slice(k).join(" | ")) ?? "";
+    // A time or a name stays on one line; longer words wrap, but not to a sliver.
+    return el(tag, { class: [wide(text) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" "), scope: tag === "th" ? "col" : null },
+      text.split(/<br ?\/?>/i).flatMap((part, j) => [j ? el("br") : null, ...inline(part, everyone)]));
+  }), cells.length < n ? el(tag, { colspan: n - cells.length }) : null);
+  return el("div", { class: "table" }, el("table", {}, head ? el("thead", {}, row("th")(head)) : null, el("tbody", {}, rows.map(row("td")))));
+}
+function blocks(text, everyone) {
+  const each = text.split("\n"), out = [];
+  let from = 0;
+  // The space around a table is its margin, so the empty lines next to it go.
+  const words = (to, last) => { const part = each.slice(from, to).join("\n"), said = last ? part : part.trimEnd(); if (said) out.push(...lines(said, everyone)); };
+  for (let i = 0; i < each.length; i++) {
+    const table = tableAt(each, i);
+    if (!table) continue;
+    words(i);
+    out.push(tableView(table, everyone));
+    for (from = table.end; from < each.length && !each[from].trim();) from++;
+    i = from - 1;
+  }
+  words(each.length, true);
+  return out;
+}
+// ``` keeps text as it is, lined up with spaces too. A Markdown table in there is
+// still a table, unless the block says it is code.
+function fenced(label, text, everyone) {
+  const each = text.split("\n"), table = /^(text|txt|md|markdown)?$/i.test(label.trim()) ? pipeTable(each, 0) : null;
+  return table?.end === each.length ? tableView(table, everyone) : el("pre", {}, text);
+}
 function rich(text, everyone) {
-  return String(text).split(/^```[^\n]*\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m).flatMap((part, i) => i % 2 ? [el("pre", {}, part)] : lines(part, everyone));
+  const parts = String(text).split(/^```([^\n]*)\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m), out = [];
+  for (let i = 0; i < parts.length; i += 3) {
+    out.push(...blocks(parts[i], everyone));
+    if (i + 1 < parts.length) out.push(fenced(parts[i + 1], parts[i + 2], everyone));
+  }
+  return out;
 }
 // @all means something only when a person writes it.
 const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind === "human"));
@@ -1369,7 +1459,7 @@ async function loadChannel() {
   const [quoted, log, deliveries, assignments] = await Promise.all([
     readQuoted(messages),
     sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
-      .eq("channel_id", ch).gte("at", since).order("id").limit(2000).then(must),
+      .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
     sb.from("delivery_events").select("id,message_id,connector_id,state,attempt").eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
     sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
@@ -1380,7 +1470,7 @@ async function loadChannel() {
     .in("request_message_id", asks).then(must) : [];
   const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
-  Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, decides, assignments });
+  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments });
 }
 // Approval requests are for the workspace's owner and admins.
 async function mayDecide() {
@@ -2030,7 +2120,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=41").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=42").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
