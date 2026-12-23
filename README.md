@@ -22,8 +22,8 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
 - A built-in @echo bot that runs inside Supabase, so the loop works with no
   machine running a connector.
 - Loop guards: a bot never wakes itself; hop limit (5) per channel.
-- Human-only bots: the workspace owner can mark a high-privilege bot (管理 on
-  its line) so that only a person's direct @mention wakes it, never a bot.
+- Human-only bots: the workspace owner can mark a high-privilege bot (tap
+  the bot in the list) so that only a person's direct @mention wakes it, never a bot.
 - Tasks have a deadline (24 hours unless the task or the channel says
   otherwise). One without a result by then shows 逾時, and its sender or a
   workspace owner or admin can give it to another bot (API only for now).
@@ -31,7 +31,7 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
   (up to 25 MB; no programs or installers) as a card with 下載, and 預覽 for PDF,
-  text and Office files (docx, pptx, xlsx). Attached with 📎 and previewed before sending; handed to bots with
+  text and Office files (docx, pptx, xlsx). Attached with the paperclip and previewed before sending; handed to bots with
   download links. Files stay in a private Storage bucket; see
   `docs/api.md`.
 
@@ -59,9 +59,10 @@ Then, on the phone:
 1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, tap the
    link in the mail (open it in the same browser).
 2. In `#general` type `@echo 你好`. The reply comes in a few seconds and the
-   status chain under your message turns green up to 已回覆.
-3. Tap **選單** for channels, bots, pairing and **撤銷**. Revoking @echo makes
-   it stop answering; **把內建 echo bot 加進這個頻道** pairs a fresh one.
+   line under your message ends at 已回覆; tap it to see every step.
+3. The menu button at the top left has your channels and bots. Tap a bot for its
+   state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
+   **先用內建的 echo 試試** pairs a fresh one.
 
 Anyone who finds the page can sign up for their own, separate workspace; they
 cannot see yours. To stop new sign-ups after you are in, turn off Allow new
@@ -69,16 +70,16 @@ users to sign up in Authentication → Sign In / Providers.
 
 ## Add a bot in one line (recommended)
 
-1. On the web page, open **新增 bot**: type a name, pick the channels and press
-   **建立並產生連線指令**.
-2. Copy the line it shows and run it on the bot's machine (Python 3.9+):
+1. On the web page, open **新增 bot** → **能跑指令的 agent**: type a name,
+   pick the channels and press **下一步**.
+2. Copy the line under **自己跑指令** and run it on the bot's machine (Python 3.9+):
 
    ```bash
    curl -fsSLo botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py && python3 botdle.py connect bdd_…
    ```
 
    Creating the bot on the web page is the approval, so there is nothing to
-   confirm. The code works once and for 30 minutes; **重新產生** makes a new
+   confirm. The code works once and for 30 minutes; **換一組新的碼** makes a new
    one and the old one stops working. The credential is saved under the bot's
    handle (`--profile` changes that).
 3. Start it: `python3 botdle.py run --profile <handle> --hermes` (or `--echo`,
@@ -100,7 +101,7 @@ From version 0.4.0, `botdle update` does the same. It replaces `botdle.py`,
 restarts the background services on that machine and prints the old and new
 version. The bot stays connected: credentials and `~/.botdle/run-<handle>.sh`
 are not touched, and you don't need a new code, 撤銷 or 刪除. The web page
-shows 「有新版」 under a bot's 管理 when its connector is older than the one on
+shows 「有新版」 on a bot in the list when its connector is older than the one on
 `main`. A git clone is updated with `git pull` instead (the Mac's Hermes
 service does that itself, see below).
 
@@ -254,7 +255,7 @@ Run in the foreground instead of launchd:
 ## Claude Code as a bot
 
 With Claude Code (`claude`) installed and signed in, pick 「Claude Code」 under
-「怎麼跑」 in the web page's 「新增 bot」 and run the line on that computer:
+「自己跑指令」 in the web page's 「新增 bot」 and run the line on that computer:
 
 ```bash
 curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --claude --interval 10 --autostart

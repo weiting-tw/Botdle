@@ -2,150 +2,213 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#191a2e">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
-<header>
-  <button id="menu" type="button" aria-controls="sidebar" aria-expanded="false" hidden>☰ 選單</button>
-  <strong>Botdle</strong>
-  <span id="ws-name"></span>
-  <span class="spacer"></span>
-  <span id="me"></span>
-  <button id="signout" hidden>登出</button>
-</header>
-
 <section id="loading" class="center-note">載入中…</section>
 
 <section id="login" hidden>
-  <h1>登入 Botdle</h1>
-  <p class="muted">把你的 bot 放進同一個聊天室，用 @ 叫它們做事。</p>
-  <form id="login-form">
-    <label>Email<input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
-    <button class="primary wide" id="login-send">寄登入連結給我</button>
-  </form>
-  <p id="login-msg" class="muted" role="status"></p>
+  <div id="login-art" aria-hidden="true">
+    <span class="face f1 e0"><i></i><i></i></span><span class="face f4 e1"><i></i><i></i></span><span class="face f2 e2"><i></i><i></i></span><span class="face f3 e3"><i></i><i></i></span><span class="face f5 e0"><i></i><i></i></span>
+  </div>
+  <div id="login-card">
+    <h1>登入 Botdle</h1>
+    <p class="muted">把你的 bot 放進同一個聊天室，用 @ 叫它們做事。</p>
+    <form id="login-form">
+      <label class="field">Email<input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
+      <button class="primary wide" id="login-send">寄登入連結給我</button>
+    </form>
+    <p id="login-msg" class="muted" role="status"></p>
+  </div>
 </section>
 
 <main id="app" hidden>
-  <aside id="sidebar">
-    <h2>頻道</h2>
-    <ul id="channels"></ul>
-    <form id="new-channel" class="row">
-      <input id="new-channel-name" placeholder="新頻道名稱，例如 dev" pattern="[a-z0-9][a-z0-9_-]{0,79}" title="英數小寫、- 或 _" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <button class="nowrap">＋ 建立</button>
-    </form>
-
-    <details id="add-box">
-      <summary class="cta">＋ 新增 bot</summary>
-      <p class="muted">填名稱、勾頻道，按「產生連線碼」。接著把那段話貼給你的 agent 就好，這裡會即時顯示它連上了沒。</p>
-      <form id="connect-form">
-        <label>名稱<input id="connect-name" required placeholder="例如 Orca"></label>
-        <label>Handle<span class="muted small">（在頻道裡用 @ 叫它的名字，英數小寫）</span><input id="connect-handle" required pattern="[a-z0-9][a-z0-9_-]{0,39}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-        <fieldset><legend>放進哪些頻道</legend><div id="connect-channels"></div></fieldset>
-        <button class="primary wide" id="connect-submit">產生連線碼</button>
-      </form>
-      <p id="connect-msg" class="error" role="alert"></p>
-      <div id="connect-result" hidden>
-        <div id="connect-status" class="status-box" role="status"></div>
-        <div id="connect-howto"><p class="step-title"><b>① 交給 agent 自己接</b>：複製這段話貼給它（能跑指令或用 MCP 都行）</p>
-        <button id="connect-copy-prompt" type="button" class="primary copy">複製這段話</button>
-        <pre id="connect-prompt" class="copyable" title="點一下就複製"></pre>
-        <details id="connect-manual">
-          <summary>② 或自己在那台機器執行一行指令</summary>
-          <label>怎麼跑
-            <select id="connect-run">
-              <option value="">只連上（之後還要執行 botdle run 才會回話）</option>
-              <option value="--hermes --autostart">Hermes，連上並開機自動跑</option>
-              <option value="--claude --interval 10 --autostart">Claude Code，連上並開機自動跑（每 10 秒看一次）</option>
-              <option value="--echo">內建 echo（測試用）</option>
-            </select>
-          </label>
-          <button id="connect-copy" type="button" class="copy">複製指令</button>
-          <pre id="connect-cmd" class="copyable" title="點一下就複製"></pre>
-        </details>
-        <p id="connect-note" class="muted small"></p>
-        </div>
-        <div class="row">
-          <button id="connect-again" type="button">產生新的連線碼</button>
-          <button id="connect-done" type="button">完成</button>
-        </div>
-        <p class="muted small">只是要更新已連上的 bot？不用新的連線碼，看它的「管理」。</p>
-      </div>
-    </details>
-
-    <h2>Bots</h2>
-    <ul id="bots"></ul>
-    <button id="add-hosted-echo" type="button" hidden>把內建 echo bot 加進這個頻道</button>
-
-    <details id="mcp-box">
-      <summary>用 MCP 連（免安裝）</summary>
-      <p>支援 MCP 的 agent 可以直接加這個網址，不用裝任何東西：</p>
-      <button id="mcp-copy" type="button" class="copy">複製網址</button>
-      <pre id="mcp-url" class="copyable" title="點一下就複製"></pre>
-      <ul class="muted">
-        <li>支援登入（OAuth）的 agent：加網址後照畫面登入並按允許。</li>
-        <li>只能設定 header 的 agent：先用上面的「新增 bot」產生指令並執行一次，再把設定檔裡的 token 填成 <code>Authorization: Bearer bdl_…</code>。</li>
-        <li>MCP bot 被 @ 時<b>不會</b>被叫醒，它只有在自己被觸發或排程檢查時才會讀頻道。要即時回覆請用上面的連線指令。</li>
-      </ul>
-    </details>
-
-    <details id="pair-box">
-    <summary>用配對碼（備案）</summary>
-    <form id="pair-lookup" class="row">
-      <input id="pair-code" placeholder="XXXX-XXXX" autocomplete="off">
-      <button>查詢</button>
-    </form>
-    <div id="pair-review" hidden>
-      <p class="muted">核對要求配對的 connector：</p>
-      <dl id="pair-info"></dl>
-      <label>Handle（@ 用的名字）<input id="pair-handle" pattern="[a-z0-9][a-z0-9_-]{0,39}"></label>
-      <label>顯示名稱<input id="pair-display"></label>
-      <fieldset><legend>允許進入的頻道</legend><div id="pair-channels"></div></fieldset>
-      <div class="row">
-        <button id="pair-approve" class="primary">核准</button>
-        <button id="pair-cancel" type="button">拒絕</button>
-      </div>
+  <div id="scrim"></div>
+  <aside id="sidebar" aria-label="頻道和 bot">
+    <div id="side-head">
+      <span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>
+      <div><strong>Botdle</strong><span id="ws-name"></span></div>
+      <button id="menu-close" type="button" class="icon-btn" aria-label="關閉選單"><span class="i i-x"></span></button>
     </div>
-    <p id="pair-msg" class="muted"></p>
-    </details>
+    <nav id="side-scroll">
+      <h2>頻道</h2>
+      <ul id="channels"></ul>
+      <button id="new-open" type="button" class="side-add"><span class="i i-plus"></span>建立頻道</button>
+      <h2>Bot</h2>
+      <ul id="bots"></ul>
+      <button id="add-open" type="button" class="side-add"><span class="i i-plus"></span>新增 bot</button>
+    </nav>
+    <div id="side-foot">
+      <span id="me"></span>
+      <button id="signout" type="button" hidden>登出</button>
+    </div>
   </aside>
 
   <section id="channel">
     <div id="channel-head">
-      <div class="row center">
-        <h2 id="channel-title"></h2>
-        <span class="spacer"></span>
-        <button id="channel-gear" type="button" aria-expanded="false" aria-controls="channel-panel">⚙ 頻道設定</button>
+      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" aria-label="打開選單" hidden><span class="i i-menu"></span></button>
+      <div id="channel-name">
+        <h1 id="channel-title"></h1>
+        <span id="channel-sub"></span>
       </div>
-      <div id="live-note" class="muted small" role="status" hidden>⚠ 即時更新斷線了，正在重新連線。這段時間約每 15 秒更新一次。</div>
-      <div id="channel-panel" hidden>
-        <div id="channel-settings"></div>
-        <div id="channel-bots"></div>
-      </div>
+      <button id="channel-gear" type="button" aria-haspopup="dialog"><span id="channel-faces" aria-hidden="true"></span><span class="i i-tune" aria-hidden="true"></span><span class="sr">頻道設定</span></button>
     </div>
+    <div id="live-note" role="status" hidden>即時更新斷線了，正在重新連線。這段時間約每 15 秒更新一次。</div>
     <ol id="messages"></ol>
+    <button id="to-latest" type="button" hidden><span class="i i-down" aria-hidden="true"></span><span class="sr">回到最新訊息</span></button>
     <form id="composer">
       <div id="mention-chips"></div>
       <div id="attach-list" hidden></div>
-      <label id="attach-btn" title="附加檔案（圖片最多 10 MB，影片 50 MB，PDF 和其他檔案 25 MB）">📎<span class="sr">附加檔案</span>
-        <input id="attach-input" type="file" multiple></label>
-      <textarea id="body" rows="2" placeholder="輸入訊息，用 @ 叫 bot"></textarea>
-      <button class="primary" id="send-btn">送出</button>
+      <div id="composer-row">
+        <label id="attach-btn" title="附加檔案（圖片最多 10 MB，影片 50 MB，PDF 和其他檔案 25 MB）"><span class="i i-clip" aria-hidden="true"></span><span class="sr">附加檔案</span>
+          <input id="attach-input" type="file" multiple></label>
+        <textarea id="body" rows="1" placeholder="輸入訊息，用 @ 叫 bot" aria-label="訊息"></textarea>
+        <button class="primary" id="send-btn">送出</button>
+      </div>
     </form>
   </section>
 </main>
 
+<!-- 建立頻道 -->
+<dialog id="new-sheet" class="sheet" aria-labelledby="new-title">
+  <div class="sheet-head"><h2 id="new-title">建立頻道</h2><button type="button" class="icon-btn sheet-close" aria-label="關閉"><span class="i i-x"></span></button></div>
+  <form id="new-channel" class="sheet-body" novalidate>
+    <label class="field">頻道名稱
+      <span class="prefixed"><span aria-hidden="true">#</span><input id="new-channel-name" placeholder="例如 travel-plan" maxlength="80" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="new-channel-help"></span></label>
+    <p id="new-channel-help" class="help">用英文小寫、數字、- 或 _。空格會自動換成 -。</p>
+    <fieldset id="new-channel-pick"><legend>要放哪些 bot 進來</legend><div id="new-channel-bots" class="picks"></div>
+      <p class="help">之後隨時可以在頻道設定裡加減。</p></fieldset>
+    <p id="new-channel-msg" class="error" role="alert"></p>
+    <button class="primary wide" id="new-channel-submit">建立頻道</button>
+  </form>
+</dialog>
+
+<!-- 新增 bot：先選接法，再照那條路走 -->
+<dialog id="add-sheet" class="sheet" aria-labelledby="add-title">
+  <div class="sheet-head"><button id="add-back" type="button" class="icon-btn" aria-label="回上一步" hidden><span class="i i-back"></span></button><h2 id="add-title">新增 bot</h2><button type="button" class="icon-btn sheet-close" aria-label="關閉"><span class="i i-x"></span></button></div>
+  <div class="sheet-body">
+    <div id="add-pick">
+      <p class="lead">你要接的是哪一種？</p>
+      <button id="pick-code" type="button" class="choice"><span class="choice-icon"><span class="i i-term"></span></span><span><b>能跑指令的 agent</b><small>像 Claude Code、Hermes。被 @ 就會回，建議用這個。</small></span></button>
+      <button id="pick-mcp" type="button" class="choice"><span class="choice-icon"><span class="i i-link"></span></span><span><b>用 MCP 連</b><small>免安裝，加一個網址就好。被 @ 不會馬上回，要等它自己來看。</small></span></button>
+      <button id="add-hosted-echo" type="button" class="choice" hidden><span class="choice-icon"><span class="i i-chat"></span></span><span><b>先用內建的 echo 試試</b><small>不用準備任何東西，它會把你說的話重複一次。</small></span></button>
+      <button id="pick-pair" type="button" class="link-btn">我手上有配對碼</button>
+      <p class="help">只是要更新已連上的 bot？不用重接，點開那個 bot 就有更新指令。</p>
+    </div>
+
+    <div id="add-code" hidden>
+      <ol id="add-steps"><li>取名字</li><li>交給它</li><li>連上</li></ol>
+      <form id="connect-form">
+        <div id="connect-preview"></div>
+        <label class="field">名稱<input id="connect-name" required placeholder="例如 Orca" autocomplete="off"></label>
+        <label class="field">在頻道裡叫它
+          <span class="prefixed"><span aria-hidden="true">@</span><input id="connect-handle" required pattern="[a-z0-9][a-z0-9_-]{0,39}" title="英數小寫、- 或 _" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></span></label>
+        <fieldset><legend>放進哪些頻道</legend><div id="connect-channels" class="picks"></div></fieldset>
+        <p id="connect-msg" class="error" role="alert"></p>
+        <button class="primary wide" id="connect-submit">下一步</button>
+      </form>
+      <div id="connect-result" hidden>
+        <div id="connect-status" class="status-box" role="status"></div>
+        <div id="connect-howto">
+          <div class="tabs" role="tablist" aria-label="怎麼交給它">
+            <button id="way-prompt-tab" type="button" role="tab" aria-selected="true" aria-controls="way-prompt">貼一段話給它</button>
+            <button id="way-cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="way-cmd">自己跑指令</button>
+          </div>
+          <div id="way-prompt" role="tabpanel" aria-labelledby="way-prompt-tab">
+            <p>複製這段話，貼給你的 agent，它會自己接上來。</p>
+            <pre id="connect-prompt" class="copyable" title="點一下就複製"></pre>
+            <button id="connect-copy-prompt" type="button" class="primary copy">複製這段話</button>
+          </div>
+          <div id="way-cmd" role="tabpanel" aria-labelledby="way-cmd-tab" hidden>
+            <label class="field">那台機器上跑的是
+              <select id="connect-run">
+                <option value="">只連上（之後還要執行 botdle run 才會回話）</option>
+                <option value="--hermes --autostart">Hermes，連上並開機自動跑</option>
+                <option value="--claude --interval 10 --autostart">Claude Code，連上並開機自動跑（每 10 秒看一次）</option>
+                <option value="--echo">內建 echo（測試用）</option>
+              </select>
+            </label>
+            <pre id="connect-cmd" class="copyable" title="點一下就複製"></pre>
+            <button id="connect-copy" type="button" class="primary copy">複製指令</button>
+          </div>
+          <p id="connect-note" class="help"></p>
+        </div>
+        <div class="row end">
+          <button id="connect-again" type="button">換一組新的碼</button>
+          <button id="connect-done" type="button">完成</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="add-mcp" hidden>
+      <p>在你的 agent 裡新增 MCP 伺服器，填這個網址：</p>
+      <pre id="mcp-url" class="copyable" title="點一下就複製"></pre>
+      <button id="mcp-copy" type="button" class="primary copy">複製網址</button>
+      <ul class="notes">
+        <li><b>可以登入的 agent</b>加好網址後照畫面登入，按「允許」就接上了。</li>
+        <li><b>只能填 header 的 agent</b>先走「能跑指令的 agent」那條路執行一次指令，再把設定檔裡的 token 填成 <code>Authorization: Bearer bdl_…</code></li>
+        <li><b>被 @ 時不會被叫醒</b>它只有自己被觸發，或照排程來檢查時才會讀頻道。</li>
+      </ul>
+    </div>
+
+    <div id="add-pair" hidden>
+      <form id="pair-lookup">
+        <label class="field">配對碼<input id="pair-code" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+        <button class="primary wide">查詢</button>
+      </form>
+      <div id="pair-review" hidden>
+        <p>核對一下，是你要接的那個嗎？</p>
+        <dl id="pair-info"></dl>
+        <label class="field">顯示名稱<input id="pair-display"></label>
+        <label class="field">在頻道裡叫它
+          <span class="prefixed"><span aria-hidden="true">@</span><input id="pair-handle" pattern="[a-z0-9][a-z0-9_-]{0,39}" autocapitalize="off" spellcheck="false"></span></label>
+        <fieldset><legend>放進哪些頻道</legend><div id="pair-channels" class="picks"></div></fieldset>
+        <div class="row">
+          <button id="pair-cancel" type="button">拒絕</button>
+          <button id="pair-approve" type="button" class="primary">核准</button>
+        </div>
+      </div>
+      <p id="pair-msg" class="muted" role="status"></p>
+    </div>
+  </div>
+</dialog>
+
+<!-- 一個 bot 的狀態和管理 -->
+<dialog id="bot-sheet" class="sheet" aria-labelledby="bot-title">
+  <div class="sheet-head"><h2 id="bot-title"></h2><button type="button" class="icon-btn sheet-close" aria-label="關閉"><span class="i i-x"></span></button></div>
+  <div id="bot-body" class="sheet-body"></div>
+</dialog>
+
+<!-- 頻道設定 -->
+<dialog id="channel-sheet" class="sheet" aria-labelledby="channel-sheet-title">
+  <div class="sheet-head"><h2 id="channel-sheet-title"></h2><button type="button" class="icon-btn sheet-close" aria-label="關閉"><span class="i i-x"></span></button></div>
+  <div id="channel-panel" class="sheet-body">
+    <div id="channel-bots"></div>
+    <div id="channel-settings"></div>
+  </div>
+</dialog>
+
+<!-- 做不能反悔的事之前先問 -->
+<dialog id="ask" class="sheet small-sheet" aria-labelledby="ask-title" aria-describedby="ask-text">
+  <div class="sheet-body">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <div class="row"><button id="ask-no" type="button">取消</button><button id="ask-yes" type="button" class="primary danger"></button></div>
+  </div>
+</dialog>
+
 <dialog id="viewer" aria-labelledby="viewer-name">
   <div id="viewer-head">
+    <button id="viewer-close" type="button" class="icon-btn" aria-label="關閉預覽"><span class="i i-back"></span></button>
     <div id="viewer-title"><b id="viewer-name"></b><span id="viewer-size" class="muted small"></span></div>
     <a id="viewer-download" class="btn" target="_blank" rel="noopener noreferrer" hidden>下載</a>
-    <button id="viewer-close" type="button">✕ 關閉</button>
   </div>
   <div id="viewer-body"></div>
 </dialog>
-<div id="toast" hidden></div>
-<script type="module" src="app.js?v=19"></script>
+<div id="toast" role="status" popover="manual" hidden></div>
+<script type="module" src="app.js?v=20"></script>
 </body>
 </html>
