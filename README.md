@@ -29,6 +29,8 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
   can read or only in this one; a hit opens the channel at that message.
 - `@all` wakes every bot in the channel once. Only a person's `@all` counts, and
   human-only bots still have to be named.
+- Typing `@` in the message box lists this channel's bots and `@all`; type on to
+  narrow it down, then tap a name or pick it with the arrows and Enter.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap
   the bot in the list) so that only a person's direct @mention wakes it, never a bot.
 - Tasks have a deadline (24 hours unless the task or the channel says
