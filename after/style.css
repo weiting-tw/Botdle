@@ -214,7 +214,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .fail { background: var(--bad-soft); }
 .chain .stuck summary { color: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
-.chain .hint code { background: rgba(255, 255, 255, .75); padding: 1px 6px; border-radius: 6px; }
+.chain .hint code { display: inline-block; max-width: 100%; background: rgba(255, 255, 255, .75); padding: 1px 6px; border-radius: 6px; }
 .chain .fail .small-btn { margin-top: 8px; display: block; }
 @keyframes pulse { 50% { opacity: .25; } }
 
