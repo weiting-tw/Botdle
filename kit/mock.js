@@ -98,4 +98,5 @@ window.addEventListener("load", async () => {
   if (scene === "channel") { await side(); if (isNew) press("#new-open"); type("new-channel-name", "book-club"); if (!isNew) $("new-channel").scrollIntoView({ block: "center" }); }
   if (scene === "ask") { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@editor"))); await wait(200); press("#bot-body button.danger"); }
   await wait(400); document.activeElement?.blur?.();
+  if (scene === "top") $("messages").scrollTop = 0;
 });
