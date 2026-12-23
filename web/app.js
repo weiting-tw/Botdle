@@ -742,12 +742,12 @@ const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ma
 const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
 const signedUrl = (u) => u?.url?.startsWith(SIGNED_PREFIX) ? u.url : null;
 
-// One attachment: an image (opens full size), a video or audio player, a card
+// One attachment: an image (opens over the chat), a video or audio player, a card
 // with 預覽 and 下載, or a name chip while its link is on the way. A picture or
 // recording this browser can't show becomes a card with the reason. Built with
 // DOM APIs only; only types the hub stores, and only links signed by this
 // project's Storage, are used.
-function attachmentView(a) {
+function attachmentView(a, _i, all) {
   const kind = kindOf(a.mime, a.name);
   const u = S.urls.get(a.path);
   const href = signedUrl(u);
@@ -775,7 +775,7 @@ function attachmentView(a) {
     const works = () => S.mediaErrors.delete(a.path);
     const onloadedmetadata = () => { if (kind === "video" && noPicture(node)) giveUp(CANNOT.video); else works(); };
     node = kind === "image"
-      ? el("a", { href, target: "_blank", rel: "noopener noreferrer", title: a.name },
+      ? el("button", { type: "button", class: "photo", title: a.name, "aria-label": `放大圖片 ${a.name}`, onclick: () => openPhoto(a, all) },
           el("img", { src: href, alt: a.name, loading: "lazy", onload: works, onerror }))
       : el(kind, { src: href, controls: true, preload: "metadata", playsinline: kind === "video", title: a.name, onerror, onloadedmetadata });
     S.media.set(a.path, node);
@@ -800,16 +800,51 @@ function fileCard(a, kind, href, why) {
 // composer (file). File content never becomes part of this page: text goes in
 // as text, and PDF and Office files are drawn in a sandboxed frame without an origin.
 let viewing = 0, frameView = null;
-async function openViewer({ name, size, kind, att, file }) {
+const isPhoto = (kind, mime) => kind === "image" && !(mime === "image/heic" && noHeic);
+// Images of one message, or picked for one, open as a set to go through.
+const openPhoto = (a, all) => {
+  const set = all.filter((x) => isPhoto(kindOf(x.mime, x.name), x.mime) && !S.broken.has(x.path)).map((x) => ({ name: x.name, size: x.size, kind: "image", att: x }));
+  openViewer({ ...set.find((x) => x.att === a), set });
+};
+async function openViewer({ name, size, kind, att, file, set = [] }) {
   const id = ++viewing;
+  const photo = kind === "image";
+  const focused = document.activeElement;
+  const at = set.findIndex((x) => (att ? x.att === att : x.file === file));
   const box = $("viewer-body"), dl = $("viewer-download");
   const note = (text) => box.replaceChildren(el("p", { class: "center-note" }, text));
   $("viewer-name").textContent = name;
-  $("viewer-size").textContent = mb(size);
+  $("viewer-size").textContent = [set.length > 1 ? `${at + 1} / ${set.length}` : "", mb(size)].filter(Boolean).join(" · ");
+  $("viewer").classList.toggle("dark", photo);
+  $("viewer-close").querySelector(".i").className = photo ? "i i-x" : "i i-back";
   dl.hidden = true;
   note("載入中…");
-  if (!$("viewer").open) $("viewer").showModal();
+  if (!$("viewer").open) {
+    $("viewer").showModal();
+    history.pushState({ viewer: true }, ""); // so the phone's back button closes it
+  }
   try {
+    if (photo) {
+      const turned = focused?.classList?.contains("turn") && (focused.classList.contains("next") ? "next" : "back"); // keep the focus on the arrows
+      const go = (d) => { const next = set[at + d]; if (next) openViewer({ ...next, set }); return !!next; };
+      const show = async (again) => {
+        const src = att ? await freshUrl(att, again) : thumbUrl(file);
+        if (id !== viewing) return;
+        if (att) { dl.href = downloadUrl(src, name); dl.hidden = false; }
+        const img = el("img", { src, alt: name, draggable: "false", onerror: () => {
+          if (id !== viewing) return;
+          if (att && !again) show(true).catch(() => { if (id === viewing) note("圖片載入失敗。關掉再開一次，或直接下載。"); });
+          else note(att ? CANNOT.image : "這個瀏覽器不能預覽這種格式，但還是可以傳出去，對方可以下載。");
+        } });
+        const arrow = (d, label, icon) => set[at + d] && el("button", { type: "button", class: `icon-btn turn ${icon}`, "aria-label": label, onclick: () => go(d) }, el("span", { class: `i i-${icon}` }));
+        const stage = el("div", { class: "stage" }, img);
+        box.replaceChildren(...[stage, arrow(-1, "上一張", "back"), arrow(1, "下一張", "next")].filter(Boolean));
+        if (turned) (box.querySelector(`.turn.${turned}`) ?? box.querySelector(".turn"))?.focus?.();
+        zoomable(stage, img, go);
+      };
+      await show(false);
+      return;
+    }
     let source = file;
     if (att) {
       const url = await freshUrl(att);
@@ -823,8 +858,7 @@ async function openViewer({ name, size, kind, att, file }) {
       const onerror = () => { if (id === viewing) note("這個瀏覽器不能預覽這種格式，但還是可以傳出去，對方可以下載。"); };
       const onloadedmetadata = (e) => { if (kind === "video" && noPicture(e.target)) onerror(); };
       const src = thumbUrl(file);
-      box.replaceChildren(kind === "image" ? el("img", { src, alt: name, onerror })
-        : el(kind, { src, controls: true, playsinline: kind === "video", onerror, onloadedmetadata }));
+      box.replaceChildren(el(kind, { src, controls: true, playsinline: kind === "video", onerror, onloadedmetadata }));
     }
     else if (kind === "text") {
       const { bytes, cut } = await firstBytes(source, TEXT_PREVIEW);
@@ -846,11 +880,76 @@ function closeViewer() { // also stops a video, the frame and a download on its 
   clearTimeout(frameView?.slow);
   frameView = null;
   $("viewer-body").replaceChildren();
+  if (history.state?.viewer) history.back(); // closed some other way: take its step out again
 }
-async function freshUrl(a) {
+// Pinch, double tap, wheel or click to zoom in and out; drag to look around, or
+// sideways to the next image when not zoomed in. A tap beside the image closes.
+const MAX_ZOOM = 6;
+function zoomable(stage, img, go) {
+  const on = new Map(); // the fingers (or mouse button) that are down
+  let s = 1, x = 0, y = 0, moved = false, mouse = false, lastTap = 0, start = null;
+  const draw = (smooth) => {
+    const w = Math.max(0, (img.offsetWidth * s - stage.clientWidth) / 2), h = Math.max(0, (img.offsetHeight * s - stage.clientHeight) / 2);
+    if (s > 1) { x = Math.min(w, Math.max(-w, x)); y = Math.min(h, Math.max(-h, y)); }
+    img.style.transition = smooth ? "transform .18s ease" : "none";
+    img.style.transform = s === 1 && !x ? "" : `translate(${x}px, ${y}px) scale(${s})`;
+    stage.classList.toggle("zoomed", s > 1);
+  };
+  // Zoom, keeping what is under (cx, cy) where it is.
+  const zoom = (to, cx, cy, smooth) => {
+    const r = stage.getBoundingClientRect(), k = Math.min(MAX_ZOOM, Math.max(1, to)) / s;
+    const px = cx - r.left - r.width / 2, py = cy - r.top - r.height / 2;
+    x = px - (px - x) * k; y = py - (py - y) * k; s *= k;
+    if (s < 1.02) { s = 1; x = y = 0; }
+    draw(smooth);
+  };
+  const middle = () => { const p = [...on.values()]; return { x: (p[0].x + p.at(-1).x) / 2, y: (p[0].y + p.at(-1).y) / 2, d: Math.hypot(p[0].x - p.at(-1).x, p[0].y - p.at(-1).y) }; };
+  stage.onpointerdown = (e) => {
+    if (e.button) return;
+    if (!on.size) { moved = false; mouse = e.pointerType === "mouse"; start = { x: e.clientX, y: e.clientY }; } else moved = true;
+    on.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
+  stage.onpointermove = (e) => {
+    if (!on.has(e.pointerId)) return;
+    if (e.pointerType === "mouse" && !e.buttons) { up(e); return; } // let go outside the window
+    const a = middle();
+    on.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const b = middle();
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) moved = true;
+    if (!moved) return;
+    if (on.size > 1) { if (a.d) zoom(s * b.d / a.d, b.x, b.y); if (s > 1) { x += b.x - a.x; y += b.y - a.y; } }
+    else if (s > 1) { x += b.x - a.x; y += b.y - a.y; }
+    else x = e.clientX - start.x;
+    draw();
+  };
+  const up = (e) => {
+    if (!on.delete(e.pointerId) || on.size) return;
+    if (s > 1) return;
+    const dx = x;
+    x = y = 0;
+    if (Math.abs(dx) > 60 && e.type === "pointerup" && go(dx < 0 ? 1 : -1)) return;
+    draw(true);
+  };
+  stage.onpointerup = stage.onpointercancel = up;
+  stage.onclick = (e) => {
+    if (moved) { moved = false; return; }
+    if (e.target !== img) { $("viewer").close(); return; }
+    const twice = e.timeStamp - lastTap < 320;
+    lastTap = twice ? 0 : e.timeStamp;
+    if (mouse || twice) zoom(s > 1 ? 1 : 2.5, e.clientX, e.clientY, true);
+  };
+  stage.onwheel = (e) => { e.preventDefault(); zoom(s * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); };
+  zoomable.key = (key) => {
+    if (key === "ArrowRight") go(1);
+    else if (key === "ArrowLeft") go(-1);
+    else if ("+=-".includes(key)) { const r = stage.getBoundingClientRect(); zoom(s * (key === "-" ? 1 / 1.5 : 1.5), r.left + r.width / 2, r.top + r.height / 2, true); }
+  };
+}
+// `again`: the link looks valid but didn't work, so have it signed anew.
+async function freshUrl(a, again) {
   let u = S.urls.get(a.path);
-  if (!signedUrl(u) || u.exp < Date.now()) { S.urls.delete(a.path); await ensureUrls(); u = S.urls.get(a.path); }
-  if (!signedUrl(u)) throw new Error("no download link");
+  if (again || !signedUrl(u) || u.exp < Date.now()) { await ensureUrls(a.path); u = S.urls.get(a.path); }
+  if (!signedUrl(u) || u.exp < Date.now()) throw new Error("no download link");
   return u.url;
 }
 // At most `max` bytes of a File or a fetch Response, without loading the rest.
@@ -909,10 +1008,12 @@ window.addEventListener("message", (e) => {
   }
 });
 
-// Ask the hub for download links of the shown messages' files that have none.
-async function ensureUrls() {
+// Ask the hub for download links of the shown messages' files that have none,
+// and a new one for `path`.
+async function ensureUrls(path) {
   const now = Date.now();
   const missing = (a) => {
+    if (a.path === path) return true;
     if (S.media.has(a.path) && !a.mime.startsWith("audio/")) return false; // audio has a 下載 link to keep fresh
     const u = S.urls.get(a.path);
     return !u || u.exp - now < (u.failed ? 0 : 5 * 60 * 1000);
@@ -942,6 +1043,7 @@ function renderFiles() {
   for (const [f, u] of thumbs) if (!S.files.includes(f)) { URL.revokeObjectURL(u); thumbs.delete(f); }
   const box = $("attach-list");
   box.hidden = !S.files.length;
+  const picked = () => S.files.filter((f) => kindOf(storedType(f), f.name) === "image").map((f) => ({ name: f.name, size: f.size, kind: "image", file: f }));
   box.replaceChildren(...S.files.map((f) => {
     const kind = kindOf(storedType(f), f.name);
     const icon = () => fileIcon(f.name, kind, " shot");
@@ -951,7 +1053,7 @@ function renderFiles() {
     const inside = [shot, el("span", { class: "label" }, el("span", {}, f.name), el("span", { class: "muted" }, mb(f.size)))];
     return el("div", { class: "tile", title: f.name },
       kind === "file" ? el("div", { class: "open" }, inside)
-        : el("button", { type: "button", class: "open", "aria-label": `預覽 ${f.name}`, onclick: () => openViewer({ name: f.name, size: f.size, kind, file: f }) }, inside),
+        : el("button", { type: "button", class: "open", "aria-label": `預覽 ${f.name}`, onclick: () => openViewer({ name: f.name, size: f.size, kind, file: f, set: kind === "image" ? picked() : [] }) }, inside),
       el("button", { type: "button", class: "x", title: `移除 ${f.name}`, "aria-label": `移除 ${f.name}`,
         onclick: () => { S.files = S.files.filter((x) => x !== f); renderFiles(); } }, "×"));
   }));
@@ -1526,6 +1628,9 @@ $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
 $("viewer-close").addEventListener("click", () => $("viewer").close());
 $("viewer").addEventListener("close", closeViewer);
+$("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
+if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
+window.addEventListener("popstate", () => { if ($("viewer").open && !history.state?.viewer) $("viewer").close(); });
 $("body").addEventListener("input", fitBody);
 $("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
 $("new-channel").addEventListener("submit", newChannel);

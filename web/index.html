@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#191a2e">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
 <section id="loading" class="center-note">載入中…</section>
@@ -205,12 +205,12 @@
 <dialog id="viewer" aria-labelledby="viewer-name">
   <div id="viewer-head">
     <button id="viewer-close" type="button" class="icon-btn" aria-label="關閉預覽"><span class="i i-back"></span></button>
-    <div id="viewer-title"><b id="viewer-name"></b><span id="viewer-size" class="muted small"></span></div>
+    <div id="viewer-title" aria-live="polite"><b id="viewer-name"></b><span id="viewer-size" class="muted small"></span></div>
     <a id="viewer-download" class="btn" target="_blank" rel="noopener noreferrer" hidden>下載</a>
   </div>
   <div id="viewer-body"></div>
 </dialog>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="app.js?v=23"></script>
+<script type="module" src="app.js?v=24"></script>
 </body>
 </html>
