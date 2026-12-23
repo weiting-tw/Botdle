@@ -62,7 +62,7 @@ const said = (id, ago, attachments) => ({ id, workspace_id: WS, channel_id: "ch1
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "other", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: "a1", handle: "scout", display_name: "Scout", workspace_id: WS }],
-  connectors: [], channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }],
+  connectors: [{ id: "k1", agent_id: "a1", workspace_id: WS, status: "offline", last_heartbeat_at: iso(9000), last_poll_at: iso(9000), created_at: iso(99999) }], channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }],
   messages: [said("first", 90, [file("plan.txt", "text/plain"), file("notes.txt", "text/plain")]), said("second", 60, [file("a.png", "image/png"), file("b.png", "image/png")])],
   message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
 };
@@ -91,6 +91,7 @@ fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
+localStorage.setItem("botdle.folded", "bots"); // from the last visit
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
 authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(400);
@@ -103,6 +104,24 @@ const text = () => $("viewer-body").textContent;
 const place = () => !viewer.open ? "closed" : modal.has(viewer) ? "over" : "beside";
 const left = () => body.contains("side-drawer") ? (body.contains("menu-open") ? "drawer, open" : "drawer") : body.contains("side-off") ? "away" : "column";
 const focus = () => document.activeElement?.id || document.activeElement?.dataset?.file || document.activeElement?.tagName;
+
+// --- folding the channels and the bots
+const fold = (id) => $(`${id}-fold`), isFolded = (id) => fold(id).getAttribute("aria-expanded") === "false";
+const names = () => [...document.querySelectorAll("#channels .cname")].map((n) => n.textContent).join();
+check("a list folded last time starts folded, the other doesn't", isFolded("bots") && !$("bots").children.length && !isFolded("channels") && names() === "general,other", names());
+check("its heading says how many there are and that one isn't working", fold("bots").textContent.replace(/\s+/g, "") === "Bot1·1個有狀況", fold("bots").textContent);
+await press(fold("bots"));
+check("it unfolds, and that is remembered", !isFolded("bots") && $("bots").querySelectorAll(".bot").length === 1 && !fold("bots").querySelector(".fold-note").textContent && localStorage.getItem("botdle.folded") === null);
+await press(fold("channels"));
+check("folded channels leave the one that is open", isFolded("channels") && names() === "general" && localStorage.getItem("botdle.folded") === "channels", names());
+check("the button keeps the focus", focus() === "channels-fold", focus());
+await press($("new-open"));
+check("a channel can still be added, and that doesn't unfold them", $("new-sheet").open && isFolded("channels")); $("new-sheet").close(); await wait();
+check("add is named, and beside its heading", $("new-open").getAttribute("aria-label") === "建立頻道" && $("add-open").title === "新增 bot" && fold("bots").closest(".side-list") === $("add-open").parentElement);
+await press(fold("bots"));
+check("both can be folded", localStorage.getItem("botdle.folded") === "channels bots" && !$("bots").children.length);
+await press(fold("bots")); await press(fold("channels"));
+check("and unfolded", names() === "general,other" && $("bots").children.length === 1 && localStorage.getItem("botdle.folded") === null);
 
 // --- the left side on a computer
 check("the left side is there, with no menu button", left() === "column" && $("menu").hidden, left());

@@ -135,6 +135,7 @@ export default {
     "side.label": "Channels and bots",
     "side.channels": "Channels",
     "side.bots": "Bots",
+    "side.trouble": "{n} not working",
     "side.signout": "Sign out",
     "side.nobots": "No bots yet. Connect your first one.",
     "menu.open": "Open menu",

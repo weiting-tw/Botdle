@@ -307,10 +307,28 @@ function face(handle, h) {
   return el("span", { class: `face f${faceColor(handle)} e${(hash(handle) >>> 4) % 4}${asleep}`, "aria-hidden": "true" }, el("i"), el("i"),
     h ? el("span", { class: `dot ${h.cls}` }) : null);
 }
+// The channels and the bots can each be folded under their heading, which then
+// says how many there are. Remembered on this device.
+const FOLDED = "botdle.folded"; // the ids of the folded lists
+const foldedLists = new Set();
+try { for (const id of (localStorage.getItem(FOLDED) ?? "").split(" ")) if (id) foldedLists.add(id); } catch { /* storage may be blocked */ }
+function showFold(id, count, trouble = 0) {
+  const folded = foldedLists.has(id), b = $(`${id}-fold`);
+  b.setAttribute("aria-expanded", String(!folded));
+  b.querySelector(".fold-note").replaceChildren(...(folded ? [trouble ? `${count} · ` : String(count), trouble ? el("span", { class: "bad" }, t("side.trouble", { n: trouble })) : ""] : []));
+  return folded;
+}
+function toggleFold(id) {
+  if (!foldedLists.delete(id)) foldedLists.add(id);
+  try { if (foldedLists.size) localStorage.setItem(FOLDED, [...foldedLists].join(" ")); else localStorage.removeItem(FOLDED); } catch { /* kept until the page closes */ }
+  if (id === "channels") renderChannels(); else renderBots();
+}
 function renderChannels() {
   const ul = $("channels"); ul.replaceChildren();
+  const folded = showFold("channels", S.channels.length);
   for (const c of S.channels) {
     const on = c.id === S.channelId;
+    if (folded && !on) continue; // where you are stays in sight
     ul.append(el("li", { class: on ? "active" : "", onclick: () => { closeMenu(); openChannel(c.id); } },
       el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name))));
   }
@@ -331,8 +349,10 @@ function botHealth(a) {
 const waitingFor = (c) => S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
 function renderBots() {
   const ul = $("bots"); ul.replaceChildren();
-  if (!S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
-  for (const a of S.agents) {
+  // A bot that stopped working is still noticed. A revoked one was stopped on purpose.
+  const folded = showFold("bots", S.agents.length, S.agents.filter((a) => liveConnector(a.id) && botHealth(a).cls === "bad").length);
+  if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
+  for (const a of folded ? [] : S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);
     const update = S.connectors.some((c) => c.agent_id === a.id && c.status !== "revoked" && outdated(c));
     const pending = main ? waitingFor(main) : 0;
@@ -2080,6 +2100,7 @@ $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidde
 $("connect-other").addEventListener("click", forgetConnect);
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", () => { renderChannelHead(); openSheet("channel-sheet"); });
+for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
 $("add-back").addEventListener("click", () => showAdd("pick"));

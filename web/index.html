@@ -40,12 +40,16 @@
       <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close"><span class="i i-side"></span></button>
     </div>
     <nav id="side-scroll">
-      <h2 data-i18n="side.channels"></h2>
+      <div class="side-list">
+        <h2><button id="channels-fold" type="button" class="fold" aria-expanded="true" aria-controls="channels"><span data-i18n="side.channels"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
+        <button id="new-open" type="button" class="icon-btn side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus"></span></button>
+      </div>
       <ul id="channels"></ul>
-      <button id="new-open" type="button" class="side-add"><span class="i i-plus"></span><span data-i18n="new.title"></span></button>
-      <h2 data-i18n="side.bots"></h2>
+      <div class="side-list">
+        <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
+        <button id="add-open" type="button" class="icon-btn side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus"></span></button>
+      </div>
       <ul id="bots"></ul>
-      <button id="add-open" type="button" class="side-add"><span class="i i-plus"></span><span data-i18n="add.title"></span></button>
     </nav>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
     <div id="side-foot">

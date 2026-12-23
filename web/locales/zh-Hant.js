@@ -135,6 +135,7 @@ export default {
     "side.label": "頻道和 bot",
     "side.channels": "頻道",
     "side.bots": "Bot",
+    "side.trouble": "{n} 個有狀況",
     "side.signout": "登出",
     "side.nobots": "還沒有 bot，接一個進來吧。",
     "menu.open": "打開選單",
