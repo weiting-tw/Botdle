@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=48";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=45";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -476,7 +476,7 @@ function guardToggles(a, layer, channel, mayChange) {
       why && el("span", { class: "help" }, t(why))));
   }));
 }
-const guardNote = () => [el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
+const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
   el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
 const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: S.guard.failed }));
 function guardSection(a) {
@@ -2211,7 +2211,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=48").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=45").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }

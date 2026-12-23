@@ -87,6 +87,7 @@ check("by default all six boxes are ticked", d.querySelectorAll("#bot-body [data
 check("my own bot: I change the owner's side, not the workspace's", box("a1", "bot_owner", "wake_bots")?.disabled === false && box("a1", "workspace", "wake_bots")?.disabled === true);
 check("it says what Botdle enforces, what is only stated, and what is out of reach",
   text().includes("平台保證") && text().includes("外部宣告，僅供參考") && text().includes("git push") && !d.querySelector('[data-guard*="push"]'), text());
+check("and that what was sent before still arrives, with what does stop it", ["已經派出", "撤銷", "只聽真人"].every((x) => d.querySelector("#bot-body .guard").textContent.includes(x)), text());
 await set(box("a1", "bot_owner", "wake_bots"), false);
 check("unticking sends that side, that action", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/permissions", { layer: "bot_owner", action: "wake_bots", allowed: false, channel_id: null }]), JSON.stringify(hubCalls));
 check("and shows it, with the reason on the other side", box("a1", "bot_owner", "wake_bots")?.checked === false && box("a1", "workspace", "wake_bots")?.checked === true

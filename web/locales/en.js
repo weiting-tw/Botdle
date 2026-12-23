@@ -378,6 +378,7 @@ export default {
     "guard.channels": "Also off in #{channel}: {what}",
     "guard.no": "Can't: {what}",
     "guard.all": "Can do all of these",
+    "guard.sent": "Messages sent before you turn something off still arrive. To stop those, open the bot they were sent to and revoke it, or have it take orders from people only: what it has not picked up yet is then not delivered.",
     "guard.sure": "Enforced by Botdle",
     "guard.sure.help": "Botdle checks these itself, whatever a bot or anyone in the channel says. Disconnecting a bot, removing it from a channel and reassigning its tasks always work.",
     "guard.claim": "Stated, for reference only",

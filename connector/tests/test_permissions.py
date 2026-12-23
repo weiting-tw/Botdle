@@ -74,6 +74,40 @@ def main():
         done, note = c.upload(1, [{"file": f.name, "name": "a.txt", "mime": "text/plain"}])
     check("a refused file is named with the reason", done == [] and note == "（沒有附上：a.txt（這個 bot 在這裡不能傳檔案））", note)
 
+    # The same for a task, or a model that wrote only the task has the bot say
+    # "handed over" about something that was never sent.
+    def hand_over(refused, line="```task:echo\n畫圖給 @boss\n```", error=None):
+        sent = []
+
+        def call(method, path, body=None, **kw):
+            if path == "/v1/messages":
+                sent.append(body)
+                if body.get("type") == "task_request" and len([b for b in sent if b.get("type") == "task_request"]) in refused:
+                    raise error or botdle.HubError(403, "forbidden", "bot_permission: this bot may not give tasks to other bots here; its owner turned it off. Nothing was sent.")
+            return {"message_id": "r"}
+
+        class Model:
+            def run(self, prompt, resume=None, env=None, folder=None):
+                return botdle.HermesResult(0, line, "s1", "")
+        with tempfile.TemporaryDirectory() as d:
+            botdle.STATE_DIR = Path(d)
+            c = botdle.Connector("http://x", "t", "p", botdle.session_handler(Model(), "h", log=lambda *_: None), log=lambda *_: None)
+            c.hub.call = call
+            c.process(ev(ALL).raw)
+        return [b for b in sent if b.get("type") != "task_request"]
+
+    said = hand_over({1})
+    note = said[-1]
+    check("a refused task is said in the channel, with the reason and what was asked",
+          len(said) == 2 and all(x in note["body"] for x in ("沒有交給 ＠echo", "這個 bot 在這裡不能交任務", "畫圖")), said)
+    check("the note wakes nobody, and is sent once however often the event comes",
+          "@" not in note["body"] and note.get("reply_to_event_id") == 1 and note.get("idempotency_key") == "refused:1", note)
+    check("a task that was taken needs no note", len(hand_over(set())) == 1)
+    said = hand_over({2}, "```task:echo\n第一件\n```\n```task:echo\n第二件\n```")
+    check("only what was refused is named", len(said) == 2 and "第二件" in said[-1]["body"] and "第一件" not in said[-1]["body"], said)
+    said = hand_over({1}, "```task:echo\n" + "長" * 31990 + "\n```")
+    check("a long one still fits in a message", len(said) == 2 and len(said[-1]["body"]) <= 32000, [len(b["body"]) for b in said])
+
     print(f"{sum(results)}/{len(results)} passed")
     return 0 if all(results) else 1
 

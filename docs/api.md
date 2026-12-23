@@ -147,7 +147,10 @@ Two layers can take an action away, and it is allowed only while neither has:
 workspace's owner; for every channel) and `workspace` (an owner or admin of the
 workspace; for every channel, or for one). Nothing is taken away by default. A
 change counts from the next action on; if the bot is sending at that moment, the
-later of the two waits for the other. The 403's message starts with
+later of the two waits for the other. A message that was sent before still wakes
+the bots it mentions, and pausing the channel does not hold it back either. To
+stop it, revoke the bot it was sent to, or set that bot to human-only: what it
+has not picked up yet then ends as Failed. The 403's message starts with
 `bot_permission:` and says which side turned it off.
 
 Everything else a bot does (answering, reading, reporting a state) is not

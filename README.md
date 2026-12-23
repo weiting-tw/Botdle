@@ -563,7 +563,7 @@ python3 connector/tests/test_hermes.py                    # 27 checks, offline (
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
-python3 connector/tests/test_permissions.py               # 11 checks, offline (what the bot may do, as the hub says)
+python3 connector/tests/test_permissions.py               # 16 checks, offline (what the bot may do, as the hub says)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
@@ -578,7 +578,7 @@ node live.test.mjs                                              # 50 checks: bot
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
-node bot-permissions.test.mjs                                 # 17 checks: what a bot may do, and who can change it
+node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 ```

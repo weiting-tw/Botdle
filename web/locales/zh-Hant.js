@@ -378,6 +378,7 @@ export default {
     "guard.channels": "在 #{channel} 另外關掉了：{what}",
     "guard.no": "不能：{what}",
     "guard.all": "都可以",
+    "guard.sent": "關掉之前已經派出的訊息，對方還是會收到。要攔下來，就到收訊息的那個 bot 的頁面撤銷它，或打開「只聽真人的指令」，它還沒取走的就不會再送。",
     "guard.sure": "平台保證",
     "guard.sure.help": "以上由 Botdle 檢查，bot 或頻道裡的人說什麼都繞不過。撤銷、移出頻道、改派任務隨時都能用，不受影響。",
     "guard.claim": "外部宣告，僅供參考",

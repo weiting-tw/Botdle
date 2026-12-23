@@ -272,6 +272,7 @@ ATTACH_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"
                 ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg",
                 ".wav": "audio/wav", ".flac": "audio/flac", ".pdf": "application/pdf"}
 MAX_FILE = 50 * 1024 * 1024     # the largest file the hub takes, of any type
+MAX_TEXT = 32000                # characters in a message
 
 
 def guess_mime(*names: str) -> str:
@@ -459,14 +460,14 @@ Handler = Callable[[Event, Context], Optional[str]]
 
 
 def refusal(message: str) -> str:
-    """The hub's reason for not taking a file, in the words of the reply note."""
+    """The hub's reason for not taking a file or a task, in the words of the reply note."""
     m = re.search(r"over the (\d+) MB limit", message)
     if m:
         return f"超過 {m.group(1)} MB"
     if "programs and installers" in message:
         return "不能傳程式或安裝檔"
     if message.startswith("bot_permission:"):
-        return "這個 bot 在這裡不能傳檔案"
+        return "這個 bot 在這裡不能" + ("交任務給其他 bot" if "give tasks" in message else "傳檔案")
     return message
 
 
@@ -983,7 +984,10 @@ class Connector:
 
     def send_tasks(self, event_id: int, tasks: list):
         """Tasks for other bots, after the reply so that they can read it. Each
-        is a reply to the same event, so the hub counts its rounds as well."""
+        is a reply to the same event, so the hub counts its rounds as well.
+        The reply may say that they were handed over: what the hub refuses is
+        said in the channel, with the text, so that nobody waits for it."""
+        refused = []
         for i, (handle, text) in enumerate(tasks):
             try:
                 self.hub.call("POST", "/v1/messages", {
@@ -994,6 +998,17 @@ class Connector:
                 if e.status == 401:
                     raise
                 self.log(f"事件 {event_id}：交給 @{handle} 的任務沒有送出：{e}")
+                refused.append(f"沒有交給 ＠{handle}（{refusal(e.message)}）：\n{text}")
+        if refused:
+            note = no_mentions("（更正：有任務沒有送出。）\n\n" + "\n\n".join(refused))
+            try:
+                self.hub.call("POST", "/v1/messages", {
+                    "reply_to_event_id": event_id, "idempotency_key": f"refused:{event_id}",
+                    "body": note if len(note) <= MAX_TEXT else note[:MAX_TEXT - 1] + "…"})
+            except HubError as e:
+                if e.status == 401:
+                    raise
+                self.log(f"事件 {event_id}：沒送出的任務也沒能在頻道說明：{e}")
 
     def close_unanswered(self, ev: Event, said_so: bool):
         """The bot read the message and doesn't answer. Told nothing, the hub
