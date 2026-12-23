@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=32";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=34";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -465,7 +465,7 @@ function renderChannelPanel(ch, inIds, inBots) {
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
   const all = inBots.filter((a) => !a.human_only).length;
-  if (all > 1) chips.append(el("button", { type: "button", class: "all-chip", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all", el("span", { class: "muted" }, all)));
+  if (all > 1) chips.append(el("button", { type: "button", class: "all-chip", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
   for (const a of inBots) {
     const h = botHealth(a);
     chips.append(el("button", { type: "button", title: h.label, onclick: () => mention(a.handle) },
@@ -473,6 +473,7 @@ function renderMentionChips(inBots) {
   }
   chipsEdge();
   renderAllNote();
+  renderPicker();
 }
 // "@all" as the hub reads it. It wakes every bot here but the human-only ones;
 // say so before the message goes out.
@@ -480,7 +481,7 @@ const names = (text, handle) => new RegExp(`(?:^|[^A-Za-z0-9_.])@${handle}(?![A-
 const botsHere = () => S.agents.filter((a) => S.members.some((m) => m.kind === "agent" && m.agent_id === a.id));
 function renderAllNote() {
   const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only);
-  note.hidden = !names($("body").value, "all");
+  note.hidden = !names(halfWidthAt($("body").value), "all");
   if (note.hidden) return;
   const n = here.length - only.length;
   note.textContent = t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
@@ -498,12 +499,81 @@ function fitBody() {
   box.style.height = "auto";
   if (box.value) box.style.height = `${box.scrollHeight}px`;
 }
-function bodyChanged() { fitBody(); renderAllNote(); }
+function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); }
+// The buttons above the box: finish a half-typed name, or put one at the caret.
 function mention(handle) {
-  const box = $("body");
-  if (!new RegExp(`@${handle}(\\s|$)`).test(box.value)) box.value += (box.value && !box.value.endsWith(" ") ? " " : "") + `@${handle} `;
-  bodyChanged();
+  const box = $("body"), at = box.selectionStart, half = halfName(box);
+  if (half) insertMention(handle, half);
+  else if (!names(box.value, handle)) insertMention(handle, { start: at, end: at }, /\S$/.test(box.value.slice(0, at)) ? " " : "");
   box.focus();
+}
+// ---- the list that opens on typing @ ----
+// The @ being typed at the caret, where the hub would read one. A Chinese
+// keyboard may type a full-width ＠; the hub only reads @, so it is swapped.
+const halfWidthAt = (text) => text.replace(/\uFF20([A-Za-z0-9][A-Za-z0-9_-]*)/g, (all, name) => (isName(name) ? `@${name}` : all));
+const isName = (name) => name.toLowerCase() === "all" || botsHere().some((a) => a.handle.toLowerCase() === name.toLowerCase());
+function halfName(box) {
+  const at = box.selectionStart, m = /(?:^|[^A-Za-z0-9_.])[@\uFF20]([^\s@\uFF20]{0,40})$/.exec(box.value.slice(0, at));
+  if (!m || at !== box.selectionEnd) return null;
+  // With the caret inside a whole name, the rest of it is part of it.
+  const rest = /^[A-Za-z0-9_-]*/.exec(box.value.slice(at))[0];
+  return { start: at - m[1].length - 1, end: at + (rest && m[1] && isName(m[1] + rest) ? rest.length : 0), text: m[1].normalize("NFKC").toLowerCase() };
+}
+function insertMention(handle, { start, end }, before = "") {
+  const box = $("body"), after = box.value.slice(end), gap = /^\s/.test(after);
+  box.value = `${box.value.slice(0, start)}${before}@${handle}${gap ? "" : " "}${after}`;
+  const at = start + before.length + handle.length + 2;
+  box.setSelectionRange(at, at);
+  bodyChanged();
+}
+// Who can be picked: all, then the bots of this channel, those that answer now first.
+function candidates(text) {
+  const here = botsHere(), wakes = here.filter((a) => !a.human_only).length;
+  const bots = here.map((a) => ({ handle: a.handle, name: a.display_name, only: a.human_only, h: botHealth(a) })).sort((a, b) => b.h.online - a.h.online);
+  const starts = (c) => c.handle.toLowerCase().startsWith(text);
+  return [...(wakes > 1 ? [{ handle: "all", wakes }] : []), ...bots]
+    .filter((c) => starts(c) || (c.name && (c.handle.toLowerCase().includes(text) || c.name.toLowerCase().includes(text))))
+    .sort((a, b) => starts(b) - starts(a));
+}
+const picker = { half: null, found: [], on: 0, closed: null, drawn: "" };
+function closePicker() { picker.half = null; picker.drawn = ""; $("mention-list").hidden = true; $("body").removeAttribute("aria-activedescendant"); }
+function renderPicker() {
+  const box = $("body"), half = document.activeElement === box ? halfName(box) : null;
+  if (half?.start !== picker.closed) picker.closed = null; // Esc closes it for one @ only
+  const found = half && picker.closed === null ? candidates(half.text) : [];
+  if (!found.length) return closePicker();
+  const same = picker.half?.start === half.start && picker.half.text === half.text;
+  const was = same ? picker.found[picker.on]?.handle : null;
+  Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => c.handle === was)) });
+  // Drawn again only when something changed, so that a refresh can't take away the row being tapped.
+  const drawn = JSON.stringify([lang, found]);
+  if (drawn !== picker.drawn) {
+    picker.drawn = drawn;
+    $("mention-list").replaceChildren(...found.map((c, i) => el("div", { role: "option", id: `mention-${i}`, "data-handle": c.handle, onclick: () => insertMention(c.handle, picker.half) },
+      c.h ? face(c.handle, c.h) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
+      el("span", { class: "who" }, el("b", {}, c.name ?? "@all"), c.h ? el("span", { class: "muted" }, `@${c.handle}`) : null),
+      c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
+      el("span", { class: "muted" }, c.h ? c.h.label : t("mention.all", { n: c.wakes })))));
+  }
+  $("mention-list").hidden = false;
+  pickRow(picker.on);
+}
+function pickRow(i) {
+  picker.on = (i + picker.found.length) % picker.found.length;
+  for (const [n, row] of [...$("mention-list").children].entries()) row.setAttribute("aria-selected", String(n === picker.on));
+  const row = $("mention-list").children[picker.on];
+  $("body").setAttribute("aria-activedescendant", row.id);
+  row.scrollIntoView({ block: "nearest" });
+}
+// Keys while the list is open. true: the key was for the list.
+function pickerKey(e) {
+  if (!picker.half || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.key === "ArrowDown") pickRow(picker.on + 1);
+  else if (e.key === "ArrowUp") pickRow(picker.on - 1);
+  else if (e.key === "Enter" || e.key === "Tab") insertMention(picker.found[picker.on].handle, picker.half);
+  else if (e.key === "Escape") { picker.closed = picker.half.start; closePicker(); }
+  else return false;
+  return true;
 }
 async function saveHopLimit(ch, inp) {
   const n = Math.round(Number(inp.value));
@@ -1315,7 +1385,7 @@ let searching = 0;
 // state: how far the messages are ("" nothing to look for, "busy", "done" or
 // "failed"). on: the id of the row that Enter chooses. keep: the panel was left
 // for one of several messages, so the next time it still shows them.
-const search = { here: false, state: "", more: false, why: null, on: null, keep: false, rows: new Map() };
+const search = { here: false, state: "", more: false, why: null, on: null, keep: false, caret: null, rows: new Map() };
 const typed = () => $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
 const channelName = (id = S.channelId) => S.channels.find((c) => c.id === id)?.name ?? "";
 // A finger presses the row it wants; the keyboard's search key then only
@@ -1324,9 +1394,17 @@ const touch = !!globalThis.matchMedia?.("(hover: none)").matches;
 function openSearch() {
   if (!search.keep) clearSearch();
   search.keep = false;
+  const box = $("body");
+  search.caret = document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
   openSheet("search-sheet");
   $("search-text").focus(); $("search-text").select();
   runSearch(); // again: there may be new messages, or another channel is open
+}
+// Closing gives the message box its focus back, but in Chrome the caret can
+// land at the start of the text.
+function caretBack() {
+  if (search.caret) $("body").setSelectionRange(...search.caret);
+  search.caret = null;
 }
 function clearSearch() {
   clearTimeout(searchSoon.t);
@@ -1404,7 +1482,7 @@ function choose(id) {
   const run = search.rows.get(id);
   if (!run) return;
   search.keep = id.startsWith("hit-m-");
-  closeSheet("search-sheet"); closeMenu();
+  closeSheet("search-sheet"); caretBack(); closeMenu();
   run();
 }
 function group(id, title, rows, note) {
@@ -1520,7 +1598,7 @@ function searchShortcut(e) {
 // ---------------------------------------------------------------------------
 async function send(e) {
   e.preventDefault();
-  const body = $("body").value.trim();
+  const body = halfWidthAt($("body").value).trim();
   const files = S.files.slice(), replyTo = S.replyTo, channel_id = S.channelId; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || S.sending) return;
   const btn = $("send-btn");
@@ -1849,7 +1927,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=32").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=34").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
@@ -1944,7 +2022,16 @@ $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector("
 if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
 window.addEventListener("popstate", () => { if ($("viewer").open && !history.state?.viewer) $("viewer").close(); });
 $("body").addEventListener("input", bodyChanged);
-$("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
+$("body").addEventListener("keydown", (e) => {
+  if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
+  if (pickerKey(e)) e.preventDefault();
+  else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); }
+});
+$("body").addEventListener("compositionend", bodyChanged);
+$("body").addEventListener("click", renderPicker);
+$("body").addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) renderPicker(); });
+$("body").addEventListener("blur", closePicker);
+$("mention-list").addEventListener("mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
 $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
@@ -1979,6 +2066,7 @@ $("search-here").addEventListener("click", () => setScope(true));
 $("search-clear").addEventListener("click", () => { emptySearch(); $("search-text").focus(); });
 $("search-close").addEventListener("click", () => closeSheet("search-sheet"));
 $("search-sheet").addEventListener("click", (e) => { if (e.target === $("search-sheet")) closeSheet("search-sheet"); });
+$("search-sheet").addEventListener("close", caretBack);
 $("search-sheet").addEventListener("keydown", searchKey);
 // Pressing something here leaves the cursor in the box, and a phone's keyboard as it was.
 $("search-sheet").addEventListener("mousedown", (e) => { if (e.target.closest("button, .hit")) e.preventDefault(); });

@@ -194,6 +194,8 @@ export default {
     "search.count": { one: "{n} result", other: "{n} results" },
     "search.more": { one: "Showing the newest {n}. Add a word to narrow it down.", other: "Showing the newest {n}. Add a word to narrow it down." },
     "search.failed": "Search failed: {why}",
+    "mention.list": "Bots to mention",
+    "mention.all": { one: "wakes {n} bot", other: "wakes {n} bots" },
     "all.wakes": { one: "@all wakes {n} bot in this channel.", other: "@all wakes {n} bots in this channel." },
     "all.nobody": "There's no bot in this channel that @all can wake.",
     "all.only": " Mention {who} by name: only a direct mention from a person wakes it.",

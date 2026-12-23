@@ -207,7 +207,7 @@ check("a reply begun in the other channel is dropped, its @ too", $("reply-to").
 check("no @all where there are not two bots to wake", ![...$("mention-chips").children].some((b) => b.textContent.includes("@all")));
 await go("general");
 const chip = [...$("mention-chips").children].find((b) => b.textContent.includes("@all"));
-check("@all is offered first, with how many it wakes", chip && chip === $("mention-chips").firstElementChild && chip.textContent.includes("2"), $("mention-chips").textContent);
+check("@all is offered first, in those words only", chip && chip === $("mention-chips").firstElementChild && chip.textContent === "@all", $("mention-chips").textContent);
 type("body", ""); chip.click();
 check("tapping it writes it", $("body").value === "@all ", $("body").value);
 check("before sending: how many it wakes and who has to be named", !$("all-note").hidden && $("all-note").textContent.includes("2") && $("all-note").textContent.includes("@boss"), $("all-note").textContent);
@@ -271,6 +271,9 @@ check("a bot that is not in this channel: its page", $("bot-sheet").open && $("b
 await go("general"); type("body", "");
 open(); await find("orca"); rows("b")[0].click();
 check("a bot of this channel: its @ goes into the box", !$("bot-sheet").open && $("body").value === "@orca " && w.document.activeElement === $("body"), $("body").value); type("body", "");
+type("body", "早安，看一下"); $("body").focus(); $("body").setSelectionRange(2, 2);
+open(); await find("orca"); $("body").setSelectionRange(0, 0); rows("b")[0].click(); // what Chrome does to the caret
+check("where the caret was, not at the start", $("body").value.replace(/\s+/g, " ") === "早安 @orca ，看一下", $("body").value); type("body", "");
 open(); await find("orca"); const view = rows("b")[0].parentElement.querySelector("button");
 press("Enter", {}, view);
 check("the keys on its button are for the button", $("search-sheet").open && $("body").value === "");

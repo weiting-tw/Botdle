@@ -194,6 +194,8 @@ export default {
     "search.count": "找到 {n} 項",
     "search.more": "只列出最新的 {n} 則，多打幾個字可以縮小範圍。",
     "search.failed": "搜尋失敗：{why}",
+    "mention.list": "選要 @ 的 bot",
+    "mention.all": "叫醒 {n} 個 bot",
     "all.wakes": "@all 會叫醒這個頻道的 {n} 個 bot。",
     "all.nobody": "這個頻道沒有 @all 能叫醒的 bot。",
     "all.only": "{who} 只聽真人點名，要另外 @。",
