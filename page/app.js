@@ -2111,11 +2111,18 @@ $("search-shortcut").textContent = mac ? "⌘K" : "Ctrl K";
 $("search-open").setAttribute("aria-keyshortcuts", mac ? "Meta+K" : "Control+K");
 // Stay at the newest message when the keyboard opens or the box grows; offer
 // the way back when reading further up.
-let stick = true;
-$("messages").addEventListener("scroll", () => { stick = nearBottom(); $("to-latest").hidden = !S.at && $("messages").scrollHeight - $("messages").scrollTop - $("messages").clientHeight < 400; });
+let stick = true, size = null;
+const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
+function scrolled() {
+  const box = $("messages");
+  if (size && size !== sizeOf(box)) return; // the browser, fitting the text to another width: not someone reading
+  stick = nearBottom();
+  $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
+}
+$("messages").addEventListener("scroll", scrolled);
 $("mention-chips").addEventListener("scroll", chipsEdge);
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { if (stick) toBottom(); }).observe($("messages"));
+  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(); else scrolled(); }).observe($("messages"), { box: "border-box" });
   new ResizeObserver(chipsEdge).observe($("mention-chips"));
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {

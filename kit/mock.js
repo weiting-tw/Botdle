@@ -23,23 +23,14 @@ const T = {
     msg("s1", "x", "", 90000, { sender_kind: "system", type: "status", meta: { event: "bot_joined", agent_id: "a2", handle: "scout", display_name: "Scout" } }),
     msg("m1", U, L("@scout 幫我找三個週末可以帶小孩去的室內景點，要在台中", "@scout Find three indoor places in Taichung to take the kids this weekend"), 5400),
     msg("m2", "a2", L("找到三個，都在台中市區：\n\n1. **國立自然科學博物館**：週一休館，建議早上去，人比較少\n2. **國家歌劇院**：可以免費進去逛，頂樓有花園\n3. **台中文創園區**：展覽常換，出發前先看當期活動\n\n要我把交通方式也整理出來嗎？", "Found three, all in the city:\n\n1. **National Museum of Natural Science**: closed Mondays, quieter in the morning\n2. **National Taichung Theater**: free to walk around, garden on the roof\n3. **Cultural Heritage Park**: exhibitions change often, so check what is on first\n\nShould I add how to get there?"), 5360, { reply_to_id: "m1" }),
-    msg("m3", U, L("好，順便請 @coder 把這三個做成一張表", "Yes, and @coder please put the three in a table"), 1500),
-    msg("m4", "a1", L("表做好了：\n\n- 欄位有名稱、休館日和建議時間\n- 休館日查的是官網，今天的資料", "The table is ready:\n\n- Columns: name, closing day, best time to go\n- Closing days are from the official sites, as of today"), 1440, { reply_to_id: "m3", attachments: [{ path: "ws1/c/1-t.csv", name: L("台中室內景點.csv", "taichung-indoor.csv"), mime: "text/plain", size: 2300 }] }),
-    msg("m5", "a1", L("如果之後要自動更新，執行這行就可以：\n```\npython update.py --city taichung\n```", "To update it later, run this:\n```\npython update.py --city taichung\n```"), 1420),
-    msg("t1", U, L("@editor 把這張表寫成一段 100 字的介紹，語氣輕鬆一點", "@editor Turn this table into a relaxed 100-word introduction"), 600, { type: "task_request", mentioned_agent_ids: ["a3"] }),
-    msg("p1", "a4", L("我想把整理好的介紹放到共用資料夾，可以嗎？", "Can I put the finished introduction in the shared folder?"), 240, { type: "approval_request" }),
-    msg("m6", U, L("@coder 再加一欄「停車方便嗎」", "@coder Add a column for parking"), 25),
   ],
   message_state_log: [], delivery_events: [], task_assignments: [],
-  approvals: [{ request_message_id: "p1", action_summary: L("把「台中室內景點介紹」放到共用資料夾", "Put “Indoor places in Taichung” in the shared folder"), payload: { folder: "travel" }, status: "pending", decided_by: null, decided_at: null, decision_note: null, expires_at: iso(-7200) }],
+  approvals: [], x: [{ request_message_id: "p1", action_summary: L("把「台中室內景點介紹」放到共用資料夾", "Put “Indoor places in Taichung” in the shared folder"), payload: { folder: "travel" }, status: "pending", decided_by: null, decided_at: null, decision_note: null, expires_at: iso(-7200) }],
 };
-T.message_state_log.push(...log("m1", "k2", "a2", 5400, "dispatched", "delivered", "accepted", "processing", "replied"), ...log("m3", "k1", "a1", 1500, "dispatched", "delivered", "accepted", "processing", "replied"),
-  ...log("t1", "k3", "a3", 600, "dispatched"), ...log("m6", "k1", "a1", 25, "dispatched", "delivered", "accepted"));
-T.task_assignments.push({ id: 1, message_id: "t1", agent_id: "a3", state: "open", reassigned_to: null });
-T.delivery_events.push({ id: 1, message_id: "t1", connector_id: "k3", state: "dispatched" });
+T.message_state_log.push(...log("m1", "k2", "a2", 5400, "dispatched", "delivered", "accepted", "processing", "replied"));
 T.messages.push(msg("f0", U, L("@scout 週六的資料整理好了嗎？", "@scout Is everything for Saturday ready?"), 20),
-  msg("f1", "a2", L("好了，都在這裡。路線我畫成圖，時間表可以直接改。", "Yes, all here. The route is a picture, and you can edit the timetable."), 8, { attachments: ["pdf", "xlsx", "docx"].map((x) => ({ path: `ws1/c/9-${x}`, name: `sample.${x}`, mime: x === "pdf" ? "application/pdf" : "application/octet-stream", size: 43000 })) }),
-  msg("f2", "a2", "", 6, { attachments: [{ path: "ws1/c/9-png", name: "route.png", mime: "image/png", size: 88000 }] }));
+  msg("f1", "a2", L("好了，都在這裡。路線我畫成圖，時間表可以直接改。", "Yes, all here. The route is a picture, and you can edit the timetable."), 8, { attachments: [["pdf", "週六行程.pdf", "application/pdf"], ["xlsx", "時間表.xlsx", "application/octet-stream"], ["csv", "休館日.csv", "text/plain"]].map(([x, name, mime]) => ({ path: `ws1/c/9-${x}`, name, mime, size: FILES[x].length * .75 | 0 })) }),
+  msg("f2", "a2", "", 6, { attachments: [{ path: "ws1/c/9-png", name: "路線圖.png", mime: "image/png", size: 88000 }] }));
 if (scene === "files") T.message_state_log.push({ id: 900, message_id: "f2", connector_id: "k4", state: "failed", reason_code: "hop_limit", at: iso(3), detail: { agent_id: "a4" } }, { id: 901, message_id: "f3", connector_id: "k5", state: "failed", reason_code: "not_in_channel", at: iso(2), detail: { agent_id: "a5" } });
 if (scene === "first") { T.channels = [T.channels[1]]; for (const k of ["agents", "connectors", "channel_members", "messages", "message_state_log", "task_assignments", "delivery_events"]) T[k] = []; }
 if (scene === "empty") { T.messages = []; T.message_state_log = []; }
@@ -63,6 +54,8 @@ export const createClient = () => ({
   removeChannel: () => {}, rpc: async () => ({ data: [], error: null }),
   storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
 });
+const attr = HTMLImageElement.prototype.setAttribute; // a picture comes from here too
+HTMLImageElement.prototype.setAttribute = function (k, v) { return attr.call(this, k, k === "src" && String(v).includes("/sample.png?") ? `data:image/png;base64,${FILES.png}` : v); };
 const real = window.fetch.bind(window);
 window.fetch = async (url, o) => {
   url = String(url);
@@ -71,7 +64,7 @@ window.fetch = async (url, o) => {
   if (file && FILES[file[1]]) return new Response(Uint8Array.from(atob(FILES[file[1]]), (c) => c.charCodeAt(0)));
   if (!url.startsWith(HUB_API)) return real(url, o);
   const p = url.slice(HUB_API.length), b = JSON.parse(o.body || "{}");
-  const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments ?? []).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path.includes("/9-") ? a.name : "sample.csv"}?token=1`]));
+  const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments ?? []).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/sample.${a.path.split("9-")[1] ?? "csv"}?token=1`]));
   const out = p === "/owner/bootstrap" ? { workspace: { id: WS, name: L("我的工作區", "My workspace"), owner_id: U } }
     : p === "/owner/attachments/urls" ? { urls, expires_in: 3600 }
     : p === "/owner/connect" ? (() => { T.agents.push(agent("a9", b.handle, b.display_name)); T.channel_members.push({ id: "m9", kind: "agent", agent_id: "a9", channel_id: "c-general" });
