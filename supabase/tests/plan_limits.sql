@@ -429,6 +429,7 @@ begin
   if private.plan_block(w.id) is distinct from 'connections' or pg_temp.task_state(msg, w.id) <> 'plan_paused' or pg_temp.ev(msg, w.id) is not null
      or pg_temp.pause(w.id) is distinct from 'connections' or got not like '55000 plan_limit%this bot needs 1%' then
     failures := failures || format('one with a webhook does not: it gets no task it could not fetch, and the page says why (%s, %s, %s)', private.plan_block(w.id), pg_temp.task_state(msg, w.id), got); end if;
+  perform pg_temp.back(e.conn, '1 minute');   -- its last poll was 25 s ago: too soon for a polling bot
   checks := checks + 1;
   if pg_temp.poll(e.tok) <> 'ok' or private.plan_block(e.id) is not null or private.plan_block(a.id) is not null then failures := failures || 'and the bots that are there are not pushed out'::text; end if;
   -- Two wait and there is room for one: that one gets in.
