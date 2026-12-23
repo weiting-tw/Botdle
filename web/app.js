@@ -264,7 +264,7 @@ function chainFor(msg) {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
         if (fix) cls = "now stuck";
-        hint = fix ? el("span", {}, `卡在 bot 那邊：${fix.text}`, fix.cmd ? [el("code", {}, fix.cmd), copyChip(fix.cmd, "指令")] : null, "它上線後會自動收到這則。")
+        hint = fix ? el("span", {}, `卡在 bot 那邊：${fix.text}`, fix.cmd ? cmdRow(fix.cmd) : null, "它上線後會自動收到這則。")
           : conn && isMcp(conn) ? `它用 MCP 連，要等它自己來讀訊息時才會收到這則。上次來：${lastSeen(conn)}。`
           : conn && isVisitor(conn) ? `它會定時來收訊息，下次來就會收到這則。上次來收：${lastSeen(conn)}${every ? `，和再前一次隔了 ${everyText(every)}` : ""}。`
           : `等 bot 來取${every ? `（它約每 ${everyText(every)}檢查一次）` : ""}。`;
@@ -317,6 +317,7 @@ function renderChannels() {
       el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name))));
   }
 }
+const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "指令"));
 function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", onclick: () => copyText(text, what, b) }, "複製");
   return b;
@@ -374,16 +375,16 @@ function renderBotSheet() {
   const fix = main ? fixFor(main, a.handle) : { text: revokedCount
     ? "連線已撤銷。要再用它，就到「新增 bot」用同一個 @名字 拿一組新連線碼。"
     : "還沒連上：把「新增 bot」給的那段話貼給它。", cmd: null };
-  if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? el("code", {}, fix.cmd) : null, fix.cmd ? copyChip(fix.cmd, "指令") : null));
+  if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
   if (old) box.push(el("div", { class: "fix update" },
     el("div", {}, el("b", {}, `有新版 ${latestVersion.join(".")}`), "。在它那台機器執行這行就會更新並重新啟動，不用新的連線碼："),
-    el("code", {}, updateCmd()), copyChip(updateCmd(), "指令")));
+    cmdRow(updateCmd())));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
   const manage = el("div", { class: "section manage" }, el("h3", {}, "連線"));
   for (const c of live) {
     manage.append(el("div", { class: "conn" },
-      el("span", { class: "muted small" }, `連線 ${String(c.id).slice(0, 8)}${c.version ? ` · 版本 ${c.version}` : ""}${c.paired_at ? ` · ${ago(c.paired_at)}連上` : ""}`),
+      el("div", { class: "muted small" }, el("span", {}, `連線 ${String(c.id).slice(0, 8)}${c.paired_at ? ` · ${ago(c.paired_at)}連上` : ""}`), c.version && el("span", {}, `版本 ${c.version}`)),
       el("button", { class: "danger", type: "button", onclick: () => revoke(c, a) }, "撤銷")));
   }
   if (live.length) {
@@ -1345,7 +1346,7 @@ function renderConnectStatus() {
   if (h.notStarted) {
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, `@${c.handle} 拿到憑證了，但程式還沒跑起來`),
-      "所以現在 @ 它不會回。請它在那台機器執行（或重裝時加 --autostart）：", el("code", {}, runCmd(c.handle)), copyChip(runCmd(c.handle), "指令"));
+      "所以現在 @ 它不會回。請它在那台機器執行（或重裝時加 --autostart）：", cmdRow(runCmd(c.handle)));
     return;
   }
   box.classList.add("ok");
