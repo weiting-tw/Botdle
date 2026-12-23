@@ -30,6 +30,10 @@ size(art, "clientWidth", 390);
 const props = () => art.querySelectorAll(".prop").length;
 const x = (el) => parseFloat(el.style.translate) || 0;
 
+// The words come from the real language files, in Chinese whatever this computer speaks.
+Object.assign(globalThis, { location: w.location, localStorage: w.localStorage, history: w.history });
+localStorage.setItem("botdle.lang", "zh-Hant");
+const { setLang } = await import(dir + fs.readFileSync(dir + "home.js", "utf8").match(/i18n\.js\?v=\d+/)[0]);
 const home = await import(dir + "home.js");
 check("five bots on the page, hidden from screen readers", row.length === 5 && art.getAttribute("aria-hidden") === "true");
 // The menu's list of bots uses .bot as well, and other parts .done: what is meant for this row must say so.
@@ -72,6 +76,9 @@ check("with an address filled in it stays quiet", props() === 0);
 email.value = "";
 email.dispatchEvent(new w.Event("focusout", { bubbles: true })); await sleep(4000);
 check("left empty, it goes on", art.classList.contains("live") && props() > 0);
+
+home.stop(); setLang("en"); home.start(art, card); seen.clear(); await watch(9000);
+check("in English they speak English", [...seen].some((s) => /^@\w+ [A-Z]/.test(s)) && ![...seen].some((s) => /[\u3000-\u9fff\uff00-\uffef]/.test(s)));
 
 home.stop();
 check("signed in: all cleared away", props() === 0 && !art.classList.contains("live") && row.every((el) => !x(el)));

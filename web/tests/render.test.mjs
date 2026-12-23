@@ -91,6 +91,11 @@ let src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";');
 src = src.replace("setInterval(", "(() => {})(");
+// The words come from the real language files, in Chinese whatever this computer speaks.
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
+localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
@@ -398,7 +403,9 @@ frame.contentWindow.postMessage = (...a) => handed.push(a);
 { const e = new w.Event("message"); Object.defineProperty(e, "source", { value: w }); Object.defineProperty(e, "data", { value: { botdle: "pdf", type: "ready" } }); w.dispatchEvent(e); }
 check("a message from another window gets no file", handed.length === 0);
 fromFrame(frame, { type: "ready" });
-check("the frame gets the bytes, and only the bytes", handed.length === 1 && Object.keys(handed[0][0]).join() === "bytes"
+const zh = (await import(path.join(tmp, "locales/zh-Hant.js"))).default.text;
+check("the frame gets the bytes and the words to show, nothing else", handed.length === 1 && Object.keys(handed[0][0]).join() === "bytes,lang,text" && handed[0][0].lang === "zh-Hant"
+  && Object.entries(handed[0][0].text).every(([k, v]) => zh[`pdf.${k}`] === v)
   && new TextDecoder().decode(handed[0][0].bytes) === "%PDF-1.7 fake", JSON.stringify(handed));
 fromFrame(frame, { type: "shown" });
 check("the loading note goes once a page is drawn", !vbody.textContent.includes("載入") && vbody.contains(frame));
@@ -651,6 +658,33 @@ check("a picked file the browser can't show says it can still be sent", vbody.te
 viewer.close();
 pick(new File([new Uint8Array((25 << 20) + 1)], "long.mp3", { type: "audio/mpeg" }));
 check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
+
+// --- another language, picked in the side menu while the page is in use
+const picker = d.querySelector("#sidebar [data-lang]");
+const pickLang = (code) => { picker.value = code; picker.dispatchEvent(new w.Event("change")); };
+check("the picker offers the device's language and every language by its own name", [...picker.children].map((o) => o.textContent).join() === "跟著裝置（English）,繁體中文,English", picker.textContent);
+d.getElementById("body").value = "half a sentence";
+sheet("echo2"); d.getElementById("bot-sheet").open = false; sheet("orca"); d.getElementById("channel-gear").click(); d.getElementById("add-open").click();
+pickLang("en");
+// Everything the page says itself, with the texts for screen readers and tooltips; what people and bots wrote or named is theirs.
+const theirs = new Set(["Echo Bot（內建）", "繁體中文"]);
+for (const list of Object.values(tables)) for (const r of list) for (const k of ["body", "name", "display_name", "action_summary", "decision_note"]) if (r[k]) theirs.add(r[k]);
+for (const m of tables.messages) for (const a of m.attachments ?? []) theirs.add(a.name);
+const ours = (s) => [...theirs].sort((a, b) => b.length - a.length).reduce((x, y) => x.split(y).join(""), s ?? "");
+const leftOver = [];
+const look = (n) => {
+  if (n.classList?.contains("text") || n.localName === "script" || n.localName === "style" || n.classList?.contains("card-about")) return;
+  for (const k of ["title", "aria-label", "placeholder", "alt"]) if (/[\u3000-\u9fff\uff08-\uff5e]/.test(ours(n.getAttribute?.(k)))) leftOver.push(`${k}=${n.getAttribute(k)}`);
+  for (const c of n.childNodes) if (c.childNodes) look(c); else if (/[\u3000-\u9fff\uff08-\uff5e]/.test(ours(c.textContent))) leftOver.push(c.textContent);
+};
+look(d.body);
+check("in English nothing of the page is left in Chinese", !leftOver.length, [...new Set(leftOver)].join(" | "));
+check("English: status, chain, cards and settings", /Online|Offline/.test(d.getElementById("bots").textContent) && d.getElementById("messages").textContent.includes("@echo replied in") && d.getElementById("channel-settings").textContent.includes("Bot-to-bot turns"), d.getElementById("messages").textContent.slice(0, 300));
+check("the page says which language it is in, and the choice is kept", d.documentElement.getAttribute("lang") === "en" || d.documentElement.lang === "en", d.documentElement.lang);
+check("the choice is kept on this device", localStorage.getItem("botdle.lang") === "en");
+check("what was being typed stays", d.getElementById("body").value === "half a sentence");
+pickLang("");
+check("following the device again forgets the choice", localStorage.getItem("botdle.lang") === null);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

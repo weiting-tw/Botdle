@@ -44,6 +44,7 @@ b, strong { font-weight: 650; }
 .i-link { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.700-5.700l-1.5 1.5M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.700 5.700l1.5-1.5%22/%3E%3C/svg%3E"); }
 .i-chat { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 5h14v11h-8l-4 4v-4H5z%22/%3E%3C/svg%3E"); }
 .i-check { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 12.5l4.5 4.5L19 7.5%22/%3E%3C/svg%3E"); }
+.i-globe { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 9h17M3.5 15h17M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18%22/%3E%3C/svg%3E"); }
 
 /* ---- controls ---- */
 button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -91,6 +92,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
+
+/* The language picker: quiet, at the end of the sign-in card and the side menu. */
+.lang { display: flex; align-items: center; justify-self: start; max-width: 100%; color: var(--muted); }
+.lang .i { width: 18px; height: 18px; }
+.lang select { width: auto; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 8px; border-color: transparent; background: none; color: inherit; text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
+#sidebar .lang { flex: none; padding: 4px 10px 4px 20px; color: var(--on-ink-2); } #sidebar .lang option { color: var(--text); }
 
 /* ---- bot faces ---- */
 .face { --s: 36px; --c: #3a4fe0; position: relative; flex: none; display: grid; grid-auto-flow: column; place-content: center; gap: calc(var(--s) * .16); width: var(--s); height: var(--s); border-radius: 32%; background: var(--c); }

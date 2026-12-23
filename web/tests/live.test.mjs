@@ -57,6 +57,11 @@ let src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
   .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
+// The words come from the real language files, in Chinese whatever this computer speaks.
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
+localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
 

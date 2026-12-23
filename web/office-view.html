@@ -10,12 +10,12 @@
      at fixed sizes, whatever the zip claims.
      When the script changes, update its hash in the CSP
      (web/tests/office.test.mjs checks it and prints the right one). -->
-<html lang="zh-Hant">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CBXQ1GdOqnjwexjFXPmd3Ix4Xyc9wD/ynB3Ms/CMWLQ='; style-src 'unsafe-inline'; img-src blob:">
-<title>文件預覽</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Sgqz8Q2fWxpQwditwbR+bD3BeBjDcouiychdLGc3k8I='; style-src 'unsafe-inline'; img-src blob:">
+<title>Botdle</title>
 <style>
   body { margin: 0; background: #e5e5ea; color: #1d1d1f; font: 15px/1.6 system-ui, "Noto Sans TC", sans-serif; overflow-wrap: anywhere; }
   .hint { margin: 0; padding: 6px 12px; font-size: 12px; color: #6e6e73; }
@@ -79,7 +79,10 @@
     n.append(...kids);
     return n;
   };
-  const missing = (what) => el("span", "missing", `（${what}）`);
+  // The texts, in the language of the page: app.js sends them with the file.
+  let text = {};
+  const t = (key, values = {}) => (text[key] ?? "").replace(/\{(\w+)\}/g, (all, k) => values[k] ?? all);
+  const missing = (key) => el("span", "missing", t("missing", { what: t(key) }));
   const STOP = Symbol("enough");
   let items = 0;
   const spend = () => { if (++items > MAX_ITEMS) throw STOP; };
@@ -208,15 +211,15 @@
   }
   async function load(name) {
     let p;
-    try { p = await part(name, MAX_IMAGE); } catch (_) { return { why: "這張圖太大，沒有載入" }; }
-    if (!p) return { why: "圖片不見了" };
+    try { p = await part(name, MAX_IMAGE); } catch (_) { return { why: "image.big" }; }
+    if (!p) return { why: "image.gone" };
     const type = bitmapType(p.bytes);
-    return type ? { url: URL.createObjectURL(new Blob([p.bytes], { type })) } : { why: "這張圖的格式不能預覽" };
+    return type ? { url: URL.createObjectURL(new Blob([p.bytes], { type })) } : { why: "image.format" };
   }
   function picture(blip, rels, widthPx, alt) {
     spend();
     const rel = rels.get(relId(blip, "embed") ?? relId(blip, "id"));
-    if (!rel || rel.external) return missing("外部連結的圖片，沒有載入");
+    if (!rel || rel.external) return missing("image.external");
     const box = el("span", "pic");
     queue.push(async () => {
       if (!shots.has(rel.part)) shots.set(rel.part, load(rel.part));
@@ -225,7 +228,7 @@
       const img = el("img");
       img.alt = alt || "";
       if (widthPx > 0) img.style.width = `${Math.round(widthPx)}px`;
-      img.addEventListener("error", () => box.replaceChildren(missing("這張圖顯示不出來")));
+      img.addEventListener("error", () => box.replaceChildren(missing("image.broken")));
       img.src = url;
       box.replaceChildren(img);
     });
@@ -323,8 +326,8 @@
       const inBox = (x) => boxes.some((b) => b.contains(x));
       const width = int(attr(all(n, "extent")[0], "cx")) / EMU, alt = attr(all(n, "docPr")[0], "descr");
       for (const b of [...all(n, "blip"), ...all(n, "imagedata")]) if (!inBox(b)) to.append(picture(b, rels, width, alt));
-      if (all(n, "chart").length) to.append(missing("圖表，請下載後看"));
-      if (all(n, "relIds").length) to.append(missing("SmartArt 圖形，請下載後看"));
+      if (all(n, "chart").length) to.append(missing("chart"));
+      if (all(n, "relIds").length) to.append(missing("smartart"));
       for (const b of boxes) { const box = el("div", "textbox"); to.append(box); blocks(b, box); }
     }
     function runs(p, to) {
@@ -345,7 +348,7 @@
           else if (k === "br" || k === "cr") span.append(attr(c, "type") === "page" ? el("hr") : el("br"));
           else if (k === "noBreakHyphen") span.append("-");
           else if (k === "drawing" || k === "pict") graphic(c, span);
-          else if (k === "object") span.append(missing("嵌入的檔案，請下載後看"));
+          else if (k === "object") span.append(missing("embedded.file"));
           else if (k === "footnoteReference") { notes.push(attr(c, "id")); span.append(el("sup", "", `[${notes.length}]`)); }
         }
         if (span.childNodes.length) to.append(span);
@@ -366,7 +369,7 @@
           if (li) node.append(body);
           runs(b, body);
         } else if (b.localName === "tbl") table(b, to);
-        else if (b.localName === "altChunk") to.append(missing("嵌入的文件，請下載後看"));
+        else if (b.localName === "altChunk") to.append(missing("embedded.doc"));
       }
     }
     function table(t, to) {
@@ -410,22 +413,22 @@
   }
   function enough(e, to) {
     if (e !== STOP) throw e;
-    to.append(el("p", "notice", "檔案很長，只顯示前面一部分。完整內容請下載。"));
+    to.append(el("p", "notice", t("long")));
   }
 
   // --- PowerPoint --------------------------------------------------------------------
   async function slides(main, out) {
     const root = await xml(main), rels = await relsOf(main);
     const ids = kids(kid(root, "sldIdLst"), "sldId");
-    if (!ids.length) out.append(el("p", "notice", "這份簡報沒有投影片。"));
+    if (!ids.length) out.append(el("p", "notice", t("noslides")));
     const step = Math.max(1, int(attr(kid(root, "sldSz"), "cy"), 6858000) / 16);
     for (let i = 0; i < ids.length; i++) {
       const rel = rels.get(relId(ids[i]));
-      const card = el("section", "slide", el("div", "num", `第 ${i + 1} 頁，共 ${ids.length} 頁`));
+      const card = el("section", "slide", el("div", "num", t("slide", { n: i + 1, total: ids.length })));
       out.append(card);
       const sld = rel && !rel.external ? await xml(rel.part) : null;
-      if (!sld) { card.append(missing("這一頁讀不出來")); continue; }
-      if (attr(sld, "show") === "0") card.firstChild.append("（隱藏的投影片）");
+      if (!sld) { card.append(missing("slide.broken")); continue; }
+      if (attr(sld, "show") === "0") card.firstChild.append(t("slide.hidden"));
       try { await slide(sld, await relsOf(rel.part), card, step); } catch (e) { enough(e, card); return; }
     }
   }
@@ -455,9 +458,9 @@
           const data = rels.get(relId(dgm, "dm"));
           const x = data && !data.external ? await xml(data.part).catch(() => null) : null;
           const lines = all(x, "pt").map((p) => all(p, "t").map((w) => w.textContent).join("")).filter(Boolean);
-          card.append(missing("SmartArt 圖形，只列出文字"));
+          card.append(missing("smartart.text"));
           for (const l of lines) { spend(); card.append(el("p", "li", el("span", "mark", "•"), el("span", "li-body", l))); }
-        } else card.append(missing(all(n, "chart").length ? "圖表，請下載後看" : "嵌入的物件，請下載後看"));
+        } else card.append(missing(all(n, "chart").length ? "chart" : "embedded.object"));
         continue;
       }
       if (n.localName === "pic") {
@@ -570,22 +573,22 @@
       items = 0;
       zip.left = MAX_TOTAL;
       [...tabs.children].forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
-      box.replaceChildren(el("p", "notice", "載入中…"));
+      box.replaceChildren(el("p", "notice", t("loading")));
       const rel = rels.get(relId(sheets[i]));
       const next = el("div");
       try {
-        if (!rel || rel.external || !/worksheet/.test(rel.type)) next.append(el("p", "notice", "這張工作表是圖表，請下載後看。"));
+        if (!rel || rel.external || !/worksheet/.test(rel.type)) next.append(el("p", "notice", t("sheet.chart")));
         else await sheet(rel.part, next, { words, formats, from1904 });
       } catch (e) {
         if (mine !== turn) return;
         if (i === 0 && !show.ok) throw e;
         console.error(e);
-        next.replaceChildren(el("p", "notice", "這張工作表顯示不出來，請下載後看。"));
+        next.replaceChildren(el("p", "notice", t("sheet.broken")));
       }
       if (mine === turn) { box.replaceChildren(...next.childNodes); show.ok = true; }
     }
     sheets.forEach((s, i) => {
-      const b = el("button", "", attr(s, "name") ?? `工作表 ${i + 1}`);
+      const b = el("button", "", attr(s, "name") ?? t("sheet", { n: i + 1 }));
       b.type = "button";
       b.addEventListener("click", () => show(i));
       tabs.append(b);
@@ -625,7 +628,7 @@
       }
       if (cells.size) rows.push({ r, cells });
     }
-    if (!rows.length) { to.append(el("p", "notice", "這張工作表是空的。")); return; }
+    if (!rows.length) { to.append(el("p", "notice", t("sheet.empty"))); return; }
     const index = new Map(rows.map((x, i) => [x.r, i]));
     const spans = new Map(), hidden = new Set();
     for (const m of kids(kid(root, "mergeCells"), "mergeCell").slice(0, 5000)) {
@@ -637,8 +640,8 @@
         for (let c = a.c; c <= right; c++) if (i !== index.get(a.r) || c !== a.c) hidden.add(`${rows[i].r}/${c}`);
       spans.set(`${a.r}/${a.c}`, { wide: right - a.c + 1, tall });
     }
-    if (more || wider) to.append(el("p", "notice", `工作表比較大，只顯示前 ${more ? `${rows.length} 列` : ""}${more && wider ? "、" : ""}${wider ? `${MAX_COLS} 欄` : ""}。完整內容請下載。`));
-    if (kid(root, "drawing")) to.append(el("p", "notice", "這張工作表裡的圖表和圖片不在預覽裡。"));
+    if (more || wider) to.append(el("p", "notice", t(`sheet.${more && wider ? "both" : more ? "rows" : "cols"}`, { rows: rows.length, cols: MAX_COLS })));
+    if (kid(root, "drawing")) to.append(el("p", "notice", t("sheet.drawing")));
     const tab = el("table", "grid"), head = el("tr", "", el("th"));
     for (let c = 1; c <= cols; c++) head.append(el("th", "", letters(c)));
     tab.append(head);
@@ -664,7 +667,7 @@
     const main = byType(await relsOf(""), "officeDocument");
     if (!main || !zip.parts.has(main)) throw bad("invalid");
     const kind = (await xml(main)).localName;
-    out.append(el("p", "hint", "簡易預覽，排版和原檔不同。"));
+    out.append(el("p", "hint", t("simple")));
     if (kind === "document") await word(main, out);
     else if (kind === "presentation") await slides(main, out);
     else if (kind === "workbook") await book(main, out);
@@ -676,6 +679,8 @@
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || started || !(e.data?.bytes instanceof ArrayBuffer)) return;
     started = true;
+    text = e.data.text ?? {};
+    document.documentElement.lang = e.data.lang ?? "";
     open(e.data.bytes).catch((err) => { console.error(err); say("error", err?.code ?? "other"); });
   });
   say("ready");
