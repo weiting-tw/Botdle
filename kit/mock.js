@@ -81,6 +81,10 @@ if (scene === "run" || scene === "runend") {
     msg("r7", "a1", "做好了，欄位有時間、地點和要不要先拿票。", 40, { attachments: [{ path: "ws1/c/1-t.csv", name: "科博館行程.csv", mime: "text/plain", size: 2300 }] })];
   T.message_state_log = [];
 }
+if (scene === "table") {
+  T.messages = [msg("t0", U, "@coder 做成表格", 60), msg("t1", "a1", "做好了：\n\n| 時間 | 地點 | 先拿票 |\n|---|---|---|\n| 9:00 | 恐龍廳 | 不用 |\n| 10:30 | 劇場教室 | 要 |\n| 13:00 | 植物園溫室 | 不用 |\n| 14:30 | 太空劇場 | 要 |\n\n要改再跟我說。", 40), msg("t2", U, "謝謝", 20)];
+  T.message_state_log = [];
+}
 if (scene === "first") { T.channels = [T.channels[1]]; for (const k of ["agents", "connectors", "channel_members", "messages", "message_state_log", "task_assignments", "delivery_events"]) T[k] = []; }
 if (scene === "empty") { T.messages = []; T.message_state_log = []; }
 function from(t) {
