@@ -201,7 +201,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .notice-line .when { margin-left: 6px; }
 .msg { --face: 32px; --gap: 12px; --over: 8px; --under: 6px; --stop: -12px; display: grid; grid-template-columns: var(--face) minmax(0, 1fr); column-gap: var(--gap); }
 .msg > :not(.avatar) { grid-column: 2; min-width: 0; }
-.msg > .avatar { grid-area: 1 / 1; align-self: start; } .msg > .avatar .face { --s: var(--face); }
+.msg > .avatar { grid-area: 1 / 1; align-self: start; } .msg > .avatar .face { --s: var(--face); } .msg > .avatar .person { width: var(--face); height: var(--face); font-size: 14px; }
 /* Beside what is said the face goes down with you as you read, as far as the
    frame goes, with the frame's little corner at its side. --stop is counted from
    the padding of #messages: 8px under the edge. */
@@ -508,7 +508,6 @@ kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--l
   #channel-faces .more { display: grid; place-items: center; min-width: 26px; height: 26px; margin-left: 3px; padding: 0 5px; border-radius: 9px; background: var(--chip); font-size: 12px; line-height: 1; }
   #messages { padding: 16px 16px 20px; }
   .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
-  .msg > .avatar .person { width: 28px; height: 28px; font-size: 14px; }
   .msg:not(.me) > .text { padding-inline: 12px; }
   /* Without a frame the face stands beside the name, and cards and files get the whole width. */
   .msg:not(.me, .talk) > .msg-head { align-self: center; margin-bottom: 0; }
