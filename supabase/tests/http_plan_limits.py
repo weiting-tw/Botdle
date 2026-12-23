@@ -1,0 +1,144 @@
+"""End-to-end check of the plan limits and invite codes over HTTP on a local
+Supabase stack (`supabase start`): what must hold across transactions, so what
+the SQL tests (one transaction, rolled back) can't show. A bot that sends too
+much stays paused, tries at a code are counted although they were refused, and
+bots that come online at the same moment don't share the last unit.
+
+    SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \\
+    PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' \\
+        python3 supabase/tests/http_plan_limits.py
+
+Switches the limits on for the whole scratch database and off again at the end:
+run it alone. Never point it at the hosted project. Standard library only.
+"""
+import os
+import sys
+import threading
+import time
+
+from http_attachment_sweep import sql
+from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, results
+
+
+def rest(method, path, body, user):
+    return call(method, f"{BASE}/rest/v1/{path}", body, user, headers={"apikey": KEY, "Prefer": "return=representation"})
+
+
+def person(name):
+    email = f"plan-{name}-{int(time.time())}-{os.getpid()}@example.test"
+    _, auth = call("POST", BASE + "/auth/v1/signup", {"email": email, "password": "plan-" + os.urandom(6).hex()},
+                   headers={"apikey": KEY})
+    return auth["access_token"], auth["user"]["id"]
+
+
+def owner_call(path, body, user):
+    return call("POST", f"{API}/owner/{path}", body, user)
+
+
+def main():
+    if not KEY or not BASE.startswith(("http://127.0.0.1", "http://localhost")):
+        print("Set SUPABASE_ANON_KEY and a local SUPABASE_URL.")
+        return 2
+
+    owner, owner_id = person("owner")
+    ws = owner_call("bootstrap", {}, owner)[1]["workspace"]["id"]
+    gen = rest("GET", f"channels?workspace_id=eq.{ws}&name=eq.general&select=id", None, owner)[1][0]["id"]
+
+    def bot(handle):
+        r = owner_call("connect", {"workspace_id": ws, "handle": handle, "channel_ids": [gen]}, owner)[1]
+        return exchange(r["connect_code"])[1]["token"], r["agent"]["id"]
+
+    def post(tok, body="x", **more):
+        return call("POST", API + "/v1/messages", {"channel_id": gen, "body": body, **more}, tok)
+
+    def say(user, uid, body="hi"):
+        return rest("POST", "messages", {"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": uid, "body": body}, user)
+
+    def agent(aid):
+        return rest("GET", f"agents?id=eq.{aid}", None, owner)[1][0]
+
+    a, a_id = bot("a")
+    b, b_id = bot("b")
+
+    # --- off
+    check("off: 5 posts, 5 messages, no plan", all(post(a)[0] == 200 for _ in range(5)) and all(say(owner, owner_id)[0] == 201 for _ in range(5))
+          and owner_call("plan", {}, owner)[1] == {"enforced": False} and agent(a_id)["plan_pause"] is None)
+
+    # --- one bot over its rate
+    sql("update private.plan_settings set enforce = true, bot_messages_per_hour = 7, human_messages_per_minute = 8")
+    sent = [post(a)[0] for _ in range(3)]
+    st, r = post(a)
+    check("over its rate a bot is stopped and stays stopped", sent == [200, 200, 200] and st == 429 and "plan_limit" in r["message"]
+          and agent(a_id)["plan_pause"] == "rate", (sent, st, r, agent(a_id)["plan_pause"]))
+    check("the other bot goes on", post(b)[0] == 200 and agent(b_id)["plan_pause"] is None)
+    notes = rest("GET", f"messages?channel_id=eq.{gen}&sender_kind=eq.system&select=meta", None, owner)[1]
+    check("its owner is told once", [n["meta"]["agent_id"] for n in notes if n["meta"].get("event") == "bot_rate_paused"] == [a_id], notes)
+    st, r = call("POST", f"{API}/owner/agents/{a_id}/resume", {}, person("stranger")[0])
+    check("a stranger can't resume it (403)", st == 403, (st, r))
+    st, r = call("POST", f"{API}/owner/agents/{a_id}/resume", {}, owner)
+    check("its owner resumes it", st == 200 and r["resumed"] and post(a)[0] == 200, (st, r))
+    st, r = owner_call("plan", {}, owner)
+    check("the plan shows what was used", st == 200 and r["bot_messages"] == {**r["bot_messages"], "used": 5, "limit": 3000}, r)
+
+    # --- people: 5 before, 3 more, then the limit
+    got = [say(owner, owner_id)[0] for _ in range(3)]
+    st, r = say(owner, owner_id)
+    check("a person is slowed down, not counted", got == [201] * 3 and st >= 400 and "human_rate" in r["message"], (got, st, r))
+    sql("update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60")
+
+    # --- the last units, all at once
+    late = [bot(f"late{i}")[0] for i in range(6)]
+    sql("update private.plan_settings set polling_units = 1")
+    out = []
+    ts = [threading.Thread(target=lambda t=t: out.append(call("POST", API + "/v1/register", {}, t))) for t in late]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    no = [r for st, r in out if st == 409 and "plan_limit" in r["message"]]
+    check("six bots at once: three come online, three are told why", sorted(st for st, _ in out) == [200] * 3 + [409] * 3 and len(no) == 3, out)
+    in_mcp = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_new_messages", "arguments": {}}}
+    st, r = call("POST", MCP, in_mcp, b)
+    check("MCP says why too", st == 200 and r["result"].get("isError") and "plan_limit" in r["result"]["content"][0]["text"], (st, r))
+    sql("update private.plan_settings set polling_units = 0.25")
+
+    # --- invite codes
+    st, r = owner_call("invites/create", {"kind": "trial"}, owner)
+    check("nobody makes codes until it is set up (403)", st == 403, (st, r))
+    sql(f"update private.invite_settings set required_from = now(), admin_workspace_id = '{ws}'")
+    new, new_id = person("new")
+    st, r = owner_call("bootstrap", {}, new)
+    check("a new person needs a code (403)", st == 403 and r["message"].startswith("invite_required"), (st, r))
+    st, r = rest("POST", "workspaces", {"name": "sneaky", "owner_id": new_id}, new)
+    check("also past the api", st == 403 and "invite_required" in str(r), (st, r))
+    st, made = owner_call("invites/create", {"kind": "trial", "count": 2, "label": "press", "max_uses": 5}, owner)
+    check("the owner makes codes", st == 200 and len(made["codes"]) == 2, (st, made))
+    st, r = owner_call("invites/create", {"kind": "trial", "count": "2"}, owner)
+    check("a bad count gets 400", st == 400, (st, r))
+    st, r = owner_call("invites/redeem", {"code": made["codes"][0]["code"]}, new)
+    check("a code lets the person in", st == 200 and r["plan"] == "pro" and owner_call("bootstrap", {}, new)[0] == 200, (st, r))
+    st, r = owner_call("invites/revoke", {"label": "press", "reason": "leaked"}, owner)
+    check("codes are taken back together", st == 200 and r["revoked"] == 2, (st, r))
+    guess, _ = person("guess")
+    st, r = owner_call("invites/redeem", {"code": made["codes"][1]["code"]}, guess)
+    check("then they don't work (409)", st == 409 and r["message"].startswith("invite_revoked"), (st, r))
+    got = [owner_call("invites/redeem", {"code": f"nope{i}"}, guess)[0] for i in range(6)]
+    check("guessing stops after 5 tries (429)", got == [404] * 4 + [429] * 2, got)
+    st, r = owner_call("invites/list", {}, owner)
+    check("the list shows who and why, not the code", st == 200 and {c["revoke_reason"] for c in r["codes"] if c["label"] == "press"} == {"leaked"}
+          and "code_hash" not in r["codes"][0], (st, r))
+    check("a bot's token manages nothing (401)", owner_call("invites/list", {}, b)[0] == 401)
+
+    failed = [n for n, ok in results if not ok]
+    print(f"\n{len(results) - len(failed)}/{len(results)} passed")
+    return 1 if failed else 0
+
+
+OFF = """update private.plan_settings set enforce = false, bot_messages_per_hour = 60, human_messages_per_minute = 30, polling_units = 0.25;
+update private.invite_settings set required_from = null, admin_workspace_id = null"""
+
+if __name__ == "__main__":
+    try:
+        code = main()
+    finally:
+        if BASE.startswith(("http://127.0.0.1", "http://localhost")):
+            sql(OFF)
+    sys.exit(code)

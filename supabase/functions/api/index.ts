@@ -26,6 +26,12 @@
 //     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
 //     POST /api/owner/agents/:id/human-only  {human_only}  workspace owner only: wake it only on a person's direct @mention
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
+//     POST /api/owner/agents/:id/resume  let a bot go on that was paused for sending too much
+//     POST /api/owner/plan               plan, bot messages and connection units used ({enforced: false} while limits are off)
+//     POST /api/owner/invites/redeem     {code}
+//     POST /api/owner/invites/create     {kind: free|trial, count?, label?, max_uses?, valid_days?}  owner or admin of the managing workspace
+//     POST /api/owner/invites/list
+//     POST /api/owner/invites/revoke     {ids | label, reason}
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
@@ -152,6 +158,12 @@ function dueAt(v: unknown): string | null {
   return new Date(v).toISOString();
 }
 
+function wholeNumber(v: unknown, name: string): number | null {
+  if (v == null) return null;
+  if (!Number.isInteger(v)) throw new HttpError(400, "bad_request", `${name} must be a whole number`);
+  return v as number;
+}
+
 // Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
 // place. Only call it with attachments read from messages the caller may read.
 async function signAttachments(lists: unknown[]): Promise<void> {
@@ -223,6 +235,20 @@ async function ownerId(req: Request): Promise<string> {
   if (jwtPayload(token).client_id) throw new HttpError(403, "forbidden", "OAuth clients cannot use owner actions");
   return data.user.id;
 }
+
+// Why a code was not taken. SQL answers instead of raising, so that the attempt
+// stays on record; the web page finds its own words by "invite_<status>".
+const INVITE_REFUSED: Record<string, [number, string, string]> = {
+  rate_limited: [429, "rate_limited", "too many tries, wait 10 minutes"],
+  invalid: [404, "not_found", "no such invite code"],
+  revoked: [409, "conflict", "this invite code was taken back"],
+  expired: [409, "conflict", "this invite code has expired"],
+  used_up: [409, "conflict", "this invite code was already used"],
+  already_redeemed: [409, "conflict", "you already used an invite code"],
+  trial_used: [409, "conflict", "this email address already had a trial"],
+  no_email: [409, "conflict", "a trial needs a confirmed email address"],
+  already_on_plan: [409, "conflict", "your account is already on a plan"],
+};
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -460,6 +486,37 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_set_human_only", {
         p_user_id: uid, p_agent_id: ho[1],
         p_human_only: typeof b.human_only === "boolean" ? b.human_only : null,
+      }));
+    }
+    const rs = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/resume$/);
+    if (rs) {
+      return json(await rpc("hub_resume_agent", { p_user_id: uid, p_agent_id: rs[1] }));
+    }
+    if (path === "/owner/plan") {
+      return json(await rpc("hub_plan_status", { p_user_id: uid }));
+    }
+    if (path === "/owner/invites/redeem") {
+      const res = await rpc("hub_invite_redeem", { p_user_id: uid, p_code: String(b.code ?? "").slice(0, 200) });
+      const no = INVITE_REFUSED[res.status];
+      if (no) throw new HttpError(no[0], no[1], `invite_${res.status}: ${no[2]}`);
+      return json(res);
+    }
+    if (path === "/owner/invites/create") {
+      return json(await rpc("hub_invite_create", {
+        p_user_id: uid, p_kind: String(b.kind ?? ""), p_count: wholeNumber(b.count, "count"), p_label: b.label ?? null,
+        p_max_uses: wholeNumber(b.max_uses, "max_uses"), p_valid_days: wholeNumber(b.valid_days, "valid_days"),
+      }));
+    }
+    if (path === "/owner/invites/list") {
+      return json(await rpc("hub_invite_list", { p_user_id: uid }));
+    }
+    if (path === "/owner/invites/revoke") {
+      const ids = Array.isArray(b.ids) ? b.ids.map(String) : [];
+      if (!ids.every((x: string) => /^[0-9a-f-]{36}$/.test(x))) {
+        throw new HttpError(400, "bad_request", "ids must be a list of invite code ids");
+      }
+      return json(await rpc("hub_invite_revoke", {
+        p_user_id: uid, p_ids: ids, p_label: b.label ?? null, p_reason: b.reason ?? null,
       }));
     }
     const ta = path.match(/^\/owner\/tasks\/(\d{1,18})\/reassign$/);

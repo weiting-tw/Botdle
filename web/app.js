@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=31";
+import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=32";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -104,6 +104,14 @@ function ask(title, text, yes, danger = true) {
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/^human_rate/, "err.humanrate"],
+  [/^plan_limit/, "err.plan"],
+  [/^invite_required/, "invite.needed"],
+  [/^invite_rate_limited/, "err.invite.wait"],
+  [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
+  [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
+  [/^invite_no_email/, "err.invite.email"],
+  [/^invite_/, "err.invite.unknown"],
   [/programs and installers/i, "err.program"],
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
   [/was not uploaded|upload did not finish/i, "err.upload"],
@@ -205,7 +213,7 @@ const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const stepLabel = (state) => t(`step.${state}`);
 // Why a delivery ended: "why.<code>" says what happened, "why.<code>.fix" what
 // to do about it. These have nothing to do about them.
-const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "channel_paused",
+const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "plan_paused", "channel_paused",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
@@ -341,11 +349,14 @@ function renderBots() {
         el("span", { class: "bot-text" },
           el("span", { class: "bot-head" }, el("b", {}, a.display_name),
             a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
-            update ? el("span", { class: "pill" }, t("bot.new")) : null),
+            planPill(a), update ? el("span", { class: "pill" }, t("bot.new")) : null),
           el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`)))));
   }
   renderBotSheet();
 }
+// Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
+const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", connections: "plan.pause.connections" };
+const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
 function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
@@ -367,9 +378,11 @@ function renderBotSheet() {
     if (waitingFor(main)) bits.push(t("bot.has.waiting", { n: waitingFor(main) }));
   }
   const box = [el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
-    el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
+    el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null, planPill(a)),
     el("div", {}, el("b", {}, `@${a.handle}`)),
     bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null))];
+  if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
+    a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
@@ -526,7 +539,7 @@ async function saveHopLimit(ch, inp) {
 const CARDS = ["task_request", "task_result", "approval_request"];
 // The pill class of each status; the words are "task.<status>" and "approval.<status>".
 // stalled: the bot stopped answering, but the task's deadline has not passed.
-const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad" };
+const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 const taskPill = (status) => [t(`task.${status}`), TASK_CLASS[status]];
 const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
@@ -585,7 +598,7 @@ const notUsedPill = () => [t("task.unused"), "bad"];
 function taskStatus(m, agentId) {
   const a = assignment(m.id, agentId);
   if (a?.state === "done") return taskPill("result");
-  if (a?.state === "timeout") return taskPill("timeout");
+  if (a?.state === "timeout" || a?.state === "plan_paused") return taskPill(a.state);
   if (a?.state === "reassigned") {
     const to = S.assignments.find((x) => x.id === a.reassigned_to);
     return [to ? t("task.reassigned.to", { who: botName(to.agent_id) }) : t("task.reassigned"), ""];
@@ -687,7 +700,7 @@ const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind 
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
-const NOTICE = { bot_joined: "＋", bot_reconnected: "↻", bot_left: "－" };
+const NOTICE = { bot_joined: "＋", bot_reconnected: "↻", bot_left: "－", bot_rate_paused: "‖", bot_quota_reached: "‖" };
 function noticeView(m) {
   const { event, agent_id, handle, display_name } = m.meta ?? {};
   const known = Object.hasOwn(NOTICE, event ?? "");
@@ -1447,6 +1460,14 @@ async function saveHumanOnly(a, inp) {
   } catch (err) { inp.checked = !inp.checked; toast(t("save.failed", { why: friendly(err) })); }
 }
 
+async function resumeBot(a) {
+  try {
+    await hub(`/owner/agents/${a.id}/resume`);
+    toast(t("plan.resumed", { handle: a.handle }));
+    refreshSoon(true);
+  } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
+}
+
 async function deleteBot(a) {
   if (!await ask(t("bot.delete.ask", { handle: a.handle }), t("bot.delete.text", { handle: a.handle }), t("bot.delete.yes"))) return;
   try {
@@ -1680,8 +1701,23 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=31").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=32").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
+}
+// Sign-up needs an invite code (private.invite_settings; off by default).
+function askInvite(session) {
+  const code = el("input", { id: "invite-code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
+  const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" });
+  const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    send.disabled = true; msg.textContent = "";
+    try {
+      await hub("/owner/invites/redeem", { code: code.value });
+      signedIn(session);
+    } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
+  });
+  $("loading").replaceChildren(form);
 }
 async function signedIn(session) {
   S.session = session;
@@ -1698,6 +1734,7 @@ async function signedIn(session) {
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
+    if (/^invite_required/.test(e.message)) { askInvite(session); return; }
     $("loading").replaceChildren(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;

@@ -604,6 +604,10 @@ Deno.serve(async (req) => {
     return out === null ? new Response(null, { status: 202, headers: cors }) : json(out);
   } catch (e) {
     if (e instanceof Unauthorized) return unauthorized(e.message);
+    // A first sign-in makes the bot; its owner needs an invite code or a free connection unit for that.
+    if (e instanceof ToolError && /invite_required|plan_limit/.test(e.message)) {
+      return json({ error: "forbidden", message: e.message }, 403);
+    }
     console.error(e);
     return json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "internal error" } }, 500);
   }
