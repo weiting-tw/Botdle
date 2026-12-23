@@ -667,7 +667,8 @@ function botName(id) {
   return gone ? t("bot.gone", { name: gone.display_name }) : "bot";
 }
 // What a message says, in one line and without its marks, for quoting it.
-const plain = (text) => text.replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
+const plain = (text) => (text.split("\n").some(isRule) ? text.split("\n").filter((l) => !isRule(l)).map((l) => l.includes("|") ? pipeCells(l).join(" ") : l).join("\n") : text)
+  .replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
 const gist = (m) => plain(m.body || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"))).slice(0, 160);
 // ---- replying to a chosen message ----
 // Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
@@ -781,7 +782,7 @@ function cardView(m) {
     status === "pending" ? el("div", { class: "card-note" }, t(canAnswer ? "approval.say.note" : "approval.reply", { who: from })) : null);
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
-// # headings, lists, web links and @names of bots here. Built from text nodes only,
+// # headings, lists, tables, web links and @names of bots here. Built from text nodes only,
 // so nothing in a message is ever read as HTML.
 const MARKS = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>"'`，。、；：！？（）「」]+)|@([a-z0-9][a-z0-9_-]*)/g;
 function inline(text, everyone) {
@@ -812,8 +813,97 @@ function lines(text, everyone) {
     return [...(/^#{1,4} /.test(line) ? [el("b", {}, inline(line.replace(/^#+ /, ""), everyone))] : inline(line, everyone)), end].filter((x) => x !== "");
   });
 }
+// A table: rows of | a | b | under a |---| line, or lines a bot lined up with
+// spaces or tabs, as for a terminal. In a chat's font those never line up. The
+// second kind has no mark of its own, so it takes a heading and three lines that
+// agree on their columns. Logs, aligned code and sentences with wide spaces look
+// much the same without one; anything else stays the text it is.
+const RULE_CELL = /^:?-+:?$/, MOST_COLUMNS = 20;
+const wide = (s) => [...s].reduce((n, c) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(c) ? 2 : 1), 0);
+const pipeCells = (line) => line.trim().replace(/\\\|/g, "\0").replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replaceAll("\0", "|"));
+const isRule = (line = "") => line.includes("|") && pipeCells(line).every((c) => RULE_CELL.test(c));
+function pipeTable(each, i) {
+  if (!each[i].includes("|") || !isRule(each[i + 1])) return null;
+  let end = i + 2;
+  while (end < each.length && each[end].includes("|")) end++;
+  const head = pipeCells(each[i]);
+  if (head.length > MOST_COLUMNS) return null;
+  const align = pipeCells(each[i + 1]).map((c) => /^:.*:$/.test(c) ? "mid" : /:$/.test(c) ? "end" : null);
+  return { head, rows: each.slice(i + 2, end).map(pipeCells), align, end };
+}
+// Each cell with where it starts, counted in letters and in terminal columns.
+function gapCells(line) {
+  if (line.length > 500) return [];
+  return [...line.matchAll(/\S+(?:[ \u3000]\S+)*/g)].map((m) => ({ text: m[0], at: [m.index, wide(line.slice(0, m.index))] }));
+}
+function gapTable(each, i) {
+  const tabs = each[i].trim().includes("\t"), split = (line) => tabs ? line.split("\t").map((c) => ({ text: c.trim() })) : gapCells(line);
+  // Lists have their own look, and two spaces after a full stop are no column.
+  const other = (line, cells) => /^\s*([-*•]|\d{1,3}[.)]|#{1,4}) /.test(line) || cells.slice(0, -1).some((c) => /[.!?\u3002\uff01\uff1f]$/.test(c.text));
+  const first = split(each[i]), n = first.length, rows = [first.map((c) => c.text)];
+  if (n < 2 || n > MOST_COLUMNS || other(each[i], first)) return null;
+  const near = (c, k, by) => Math.abs(c.at[by] - first[k].at[by]) <= 2;
+  // A heading has no number in it, and one soon comes under it. (Soon: looking
+  // through all of a very long message from each of its lines would take seconds.)
+  let end = i + 1, titled = false;
+  for (; end < each.length && each[end].trim(); end++) {
+    if (end === i + 1 && /^[-=─━ \t]+$/.test(each[end])) { titled = true; continue; }
+    if (!tabs && !titled && (/\d/.test(each[i]) || rows.length > 20)) return null;
+    const cells = split(each[end]);
+    if (cells.length < 2 || cells.length > n || other(each[end], cells)) break;
+    titled ||= /\d/.test(each[end]) && !/\d/.test(each[i]);
+    if (tabs || (n > 2 && cells.length === n)) { rows.push(cells.map((c) => c.text)); continue; }
+    // Fewer cells than the first line, or only two: each has to start under one of its columns.
+    const under = [0, 1].map((by) => cells.map((c) => first.findIndex((_, k) => near(c, k, by)))).find((ks) => ks.every((k, j) => k > (j ? ks[j - 1] : -1)));
+    if (!under) break;
+    rows.push(first.map((_, k) => cells[under.indexOf(k)]?.text ?? ""));
+  }
+  if (rows.length < 3) return null;
+  if (!titled && !tabs) return null;
+  return { head: titled ? rows[0] : null, rows: titled ? rows.slice(1) : rows, align: [], end };
+}
+const tableAt = (each, i) => pipeTable(each, i) ?? gapTable(each, i);
+function tableView({ head, rows, align }, everyone) {
+  const n = (head ?? rows[0]).length;
+  // What a short row lacks is one empty cell: 20 columns of nothing in each of
+  // thousands of rows would hold the page up.
+  const row = (tag) => (cells) => el("tr", {}, Array.from({ length: Math.min(n, cells.length) }, (_, k) => {
+    const text = (k < n - 1 ? cells[k] : cells.slice(k).join(" | ")) ?? "";
+    // A time or a name stays on one line; longer words wrap, but not to a sliver.
+    return el(tag, { class: [wide(text) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" "), scope: tag === "th" ? "col" : null },
+      text.split(/<br ?\/?>/i).flatMap((part, j) => [j ? el("br") : null, ...inline(part, everyone)]));
+  }), cells.length < n ? el(tag, { colspan: n - cells.length }) : null);
+  return el("div", { class: "table" }, el("table", {}, head ? el("thead", {}, row("th")(head)) : null, el("tbody", {}, rows.map(row("td")))));
+}
+function blocks(text, everyone) {
+  const each = text.split("\n"), out = [];
+  let from = 0;
+  // The space around a table is its margin, so the empty lines next to it go.
+  const words = (to, last) => { const part = each.slice(from, to).join("\n"), said = last ? part : part.trimEnd(); if (said) out.push(...lines(said, everyone)); };
+  for (let i = 0; i < each.length; i++) {
+    const table = tableAt(each, i);
+    if (!table) continue;
+    words(i);
+    out.push(tableView(table, everyone));
+    for (from = table.end; from < each.length && !each[from].trim();) from++;
+    i = from - 1;
+  }
+  words(each.length, true);
+  return out;
+}
+// ``` keeps text as it is, lined up with spaces too. A Markdown table in there is
+// still a table, unless the block says it is code.
+function fenced(label, text, everyone) {
+  const each = text.split("\n"), table = /^(text|txt|md|markdown)?$/i.test(label.trim()) ? pipeTable(each, 0) : null;
+  return table?.end === each.length ? tableView(table, everyone) : el("pre", {}, text);
+}
 function rich(text, everyone) {
-  return String(text).split(/^```[^\n]*\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m).flatMap((part, i) => i % 2 ? [el("pre", {}, part)] : lines(part, everyone));
+  const parts = String(text).split(/^```([^\n]*)\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m), out = [];
+  for (let i = 0; i < parts.length; i += 3) {
+    out.push(...blocks(parts[i], everyone));
+    if (i + 1 < parts.length) out.push(fenced(parts[i + 1], parts[i + 2], everyone));
+  }
+  return out;
 }
 // @all means something only when a person writes it.
 const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind === "human"));
@@ -825,7 +915,7 @@ function noticeView(m) {
   const { event, agent_id, handle, display_name } = m.meta ?? {};
   const known = Object.hasOwn(NOTICE, event ?? "");
   const a = S.agents.find((x) => x.id === agent_id) ?? { handle, display_name };
-  return el("li", { class: "notice-line" },
+  return el("li", { class: "notice-line", "data-id": m.id },
     known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
     el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
 }
@@ -849,7 +939,7 @@ function emptyView() {
 const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
 async function toLatest() {
-  if (S.at) { S.at = null; await loadChannel(); renderAll(); ensureUrls(); }
+  if (S.at) { S.at = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
   toBottom();
 }
 // Show one message where it was said, wherever that is.
@@ -863,21 +953,45 @@ async function goTo({ id, channel_id, created_at }) {
   } catch (err) { S.found = null; toast(t("load.failed", { why: friendly(err) })); return; }
   const shown = () => [...$("messages").children].find((x) => x.dataset.id === id);
   shown()?.scrollIntoView({ block: "center" });
+  stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
   goTo.t = setTimeout(() => { S.found = null; shown()?.classList.remove("found"); }, 4000);
 }
+// Put the new rows in place of the old ones. A row that says the same stays the
+// very element it was, so a selection in it and the browser's own hold on the
+// place are kept.
+function putRows(ol, rows) {
+  const old = new Map([...ol.children].filter((li) => li.dataset.id).map((li) => [li.dataset.id, li]));
+  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) ? was : li; });
+  const stays = new Set(next);
+  for (const li of [...ol.children]) if (!stays.has(li)) li.remove();
+  next.forEach((li, i) => { if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null); });
+}
+// The messages on the screen, the top one first, and how high each one starts.
+function rowsInView(ol) {
+  const { top, bottom } = ol.getBoundingClientRect(), seen = [];
+  for (const li of ol.children) {
+    const box = li.getBoundingClientRect();
+    if (box.top >= bottom) break;
+    if (li.dataset.id && box.bottom > top) seen.push([li.dataset.id, box.top]);
+  }
+  return seen;
+}
+const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.dataset.id;
 function renderMessages() {
-  const ol = $("messages");
-  const atBottom = nearBottom();
-  ol.replaceChildren();
+  const ol = $("messages"), rows = [];
+  // Go down with a new message, or with one that grows while you are right at
+  // the bottom. Everywhere else what you read stays where it is.
+  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   // Only bots coming and going so far: still say how to start.
   const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
   let last = null, above = null; // above: the last message that is no notice
   for (const m of S.messages) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
-      if (!empty) ol.append(el("li", { class: "day" }, dayLabel(m.created_at)));
+      if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
     }
-    if (m.sender_kind === "system") { ol.append(noticeView(m)); last = m; continue; }
+    if (m.sender_kind === "system") { rows.push(noticeView(m)); last = m; continue; }
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const me = m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
@@ -902,12 +1016,20 @@ function renderMessages() {
     above = m;
     const chain = chainFor(m);
     if (chain) li.append(chain);
-    ol.append(li);
+    rows.push(li);
   }
-  if (empty) ol.append(empty);
+  if (empty) rows.push(empty);
+  putRows(ol, rows);
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
-  if (atBottom || renderMessages.first) { toBottom(); renderMessages.first = false; }
+  if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) { toBottom(); renderMessages.first = false; return; }
+  for (const [id, top] of seen) {
+    const li = [...ol.children].find((x) => x.dataset.id === id);
+    if (!li) continue; // gone: hold on to the next one
+    const moved = li.getBoundingClientRect().top - top;
+    if (moved) ol.scrollTop += moved;
+    return;
+  }
 }
 // ---------------------------------------------------------------------------
 // files: what they are, cards in messages, tiles in the composer, the viewer
@@ -1330,11 +1452,12 @@ async function loadWorkspace() {
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
-// than 50 after it, that is among the latest 100 anyway.
+// than 50 after it, that is among the latest 100 anyway. `from`: all since then,
+// but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
 const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,created_at";
-async function readMessages(ch, at) {
+async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
     const [before, after] = await Promise.all([
@@ -1343,7 +1466,8 @@ async function readMessages(ch, at) {
     ]);
     if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
   }
-  return { at: null, messages: (await some().order("created_at", { ascending: false }).limit(100).then(must)).reverse() };
+  const latest = from ? some().gte("created_at", from).limit(200) : some().limit(100);
+  return { at: null, messages: (await latest.order("created_at", { ascending: false }).then(must)).reverse() };
 }
 // Messages that loaded ones answer, from further back.
 async function readQuoted(messages) {
@@ -1356,15 +1480,18 @@ async function readQuoted(messages) {
 async function loadChannel() {
   if (!S.channelId) return;
   const ch = S.channelId, wanted = S.at;
+  // New messages push the oldest out of the latest 100. While you read further up
+  // it reads from the oldest one shown, until you are back at the bottom.
+  const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
   const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
-    readMessages(ch, wanted),
+    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
   ]);
   const since = messages[0]?.created_at ?? new Date().toISOString();
   const [quoted, log, deliveries, assignments] = await Promise.all([
     readQuoted(messages),
     sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
-      .eq("channel_id", ch).gte("at", since).order("id").limit(2000).then(must),
+      .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
     sb.from("delivery_events").select("id,message_id,connector_id,state,attempt").eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
     sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
@@ -1375,7 +1502,7 @@ async function loadChannel() {
     .in("request_message_id", asks).then(must) : [];
   const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
-  Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, decides, assignments });
+  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments });
 }
 // Approval requests are for the workspace's owner and admins.
 async function mayDecide() {
