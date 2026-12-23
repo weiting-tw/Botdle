@@ -12,5 +12,5 @@ for (let i = 0; i < count; i++) {
   f.src = `after/index.html?scene=login&at=${Math.round((from + i) * 1000 / fps)}`;
 }
 }
-fill(); addEventListener('keydown', (e) => { if (e.key === 'n') { from += count; fill(); } });
+document.body.append('frames'); setTimeout(fill, 3000); addEventListener('keydown', (e) => { if (e.key === 'n') { from += count; fill(); } });
 </script>

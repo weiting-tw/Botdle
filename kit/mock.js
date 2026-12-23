@@ -162,7 +162,6 @@ window.addEventListener("load", async () => {
       while (!document.querySelector("#login-art.live")) { await step(); await new Promise(requestAnimationFrame); }
       for (let t = 0; t < +at; t += STEP) await step();
       for (const a of document.getAnimations()) a.pause();
-      if (parent !== window && innerHeight === 844 && parent.location.search.includes("ch=225")) document.querySelector("#login").style.visibility = "hidden", document.querySelector("#login-art").style.visibility = "visible";
       document.title = "ready"; parent.postMessage("ready", "*");
     })();
   }
