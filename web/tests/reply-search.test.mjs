@@ -206,7 +206,7 @@ check("a reply begun in the other channel is dropped, its @ too", $("reply-to").
 check("no @all where there are not two bots to wake", ![...$("mention-chips").children].some((b) => b.textContent.includes("@all")));
 await go("general");
 const chip = [...$("mention-chips").children].find((b) => b.textContent.includes("@all"));
-check("@all is offered first, with how many it wakes", chip && chip === $("mention-chips").firstElementChild && chip.textContent.includes("2"), $("mention-chips").textContent);
+check("@all is offered first, in those words only", chip && chip === $("mention-chips").firstElementChild && chip.textContent === "@all", $("mention-chips").textContent);
 type("body", ""); chip.click();
 check("tapping it writes it", $("body").value === "@all ", $("body").value);
 check("before sending: how many it wakes and who has to be named", !$("all-note").hidden && $("all-note").textContent.includes("2") && $("all-note").textContent.includes("@boss"), $("all-note").textContent);

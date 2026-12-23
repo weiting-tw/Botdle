@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=31";
+import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=32";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -465,7 +465,7 @@ function renderChannelPanel(ch, inIds, inBots) {
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
   const all = inBots.filter((a) => !a.human_only).length;
-  if (all > 1) chips.append(el("button", { type: "button", class: "all-chip", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all", el("span", { class: "muted" }, all)));
+  if (all > 1) chips.append(el("button", { type: "button", class: "all-chip", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
   for (const a of inBots) {
     const h = botHealth(a);
     chips.append(el("button", { type: "button", title: h.label, onclick: () => mention(a.handle) },
@@ -1750,7 +1750,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=31").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=32").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
