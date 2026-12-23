@@ -10,8 +10,8 @@
 // To add a language: copy locales/en.js, translate it, and list it in LOCALES.
 // web/tests/i18n.test.mjs says which keys are missing.
 // When a file here or in locales/ changes, raise ?v= everywhere (the test checks it).
-import zhHant from "./locales/zh-Hant.js?v=30";
-import en from "./locales/en.js?v=30";
+import zhHant from "./locales/zh-Hant.js?v=31";
+import en from "./locales/en.js?v=31";
 
 export const LOCALES = { "zh-Hant": zhHant, en };
 const FALLBACK = "en"; // for a device in any other language
@@ -80,7 +80,7 @@ function draw() {
     s.replaceChildren(...["", ...Object.keys(LOCALES)].map((code) => {
       const o = document.createElement("option");
       o.value = code;
-      o.append(code ? LOCALES[code].name : t("lang.auto", { name: LOCALES[deviceLang()].name }));
+      o.append(code ? LOCALES[code].name : t("lang.auto"));
       return o;
     }));
     s.value = choice;
