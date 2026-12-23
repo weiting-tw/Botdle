@@ -558,7 +558,7 @@ python3 connector/tests/test_connector.py                 # 27 checks, offline (
 python3 connector/tests/test_hermes.py                    # 27 checks, offline (fake hermes)
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
-python3 connector/tests/test_discussion.py                # 38 checks, offline (bot context, pairing, one-time codes)
+python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)

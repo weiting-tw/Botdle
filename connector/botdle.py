@@ -69,7 +69,7 @@ from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.6.1"
+VERSION = "botdle-py/0.6.2"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -1205,6 +1205,12 @@ PAIR_STATUS = {
 }
 
 
+def _pair_offline(a, e: Exception) -> int:
+    """The code may be approved already, so it stays on disk for the next try."""
+    print(f"連不上 hub（{e}）。配對碼還留著，連線恢復後再執行一次 pair{' --finish' if a.finish else ''}。")
+    return 1
+
+
 def cmd_pair(a):
     """Device-flow pairing. The code waiting for approval is kept on disk, so a
     restarted `pair` (or `pair --finish` after `pair --no-wait`) picks up the
@@ -1218,7 +1224,10 @@ def cmd_pair(a):
         return 2
     hub = Hub(a.hub)
     if pend:
-        st = _pair_exchange(hub, pend, a.profile)
+        try:
+            st = _pair_exchange(hub, pend, a.profile)
+        except Hub.TRANSIENT as e:
+            return _pair_offline(a, e)
         if st == "ok":
             return 0
         if st != "authorization_pending":
@@ -1256,20 +1265,25 @@ def cmd_pair(a):
     print("  Ctrl+C 取消。")
     print()
     deadline = pend["expires_at"] + 30
+    lost = None  # why the last try did not reach the hub
     try:
         while time.time() < deadline:
             time.sleep(pend.get("interval", 3))
             try:
                 st = _pair_exchange(hub, pend, a.profile)
             except Hub.TRANSIENT as e:
+                lost = e
                 print(f"  連線中斷（{e}），繼續等核准…", flush=True)
                 continue
+            lost = None
             if st == "authorization_pending":
                 continue
             if st == "ok":
                 return 0
             print(PAIR_STATUS.get(st, f"配對沒有完成：{st}"))
             return 2
+        if lost:
+            return _pair_offline(a, lost)
         pp.unlink(missing_ok=True)
         print("配對碼已過期，請重新執行 pair。")
         return 2
