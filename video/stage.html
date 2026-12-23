@@ -3,8 +3,9 @@
 <meta charset="utf-8">
 <title>Botdle video stage</title>
 <style>
-  body { margin: 0; background: #fff; overflow: hidden; font: 12px/1.3 monospace; }
-  .still { position: absolute; inset: 0; visibility: hidden; }
+  html, body { overflow: clip; }
+  body { margin: 0; background: #fff; font: 12px/1.3 monospace; }
+  .still { position: fixed; inset: 0; overflow: clip; visibility: hidden; }
   iframe { border: 0; transform-origin: 0 0; }
   #metrics { white-space: pre-wrap; word-break: break-all; margin: 8px; }
 </style>
@@ -13,6 +14,7 @@
 // Loads every still of shots.js with the real page from web/, then shows the
 // first one. The address picks another: #3 is the 4th still. The number after
 // the last still shows where things were on each still, as JSON, for compose.py.
+// With ?step, resizing the window goes on to the next still.
 //
 // The phone is 390 x 760 CSS px at 2x, taller than a browser window: its
 // upper half is drawn at the left and its lower half at the right.
@@ -59,7 +61,7 @@ async function prepare(i) {
   const [w, h, z] = shot.wide ? WIDE : [W, H, Z];
   const n = shot.wide ? 1 : 2, part = (h * z) / n;
   const all = document.createElement("div");
-  all.id = "still-" + i; all.className = "still"; 
+  all.id = "still-" + i; all.className = "still";
   document.body.append(all);
   const frames = await Promise.all(Array.from({ length: n }, (_, k) => load(shot, w, h,
     `left:${k * w * z}px;top:${-k * part}px;transform:scale(${z});clip-path:inset(${(k * part) / z}px 0 ${h - ((k + 1) * part) / z}px 0)`, all)));
@@ -74,6 +76,7 @@ function show(i) {
   document.title = i < SHOTS.length ? `ready ${i} ${SHOTS[i].name}` : "metrics";
 }
 addEventListener("hashchange", () => show(wanted()));
+if (location.search === "?step") addEventListener("resize", () => { location.hash = wanted() + 1; });
 document.title = "loading";
 for (let i = 0; i < SHOTS.length; i += 3) await Promise.all([0, 1, 2].filter((k) => SHOTS[i + k]).map((k) => prepare(i + k)));
 show(wanted());
