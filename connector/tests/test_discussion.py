@@ -26,12 +26,12 @@ BOTS = [{"handle": "echo", "display_name": "Echo", "you": False, "online": True}
         {"handle": "jobs", "display_name": "Jobs", "you": False, "online": False}]
 
 
-def ev(text, hop=0, sender=None, recent=None, bots=BOTS, hop_limit=5, session_id=None):
+def ev(text, hop=0, sender=None, recent=None, bots=BOTS, hop_limit=5, session_id=None, reply_to=None):
     ch = dict(GENERAL, bots=bots, hop_limit=hop_limit)
     return botdle.Event({"event_id": 1, "attempt": 1, "channel": ch, "session_id": session_id,
                          "you": {"handle": "hermes", "display_name": "Hermes"},
                          "recent": recent or [],
-                         "message": {"id": "m1", "body": text, "hop": hop,
+                         "message": {"id": "m1", "body": text, "hop": hop, "reply_to": reply_to,
                                      "sender": sender or {"kind": "human", "display_name": "owner"}}})
 
 
@@ -71,8 +71,21 @@ def main():
 
     old = botdle.Event({"event_id": 1, "attempt": 1, "channel": GENERAL, "session_id": None,
                         "message": {"id": "m1", "body": "hi", "hop": 0, "sender": {"kind": "human"}}})
-    check("older hub without context still works", old.bots == [] and old.recent == [] and old.hop_limit == 5
+    check("older hub without context still works", old.reply_to is None and old.bots == [] and old.recent == [] and old.hop_limit == 5
           and botdle.channel_context(old, True) == "")
+
+    # --- a person replied to a message (hub 2026-12-23+)
+    plan = {"id": "m0", "body": "週五上線\n先問 @jobs", "truncated": True, "sender": {"kind": "agent", "agent_handle": "hermes"},
+            "attachments": [{"path": "w/c/plan.png", "name": "plan.png", "mime": "image/png", "size": 9}]}
+    ctx = botdle.channel_context(ev("@hermes 為什麼？", bots=[BOTS[1]], reply_to=plan), first_turn=False)
+    check("a reply shows the message it answers, with @ neutralised",
+          "這則訊息是回覆" in ctx and "@hermes（bot）：週五上線 先問 ＠jobs…" in ctx, ctx)
+    check("and names that message's files", "plan.png" in ctx, ctx)
+    e = ev("@hermes 為什麼？", reply_to=plan)
+    check("the files of the message it answers can be downloaded", [a.name for a in e.recent_attachments] == ["plan.png"]
+          and e.recent_attachments[0].sender.get("agent_handle") == "hermes")
+    e = ev("@hermes 為什麼？", reply_to=plan, recent=[dict(plan)])
+    check("but not twice when it is among the missed messages too", len(e.recent_attachments) == 1, e.recent_attachments)
 
     # --- Hermes prompt
     p = botdle.hermes_prompt(ev("@hermes 跟 jobs 討論午餐"), first_turn=True)
