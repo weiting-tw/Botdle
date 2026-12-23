@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=31";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=32";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -1312,25 +1312,127 @@ async function openChannel(id, at = null) {
 const MAX_HITS = 50;
 const literal = (s) => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 let searching = 0;
+// state: how far the messages are ("" nothing to look for, "busy", "done" or
+// "failed"). on: the id of the row that Enter chooses. keep: the panel was left
+// for one of several messages, so the next time it still shows them.
+const search = { here: false, state: "", more: false, why: null, on: null, keep: false, rows: new Map() };
+const typed = () => $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
+const channelName = (id = S.channelId) => S.channels.find((c) => c.id === id)?.name ?? "";
+// A finger presses the row it wants; the keyboard's search key then only
+// searches, so nothing is chosen before the arrow keys are used.
+const touch = !!globalThis.matchMedia?.("(hover: none)").matches;
 function openSearch() {
-  const name = () => S.channels.find((c) => c.id === S.channelId)?.name ?? "";
-  say($("search-here-name"), () => t("search.here", { channel: name() }));
+  if (!search.keep) clearSearch();
+  search.keep = false;
   openSheet("search-sheet");
-  $("search-text").focus(); $("search-text").select?.();
+  $("search-text").focus(); $("search-text").select();
   runSearch(); // again: there may be new messages, or another channel is open
 }
-function searchSoon() { clearTimeout(searchSoon.t); searchSoon.t = setTimeout(runSearch, 300); }
-async function runSearch() {
+function clearSearch() {
   clearTimeout(searchSoon.t);
-  const id = ++searching, words = $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
-  const show = (hits, note) => { S.hits = hits; S.words = words; say($("search-note"), note); renderHits(); };
-  if (!words.length) { show([], () => t("search.hint")); return; }
+  searching++; // an answer that is still on its way is not wanted
+  Object.assign(S, { hits: [], words: [] });
+  Object.assign(search, { here: false, state: "", on: null, keep: false });
+  $("search-form").reset();
+  $("search-note").textContent = "";
+  for (const id of ["search-jumps", "search-results", "search-none"]) $(id).replaceChildren();
+  search.rows.clear();
+}
+// What is on the page is found at once, messages a moment later.
+function searchSoon() {
+  clearTimeout(searchSoon.t);
+  searching++;
+  S.hits = []; S.words = typed();
+  Object.assign(search, { state: S.words.length ? "busy" : "", on: null });
+  renderJumps(); renderHits();
+  $("search-body").scrollTop = 0;
+  if (S.words.length) searchSoon.t = setTimeout(findMessages, 300);
+}
+function runSearch() { searchSoon(); clearTimeout(searchSoon.t); return findMessages(); }
+async function findMessages() {
+  const id = ++searching, words = S.words;
+  if (!words.length) return;
   try {
-    const rows = must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: $("search-here").checked ? S.channelId : null, p_limit: MAX_HITS + 1 }));
+    const rows = must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
     if (id !== searching) return; // something else was typed meanwhile
-    const more = rows.length > MAX_HITS;
-    show(rows.slice(0, MAX_HITS), () => !rows.length ? t("search.none") : more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n: rows.length }));
-  } catch (err) { if (id === searching) show([], () => t("search.failed", { why: friendly(err) })); }
+    S.hits = rows.slice(0, MAX_HITS);
+    Object.assign(search, { state: "done", more: rows.length > MAX_HITS });
+  } catch (err) {
+    if (id !== searching) return;
+    Object.assign(search, { state: "failed", why: err });
+  }
+  renderHits(); // only these: what is above stays where it is
+}
+function setScope(here) { search.here = here; runSearch(); }
+
+// ---- what the panel can go to ----
+const inLocales = (key) => Object.values(LOCALES).map((l) => l.text[key]).join(" ");
+// Each is there when its own button on the page is. The words for finding it
+// are looked up in every language, whichever one the page is in.
+const ACTIONS = [
+  { id: "new", icon: "plus", button: "new-open", label: () => t("new.title"), words: () => inLocales("new.title") + inLocales("search.words.new"), common: true },
+  { id: "add", icon: "plus", button: "add-open", label: () => t("add.title"), words: () => inLocales("add.title") + inLocales("search.words.add"), common: true },
+  { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
+  ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
+  { id: "signout", icon: "out", button: "signout", label: () => t("side.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
+];
+// Latin letters count from the start of a word ("age" is not in "language").
+const hasWord = (text, word) => new RegExp((/^[a-z0-9]/i.test(word) ? "(?<![a-z0-9])" : "") + literal(word), "i").test(text);
+// The same text first, then what starts with it, then the rest.
+const closeness = (name) => { const n = name.toLowerCase(), q = S.words.join(" ").toLowerCase(); return n === q ? 0 : n.startsWith(q) ? 1 : 2; };
+const hasAll = (text) => S.words.every((w) => text.toLowerCase().includes(w.toLowerCase()));
+function foundChannels() {
+  if (S.words.length) return S.channels.filter((c) => hasAll(`#${c.name}`)).sort((a, b) => closeness(a.name) - closeness(b.name)).slice(0, 6);
+  // Someone who opens this wants to go elsewhere: where they are comes last.
+  return [...S.channels.filter((c) => c.id !== S.channelId).slice(0, 3), ...S.channels.filter((c) => c.id === S.channelId)];
+}
+const readiness = ({ online, cls }) => !online || cls === "bad" ? 2 : cls === "warn" ? 1 : 0;
+function foundBots() {
+  const bots = S.agents.filter((a) => hasAll(`${a.display_name} @${a.handle}`)).map((a) => ({ a, h: botHealth(a) }));
+  return bots.sort((x, y) => readiness(x.h) - readiness(y.h)).slice(0, S.words.length ? 6 : 4);
+}
+const foundActions = () => ACTIONS.filter((x) => !(x.button ? $(x.button).hidden : x.hidden())
+  && (S.words.length ? S.words.every((w) => hasWord(x.words(), w)) : x.common));
+
+// ---- drawing it ----
+// One row. `run` happens once the panel is closed, so the focus ends up where it leads.
+function row(id, run, ...kids) {
+  search.rows.set(id, run);
+  return el("div", { role: "option", id, class: "hit", "aria-selected": "false", onclick: () => choose(id), onmousemove: () => { if (search.on !== id) pickHit(id); } }, kids);
+}
+function choose(id) {
+  const run = search.rows.get(id);
+  if (!run) return;
+  search.keep = id.startsWith("hit-m-");
+  closeSheet("search-sheet"); closeMenu();
+  run();
+}
+function group(id, title, rows, note) {
+  return rows.length || note ? [el("div", { role: "group", "aria-labelledby": `hits-${id}` },
+    el("div", { class: "hits-title", role: "presentation" }, el("span", { id: `hits-${id}` }, title), note ? el("span", {}, note) : null), rows)] : [];
+}
+function forget(prefixes) { for (const id of search.rows.keys()) if (prefixes.some((p) => id.startsWith(p))) search.rows.delete(id); }
+function renderJumps() {
+  forget(["hit-c-", "hit-b-", "hit-f-"]);
+  const here = new Set(botsHere().map((a) => a.id));
+  $("search-jumps").replaceChildren(...(search.here ? [] : [
+    ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => openChannel(c.id),
+      el("span", { class: "hit-icon", "aria-hidden": "true" }, "#"), el("span", { class: "hit-name" }, c.name),
+      c.id === S.channelId ? el("span", { class: "pill" }, t("search.current")) : null))),
+    // The button for a bot's page is an option too: a list may hold nothing else.
+    ...group("b", t("side.bots"), foundBots().map(({ a, h }) => {
+      const view = () => openBot(a.id), id = `hit-b-${a.id}`, inHere = here.has(a.id);
+      const main = row(id, inHere ? () => mention(a.handle) : view, face(a.handle, h),
+        el("span", { class: "hit-name" }, a.display_name, " ", el("span", { class: "muted" }, `${h.label} · @${a.handle}`)),
+        el("span", { class: "hit-do" }, t(inHere ? "search.mention" : "search.elsewhere")));
+      if (!inHere) return main;
+      search.rows.set(`${id}-view`, view);
+      return el("div", { class: "hit-pair", role: "presentation" }, main,
+        el("button", { type: "button", role: "option", "aria-selected": "false", class: "small-btn", "aria-label": t("search.view.label", { name: a.display_name }), onclick: () => choose(`${id}-view`) }, t("search.view")));
+    })),
+    ...group("f", t(S.words.length ? "search.actions" : "search.common"), foundActions().map((x) => row(`hit-f-${x.id}`, x.run ?? (() => $(x.button).click()),
+      el("span", { class: "hit-icon" }, icon(x.icon)), el("span", { class: "hit-name" }, x.label(), x.note ? [" ", el("span", { class: "muted" }, x.note())] : null)))),
+  ]));
 }
 // The part of the message around the first hit, with the words marked.
 function excerpt(body) {
@@ -1339,11 +1441,78 @@ function excerpt(body) {
   const from = Math.max(0, flat.search(new RegExp(any, "i")) - 24), to = from + 140;
   return [from ? "…" : null, ...flat.slice(from, to).split(new RegExp(`(${any})`, "gi")).map((part, i) => i % 2 ? el("mark", {}, part) : part), to < flat.length ? "…" : null];
 }
+// Today the time says enough, this year the day.
+function shortWhen(iso) {
+  if (dayOf(iso) === dayOf(Date.now())) return hhmm(iso);
+  return date(iso, new Date(iso).getFullYear() === new Date().getFullYear() ? { month: "numeric", day: "numeric" } : { dateStyle: "short" });
+}
+function senderFace(m) {
+  if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : t("member.letter"));
+  const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
+  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
+}
 function renderHits() {
-  $("search-results").replaceChildren(...S.hits.map((m) => el("li", {}, el("button", { type: "button", onclick: () => { closeSheet("search-sheet"); goTo(m); } },
-    el("span", { class: "hit-head" }, el("b", {}, senderName(m)), el("span", {}, `#${S.channels.find((c) => c.id === m.channel_id)?.name ?? ""}`),
-      el("span", { class: "when" }, date(m.created_at, { dateStyle: "short", timeStyle: "short" }))),
-    el("span", { class: "hit-text" }, excerpt(m.body))))));
+  forget(["hit-m-"]);
+  const { state, here } = search, n = S.hits.length;
+  const note = state === "busy" ? t("search.busy") : state === "failed" ? t("search.failed", { why: friendly(search.why) })
+    : !n ? null : search.more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n });
+  $("search-results").replaceChildren(...group("m", t("search.messages"), S.hits.map((m) => row(`hit-m-${m.id}`, () => goTo(m), senderFace(m),
+    el("span", { class: "hit-body" },
+      el("span", { class: "hit-head" }, el("b", {}, senderName(m)), el("span", { class: "pill" }, `#${channelName(m.channel_id)}`),
+        el("span", { class: "when", title: date(m.created_at, { dateStyle: "short", timeStyle: "short" }) }, shortWhen(m.created_at))),
+      el("span", { class: "hit-text" }, excerpt(m.body))))), note));
+
+  const nothing = state === "done" && !search.rows.size, ask = here && !state;
+  $("search-none").hidden = !nothing && !ask;
+  $("search-none").replaceChildren(...(ask ? [el("p", {}, t("search.ask", { channel: channelName() }))]
+    : nothing ? [icon("search"), el("p", {}, t("search.none", { words: $("search-text").value.trim() })),
+      el("button", { type: "button", onclick: () => { if (here) setScope(false); else emptySearch(); $("search-text").focus(); } }, t(here ? "search.widen" : "search.clear"))] : []));
+  $("search-list").hidden = nothing || ask;
+  $("search-text").setAttribute("aria-expanded", String(search.rows.size > 0));
+  $("search-text").placeholder = here ? t("search.placeholder.here", { channel: channelName() }) : t("search.placeholder");
+  $("search-clear").hidden = !$("search-text").value;
+  $("search-here").textContent = t("search.here", { channel: channelName() });
+  $("search-here").setAttribute("aria-pressed", String(here));
+  $("search-all").setAttribute("aria-pressed", String(!here));
+  // Said once the messages are in, not at every key.
+  if (state !== "busy") $("search-note").textContent = !state ? "" : nothing ? $("search-none").querySelector("p").textContent
+    : state === "failed" ? note : [t("search.count", { n: hitRows().length }), search.more ? note : ""].join(" ").trim();
+  // What was picked stays picked when the messages come in.
+  pickHit(search.rows.has(search.on) ? search.on : touch ? null : hitRows()[0]?.id ?? null);
+}
+function emptySearch() { $("search-text").value = ""; runSearch(); }
+const hitRows = () => [...$("search-list").querySelectorAll(".hit")];
+function pickHit(id, show = false) {
+  search.on = id;
+  for (const r of hitRows()) r.setAttribute("aria-selected", String(r.id === id));
+  if (id) $("search-text").setAttribute("aria-activedescendant", id); else $("search-text").removeAttribute("aria-activedescendant");
+  if (!show) return;
+  if (hitRows()[0]?.id === id) $("search-body").scrollTop = 0; // its title too
+  else $(id).scrollIntoView({ block: "nearest" });
+}
+function searchKey(e) {
+  if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const ids = hitRows().map((r) => r.id), at = ids.indexOf(search.on), by = e.key === "ArrowDown" ? 1 : -1;
+    if (ids.length) pickHit(ids[at < 0 ? (by > 0 ? 0 : ids.length - 1) : (at + by + ids.length) % ids.length], true);
+    $("search-text").focus();
+  } else if (e.key === "Enter" && e.target === $("search-text")) {
+    e.preventDefault();
+    if (search.on) choose(search.on); else { runSearch(); if (touch) $("search-text").blur(); }
+  }
+}
+// Command-K on a Mac, where Ctrl-K cuts the rest of a line; Ctrl-K elsewhere.
+const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
+function searchShortcut(e) {
+  // A keyboard in another script may give its own letter for that key.
+  const k = e.key?.toLowerCase() === "k" || (e.code === "KeyK" && !/^[a-z]$/i.test(e.key));
+  if (!k || e.shiftKey || e.altKey || e.isComposing || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+  if (!S.session || $("app").hidden) return;
+  e.preventDefault();
+  if ($("search-sheet").open) closeSheet("search-sheet");
+  else if (!document.querySelector("dialog[open]")) openSearch(); // not over a question or a half-filled form
 }
 
 // ---------------------------------------------------------------------------
@@ -1680,7 +1849,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=31").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=32").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
@@ -1714,7 +1883,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
-  endReply(); S.hits = []; renderHits(); $("search-form").reset(); // nothing of theirs is left for the next person
+  endReply(); clearSearch(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
   syncMenu(); showHome(true);
 }
@@ -1803,9 +1972,19 @@ $("ask-yes").addEventListener("click", () => ask.answer?.(true));
 $("ask-no").addEventListener("click", () => ask.answer?.(false));
 for (const id of ["to-latest", "old-latest"]) $(id).addEventListener("click", toLatest);
 $("search-open").addEventListener("click", openSearch);
-$("search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); $("search-text").blur(); });
+$("search-form").addEventListener("submit", (e) => e.preventDefault());
 $("search-text").addEventListener("input", searchSoon);
-$("search-here").addEventListener("change", runSearch);
+$("search-all").addEventListener("click", () => setScope(false));
+$("search-here").addEventListener("click", () => setScope(true));
+$("search-clear").addEventListener("click", () => { emptySearch(); $("search-text").focus(); });
+$("search-close").addEventListener("click", () => closeSheet("search-sheet"));
+$("search-sheet").addEventListener("click", (e) => { if (e.target === $("search-sheet")) closeSheet("search-sheet"); });
+$("search-sheet").addEventListener("keydown", searchKey);
+// Pressing something here leaves the cursor in the box, and a phone's keyboard as it was.
+$("search-sheet").addEventListener("mousedown", (e) => { if (e.target.closest("button, .hit")) e.preventDefault(); });
+document.addEventListener("keydown", searchShortcut);
+$("search-shortcut").textContent = mac ? "⌘K" : "Ctrl K";
+$("search-open").setAttribute("aria-keyshortcuts", mac ? "Meta+K" : "Control+K");
 // Stay at the newest message when the keyboard opens or the box grows; offer
 // the way back when reading further up.
 let stick = true;
@@ -1857,7 +2036,7 @@ onLang(() => {
   if (S.workspace && S.session) renderAll();
   renderFiles();
   renderReplyTo();
-  if (S.session) renderHits();
+  if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
   renderConnectPreview();
   showConnect();
 });
