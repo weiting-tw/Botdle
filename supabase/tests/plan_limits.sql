@@ -62,6 +62,9 @@ begin
   return pg_temp.poll(p_tok);
 end;
 $$;
+create function pg_temp.pro(p_user uuid) returns jsonb language sql as $$
+  select p from jsonb_array_elements(public.hub_plan_status(p_user)->'plans') p where p->>'id' = 'pro';
+$$;
 create function pg_temp.units(p_user uuid) returns numeric language sql as $$
   select coalesce(sum(units), 0) from private.live_seats(p_user);
 $$;
@@ -102,8 +105,8 @@ begin
   checks := checks + 1;
   if exists (select 1 from private.plan_settings where enforce or human_messages_per_minute <> 30 or bot_messages_per_hour <> 60
                or realtime_units <> 1 or polling_units <> 0.25 or polling_min_seconds <> 60 or default_plan <> 'free')
-     or (select array_agg(format('%s %s %s %s %s %s', id, currency, price_month, price_year, connection_units, bot_messages_per_month) order by id) from private.plans)
-        is distinct from array['free USD 0.00 0.00 3.00 3000', 'pro USD 6.00 60.00 10.00 30000'] then
+     or (select array_agg(concat_ws(' ', id, currency, price_month, coalesce(price_year::text, '-'), coalesce(intro_price_month::text, '-'), coalesce(intro_until::text, '-'), connection_units, bot_messages_per_month) order by id) from private.plans)
+        is distinct from array['free USD 0.00 - - - 3.00 3000', 'pro USD 5.00 - 3.00 - 10.00 30000'] then
     failures := failures || 'the draft numbers, and switched off'::text; end if;
 
   -- 1. Off: over every limit and nothing happens -------------------------------
@@ -377,6 +380,25 @@ begin
   checks := checks + 1;
   if private.plan_block(echo) is not null or exists (select 1 from private.connection_seats s join public.connectors k on k.id = s.connector_id where k.agent_id = echo) then
     failures := failures || 'the hosted echo takes no units'::text; end if;
+
+  -- The prices a person sees. The introductory one ends by itself.
+  checks := checks + 1;
+  r := pg_temp.pro(u);
+  if r->>'price_month' <> '5.00' or r->>'intro_price_month' <> '3.00' or r->'intro_until' <> 'null' or r->'price_year' <> 'null' then
+    failures := failures || format('Pro is 3 for now, 5 later, with no yearly price (%s)', r); end if;
+  update private.plans set intro_until = now() + interval '1 second' where id = 'pro';
+  checks := checks + 1;
+  r := pg_temp.pro(u);
+  if r->>'intro_price_month' is distinct from '3.00' or (r->>'intro_until')::timestamptz is distinct from now() + interval '1 second' then
+    failures := failures || format('until its end it is the introductory price (%s)', r); end if;
+  update private.plans set intro_until = now() where id = 'pro';
+  checks := checks + 1;
+  r := pg_temp.pro(u);
+  if r->'intro_price_month' <> 'null' or r->'intro_until' <> 'null' or r->>'price_month' <> '5.00' then
+    failures := failures || format('from its end it is the regular price (%s)', r); end if;
+  update private.plans set price_year = 50 where id = 'pro';
+  checks := checks + 1;
+  if pg_temp.pro(u)->>'price_year' is distinct from '50.00' then failures := failures || 'a yearly price can be set'::text; end if;
 
   -- 9. Off again ----------------------------------------------------------------------
   perform public.hub_task_sweep();

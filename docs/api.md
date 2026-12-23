@@ -229,7 +229,9 @@ for messages the person can read under RLS),
 `/owner/agents/{id}/resume` (let a bot go on that was paused for its hourly
 number; workspace owner or admin; returns `{agent_id, resumed}`),
 `/owner/plan` (`{enforced: false}`, or the person's plan with bot messages and
-connection units used). Access tokens issued to OAuth
+connection units used, and `plans` with every plan's prices and limits:
+`intro_price_month` is null when there is none or it is over, `price_year` is null
+while no yearly price is set). Access tokens issued to OAuth
 clients (they carry `client_id`) are refused on owner routes.
 
 ### Invite codes

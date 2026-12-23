@@ -1,4 +1,4 @@
--- Plans, connection units and limits. DRAFT numbers, and everything is OFF:
+-- Plans, connection units and limits. Everything is OFF:
 -- until private.plan_settings.enforce is true, no message, bot or connection is
 -- treated differently and nothing is counted.
 --
@@ -36,13 +36,17 @@ create table private.plans (
   name text not null,
   currency text not null default 'USD' check (currency ~ '^[A-Z]{3}$'),
   price_month numeric(10, 2) not null check (price_month >= 0),
-  price_year numeric(10, 2) not null check (price_year >= 0),
+  -- Null = not offered.
+  price_year numeric(10, 2) check (price_year >= 0),
+  -- An introductory price per month, until intro_until (null = until it is changed).
+  intro_price_month numeric(10, 2) check (intro_price_month >= 0),
+  intro_until timestamptz,
   connection_units numeric(8, 2) not null check (connection_units >= 0),
   bot_messages_per_month integer not null check (bot_messages_per_month >= 0)
 );
-insert into private.plans (id, name, price_month, price_year, connection_units, bot_messages_per_month) values
-  ('free', 'Free', 0, 0, 3, 3000),
-  ('pro', 'Pro', 6, 60, 10, 30000);
+insert into private.plans (id, name, price_month, intro_price_month, connection_units, bot_messages_per_month) values
+  ('free', 'Free', 0, null, 3, 3000),
+  ('pro', 'Pro', 5, 3, 10, 30000);
 
 create table private.plan_settings (
   only_row boolean primary key default true check (only_row),
@@ -627,6 +631,12 @@ begin
   end if;
   plan := private.account_plan(p_user_id);
   return jsonb_build_object('enforced', true, 'plan', plan.id,
+    'plans', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'currency', p.currency,
+        'price_month', p.price_month, 'price_year', p.price_year,
+        'intro_price_month', case when p.intro_until <= now() then null else p.intro_price_month end,
+        'intro_until', case when p.intro_until <= now() then null else p.intro_until end,
+        'connection_units', p.connection_units, 'bot_messages_per_month', p.bot_messages_per_month) order by p.price_month, p.id)
+      from private.plans p),
     'bot_messages', jsonb_build_object('used', private.bot_messages_used(p_user_id), 'limit', plan.bot_messages_per_month,
       'resets_at', (date_trunc('month', now() at time zone 'UTC') + interval '1 month') at time zone 'UTC'),
     'connection_units', jsonb_build_object('limit', plan.connection_units,

@@ -36,7 +36,7 @@ globalThis.__mock = { createClient: () => ({
   auth: { onAuthStateChange: (cb) => { authCb = cb; } },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {},
 }) };
-let invited = false, refuse = null;
+let invited = false, refuse = null, plan = { enforced: false };
 const calls = [];
 globalThis.fetch = async (url, opts) => {
   const p = url.split("/functions/v1/api")[1];
@@ -46,6 +46,7 @@ globalThis.fetch = async (url, opts) => {
   const no = (status, message) => new Response(JSON.stringify({ message }), { status });
   if (p === "/owner/bootstrap") return invited ? Response.json({ workspace: { id: WS, name: "Mine", owner_id: U } }) : no(403, "invite_required: enter an invite code to start using Botdle");
   if (p === "/owner/invites/redeem") { if (refuse) return no(409, refuse); invited = true; return Response.json({ status: "ok" }); }
+  if (p === "/owner/plan") return plan ? Response.json(plan) : no(404, "not found");
   return Response.json({});
 };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
@@ -100,6 +101,33 @@ insertError = { message: "human_rate: at most 30 messages a minute, wait a momen
 const box = d.querySelector("#composer textarea") ?? d.querySelector("form textarea");
 box.value = "hi"; box.form.dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true })); await wait(150);
 check("sending too fast says so", d.body.textContent.includes("訊息傳得太快"));
+
+// --- what it costs
+const signIn = async (p) => { plan = p; authCb("SIGNED_OUT", null); authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } }); await wait(200); };
+const line = () => { const x = d.getElementById("plan-line"); return !x || x.hidden ? "" : x.textContent; };
+const free = { id: "free", name: "Free", currency: "USD", price_month: 0, price_year: null, intro_price_month: null, intro_until: null };
+const pro = { id: "pro", name: "Pro", currency: "USD", price_month: 5, price_year: null, intro_price_month: 3, intro_until: null };
+const on = (x, mine = "free") => ({ enforced: true, plan: mine, plans: [free, { ...pro, ...x }] });
+check("while limits are off no price is shown", line() === "", line());
+await signIn(null);
+check("nor when the hub does not know the route yet", !d.getElementById("app").hidden && line() === "", line());
+await signIn(on({}));
+check("the introductory price, with the regular one", line().includes("試營運 US$3／月（正式 US$5）"), line());
+check("which plan the person is on, and no yearly price", line().includes("目前方案：Free") && !line().includes("年"), line());
+await signIn(on({ intro_until: new Date(Date.now() + 86400000).toISOString() }));
+check("with an end that has not come it is the same", line().includes("試營運 US$3／月（正式 US$5）"), line());
+await signIn(on({ intro_until: new Date(Date.now() + 700).toISOString() }));
+const before = line();
+await wait(800); d.querySelector("#side-foot select[data-lang], select[data-lang]").dispatchEvent(new w.Event("change", { bubbles: true })); await wait();
+check("a page left open goes to the regular price when it ends", before.includes("試營運") && line().includes("US$5／月") && !line().includes("試營運"), `${before} -> ${line()}`);
+await signIn(on({ intro_price_month: null }, "pro"));
+check("after it only the regular price", line().includes("目前方案：Pro") && line().includes("US$5／月") && !line().includes("試營運"), line());
+await signIn(on({ intro_price_month: null, price_year: 50 }));
+check("a yearly price shows once it is set", line().includes("US$5／月") && line().includes("US$50／年"), line());
+await signIn(on({ intro_price_month: 2.5, currency: "TWD" }));
+check("other amounts and currencies", line().includes("TWD 2.5／月"), line());
+authCb("SIGNED_OUT", null);
+check("signed out, nothing of it is left", line() === "");
 
 console.log(`\n${ok}/${n} passed`);
 process.exit(ok === n ? 0 : 1);

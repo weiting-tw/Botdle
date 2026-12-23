@@ -173,6 +173,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar .pill { background: var(--ink-2); color: var(--on-ink-2); font-size: 12px; flex: none; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-ink-2); font-size: 14px; }
 #side-scroll .side-add { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0 9px; color: #aab4ff; text-align: left; border-radius: 10px; }
+#plan-line { flex: none; padding: 8px 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
 #side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
 #me { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #scrim { display: none; }

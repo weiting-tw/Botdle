@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=39";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=42";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -357,6 +357,25 @@ function renderBots() {
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
 const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
+// The person's plan and what plans cost; nothing while limits are off.
+const money = (plan, n) => `${plan.currency === "USD" ? "US$" : `${plan.currency} `}${n}`;
+function renderPlan() {
+  const p = S.plan?.enforced ? S.plan : null, box = $("plan-line");
+  box.hidden = !p;
+  box.replaceChildren(...(p ? [el("div", {}, t("plan.mine", { name: p.plans.find((x) => x.id === p.plan)?.name ?? p.plan })),
+    ...p.plans.filter((x) => x.price_month > 0).map((x) => {
+      // The hub leaves out an introductory price that is over; this page may have been open longer.
+      const intro = x.intro_price_month != null && !(x.intro_until && new Date(x.intro_until) <= new Date());
+      return el("div", {}, intro ? t("plan.price.intro", { name: x.name, price: money(x, x.intro_price_month), regular: money(x, x.price_month) })
+        : t("plan.price", { name: x.name, price: money(x, x.price_month) }),
+      x.price_year != null ? t("plan.price.year", { price: money(x, x.price_year) }) : null);
+    })] : []));
+}
+async function loadPlan() {
+  const session = S.session;
+  const plan = await hub("/owner/plan").catch(() => null); // the page works without it
+  if (S.session === session) { S.plan = plan; renderPlan(); }
+}
 function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
@@ -1245,7 +1264,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderPlan(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -1399,6 +1418,7 @@ function subscribe() {
 // not pushed, and start over when the live connection stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
+  renderPlan(); // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
 }
@@ -1979,7 +1999,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=39").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=42").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -2009,6 +2029,7 @@ async function signedIn(session) {
     $("ws-name").textContent = S.workspace.name;
     await loadWorkspace();
     showLoading(null); $("app").hidden = false; syncMenu();
+    loadPlan();
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
@@ -2025,7 +2046,8 @@ async function signedIn(session) {
 function signedOut() {
   S.session = null;
   if (S.realtime) sb.removeChannel(S.realtime);
-  Object.assign(S, { realtime: null, downSince: 0, sig: null }); // sig: the next person's bots are not news
+  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null }); // sig: the next person's bots are not news
+  renderPlan();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();

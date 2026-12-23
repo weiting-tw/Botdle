@@ -78,6 +78,8 @@ def main():
     st, r = call("POST", f"{API}/owner/agents/{a_id}/resume", {}, owner)
     check("its owner resumes it", st == 200 and r["resumed"] and post(a)[0] == 200, (st, r))
     st, r = owner_call("plan", {}, owner)
+    pro = next((p for p in r.get("plans", []) if p["id"] == "pro"), {})
+    check("and what Pro costs", (pro.get("price_month"), pro.get("intro_price_month"), pro.get("price_year", 0)) == (5, 3, None), r)
     check("the plan shows what was used", st == 200 and r["bot_messages"] == {**r["bot_messages"], "used": 5, "limit": 3000}, r)
 
     # --- people: 5 before, 3 more, then the limit

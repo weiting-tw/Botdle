@@ -190,12 +190,17 @@ the reason, never dropped silently.
 
 ## Plans and invite codes
 
-The numbers are a draft. All of them are rows, changed with SQL by the database
+The numbers can change. All of them are rows, changed with SQL by the database
 owner; nothing has to be deployed again. No signed-in person can read or write them.
 
 ```sql
 -- prices, units and messages of a plan; a new plan is a new row
-update private.plans set price_month = 9, price_year = 90, connection_units = 15, bot_messages_per_month = 50000 where id = 'pro';
+update private.plans set price_month = 5, connection_units = 10, bot_messages_per_month = 30000 where id = 'pro';
+-- the introductory price: its end (null = until it is changed), or none at all; the page then shows price_month
+update private.plans set intro_price_month = 3, intro_until = '2027-04-01 00:00+08' where id = 'pro';
+update private.plans set intro_price_month = null, intro_until = null where id = 'pro';
+-- a yearly price; null (the default) = not offered
+update private.plans set price_year = 50 where id = 'pro';
 -- limits that are the same for everyone
 update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60, polling_units = 0.25, polling_min_seconds = 60;
 -- put someone on a plan (expires_at null = no end); without a row they are on default_plan
