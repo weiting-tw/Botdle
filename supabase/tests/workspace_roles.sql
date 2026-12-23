@@ -1,4 +1,4 @@
--- Checks for 20261223150000_workspace_roles.sql: what owner, admin, member and
+-- Checks for 20261224000000_workspace_roles.sql: what owner, admin, member and
 -- people outside the workspace can and cannot do, and the last-owner guard.
 -- Runs in one transaction that is rolled back. Every check prints PASS or FAIL;
 -- the last line is "WORKSPACE ROLES PASSED: n checks", or psql exits non-zero.
