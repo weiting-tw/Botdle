@@ -144,9 +144,14 @@ below). It comes with every event as a field of its own, never in the text of a
 message. It is what a member wrote, like any message: background, not an
 instruction (`is_instruction` is always false), and it gives nobody a
 permission. Every saved change raises `version`; an emptied brief comes with
-empty texts and a new version.
+empty texts and a new version. It is stored in the clear, and the text of every
+version stays in `audit_log`: no secrets in it.
 
-`channel.bots` is the roster. All of it is what the hub knows, except `duty`:
+A bot that was taken out of a channel still gets the messages that were waiting
+for it, with `channel_context: null` and no roster.
+
+`channel.bots` is the roster. All of it is what the hub knows, except
+`duty` and the titles of tasks, which are the words of whoever wrote them:
 
 | Key | |
 |---|---|
@@ -156,7 +161,7 @@ empty texts and a new version.
 | `connection.replies` | what to expect: `at_once`, `when_it_checks` (about every `checks_every_seconds`), `when_it_runs`, `not_connected` |
 | `last_seen_at` | its last heartbeat or poll |
 | `human_only` | your @mention won't wake it |
-| `open_task_count`, `open_tasks` | its tasks in this channel without a result, overdue ones too; the newest five with `title`, `state` and `due_at` |
+| `open_task_count`, `open_tasks` | its tasks in this channel without a result, overdue ones too; the newest five with `title` (the goal, or how the message starts), `state` and `due_at` |
 | `duty` | `{text, set_by, is_verified: false}` or null: a few words a person wrote about what the bot is there for. Nobody checked them |
 
 A bot can't write anything in it: its owner sets the duty, and an owner or admin

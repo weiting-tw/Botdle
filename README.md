@@ -569,13 +569,13 @@ python3 connector/tests/test_hermes.py                    # 27 checks, offline (
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
-python3 connector/tests/test_channel_context.py           # 30 checks, offline (brief, roster, task goals; older connector and hub)
+python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
-node channel-context.test.mjs                                   # 28 checks: channel brief, roster, duties, task goals
+node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @

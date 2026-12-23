@@ -95,7 +95,7 @@ await open("member");
 check("without a brief it says so", brief().textContent.includes("還沒有人寫"), brief().textContent);
 check("a member has nothing to edit with", brief().children.length && !brief().querySelector("button") && !d.querySelector("#channel-bots input.duty"));
 check("the roster is asked for this channel", rpcs.some(([fn, a]) => fn === "channel_roster" && a.p_channel_id === "ch1"));
-check("platform facts: owner, how fast, last seen, tasks", ["你", "被 @ 就會處理", "最後回應", "2 件未完成任務", "改標題"].every((x) => part("mine", ".facts").includes(x)), part("mine", ".facts"));
+check("platform facts: owner, how fast, last seen, tasks", ["你", "被 @ 就會處理", "最後回應", "2 件未完成任務", "「改標題」（逾時）", "標題由發任務的人或 bot 寫"].every((x) => part("mine", ".facts").includes(x)), part("mine", ".facts"));
 check("platform facts of one that comes on a schedule and takes people only", ["成員", "15 分鐘", "只聽真人"].every((x) => part("jobs", ".facts").includes(x)), part("jobs", ".facts"));
 check("a duty is called a person's words, apart from the facts", part("jobs", ".duty-line").includes("人寫的宣告") && part("jobs", ".duty-line").includes("排<b>程</b>") && !part("jobs", ".facts").includes("排<b>"), member("jobs").textContent);
 check("and is text, never HTML", member("jobs").textContent && !member("jobs").querySelector(".duty-line b"));
@@ -108,6 +108,7 @@ check("it says that it gives no permission", brief().textContent.includes("不�
 // --- an admin edits the brief
 await open("admin");
 $("brief-edit")?.click();
+check("before writing: no secrets, not encrypted, and what was deleted stays in the audit log", ["不要放密碼", "不會加密", "稽核紀錄"].every((x) => brief().querySelector("form")?.textContent.includes(x)), brief().textContent);
 const field = (k) => brief().querySelector(`[name="${k}"]`);
 check("the form starts with what is there, and has the hub's limits", field("goal")?.value === "上線<u>新站</u>" && ["goal", "scope", "done_when", "notes"].map((k) => field(k).maxLength).join() === "500,1000,1000,2000");
 const submit = async () => { brief().querySelector("form")?.dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(); };

@@ -417,8 +417,22 @@ grant execute on function public.hub_send_task(text, uuid, text, text, bigint, j
 -- ---------------------------------------------------------------------------
 -- 4. The bots of a channel
 -- ---------------------------------------------------------------------------
--- p_me: the bot that asks, marked `you`. The first four keys are what
--- channel.bots of an event always had. How a bot is connected follows the rules
+create function private.bot_in_channel(p_agent_id uuid, p_channel_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.channel_members cm
+                  where cm.channel_id = p_channel_id and cm.kind = 'agent' and cm.agent_id = p_agent_id);
+$$;
+revoke all on function private.bot_in_channel(uuid, uuid) from public, anon, authenticated;
+grant execute on function private.bot_in_channel(uuid, uuid) to service_role;
+
+-- p_me: the bot that asks, marked `you`; it gets nothing once it is out of the
+-- channel (hub_poll still hands it the messages that were waiting). The first
+-- four keys are what channel.bots of an event always had. How a bot is connected follows the rules
 -- of the web page (isHosted, isMcp and isProgram in web/app.js).
 create function private.channel_roster(p_channel_id uuid, p_me uuid default null)
 returns jsonb
@@ -478,13 +492,16 @@ as $$
                  and ta.state in ('open', 'timeout')
                order by ta.id desc limit 5) t
         join public.messages m on m.id = t.message_id) o on true
-   where cm.channel_id = p_channel_id and cm.kind = 'agent';
+   where cm.channel_id = p_channel_id and cm.kind = 'agent'
+     and (p_me is null or private.bot_in_channel(p_me, p_channel_id));
 $$;
 revoke all on function private.channel_roster(uuid, uuid) from public, anon, authenticated;
 -- As with private.message_open, people reach it only through the function below.
 grant execute on function private.channel_roster(uuid, uuid) to authenticated, service_role;
 
--- For the web page. Row Level Security on channels says who may ask.
+-- For the web page: whoever may read the channel's messages. To see its row in
+-- channels is not enough, whoever made a private channel sees that for good.
+-- That row still has to be visible, which it is to no OAuth client.
 create function public.channel_roster(p_channel_id uuid)
 returns jsonb
 language plpgsql
@@ -492,7 +509,7 @@ stable
 set search_path = ''
 as $$
 begin
-  if not exists (select 1 from public.channels c where c.id = p_channel_id) then
+  if not exists (select 1 from public.channels c where c.id = p_channel_id and private.can_read_channel(c.id)) then
     raise exception 'channel not found' using errcode = 'P0002';
   end if;
   return private.channel_roster(p_channel_id);
@@ -528,7 +545,7 @@ begin
        $a$'session_id', sm.session_id,$a$,
        $b$'session_id', sm.session_id,
            -- Beside the message, never in its text: see private.channel_context.
-           'channel_context', private.channel_context(ch.id),$b$),
+           'channel_context', case when private.bot_in_channel(l.agent_id, ch.id) then private.channel_context(ch.id) end,$b$),
       ('public.hub_poll(text, bigint, integer, boolean)'::regprocedure,
        $a$'reply_to', private.replied_to(m),$a$,
        $b$'reply_to', private.replied_to(m),

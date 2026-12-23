@@ -40,7 +40,7 @@ declare
   v uuid := gen_random_uuid();   -- admin of ws
   p uuid := gen_random_uuid();   -- member of ws, admin of the channel `side`
   x uuid := gen_random_uuid();   -- owner of another workspace
-  ws uuid; gen uuid; side uuid; secret uuid;
+  ws uuid; gen uuid; side uuid; secret uuid; mine uuid;
   one uuid; two uuid; three uuid; far uuid; idle uuid;
   t_one text; t_two text; t_three text; t_far text;
   msg uuid; ev jsonb; ctx jsonb; r jsonb; b jsonb; got text; n int; k uuid;
@@ -160,7 +160,43 @@ begin
   checks := checks + 1;
   if jsonb_array_length(public.channel_roster(gen)) < 4 or pg_temp.outcome(format('select public.channel_roster(%L)', secret)) not like 'P0002%' then
     failures := failures || 'the roster goes with the channel too'::text; end if;
+  -- Someone who made a private channel still sees its row after leaving it
+  -- (channels_select), but none of what is in it.
+  reset role;
+  insert into public.channels (workspace_id, name, created_by, visibility) values (ws, 'mine', p, 'private') returning id into mine;
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, mine, 'human', p, 'post')
+    on conflict do nothing;
+  insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission) values (ws, mine, 'agent', one, 'post');
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body)
+  values (ws, mine, 'human', u, 'task_request', '@one hidden plan') returning id into msg;
+  got := pg_temp.brief(u, mine, '{"goal": "hidden goal"}');
+  perform pg_temp.act_as(p);
+  set local role authenticated;
+  checks := checks + 1;
+  if public.channel_roster(mine)::text not like '%hidden plan%' then failures := failures || 'whoever is in a private channel reads its roster'::text; end if;
+  reset role;
+  delete from public.channel_members where channel_id = mine and user_id = p;
+  set local role authenticated;
+  checks := checks + 1;
+  if (select count(*) from public.channels where id = mine) <> 1 or pg_temp.outcome(format('select public.channel_roster(%L)', mine)) not like 'P0002%'
+     or exists (select 1 from public.channel_briefs where channel_id = mine) or exists (select 1 from public.messages where channel_id = mine)
+     or exists (select 1 from public.channel_members where channel_id = mine)
+     or public.task_spec(jsonb_populate_record(null::public.messages, jsonb_build_object('id', msg))) is not null then
+    failures := failures || 'the maker of a private channel reads nothing of it after leaving'::text; end if;
+  reset role;
+  -- A bot taken out of a channel still gets the message that was waiting for it,
+  -- without what the channel says now.
+  msg := pg_temp.say(ws, mine, u, '@one before');
+  delete from public.channel_members where channel_id = mine and agent_id = one;
+  insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission) values (ws, mine, 'agent', two, 'post');
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) values (ws, mine, 'human', u, 'task_request', '@two written after');
+  ev := pg_temp.event(t_one, msg);
+  checks := checks + 1;
+  if ev is null or ev->'channel_context' <> 'null' or ev->'channel'->'bots' <> '[]' then
+    failures := failures || ('a bot that is out of the channel gets neither brief nor roster: ' || coalesce(ev::text, 'no event')); end if;
+  delete from public.channels where id = mine;
   perform pg_temp.act_as(u, 'some-agent');
+  set local role authenticated;
   checks := checks + 1;
   if (select count(*) from public.channel_briefs) <> 0 or pg_temp.outcome(format('select public.channel_roster(%L)', gen)) not like 'P0002%' then
     failures := failures || 'an OAuth client must read neither'::text; end if;

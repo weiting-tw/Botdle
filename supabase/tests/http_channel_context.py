@@ -134,6 +134,19 @@ def main():
     msgs = rest("GET", f"messages?channel_id=eq.{gen}&type=eq.task_request&select=id,task:task_spec&order=created_at", None, member)[1]
     check("the web page reads them", isinstance(msgs, list) and [m["task"] for m in msgs] == [{"goal": "A page", "done_when": "It opens"}, None], msgs)
 
+    # --- out of a private channel ------------------------------------------------
+    ch = rest("POST", "channels", {"workspace_id": ws, "name": "mine", "created_by": member_id, "visibility": "private"}, member)[1][0]["id"]
+    rest("POST", "channel_members", {"workspace_id": ws, "channel_id": ch, "kind": "agent", "agent_id": one_id,
+                                     "permission": "post", "added_by": owner_id}, owner)
+    rest("DELETE", f"channel_members?channel_id=eq.{ch}&user_id=eq.{member_id}", None, owner)
+    st, r = rest("POST", "messages", {"workspace_id": ws, "channel_id": ch, "sender_kind": "human", "sender_user_id": owner_id,
+                                      "type": "task_request", "body": "@one hidden plan"}, owner)
+    assert st == 201, (st, r)
+    st, r = rest("POST", "rpc/channel_roster", {"p_channel_id": ch}, owner)
+    check("roster: the owner reads it", st == 200 and "hidden plan" in json.dumps(r), (st, r))
+    st, r = rest("POST", "rpc/channel_roster", {"p_channel_id": ch}, member)
+    check("roster: who made the channel and was taken out does not", st != 200 and "hidden plan" not in json.dumps(r), (st, r))
+
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     return 1 if failed else 0
