@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#191a2e">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
@@ -72,9 +72,10 @@
       <div id="attach-list" hidden></div>
       <p id="all-note" class="help" role="status" hidden></p>
       <div id="composer-row">
+        <div id="mention-list" role="listbox" data-i18n-label="mention.list" hidden></div>
         <label id="attach-btn" data-i18n-title="attach.title"><span class="i i-clip" aria-hidden="true"></span><span class="sr" data-i18n="attach"></span>
           <input id="attach-input" type="file" multiple></label>
-        <textarea id="body" rows="1" data-i18n-placeholder="body.placeholder" data-i18n-label="body.label"></textarea>
+        <textarea id="body" rows="1" aria-autocomplete="list" aria-controls="mention-list" data-i18n-placeholder="body.placeholder" data-i18n-label="body.label"></textarea>
         <button class="primary" id="send-btn" data-i18n="send"></button>
       </div>
     </form>
@@ -229,7 +230,7 @@
   <div id="viewer-body"></div>
 </dialog>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=30"></script>
-<script type="module" src="app.js?v=30"></script>
+<script type="module" src="i18n.js?v=31"></script>
+<script type="module" src="app.js?v=31"></script>
 </body>
 </html>
