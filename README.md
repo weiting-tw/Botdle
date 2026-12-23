@@ -385,7 +385,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the files (including `home.js`, `i18n.js`, `locales/`, `pdf-view.html`, `office-view.html` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
+  `web/` changes, copy the files (including `home.js`, `i18n.js`, `locales/`, `pdf-view.html`, `office-view.html`, `about/` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
   later). Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A running connector long-polls
@@ -400,6 +400,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh); works on phones |
+| `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
@@ -417,7 +418,7 @@ once. Messages in channels are never translated.
   reads is written in the HTML or in `app.js`.
 - **Add a language:** copy `web/locales/en.js`, translate it, and add it to
   `LOCALES` in `web/i18n.js`.
-- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `app.js`, `home.js`
+- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`
   and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
   language, when text is written outside the language files, or when the `?v=`
   differ.

@@ -138,6 +138,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-card { flex: none; width: 100%; padding: 32px 24px max(32px, env(safe-area-inset-bottom)); background: var(--paper); border-radius: 26px 26px 0 0; display: grid; gap: 14px; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
 #login-form { display: grid; gap: 14px; margin-top: 8px; }
+#login-about { justify-self: start; padding: 10px 0; color: var(--accent); font-weight: 550; text-decoration: none; }
+#login-about:hover { text-decoration: underline; }
 
 /* ---- frame ---- */
 #app { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 292px minmax(0, 1fr); }
