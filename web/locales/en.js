@@ -7,7 +7,7 @@ export default {
   hour: "numeric",
   text: {
     "lang.label": "Language",
-    "lang.auto": "Same as device ({name})",
+    "lang.auto": "Same as device",
 
     // ---- shared ----
     "loading": "Loading…",

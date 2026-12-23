@@ -80,7 +80,7 @@ function draw() {
     s.replaceChildren(...["", ...Object.keys(LOCALES)].map((code) => {
       const o = document.createElement("option");
       o.value = code;
-      o.append(code ? LOCALES[code].name : t("lang.auto", { name: LOCALES[deviceLang()].name }));
+      o.append(code ? LOCALES[code].name : t("lang.auto"));
       return o;
     }));
     s.value = choice;

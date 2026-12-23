@@ -7,7 +7,7 @@ export default {
   hour: "2-digit",
   text: {
     "lang.label": "語言",
-    "lang.auto": "跟著裝置（{name}）",
+    "lang.auto": "跟著裝置",
 
     // ---- shared ----
     "loading": "載入中…",
