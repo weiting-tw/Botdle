@@ -222,17 +222,23 @@ check("connect sends workspace, handle, name and channels",
 const cmd = d.getElementById("connect-cmd").textContent;
 check("result replaces the form and waits for the bot", d.getElementById("connect-form").hidden && d.getElementById("connect-status").textContent.includes("等 @jobs-bot 用這組碼連上"), d.getElementById("connect-status").textContent);
 check("the steps are at the second, and the code can't be left by mistake", d.querySelectorAll("#add-steps .on").length === 2 && d.getElementById("add-back").hidden);
+check("while it waits the button only closes the sheet, it does not say 完成", d.getElementById("connect-done").textContent === "先關掉");
+d.getElementById("connect-done").click();
+check("closing keeps the code", !d.getElementById("add-sheet").open && d.getElementById("connect-cmd").textContent === cmd);
+d.getElementById("add-open").click();
+check("新增 bot comes back to the waiting code", d.getElementById("add-sheet").open && !d.getElementById("add-code").hidden && d.getElementById("add-pick").hidden && !d.getElementById("connect-other").hidden);
+check("the code stands out in the sentence", /^bdd_code\d+$/.test(d.querySelector("#connect-prompt b")?.textContent ?? ""));
 check("the sentence for the agent is shown first, the command on the other tab", !d.getElementById("way-prompt").hidden && d.getElementById("way-cmd").hidden);
 d.getElementById("way-cmd-tab").click();
 check("the other tab shows the command", d.getElementById("way-prompt").hidden && !d.getElementById("way-cmd").hidden);
 check("button is back to normal after creating", !d.getElementById("connect-submit").disabled);
 check("one-line command with the code is shown",
   !d.getElementById("connect-result").hidden && /^curl -fsSL https:\/\/weiting-tw\.github\.io\/Botdle\/install\.sh \| sh -s -- bdd_code\d+$/.test(cmd), cmd);
-check("agent prompt points at llms.txt with the code", /llms\.txt.*bdd_code\d+/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
+check("agent prompt points at llms.txt with the code", /llms\.txt\n[^]*\nbdd_code\d+\n/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
 const sel = d.getElementById("connect-run"); sel.value = "--hermes --autostart"; sel.dispatchEvent(new w.Event("change"));
 check("picking Hermes adds the flags", d.getElementById("connect-cmd").textContent.endsWith(" --hermes --autostart"), d.getElementById("connect-cmd").textContent);
 check("picking Hermes names path A and the full line in the agent prompt",
-  /A 路徑.*install\.sh \| sh -s -- bdd_code\d+ --hermes --autostart/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
+  /A 路徑[^]*install\.sh \| sh -s -- bdd_code\d+ --hermes --autostart/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
 sel.value = "--claude --interval 10 --autostart"; sel.dispatchEvent(new w.Event("change"));
 check("picking Claude Code adds --claude --interval 10 --autostart",
   d.getElementById("connect-cmd").textContent.endsWith(" --claude --interval 10 --autostart"), d.getElementById("connect-cmd").textContent);
@@ -249,6 +255,7 @@ tables.connectors.find((c) => c.id === "c9").last_poll_at = new Date().toISOStri
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("connect status turns green once it runs and offers a greeting", d.getElementById("connect-status").textContent.includes("✓ @jobs-bot 已連上") && d.getElementById("connect-status").textContent.includes("打招呼"), d.getElementById("connect-status").textContent);
+check("then the button says 完成, and there is no way to another bot left", d.getElementById("connect-done").textContent === "完成" && d.getElementById("connect-other").hidden);
 d.querySelector("#connect-status button.primary").click();
 await new Promise((r) => setTimeout(r, 100));
 check("and closes the sheet", !d.getElementById("add-sheet").open);
@@ -282,6 +289,8 @@ tables.connectors.find((c) => c.id === C1).last_poll_at = new Date(Date.now() + 
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("joined bot shows connected once its connector checks in", d.getElementById("connect-status").textContent.includes("✓ @echo 已連上"), d.getElementById("connect-status").textContent);
+d.getElementById("add-sheet").dispatchEvent(new w.Event("close"));
+check("closing once it is connected starts over next time", d.getElementById("connect-result").hidden && !d.getElementById("add-pick").hidden);
 
 // --- attachments: shown with DOM APIs, only signed links of allowed types
 const SIGN = "https://x.supabase.co/storage/v1/object/sign/attachments/";
@@ -467,6 +476,8 @@ check("approval card: type, who to whom and what for", card("p-wait").querySelec
 const aprPills = ["p-wait", "p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].map(pills).join();
 check("approval status, overdue counted as expired", aprPills === "待核准,已核准,已拒絕,已過期,已過期,已取消,狀態不明", aprPills);
 check("a decision shows who and the note", card("p-yes").textContent.includes("你在 ") && card("p-no").textContent.includes("成員在 ") && card("p-no").textContent.includes("備註：too much") && card("p-no").textContent.includes("why I ask"), card("p-no").textContent);
+const note = (id) => card(id).querySelector(".card-note")?.textContent ?? "";
+check("only an approval still waiting says that it can't be decided here", note("p-wait") === "現在還不能在這裡核准或拒絕，先用訊息回覆 @echo。" && ["p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].every((id) => !note(id)), note("p-wait"));
 check("approval cards have no buttons", !d.querySelector("#messages .card button"));
 check("card content is never parsed as HTML", ["x-req", "x-res", "x-apr", "p1"].every((id) => !card(id).querySelector("img, script, a") && card(id).textContent.includes(EVIL)) && !globalThis.__xss
   && route("x-req").includes(EVIL) && card("x-res").querySelector(".card-about").textContent.includes("<img") && card("x-apr").querySelector(".card-action").textContent === EVIL

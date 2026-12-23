@@ -180,7 +180,13 @@ T.message_state_log.push({ id: 1, message_id: "w1", channel_id: "ch1", connector
 T.delivery_events.push({ id: 1, message_id: "w1", connector_id: "c1", state: "dispatched" });
 push("messages", "INSERT", {}); await wait();
 await waiting({ version: "botdle-py/0.3.0", observed_poll_interval_seconds: 25 }, 900);
-check("connector on a computer: says to restart it, with the command", hint().includes("重新啟動：botdle run --profile echo。它上線後") && card("echo").includes("離線"), hint());
+check("connector on a computer: says to restart it, with the command", hint().includes("重新啟動：botdle run --profile echo") && card("echo").includes("離線"), hint());
+check("the command stands alone, with a button to copy it", [...d.querySelectorAll("#messages .chain .hint")].at(-1).querySelector("code")?.textContent === "botdle run --profile echo"
+  && [...d.querySelectorAll("#messages .chain .hint")].at(-1).querySelector("button")?.textContent === "複製");
+check("the faces on top close their eyes too", [...d.querySelectorAll("#channel-faces .face")].some((f) => f.className.includes("asleep")));
+d.getElementById("new-open").click();
+check("and those in 建立頻道", [...d.querySelectorAll("#new-channel-bots label")].find((l) => l.textContent.includes("Echo"))?.querySelector(".face").className.includes("asleep"));
+d.getElementById("new-sheet").open = false;
 await waiting({ version: "someones-cron/1", observed_poll_interval_seconds: 3600 }, 2160);
 check("a bot that comes on a schedule: when it last came, no computer, no command",
   hint().includes("定時來收訊息，下次來就會收到這則") && hint().includes("上次來收：36 分鐘前") && hint().includes("隔了 60 分鐘") && !hint().includes("botdle run") && !hint().includes("電腦"), hint());

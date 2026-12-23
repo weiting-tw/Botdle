@@ -264,7 +264,7 @@ function chainFor(msg) {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
         if (fix) cls = "now stuck";
-        hint = fix ? el("span", {}, `卡在 bot 那邊：${fix.text}`, fix.cmd ? [el("code", {}, fix.cmd), "。"] : null, "它上線後會自動收到這則。")
+        hint = fix ? el("span", {}, `卡在 bot 那邊：${fix.text}`, fix.cmd ? [el("code", {}, fix.cmd), copyChip(fix.cmd, "指令")] : null, "它上線後會自動收到這則。")
           : conn && isMcp(conn) ? `它用 MCP 連，要等它自己來讀訊息時才會收到這則。上次來：${lastSeen(conn)}。`
           : conn && isVisitor(conn) ? `它會定時來收訊息，下次來就會收到這則。上次來收：${lastSeen(conn)}${every ? `，和再前一次隔了 ${everyText(every)}` : ""}。`
           : `等 bot 來取${every ? `（它約每 ${everyText(every)}檢查一次）` : ""}。`;
@@ -436,7 +436,7 @@ function renderChannelHead() {
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
   $("channel-sub").textContent = !ch ? "" : inBots.length ? `${inBots.length} 個 bot，${online} 個連著` : "還沒有 bot";
-  $("channel-faces").replaceChildren(...inBots.slice(0, 3).map((a) => face(a.handle)));
+  $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))));
   $("channel-gear").hidden = !ch;
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
@@ -471,6 +471,12 @@ function renderMentionChips(inBots) {
     chips.append(el("button", { type: "button", title: h.label, onclick: () => mention(a.handle) },
       face(a.handle, h), `@${a.handle}`, el("span", { class: "sr" }, `（${h.label}）`)));
   }
+  chipsEdge();
+}
+// Fade the right edge while there are more bots to swipe to.
+function chipsEdge() {
+  const c = $("mention-chips");
+  c.classList.toggle("more", c.scrollWidth - c.scrollLeft - c.clientWidth > 8);
 }
 // The box grows with its text; browsers without field-sizing need a hand.
 const growsAlone = !!globalThis.CSS?.supports?.("field-sizing", "content");
@@ -591,7 +597,9 @@ function cardView(m) {
   return card(pill(APPROVAL_STATUS[status] ?? ["狀態不明", ""]), "擁有者或管理員",
     el("div", { class: "text card-action" }, a.action_summary),
     m.body && m.body !== a.action_summary ? text : null,
-    ...facts.map((f) => el("div", { class: "muted small" }, f)), payload);
+    ...facts.map((f) => el("div", { class: "muted small" }, f)), payload,
+    // The hub can't pass a decision on to a bot yet, so there is nothing to press.
+    status === "pending" ? el("div", { class: "card-note" }, `現在還不能在這裡核准或拒絕，先用訊息回覆 ${from}。`) : null);
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
 // # headings, lists, web links and @names of bots here. Built from text nodes only,
@@ -1145,7 +1153,7 @@ async function send(e) {
 function openNewChannel() {
   $("new-channel").reset(); $("new-channel-msg").textContent = "";
   $("new-channel-pick").hidden = !S.agents.length;
-  $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle), ` ${a.display_name}`)));
+  $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
   openSheet("new-sheet");
 }
 async function newChannel(e) {
@@ -1232,18 +1240,28 @@ function connectCommand(code) {
 function agentPrompt(code) {
   const how = $("connect-run").value;
   const path = how
-    ? `請用 A 路徑，直接執行：${connectCommand(code)}`
-    : "能常駐就用 A 並加 --autostart，不能常駐用 B，只有 MCP 用 C";
-  return `請把你自己接到我的 Botdle：照 ${SITE}llms.txt 的步驟做，連線碼是 ${code}（30 分鐘內有效，只能用一次）。${path}。接好後告訴我你的 @handle。`;
+    ? `請用說明裡的 A 路徑，直接執行：\n${connectCommand(code)}`
+    : "說明裡有三種接法：程式能一直跑就用 A（加 --autostart），不能就用 B，只能用 MCP 就用 C。";
+  return `請把你自己接到我的 Botdle，照這份說明做：\n${SITE}llms.txt\n連線碼（30 分鐘內有效，只能用一次）：\n${code}\n${path}\n接好後告訴我你的 @handle。`;
+}
+// Text to copy: an address breaks only after its host, the code stands out.
+function showCopyable(id, text) {
+  $(id).replaceChildren(...text.split(/(https:\/\/\S+|bdd_\S+|--[a-z]+)/).map((part) => {
+    if (part.startsWith("bdd_")) return el("b", {}, part);
+    if (/^--[a-z]/.test(part)) return el("span", { class: "whole" }, part);
+    const url = /^(https:\/\/[^/]+\/)(.*)$/.exec(part);
+    return url ? el("span", {}, el("span", { class: "whole" }, url[1]), el("wbr"), el("span", { class: "whole" }, url[2])) : part;
+  }));
 }
 // The 新增 bot sheet: pick how the bot connects, then only that way's steps.
 const ADD_TITLE = { pick: "新增 bot", code: "新增 bot", mcp: "用 MCP 連", pair: "用配對碼" };
 function showAdd(view) {
   for (const v of Object.keys(ADD_TITLE)) $(`add-${v}`).hidden = v !== view;
   $("add-title").textContent = ADD_TITLE[view];
-  $("add-back").hidden = view === "pick" || !!S.connect; // a code that was made stays in view until 完成
+  $("add-back").hidden = view === "pick" || !!S.connect; // a code that was made stays in view until it is connected
   if (view === "code") { renderConnectPreview(); renderConnectStatus(); }
 }
+// Closing while it waits keeps the code: 新增 bot comes back to it.
 function openAdd() { showAdd(S.connect ? "code" : "pick"); openSheet("add-sheet"); }
 function renderConnectPreview() {
   const name = $("connect-name").value.trim(), handle = $("connect-handle").value.trim();
@@ -1270,9 +1288,9 @@ async function createConnect(e) {
     // The code was made 30 minutes before it expires, by the server's clock.
     const madeAt = r.expires_at ? new Date(r.expires_at).getTime() - 30 * 60 * 1000 : Date.now();
     S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt, joins: !!r.joins_existing };
-    $("connect-cmd").textContent = connectCommand(r.connect_code);
-    $("connect-prompt").textContent = agentPrompt(r.connect_code);
-    $("connect-note").textContent = `這組碼 ${hhmm(r.expires_at)} 前有效，只能用一次。按「換一組新的碼」會讓這組失效。`
+    showCopyable("connect-cmd", connectCommand(r.connect_code));
+    showCopyable("connect-prompt", agentPrompt(r.connect_code));
+    $("connect-note").textContent = `這組碼 ${hhmm(r.expires_at)} 前有效。換一組新的碼，這組就會失效。`
       + (r.joins_existing ? ` @${r.agent.handle} 已經存在：用這組碼的電腦會加入同一個 bot，原本的連線照常可用。` : "");
     $("connect-form").hidden = true;
     $("connect-result").hidden = false;
@@ -1286,12 +1304,13 @@ async function connectAgain() {
   $("connect-handle").value = c.handle; $("connect-name").value = c.display_name || c.handle;
   await createConnect();
 }
-function connectDone() {
+function forgetConnect() {
   S.connect = null;
   $("connect-result").hidden = true; $("connect-form").hidden = false;
   $("connect-form").reset(); delete $("connect-handle").dataset.touched;
-  showWay("prompt"); showAdd("pick"); closeSheet("add-sheet");
+  showWay("prompt"); showAdd("pick");
 }
+function connectDone() { forgetConnect(); closeSheet("add-sheet"); }
 // The live line at the top of the 新增 bot result: has the bot used the code,
 // is it running, and what to do next.
 function renderConnectStatus() {
@@ -1309,13 +1328,17 @@ function renderConnectStatus() {
   // Once the code is used it is spent: hide the sentence and the command.
   $("connect-howto").hidden = !!conn;
   $("connect-again").hidden = !!conn;
+  $("connect-other").hidden = !!conn;
+  $("connect-done").textContent = conn ? "完成" : "先關掉";
+  c.online = false;
   addStep(conn ? 3 : 2);
+  const expired = !conn && c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
+  $("connect-again").classList.toggle("primary", !!expired);
   if (!conn) {
-    const expired = c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
     box.classList.add(expired ? "bad" : "wait");
     box.replaceChildren(expired
       ? el("span", {}, "這組碼已過期，還沒有人用它連上。按下面「換一組新的碼」再給一次。")
-      : el("span", {}, el("b", {}, `等 @${c.handle} 用這組碼連上…`), el("br"), "它連上的那一刻，這裡會自動更新，不用重新整理。"));
+      : el("span", {}, el("b", {}, `等 @${c.handle} 用這組碼連上…`), el("br"), "連上時這裡會自動更新。先關掉也可以，按「新增 bot」就會回來。"));
     return;
   }
   const h = health(conn);
@@ -1326,6 +1349,7 @@ function renderConnectStatus() {
     return;
   }
   box.classList.add("ok");
+  c.online = true;
   const ch = S.channels.find((x) => x.id === c.channel_ids[0]);
   box.replaceChildren(face(c.handle, h), el("b", {}, isMcp(conn) ? `✓ @${c.handle} 已用 MCP 連上` : `✓ @${c.handle} 已連上，在線`),
     isMcp(conn) ? "提醒：MCP bot 被 @ 時不會被叫醒，它自己來讀頻道時才會回。" : "可以在頻道裡 @ 它了。",
@@ -1510,7 +1534,9 @@ $("pair-cancel").addEventListener("click", pairCancel);
 $("add-hosted-echo").addEventListener("click", addHostedEcho);
 $("connect-form").addEventListener("submit", createConnect);
 $("connect-again").addEventListener("click", connectAgain);
-$("connect-done").addEventListener("click", connectDone);
+$("connect-done").addEventListener("click", () => { if ($("connect-howto").hidden) connectDone(); else closeSheet("add-sheet"); });
+$("connect-other").addEventListener("click", forgetConnect);
+$("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", () => { renderChannelHead(); openSheet("channel-sheet"); });
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
@@ -1531,15 +1557,19 @@ $("to-latest").addEventListener("click", toBottom);
 // the way back when reading further up.
 let stick = true;
 $("messages").addEventListener("scroll", () => { stick = nearBottom(); $("to-latest").hidden = $("messages").scrollHeight - $("messages").scrollTop - $("messages").clientHeight < 400; });
-if (globalThis.ResizeObserver) new ResizeObserver(() => { if (stick) toBottom(); }).observe($("messages"));
+$("mention-chips").addEventListener("scroll", chipsEdge);
+if (globalThis.ResizeObserver) {
+  new ResizeObserver(() => { if (stick) toBottom(); }).observe($("messages"));
+  new ResizeObserver(chipsEdge).observe($("mention-chips"));
+}
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "指令"], ["connect-copy-prompt", "connect-prompt", "給 agent 的話"], ["mcp-copy", "mcp-url", "網址"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
   $(box).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
 }
 $("connect-run").addEventListener("change", () => {
   if (!S.connect?.code) return;
-  $("connect-cmd").textContent = connectCommand(S.connect.code);
-  $("connect-prompt").textContent = agentPrompt(S.connect.code);
+  showCopyable("connect-cmd", connectCommand(S.connect.code));
+  showCopyable("connect-prompt", agentPrompt(S.connect.code));
 });
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); renderConnectPreview(); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; renderConnectPreview(); });
