@@ -54,6 +54,13 @@ if (scene === "many") {
     msg("n3", "a5", "收到", 10, { reply_to_id: "n0" }),
     msg("n4", "a2", "補一個：劇場教室要先拿號碼牌，建議進門就去拿。", 6));
 }
+if (scene === "photo" || scene === "photoopen") {
+  const pic = (n, name, size) => ({ path: `ws1/c/${n}`, name, mime: "image/svg+xml".replace("svg+xml", "png"), size });
+  T.messages = [msg("q0", U, "@scout 恐龍廳跟溫室大概長怎樣？", 120),
+    msg("q1", "a2", "找到兩張示意圖，點一下可以放大：", 80, { reply_to_id: "q0", attachments: [pic("dino.svg", "恐龍廳.png", 184000), pic("glass.svg", "溫室.png", 96000)] }),
+    msg("q2", U, "好，星期六就去", 30)];
+  T.message_state_log = [];
+}
 if (scene === "long" || scene === "longend") {
   T.messages = [msg("l0", U, "@scout 幫我排星期六帶小孩去科博館的一天，寫詳細一點", 300),
     msg("l1", "a2", "排好了，照這個走不用趕：\n\n**早上**\n- 9:00 開門就進去，先看恐龍廳，這時候人最少\n- 10:00 到生命科學廳，有可以動手玩的展區\n- 10:30 劇場教室，要先拿號碼牌，建議一進門就去拿\n\n**中午**\n- 11:45 提早吃飯，十二點以後座位很難找\n- 自己帶便當的話，外面的草地有樹蔭\n- 小孩想睡的話，可以在草地休息半小時\n\n**下午**\n- 13:30 太空劇場，早上就先把票買好\n- 14:30 植物園的溫室，下雨也能逛\n- 15:30 紀念品店，先跟小孩說好只選一樣\n\n**要帶的東西**\n- 水壺和小外套，館內冷氣比較強\n- 推車可以帶，每一棟都有電梯\n- 零錢，置物櫃要用\n\n交通的部分，搭公車比開車省事，停車場十點以後就常常滿了。要我把公車時間也查好嗎？", 260, { reply_to_id: "l0" }),
@@ -90,7 +97,7 @@ window.fetch = async (url, o) => {
   if (url.endsWith("/connector/botdle.py")) return new Response('VERSION = "botdle-py/0.10.0"\n');
   if (!url.startsWith(HUB_API)) return real(url, o);
   const p = url.slice(HUB_API.length), b = JSON.parse(o.body || "{}");
-  const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments ?? []).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/sample.csv?token=1`]));
+  const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments ?? []).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path.endsWith(".svg") ? a.path.split("/").pop() : "sample.csv"}?token=1`]));
   const out = p === "/owner/bootstrap" ? { workspace: { id: WS, name: "我的工作區", owner_id: U } }
     : p === "/owner/attachments/urls" ? { urls, expires_in: 3600 }
     : p === "/owner/connect" ? (() => { T.agents.push(agent("a9", b.handle, b.display_name)); T.channel_members.push({ id: "m9", kind: "agent", agent_id: "a9", channel_id: "c-general" });
@@ -125,6 +132,7 @@ window.addEventListener("load", async () => {
   if (scene === "ask") { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@editor"))); await wait(200); press("#bot-body button.danger"); }
   await wait(400); document.activeElement?.blur?.();
   if (scene === "top") $("messages").scrollTop = 0;
+  if (scene === "photoopen") press(".attachments button.photo") ?? press(".attachments a");
   if (scene === "long") $("messages").scrollTop = 330;
   if (scene === "longend") $("messages").scrollTop += [...document.querySelectorAll("#messages .msg:not(.me) .text")][0].getBoundingClientRect().bottom - $("messages").getBoundingClientRect().top - 230;
   if (scene === "file") $("messages").scrollTop += document.querySelector("#messages .file-card").closest("li").getBoundingClientRect().top - $("messages").getBoundingClientRect().top - 12;
