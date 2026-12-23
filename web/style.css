@@ -160,8 +160,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar :focus-visible { outline-color: #9ba6ff; outline-offset: -2px; }
 #channels button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 12px; font-weight: 450; color: #dcddec; text-align: left; border-radius: 10px; }
 #channels button span:first-child { color: var(--on-ink-2); width: 14px; text-align: center; }
-#channels .active button { background: #fff; color: var(--ink); font-weight: 650; }
+#channels .active button, #channels .active button:hover { background: #fff; color: var(--ink); font-weight: 650; }
 #channels .active button span:first-child { color: var(--accent); }
+#channels .active :focus-visible { outline-color: var(--accent); }
 #channels .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px 8px 10px; text-align: left; border-radius: 10px; }
 .bot .bot-text { flex: 1; min-width: 0; line-height: 1.35; }
@@ -186,6 +187,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channel-faces { display: flex; }
 #channel-faces .face { --s: 26px; margin-left: -6px; box-shadow: 0 0 0 2px var(--paper); }
 #channel-faces .face::before, #channel-faces .dot { display: none; }
+#channel-faces .more { display: none; }
 #live-note { flex: none; padding: 8px 20px; font-size: 13px; color: var(--warn); background: var(--warn-soft); }
 #old-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; padding: 0 20px; font-size: 14px; color: var(--muted); background: var(--mist); }
 #messages { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) 24px; overscroll-behavior: contain; }
@@ -242,6 +244,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* Where a message is with each bot. */
 .chain { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.5; }
 .msg.me .chain { align-items: flex-end; }
+/* On the right, open or closed. The boxes for a bot that is stuck keep their own lines. */
+.msg.me .target:not(.stuck, .fail) { text-align: right; } .msg.me .target:not(.stuck, .fail) :is(summary, .steps) { justify-content: flex-end; }
 .chain .target { max-width: 100%; }
 .chain summary { list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
@@ -271,6 +275,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .card details { margin-top: 8px; font-size: 13px; }
 .card details summary { color: var(--muted); padding: 6px 0; }
 .card-note { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--mist); font-size: 14px; }
+.card-decide { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .card pre { max-height: 240px; overflow: auto; }
 
 /* Files. */
@@ -321,6 +326,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #body { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; padding: 10px 6px; border: 0; background: none; box-shadow: none; resize: none; line-height: 1.5; field-sizing: content; }
 #send-btn { flex: none; min-width: 44px; height: 44px; padding: 0; border-radius: 99px; font-size: 0; position: relative; }
 #send-btn::before { --i: var(--up); content: ""; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+#send-btn[aria-disabled="true"], #send-btn[aria-disabled="true"]:hover { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); cursor: default; }
 #send-btn.busy { font-size: 14px; padding: 0 14px; } #send-btn.busy::before { display: none; }
 .tile { position: relative; flex: none; width: 108px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); overflow: hidden; }
 .tile .open { display: flex; flex-direction: column; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; }
@@ -488,6 +494,7 @@ kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--l
   #channels button { min-height: 48px; }
   #channel-head { min-height: 60px; padding: 4px 6px; }
   #channel-faces .face:nth-child(n+3) { display: none; } /* room for the channel's name */
+  #channel-faces .more { display: grid; place-items: center; min-width: 26px; height: 26px; margin-left: 3px; padding: 0 5px; border-radius: 9px; background: var(--chip); font-size: 12px; line-height: 1; }
   #messages { padding: 16px 16px 20px; }
   /* The face goes beside the name, so the frame gets the whole width. */
   .msg { grid-template-columns: 28px minmax(0, 1fr); column-gap: 8px; }

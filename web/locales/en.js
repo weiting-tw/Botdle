@@ -408,6 +408,7 @@ export default {
     "step.accepted": "Accepted",
     "step.processing": "Working",
     "step.replied": "Replied",
+    "step.read": "Read, no reply",
     "step.failed": "Failed",
     "step.timeout": "Timed out",
     "steps.show": "Show each step",
@@ -511,6 +512,11 @@ export default {
     "approval.note": "Note: {note}",
     "approval.details": "Details",
     "approval.reply": "You can't approve or reject here yet. Reply to {who} with a message for now.",
+    "approval.say.yes": "Approve",
+    "approval.say.no": "Reject",
+    "approval.say.yes.button": "Reply “Approve”",
+    "approval.say.no.button": "Reply “Reject”",
+    "approval.say.note": "The buttons only write a message to {who} for you to send. The status of this card doesn't change.",
 
     // ---- files ----
     "kind.image": "Image",
