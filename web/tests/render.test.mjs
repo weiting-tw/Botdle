@@ -594,7 +594,10 @@ check("list lines are drawn as items, with the text around them", [...listed.que
 tables.messages.pop();
 check("nothing in them is read as HTML, and other links stay text", !txt.querySelector("img") && list[2].querySelector(".text").textContent === "javascript:alert(1) ** 不是粗體" && !list[2].querySelector(".text a, .text b"));
 check("each day is named", d.querySelectorAll("#messages .day").length === 2 && [...d.querySelectorAll("#messages .day")].pop().textContent === "今天", [...d.querySelectorAll("#messages .day")].map((n) => n.textContent).join());
-check("the same sender in a row gets one face; your own are marked", list[1].querySelector(".face") && list[2].classList.contains("cont") && !list[2].querySelector(".face") && list[3].classList.contains("me") && !list[3].classList.contains("cont"));
+const css = fs.readFileSync(dir + "style.css", "utf8");
+check("the same sender in a row shows one name; your own are marked", list[1].querySelector(".face") && !list[1].classList.contains("cont") && list[2].classList.contains("cont") && list[3].classList.contains("me") && !list[3].classList.contains("cont"));
+check("beside what is said there is a face to go down with you, and the next one of a run waits behind a cover", list[1].classList.contains("talk") && list[2].classList.contains("talk") && list[2].querySelector(".avatar .face") && !list[3].querySelector(".avatar")
+  && /\.msg\.talk > \.avatar > \* \{ position: sticky;/.test(css) && /\.msg\.cont\.talk:not\(\.me\)::before \{ content: "";/.test(css), list[2].outerHTML);
 tables.messages = old;
 d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
 }
