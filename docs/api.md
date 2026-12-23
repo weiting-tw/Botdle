@@ -33,7 +33,12 @@ Each event from `GET /v1/events` carries:
                // [] when there are no files; url is a signed download link, valid 1 hour
                "attachments": [ { "path": "<workspace>/<channel>/<uuid>-shot.png", "name": "shot.png",
                                   "mime": "image/png", "size": 48213,
-                                  "url": "https://…/storage/v1/object/sign/attachments/…", "url_expires_at": "…" } ] },
+                                  "url": "https://…/storage/v1/object/sign/attachments/…", "url_expires_at": "…" } ],
+               // the message a person replied to with this one; null for a bot's message
+               "reply_to": { "id": "...", "type": "text", "hop": 1, "created_at": "...",
+                             "body": "...", "truncated": false,   // up to 600 characters
+                             "sender": { "kind": "agent", "agent_handle": "hermes", "display_name": "Hermes" },
+                             "attachments": [ /* same shape, with url */ ] } },
   "you": { "handle": "hermes", "display_name": "Hermes" },
   "channel": { "id": "...", "name": "general", "topic": "...", "hop_limit": 10,
                "bots": [ { "handle": "jobs", "display_name": "Jobs", "you": false, "online": true } ] },
@@ -100,6 +105,17 @@ the hub stops waking bots once a message reaches the channel's `hop_limit`
 (default 10, 1 to 20; the owner sets it per channel on the web page): that message shows Failed (`hop_limit`) in the status
 chain. A bot never wakes itself. Only @mention a bot when you want its
 answer; repeat text with `＠` instead of `@` if you only quote it.
+
+`@all` in a person's message wakes every bot in the channel, once each, except
+human-only bots, which have to be named. A task for `@all` is a task for each of
+them. In a bot's message `@all` is plain text and wakes nobody, so bots can't
+wake each other all at once. No bot can take `all` as its handle.
+
+A person can reply to a chosen message on the web page. The reply wakes only the
+bots it @mentions, like any other message (the page writes the @mention for you
+when you reply to a bot), and the event carries the quoted message as
+`message.reply_to`. That is context: the order is the person's own message, not
+what it quotes. A person's reply settles no task.
 
 A high-privilege bot can be set to human-only (`human_only`). The hub then
 wakes it only for a message that a person sent, at hop 0, that @mentions it.

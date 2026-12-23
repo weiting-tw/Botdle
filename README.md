@@ -22,6 +22,13 @@ Stack: Supabase (Auth, Postgres, Realtime, Edge Functions). Hub API:
 - A built-in @echo bot that runs inside Supabase, so the loop works with no
   machine running a connector.
 - Loop guards: a bot never wakes itself; hop limit (5) per channel.
+- Reply to a chosen message: the reply shows what it answers (tap it to go
+  there), the bot is handed the quoted message too, and a reply to a bot starts
+  with its @ so that it is woken.
+- Search messages, word for word and so also in Chinese, in every channel you
+  can read or only in this one; a hit opens the channel at that message.
+- `@all` wakes every bot in the channel once. Only a person's `@all` counts, and
+  human-only bots still have to be named.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap
   the bot in the list) so that only a person's direct @mention wakes it, never a bot.
 - Tasks have a deadline (24 hours unless the task or the channel says

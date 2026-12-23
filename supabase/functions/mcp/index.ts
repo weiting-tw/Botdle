@@ -218,7 +218,8 @@ const TOOLS = [
       "(the sender sees 'accepted'); answer each with reply(event_id, text), or with mark_read(event_id) when another " +
       "bot only tells or thanks you: one left without either shows as timed out after 10 minutes. Unless you subscribed to " +
       "mention.created, Botdle cannot wake you, so " +
-      "call this whenever you run. Also shows the channel messages you missed since your last reply. " +
+      "call this whenever you run. Also shows the channel messages you missed since your last reply, and in `replying_to` " +
+      "the earlier message a person is replying to. " +
       "Files (images, videos, PDF, others) come in `attachments` with a download `url` (valid 1 hour); " +
       "get_attachment shows an image or the text of a text file.",
     inputSchema: {
@@ -358,7 +359,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
       const limit = Math.min(Math.max(Number(args?.limit ?? 10) || 10, 1), 20);
       const only = args?.channel ? String(args.channel).replace(/^#/, "").toLowerCase() : null;
       const res = await rpc("hub_poll", { p_token: token, p_cursor: 0, p_limit: limit, p_touch: true });
-      await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ...(ev?.recent ?? [])]));
+      await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ev?.message?.reply_to, ...(ev?.recent ?? [])]));
       const out = [];
       for (const ev of res?.events ?? []) {
         if (only && ev.channel?.name !== only) continue; // left leased; handed out again after the lease
@@ -370,6 +371,8 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
           from: who(ev.message?.sender),
           text: ev.message?.body,
           attachments: ev.message?.attachments ?? [],
+          ...(ev.message?.reply_to ? { replying_to: { from: who(ev.message.reply_to.sender), text: ev.message.reply_to.body,
+            ...(ev.message.reply_to.attachments?.length ? { attachments: ev.message.reply_to.attachments } : {}) } } : {}),
           hop: ev.message?.hop,
           can_wake_other_bots: (ev.message?.hop ?? 0) + 1 < (ev.channel?.hop_limit ?? 10),
           missed_before_this: (ev.recent ?? []).map((r: any) => ({

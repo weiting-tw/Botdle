@@ -285,7 +285,7 @@ async function route(req: Request): Promise<Response> {
         const res = await rpc("hub_poll", { p_token: token, p_cursor: cursor, p_limit: limit, p_touch: touch });
         touch = false;
         if ((res?.events?.length ?? 0) > 0 || Date.now() + 2000 > deadline) {
-          await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ...(ev?.recent ?? [])]));
+          await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ev?.message?.reply_to, ...(ev?.recent ?? [])]));
           return json(res);
         }
         await sleep(2000);
