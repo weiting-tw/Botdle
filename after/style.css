@@ -24,7 +24,7 @@ b, strong { font-weight: 650; }
 .error { color: var(--bad); }
 .error:empty { display: none; }
 .ok-text { color: var(--ok); }
-.help { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.help { color: var(--muted); font-size: 13px; line-height: 1.5; text-wrap: pretty; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .center-note { margin: auto; text-align: center; color: var(--muted); padding: 24px; }
 
@@ -72,7 +72,7 @@ legend { font-size: 14px; font-weight: 550; padding: 0; margin-bottom: 8px; }
 .row > button { flex: 1; }
 .picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .picks label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
-.picks .face { --s: 28px; } #new-channel-bots { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; } #new-channel-bots label { min-height: 52px; gap: 12px; } #new-channel-bots label > :last-child { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.picks .face { --s: 28px; } #new-channel-bots { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; } #new-channel-bots label { min-height: 52px; gap: 10px; padding: 4px 10px; font-size: 15px; } #new-channel-bots label > :last-child { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
 .picks + .help { margin-top: 8px; }
 .picks label:has(:checked) { background: var(--accent-soft); border-color: var(--accent); }
 .picks label:has(:focus-visible) { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -115,7 +115,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-art .face:nth-child(4) { transform: translateY(-20px) rotate(5deg); }
 #login-art .face:nth-child(5) { --s: 64px; transform: rotate(8deg); }
 #login-card { flex: none; width: 100%; padding: 32px 24px max(32px, env(safe-area-inset-bottom)); background: var(--paper); border-radius: 26px 26px 0 0; display: grid; gap: 14px; }
-#login-card .muted { text-wrap: balance; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
 #login-form { display: grid; gap: 14px; margin-top: 8px; }
 
