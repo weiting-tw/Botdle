@@ -41,6 +41,7 @@ class State:
         self.pair_starts = 0
         self.drop_next = set()  # paths whose next response is cut off after the work is done
         self.pairings = {}      # device_code -> dict
+        self.pair_calls = []    # what happens to the next calls of pair/token and pair/cancel: "cut", "error" or None
         self.token = None
         self.revoked = False
         self.conn = 1           # number of the current connector
@@ -189,6 +190,13 @@ def make_handler(st: State):
         def do_POST(self):
             p = urlparse(self.path).path
             b = self._body()
+            if p in ("/v1/pair/token", "/v1/pair/cancel") and st.pair_calls:
+                now = st.pair_calls.pop(0)
+                if now == "cut":  # before the hub did anything
+                    self.close_connection = True
+                    return
+                if now == "error":
+                    return self._send(500, {"error": "internal", "message": "broken"})
             if p == "/v1/pair/start":
                 dc = f"bdd_{len(st.pairings)}"
                 st.pair_starts += 1
