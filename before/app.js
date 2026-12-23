@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=37";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=34";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -307,28 +307,10 @@ function face(handle, h) {
   return el("span", { class: `face f${faceColor(handle)} e${(hash(handle) >>> 4) % 4}${asleep}`, "aria-hidden": "true" }, el("i"), el("i"),
     h ? el("span", { class: `dot ${h.cls}` }) : null);
 }
-// The channels and the bots can each be folded under their heading, which then
-// says how many there are. Remembered on this device.
-const FOLDED = "botdle.folded"; // the ids of the folded lists
-const foldedLists = new Set();
-try { for (const id of (localStorage.getItem(FOLDED) ?? "").split(" ")) if (id) foldedLists.add(id); } catch { /* storage may be blocked */ }
-function showFold(id, count, trouble = 0) {
-  const folded = foldedLists.has(id), b = $(`${id}-fold`);
-  b.setAttribute("aria-expanded", String(!folded));
-  b.querySelector(".fold-note").replaceChildren(...(folded ? [trouble ? `${count} · ` : String(count), trouble ? el("span", { class: "bad" }, t("side.trouble", { n: trouble })) : ""] : []));
-  return folded;
-}
-function toggleFold(id) {
-  if (!foldedLists.delete(id)) foldedLists.add(id);
-  try { if (foldedLists.size) localStorage.setItem(FOLDED, [...foldedLists].join(" ")); else localStorage.removeItem(FOLDED); } catch { /* kept until the page closes */ }
-  if (id === "channels") renderChannels(); else renderBots();
-}
 function renderChannels() {
   const ul = $("channels"); ul.replaceChildren();
-  const folded = showFold("channels", S.channels.length);
   for (const c of S.channels) {
     const on = c.id === S.channelId;
-    if (folded && !on) continue; // where you are stays in sight
     ul.append(el("li", { class: on ? "active" : "", onclick: () => { closeMenu(); openChannel(c.id); } },
       el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name))));
   }
@@ -349,10 +331,8 @@ function botHealth(a) {
 const waitingFor = (c) => S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
 function renderBots() {
   const ul = $("bots"); ul.replaceChildren();
-  // A bot that stopped working is still noticed. A revoked one was stopped on purpose.
-  const folded = showFold("bots", S.agents.length, S.agents.filter((a) => liveConnector(a.id) && botHealth(a).cls === "bad").length);
-  if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
-  for (const a of folded ? [] : S.agents) {
+  if (!S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
+  for (const a of S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);
     const update = S.connectors.some((c) => c.agent_id === a.id && c.status !== "revoked" && outdated(c));
     const pending = main ? waitingFor(main) : 0;
@@ -633,8 +613,7 @@ function botName(id) {
   return gone ? t("bot.gone", { name: gone.display_name }) : "bot";
 }
 // What a message says, in one line and without its marks, for quoting it.
-const plain = (text) => (text.split("\n").some(isRule) ? text.split("\n").filter((l) => !isRule(l)).map((l) => l.includes("|") ? pipeCells(l).join(" ") : l).join("\n") : text)
-  .replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
+const plain = (text) => text.replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
 const gist = (m) => plain(m.body || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"))).slice(0, 160);
 // ---- replying to a chosen message ----
 // Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
@@ -748,7 +727,7 @@ function cardView(m) {
     status === "pending" ? el("div", { class: "card-note" }, t(canAnswer ? "approval.say.note" : "approval.reply", { who: from })) : null);
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
-// # headings, lists, tables, web links and @names of bots here. Built from text nodes only,
+// # headings, lists, web links and @names of bots here. Built from text nodes only,
 // so nothing in a message is ever read as HTML.
 const MARKS = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>"'`，。、；：！？（）「」]+)|@([a-z0-9][a-z0-9_-]*)/g;
 function inline(text, everyone) {
@@ -779,89 +758,8 @@ function lines(text, everyone) {
     return [...(/^#{1,4} /.test(line) ? [el("b", {}, inline(line.replace(/^#+ /, ""), everyone))] : inline(line, everyone)), end].filter((x) => x !== "");
   });
 }
-// A table: rows of | a | b | under a |---| line, or lines a bot lined up with
-// spaces or tabs, as for a terminal. In a chat's font those never line up. The
-// second kind has no mark of its own, so it takes three lines that agree on
-// their columns; anything else stays the text it is.
-const RULE_CELL = /^:?-+:?$/, MOST_COLUMNS = 20;
-const wide = (s) => [...s].reduce((n, c) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(c) ? 2 : 1), 0);
-const pipeCells = (line) => line.trim().replace(/\\\|/g, "\0").replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replaceAll("\0", "|"));
-const isRule = (line = "") => line.includes("|") && pipeCells(line).every((c) => RULE_CELL.test(c));
-function pipeTable(each, i) {
-  if (!each[i].includes("|") || !isRule(each[i + 1])) return null;
-  let end = i + 2;
-  while (end < each.length && each[end].includes("|")) end++;
-  const head = pipeCells(each[i]);
-  if (head.length > MOST_COLUMNS) return null;
-  const align = pipeCells(each[i + 1]).map((c) => /^:.*:$/.test(c) ? "mid" : /:$/.test(c) ? "end" : null);
-  return { head, rows: each.slice(i + 2, end).map(pipeCells), align, end };
-}
-// Each cell with where it starts, counted in letters and in terminal columns.
-function gapCells(line) {
-  if (line.length > 500) return [];
-  return [...line.matchAll(/\S+(?:[ \u3000]\S+)*/g)].map((m) => ({ text: m[0], at: [m.index, wide(line.slice(0, m.index))] }));
-}
-function gapTable(each, i) {
-  const tabs = each[i].trim().includes("\t"), split = (line) => tabs ? line.split("\t").map((c) => ({ text: c.trim() })) : gapCells(line);
-  // Lists have their own look, and two spaces after a full stop are no column.
-  const other = (line, cells) => /^\s*([-*•]|\d{1,3}[.)]|#{1,4}) /.test(line) || cells.slice(0, -1).some((c) => /[.!?\u3002\uff01\uff1f]$/.test(c.text));
-  const first = split(each[i]), n = first.length, rows = [first.map((c) => c.text)];
-  if (n < 2 || n > MOST_COLUMNS || other(each[i], first)) return null;
-  const near = (c, k, by) => Math.abs(c.at[by] - first[k].at[by]) <= 2;
-  let end = i + 1, ruled = false;
-  for (; end < each.length && each[end].trim(); end++) {
-    if (end === i + 1 && /^[-=─━ \t]+$/.test(each[end])) { ruled = true; continue; }
-    const cells = split(each[end]);
-    if (cells.length < 2 || cells.length > n || other(each[end], cells)) break;
-    if (tabs || (n > 2 && cells.length === n)) { rows.push(cells.map((c) => c.text)); continue; }
-    // Fewer cells than the first line, or only two: each has to start under one of its columns.
-    const under = [0, 1].map((by) => cells.map((c) => first.findIndex((_, k) => near(c, k, by)))).find((ks) => ks.every((k, j) => k > (j ? ks[j - 1] : -1)));
-    if (!under) break;
-    rows.push(first.map((_, k) => cells[under.indexOf(k)]?.text ?? ""));
-  }
-  if (rows.length < 3) return null;
-  const titled = ruled || (!/\d/.test(each[i]) && rows.slice(1).some((r) => /\d/.test(r.join(""))));
-  return { head: titled ? rows[0] : null, rows: titled ? rows.slice(1) : rows, align: [], end };
-}
-const tableAt = (each, i) => pipeTable(each, i) ?? gapTable(each, i);
-function tableView({ head, rows, align }, everyone) {
-  const n = (head ?? rows[0]).length;
-  const row = (tag) => (cells) => el("tr", {}, Array.from({ length: n }, (_, k) => {
-    const text = (k < n - 1 ? cells[k] : cells.slice(k).join(" | ")) ?? "";
-    // A time or a name stays on one line; longer words wrap, but not to a sliver.
-    return el(tag, { class: [wide(text) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" ") || null, scope: tag === "th" ? "col" : null },
-      text.split(/<br ?\/?>/i).flatMap((part, j) => [j ? el("br") : null, ...inline(part, everyone)]));
-  }));
-  return el("div", { class: "table" }, el("table", {}, head ? el("thead", {}, row("th")(head)) : null, el("tbody", {}, rows.map(row("td")))));
-}
-function blocks(text, everyone) {
-  const each = text.split("\n"), out = [];
-  let from = 0;
-  // The space around a table is its margin, so the empty lines next to it go.
-  const words = (to, last) => { const part = each.slice(from, to).join("\n"), said = last ? part : part.replace(/\s+$/, ""); if (said) out.push(...lines(said, everyone)); };
-  for (let i = 0; i < each.length; i++) {
-    const table = tableAt(each, i);
-    if (!table) continue;
-    words(i);
-    out.push(tableView(table, everyone));
-    for (from = table.end; from < each.length && !each[from].trim();) from++;
-    i = from - 1;
-  }
-  words(each.length, true);
-  return out;
-}
-// ``` keeps text as it is, but a bot also puts a table in there to line it up.
-function fenced(label, text, everyone) {
-  const each = text.split("\n"), table = /^(text|txt|md|markdown)?$/i.test(label.trim()) ? tableAt(each, 0) : null;
-  return table?.end === each.length ? tableView(table, everyone) : el("pre", {}, text);
-}
 function rich(text, everyone) {
-  const parts = String(text).split(/^```([^\n]*)\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m), out = [];
-  for (let i = 0; i < parts.length; i += 3) {
-    out.push(...blocks(parts[i], everyone));
-    if (i + 1 < parts.length) out.push(fenced(parts[i + 1], parts[i + 2], everyone));
-  }
-  return out;
+  return String(text).split(/^```[^\n]*\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m).flatMap((part, i) => i % 2 ? [el("pre", {}, part)] : lines(part, everyone));
 }
 // @all means something only when a person writes it.
 const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind === "human"));
@@ -873,7 +771,7 @@ function noticeView(m) {
   const { event, agent_id, handle, display_name } = m.meta ?? {};
   const known = Object.hasOwn(NOTICE, event ?? "");
   const a = S.agents.find((x) => x.id === agent_id) ?? { handle, display_name };
-  return el("li", { class: "notice-line", "data-id": m.id },
+  return el("li", { class: "notice-line" },
     known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
     el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
 }
@@ -913,80 +811,47 @@ async function goTo({ id, channel_id, created_at }) {
   shown()?.scrollIntoView({ block: "center" });
   goTo.t = setTimeout(() => { S.found = null; shown()?.classList.remove("found"); }, 4000);
 }
-// Put the new rows in place of the old ones. A row that says the same stays the
-// very element it was, so a selection in it and the browser's own hold on the
-// place are kept.
-function putRows(ol, rows) {
-  const old = new Map([...ol.children].filter((li) => li.dataset.id).map((li) => [li.dataset.id, li]));
-  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) ? was : li; });
-  const stays = new Set(next);
-  for (const li of [...ol.children]) if (!stays.has(li)) li.remove();
-  next.forEach((li, i) => { if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null); });
-}
-// The messages on the screen, the top one first, and how high each one starts.
-function rowsInView(ol) {
-  const { top, bottom } = ol.getBoundingClientRect(), seen = [];
-  for (const li of ol.children) {
-    const box = li.getBoundingClientRect();
-    if (box.top >= bottom) break;
-    if (li.dataset.id && box.bottom > top) seen.push([li.dataset.id, box.top]);
-  }
-  return seen;
-}
-const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.dataset.id;
 function renderMessages() {
-  const ol = $("messages"), rows = [];
-  // Go down with a new message, or with one that grows while you are right at
-  // the bottom. Everywhere else what you read stays where it is.
-  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
-  const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
+  const ol = $("messages");
+  const atBottom = nearBottom();
+  ol.replaceChildren();
   // Only bots coming and going so far: still say how to start.
   const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
   let last = null, above = null; // above: the last message that is no notice
   for (const m of S.messages) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
-      if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
+      if (!empty) ol.append(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
     }
-    if (m.sender_kind === "system") { rows.push(noticeView(m)); last = m; continue; }
+    if (m.sender_kind === "system") { ol.append(noticeView(m)); last = m; continue; }
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const me = m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
-    // The same sender again within five minutes: no second name, and the face only
-    // comes out when you scroll down beside it (see .msg.cont::before in style.css).
+    // The same sender again within five minutes: no second face and name.
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
-      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
+      me ? null : el("span", { class: "avatar" }, cont ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
       el("div", { class: "msg-head" },
         el("span", { class: "who" }, m.sender_kind === "human" ? t(me ? "you" : "member") : agent ? agent.display_name : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         agent ? [" ", el("span", { class: "at" }, `@${agent.handle}`)] : null,
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         me ? replyButton(m) : null),
-      quote,
-      CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
+      quoteView(m, above),
+      CARDS.includes(m.type) ? cardView(m) : m.body ? textView(m) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
       me ? null : replyButton(m));
     above = m;
     const chain = chainFor(m);
     if (chain) li.append(chain);
-    rows.push(li);
+    ol.append(li);
   }
-  if (empty) rows.push(empty);
-  putRows(ol, rows);
+  if (empty) ol.append(empty);
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
-  if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) { toBottom(); renderMessages.first = false; return; }
-  for (const [id, top] of seen) {
-    const li = [...ol.children].find((x) => x.dataset.id === id);
-    if (!li) continue; // gone: hold on to the next one
-    const moved = li.getBoundingClientRect().top - top;
-    if (moved) ol.scrollTop += moved;
-    return;
-  }
+  if (atBottom || renderMessages.first) { toBottom(); renderMessages.first = false; }
 }
 // ---------------------------------------------------------------------------
 // files: what they are, cards in messages, tiles in the composer, the viewer
@@ -1020,7 +885,7 @@ const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ma
 const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
 const signedUrl = (u) => u?.url?.startsWith(SIGNED_PREFIX) ? u.url : null;
 
-// One attachment: an image (opens in the viewer), a video or audio player, a card
+// One attachment: an image (opens over the chat), a video or audio player, a card
 // with preview and download, or a name chip while its link is on the way. A picture or
 // recording this browser can't show becomes a card with the reason. Built with
 // DOM APIs only; only types the hub stores, and only links signed by this
@@ -1053,7 +918,7 @@ function attachmentView(a, _i, all) {
     const works = () => S.mediaErrors.delete(a.path);
     const onloadedmetadata = () => { if (kind === "video" && noPicture(node)) giveUp(); else works(); };
     node = kind === "image"
-      ? el("button", { type: "button", class: "photo", title: a.name, "data-file": a.path, onclick: () => openPhoto(a, all) },
+      ? el("button", { type: "button", class: "photo", title: a.name, onclick: () => openPhoto(a, all) },
           el("img", { src: href, alt: a.name, loading: "lazy", onload: works, onerror }))
       : el(kind, { src: href, controls: true, preload: "metadata", playsinline: kind === "video", title: a.name, onerror, onloadedmetadata });
     S.media.set(a.path, node);
@@ -1070,17 +935,15 @@ function fileCard(a, kind, href, broken = false) {
     el("span", { class: "file-text" }, el("span", { class: "file-name" }, a.name), el("span", { class: "muted small" }, info))];
   return el("div", { class: "file-card", title: a.name },
     canView
-      ? el("button", { type: "button", class: "file-main", "data-file": a.path, onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a }) }, inside)
+      ? el("button", { type: "button", class: "file-main", onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a }) }, inside)
       : el("div", { class: "file-main" }, inside),
     el("a", { class: "file-dl", href: downloadUrl(href, a.name), target: "_blank", rel: "noopener noreferrer", "aria-label": t("file.download.label", { name: a.name }) }, t("file.download")));
 }
 
-// The viewer, for a file on a message (att) or one picked in the composer (file):
-// beside the conversation when both fit, else over everything (see the layout part
-// further down). File content never becomes part of this page: text goes in as
-// text, and PDF and Office files are drawn in a sandboxed frame without an origin.
+// The full-screen viewer, for a file on a message (att) or one picked in the
+// composer (file). File content never becomes part of this page: text goes in
+// as text, and PDF and Office files are drawn in a sandboxed frame without an origin.
 let viewing = 0, frameView = null;
-let opened = null; // the file in it, and full: over everything although it fits beside
 const isPhoto = (kind, mime) => kind === "image" && !(mime === "image/heic" && noHeic);
 // Images of one message, or picked for one, open as a set to go through.
 const openPhoto = (a, all) => {
@@ -1090,18 +953,20 @@ const openPhoto = (a, all) => {
 async function openViewer({ name, size, kind, att, file, set = [] }) {
   const id = ++viewing;
   const photo = kind === "image";
-  const v = $("viewer"), focused = document.activeElement, inside = v.contains(focused);
+  const focused = document.activeElement;
   const at = set.findIndex((x) => (att ? x.att === att : x.file === file));
   const box = $("viewer-body"), dl = $("viewer-download");
   const note = (text) => box.replaceChildren(el("p", { class: "center-note" }, text));
   $("viewer-name").textContent = name;
   $("viewer-size").textContent = [set.length > 1 ? `${at + 1} / ${set.length}` : "", mb(size)].filter(Boolean).join(" · ");
+  $("viewer").classList.toggle("dark", photo);
+  $("viewer-close").querySelector(".i").className = photo ? "i i-x" : "i i-back";
   dl.hidden = true;
   note(t("loading"));
-  opened = { att, file, photo, full: v.open && opened.full };
-  placeViewer();
-  if (!history.state?.viewer) history.pushState({ viewer: true }, ""); // so the phone's back button closes it
-  if (!inside) $("viewer-close").focus(); // also when another file was still open there
+  if (!$("viewer").open) {
+    $("viewer").showModal();
+    history.pushState({ viewer: true }, ""); // so the phone's back button closes it
+  }
   try {
     if (photo) {
       const turned = focused?.classList?.contains("turn") && (focused.classList.contains("next") ? "next" : "back"); // keep the focus on the arrows
@@ -1154,19 +1019,7 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
     if (id === viewing) note(t(att ? "viewer.failed" : "viewer.unreadable"));
   }
 }
-function shutViewer() {
-  const v = $("viewer");
-  if (v.open) keepPlace(() => { v.close(); syncLayout(); });
-}
 function closeViewer() { // also stops a video, the frame and a download on its way
-  if ($("viewer").open) return; // it only moved, see placeViewer
-  // Back to the card of this file: the browser only knows the first one that was
-  // opened, and new messages draw the cards again.
-  const at = document.activeElement;
-  if (opened?.att && (!at || at === document.body || at.dataset?.file)) {
-    [...$("messages").querySelectorAll("[data-file]")].find((n) => n.dataset.file === opened.att.path)?.focus({ preventScroll: true });
-  }
-  opened = null;
   viewing++;
   clearTimeout(frameView?.slow);
   frameView = null;
@@ -1174,8 +1027,7 @@ function closeViewer() { // also stops a video, the frame and a download on its 
   if (history.state?.viewer) history.back(); // closed some other way: take its step out again
 }
 // Pinch, double tap, wheel or click to zoom in and out; drag to look around, or
-// sideways to the next image when not zoomed in. A tap beside the image closes it
-// when it is over everything.
+// sideways to the next image when not zoomed in. A tap beside the image closes.
 const MAX_ZOOM = 6;
 function zoomable(stage, img, go) {
   const on = new Map(); // the fingers (or mouse button) that are down
@@ -1225,7 +1077,7 @@ function zoomable(stage, img, go) {
   stage.onpointerup = stage.onpointercancel = up;
   stage.onclick = (e) => {
     if (moved) { moved = false; return; }
-    if (e.target !== img) { if (!isBeside()) shutViewer(); return; }
+    if (e.target !== img) { $("viewer").close(); return; }
     const twice = e.timeStamp - lastTap < 320;
     lastTap = twice ? 0 : e.timeStamp;
     if (mouse || twice) zoom(s > 1 ? 1 : 2.5, e.clientX, e.clientY, true);
@@ -1330,7 +1182,6 @@ function thumbUrl(f) {
 }
 function renderFiles() {
   for (const [f, u] of thumbs) if (!S.files.includes(f)) { URL.revokeObjectURL(u); thumbs.delete(f); }
-  if (opened?.file && !S.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = $("attach-list");
   box.hidden = !S.files.length;
   renderSend();
@@ -1399,7 +1250,7 @@ async function loadWorkspace() {
   Object.assign(S, { channels,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
-  if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); shutViewer(); }
+  if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
@@ -1429,17 +1280,12 @@ async function readQuoted(messages) {
 async function loadChannel() {
   if (!S.channelId) return;
   const ch = S.channelId, wanted = S.at;
-  const [members, { at, messages: read }] = await Promise.all([
+  const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
     readMessages(ch, wanted),
   ]);
-  const since = read[0]?.created_at ?? new Date().toISOString();
-  // New messages push the oldest out of the latest 100. While you read further
-  // up those stay, with what is known of them, until you are back at the bottom.
-  const got = new Set(read.map((m) => m.id));
-  const older = at || nearBottom() ? [] : S.messages.slice(0, Math.max(0, S.messages.findIndex((m) => m.id === read[0]?.id))).filter((m) => !got.has(m.id));
-  const messages = [...older, ...read];
-  const [quoted, newLog, deliveries, assignments] = await Promise.all([
+  const since = messages[0]?.created_at ?? new Date().toISOString();
+  const [quoted, log, deliveries, assignments] = await Promise.all([
     readQuoted(messages),
     sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
       .eq("channel_id", ch).gte("at", since).order("id").limit(2000).then(must),
@@ -1453,8 +1299,6 @@ async function loadChannel() {
     .in("request_message_id", asks).then(must) : [];
   const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
-  const keep = new Set(older.map((m) => m.id)), logged = new Set(newLog.map((l) => l.id));
-  const log = [...S.log.filter((l) => keep.has(l.message_id) && !logged.has(l.id)), ...newLog];
   Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, decides, assignments });
 }
 // Approval requests are for the workspace's owner and admins.
@@ -1538,7 +1382,7 @@ function tick() {
 }
 // `at`: open it at the messages from around then.
 async function openChannel(id, at = null) {
-  if (id !== S.channelId) { endReply(); shutViewer(); } // a reply stays in its channel, and so does a file
+  if (id !== S.channelId) endReply(); // a reply stays in its channel
   S.channelId = id;
   S.at = at;
   renderMessages.first = !at;
@@ -1768,7 +1612,7 @@ function searchShortcut(e) {
   if (!S.session || $("app").hidden) return;
   e.preventDefault();
   if ($("search-sheet").open) closeSheet("search-sheet");
-  else if (!document.querySelector(MODAL)) openSearch(); // not over a question or a half-filled form
+  else if (!document.querySelector("dialog[open]")) openSearch(); // not over a question or a half-filled form
 }
 
 // ---------------------------------------------------------------------------
@@ -2105,7 +1949,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=37").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=34").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
@@ -2119,7 +1963,7 @@ async function signedIn(session) {
     S.workspace = r.workspace;
     $("ws-name").textContent = S.workspace.name;
     await loadWorkspace();
-    showLoading(null); $("app").hidden = false; syncLayout();
+    showLoading(null); $("app").hidden = false; syncMenu();
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
@@ -2141,7 +1985,7 @@ function signedOut() {
   closeMenu();
   endReply(); clearSearch(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
-  syncLayout(); showHome(true);
+  syncMenu(); showHome(true);
 }
 
 const url = new URL(location.href);
@@ -2194,12 +2038,11 @@ $("login-form").addEventListener("submit", async (e) => {
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
-$("viewer-close").addEventListener("click", shutViewer);
-$("viewer-full").addEventListener("click", () => { opened.full = !opened.full; placeViewer(); $("viewer-full").focus(); });
+$("viewer-close").addEventListener("click", () => $("viewer").close());
 $("viewer").addEventListener("close", closeViewer);
 $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
 if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
-window.addEventListener("popstate", () => { if (!history.state?.viewer) shutViewer(); });
+window.addEventListener("popstate", () => { if ($("viewer").open && !history.state?.viewer) $("viewer").close(); });
 $("body").addEventListener("input", bodyChanged);
 $("body").addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
@@ -2222,7 +2065,6 @@ $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidde
 $("connect-other").addEventListener("click", forgetConnect);
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", () => { renderChannelHead(); openSheet("channel-sheet"); });
-for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
 $("add-back").addEventListener("click", () => showAdd("pick"));
@@ -2255,18 +2097,11 @@ $("search-shortcut").textContent = mac ? "⌘K" : "Ctrl K";
 $("search-open").setAttribute("aria-keyshortcuts", mac ? "Meta+K" : "Control+K");
 // Stay at the newest message when the keyboard opens or the box grows; offer
 // the way back when reading further up.
-let stick = true, size = null;
-const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
-function scrolled() {
-  const box = $("messages");
-  if (size && size !== sizeOf(box)) return; // the browser, fitting the text to another width: not someone reading
-  stick = nearBottom();
-  $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
-}
-$("messages").addEventListener("scroll", scrolled);
+let stick = true;
+$("messages").addEventListener("scroll", () => { stick = nearBottom(); $("to-latest").hidden = !S.at && $("messages").scrollHeight - $("messages").scrollTop - $("messages").clientHeight < 400; });
 $("mention-chips").addEventListener("scroll", chipsEdge);
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(); else scrolled(); }).observe($("messages"), { box: "border-box" });
+  new ResizeObserver(() => { if (stick) toBottom(); }).observe($("messages"));
   new ResizeObserver(chipsEdge).observe($("mention-chips"));
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {
@@ -2278,102 +2113,16 @@ $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dat
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; renderConnectPreview(); });
 $("mcp-url").textContent = MCP_URL;
 loadLatestVersion();
-
-// ---------------------------------------------------------------------------
-// layout: the left side, the conversation, and a file on the right
-// ---------------------------------------------------------------------------
-// The left side is a column that can be put away, or a drawer over the page
-// where there is no room for it: on a phone, and on a smaller screen while a
-// file is open beside the conversation.
-const media = (query, without) => globalThis.matchMedia?.(query) ?? { matches: without };
-const narrow = media("(max-width: 760px)", false);
-const beside = media("(min-width: 960px)", false); // the conversation and a file, 480 px each
-const roomy = media("(min-width: 1240px)", true); // and the left side as well
-const SIDE = "botdle.side"; // "off" when it was put away, on this device
-const layout = { drawer: false, side: true }; // is the drawer open; is the column there
-try { layout.side = localStorage.getItem(SIDE) !== "off"; } catch { /* storage may be blocked */ }
-const MODAL = "dialog[open]:not(.beside)"; // what has to be answered or closed first
-const isBeside = () => $("viewer").open && $("viewer").classList.contains("beside");
-const isDrawer = () => narrow.matches || (isBeside() && !roomy.matches);
-
-function syncLayout() {
-  const drawer = isDrawer();
-  if (!drawer) layout.drawer = false;
-  document.body.classList.toggle("side-drawer", drawer);
-  document.body.classList.toggle("menu-open", layout.drawer);
-  document.body.classList.toggle("side-off", !drawer && !layout.side);
-  $("channel").inert = $("viewer").inert = layout.drawer; // they are under it
-  $("menu").hidden = !S.session || !S.workspace || (!drawer && layout.side);
-  $("menu").setAttribute("aria-expanded", String(layout.drawer));
-  $("menu").querySelector(".i").className = drawer ? "i i-menu" : "i i-side";
-  $("menu-close").querySelector(".i").className = drawer ? "i i-x" : "i i-side";
-}
 function setMenu(open) {
-  if (isDrawer()) layout.drawer = open;
-  else {
-    layout.side = open;
-    try { if (open) localStorage.removeItem(SIDE); else localStorage.setItem(SIDE, "off"); } catch { /* kept until the page closes */ }
-  }
-  keepPlace(syncLayout);
-  $(open ? "menu-close" : "menu").focus({ preventScroll: true }); // the button that was pressed is gone
+  document.body.classList.toggle("menu-open", open);
+  $("menu").setAttribute("aria-expanded", String(open));
 }
-// After going somewhere from the drawer. The column stays.
-function closeMenu() {
-  if (!layout.drawer) return;
-  const inside = $("sidebar").contains(document.activeElement);
-  layout.drawer = false;
-  syncLayout();
-  if (inside) $("menu").focus({ preventScroll: true });
-}
-// The conversation gets wider or narrower: what is being read stays in place.
-function keepPlace(change) {
-  const box = $("messages"), view = box.getBoundingClientRect();
-  const top = (li) => li.getBoundingClientRect().top;
-  const seen = (li) => li.getBoundingClientRect().bottom > view.top && top(li) < view.bottom;
-  const pressed = document.activeElement?.closest?.("#messages > li");
-  const li = stick ? null : pressed && seen(pressed) ? pressed : [...box.children].find(seen);
-  const before = li && top(li), width = box.clientWidth;
-  change();
-  if (box.clientWidth === width) return;
-  if (stick) toBottom(); else if (li) box.scrollTop += top(li) - before;
-}
-// Puts the open file on the right, or over everything when it doesn't fit there
-// or that was asked for.
-function placeViewer() {
-  const v = $("viewer"), side = beside.matches && !opened.full;
-  if (!v.open || isBeside() !== side) {
-    keepPlace(() => {
-      layout.drawer = false;
-      // An open dialog can't change from one to the other. By the time its
-      // close event comes it is open again, so closeViewer leaves it alone.
-      if (v.open) v.close();
-      v.classList.toggle("beside", side);
-      if (side) v.show(); else v.showModal();
-      syncLayout();
-    });
-  }
-  v.classList.toggle("photo", opened.photo);
-  v.classList.toggle("dark", opened.photo && !side);
-  $("viewer-close").querySelector(".i").className = opened.photo || side ? "i i-x" : "i i-back";
-  const full = $("viewer-full"), label = side ? "viewer.full" : "viewer.side";
-  full.hidden = !beside.matches;
-  full.querySelector(".i").className = side ? "i i-full" : "i i-right";
-  for (const [data, attr] of [["data-i18n-label", "aria-label"], ["data-i18n-title", "title"]]) {
-    full.setAttribute(data, label); full.setAttribute(attr, t(label));
-  }
-}
-// A dialog over everything closes with Esc by itself; these two don't. In the
-// conversation Esc is left alone, so that writing beside a file doesn't lose it.
-function escapeKey(e) {
-  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || document.querySelector(MODAL)) return;
-  if (layout.drawer) setMenu(false);
-  else if (isBeside() && !$("channel").contains(document.activeElement)) shutViewer();
-}
+function closeMenu() { setMenu(false); }
 $("menu").addEventListener("click", () => setMenu(true));
-for (const id of ["menu-close", "scrim"]) $(id).addEventListener("click", () => setMenu(false));
-document.addEventListener("keydown", escapeKey);
-for (const m of [narrow, beside, roomy]) m.addEventListener?.("change", () => { if ($("viewer").open) placeViewer(); syncLayout(); });
-
+for (const id of ["menu-close", "scrim"]) $(id).addEventListener("click", closeMenu);
+const narrow = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
+const syncMenu = () => { $("menu").hidden = !narrow.matches || !S.session || !S.workspace; };
+narrow.addEventListener?.("change", syncMenu);
 setInterval(tick, 5000);
 // Phones pause background tabs and may drop the live connection while you are
 // in another app (say, pasting the connect sentence to an agent). Catch up and
