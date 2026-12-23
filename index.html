@@ -1,7 +1,9 @@
 <!doctype html><meta charset="utf-8"><title>checking</title>
 <style>body{margin:0;font:14px/1.4 sans-serif}iframe{width:390px;height:720px;border:1px solid #999}pre{white-space:pre-wrap;padding:12px;font:13px/1.5 monospace}</style>
-<div><iframe id="before" src="before/index.html?lang=zh-Hant"></iframe><iframe id="after" src="after/index.html?lang=zh-Hant"></iframe></div><pre id="out">running</pre>
+<div aria-hidden="true"><iframe id="before"></iframe><iframe id="after"></iframe></div><pre id="out">running</pre>
 <script>
+const N = +(new URLSearchParams(location.search).get("n") || 130);
+for (const v of ["before", "after"]) document.getElementById(v).src = `${v}/index.html?lang=zh-Hant&n=${N}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
 async function run(name) {
   const f = document.getElementById(name), say = (t) => out.push(`${name}: ${t}`);
@@ -14,6 +16,8 @@ async function run(name) {
   const held = async (what, act) => { const id = reading(), y = at(id); act(); await wait(700); say(`${what}: ${id} ${y} -> ${at(id)}${at(id) === null ? " (gone)" : ` moved ${Math.round((at(id) - y) * 10) / 10}`}`); };
   say(`opens ${low()} from the bottom, ${ol.querySelectorAll(".msg").length} messages, ${ol.scrollHeight} high, view ${ol.clientHeight}`);
   ol.scrollTop = ol.scrollHeight / 2; await wait(300);
+  await held("middle, a status further down", () => sim.goesOn(`m${N - 2}`, "processing"));
+  await held("middle, a status further up", () => sim.goesOn(`m${N - 75}`, "processing"));
   await held("middle, 1 new message", () => sim.arrives());
   await held("middle, 3 new messages", () => sim.arrives(3));
   await held("middle, status further up", () => sim.goesOn("m45", "processing"));

@@ -7,7 +7,7 @@ const say = () => { const i = count++; return { id: `m${i}`, channel_id: "ch1", 
   body: `#${i} ${words.slice(0, 60 + (i * 73) % 420)}`, hop: 0, attachments: [], mentioned_agent_ids: [], meta: {}, created_at: new Date(start + i * 60000).toISOString() }; };
 const T = { channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }], agents: [{ id: A, handle: "echo", display_name: "Echo", workspace_id: WS, created_at: new Date(start).toISOString() }],
   connectors: [{ id: "c1", agent_id: A, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], paired_at: new Date(start).toISOString(), last_heartbeat_at: new Date().toISOString(), last_poll_at: new Date().toISOString(), observed_poll_interval_seconds: 25 }],
-  channel_members: [{ id: "cm1", kind: "agent", agent_id: A, channel_id: "ch1" }], messages: Array.from({ length: 130 }, say), message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspace_members: [] };
+  channel_members: [{ id: "cm1", kind: "agent", agent_id: A, channel_id: "ch1" }], messages: Array.from({ length: +(new URLSearchParams(location.search).get("n") || 130) }, say), message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspace_members: [] };
 const subs = [];
 const from = (t) => { const has = []; let down = false, most = Infinity; const q = {
   select: () => q, eq: (k, v) => { has.push((r) => !(k in r) || r[k] === v); return q; }, in: (k, vs) => { has.push((r) => vs.includes(r[k])); return q; }, gte: (k, v) => { has.push((r) => r[k] >= v); return q; },
