@@ -65,7 +65,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
       T.options = options;
       const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
       return { from, channel, removeChannel() {}, rpc: async () => ({ data: [], error: null }), storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-        auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signOut: async () => (T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
+        auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
     };
     const fetch = async (address, { headers = {}, body } = {}) => {
       const who = headers.Authorization?.split(" ")[1], p = String(address);
@@ -134,6 +134,15 @@ for (const [way, go] of [
   const T = tab({ query: "?pair=BOB-1", stored: { "botdle.user": "u-alice" } }); await wait();
   T.auth("SIGNED_IN", BOB); await wait();
   check("a pairing link opened before signing in still works after it", T.$("add-sheet").open && T.$("pair-info").textContent.includes("BOB-1"), T.$("pair-info").textContent);
+}
+
+{
+  const T = await busyAlice(); T.$("signout").click(); await wait();
+  const pages = T.pages, paste = async () => { T.$("login-link").value = "https://x.supabase.co/auth/v1/verify?token=abc"; T.$("login-paste").dispatchEvent(new T.w.Event("submit", { cancelable: true })); await wait(); };
+  T.badLink = true; await paste();
+  check("a pasted sign-in link that was used: it says so, and the page stays", T.pages === pages && /used|expired/.test(T.$("login-paste-msg").textContent), `${T.pages} ${T.$("login-paste-msg").textContent}`);
+  T.badLink = false; await paste();
+  check("one that works signs the next person in, without loading the page again", T.pages === pages && isBobs(T) && !left(T), `${T.pages} ${left(T)}`);
 }
 
 // ---- answers that come late ----

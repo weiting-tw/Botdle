@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=42";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=44";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -1611,6 +1611,8 @@ function clearSearch() {
   $("search-note").textContent = "";
   for (const id of ["search-jumps", "search-results", "search-none"]) $(id).replaceChildren();
   search.rows.clear();
+  // Before the panel is shown, or it would be seen sliding back.
+  $("search-here").setAttribute("aria-pressed", "false"); $("search-all").setAttribute("aria-pressed", "true");
 }
 // What is on the page is found at once, messages a moment later.
 function searchSoon() {
@@ -1669,6 +1671,11 @@ const foundActions = () => ACTIONS.filter((x) => !(x.button ? $(x.button).hidden
   && (S.words.length ? S.words.every((w) => hasWord(x.words(), w)) : x.common));
 
 // ---- drawing it ----
+// The words that were looked for, marked in a text.
+function marked(text, words = S.words) {
+  const any = words.filter(Boolean).map(literal).join("|");
+  return any ? text.split(new RegExp(`(${any})`, "gi")).map((part, i) => i % 2 ? el("mark", {}, part) : part) : text;
+}
 // One row. `run` happens once the panel is closed, so the focus ends up where it leads.
 function row(id, run, ...kids) {
   search.rows.set(id, run);
@@ -1691,18 +1698,18 @@ function renderJumps() {
   const here = new Set(botsHere().map((a) => a.id));
   $("search-jumps").replaceChildren(...(search.here ? [] : [
     ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => openChannel(c.id),
-      el("span", { class: "hit-icon", "aria-hidden": "true" }, "#"), el("span", { class: "hit-name" }, c.name),
+      el("span", { class: "hit-icon", "aria-hidden": "true" }, "#"), el("span", { class: "hit-name" }, marked(c.name, S.words.map((w) => w.replace(/^#/, "")))),
       c.id === S.channelId ? el("span", { class: "pill" }, t("search.current")) : null))),
     // The button for a bot's page is an option too: a list may hold nothing else.
     ...group("b", t("side.bots"), foundBots().map(({ a, h }) => {
       const view = () => openBot(a.id), id = `hit-b-${a.id}`, inHere = here.has(a.id);
       const main = row(id, inHere ? () => mention(a.handle) : view, face(a.handle, h),
-        el("span", { class: "hit-name" }, a.display_name, " ", el("span", { class: "muted" }, `${h.label} · @${a.handle}`)),
-        el("span", { class: "hit-do" }, t(inHere ? "search.mention" : "search.elsewhere")));
+        el("span", { class: "hit-name" }, marked(a.display_name), " ", el("span", { class: "muted" }, `${h.label} · `, marked(`@${a.handle}`))), " ",
+        ...inHere ? [el("span", { class: "hit-do" }, t("search.mention"))] : [el("span", { class: "pill" }, t("search.elsewhere")), " ", el("span", { class: "hit-view" }, t("search.view"))]);
       if (!inHere) return main;
       search.rows.set(`${id}-view`, view);
       return el("div", { class: "hit-pair", role: "presentation" }, main,
-        el("button", { type: "button", role: "option", "aria-selected": "false", class: "small-btn", "aria-label": t("search.view.label", { name: a.display_name }), onclick: () => choose(`${id}-view`) }, t("search.view")));
+        el("button", { type: "button", role: "option", "aria-selected": "false", class: "hit-view", "aria-label": t("search.view.label", { name: a.display_name }), onclick: () => choose(`${id}-view`) }, t("search.view")));
     })),
     ...group("f", t(S.words.length ? "search.actions" : "search.common"), foundActions().map((x) => row(`hit-f-${x.id}`, x.run ?? (() => $(x.button).click()),
       el("span", { class: "hit-icon" }, icon(x.icon)), el("span", { class: "hit-name" }, x.label(), x.note ? [" ", el("span", { class: "muted" }, x.note())] : null)))),
@@ -1713,7 +1720,7 @@ function excerpt(body) {
   const any = S.words.map(literal).join("|"), tidy = plain(body);
   const flat = new RegExp(any, "i").test(tidy) ? tidy : body.replace(/\s+/g, " ");
   const from = Math.max(0, flat.search(new RegExp(any, "i")) - 24), to = from + 140;
-  return [from ? "…" : null, ...flat.slice(from, to).split(new RegExp(`(${any})`, "gi")).map((part, i) => i % 2 ? el("mark", {}, part) : part), to < flat.length ? "…" : null];
+  return [from ? "…" : null, ...[marked(flat.slice(from, to))].flat(), to < flat.length ? "…" : null];
 }
 // Today the time says enough, this year the day.
 function shortWhen(iso) {
@@ -1725,6 +1732,10 @@ function senderFace(m) {
   const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
   return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
 }
+// A bot by the name it has in the chat, not by its @.
+function hitSender(m) {
+  return (m.sender_kind === "agent" && S.agents.find((a) => a.id === m.sender_agent_id)?.display_name) || senderName(m);
+}
 function renderHits() {
   forget(["hit-m-"]);
   const { state, here } = search, n = S.hits.length;
@@ -1732,16 +1743,17 @@ function renderHits() {
     : !n ? null : search.more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n });
   $("search-results").replaceChildren(...group("m", t("search.messages"), S.hits.map((m) => row(`hit-m-${m.id}`, () => goTo(m), senderFace(m),
     el("span", { class: "hit-body" },
-      el("span", { class: "hit-head" }, el("b", {}, senderName(m)), el("span", { class: "pill" }, `#${channelName(m.channel_id)}`),
+      el("span", { class: "hit-head" }, el("b", {}, hitSender(m)), el("span", { class: "pill" }, `#${channelName(m.channel_id)}`),
         el("span", { class: "when", title: date(m.created_at, { dateStyle: "short", timeStyle: "short" }) }, shortWhen(m.created_at))),
       el("span", { class: "hit-text" }, excerpt(m.body))))), note));
 
   const nothing = state === "done" && !search.rows.size, ask = here && !state;
   $("search-none").hidden = !nothing && !ask;
   $("search-none").replaceChildren(...(ask ? [el("p", {}, t("search.ask", { channel: channelName() }))]
-    : nothing ? [icon("search"), el("p", {}, t("search.none", { words: $("search-text").value.trim() })),
+    : nothing ? [icon("search"), el("p", {}, t(here ? "search.none.here" : "search.none", { words: $("search-text").value.trim(), channel: channelName() })),
       el("button", { type: "button", onclick: () => { if (here) setScope(false); else emptySearch(); $("search-text").focus(); } }, t(here ? "search.widen" : "search.clear"))] : []));
   $("search-list").hidden = nothing || ask;
+  $("search-keys-choose").hidden = !search.rows.size && state !== "busy"; // not for a moment while it looks
   $("search-text").setAttribute("aria-expanded", String(search.rows.size > 0));
   $("search-text").placeholder = here ? t("search.placeholder.here", { channel: channelName() }) : t("search.placeholder");
   $("search-clear").hidden = !$("search-text").value;
@@ -2126,7 +2138,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=42").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=44").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2233,7 +2245,8 @@ $("login-form").addEventListener("submit", async (e) => {
   }
   home?.then((h) => h?.sent());
   $("login-msg").className = "ok-text";
-  say($("login-msg"), () => t("login.sent", { email }));
+  const ios = document.body.classList.contains("ios-app"); // a link opened in Safari signs in Safari, not the app
+  say($("login-msg"), () => parts(ios ? "login.sent.ios" : "login.sent", { email }));
   let left = 60;
   const tick = () => {
     if (left <= 0) { btn.disabled = false; say(btn, () => t("login.again")); return; }
@@ -2241,6 +2254,30 @@ $("login-form").addEventListener("submit", async (e) => {
     say(btn, () => t("login.wait", { n })); setTimeout(tick, 1000);
   };
   tick();
+});
+// In the installed app the link from the email can be pasted instead of opened.
+// Returns the one-time token in a sign-in link of this project, "" for anything
+// else. Some mail programs put the link inside one of their own (?url=, ?q=).
+function linkToken(text) {
+  const parse = (s) => { try { return new URL(s); } catch { return null; } };
+  for (const found of text.match(/https?:\/\/[^\s<>"]+/g) ?? []) {
+    const outer = parse(found);
+    for (const u of [outer, ...[...outer?.searchParams.values() ?? []].map(parse)]) {
+      if (u?.origin === new URL(SUPABASE_URL).origin && u.pathname === "/auth/v1/verify") return u.searchParams.get("token") ?? "";
+    }
+  }
+  return "";
+}
+$("login-paste").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const token_hash = linkToken($("login-link").value), btn = $("login-paste-go"), msg = $("login-paste-msg");
+  $("login-link").value = ""; // it is as good as a password: kept nowhere, not logged either
+  if (!token_hash) { say(msg, () => t("login.paste.wrong")); return; }
+  say(msg, () => ""); btn.disabled = true;
+  // "email" fits the links for new and for known people. onAuthStateChange does the rest.
+  const { error } = await sb.auth.verifyOtp({ token_hash, type: "email" });
+  btn.disabled = false;
+  if (error) say(msg, () => /expired/i.test(`${error.code} ${error.message}`) ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
