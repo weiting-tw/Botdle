@@ -1,5 +1,15 @@
 // Sample data only: a stand-in for supabase-js and the hub, for looking at the page.
 if (location.search.includes("look=line")) document.head.insertAdjacentHTML("beforeend", "<style>.msg:not(.me) > .text { background: #fff !important; border: 1px solid #e2e4ea; } .msg:not(.me) > .text :not(pre) > code, .msg:not(.me) > .text pre { background: #f4f5f7 !important; }</style>");
+const LOOK = {
+  head: `.msg:not(.me, .cont) > .msg-head { grid-column: 1 / -1 !important; grid-row: 1; position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 7px 0 6px 36px; align-items: center; }
+    .msg:not(.me, .cont) > .avatar { grid-row: 1; position: sticky; top: 9px; z-index: 3; align-self: center; }
+    .msg:not(.me) > .text { margin-top: 0 !important; }`,
+  side: `.msg:not(.me) > :not(.avatar) { grid-column: 2 !important; } .msg:not(.me) > .msg-head { grid-row: 1; }
+    .msg:not(.me, .cont) > .avatar { grid-row: 2; align-self: start; position: sticky; top: 14px; margin: 9px 0 6px; }
+    .msg:not(.me, .cont) > .avatar::after { content: ""; position: absolute; left: 100%; top: 50%; margin: -7px 0 0 1px; border: 7px solid transparent; border-right-color: #f1f2f6; border-left: 0; }
+    .msg:not(.me) > .text { border-radius: 14px 20px 20px 14px !important; margin-top: 5px !important; }`,
+};
+{ const l = new URLSearchParams(location.search).get("look"); if (LOOK[l]) document.head.insertAdjacentHTML("beforeend", `<style>${LOOK[l]}</style>`); }
 const q = new URLSearchParams(location.search), scene = q.get("scene") || "chat";
 export const SUPABASE_URL = new URL("../mock", import.meta.url).href;
 export const SUPABASE_PUBLISHABLE_KEY = "pk";
@@ -43,6 +53,14 @@ if (scene === "many") {
     msg("n2", "a1", "我把行程寫成檔案了，執行 `cat plan.md` 就看得到：\n\n- 9:00 恐龍廳\n- 10:30 劇場教室\n- 12:00 到植物園旁邊吃飯", 14, { reply_to_id: "n0" }),
     msg("n3", "a5", "收到", 10, { reply_to_id: "n0" }),
     msg("n4", "a2", "補一個：劇場教室要先拿號碼牌，建議進門就去拿。", 6));
+}
+if (scene === "long" || scene === "longend") {
+  T.messages = [msg("l0", U, "@scout 幫我排星期六帶小孩去科博館的一天，寫詳細一點", 300),
+    msg("l1", "a2", "排好了，照這個走不用趕：\n\n**早上**\n- 9:00 開門就進去，先看恐龍廳，這時候人最少\n- 10:00 到生命科學廳，有可以動手玩的展區\n- 10:30 劇場教室，要先拿號碼牌，建議一進門就去拿\n\n**中午**\n- 11:45 提早吃飯，十二點以後座位很難找\n- 自己帶便當的話，外面的草地有樹蔭\n- 小孩想睡的話，可以在草地休息半小時\n\n**下午**\n- 13:30 太空劇場，早上就先把票買好\n- 14:30 植物園的溫室，下雨也能逛\n- 15:30 紀念品店，先跟小孩說好只選一樣\n\n**要帶的東西**\n- 水壺和小外套，館內冷氣比較強\n- 推車可以帶，每一棟都有電梯\n- 零錢，置物櫃要用\n\n交通的部分，搭公車比開車省事，停車場十點以後就常常滿了。要我把公車時間也查好嗎？", 260, { reply_to_id: "l0" }),
+    msg("l2", "a1", "我可以把這份行程做成表格，要的話說一聲。", 200),
+    msg("l3", "a5", "收到", 190),
+    msg("l4", U, "好，@coder 做成表格", 60)];
+  T.message_state_log = [];
 }
 if (scene === "first") { T.channels = [T.channels[1]]; for (const k of ["agents", "connectors", "channel_members", "messages", "message_state_log", "task_assignments", "delivery_events"]) T[k] = []; }
 if (scene === "empty") { T.messages = []; T.message_state_log = []; }
@@ -107,6 +125,8 @@ window.addEventListener("load", async () => {
   if (scene === "ask") { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@editor"))); await wait(200); press("#bot-body button.danger"); }
   await wait(400); document.activeElement?.blur?.();
   if (scene === "top") $("messages").scrollTop = 0;
+  if (scene === "long") $("messages").scrollTop = 330;
+  if (scene === "longend") $("messages").scrollTop += [...document.querySelectorAll("#messages .msg:not(.me) .text")][0].getBoundingClientRect().bottom - $("messages").getBoundingClientRect().top - 230;
   if (scene === "file") $("messages").scrollTop += document.querySelector("#messages .file-card").closest("li").getBoundingClientRect().top - $("messages").getBoundingClientRect().top - 12;
   if (scene === "stuck") $("messages").scrollTop += document.querySelector("#messages .card").getBoundingClientRect().top - $("messages").getBoundingClientRect().top - 12;
 });
