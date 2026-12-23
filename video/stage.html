@@ -11,8 +11,8 @@
 <body>
 <script type="module">
 // Loads every still of shots.js with the real page from web/, then shows the
-// first one. The key n shows the next one; ?i=3 starts at the 4th. At the end,
-// n shows where things were on each still, as JSON, for compose.py.
+// first one. The address picks another: #3 is the 4th still. The number after
+// the last still shows where things were on each still, as JSON, for compose.py.
 //
 // The phone is 390 x 760 CSS px at 2x, taller than a browser window: its
 // upper half is drawn at the left and its lower half at the right.
@@ -59,7 +59,7 @@ async function prepare(i) {
   const [w, h, z] = shot.wide ? WIDE : [W, H, Z];
   const n = shot.wide ? 1 : 2, part = (h * z) / n;
   const all = document.createElement("div");
-  all.id = "still-" + i; all.className = "still"; all.ariaHidden = "true";
+  all.id = "still-" + i; all.className = "still"; 
   document.body.append(all);
   const frames = await Promise.all(Array.from({ length: n }, (_, k) => load(shot, w, h,
     `left:${k * w * z}px;top:${-k * part}px;transform:scale(${z});clip-path:inset(${(k * part) / z}px 0 ${h - ((k + 1) * part) / z}px 0)`, all)));
@@ -67,16 +67,14 @@ async function prepare(i) {
   metrics[shot.name] = { list: box(q("#messages")), items: [...d.querySelectorAll("#messages > li")].map(box), side: box(q("#sidebar")),
     sheet: box(q("dialog[open]")), composer: box(q("#composer")), tap: shot.tap ? box(q(shot.tap)) : null };
 }
-let at = Number(new URLSearchParams(location.search).get("i") || 0);
+const wanted = () => Number(location.hash.slice(1) || 0);
 function show(i) {
   for (const s of document.querySelectorAll(".still")) s.style.visibility = s.id === "still-" + i ? "visible" : "hidden";
   if (i >= SHOTS.length) { const p = document.createElement("pre"); p.id = "metrics"; p.textContent = JSON.stringify(metrics); document.body.append(p); }
   document.title = i < SHOTS.length ? `ready ${i} ${SHOTS[i].name}` : "metrics";
 }
-addEventListener("keydown", (e) => { if (e.key === "n" && at < SHOTS.length) show(++at); });
+addEventListener("hashchange", () => show(wanted()));
 document.title = "loading";
 for (let i = 0; i < SHOTS.length; i += 3) await Promise.all([0, 1, 2].filter((k) => SHOTS[i + k]).map((k) => prepare(i + k)));
-document.body.tabIndex = 0;
-document.activeElement?.blur(); document.body.focus();
-show(at);
+show(wanted());
 </script>
