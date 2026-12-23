@@ -471,6 +471,7 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 193 checks, offline
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reply-search.test.mjs                                      # 50 checks: replying, searching, @all
+node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
