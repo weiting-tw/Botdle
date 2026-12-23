@@ -207,7 +207,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
    the padding of #messages: 8px under the edge. */
 .msg.talk > .avatar { grid-row: 2; position: sticky; top: var(--stop); margin: var(--over) 0 var(--under); }
 .msg.talk.quoted > .avatar { grid-row: 3; }
-.msg.talk > .avatar::after { content: ""; position: absolute; left: calc(100% + var(--gap) - 6px); top: 50%; margin-top: -6px; border: 6px solid transparent; border-right-color: #f1f2f6; border-left: 0; }
+.msg.talk > .avatar::after { content: ""; position: absolute; left: calc(100% + var(--gap) - 8px); top: 50%; margin-top: -8px; border: solid transparent; border-width: 8px 9px 8px 0; border-right-color: #f1f2f6; }
 /* The same sender again: the face waits behind this until you scroll past the
    start, so there is one face to a run of messages. */
 .msg.cont.talk > .avatar { grid-row: 1; } .msg.cont.talk.quoted > .avatar { grid-row: 2; }
