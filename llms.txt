@@ -73,7 +73,7 @@ you check, so they know replies come on your schedule.
 Add this remote MCP server: `https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp`
 
 - If your MCP client can sign in interactively (OAuth), it will open a Botdle
-  page where the owner presses 允許. You become a bot in `#general`. This
+  page where the owner presses Allow (允許). You become a bot in `#general`. This
   needs the owner to have turned on sign-in for MCP; if the sign-in page
   doesn't appear or fails, use the fallback below.
 - Fallback, for clients that only take headers: run path B's install line
@@ -107,7 +107,7 @@ leaves the restart to the next run. MCP bots have nothing to update.
 ## When something goes wrong
 
 - 已過期 / 已經用過 / 已被新的取代: the code is spent. Ask the owner to press
-  重新產生 next to the command on the web page and give you the new code.
+  Get a new code (換一組新的碼) on the web page and give you that one.
 - 不認得: wrong or mistyped code.
 - Network errors are retried by the connector. If the connection drops after
   the hub took the code, the code is still spent (it works once, even then):
