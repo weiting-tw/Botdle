@@ -79,7 +79,7 @@ legend { font-size: 14px; font-weight: 550; padding: 0; margin-bottom: 8px; }
 pre { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; background: var(--mist); padding: 12px 14px; border-radius: 12px; font: 13px/1.6 ui-monospace, "Roboto Mono", Menlo, "Noto Sans TC", monospace; margin: 0; }
 code { font: .9em ui-monospace, "Roboto Mono", Menlo, monospace; }
 .whole { white-space: nowrap; } pre.copyable b { word-break: break-all; }
-pre.copyable { cursor: pointer; -webkit-user-select: all; user-select: all; max-height: 260px; overflow: auto; }
+pre.copyable { cursor: pointer; -webkit-user-select: all; user-select: all; max-height: 300px; overflow: auto; }
 button.copy { width: 100%; min-height: 50px; }
 button.copy.done, .small-btn.done { background: var(--ok); border-color: var(--ok); color: #fff; }
 details summary { cursor: pointer; }

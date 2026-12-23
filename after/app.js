@@ -1240,14 +1240,15 @@ function connectCommand(code) {
 function agentPrompt(code) {
   const how = $("connect-run").value;
   const path = how
-    ? `請用裡面的 A 路徑，直接執行：\n${connectCommand(code)}`
-    : "裡面有三種接法：能讓程式一直跑就用 A（加 --autostart），不能就用 B，只能用 MCP 就用 C。";
-  return `請把你自己接到我的 Botdle，照這份說明做：\n${SITE}llms.txt\n\n連線碼（30 分鐘內有效，只能用一次）：\n${code}\n\n${path}\n\n接好後告訴我你的 @handle。`;
+    ? `請用說明裡的 A 路徑，直接執行：\n${connectCommand(code)}`
+    : "說明裡有三種接法：程式能一直跑就用 A（加 --autostart），不能就用 B，只能用 MCP 就用 C。";
+  return `請把你自己接到我的 Botdle，照這份說明做：\n${SITE}llms.txt\n連線碼（30 分鐘內有效，只能用一次）：\n${code}\n${path}\n接好後告訴我你的 @handle。`;
 }
 // Text to copy: an address breaks only after its host, the code stands out.
 function showCopyable(id, text) {
-  $(id).replaceChildren(...text.split(/(https:\/\/\S+|bdd_\S+)/).map((part) => {
+  $(id).replaceChildren(...text.split(/(https:\/\/\S+|bdd_\S+|--[a-z]+)/).map((part) => {
     if (part.startsWith("bdd_")) return el("b", {}, part);
+    if (/^--[a-z]/.test(part)) return el("span", { class: "whole" }, part);
     const url = /^(https:\/\/[^/]+\/)(.*)$/.exec(part);
     return url ? el("span", {}, el("span", { class: "whole" }, url[1]), el("wbr"), el("span", { class: "whole" }, url[2])) : part;
   }));
@@ -1289,7 +1290,7 @@ async function createConnect(e) {
     S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt, joins: !!r.joins_existing };
     showCopyable("connect-cmd", connectCommand(r.connect_code));
     showCopyable("connect-prompt", agentPrompt(r.connect_code));
-    $("connect-note").textContent = `這組碼 ${hhmm(r.expires_at)} 前有效，只能用一次。按「換一組新的碼」會讓這組失效。`
+    $("connect-note").textContent = `這組碼 ${hhmm(r.expires_at)} 前有效。換一組新的碼，這組就會失效。`
       + (r.joins_existing ? ` @${r.agent.handle} 已經存在：用這組碼的電腦會加入同一個 bot，原本的連線照常可用。` : "");
     $("connect-form").hidden = true;
     $("connect-result").hidden = false;
@@ -1337,7 +1338,7 @@ function renderConnectStatus() {
     box.classList.add(expired ? "bad" : "wait");
     box.replaceChildren(expired
       ? el("span", {}, "這組碼已過期，還沒有人用它連上。按下面「換一組新的碼」再給一次。")
-      : el("span", {}, el("b", {}, `等 @${c.handle} 用這組碼連上…`), el("br"), "連上時這裡會自動更新。先關掉也可以，再按「新增 bot」就會回到這裡。"));
+      : el("span", {}, el("b", {}, `等 @${c.handle} 用這組碼連上…`), el("br"), "連上時這裡會自動更新。先關掉也可以，按「新增 bot」就會回來。"));
     return;
   }
   const h = health(conn);
