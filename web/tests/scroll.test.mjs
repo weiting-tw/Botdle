@@ -140,6 +140,11 @@ check("the oldest messages stay while you read them", li("m30") && li("m31") && 
 check("with their status", !!li("m31")?.querySelector(".chain"));
 await goesOn("m31", "replied");
 check("which still changes", li("m31")?.querySelector(".chain")?.textContent.includes("✓"), li("m31")?.textContent.slice(-40));
+T.messages.find((m) => m.id === "m30").body = "changed";
+T.messages = T.messages.filter((m) => m.id !== "m33");
+y = at("m30"); // the top one on the screen
+await push("messages");
+check("one of them that is deleted goes, one that is changed shows it", !li("m33") && li("m30").textContent.includes("changed") && at("m30") === y, `m30 went from ${y} to ${at("m30")}`);
 
 // --- near the bottom
 scrollTo(ol.scrollHeight);
@@ -154,6 +159,18 @@ await goesOn("m100", "processing");
 check("scrolling up is not pulled back down by a status", at(id) === y, `${id} went from ${y} to ${at(id)}`);
 await arrives();
 check("a new message this close to the bottom is still followed", li("m140") && fromBottom() === 0, fromBottom());
+
+// --- a very long time further up
+scrollTo(500);
+for (let i = 0; i < 4; i++) await arrives(40);
+check("no more than 200 messages are kept", ol.querySelectorAll(".msg").length === 200 && li(`m${count - 1}`), ol.querySelectorAll(".msg").length);
+scrollTo(500);
+const all = T.messages;
+T.messages = [];
+await push("messages");
+check("nothing is left once the channel can't be read any more", !ol.querySelector(".msg"), ol.querySelectorAll(".msg").length);
+T.messages = all;
+await push("messages");
 
 // --- what moves the list on purpose
 scrollTo(500);

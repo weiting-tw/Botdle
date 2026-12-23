@@ -795,7 +795,7 @@ function emptyView() {
 const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
 async function toLatest() {
-  if (S.at) { S.at = null; await loadChannel(); renderAll(); ensureUrls(); }
+  if (S.at) { S.at = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
   toBottom();
 }
 // Show one message where it was said, wherever that is.
@@ -1294,11 +1294,12 @@ async function loadWorkspace() {
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
-// than 50 after it, that is among the latest 100 anyway.
+// than 50 after it, that is among the latest 100 anyway. `from`: all since then,
+// but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
 const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,created_at";
-async function readMessages(ch, at) {
+async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
     const [before, after] = await Promise.all([
@@ -1307,7 +1308,8 @@ async function readMessages(ch, at) {
     ]);
     if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
   }
-  return { at: null, messages: (await some().order("created_at", { ascending: false }).limit(100).then(must)).reverse() };
+  const latest = from ? some().gte("created_at", from).limit(200) : some().limit(100);
+  return { at: null, messages: (await latest.order("created_at", { ascending: false }).then(must)).reverse() };
 }
 // Messages that loaded ones answer, from further back.
 async function readQuoted(messages) {
@@ -1320,17 +1322,15 @@ async function readQuoted(messages) {
 async function loadChannel() {
   if (!S.channelId) return;
   const ch = S.channelId, wanted = S.at;
-  const [members, { at, messages: read }] = await Promise.all([
+  // New messages push the oldest out of the latest 100. While you read further up
+  // it reads from the oldest one shown, until you are back at the bottom.
+  const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
+  const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
-    readMessages(ch, wanted),
+    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
   ]);
-  const since = read[0]?.created_at ?? new Date().toISOString();
-  // New messages push the oldest out of the latest 100. While you read further
-  // up those stay, with what is known of them, until you are back at the bottom.
-  const got = new Set(read.map((m) => m.id));
-  const older = at || nearBottom() ? [] : S.messages.slice(0, Math.max(0, S.messages.findIndex((m) => m.id === read[0]?.id))).filter((m) => !got.has(m.id));
-  const messages = [...older, ...read];
-  const [quoted, newLog, deliveries, assignments] = await Promise.all([
+  const since = messages[0]?.created_at ?? new Date().toISOString();
+  const [quoted, log, deliveries, assignments] = await Promise.all([
     readQuoted(messages),
     sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
       .eq("channel_id", ch).gte("at", since).order("id").limit(2000).then(must),
@@ -1344,8 +1344,6 @@ async function loadChannel() {
     .in("request_message_id", asks).then(must) : [];
   const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
-  const keep = new Set(older.map((m) => m.id)), logged = new Set(newLog.map((l) => l.id));
-  const log = [...S.log.filter((l) => keep.has(l.message_id) && !logged.has(l.id)), ...newLog];
   Object.assign(S, { at, members, messages, quoted, log, deliveries, approvals, decides, assignments });
 }
 // Approval requests are for the workspace's owner and admins.
