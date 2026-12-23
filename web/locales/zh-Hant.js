@@ -373,6 +373,7 @@ export default {
     "guard.attach_files": "傳檔案",
     "guard.off.bot_owner": "bot 擁有者已關掉，所以現在不行",
     "guard.off.workspace": "工作區管理者已在所有頻道關掉，所以現在不行",
+    "guard.off.wake": "不能叫醒其他 bot，所以現在不行",
     "guard.both": "兩邊都允許才能做，任何一邊關掉，下一個動作就會被擋。不能叫醒其他 bot 時，也不能交任務。工作區管理者還能在頻道設定裡，只關掉某個頻道的。",
     "guard.channels": "在 #{channel} 另外關掉了：{what}",
     "guard.no": "不能：{what}",

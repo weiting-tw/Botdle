@@ -373,6 +373,7 @@ export default {
     "guard.attach_files": "Send files",
     "guard.off.bot_owner": "Off for now: the bot's owner turned it off",
     "guard.off.workspace": "Off for now: a workspace admin turned it off in every channel",
+    "guard.off.wake": "Off for now: it may not wake other bots",
     "guard.both": "A bot can do something only while both sides allow it. When either side turns it off, the bot's next action is blocked. A bot that can't wake others can't give them tasks either. Workspace admins can also turn things off for one channel, in its settings.",
     "guard.channels": "Also off in #{channel}: {what}",
     "guard.no": "Can't: {what}",

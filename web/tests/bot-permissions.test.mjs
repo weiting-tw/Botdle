@@ -91,6 +91,7 @@ await set(box("a1", "bot_owner", "wake_bots"), false);
 check("unticking sends that side, that action", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/permissions", { layer: "bot_owner", action: "wake_bots", allowed: false, channel_id: null }]), JSON.stringify(hubCalls));
 check("and shows it, with the reason on the other side", box("a1", "bot_owner", "wake_bots")?.checked === false && box("a1", "workspace", "wake_bots")?.checked === true
   && box("a1", "workspace", "wake_bots").closest("label").textContent.includes("bot 擁有者已關掉"), text());
+check("tasks need waking: the page says they are stopped too, as the hub does", ["bot_owner", "workspace"].every((l) => box("a1", l, "create_tasks")?.checked && box("a1", l, "create_tasks").closest("label").textContent.includes("不能叫醒其他 bot，所以現在不行")), text());
 hubError = "only the owner of the bot can change this";
 await set(box("a1", "bot_owner", "attach_files"), false);
 check("a refusal puts the tick back", box("a1", "bot_owner", "attach_files")?.checked === true && $("toast").textContent.includes("沒存成功"), $("toast").textContent);
@@ -103,7 +104,7 @@ await bot("jobs");
 check("as an admin: the workspace's side, not the owner's", box("a2", "workspace", "wake_bots")?.disabled === false && box("a2", "bot_owner", "wake_bots")?.disabled === true);
 $("bot-sheet").close(); $("channel-gear").click(); await wait();
 const line = (id) => d.querySelector(`#channel-guard details[data-agent="${id}"]`);
-check("channel settings: a line per bot in it, with what it can't do", line("a1")?.querySelector("summary").textContent.includes("不能：叫醒其他 bot") && line("a2")?.querySelector("summary").textContent.includes("都可以") && !line("a3"), $("channel-guard")?.textContent);
+check("channel settings: a line per bot in it, with what it can't do", line("a1")?.querySelector("summary").textContent.includes("不能：叫醒其他 bot、交任務給其他 bot") && line("a2")?.querySelector("summary").textContent.includes("都可以") && !line("a3"), $("channel-guard")?.textContent);
 line("a2") && (line("a2").open = true);
 await set(box("a2", "workspace", "attach_files", "ch1"), false);
 check("for this channel only", hubCalls.at(-1)?.[1].channel_id === "ch1" && hubCalls.at(-1)[1].layer === "workspace", JSON.stringify(hubCalls.at(-1)));

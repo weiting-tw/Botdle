@@ -454,6 +454,9 @@ const isAdmin = () => S.workspace.owner_id === S.session.user.id
 const ownerOf = (a) => S.guard.people.some((p) => p.user_id === a.created_by) ? a.created_by : S.workspace.owner_id;
 const blocksOf = (a) => S.guard.blocks.filter((b) => b.agent_id === a.id);
 const same = (b, layer, channel) => b.layer === layer && (b.channel_id ?? null) === channel;
+// A task needs waking as well, as in the hub (private.bot_denied_by).
+const stoppedBy = (action) => action === "create_tasks" ? ["create_tasks", "wake_bots"] : [action];
+const cannot = (a, action, channel) => blocksOf(a).some((b) => stoppedBy(action).includes(b.action) && (b.channel_id == null || b.channel_id === channel));
 function guardToggles(a, layer, channel, mayChange) {
   return el("div", { class: "guards" }, GUARDED.map((action) => {
     const off = blocksOf(a).filter((b) => b.action === action && (b.channel_id == null || channel === null || b.channel_id === channel));
@@ -468,8 +471,9 @@ function guardToggles(a, layer, channel, mayChange) {
     });
     // Allowed here says little when someone else took it away.
     const other = off.find((b) => b.channel_id == null && !same(b, layer, channel));
+    const why = other ? `guard.off.${other.layer}` : inp.checked && cannot(a, action, channel) ? "guard.off.wake" : null;
     return el("label", { class: "switch" }, inp, el("span", {}, t(`guard.${action}`),
-      other && el("span", { class: "help" }, t(`guard.off.${other.layer}`))));
+      why && el("span", { class: "help" }, t(why))));
   }));
 }
 const guardNote = () => [el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
@@ -493,7 +497,7 @@ function renderChannelGuard() {
   if (!S.guard || !ch || !bots.length) return box.replaceChildren();
   if (S.guard.failed) return box.replaceChildren(el("h3", {}, t("guard.channel.title")), guardFailed());
   box.replaceChildren(el("h3", {}, t("guard.channel.title")), ...bots.map((a) => {
-    const no = GUARDED.filter((x) => blocksOf(a).some((b) => b.action === x && (b.channel_id == null || b.channel_id === ch.id)));
+    const no = GUARDED.filter((x) => cannot(a, x, ch.id));
     return el("details", { "data-agent": a.id, open: open.has(a.id) },
       el("summary", {}, el("b", {}, `@${a.handle}`), " ", no.length ? t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }) : t("guard.all")),
       guardToggles(a, "workspace", ch.id, isAdmin()));
