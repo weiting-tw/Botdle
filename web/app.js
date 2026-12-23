@@ -1441,8 +1441,17 @@ function showLoading(text) {
   if (text === null) { box.hidden = true; return; }
   box.hidden = false; box.replaceChildren(text ?? "載入中…");
 }
+// The bots on the sign-in page come to life when it is shown (home.js).
+let home = null;
+function showHome(on) {
+  if (!on) { home?.then((h) => h?.stop()); return; }
+  if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
+  home ??= import("./home.js?v=25").catch(() => null); // they just stand still then
+  home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
+}
 async function signedIn(session) {
   S.session = session;
+  showHome(false);
   $("login").hidden = true; $("signout").hidden = false;
   $("me").textContent = session.user.email ?? "";
   showLoading("載入你的頻道…");
@@ -1472,7 +1481,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
-  syncMenu();
+  syncMenu(); showHome(true);
 }
 
 const url = new URL(location.href);
@@ -1512,6 +1521,7 @@ $("login-form").addEventListener("submit", async (e) => {
     btn.disabled = false; btn.textContent = "寄登入連結給我";
     return;
   }
+  home?.then((h) => h?.sent());
   $("login-msg").className = "ok-text";
   $("login-msg").textContent = `已寄到 ${email}。打開那封信按裡面的連結就會登入（找不到的話看一下垃圾郵件）。用同一支手機的瀏覽器開最順。`;
   let left = 60;
