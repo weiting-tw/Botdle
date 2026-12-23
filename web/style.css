@@ -208,6 +208,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg.cont .msg-head { display: none; }
 .msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg .text pre { margin: 8px 0; }
+/* A table a bot wrote. Too many columns for the screen: it scrolls sideways on its own. */
+.msg .text .table { margin: 8px 0; overflow-x: auto; white-space: normal; scrollbar-width: thin; }
+.msg .text .table:first-child { margin-top: 2px; } .msg .text .table:last-child { margin-bottom: 2px; }
+.msg .text table { border-collapse: collapse; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.msg .text :is(th, td) { min-width: 5.5em; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--edge); text-align: left; vertical-align: top; }
+.msg .text :is(th, td):last-child { padding-right: 0; }
+.msg .text tr:last-child > td { border-bottom: 0; }
+.msg .text th { color: var(--muted); font-size: 13px; font-weight: 600; }
+.msg .text :is(th, td).short { min-width: 0; white-space: nowrap; }
+.msg .text :is(th, td).mid { text-align: center; } .msg .text :is(th, td).end { text-align: right; }
 .msg .text .item { display: grid; grid-template-columns: minmax(1.1em, auto) minmax(0, 1fr); column-gap: .35em; font-variant-numeric: tabular-nums; }
 .msg .text :not(pre) > code { background: var(--mist); padding: 2px 5px; border-radius: 6px; }
 .msg .text a { color: var(--accent); }
