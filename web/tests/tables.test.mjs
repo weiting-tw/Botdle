@@ -28,10 +28,15 @@ const bodies = {
   ruled: "名稱    狀態    誰\n----    ----    ----\n首頁    好了    小明\n登入    進行    小華",
   tabs: "項目\t數量\t單價\n蘋果\t3\t\n香蕉\t12\t8",
   plainrows: "09:30    看展    票\n12:00    午餐    訂位\n15:00    回家    休息",
+  log: "2026-12-24 10:00:01  INFO   server started\n2026-12-24 10:00:02  WARN   slow query\n2026-12-24 10:00:03  ERROR  connection reset",
+  ls: "-rw-r--r--  1 ann  staff   1024 Dec 24 02:54 README.md\n-rw-r--r--  1 ann  staff     88 Dec 24 02:54 a.txt\ndrwxr-xr-x  3 ann  staff     96 Dec 24 02:54 src",
+  english: "We went  to the  market today\nShe bought  some  apples there\nThen we  came back  home",
   fence: "```\n" + lined(DAY, [19, 30]) + "\n```",
   fencemd: "```markdown\n| a | b |\n|---|---|\n| 1 | 2 |\n```",
   code: "```js\n| a | b |\n|---|---|\n| 1 | 2 |\n```",
   codetext: "```\nif (a) {\n  run();\n}\n```",
+  comments: "```\n    a = b      # one\n    bb = 22    # two\n    ccc = 333  # three\n```",
+  output: "```\nNAME      READY   AGE\nweb-1     1/1     3d\napi-2     0/1     4h\n```",
   extra: "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n| 只有一格 |",
   escaped: "| 指令 | 說明 |\n|---|---|\n| `a \\| b` | 接起來 |",
   evil: "| <img src=x onerror=alert(1)> | b |\n|---|---|\n| <script>x</script> | [y](javascript:alert(1)) |",
@@ -43,7 +48,8 @@ const bodies = {
   text: "第一行\n\n  第二行  有兩個空白\n最後一行",
   wide: "|" + "a|".repeat(30) + "\n|" + "-|".repeat(30) + "\n|" + "b|".repeat(30),
 };
-const huge = { h1: "a  b.\n".repeat(6000), h2: "a  ".repeat(12000), h3: "a  b\n".repeat(8000), h4: `|a|b|\n|-|-|\n${"|1|2|\n".repeat(200)}${"|x".repeat(9000)}` };
+const huge = { h1: "a  b.\n".repeat(6000), h2: "a  ".repeat(12000), h3: "a  b\n".repeat(8000), h4: `|a|b|\n|-|-|\n${"|1|2|\n".repeat(200)}${"|x".repeat(9000)}`,
+  h5: `|${"a|".repeat(20)}\n|${"-|".repeat(20)}\n${"|\n".repeat(15900)}`, h6: "a  b\n".repeat(6400) };
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: "a1", handle: "scout", display_name: "Scout", workspace_id: WS }],
@@ -104,18 +110,19 @@ check("two columns, lined up by letters", same(grid("letters"), [["時間", "活
 check("an empty cell stays in its own column", same(grid("gap"), [["時間", "活動", "備註"], ["09:30", "看展", ""], ["12:00", "", "帶水"], ["15:00", "回家", "休息"]]), JSON.stringify(grid("gap")));
 check("a line of dashes under the heading is left out", same(grid("ruled")[1], ["首頁", "好了", "小明"]) && text("ruled").querySelectorAll("th").length === 3, JSON.stringify(grid("ruled")));
 check("tabs, as pasted from a spreadsheet", same(grid("tabs"), [["項目", "數量", "單價"], ["蘋果", "3", ""], ["香蕉", "12", "8"]]), JSON.stringify(grid("tabs")));
-check("rows without a heading get none", grid("plainrows").length === 3 && !text("plainrows").querySelector("th"));
-check("a table in a ``` block without a language", same(grid("fence"), DAY) && !text("fence").querySelector("pre") && same(grid("fencemd"), [["a", "b"], ["1", "2"]]));
+check("a Markdown table in a ``` block without a language", same(grid("fencemd"), [["a", "b"], ["1", "2"]]));
 
 // ---- not a table ----
 check("code stays code", !text("code").querySelector("table") && text("code").querySelector("pre").textContent.startsWith("| a | b |") && text("codetext").querySelector("pre").textContent === "if (a) {\n  run();\n}");
-for (const [id, what] of [["notpipe", "lines with a | in them"], ["prose", "two spaces after a full stop"], ["two", "gaps that line up with nothing"], ["text", "ordinary lines keep their spaces"], ["wide", "more than 20 columns"]]) check(`${what}: text as it was`, none(id), text(id).innerHTML.slice(0, 200));
+for (const [id, what] of [["fence", "lined up with spaces"], ["comments", "code with comments lined up"], ["output", "what a command printed"]]) check(`${what}, in a \`\`\` block: as it was written`, !text(id).querySelector("table") && `\`\`\`\n${text(id).querySelector("pre").textContent}\n\`\`\`` === bodies[id], text(id).innerHTML.slice(0, 200));
+for (const [id, what] of [["plainrows", "rows without a heading"], ["log", "lines of a log"], ["ls", "a list of files"], ["english", "sentences with wide spaces"], ["notpipe", "lines with a | in them"], ["prose", "two spaces after a full stop"], ["two", "gaps that line up with nothing"], ["text", "ordinary lines keep their spaces"], ["wide", "more than 20 columns"]]) check(`${what}: text as it was`, none(id), text(id).innerHTML.slice(0, 200));
 check("a list stays a list", text("list").querySelectorAll(".item").length === 3 && !text("list").querySelector("table"));
 
 // ---- around it ----
 const quote = w.document.querySelector('#messages [data-id="mine"] .quote')?.textContent ?? "";
 check("a quote of it reads as words", quote.includes("時間 活動 備註 09:30 看展") && !/[|]|---/.test(quote), quote);
 check("very long messages don't hold the page up", took < 4000 && !!text("h4"), `${took} ms`);
+check("nor do thousands of rows that are nearly empty", text("h5").querySelectorAll("td").length < 40000, text("h5").querySelectorAll("td").length);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 fs.rmSync(tmp, { recursive: true, force: true });

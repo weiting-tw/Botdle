@@ -761,8 +761,9 @@ function lines(text, everyone) {
 }
 // A table: rows of | a | b | under a |---| line, or lines a bot lined up with
 // spaces or tabs, as for a terminal. In a chat's font those never line up. The
-// second kind has no mark of its own, so it takes three lines that agree on
-// their columns; anything else stays the text it is.
+// second kind has no mark of its own, so it takes a heading and three lines that
+// agree on their columns. Logs, aligned code and sentences with wide spaces look
+// much the same without one; anything else stays the text it is.
 const RULE_CELL = /^:?-+:?$/, MOST_COLUMNS = 20;
 const wide = (s) => [...s].reduce((n, c) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(c) ? 2 : 1), 0);
 const pipeCells = (line) => line.trim().replace(/\\\|/g, "\0").replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replaceAll("\0", "|"));
@@ -788,11 +789,15 @@ function gapTable(each, i) {
   const first = split(each[i]), n = first.length, rows = [first.map((c) => c.text)];
   if (n < 2 || n > MOST_COLUMNS || other(each[i], first)) return null;
   const near = (c, k, by) => Math.abs(c.at[by] - first[k].at[by]) <= 2;
-  let end = i + 1, ruled = false;
+  // A heading has no number in it, and one soon comes under it. (Soon: looking
+  // through all of a very long message from each of its lines would take seconds.)
+  let end = i + 1, titled = false;
   for (; end < each.length && each[end].trim(); end++) {
-    if (end === i + 1 && /^[-=─━ \t]+$/.test(each[end])) { ruled = true; continue; }
+    if (end === i + 1 && /^[-=─━ \t]+$/.test(each[end])) { titled = true; continue; }
+    if (!tabs && !titled && (/\d/.test(each[i]) || rows.length > 20)) return null;
     const cells = split(each[end]);
     if (cells.length < 2 || cells.length > n || other(each[end], cells)) break;
+    titled ||= /\d/.test(each[end]) && !/\d/.test(each[i]);
     if (tabs || (n > 2 && cells.length === n)) { rows.push(cells.map((c) => c.text)); continue; }
     // Fewer cells than the first line, or only two: each has to start under one of its columns.
     const under = [0, 1].map((by) => cells.map((c) => first.findIndex((_, k) => near(c, k, by)))).find((ks) => ks.every((k, j) => k > (j ? ks[j - 1] : -1)));
@@ -800,25 +805,27 @@ function gapTable(each, i) {
     rows.push(first.map((_, k) => cells[under.indexOf(k)]?.text ?? ""));
   }
   if (rows.length < 3) return null;
-  const titled = ruled || (!/\d/.test(each[i]) && rows.slice(1).some((r) => /\d/.test(r.join(""))));
+  if (!titled && !tabs) return null;
   return { head: titled ? rows[0] : null, rows: titled ? rows.slice(1) : rows, align: [], end };
 }
 const tableAt = (each, i) => pipeTable(each, i) ?? gapTable(each, i);
 function tableView({ head, rows, align }, everyone) {
   const n = (head ?? rows[0]).length;
-  const row = (tag) => (cells) => el("tr", {}, Array.from({ length: n }, (_, k) => {
+  // What a short row lacks is one empty cell: 20 columns of nothing in each of
+  // thousands of rows would hold the page up.
+  const row = (tag) => (cells) => el("tr", {}, Array.from({ length: Math.min(n, cells.length) }, (_, k) => {
     const text = (k < n - 1 ? cells[k] : cells.slice(k).join(" | ")) ?? "";
     // A time or a name stays on one line; longer words wrap, but not to a sliver.
-    return el(tag, { class: [wide(text) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" ") || null, scope: tag === "th" ? "col" : null },
+    return el(tag, { class: [wide(text) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" "), scope: tag === "th" ? "col" : null },
       text.split(/<br ?\/?>/i).flatMap((part, j) => [j ? el("br") : null, ...inline(part, everyone)]));
-  }));
+  }), cells.length < n ? el(tag, { colspan: n - cells.length }) : null);
   return el("div", { class: "table" }, el("table", {}, head ? el("thead", {}, row("th")(head)) : null, el("tbody", {}, rows.map(row("td")))));
 }
 function blocks(text, everyone) {
   const each = text.split("\n"), out = [];
   let from = 0;
   // The space around a table is its margin, so the empty lines next to it go.
-  const words = (to, last) => { const part = each.slice(from, to).join("\n"), said = last ? part : part.replace(/\s+$/, ""); if (said) out.push(...lines(said, everyone)); };
+  const words = (to, last) => { const part = each.slice(from, to).join("\n"), said = last ? part : part.trimEnd(); if (said) out.push(...lines(said, everyone)); };
   for (let i = 0; i < each.length; i++) {
     const table = tableAt(each, i);
     if (!table) continue;
@@ -830,9 +837,10 @@ function blocks(text, everyone) {
   words(each.length, true);
   return out;
 }
-// ``` keeps text as it is, but a bot also puts a table in there to line it up.
+// ``` keeps text as it is, lined up with spaces too. A Markdown table in there is
+// still a table, unless the block says it is code.
 function fenced(label, text, everyone) {
-  const each = text.split("\n"), table = /^(text|txt|md|markdown)?$/i.test(label.trim()) ? tableAt(each, 0) : null;
+  const each = text.split("\n"), table = /^(text|txt|md|markdown)?$/i.test(label.trim()) ? pipeTable(each, 0) : null;
   return table?.end === each.length ? tableView(table, everyone) : el("pre", {}, text);
 }
 function rich(text, everyone) {
