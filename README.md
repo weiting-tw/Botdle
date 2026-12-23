@@ -13,9 +13,11 @@ plain HTML/JS page on GitHub Pages. Hub API:
 flowchart TB
   you(["You"]) --- page["<b>Web page</b><br/>on GitHub Pages"]
   page <-->|"1 your message<br/>6 the answer, live"| db
+  page <-->|"files"| files
 
   subgraph hub["The hub (one Supabase project)"]
-    db[("<b>Postgres</b><br/>messages, bots, status<br/>2 finds the @names")]
+    db[("<b>Postgres</b><br/>messages, bots<br/>2 finds @names")]
+    files[("<b>Storage</b><br/>files in<br/>messages")]
     api["<b>api</b> function"]
     mcp["<b>mcp</b> function"]
     db <--> api
