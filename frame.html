@@ -8,7 +8,7 @@ const r=document.getElementById("r");if(q.get("col"))r.className="col";const cap
 const ALL="login,sent,first,empty,chat,top,stuck,steps,files,menu,bot,coder,keeper,add,name,code,cmd,done,mcp,pair,settings,channel,ask,docx,xlsx,pptx,pdf,consent".split(",");
 const src=(s,l)=>s==="consent"?`page/oauth/consent/index.html?authorization_id=x&lang=${l}`:`page/index.html?scene=${s}&lang=${l}`;
 const make=(s,l,w,h,z=1)=>{const b=document.createElement("div"),i=document.createElement("iframe");b.className="b";b.setAttribute("aria-hidden","true");b.style.width=w*z+"px";b.style.height=h*z+"px";i.style.width=w+"px";i.style.height=h+"px";i.style.transform=`scale(${z})`;i.src=src(s,l);b.append(i);return b};
-if(!q.get("check")){for(const s of (q.get("s")||"chat").split(","))for(const l of L){const f=document.createElement("figure"),c=document.createElement("figcaption");c.textContent=cap[l];f.append(c,make(s,l,w,h,z));r.append(f)}}
+if(!q.get("check"))setTimeout(()=>{for(const s of (q.get("s")||"chat").split(","))for(const l of L){const f=document.createElement("figure"),c=document.createElement("figcaption");c.textContent=cap[l];f.append(c,make(s,l,w,h,z));r.append(f)}},2500);
 else (async()=>{const out=[],wait=(ms)=>new Promise((k)=>setTimeout(k,ms));document.title="checking";
 const jobs=[];for(const wd of q.get("check").split(","))for(const l of L)for(const s of (q.get("s")?.split(",")??ALL))jobs.push([+wd,l,s]);
 const one=async([wd,l,s])=>{const b=make(s,l,wd,wd>760?800:780);b.style.position="absolute";b.style.left="0";b.style.top="0";b.style.opacity=".01";document.body.append(b);const i=b.firstChild;
