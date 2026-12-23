@@ -65,8 +65,9 @@ async function run(name) {
   clearInterval(t); await wait(600);
   say(`scrolling up 6 px a frame with a new message every 0.4 s: ${jumps.length} jumps [${jumps.join(", ")}]`);
 }
-(async () => { await Promise.all(["before", "after"].map((n) => run(n).catch((e) => out.push(`${n}: ERROR ${e.message}`))));
-  await Promise.all(["before", "after"].map((n) => wide(n).catch((e) => out.push(`${n} wide: ERROR ${e.message}`))));
+(async () => { const only = new URLSearchParams(location.search).get("only"); // before or after: the wide part of that one alone, since frames share one history
+  if (!only) await Promise.all(["before", "after"].map((n) => run(n).catch((e) => out.push(`${n}: ERROR ${e.message}`))));
+  await Promise.all((only ? [only] : []).map((n) => wide(n).catch((e) => out.push(`${n} wide: ERROR ${e.message}`))));
   out.sort((a, b) => a.startsWith("after") - b.startsWith("after"));
   document.getElementById("out").textContent = navigator.userAgent + "\n" + out.join("\n"); document.title = "checked"; })();
 </script>
