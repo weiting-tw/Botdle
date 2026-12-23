@@ -572,6 +572,7 @@ node tables.test.mjs                                            # 34 checks: tab
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
+node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 ```

@@ -4,9 +4,15 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=43";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=44";
 
-const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
+  const r = await fetch(...args);
+  // Once a sign-in link has worked, take it out of the address here: supabase-js
+  // would add a step to the history instead, and Back would lead to the link.
+  if (r.ok && /[#&]access_token=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  return r;
+} } });
 const $ = (id) => document.getElementById(id);
 const S = {
   session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
@@ -2132,11 +2138,13 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=43").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=44").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
+function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
 async function signedIn(session) {
   S.session = session;
+  clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   showHome(false);
   $("login").hidden = true; $("signout").hidden = false;
   $("me").textContent = session.user.email ?? "";
@@ -2171,6 +2179,33 @@ function signedOut() {
   syncLayout(); showHome(true);
 }
 
+// Nothing of one person may be left for the next one in this tab: not what is on
+// the page or was typed, nor an answer still on its way. So the page is loaded
+// again, which also covers whatever is added to it later. The tab remembers who was
+// here last, because some browsers put typed text back when a page is loaded again.
+const LAST = "botdle.user";
+function lastUser(id) {
+  try {
+    if (id === undefined) return sessionStorage.getItem(LAST);
+    if (id) sessionStorage.setItem(LAST, id); else sessionStorage.removeItem(LAST);
+  } catch { /* storage may be blocked */ }
+  return null;
+}
+// True when the page is on its way out. The new one comes here again, to clear
+// what the browser and the tab kept.
+function startOver() {
+  if (S.session) {
+    if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+    signedOut();
+    location.reload();
+    return true;
+  }
+  lastUser(null);
+  try { sessionStorage.removeItem("botdle.pair"); } catch { /* storage may be blocked */ }
+  clearTyped();
+  return false;
+}
+
 const url = new URL(location.href);
 // OAuth sign-in for MCP agents: Supabase sends the user to Site URL +
 // Authorization Path; if that lands here, hand over to the consent page.
@@ -2179,6 +2214,7 @@ if (url.searchParams.get("authorization_id")) {
 }
 if (url.searchParams.get("pair")) {
   sessionStorage.setItem("botdle.pair", url.searchParams.get("pair"));
+  lastUser(null); // the code is for whoever signs in now
   url.searchParams.delete("pair");
   history.replaceState(null, "", url.toString());
 }
@@ -2462,6 +2498,9 @@ onLang(() => {
 
 let booted = false;
 sb.auth.onAuthStateChange((event, session) => {
+  const last = S.session?.user.id ?? lastUser();
+  if (last && last !== session?.user.id && startOver()) return;
+  if (session) lastUser(session.user.id);
   if (session && (!booted || event === "SIGNED_IN") && S.session?.user?.id !== session.user.id) {
     booted = true;
     signedIn(session).catch((e) => toast(t("load.failed", { why: e.message }), 8000));
