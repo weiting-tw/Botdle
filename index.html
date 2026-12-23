@@ -1,10 +1,36 @@
 <!doctype html><meta charset="utf-8"><title>checking</title>
-<style>body{margin:0;font:14px/1.4 sans-serif}iframe{width:390px;height:720px;border:1px solid #999}pre{white-space:pre-wrap;padding:12px;font:13px/1.5 monospace}</style>
+<style>iframe.wide{width:1300px;height:760px}body{margin:0;font:14px/1.4 sans-serif}iframe{width:390px;height:720px;border:1px solid #999}pre{white-space:pre-wrap;padding:12px;font:13px/1.5 monospace}</style>
 <div aria-hidden="true"><iframe id="before"></iframe><iframe id="after"></iframe></div><pre id="out">running</pre>
 <script>
 const N = +(new URLSearchParams(location.search).get("n") || 130);
 for (const v of ["before", "after"]) document.getElementById(v).src = `${v}/index.html?lang=zh-Hant&n=${N}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
+async function wide(name) {
+  const f = document.getElementById(name), say = (t) => out.push(`${name}, beside a file: ${t}`);
+  f.className = "wide"; f.src = "about:blank"; await wait(300); f.src = `${name}/index.html?lang=zh-Hant&n=${N}`;
+  for (let n = 0; n < 80 && !f.contentDocument?.querySelector("#messages .photo img"); n++) await wait(150);
+  await wait(1200);
+  const d = f.contentDocument, ol = d.getElementById("messages"), sim = f.contentWindow.sim, viewer = d.getElementById("viewer");
+  const li = (id) => ol.querySelector(`[data-id="${id}"]`), low = () => Math.round(ol.scrollHeight - ol.scrollTop - ol.clientHeight);
+  const y = (id) => li(id) ? Math.round((li(id).getBoundingClientRect().top - ol.getBoundingClientRect().top) * 10) / 10 : null;
+  const width = () => `${ol.clientWidth} wide, file ${viewer.open ? viewer.classList.contains("beside") ? "beside" : "over everything" : "closed"}`;
+  const photos = [...ol.querySelectorAll(".photo")].map((p) => p.closest("li").dataset.id);
+  for (const id of photos) {
+    const last = id === photos[photos.length - 1];
+    if (last) ol.scrollTop = ol.scrollHeight; else li(id).scrollIntoView({ block: "center" });
+    await wait(900); if (last) ol.scrollTop = ol.scrollHeight; else li(id).scrollIntoView({ block: "center" }); await wait(300);
+    const step = async (what, act) => { const was = y(id); act(); await wait(900); say(`${last ? "newest" : "middle"}, ${what}: ${last ? `${low()} from the bottom` : `${id} ${was} -> ${y(id)}`} (${width()})`); };
+    await step("nothing", () => {});
+    await step("open it", () => li(id).querySelector(".photo").click());
+    await step("a new message", () => sim.arrives());
+    await step("a status", () => sim.goesOn("m100", "processing"));
+    await step("close it", () => d.getElementById("viewer-close").click());
+    await step("a new message", () => sim.arrives());
+    await step("left side away", () => d.getElementById("menu-close").click());
+    await step("a new message", () => sim.arrives());
+    await step("left side back", () => d.getElementById("menu").click());
+  }
+}
 async function run(name) {
   const f = document.getElementById(name), say = (t) => out.push(`${name}: ${t}`);
   for (let n = 0; n < 80 && !f.contentDocument?.querySelector("#messages .msg"); n++) await wait(150);
@@ -39,6 +65,8 @@ async function run(name) {
   clearInterval(t); await wait(600);
   say(`scrolling up 6 px a frame with a new message every 0.4 s: ${jumps.length} jumps [${jumps.join(", ")}]`);
 }
-(async () => { for (const n of ["before", "after"]) try { await run(n); } catch (e) { out.push(`${n}: ERROR ${e.message}`); }
+(async () => { await Promise.all(["before", "after"].map((n) => run(n).catch((e) => out.push(`${n}: ERROR ${e.message}`))));
+  await Promise.all(["before", "after"].map((n) => wide(n).catch((e) => out.push(`${n} wide: ERROR ${e.message}`))));
+  out.sort((a, b) => a.startsWith("after") - b.startsWith("after"));
   document.getElementById("out").textContent = navigator.userAgent + "\n" + out.join("\n"); document.title = "checked"; })();
 </script>

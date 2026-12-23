@@ -9,7 +9,7 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=39">
 </head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
@@ -37,15 +37,19 @@
     <div id="side-head">
       <span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>
       <div><strong>Botdle</strong><span id="ws-name"></span></div>
-      <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close"><span class="i i-x"></span></button>
+      <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close"><span class="i i-side"></span></button>
     </div>
     <nav id="side-scroll">
-      <h2 data-i18n="side.channels"></h2>
+      <div class="side-list">
+        <h2><button id="channels-fold" type="button" class="fold" aria-expanded="true" aria-controls="channels"><span data-i18n="side.channels"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
+        <button id="new-open" type="button" class="icon-btn side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus"></span></button>
+      </div>
       <ul id="channels"></ul>
-      <button id="new-open" type="button" class="side-add"><span class="i i-plus"></span><span data-i18n="new.title"></span></button>
-      <h2 data-i18n="side.bots"></h2>
+      <div class="side-list">
+        <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
+        <button id="add-open" type="button" class="icon-btn side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus"></span></button>
+      </div>
       <ul id="bots"></ul>
-      <button id="add-open" type="button" class="side-add"><span class="i i-plus"></span><span data-i18n="add.title"></span></button>
     </nav>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
     <div id="side-foot">
@@ -84,6 +88,17 @@
       </div>
     </form>
   </section>
+
+  <!-- A file: on the right, or over everything (app.js, layout) -->
+  <dialog id="viewer" aria-labelledby="viewer-name">
+    <div id="viewer-head">
+      <button id="viewer-close" type="button" class="icon-btn" data-i18n-label="viewer.close"><span class="i i-back"></span></button>
+      <button id="viewer-full" type="button" class="icon-btn" data-i18n-label="viewer.full" data-i18n-title="viewer.full" hidden><span class="i i-full"></span></button>
+      <div id="viewer-title"><b id="viewer-name"></b><span id="viewer-size" class="muted small"></span></div>
+      <a id="viewer-download" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="file.download" hidden></a>
+    </div>
+    <div id="viewer-body"></div>
+  </dialog>
 </main>
 
 <!-- 搜尋或跳轉：頻道、bot、功能和訊息 -->
@@ -237,16 +252,8 @@
   </div>
 </dialog>
 
-<dialog id="viewer" aria-labelledby="viewer-name">
-  <div id="viewer-head">
-    <button id="viewer-close" type="button" class="icon-btn" data-i18n-label="viewer.close"><span class="i i-back"></span></button>
-    <div id="viewer-title"><b id="viewer-name"></b><span id="viewer-size" class="muted small"></span></div>
-    <a id="viewer-download" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="file.download" hidden></a>
-  </div>
-  <div id="viewer-body"></div>
-</dialog>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=36"></script>
-<script type="module" src="app.js?v=36"></script>
+<script type="module" src="i18n.js?v=39"></script>
+<script type="module" src="app.js?v=39"></script>
 </body>
 </html>
