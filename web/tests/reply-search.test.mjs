@@ -281,8 +281,26 @@ view.click();
 check("and the button opens its page", view.textContent === "查看" && $("bot-sheet").open && $("bot-title").textContent === "Orca" && $("body").value === ""); $("bot-sheet").open = false;
 open(); await find("建立"); press("Enter");
 check("a function is done", $("new-sheet").open && !$("search-sheet").open); $("new-sheet").open = false;
+for (const q of ["登出", "sign out", "語言", "language"]) {
+  open(); type("search-text", q); const early = picked(); press("Enter"); await wait(450); press("Enter"); await wait(50);
+  check(`"${q}" and Enter only searches`, rows("f").length === 1 && !early && !picked() && $("search-sheet").open && !signedOut && w.document.documentElement.lang === "zh-Hant", picked()?.id);
+  rows("f")[0].dispatchEvent(new w.MouseEvent("mousemove", { bubbles: true })); press("Enter");
+  check("also with the mouse resting on it", $("search-sheet").open && !signedOut && w.document.documentElement.lang === "zh-Hant");
+}
+T.messages.push(human("about-out", "怎麼登出？", 100), human("about-lang", "換個語言", 90));
+open(); await find("登出");
+check("the first message is picked instead", picked()?.id === "hit-m-about-out", picked()?.id);
+delays = [300]; type("search-text", "登出"); press("ArrowDown"); const byHand = picked(); await wait(900);
+check("one picked with the arrows stays picked when the messages come", byHand?.id === "hit-f-signout" && picked() === byHand && rows("m").length === 1, picked()?.id);
+press("Enter");
+check("and then Enter signs out", signedOut === 1 && !$("search-sheet").open);
+for (const [q, times] of [["sign out", 2], ["登出", 3]]) { open(); await find(""); type("search-text", q); press("ArrowDown"); press("Enter"); check(`"${q}", down and Enter signs out`, signedOut === times); }
+open(); type("search-text", "語言"); press("ArrowDown"); press("Enter");
+check("the language too", w.document.documentElement.lang === "en");
+open(); type("search-text", "language"); press("ArrowDown"); press("Enter");
+check("and back", w.document.documentElement.lang === "zh-Hant");
 open(); await find("登出"); rows("f")[0].click();
-check("signing out too", signedOut === 1);
+check("pressing the row signs out at once", signedOut === 4);
 open(); await find("english"); rows("f")[0].click();
 check("and switching the language", w.document.documentElement.lang === "en" && $("search-all").textContent === "All channels");
 open(); await find("語言"); check("back again, found in either language", texts("f").join() === "Switch language: 繁體中文", texts("f").join()); rows("f")[0].click();

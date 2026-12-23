@@ -1495,7 +1495,7 @@ const foundActions = () => ACTIONS.filter((x) => !(x.button ? $(x.button).hidden
 // One row. `run` happens once the panel is closed, so the focus ends up where it leads.
 function row(id, run, ...kids) {
   search.rows.set(id, run);
-  return el("div", { role: "option", id, class: "hit", "aria-selected": "false", onclick: () => choose(id), onmousemove: () => { if (search.on !== id) pickHit(id); } }, kids);
+  return el("div", { role: "option", id, class: "hit", "aria-selected": "false", onclick: () => choose(id), onmousemove: () => { if (search.on !== id && !onlyByHand(id)) pickHit(id); } }, kids);
 }
 function choose(id) {
   const run = search.rows.get(id);
@@ -1575,9 +1575,12 @@ function renderHits() {
   if (state !== "busy") $("search-note").textContent = !state ? "" : nothing ? $("search-none").querySelector("p").textContent
     : state === "failed" ? note : [t("search.count", { n: hitRows().length }), search.more ? note : ""].join(" ").trim();
   // What was picked stays picked when the messages come in.
-  pickHit(search.rows.has(search.on) ? search.on : touch ? null : hitRows()[0]?.id ?? null);
+  pickHit(search.rows.has(search.on) ? search.on : touch ? null : hitRows().find((r) => !onlyByHand(r.id))?.id ?? null);
 }
 function emptySearch() { $("search-text").value = ""; runSearch(); }
+// Signing out and changing the language: someone may be looking for messages with
+// these words and press Enter out of habit. Only the arrow keys or a press pick them.
+const onlyByHand = (id) => id === "hit-f-signout" || id.startsWith("hit-f-lang-");
 const hitRows = () => [...$("search-list").querySelectorAll(".hit")];
 function pickHit(id, show = false) {
   search.on = id;

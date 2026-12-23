@@ -447,7 +447,7 @@ kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--l
 #search-body { flex: 0 1 auto; min-height: 0; overflow: auto; padding: 0 8px 8px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .hits-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 8px 12px 2px; color: var(--muted); font-size: 13px; } .hits-title > :first-child { font-weight: 600; }
 .hit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 12px; border-radius: 10px; cursor: pointer; transition: background-color .08s ease-out; }
-.hit[aria-selected="true"] { background: var(--accent-soft); }
+.hit:hover { background: var(--mist); } .hit[aria-selected="true"] { background: var(--accent-soft); }
 .hit .face, .hit .person { --s: 26px; flex: none; } .hit .person { width: 26px; height: 26px; font-size: 11px; }
 .hit-icon { flex: none; display: grid; place-items: center; width: 26px; color: var(--muted); font-size: 17px; } .hit-icon .i { width: 18px; height: 18px; }
 .hit-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; } .hit-name .muted { margin-left: 4px; font-size: 13px; font-weight: 400; }
