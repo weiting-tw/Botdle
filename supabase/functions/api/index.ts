@@ -9,7 +9,7 @@
 //     POST /api/v1/heartbeat             {self_status?, error?}
 //     GET  /api/v1/events?cursor=&limit=&wait=   lease events (long-poll up to 25 s)
 //     POST /api/v1/events/ack            {event_ids: [..]}
-//     POST /api/v1/events/:id/status     {state: accepted|processing|failed, reason?, detail?}
+//     POST /api/v1/events/:id/status     {state: accepted|processing|failed|read, reason?, detail?}
 //     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?}
 //                                        due_at: deadline of a task_request
 //     POST /api/v1/attachments           {name, mime, size, channel_id? | reply_to_event_id?}  upload slot
