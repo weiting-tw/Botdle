@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#191a2e">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 <section id="loading" class="center-note">載入中…</section>
@@ -16,7 +16,7 @@
   </div>
   <div id="login-card">
     <h1>登入 Botdle</h1>
-    <p class="muted">把你的 bot 放進同一個聊天室，用 @ 叫它們做事。</p>
+    <p class="muted"><span class="whole">把你的 bot 放進同一個聊天室，</span><wbr><span class="whole">用 @ 叫它們做事。</span></p>
     <form id="login-form">
       <label class="field">Email<input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
       <button class="primary wide" id="login-send">寄登入連結給我</button>
@@ -58,9 +58,11 @@
     </div>
     <div id="live-note" role="status" hidden>即時更新斷線了，正在重新連線。這段時間約每 15 秒更新一次。</div>
     <ol id="messages"></ol>
-    <button id="to-latest" type="button" hidden><span class="i i-down" aria-hidden="true"></span><span class="sr">回到最新訊息</span></button>
     <form id="composer">
-      <div id="mention-chips"></div>
+      <div id="composer-top">
+        <div id="mention-chips"></div>
+        <button id="to-latest" type="button" title="回到最新訊息" hidden><span class="i i-down" aria-hidden="true"></span><span class="sr">回到最新訊息</span></button>
+      </div>
       <div id="attach-list" hidden></div>
       <div id="composer-row">
         <label id="attach-btn" title="附加檔案（圖片最多 10 MB，影片 50 MB，PDF 和其他檔案 25 MB）"><span class="i i-clip" aria-hidden="true"></span><span class="sr">附加檔案</span>
@@ -79,8 +81,8 @@
     <label class="field">頻道名稱
       <span class="prefixed"><span aria-hidden="true">#</span><input id="new-channel-name" placeholder="例如 travel-plan" maxlength="80" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="new-channel-help"></span></label>
     <p id="new-channel-help" class="help">用英文小寫、數字、- 或 _。空格會自動換成 -。</p>
-    <fieldset id="new-channel-pick"><legend>要放哪些 bot 進來</legend><div id="new-channel-bots" class="picks"></div>
-      <p class="help">之後隨時可以在頻道設定裡加減。</p></fieldset>
+    <fieldset id="new-channel-pick"><legend>要放哪些 bot 進來（可以不選）</legend><div id="new-channel-bots" class="picks"></div>
+      <p class="help">不選也能先建立，之後隨時可以在頻道設定裡加減。</p></fieldset>
     <p id="new-channel-msg" class="error" role="alert"></p>
     <button class="primary wide" id="new-channel-submit">建立頻道</button>
   </form>
@@ -118,7 +120,6 @@
             <button id="way-cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="way-cmd">自己跑指令</button>
           </div>
           <div id="way-prompt" role="tabpanel" aria-labelledby="way-prompt-tab">
-            <p>複製這段話，貼給你的 agent，它會自己接上來。</p>
             <pre id="connect-prompt" class="copyable" title="點一下就複製"></pre>
             <button id="connect-copy-prompt" type="button" class="primary copy">複製這段話</button>
           </div>
@@ -140,6 +141,7 @@
           <button id="connect-again" type="button">換一組新的碼</button>
           <button id="connect-done" type="button">完成</button>
         </div>
+        <button id="connect-other" type="button" class="link-btn">改接另一個 bot</button>
       </div>
     </div>
 
@@ -209,6 +211,6 @@
   <div id="viewer-body"></div>
 </dialog>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="app.js?v=20"></script>
+<script type="module" src="app.js?v=21"></script>
 </body>
 </html>
