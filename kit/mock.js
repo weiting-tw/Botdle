@@ -69,6 +69,18 @@ if (scene === "long" || scene === "longend") {
     msg("l4", U, "好，@coder 做成表格", 60)];
   T.message_state_log = [];
 }
+if (scene === "run" || scene === "runend") {
+  const day = T.messages.find((m) => m.id === "m2");
+  T.messages = [msg("r0", U, "@scout 幫我排星期六帶小孩去科博館的一天，寫詳細一點", 300),
+    msg("r1", "a2", "排好了，照這個走不用趕：\n\n**早上**\n- 9:00 開門就進去，先看恐龍廳，這時候人最少\n- 10:00 到生命科學廳，有可以動手玩的展區\n- 10:30 劇場教室，要先拿號碼牌，建議一進門就去拿\n\n**中午**\n- 11:45 提早吃飯，十二點以後座位很難找\n- 館內餐廳和植物園旁邊都有得吃\n\n**下午**\n- 13:00 植物園溫室，裡面很熱，記得帶水\n- 14:30 回館內看太空劇場，票要先在網路上買", 240),
+    msg("r2", "a2", "**交通**\n- 搭公車在「科博館」站下車，走三分鐘\n- 開車的話停車場十點以後常常滿，建議早一點到\n\n**要帶的東西**\n- 水壺、薄外套、替換的衣服\n- 小孩的健保卡", 220),
+    msg("r3", "a2", "下雨的話，溫室可以換成地球環境廳。", 200),
+    msg("r4", "a1", "我可以把這份行程做成表格，要的話說一聲。", 180),
+    msg("r5", "a5", "收到", 170),
+    msg("r6", U, "好，@coder 做成表格", 60),
+    msg("r7", "a1", "做好了，欄位有時間、地點和要不要先拿票。", 40, { attachments: [{ path: "ws1/c/1-t.csv", name: "科博館行程.csv", mime: "text/plain", size: 2300 }] })];
+  T.message_state_log = [];
+}
 if (scene === "first") { T.channels = [T.channels[1]]; for (const k of ["agents", "connectors", "channel_members", "messages", "message_state_log", "task_assignments", "delivery_events"]) T[k] = []; }
 if (scene === "empty") { T.messages = []; T.message_state_log = []; }
 function from(t) {
@@ -166,3 +178,4 @@ window.addEventListener("load", async () => {
     })();
   }
 }
+{ const y = new URLSearchParams(location.search).get("y"); if (y !== null) setInterval(() => { const m = document.getElementById("messages"); if (m && Math.abs(m.scrollTop - y) > 1) m.scrollTop = +y; }, 300); }

@@ -2,11 +2,13 @@
 // it and pass a note on. app.js loads this only when that page is shown, and
 // never when the reader asked for less motion; without it the bots stand still.
 
-// Everything they say. `to` is the first one of these that is on screen.
+import { t } from "./i18n.js?v=38";
+
+// Everything they say, by its key in locales/. `to` is the first one of these that is on screen.
 const SCENES = [
-  { from: "scout", ask: "週末去哪？", answer: "科博館，早上人少", to: ["coder"], result: "table" },
-  { from: "coder", ask: "幫我排行程", answer: "排好了，三站", to: ["keeper"], result: "list" },
-  { from: "keeper", ask: "記得提醒我", answer: "週六九點叫你", to: ["sleepy", "scout"], result: "bell" },
+  { from: "scout", ask: "home.trip.ask", answer: "home.trip.answer", to: ["coder"], result: "table" },
+  { from: "coder", ask: "home.plan.ask", answer: "home.plan.answer", to: ["keeper"], result: "list" },
+  { from: "keeper", ask: "home.remind.ask", answer: "home.remind.answer", to: ["sleepy", "scout"], result: "bell" },
 ];
 const ICONS = {
   table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14",
@@ -130,7 +132,7 @@ async function play(me) {
   name.style.background = getComputedStyle(from.face).getPropertyValue("--c");
   // Somebody asks; everyone looks up, and the one that was called comes for it.
   const top = Math.min(...bots.map(over));
-  const ask = put("ask", at(Math.floor(mid())) / 2 + at(Math.ceil(mid())) / 2, top - 18, name, " ", s.ask);
+  const ask = put("ask", at(Math.floor(mid())) / 2 + at(Math.ceil(mid())) / 2, top - 18, name, " ", t(s.ask));
   for (const b of bots) if (b.name !== "sleepy") look(b, art.clientWidth / 2, 0);
   await wait(1300, me);
   await go(from, Math.floor(mid()), me);
@@ -147,7 +149,7 @@ async function play(me) {
   drop(dots, { opacity: 0 }, { duration: 120 }); lookAhead(from); hop(from, 0, 6);
   await wait(130, me);
   // answers,
-  const answer = say(from, "", s.answer);
+  const answer = say(from, "", t(s.answer));
   await wait(2300, me);
   // and hands a note to the next one.
   wake(to, true); lookAt(from, to); lookAt(to, from);

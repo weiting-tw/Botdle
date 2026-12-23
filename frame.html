@@ -6,7 +6,7 @@
 const q=new URLSearchParams(location.search),w=+(q.get("w")||390),h=+(q.get("h")||844),z=+(q.get("z")||1),names={before:"之前",after:"現在",line:"白底細線",head:"A 名字列黏在上面",side:"B 頭像在旁邊往下移"};
 const r=document.getElementById("r");if(q.get("col"))r.className="col";
 function show(scenes){r.replaceChildren();for(const s of scenes)for(const v of (q.get("v")||"after").split(",")){const f=document.createElement("figure"),b=document.createElement("div"),i=document.createElement("iframe");
-b.className="b";b.style.width=w*z+"px";b.style.height=h*z+"px";i.style.width=w+"px";i.style.height=h+"px";i.style.transform=`scale(${z})`;i.src=s==="consent"?`${v}/oauth/consent/index.html?authorization_id=x`:["line","head","side"].includes(v)?`after/index.html?scene=${s}&look=${v}`:`${v}/index.html?scene=${s}`;
+b.className="b";b.style.width=w*z+"px";b.style.height=h*z+"px";i.style.width=w+"px";i.style.height=h+"px";i.style.transform=`scale(${z})`;i.src=s==="consent"?`${v}/oauth/consent/index.html?authorization_id=x`:["line","head","side"].includes(v)?`after/index.html?scene=${s}&look=${v}`:`${v}/index.html?scene=${s.replace(":", "&y=")}`;
 if(q.get("cap")!=="0"){const c=document.createElement("figcaption");c.textContent=names[v];f.append(c)}b.append(i);f.append(b);r.append(f)}window.focus()}
 const set=q.get("set")?.split(";");let k=0;
 if(set){addEventListener("keydown",e=>{if(e.key==="n")show(set[k++%set.length].split(","))});setInterval(()=>{document.activeElement?.blur?.();window.focus()},400)}else show((q.get("s")||"chat").split(","));

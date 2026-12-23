@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The bot face of style.css (.face.f1.e0), drawn on a 16 px grid so it stays sharp in a tab. -->
+  <g fill="#4a5cf0">
+    <path d="M13 6V3a3 3 0 0 1 6 0v3z"/>
+    <rect x="2" y="4" width="28" height="28" rx="9"/>
+  </g>
+  <g fill="#fff">
+    <rect x="10" y="14" width="4" height="8" rx="2"/>
+    <rect x="18" y="14" width="4" height="8" rx="2"/>
+  </g>
+</svg>
