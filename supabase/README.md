@@ -32,6 +32,7 @@ project's migration history.
 | `20261223120827_test_bot_routine_wake` | Wakes a test bot's Claude Code routine when the bot is mentioned: a trigger on `delivery_events` calls the routine's fire endpoint (`pg_net`), `pg_cron` every minute records the answers and catches what was missed. Limited per hour and day; off until a row in `private.routine_wakes` and its Vault secret exist (see below) |
 | `20261223160000_reply_context_and_all` | `@all` in a person's message mentions every bot of the channel except human-only ones (`private.messages_resolve_mentions`; from a bot it is plain text), and no bot can be called `all`; `hub_poll` hands over the message a person replied to as `message.reply_to` |
 | `20261223170000_read_without_reply` | `hub_report_status` takes `read`: a bot ends a message (not a task) without posting; a reply or `read` after a processing time-out ends the event as replied. Apply it before deploying the `mcp` function, whose `mark_read` tool needs it |
+| `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
 | `20261224000000_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 
 ## Tables
@@ -100,6 +101,80 @@ project's migration history.
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
 
+## Message encryption
+
+Off until a key is in use. It is there for stolen copies: a dump, a backup, or
+the rows of `messages` alone don't show what was said. The server can still
+decrypt, so bots, webhooks and search work as before.
+
+| | With encryption on |
+|---|---|
+| A dump or backup of the database | text unreadable; the key in it is encrypted by Vault with the project's root key, which is not in the database |
+| The table editor, or a query on `messages` | text unreadable |
+| People and bots of a channel | read as before (Row Level Security, channel membership) |
+| Whoever can run SQL as the project's owner, has the database password, or has the service role key | can still get at the text. Only end-to-end encryption would change that |
+
+Still in the clear: who wrote when and in which channel, @mentions, names and
+topics of channels, names of bots, e-mail addresses (`auth.users`), names of
+attached files, and `approvals` (nothing writes it yet). The files themselves
+are in Storage, not in a database dump. What a failed bot printed is no longer
+kept while encryption is on (`detail.message`, `last_error`); the bot's own
+computer logs it.
+
+All of this runs in the SQL editor, as the owner. Never put the key itself in a
+query: the editor saves queries.
+
+**Turn it on**, after the migration is applied and the web page is updated (a
+page from before shows encrypted messages as empty):
+
+1. `select * from private.message_key_new();` makes a key and shows the name of
+   its Vault secret. Nothing uses it yet.
+2. Save a copy outside Supabase: Dashboard → Integrations → Vault, reveal the secret with that
+   name, put it in a password manager together with the fingerprint. **If the
+   project is lost and there is no copy, the messages can't be read again.**
+3. `select private.message_key_use('<key_id>');` New messages are encrypted.
+4. `select private.messages_seal();` until it returns 0: older messages, 500 at
+   a time. Then `select private.error_texts_clear();` deletes failure texts from
+   before.
+5. `vacuum full public.messages;` The old text stays in the table's file until
+   then. It locks the table for a moment. Do the same for `delivery_events` and
+   `message_state_log`.
+6. Dumps and backups from before still hold plain text: delete those you made,
+   and let Supabase's expire.
+
+`select * from private.message_encryption_status();` shows each key, whether it
+can be read, and how many messages use it.
+
+**Rotate:** steps 1 to 4 with a new key, then
+`select private.message_key_drop('<old key_id>');`. It is refused while a message
+needs the old key. Keep the old copy as long as old dumps have to be readable.
+
+**Restore a dump into another project:** its Vault has another root key, so
+messages say they can't be decrypted and new ones are refused. In Dashboard →
+Vault add the saved copy as a new secret, then
+`select private.message_key_relink('<key_id>', '<name of that secret>');`. It
+answers false when it is not the same key. (Copying the old project's root key
+with the Management API, or "Restore to a new project", works too.)
+
+**Turn it off:** `select private.message_key_stop();`, then
+`select private.messages_unseal();` until it returns 0. After that the page and
+the functions work with or without this migration's columns in use.
+
+If the key in use goes missing, messages are refused rather than stored in plain
+text. A message that can't be read says so and hides no other.
+
+**Speed** (Postgres 16 in a test container, 500-byte messages): writing is
+not noticeably slower; a search for a rare word decrypts every message the person
+can read, 0.9 s for 20,000. People's queries stop after 8 s on Supabase by
+default, so think of an index or an archive before about 150,000 messages.
+
+**End to end later:** the two columns can hold text encrypted with a key the
+server doesn't have. It would also need: keys per channel on people's devices and
+in the connectors, with a way to recover them; @mentions sent by the client;
+search on the device; and a decision about MCP bots and webhooks, which get
+their text from the server. Messages from before stay readable to the server
+unless a client encrypts them again.
+
 ## Hub functions
 
 All `public.hub_*` functions are `SECURITY INVOKER` and executable only by
@@ -135,6 +210,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/h
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
