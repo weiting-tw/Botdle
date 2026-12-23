@@ -2108,7 +2108,7 @@ $("login-form").addEventListener("submit", async (e) => {
   home?.then((h) => h?.sent());
   $("login-msg").className = "ok-text";
   const ios = document.body.classList.contains("ios-app"); // a link opened in Safari signs in Safari, not the app
-  say($("login-msg"), () => t(ios ? "login.sent.ios" : "login.sent", { email }));
+  say($("login-msg"), () => parts(ios ? "login.sent.ios" : "login.sent", { email }));
   let left = 60;
   const tick = () => {
     if (left <= 0) { btn.disabled = false; say(btn, () => t("login.again")); return; }
@@ -2139,7 +2139,7 @@ $("login-paste").addEventListener("submit", async (e) => {
   // "email" fits the links for new and for known people. onAuthStateChange does the rest.
   const { error } = await sb.auth.verifyOtp({ token_hash, type: "email" });
   btn.disabled = false;
-  if (error) say(msg, () => error.code === "otp_expired" ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
+  if (error) say(msg, () => /expired/i.test(`${error.code} ${error.message}`) ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);

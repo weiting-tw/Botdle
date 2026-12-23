@@ -137,6 +137,8 @@ for (const [name, text] of [
 }
 globalThis.__mock.answer = { error: Object.assign(new Error("Email link is invalid or has expired"), { code: "otp_expired" }) };
 check("used or expired: says so and what to do", (await paste(LINK)).includes("已經用過或過期"));
+globalThis.__mock.answer = { error: new Error("Email link is invalid or has expired") };
+check("also when the answer has no code", (await paste(LINK)).includes("已經用過或過期"));
 globalThis.__mock.answer = { error: new Error("Failed to fetch") };
 const offline = await paste(LINK);
 check("no connection: says so", offline.includes("沒有登入成功") && !offline.includes("Failed to fetch"), offline);
@@ -145,7 +147,7 @@ const kept = [w.location.href, JSON.stringify(w.history.state), JSON.stringify({
 check("the link is not in the address, the history, the storage, the page or the log", w.history.length === steps && w.location.href === HOME && !kept.includes(T) && $("login-link").value === "");
 
 const send = async () => { $("email").value = "me@example.com"; $("login-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-msg").textContent; };
-check("the app on an iPhone says to copy the link, not to open it", (await send()).includes("拷貝連結"));
+check("the app on an iPhone says to copy the link, not to open it", /^已寄到 me@example\.com。在信裡長按.*拷貝連結/.test(await send()));
 await open(); const usual = await send();
 check("in a browser signing in is as before", !d.body.classList.contains("in-app") && usual.includes("按裡面的連結就會登入") && sent[0].email === "me@example.com" && sent[0].options.emailRedirectTo === HOME, usual);
 await open({ ua: UA.android, app: "standalone" });
