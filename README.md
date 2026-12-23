@@ -385,7 +385,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the files (including `pdf-view.html`, `office-view.html` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
+  `web/` changes, copy the files (including `i18n.js`, `locales/`, `pdf-view.html`, `office-view.html` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
   later). Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A running connector long-polls
@@ -400,10 +400,30 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh); works on phones |
+| `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub and a fake `hermes` |
 | `web/tests/` | Web page render test with a mocked backend |
+
+### Languages
+
+The web page speaks 繁體中文 and English. It follows the device's language
+(English for any other), and people can pick one themselves; the choice stays
+on that device. `?lang=en` or `?lang=zh-Hant` in the address shows a language
+once. Messages in channels are never translated.
+
+- **Change a text:** edit it in every file in `web/locales/`. Nothing a person
+  reads is written in the HTML or in `app.js`.
+- **Add a language:** copy `web/locales/en.js`, translate it, and add it to
+  `LOCALES` in `web/i18n.js`.
+- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `app.js` and
+  `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
+  language, when text is written outside the language files, or when the `?v=`
+  differ.
+
+`install.sh`, `connector/` and the built-in echo bot still answer in Chinese
+only; `llms.txt` and hub errors are in English.
 
 See `supabase/README.md` for the data model and access rules, and
 `docs/api.md` for the connector contract.
@@ -419,8 +439,9 @@ python3 connector/tests/test_macos_service.py             # 23 checks, offline (
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 142 checks, offline
-node live.test.mjs                                              # 46 checks: bots joining, going quiet, waiting messages, lost connection
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 178 checks, offline
+node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
+node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 ```
 
