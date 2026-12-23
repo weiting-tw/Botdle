@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=34";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=38";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -827,19 +827,21 @@ function renderMessages() {
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
     const me = m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
-    // The same sender again within five minutes: no second face and name.
+    // The same sender again within five minutes: no second name, and the face only
+    // comes out when you scroll down beside it (see .msg.cont::before in style.css).
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
-      me ? null : el("span", { class: "avatar" }, cont ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
+    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
+      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
       el("div", { class: "msg-head" },
         el("span", { class: "who" }, m.sender_kind === "human" ? t(me ? "you" : "member") : agent ? agent.display_name : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         agent ? [" ", el("span", { class: "at" }, `@${agent.handle}`)] : null,
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         me ? replyButton(m) : null),
-      quoteView(m, above),
-      CARDS.includes(m.type) ? cardView(m) : m.body ? textView(m) : null,
+      quote,
+      CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
       me ? null : replyButton(m));
@@ -944,6 +946,7 @@ function fileCard(a, kind, href, broken = false) {
 // composer (file). File content never becomes part of this page: text goes in
 // as text, and PDF and Office files are drawn in a sandboxed frame without an origin.
 let viewing = 0, frameView = null;
+let stepLeaving = false; // our history step is being taken out, which takes the browser a moment
 const isPhoto = (kind, mime) => kind === "image" && !(mime === "image/heic" && noHeic);
 // Images of one message, or picked for one, open as a set to go through.
 const openPhoto = (a, all) => {
@@ -965,7 +968,7 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
   note(t("loading"));
   if (!$("viewer").open) {
     $("viewer").showModal();
-    history.pushState({ viewer: true }, ""); // so the phone's back button closes it
+    addViewerStep();
   }
   try {
     if (photo) {
@@ -1019,12 +1022,18 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
     if (id === viewing) note(t(att ? "viewer.failed" : "viewer.unreadable"));
   }
 }
+// One step in the history while the viewer is open, so the phone's back button
+// closes it. The browser's forward button can lead back to an old one: use that.
+function addViewerStep() {
+  if (!history.state?.viewer) history.pushState({ viewer: true }, "");
+}
 function closeViewer() { // also stops a video, the frame and a download on its way
+  if ($("viewer").open) return; // opened again before the browser told us it was closed
   viewing++;
   clearTimeout(frameView?.slow);
   frameView = null;
   $("viewer-body").replaceChildren();
-  if (history.state?.viewer) history.back(); // closed some other way: take its step out again
+  if (history.state?.viewer && !stepLeaving) { stepLeaving = true; history.back(); } // closed some other way: take its step out again
 }
 // Pinch, double tap, wheel or click to zoom in and out; drag to look around, or
 // sideways to the next image when not zoomed in. A tap beside the image closes.
@@ -1949,7 +1958,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=34").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=38").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
@@ -2042,7 +2051,13 @@ $("viewer-close").addEventListener("click", () => $("viewer").close());
 $("viewer").addEventListener("close", closeViewer);
 $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
 if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
-window.addEventListener("popstate", () => { if ($("viewer").open && !history.state?.viewer) $("viewer").close(); });
+window.addEventListener("popstate", () => {
+  const ours = stepLeaving;
+  stepLeaving = false;
+  if (!$("viewer").open || history.state?.viewer) return;
+  if (ours) addViewerStep(); // opened again while the old step was going
+  else $("viewer").close();
+});
 $("body").addEventListener("input", bodyChanged);
 $("body").addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
