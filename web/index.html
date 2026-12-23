@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#191a2e">
 <title>Botdle</title>
-<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
@@ -57,7 +57,7 @@
         <h1 id="channel-title"></h1>
         <span id="channel-sub"></span>
       </div>
-      <button id="search-open" type="button" class="icon-btn" aria-haspopup="dialog" data-i18n-label="search.title" data-i18n-title="search.title"><span class="i i-search"></span></button>
+      <button id="search-open" type="button" aria-haspopup="dialog" data-i18n-label="search.title"><span class="i i-search" aria-hidden="true"></span><span data-i18n="search.title"></span><kbd id="search-shortcut"></kbd></button>
       <button id="channel-gear" type="button" aria-haspopup="dialog"><span id="channel-faces" aria-hidden="true"></span><span class="i i-tune" aria-hidden="true"></span><span class="sr" data-i18n="channel.settings"></span></button>
     </div>
     <div id="live-note" role="status" data-i18n="live.lost" hidden></div>
@@ -82,15 +82,27 @@
   </section>
 </main>
 
-<!-- 搜尋訊息 -->
-<dialog id="search-sheet" class="sheet" aria-labelledby="search-title">
-  <div class="sheet-head"><h2 id="search-title" data-i18n="search.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+<!-- 搜尋或跳轉：頻道、bot、功能和訊息 -->
+<dialog id="search-sheet" data-i18n-label="search.title">
   <form id="search-form" role="search">
-    <input id="search-text" type="search" maxlength="100" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-placeholder="search.placeholder" data-i18n-label="search.title">
-    <label><input id="search-here" type="checkbox"> <span id="search-here-name"></span></label>
-    <p id="search-note" class="help" role="status"></p>
+    <span class="i i-search" aria-hidden="true"></span>
+    <input id="search-text" type="text" inputmode="search" maxlength="100" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="search-list" data-i18n-label="search.title">
+    <button id="search-clear" type="button" class="icon-btn" data-i18n-label="search.clear" hidden><span class="i i-x"></span></button>
+    <button id="search-close" type="button" data-i18n-label="close"><span class="i i-back"></span><kbd>Esc</kbd></button>
   </form>
-  <div class="sheet-body"><ol id="search-results"></ol></div>
+  <div id="search-scope" role="group" data-i18n-label="search.scope">
+    <button id="search-all" type="button" aria-pressed="true" data-i18n="search.all"></button>
+    <button id="search-here" type="button" aria-pressed="false"></button>
+  </div>
+  <div id="search-body">
+    <div id="search-list" role="listbox" data-i18n-label="search.list">
+      <div id="search-jumps" role="presentation"></div>
+      <div id="search-results" role="presentation"></div>
+    </div>
+    <div id="search-none" hidden></div>
+  </div>
+  <p id="search-keys" data-i18n="search.keys" aria-hidden="true"></p>
+  <p id="search-note" class="sr" role="status"></p>
 </dialog>
 
 <!-- 建立頻道 -->
@@ -230,7 +242,7 @@
   <div id="viewer-body"></div>
 </dialog>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=33"></script>
-<script type="module" src="app.js?v=33"></script>
+<script type="module" src="i18n.js?v=34"></script>
+<script type="module" src="app.js?v=34"></script>
 </body>
 </html>

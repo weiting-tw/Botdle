@@ -79,8 +79,10 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Reply to a chosen message: the reply shows what it answers (tap it to go
   there), the bot is handed the quoted message too, and a reply to a bot starts
   with its @ so that it is woken.
-- Search messages, word for word and so also in Chinese, in every channel you
-  can read or only in this one; a hit opens the channel at that message.
+- "Search or jump to" (⌘K, Ctrl K elsewhere) goes to a channel, puts a bot's @
+  in the message box or opens common actions, and searches messages, word for
+  word and so also in Chinese, in every channel you can read or only in this
+  one; a hit opens the channel at that message.
 - `@all` wakes every bot in the channel once. Only a person's `@all` counts, and
   human-only bots still have to be named.
 - Typing `@` in the message box lists this channel's bots and `@all`; type on to
@@ -555,7 +557,7 @@ python3 connector/tests/test_install.py                   # 62 checks, offline (
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 193 checks, offline
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
-node reply-search.test.mjs                                      # 50 checks: replying, searching, @all
+node reply-search.test.mjs                                      # 110 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
