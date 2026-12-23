@@ -1,0 +1,151 @@
+// What a channel is for and who does what in it, on the page: the brief, the
+// roster with its duties, and a task's goal. web/app.js with a mocked Supabase
+// client and hub API.
+//   cd web/tests && npm install jsdom@25 && node channel-context.test.mjs
+import { JSDOM } from "jsdom";
+import fs from "fs";
+import { fileURLToPath } from "url";
+import os from "os";
+import path from "path";
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-context-"));
+const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
+const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
+for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
+globalThis.window = w;
+const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
+const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+
+const WS = "ws1", ME = "u1", BOSS = "u9";
+const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by: BOSS, duty: null, ...x });
+const T = {
+  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
+  agents: [agent("a1", "mine", { created_by: ME, duty: "查資料" }), agent("a2", "jobs", { human_only: true })],
+  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", duty: null }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1", duty: "排<b>程</b>" }],
+  workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }],
+  channel_briefs: [],
+  messages: [{ id: "t1", channel_id: "ch1", sender_kind: "human", sender_user_id: ME, type: "task_request", body: "@mine 做首頁", mentioned_agent_ids: ["a1"], created_at: iso(5), hop: 0,
+    task: { goal: "上線<i>首頁</i>", done_when: "正式站打得開" } }],
+};
+const line = (id, x) => ({ agent_id: id, handle: "?", owner: { user_id: BOSS, role: "owner" }, connection: { kind: "connector", replies: "at_once", checks_every_seconds: 25 },
+  last_seen_at: iso(30), human_only: false, open_task_count: 0, open_tasks: [], duty: null, ...x });
+let roster = [
+  line("a1", { owner: { user_id: ME, role: "member" }, open_task_count: 2, open_tasks: [{ state: "timeout", title: "改標題" }, { state: "open", title: "寫介紹" }], duty: { text: "查資料", set_by: "bot_owner", is_verified: false } }),
+  line("a2", { connection: { kind: "schedule", replies: "when_it_checks", checks_every_seconds: 900 }, human_only: true, duty: { text: "排<b>程</b>", set_by: "workspace", is_verified: false } })];
+const selects = [], rpcs = [], hubCalls = []; let hubError = null;
+function from(t) {
+  const eq = [];
+  const q = { then: async (ok, no) => {
+    const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
+    return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
+  } };
+  for (const m of ["order", "limit", "gte", "in"]) q[m] = () => q;
+  q.select = (s) => { selects.push([t, s]); return q; };
+  q.eq = (k, v) => { eq.push([k, v]); return q; };
+  return q;
+}
+let authCb, sub;
+globalThis.__mock = { createClient: () => ({
+  from, rpc: async (fn, args) => { rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [], error: null }; },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
+  channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
+  removeChannel: () => {},
+}) };
+globalThis.fetch = async (url, opts) => {
+  const p = url.split("/functions/v1/api")[1];
+  if (!p) return { ok: false };
+  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
+  hubCalls.push([p, JSON.parse(opts.body)]);
+  return hubError ? { ok: false, status: 409, json: async () => ({ message: hubError }) } : { ok: true, json: async () => ({}) };
+};
+const src = fs.readFileSync(dir + "app.js", "utf8")
+  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
+  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
+  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
+localStorage.setItem("botdle.lang", "zh-Hant");
+fs.writeFileSync(path.join(tmp, "app.mjs"), src);
+await import(path.join(tmp, "app.mjs"));
+
+const d = w.document, $ = (id) => d.getElementById(id);
+const results = [];
+const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
+const toast = () => $("toast").hidden ? "" : $("toast").textContent;
+const brief = () => $("channel-brief") ?? d.createElement("div");
+const member = (h) => [...d.querySelectorAll("#channel-bots > div")].find((m) => m.textContent.includes(`@${h} `)) ?? d.createElement("div");
+const part = (h, cls) => member(h).querySelector(cls)?.textContent ?? "";
+const open = async (as) => { T.workspace_members[0].role = as; $("channel-sheet").open = false; $("channel-gear").click(); await wait(); };
+const change = async (inp, value) => { if (!inp) return; inp.value = value; inp.dispatchEvent(new w.Event("change")); await wait(); };
+
+authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+await wait(); sub.status("SUBSCRIBED"); await wait();
+
+// --- a task's goal
+const card = d.querySelector("#messages .card");
+check("a task's card shows its goal and when it is done", card?.textContent.includes("上線<i>首頁</i>") && card.textContent.includes("正式站打得開") && card.textContent.includes("完成條件"), card?.textContent);
+check("as text, never as HTML", !card?.querySelector("i"));
+check("they are read through the function that decrypts them", selects.some(([t, s]) => t === "messages" && s.includes("task:task_spec")));
+check("brief and roster are not read before the settings are opened", !rpcs.length && !selects.some(([t]) => t === "channel_briefs"));
+
+// --- a member looks
+await open("member");
+check("without a brief it says so", brief().textContent.includes("還沒有人寫"), brief().textContent);
+check("a member has nothing to edit with", brief().children.length && !brief().querySelector("button") && !d.querySelector("#channel-bots input.duty"));
+check("the roster is asked for this channel", rpcs.some(([fn, a]) => fn === "channel_roster" && a.p_channel_id === "ch1"));
+check("platform facts: owner, how fast, last seen, tasks", ["你", "被 @ 就會處理", "最後回應", "2 件未完成任務", "改標題"].every((x) => part("mine", ".facts").includes(x)), part("mine", ".facts"));
+check("platform facts of one that comes on a schedule and takes people only", ["成員", "15 分鐘", "只聽真人"].every((x) => part("jobs", ".facts").includes(x)), part("jobs", ".facts"));
+check("a duty is called a person's words, apart from the facts", part("jobs", ".duty-line").includes("人寫的宣告") && part("jobs", ".duty-line").includes("排<b>程</b>") && !part("jobs", ".facts").includes("排<b>"), member("jobs").textContent);
+check("and is text, never HTML", member("jobs").textContent && !member("jobs").querySelector(".duty-line b"));
+T.channel_briefs.push({ channel_id: "ch1", workspace_id: WS, goal: "上線<u>新站</u>", scope: "", done_when: "打得開", notes: "", version: 3, updated_by: BOSS, updated_at: iso(120) });
+await open("member");
+check("the brief: what was written, by whom, when and which version", ["目標", "上線<u>新站</u>", "完成定義", "打得開", "第 3 版", "成員", "2 分鐘前"].every((x) => brief().textContent.includes(x)) && !brief().querySelector("u"), brief().textContent);
+check("an empty part is left out", brief().textContent && !brief().textContent.includes("備註"), brief().textContent);
+check("it says that it gives no permission", brief().textContent.includes("不會給") && brief().textContent.includes("權限"), brief().textContent);
+
+// --- an admin edits the brief
+await open("admin");
+$("brief-edit")?.click();
+const field = (k) => brief().querySelector(`[name="${k}"]`);
+check("the form starts with what is there, and has the hub's limits", field("goal")?.value === "上線<u>新站</u>" && ["goal", "scope", "done_when", "notes"].map((k) => field(k).maxLength).join() === "500,1000,1000,2000");
+const submit = async () => { brief().querySelector("form")?.dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(); };
+if (field("goal")) field("goal").value = "換一個目標";
+T.channel_members[0].workspace_id = WS; globalThis.__tick(); sub.status("SUBSCRIBED"); await wait();
+check("news from the hub leaves a form that is being filled in alone", field("goal")?.value === "換一個目標");
+hubError = "the brief was changed meanwhile: it is at version 4";
+T.channel_briefs[0].version = 4;
+await submit();
+check("changed by someone else meanwhile: says so and keeps the text", field("goal")?.value === "換一個目標" && brief().textContent.includes("有人"), brief().textContent);
+hubError = null;
+await submit();
+check("saving again goes over that version, knowingly", hubCalls.filter(([p]) => p === "/owner/channels/ch1/brief").map(([, b]) => b.version).join() === "3,4", JSON.stringify(hubCalls));
+check("all four parts are sent", JSON.stringify(hubCalls.at(-1)?.[1]) === JSON.stringify({ goal: "換一個目標", scope: "", done_when: "打得開", notes: "", version: 4 }), JSON.stringify(hubCalls.at(-1)));
+check("the form is gone once it is saved", brief().children.length && !brief().querySelector("form"));
+$("brief-edit")?.click();
+$("channel-sheet").open = false; d.querySelectorAll("#channels li")[1].click(); await wait();
+$("channel-gear").click(); await wait();
+check("a form left open does not follow to another channel", brief().children.length && !brief().querySelector("form") && !brief().textContent.includes("上線"), brief().textContent);
+d.querySelectorAll("#channels li")[0].click(); await wait();
+
+// --- duties
+await open("admin");
+let inp = member("jobs").querySelector("input.duty");
+check("an admin can set a duty for this channel", inp?.value === "排<b>程</b>" && inp.maxLength === 120);
+await change(inp, "跑報表");
+check("for the channel, not for the bot", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/channels/ch1/bots/a2/duty", { duty: "跑報表" }]), JSON.stringify(hubCalls.at(-1)));
+check("the bot's default shows as what counts when the field is empty", member("mine").querySelector("input.duty")?.placeholder.includes("查資料"));
+$("channel-sheet").open = false;
+const sheet = (h) => { [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`)).click(); return $("bot-body"); };
+check("someone else's bot: no field for its default duty", !sheet("jobs").querySelector("input.duty"));
+inp = sheet("mine").querySelector("input.duty");
+check("one's own bot has one, called a person's words", inp?.value === "查資料" && $("bot-body").textContent.includes("人寫的宣告"));
+await change(inp, "查論文");
+check("it sets the bot's default", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/duty", { duty: "查論文" }]), JSON.stringify(hubCalls.at(-1)));
+hubError = "only the owner of the bot can change its default duty";
+await change($("bot-body").querySelector("input.duty"), "x");
+check("a refusal is told", toast().includes("沒存成功"), toast());
+
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);
