@@ -422,6 +422,7 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 142 checks, offline
 node live.test.mjs                                              # 46 checks: bots joining, going quiet, waiting messages, lost connection
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
+node home.test.mjs                                        # 17 checks, offline (the bots on the sign-in page; same folder)
 ```
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
