@@ -560,6 +560,24 @@ await refresh();
 check("a changed approval is drawn on the next refresh", pills("p-wait") === "已核准", pills("p-wait"));
 }
 
+// --- a message a bot read without answering, and one it answered after the time limit
+{
+const old = [tables.messages, tables.message_state_log];
+const chain = (id, ...steps) => steps.map(([state, ago, x], n) => ({ id: 5000 + ago * 10 + n, message_id: id, connector_id: C1, state, at: iso(ago), detail: {}, ...x }));
+const ask = (id, body) => ({ id, type: "text", sender_kind: "human", sender_user_id: U, body, created_at: iso(3000), hop: 0 });
+const late = { reason_code: "processing_timeout" };
+tables.messages = [ask("e-read", "@echo thanks"), ask("e-late", "@echo long"), ask("e-slow", "@echo longer")];
+tables.message_state_log = [...chain("e-read", ["dispatched", 900], ["accepted", 899], ["replied", 898, { detail: { no_reply: true } }]).map((l, i) => ({ ...l, id: 6000 + i })),
+  ...chain("e-late", ["dispatched", 900], ["accepted", 899], ["timeout", 300, late], ["replied", 200]).map((l, i) => ({ ...l, id: 6010 + i })),
+  ...chain("e-slow", ["dispatched", 900], ["accepted", 899], ["timeout", 300, late]).map((l, i) => ({ ...l, id: 6020 + i }))];
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+const [read, answered, slow] = [...d.querySelectorAll("#messages .msg")].map((m) => m.querySelector(".chain .target"));
+check("read without an answer: a ✓ that says so", read.classList.contains("ok") && read.querySelector(".line").textContent === "✓@echo 看過了，沒有要補充的", read.textContent);
+check("answered after the time limit: a ✓, and the time-out is not the last word", answered.classList.contains("ok") && /已回覆（12 分鐘）/.test(answered.textContent) && !answered.querySelector(".step.fail"), answered.textContent);
+check("past the time limit: it says that it may still be working, not to read a log", slow.classList.contains("fail") && slow.textContent.includes("可能還在做") && !slow.textContent.includes("日誌"), slow.textContent);
+[tables.messages, tables.message_state_log] = old;
+}
+
 // --- marks in text, days, and one face for several messages in a row
 {
 const old = tables.messages;

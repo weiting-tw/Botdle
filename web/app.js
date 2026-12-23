@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=27";
+import { t, parts, say, time, date, lang, onLang, textFor } from "./i18n.js?v=29";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -228,7 +228,10 @@ function chainFor(msg) {
     let redeliveries = 0;
     for (const l of g.entries) {
       if (l.state === "failed" || l.state === "timeout") terminal = l;
-      else if (!reached.has(l.state)) reached.set(l.state, l);
+      else {
+        if (l.state === "replied") terminal = null; // it came after the time-out
+        if (!reached.has(l.state)) reached.set(l.state, l);
+      }
       if (l.reason_code === "lease_expired") redeliveries++;
     }
     let current = null;
@@ -246,7 +249,7 @@ function chainFor(msg) {
       }
     } else if (current === "replied") {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
-      cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied");
+      cls = "ok"; icon = "✓"; summary = reached.get("replied").detail?.no_reply ? t("chain.read") : secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied");
     } else {
       cls = "now"; icon = ""; summary = t(`now.${current ?? "published"}`);
       if (current === "dispatched") {
@@ -1523,7 +1526,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=27").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=29").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
