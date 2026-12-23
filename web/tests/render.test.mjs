@@ -159,6 +159,8 @@ check("the list itself has no dangerous buttons", !d.querySelector("#bots button
 const handles = ["echo", "echo2", "muse", "orca", "never-on"];
 const delBtn = (h) => [...sheet(h).querySelectorAll("button.danger")].find((b) => b.textContent === "刪除這個 bot");
 check("only the never-connected bot offers delete", handles.filter(delBtn).join() === "never-on", handles.filter(delBtn).join());
+{ const c = [...sheet("orca").querySelectorAll("code")].find((x) => x.textContent === "botdle run --profile orca");
+  check("a command and its copy button share one row", c?.parentNode.className === "cmd" && c.parentNode.querySelector("button")?.textContent === "複製", c?.parentNode.className); }
 check("connected bots say to revoke before deleting", sheet("echo").textContent.includes("要刪除這個 bot，先撤銷它的連線"));
 delBtn("never-on").click();
 const asked = d.getElementById("ask-title").textContent + d.getElementById("ask-text").textContent;
