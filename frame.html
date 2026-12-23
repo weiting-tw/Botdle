@@ -4,6 +4,6 @@
 <script>
 const q=new URLSearchParams(location.search),w=+(q.get("w")||390),h=+(q.get("h")||844),z=+(q.get("z")||1),names={before:"改之前",after:"改之後"};
 for(const s of (q.get("s")||"chat").split(","))for(const v of (q.get("v")||"after").split(",")){const f=document.createElement("figure"),b=document.createElement("div"),i=document.createElement("iframe");
-b.className="b";b.style.width=w*z+"px";b.style.height=h*z+"px";i.style.width=w+"px";i.style.height=h+"px";i.style.transform=`scale(${z})`;i.src=`${v}/index.html?scene=${s}`;
+b.className="b";b.style.width=w*z+"px";b.style.height=h*z+"px";i.style.width=w+"px";i.style.height=h+"px";i.style.transform=`scale(${z})`;i.src=s==="consent"?`${v}/oauth/consent/index.html?authorization_id=x`:`${v}/index.html?scene=${s}`;
 if(q.get("cap")!=="0"){const c=document.createElement("figcaption");c.textContent=names[v];c.style.fontSize=17*z+"px";f.append(c)}b.append(i);f.append(b);document.getElementById("r").append(f)}
 </script>

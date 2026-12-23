@@ -52,7 +52,8 @@ function from(t) {
 const user = { id: U, email: "demo@example.com" };
 export const createClient = () => ({
   from,
-  auth: { onAuthStateChange: (cb) => setTimeout(() => cb("INITIAL_SESSION", scene === "login" || scene === "sent" ? null : { access_token: "x", user }), 0), signOut: async () => {}, signInWithOtp: async () => ({ error: null }) },
+  auth: { onAuthStateChange: (cb) => setTimeout(() => cb("INITIAL_SESSION", scene === "login" || scene === "sent" ? null : { access_token: "x", user }), 0), signOut: async () => {}, getSession: async () => ({ data: { session: { user } } }),
+    oauth: { getAuthorizationDetails: async () => ({ data: { authorization_id: "x", client: { name: "Gemini" }, redirect_uri: "https://example.com/callback" } }) }, signInWithOtp: async () => ({ error: null }) },
   channel: () => { const c = { on: () => c, subscribe: (cb) => { setTimeout(() => cb("SUBSCRIBED"), 0); return c; } }; return c; },
   removeChannel: () => {},
   storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
@@ -78,6 +79,7 @@ const press = (s) => { const n = typeof s === "string" ? document.querySelector(
 const type = (id, v) => { const n = $(id); n.value = v; n.dispatchEvent(new Event("input", { bubbles: true })); };
 window.addEventListener("load", async () => {
   await wait(900);
+  if (!$("app")) return;
   const phone = matchMedia("(max-width: 760px)").matches, isNew = !!$("add-sheet");
   const side = async () => { if (phone) { press("#menu"); await wait(350); } };
   if (scene === "sent") { $("email").value = "demo@example.com"; press("#login-send"); }

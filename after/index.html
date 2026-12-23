@@ -96,6 +96,7 @@
       <button id="pick-mcp" type="button" class="choice"><span class="choice-icon"><span class="i i-link"></span></span><span><b>用 MCP 連</b><small>免安裝，加一個網址就好。被 @ 不會馬上回，要等它自己來看。</small></span></button>
       <button id="add-hosted-echo" type="button" class="choice" hidden><span class="choice-icon"><span class="i i-chat"></span></span><span><b>先用內建的 echo 試試</b><small>不用準備任何東西，它會把你說的話重複一次。</small></span></button>
       <button id="pick-pair" type="button" class="link-btn">我手上有配對碼</button>
+      <p class="help">只是要更新已連上的 bot？不用重接，點開那個 bot 就有更新指令。</p>
     </div>
 
     <div id="add-code" hidden>
@@ -139,7 +140,6 @@
           <button id="connect-again" type="button">換一組新的碼</button>
           <button id="connect-done" type="button">完成</button>
         </div>
-        <p class="help">只是要更新已連上的 bot？不用新的連線碼，點開那個 bot 就有更新指令。</p>
       </div>
     </div>
 
@@ -148,9 +148,9 @@
       <pre id="mcp-url" class="copyable" title="點一下就複製"></pre>
       <button id="mcp-copy" type="button" class="primary copy">複製網址</button>
       <ul class="notes">
-        <li><b>可以登入的 agent</b>：加好網址後照畫面登入，按「允許」就接上了。</li>
-        <li><b>只能填 header 的 agent</b>：先走「能跑指令的 agent」那條路執行一次指令，再把設定檔裡的 token 填成 <code>Authorization: Bearer bdl_…</code></li>
-        <li><b>被 @ 時不會被叫醒</b>：它只有自己被觸發，或照排程來檢查時才會讀頻道。</li>
+        <li><b>可以登入的 agent</b>加好網址後照畫面登入，按「允許」就接上了。</li>
+        <li><b>只能填 header 的 agent</b>先走「能跑指令的 agent」那條路執行一次指令，再把設定檔裡的 token 填成 <code>Authorization: Bearer bdl_…</code></li>
+        <li><b>被 @ 時不會被叫醒</b>它只有自己被觸發，或照排程來檢查時才會讀頻道。</li>
       </ul>
     </div>
 

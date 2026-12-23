@@ -44,7 +44,7 @@ b, strong { font-weight: 650; }
 .i-check { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 12.5l4.5 4.5L19 7.5%22/%3E%3C/svg%3E"); }
 
 /* ---- controls ---- */
-button { font: inherit; font-weight: 550; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:hover { background: var(--mist); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primary:hover { background: var(--accent-press); }
@@ -71,6 +71,7 @@ legend { font-size: 14px; font-weight: 550; padding: 0; margin-bottom: 8px; }
 .row > button { flex: 1; }
 .picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .picks label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.picks .face { --s: 26px; } .picks + .help { margin-top: 8px; }
 .picks label:has(:checked) { background: var(--accent-soft); border-color: var(--accent); }
 .picks label:has(:focus-visible) { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 pre { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; background: var(--mist); padding: 12px 14px; border-radius: 12px; font: 13px/1.6 ui-monospace, "Roboto Mono", Menlo, "Noto Sans TC", monospace; margin: 0; }
@@ -97,7 +98,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .face.e3 i { width: calc(var(--s) * .11); height: calc(var(--s) * .32); }
 .face.asleep { --c: #a5a6ad; }
 .face.asleep i { width: calc(var(--s) * .2); height: calc(var(--s) * .06); }
-.face .dot { position: absolute; right: -3px; bottom: -3px; width: 13px; height: 13px; border: 2.5px solid var(--ring, var(--paper)); border-radius: 99px; background: #9a9ba3; }
+.face .dot { position: absolute; right: -3px; bottom: -3px; width: calc(var(--s) * .22 + 5px); height: calc(var(--s) * .22 + 5px); border: 2.5px solid var(--ring, var(--paper)); border-radius: 99px; background: #9a9ba3; }
 .face .dot.ok { background: #27a35a; } .face .dot.warn { background: #eaa300; } .face .dot.bad { background: #d43a2f; }
 .person { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 99px; background: #d9d9d2; font-weight: 650; }
 
@@ -110,7 +111,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-art .face:nth-child(3) { --s: 108px; z-index: 1; }
 #login-art .face:nth-child(4) { transform: translateY(-20px) rotate(5deg); }
 #login-art .face:nth-child(5) { --s: 64px; transform: rotate(8deg); }
-#login-card { flex: none; width: 100%; max-width: 460px; margin: 0 auto; padding: 32px 24px max(32px, env(safe-area-inset-bottom)); background: var(--paper); border-radius: 26px 26px 0 0; display: grid; gap: 14px; }
+#login-card { flex: none; width: 100%; padding: 32px 24px max(32px, env(safe-area-inset-bottom)); background: var(--paper); border-radius: 26px 26px 0 0; display: grid; gap: 14px; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
 #login-form { display: grid; gap: 14px; margin-top: 8px; }
 
@@ -249,7 +250,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #mention-chips:empty { display: none; }
 #mention-chips button { position: relative; flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 8px; font-size: 14px; border-radius: 99px; }
 #mention-chips .face { --s: 24px; } #mention-chips .face::before { display: none; }
-#mention-chips .face .dot { width: 11px; height: 11px; border-width: 2px; }
 #attach-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 8px; }
 #composer-row { display: flex; align-items: flex-end; gap: 2px; padding: 5px; border: 1px solid #c9c9c3; border-radius: 26px; background: var(--paper); }
 #composer-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -307,7 +307,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .fix code, .status-box code { display: block; padding: 10px 12px; background: var(--paper); border-radius: 10px; overflow-wrap: anywhere; font-size: 13px; }
 .fix .small-btn, .status-box .small-btn { justify-self: start; }
 .bot-hero { display: flex; align-items: center; gap: 18px; }
-.bot-hero .face { --s: 64px; } .bot-hero .face .dot { width: 18px; height: 18px; border-width: 3px; }
+.bot-hero .face { --s: 64px; }
 .bot-hero .pill { margin: 0 6px 4px 0; }
 .section { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .section h3 { margin: 0; font-size: 15px; }
@@ -349,6 +349,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
   #sidebar { position: fixed; inset: 0 auto 0 0; z-index: 6; width: min(86vw, 340px); transform: translateX(-102%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s; }
   .menu-open #sidebar { transform: none; visibility: visible; transition: transform .22s ease; }
   .menu-open #scrim { display: block; position: fixed; inset: 0; z-index: 5; background: rgba(25, 26, 46, .55); }
+  #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: 0 1 44%; }
   #menu-close { display: grid; }
   #channels button { min-height: 48px; }
   #channel-head { min-height: 60px; padding: 4px 6px; }
@@ -362,6 +363,6 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 @keyframes rise { from { transform: translateY(40px); opacity: .4; } }
 @media (min-width: 761px) {
   #login { flex-direction: row; } #login-art { max-height: none; align-items: center; padding: 0; } #login-art .face { --s: 118px; } #login-art .face:nth-child(1), #login-art .face:nth-child(5) { --s: 88px; } #login-art .face:nth-child(3) { --s: 156px; }
-  #login-card { max-width: none; width: min(480px, 46%); margin: 0; padding: 56px; border-radius: 0; align-content: center; }
+  #login-card { width: min(480px, 46%); padding: 56px; border-radius: 0; align-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
