@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=39";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=40";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -1993,7 +1993,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=39").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=40").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
@@ -2070,7 +2070,8 @@ $("login-form").addEventListener("submit", async (e) => {
   }
   home?.then((h) => h?.sent());
   $("login-msg").className = "ok-text";
-  say($("login-msg"), () => t("login.sent", { email }));
+  const ios = document.body.classList.contains("ios-app"); // a link opened in Safari signs in Safari, not the app
+  say($("login-msg"), () => t(ios ? "login.sent.ios" : "login.sent", { email }));
   let left = 60;
   const tick = () => {
     if (left <= 0) { btn.disabled = false; say(btn, () => t("login.again")); return; }
@@ -2078,6 +2079,30 @@ $("login-form").addEventListener("submit", async (e) => {
     say(btn, () => t("login.wait", { n })); setTimeout(tick, 1000);
   };
   tick();
+});
+// In the installed app the link from the email can be pasted instead of opened.
+// Returns the one-time token in a sign-in link of this project, "" for anything
+// else. Some mail programs put the link inside one of their own (?url=, ?q=).
+function linkToken(text) {
+  const parse = (s) => { try { return new URL(s); } catch { return null; } };
+  for (const found of text.match(/https?:\/\/[^\s<>"]+/g) ?? []) {
+    const outer = parse(found);
+    for (const u of [outer, ...[...outer?.searchParams.values() ?? []].map(parse)]) {
+      if (u?.origin === new URL(SUPABASE_URL).origin && u.pathname === "/auth/v1/verify") return u.searchParams.get("token") ?? "";
+    }
+  }
+  return "";
+}
+$("login-paste").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const token_hash = linkToken($("login-link").value), btn = $("login-paste-go"), msg = $("login-paste-msg");
+  $("login-link").value = ""; // it is as good as a password: kept nowhere, not logged either
+  if (!token_hash) { say(msg, () => t("login.paste.wrong")); return; }
+  say(msg, () => ""); btn.disabled = true;
+  // "email" fits the links for new and for known people. onAuthStateChange does the rest.
+  const { error } = await sb.auth.verifyOtp({ token_hash, type: "email" });
+  btn.disabled = false;
+  if (error) say(msg, () => error.code === "otp_expired" ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
