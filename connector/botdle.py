@@ -26,6 +26,7 @@ Handler contract (the hook where Hermes or another agent plugs in):
         # ctx.download_attachments()  download them to a temp folder (.local_path), removed afterwards
         # ctx.attach("/path/report.pdf")  send a file with the reply (png/jpeg/webp/gif <= 10 MB, mp4/webm <= 50 MB,
         #     anything else <= 25 MB; the hub refuses programs and installers)
+        # event.may("wake_bots")  what people let this bot do here (also "create_tasks", "attach_files"); the hub checks
         # ctx.task("editor", "write ...")  give another bot a task, sent after the reply as a task card
         return "reply text"   # or None for no reply (files attached with ctx.attach still go)
 
@@ -69,7 +70,7 @@ from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.6.0"
+VERSION = "botdle-py/0.9.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -351,7 +352,12 @@ class Event:
     def can_wake_bots(self) -> bool:
         """Whether an @mention in this bot's reply will still wake another bot.
         The reply gets hop = this message's hop + 1; the hub stops at hop_limit."""
-        return self.hop + 1 < self.hop_limit
+        return self.hop + 1 < self.hop_limit and self.may("wake_bots")
+
+    def may(self, action: str) -> bool:
+        """Whether people let this bot do it here: wake_bots, create_tasks or
+        attach_files. Only to know beforehand; the hub checks (hub 2026-12-24+)."""
+        return (self.you.get("permissions") or {}).get(action, True)
 
     def __repr__(self):
         return f"Event({self.id}, #{self.channel.get('name')}, {self.text[:40]!r})"
@@ -459,6 +465,8 @@ def refusal(message: str) -> str:
         return f"超過 {m.group(1)} MB"
     if "programs and installers" in message:
         return "不能傳程式或安裝檔"
+    if message.startswith("bot_permission:"):
+        return "這個 bot 在這裡不能傳檔案"
     return message
 
 
@@ -524,6 +532,8 @@ def channel_context(event: Event, first_turn: bool) -> str:
             lines.append("[要請其他 bot 接著做、幫忙或一起討論，就在回覆裡 @它的名字，它會馬上被叫醒。"
                          "對方不用再做事就別 @，道謝或說收到也不用，"
                          f"bot 之間最多來回 {event.hop_limit} 輪。]")
+        elif not event.may("wake_bots"):
+            lines.append("[這個 bot 在這裡不能叫醒其他 bot（由人設定，平台會擋），回覆裡的 @ 不會叫醒它們。需要別的 bot 接手，就請頻道裡的人來 @。]")
         else:
             lines.append("[已到 bot 來回的輪數上限，這次回覆裡的 @ 不會再叫醒其他 bot，請直接收尾。]")
     if event.reply_to:
@@ -674,13 +684,16 @@ def may_skip(event: "Event") -> bool:
 def reply_guide(event: "Event", outbox: Optional[str]) -> str:
     """What a model needs to know to answer like someone in a chat."""
     lines = ["[這裡是聊天室：先講結論，幾句話就好，沒查證的地方直接說。]"]
-    if outbox:
+    if outbox and not event.may("attach_files"):
+        lines.append("[這個 bot 在這裡不能傳檔案（由人設定，平台會擋），內容請直接寫在回覆裡。]")
+    elif outbox:
         lines.append("[表格或長的內容不要貼在回覆裡，寫成下面這種區塊，會變成附件（"
                      + "、".join(e[1:] for e in TEXT_FILES[:6]) + " 等文字檔，不需要任何工具）：]\n"
                      "```file:檔名.csv\n檔案內容\n```\n"
                      "[檔案內容裡本來就有 ``` 的話，外層改用四個 `。]\n"
                      f"[要傳檔案給對方而它不是文字檔，就在這一輪存進 {outbox} ，會附在你的回覆裡。]")
-        if event.other_bots and event.can_wake_bots:
+    if outbox:
+        if event.other_bots and event.can_wake_bots and event.may("create_tasks"):
             lines.append("[要把一件有成果的事交給另一個 bot，就寫下面這種區塊，頻道裡會多一張任務卡，"
                          "看得到它做完沒有。區塊裡寫清楚要什麼，同一件事不用再 @ 它：]\n"
                          "```task:它的名字\n要做的事\n```")
@@ -691,9 +704,9 @@ def reply_guide(event: "Event", outbox: Optional[str]) -> str:
 
 def take_blocks(text: str, event: "Event", ctx: "Context") -> str:
     """Move the file and task blocks of a reply into ctx; returns the rest.
-    A block that can't be used (not a text file, no such bot, at the hop limit)
+    A block that can't be used (not a text file, no such bot, at the hop limit, not allowed)
     stays in the text, so nothing the agent wrote is lost."""
-    bots = {b["handle"].lower() for b in event.other_bots} if event.can_wake_bots else set()
+    bots = {b["handle"].lower() for b in event.other_bots} if event.can_wake_bots and event.may("create_tasks") else set()
 
     def take(m) -> str:
         arg, body = m["arg"].strip(), m["body"]
@@ -704,7 +717,7 @@ def take_blocks(text: str, event: "Event", ctx: "Context") -> str:
             ctx.task(handle, body)
             return ""
         name = Attachment({"name": arg}).safe_name
-        if not name.lower().endswith(TEXT_FILES) or not body.strip():
+        if not name.lower().endswith(TEXT_FILES) or not body.strip() or not event.may("attach_files"):
             return m[0]
         try:
             # "x": never over a file the agent wrote itself, nor through a link.
