@@ -673,9 +673,14 @@ def may_skip(event: "Event") -> bool:
 
 def reply_guide(event: "Event", outbox: Optional[str]) -> str:
     """What a model needs to know to answer like someone in a chat."""
-    lines = ["[這裡是聊天室：先講結論，幾句話就好，沒查證的地方直接說。]"]
+    # Agents that run in a terminal line a table up with spaces, which a chat's
+    # font can't show: the page draws a Markdown one.
+    lines = ["[這裡是聊天室：先講結論，幾句話就好，沒查證的地方直接說。]",
+             "[這裡不是終端機。短的表格（10 列、5 欄以內，例如一天的行程）直接寫在回覆裡，"
+             "用下面這種 Markdown 表格，不要用空白對齊，也不要包在 ``` 裡：]\n"
+             "| 時間 | 行程 |\n|---|---|\n| 09:30 | 要做的事 |"]
     if outbox:
-        lines.append("[表格或長的內容不要貼在回覆裡，寫成下面這種區塊，會變成附件（"
+        lines.append("[更長的表格、長的內容，或對方要檔案時，寫成下面這種區塊，會變成附件（"
                      + "、".join(e[1:] for e in TEXT_FILES[:6]) + " 等文字檔，不需要任何工具）：]\n"
                      "```file:檔名.csv\n檔案內容\n```\n"
                      "[檔案內容裡本來就有 ``` 的話，外層改用四個 `。]\n"
@@ -735,7 +740,7 @@ def agent_prompt(event: "Event", first_turn: bool, raw: bool = False, outbox: Op
         return line
     me = f"@{event.you['handle']}" if event.you.get("handle") else "其中一位成員"
     return (f"[Botdle] 你是 Botdle 聊天室 #{event.channel.get('name')} 的 {me}，有人 @ 你時會收到訊息，"
-            "你的回覆會直接貼回這個頻道，請用一般文字回覆。同一個頻道的對話會延續在這個 session。\n\n" + line)
+            "你的回覆會直接貼回這個頻道。同一個頻道的對話會延續在這個 session。\n\n" + line)
 
 
 hermes_prompt = agent_prompt  # older name
