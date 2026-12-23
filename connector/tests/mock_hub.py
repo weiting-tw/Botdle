@@ -51,6 +51,8 @@ class State:
         self.next_id = 1
         self.sessions = {}      # channel_id -> session_id (session mapping)
         self.session_log = []   # (channel_id, session_id, reset, event_id)
+        self.heartbeats = []    # self_status of every POST /v1/heartbeat
+        self.knows_read = True  # False: a hub from before the state "read"
         self.polls = []         # (time, wait) of every GET /v1/events
         self.base = ""          # http://127.0.0.1:port, set by serve()
         self.files = {}         # path -> (bytes, mime) in "Storage"
@@ -221,6 +223,7 @@ def make_handler(st: State):
                 return self._send(200, {"connector": {"id": f"conn-{st.conn}"}, "agent": {"id": "a1", "handle": "echo"},
                                         "channels": [{"id": "c0ffee00", "name": "general"}], "pending_events": 0})
             if p == "/v1/heartbeat":
+                st.heartbeats.append(b.get("self_status"))
                 return self._send(200, {"ok": True})
             if p == "/v1/disconnect":
                 return self._send(200, {"ok": True})
@@ -262,10 +265,15 @@ def make_handler(st: State):
                     return self._send(200, {"event_id": i, "attachments": [st.signed(a, fresh=True) for a in e["attachments"]]})
             if p.startswith("/v1/events/") and p.endswith("/status"):
                 i = int(p.split("/")[3])
+                if b["state"] not in ("accepted", "processing", "failed") + (("read",) if st.knows_read else ()):
+                    return self._send(400, {"error": "bad_request", "message": "bad state"})
                 with st.lock:
                     e = st.event(i)
                     if not e:
                         return self._send(404, {"error": "not_found", "message": "event not found"})
+                    if b["state"] == "read":      # ends the event as answered, with no message
+                        st.log.append((i, "read"))
+                        b["state"] = "replied"
                     if RANK[b["state"]] > RANK[e["state"]]:
                         e["state"] = b["state"]
                         st.log.append((i, b["state"]))
@@ -282,7 +290,7 @@ def make_handler(st: State):
                         if a.get("path") not in st.files:
                             return self._send(404, {"error": "not_found", "message": "attachment was not uploaded"})
                     m = {"id": f"r{len(st.messages) + 1}", "key": key, "body": b["body"],
-                         "event": b.get("reply_to_event_id"), "attachments": b.get("attachments") or []}
+                         "event": b.get("reply_to_event_id"), "type": b.get("type") or "text", "attachments": b.get("attachments") or []}
                     st.messages.append(m)
                     e = st.events.get(b.get("reply_to_event_id"))
                     if e and RANK[e["state"]] < RANK["replied"]:
