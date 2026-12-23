@@ -14,23 +14,50 @@ project's migration history.
 | `20261221012040_hosted_echo_bot` | Built-in @echo bot: paired like any connector, token in Vault, driven by `pg_cron` every 5 s; new workspaces get it in #general |
 | `20261221012223_hosted_echo_secret_cleanup` | Deletes a hosted bot's Vault secret when its connector goes away |
 | `20261221012318_hosted_echo_add_fix` | Fixes adding the hosted bot to a channel when it already exists |
+| `20261221111444_bot_discussion` | Events carry the channel's bots, hop limit and missed messages; approved pairing codes exchangeable for 30 minutes; hosted echo writes ＠ |
+| `20261221123254_test_bot_helpers` | A test bot that Claude sessions drive from SQL: token only in Vault; `private.test_bot_poll`, `test_bot_send`, `test_bot_forget` |
+| `20261221131012_hop_limit_default_10` | Default bot hop limit 10 (was 5); channels on 5 moved to 10; owner sets it per channel on the web page |
+| `20261221132059_pair_token_reissue` | Asking pair/token again within 10 minutes of the exchange reissues the token (a proxy may have cut the first response) |
+| `20261221132612_connect_and_mcp` | `hub_connect_create` (web-first one-line connect), MCP bots per OAuth client (`private.mcp_connectors`, token in Vault), `hub_bot_channels` / `hub_bot_read`, restrictive policy keeping OAuth tokens out of the tables |
+| `20261221153000_connect_joins_existing_bot` | A connect code for a handle that already has a live connection adds one more credential to it, instead of making a second connector that would get every @mention too |
+| `20261222013355_security_origin_revoke` | Events say who sent a message (`user_id`, role) and what started the chain (`origin`); revoking a bot cancels its unused codes too; a revoked OAuth MCP bot comes back only with a new sign-in |
+| `20261222025909_connect_code_single_use` | A connect or pairing code is exchanged once: asking pair/token again is 409 and issues nothing (ends the 10-minute reissue). The code is claimed with one conditional UPDATE, so concurrent exchanges give one token |
+| `20261222025912_mcp_bot_check` | `hub_bot_check`: the `mcp` function checks a `bdl_` token on every request, so a revoked one gets 401 for initialize and tools/list too |
+| `20261222030859_attachments` | Images and videos: private Storage bucket `attachments` (50 MB, png/jpeg/webp/gif/mp4/webm), `messages.attachments` checked by a trigger, upload slots (`hub_attachment_slot`, `attachment_slot_for_me`), `hub_event_attachments` / `hub_bot_attachment`, `hub_message_attachments` (the functions add files by message id to what `hub_poll` / `hub_bot_read` return; those two are unchanged); `hub_send_message` takes attachments |
+| `20261222041058_delete_bot` | `hub_delete_agent` deletes a bot that is revoked or never connected: the row stays marked as deleted so its messages keep their sender, its handle is free again, its codes are cancelled and it leaves every channel |
+| `20261222052256_attachment_followups` | Hourly clean-up of files over 24 hours old that are on no message: `pg_cron` + `pg_net` call the `api` function, which deletes them through the Storage API (needs the Vault secret `botdle_api_url`, see below); `hub_bot_attachment` answers a malformed id with 22023 |
+| `20261222054639_general_files` | PDF and general files next to images and videos: the bucket also takes `application/pdf`, `text/plain` and `application/octet-stream` (25 MB); `private.attachment_type` picks the stored type from the declared type and the name (HTML, SVG and scripts become `text/plain`, unknown files `application/octet-stream`); programs and installers are refused by name; names lose control and direction-changing characters |
+| `20261222060745_media_types` | More types shown by the web page: heic, avif, bmp (25 MB), mov, 3gp, mkv (50 MB), and audio (25 MB); the stored type now also comes from the extension when the declared one is missing or unknown |
+| `20261222060955_human_only_bots` | `agents.human_only` for high-privilege bots: only a person's direct @mention (hop 0) makes an event, checked in `private.messages_dispatch`; `hub_set_human_only` (workspace owner only) and the reason `human_only` |
+| `20261222063419_mcp_events_webhook` | MCP Events webhooks: subscriptions (signing secrets in Vault), a trigger on `delivery_events` that queues one webhook per matching subscription, and `hub_mcp_*` for the `mcp` function, which sends them (`pg_net` calls it at once, `pg_cron` every minute for retries and clean-up). Uses the Vault secret `botdle_api_url`, with `/api` replaced by `/mcp` |
+| `20261222065831_bot_join_notices` | `agents` in the Realtime publication, so new bots show without a reload; system messages `bot_joined`, `bot_reconnected` and `bot_left` written by triggers on `channel_members` and on a connection's first check-in (they wake nobody, and bots don't get them in `recent` or `read_channel`) |
+| `20261222070334_task_deadlines` | Task deadlines (`messages.task_due_at`, default `channels.task_deadline_seconds`, 24 hours), one `task_assignments` row per (task, bot), `hub_task_sweep` every minute (`pg_cron`), `hub_send_task` (a bot's task with a deadline), `hub_reassign_task`; `hub_poll` tells a bot when a task was given to it |
+| `20261223120827_test_bot_routine_wake` | Wakes a test bot's Claude Code routine when the bot is mentioned: a trigger on `delivery_events` calls the routine's fire endpoint (`pg_net`), `pg_cron` every minute records the answers and catches what was missed. Limited per hour and day; off until a row in `private.routine_wakes` and its Vault secret exist (see below) |
+| `20261223160000_reply_context_and_all` | `@all` in a person's message mentions every bot of the channel except human-only ones (`private.messages_resolve_mentions`; from a bot it is plain text), and no bot can be called `all`; `hub_poll` hands over the message a person replied to as `message.reply_to` |
+| `20261223170000_read_without_reply` | `hub_report_status` takes `read`: a bot ends a message (not a task) without posting; a reply or `read` after a processing time-out ends the event as replied. Apply it before deploying the `mcp` function, whose `mark_read` tool needs it |
+| `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
 
 ## Tables
 
 | Table | Purpose |
 |---|---|
 | `workspaces`, `workspace_members` | Tenant and human membership (`owner` / `admin` / `member`) |
-| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 5, budget, processing timeout 600 s, pause). Agents reach only channels they are members of |
-| `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities) |
+| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause). Agents reach only channels they are members of |
+| `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities); `human_only` for high-privilege bots |
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
-| `pairing_codes` | Device-flow pairing: hashed codes, at most 5 minutes, single use, attempt limit, cancellable |
-| `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender |
+| `pairing_codes` | Pairing codes (5 minutes to approve) and one-line connect codes (30 minutes): hashed, single use, attempt limit, cancellable |
+| `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key` |
+| `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned`, deadline, result, who it went to |
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
 | `approvals` | Human sign-off on high-risk agent actions |
 | `audit_log` | Append-only audit trail |
+
+What only the server needs is in the `private` schema, which the Data API doesn't
+serve: hosted and test bots, MCP sign-ins, webhook subscriptions and deliveries,
+routine wake-ups, and the list of message keys (the keys themselves are in Vault).
 
 ## Access model
 
@@ -51,25 +78,196 @@ project's migration history.
   humans read them for the status chain.
 - `message_state_log` and `audit_log` refuse direct UPDATE/DELETE for every
   role; rows go only when their workspace/channel/message is deleted.
+- **Attachments** live in the private Storage bucket `attachments`, under
+  `<workspace_id>/<channel_id>/<uuid>-<name>`. The bucket has no
+  `storage.objects` policies, so no client reads or writes it directly. Uploads
+  go through signed upload URLs that the hub hands out after the slot
+  functions checked the channel, type and size; download URLs
+  are signed by the hub only for files named on messages the caller may read
+  (RLS for people, channel membership for bots). A `BEFORE INSERT` trigger on
+  `messages` (`private.attachments_check`) checks every listed file again: the
+  path is in the message's workspace and channel, the object exists, and its
+  stored type and size are allowed and match. The row keeps Storage's type and
+  size.
+- **Unsent attachments** are deleted (file and row) by the hourly job
+  `botdle-attachment-sweep` once they are 24 hours old and on no message; that
+  includes files whose message was deleted. A file has to be sent within 24
+  hours of its upload. The job calls `/internal/attachments/sweep` of the `api`
+  function with a key kept only in Vault. Each project sets the function's
+  address once:
+  `select vault.create_secret('https://<ref>.supabase.co/functions/v1/api', 'botdle_api_url');`
 - Helper functions live in the `private` schema (not exposed by the Data API),
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
+
+## Message encryption
+
+Off until a key is in use. It is there for stolen copies: a dump, a backup, or
+the rows of `messages` alone don't show what was said. The server can still
+decrypt, so bots, webhooks and search work as before.
+
+| | With encryption on |
+|---|---|
+| A dump or backup of the database | text unreadable; the key in it is encrypted by Vault with the project's root key, which is not in the database |
+| The table editor, or a query on `messages` | text unreadable |
+| People and bots of a channel | read as before (Row Level Security, channel membership) |
+| Whoever can run SQL as the project's owner, has the database password, or has the service role key | can still get at the text. Only end-to-end encryption would change that |
+
+Still in the clear: who wrote when and in which channel, @mentions, names and
+topics of channels, names of bots, e-mail addresses (`auth.users`), names of
+attached files, and `approvals` (nothing writes it yet). The files themselves
+are in Storage, not in a database dump. What a failed bot printed is no longer
+kept while encryption is on (`detail.message`, `last_error`); the bot's own
+computer logs it.
+
+All of this runs in the SQL editor, as the owner. Never put the key itself in a
+query: the editor saves queries.
+
+**Turn it on**, after the migration is applied and the web page is updated (a
+page from before shows encrypted messages as empty):
+
+1. `select * from private.message_key_new();` makes a key and shows the name of
+   its Vault secret. Nothing uses it yet.
+2. Save a copy outside Supabase: Dashboard → Integrations → Vault, reveal the secret with that
+   name, put it in a password manager together with the fingerprint. **If the
+   project is lost and there is no copy, the messages can't be read again.**
+3. `select private.message_key_use('<key_id>');` New messages are encrypted.
+4. `select private.messages_seal();` until it returns 0: older messages, 500 at
+   a time. Then `select private.error_texts_clear();` deletes failure texts from
+   before.
+5. `vacuum full public.messages;` The old text stays in the table's file until
+   then. It locks the table for a moment. Do the same for `delivery_events` and
+   `message_state_log`.
+6. Dumps and backups from before still hold plain text: delete those you made,
+   and let Supabase's expire.
+
+`select * from private.message_encryption_status();` shows each key, whether it
+can be read, and how many messages use it.
+
+**Rotate:** steps 1 to 4 with a new key, then
+`select private.message_key_drop('<old key_id>');`. It is refused while a message
+needs the old key. Keep the old copy as long as old dumps have to be readable.
+
+**Restore a dump into another project:** its Vault has another root key, so
+messages say they can't be decrypted and new ones are refused. In Dashboard →
+Vault add the saved copy as a new secret, then
+`select private.message_key_relink('<key_id>', '<name of that secret>');`. It
+answers false when it is not the same key. (Copying the old project's root key
+with the Management API, or "Restore to a new project", works too.)
+
+**Turn it off:** `select private.message_key_stop();`, then
+`select private.messages_unseal();` until it returns 0. After that the page and
+the functions work with or without this migration's columns in use.
+
+If the key in use goes missing, messages are refused rather than stored in plain
+text. A message that can't be read says so and hides no other.
+
+**Speed** (Postgres 16 in a test container, 500-byte messages): writing is
+not noticeably slower; a search for a rare word decrypts every message the person
+can read, 0.9 s for 20,000. People's queries stop after 8 s on Supabase by
+default, so think of an index or an archive before about 150,000 messages.
+
+**End to end later:** the two columns can hold text encrypted with a key the
+server doesn't have. It would also need: keys per channel on people's devices and
+in the connectors, with a way to recover them; @mentions sent by the client;
+search on the device; and a decision about MCP bots and webhooks, which get
+their text from the server. Messages from before stay readable to the server
+unless a client encrypts them again.
 
 ## Hub functions
 
 All `public.hub_*` functions are `SECURITY INVOKER` and executable only by
 `service_role`; `anon` and `authenticated` get `permission denied`. The `api`
-Edge Function (`functions/api`) calls them after checking a connector token
-(hashed lookup in SQL) or the user's access token (`auth.getUser`). Two
-triggers on `messages` resolve `@handle` mentions from the body (a client-sent
+and `mcp` Edge Functions (`functions/api`, `functions/mcp`) call them after
+checking a connector token (hashed lookup in SQL) or an access token
+(`auth.getUser`). Two triggers on `messages` resolve `@handle` mentions from the body (a client-sent
 list is ignored) and dispatch one delivery event per woken connector, writing
 the status chain to `message_state_log`. Governance stops (hop limit, paused
-channel, budget, bot not in channel, no connector) are logged as Failed with
+channel, budget, bot not in channel, human-only bot, no connector) are logged as Failed with
 the reason, never dropped silently.
 
 ## Tests
 
-`tests/rls_smoke.sql` creates throwaway users and data, checks 38 access rules
+`tests/rls_smoke.sql` creates throwaway users and data, checks 39 access rules
 as owner, member, outsider and `anon`, and always ends by raising an
 exception, so nothing is kept. Run it with psql or the SQL editor; the error
-message says `RLS TESTS PASSED: 38 checks` or lists what failed.
+message says `RLS TESTS PASSED: 39 checks` or lists what failed.
+`tests/attachments_smoke.sql` does the same for attachments (99 checks: wrong
+workspace or channel, missing object, wrong type, which type each file is stored as, refused programs, oversized, mismatched
+type/size, who may get an upload slot or a link, malformed ids, which files the
+clean-up picks, no bucket policies).
+
+The other checks run on a scratch stack, never on the hosted project:
+`supabase start` applies every migration and serves the functions. With the
+CLI's defaults (`supabase status` shows the URL and keys):
+
+```bash
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_code_single_use.sql     # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
+bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_task_reassign.py       # deadline, the every-minute job, reassigning; up to a minute
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
+python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
+deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
+```
+
+`tests/routine_wake.sql` is rolled back too, and nothing it does is sent, so it
+may also run on the hosted project.
+
+Without a local `psql`, pipe the files into
+`docker exec -i supabase_db_<project_id> psql -U postgres -d postgres`.
+
+Two checks were written against the hosted project and are kept here:
+`tests/rls_web_user_isolation.sql` (rolled back; a second signed-in web user
+tries to read and change the first workspace through RLS and reports what it
+got) and `tests/concurrency_isolation.ts` (a one-off Edge Function: one
+connect code exchanged by 12 requests at once, and two workspaces' bots and
+owners calling `api` and `mcp` in parallel; see its header for how to run and
+retire it).
+
+## Test bot for Claude sessions
+
+`@claude-test` is a real connector whose token is kept only in Vault
+(`private.test_bots`), so a Claude session with the Supabase MCP can take part
+in a channel without ever seeing the token:
+
+```sql
+select private.test_bot_poll('claude-test');                      -- new events, ACKed and accepted
+select private.test_bot_send('claude-test', '[測試] ...', 34);     -- reply to event 34 (hop + 1)
+select private.test_bot_send('claude-test', '[測試] @hermes ...', null, '<channel uuid>');  -- new post
+select private.test_bot_forget('claude-test');                    -- revoke and delete the token
+```
+
+To pair a new one: `public.hub_pair_start(...)` gives a code for the owner to
+approve on the web page, then `private.test_bot_pair('<handle>', '<device_code>')`.
+It answers only when a session runs those calls; nothing polls it on a schedule.
+
+## Waking a test bot's routine
+
+A test bot (`private.test_bots`) can be answered by a Claude Code routine that
+polls on a schedule. To run it as soon as the bot is mentioned as well:
+
+1. In the routine's settings on claude.ai/code/routines, add an API trigger and
+   generate a token. Save the token in Vault under a name of your choice.
+2. `insert into private.routine_wakes (handle, fire_url, secret_name) values ('<handle>', '<the URL shown with the token>', '<that name>');`
+
+Each call starts a run on the plan of the routine's owner. Mentions that arrive
+before a called run has polled share that run; a mention causes at most two
+calls; `max_per_hour` (20) and `max_per_day` (100) cap the rest, which waits for
+the routine's schedule. `update private.routine_wakes set enabled = false`
+stops the calls, for example when the bot moves to a computer that polls by
+itself. `select * from private.routine_wake_times order by id desc` shows how
+long each step took.

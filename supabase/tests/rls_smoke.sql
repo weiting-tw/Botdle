@@ -78,8 +78,13 @@ begin
   if n <> 1 then failures := failures || format('bob channels=%s want 1 (general only)', n); end if;
   checks := checks + 1; select count(*) into n from public.messages;
   if n <> 2 then failures := failures || format('bob messages=%s want 2 (general only)', n); end if;
-  checks := checks + 1; select count(*) into n from public.message_state_log;
-  if n <> 2 then failures := failures || format('bob state_log=%s want 2', n); end if;
+  -- The hub's message triggers add their own log rows (published, and failed
+  -- for the @hermes mention with no live connector), so count by channel:
+  -- bob sees every #general row and none from #finance.
+  checks := checks + 1; select count(*) into n from public.message_state_log where channel_id <> ch_general;
+  if n <> 0 then failures := failures || format('bob sees %s state_log rows outside #general', n); end if;
+  checks := checks + 1; select count(*) into n from public.message_state_log where channel_id = ch_general;
+  if n < 2 then failures := failures || format('bob state_log in #general=%s want at least the 2 fixture rows', n); end if;
   checks := checks + 1; select count(*) into n from public.delivery_events;
   if n <> 1 then failures := failures || format('bob delivery_events=%s want 1', n); end if;
   checks := checks + 1; select count(*) into n from public.connectors;

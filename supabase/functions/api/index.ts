@@ -9,8 +9,11 @@
 //     POST /api/v1/heartbeat             {self_status?, error?}
 //     GET  /api/v1/events?cursor=&limit=&wait=   lease events (long-poll up to 25 s)
 //     POST /api/v1/events/ack            {event_ids: [..]}
-//     POST /api/v1/events/:id/status     {state: accepted|processing|failed, reason?, detail?}
-//     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?}
+//     POST /api/v1/events/:id/status     {state: accepted|processing|failed|read, reason?, detail?}
+//     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?}
+//                                        due_at: deadline of a task_request
+//     POST /api/v1/attachments           {name, mime, size, channel_id? | reply_to_event_id?}  upload slot
+//     POST /api/v1/events/:id/attachments  fresh download URLs for an event's message
 //     POST /api/v1/sessions              {channel_id, session_id, reset?, event_id?}
 //     POST /api/v1/disconnect
 //
@@ -20,7 +23,23 @@
 //     POST /api/owner/pair/approve       {user_code, workspace_id, handle, display_name?, channel_ids}
 //     POST /api/owner/pair/cancel        {user_code}
 //     POST /api/owner/connectors/:id/revoke  {reason?}
+//     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
+//     POST /api/owner/agents/:id/human-only  {human_only}  workspace owner only: wake it only on a person's direct @mention
+//     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
+//     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
+//                                        create a bot and a one-time connect code (botdle.py connect <code>)
+//     POST /api/owner/attachments        {channel_id, name, mime, size}  upload slot for a signed-in person
+//     POST /api/owner/attachments/urls   {message_ids}  download URLs for messages the person can read
+//
+//   Internal (Authorization: Bearer <key in Vault>, called by pg_cron every hour)
+//     POST /api/internal/attachments/sweep   delete files over 24 h old that are on no message
+//
+// Attachments: files go to the private Storage bucket `attachments` through
+// signed upload URLs; nothing reaches the bucket directly. SQL checks the
+// channel, type and size before a slot is given, and again (trigger on
+// messages) when a message names the file. Download URLs are signed here, only
+// for attachments read from messages the caller may read.
 //
 // All logic lives in SQL functions (public.hub_*) that only service_role can
 // execute. This function holds the service role key; it never leaves here.
@@ -41,6 +60,27 @@ function serviceKey(): string {
 const admin = createClient(SUPABASE_URL, serviceKey(), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+function publishableKey(): string {
+  const legacy = Deno.env.get("SUPABASE_ANON_KEY");
+  if (legacy) return legacy;
+  const keys = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+  if (keys) {
+    const parsed = JSON.parse(keys);
+    return parsed.default ?? Object.values(parsed)[0];
+  }
+  throw new Error("no publishable key in environment");
+}
+// A client that acts as the signed-in person, so RLS decides what they may do.
+function asUser(token: string) {
+  return createClient(SUPABASE_URL, publishableKey(), {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+}
+
+const BUCKET = "attachments";
+const URL_TTL = 3600; // seconds a download URL works
+const UPLOAD_TTL = 7200; // Storage's fixed lifetime of a signed upload URL
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -70,15 +110,82 @@ const SQLSTATE_TO_HTTP: Record<string, [number, string]> = {
   "54000": [429, "rate_limited"],
 };
 
+function sqlError(fn: string, error: { code?: string; message: string }): HttpError {
+  const mapped = SQLSTATE_TO_HTTP[error.code ?? ""];
+  if (mapped) return new HttpError(mapped[0], mapped[1], error.message);
+  console.error(fn, error);
+  return new HttpError(500, "internal_error", "internal error");
+}
+
 async function rpc(fn: string, args: Record<string, unknown>) {
   const { data, error } = await admin.rpc(fn, args);
-  if (error) {
-    const mapped = SQLSTATE_TO_HTTP[error.code ?? ""];
-    if (mapped) throw new HttpError(mapped[0], mapped[1], error.message);
-    console.error(fn, error);
-    throw new HttpError(500, "internal_error", "internal error");
-  }
+  if (error) throw sqlError(fn, error);
   return data;
+}
+
+// A signed upload URL for a slot that SQL has checked.
+async function uploadSlot(slot: Record<string, any>) {
+  const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(slot.path);
+  if (error || !data) {
+    console.error("createSignedUploadUrl", error);
+    throw new HttpError(500, "internal_error", "could not prepare the upload");
+  }
+  return {
+    path: slot.path,
+    upload_url: data.signedUrl,
+    token: data.token,
+    method: "PUT",
+    headers: { "Content-Type": slot.mime },
+    expires_in: UPLOAD_TTL,
+    max_size: slot.max_size,
+    // Send this in `attachments` of POST /v1/messages once the upload is done.
+    attachment: { path: slot.path, name: slot.name, mime: slot.mime, size: slot.size },
+  };
+}
+
+// An ISO 8601 time with a time zone, or null when left out.
+function dueAt(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v !== "string" || !/^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(v) || Number.isNaN(Date.parse(v))) {
+    throw new HttpError(400, "bad_request", "due_at must be an ISO 8601 time with a time zone");
+  }
+  return new Date(v).toISOString();
+}
+
+// Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
+// place. Only call it with attachments read from messages the caller may read.
+async function signAttachments(lists: unknown[]): Promise<void> {
+  const items: any[] = [];
+  for (const l of lists) {
+    if (Array.isArray(l)) items.push(...l.filter((a) => a && typeof a.path === "string"));
+  }
+  if (!items.length) return;
+  const paths = [...new Set(items.map((a) => a.path as string))];
+  const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, URL_TTL);
+  if (error) {
+    console.error("createSignedUrls", error);
+    return;
+  }
+  const urls = new Map((data ?? []).filter((d) => d.signedUrl && !d.error).map((d) => [d.path, d.signedUrl]));
+  const expires = new Date(Date.now() + URL_TTL * 1000).toISOString();
+  for (const a of items) {
+    const u = urls.get(a.path);
+    if (u) {
+      a.url = u;
+      a.url_expires_at = expires;
+    }
+  }
+}
+
+// Puts each message's files, with signed URLs, in its `attachments` ([] when
+// none). Only pass message objects (with `id`) the hub just returned to this
+// caller, so ones it may read.
+async function withAttachments(msgs: any[]): Promise<void> {
+  const rows = msgs.filter((m) => m && typeof m.id === "string");
+  if (!rows.length) return;
+  const found = (await rpc("hub_message_attachments", { p_message_ids: [...new Set(rows.map((m) => m.id))] })) ?? {};
+  for (const m of rows) m.attachments = found[m.id] ?? [];
+  await signAttachments(rows.map((m) => m.attachments));
 }
 
 function bearer(req: Request): string {
@@ -99,10 +206,21 @@ async function body(req: Request): Promise<Record<string, any>> {
   throw new HttpError(400, "bad_request", "body must be a JSON object");
 }
 
+function jwtPayload(token: string): Record<string, unknown> {
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4)));
+  } catch {
+    return {};
+  }
+}
+
 async function ownerId(req: Request): Promise<string> {
   const token = bearer(req);
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) throw new HttpError(401, "unauthorized", "sign in again");
+  // An OAuth client (an MCP agent signed in as the owner) acts as a bot, never as the owner.
+  if (jwtPayload(token).client_id) throw new HttpError(403, "forbidden", "OAuth clients cannot use owner actions");
   return data.user.id;
 }
 
@@ -114,7 +232,7 @@ async function route(req: Request): Promise<Response> {
   const m = req.method;
 
   if (m === "GET" && (path === "/" || path === "/v1/health")) {
-    return json({ ok: true, service: "botdle-hub", version: "mvp-2" });
+    return json({ ok: true, service: "botdle-hub", version: "mvp-4" });
   }
 
   // ---- pairing (connector side, no credential yet) ----
@@ -166,7 +284,10 @@ async function route(req: Request): Promise<Response> {
       while (true) {
         const res = await rpc("hub_poll", { p_token: token, p_cursor: cursor, p_limit: limit, p_touch: touch });
         touch = false;
-        if ((res?.events?.length ?? 0) > 0 || Date.now() + 2000 > deadline) return json(res);
+        if ((res?.events?.length ?? 0) > 0 || Date.now() + 2000 > deadline) {
+          await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ev?.message?.reply_to, ...(ev?.recent ?? [])]));
+          return json(res);
+        }
         await sleep(2000);
       }
     }
@@ -175,6 +296,12 @@ async function route(req: Request): Promise<Response> {
       const ids = (Array.isArray(b.event_ids) ? b.event_ids : [b.event_id])
         .map((x: unknown) => Number(x)).filter((x: number) => Number.isInteger(x) && x > 0);
       return json(await rpc("hub_ack", { p_token: token, p_event_ids: ids }));
+    }
+    const ea = path.match(/^\/v1\/events\/(\d+)\/attachments$/);
+    if (m === "POST" && ea) {
+      const res = await rpc("hub_event_attachments", { p_token: token, p_event_id: Number(ea[1]) });
+      await signAttachments([res?.attachments]);
+      return json(res);
     }
     const st = path.match(/^\/v1\/events\/(\d+)\/status$/);
     if (m === "POST" && st) {
@@ -187,6 +314,24 @@ async function route(req: Request): Promise<Response> {
     }
     if (m === "POST" && path === "/v1/messages") {
       const b = await body(req);
+      if (b.attachments != null && !Array.isArray(b.attachments)) {
+        throw new HttpError(400, "bad_request", "attachments must be a list of {path, name, mime, size}");
+      }
+      const due = dueAt(b.due_at);
+      if (due && b.type !== "task_request") {
+        throw new HttpError(400, "bad_request", "due_at is only for type task_request");
+      }
+      if (due) {
+        return json(await rpc("hub_send_task", {
+          p_token: token,
+          p_channel_id: b.channel_id ?? null,
+          p_body: String(b.body ?? ""),
+          p_idempotency_key: b.idempotency_key ?? null,
+          p_reply_to_event_id: b.reply_to_event_id ?? null,
+          p_attachments: b.attachments ?? [],
+          p_due_at: due,
+        }));
+      }
       return json(await rpc("hub_send_message", {
         p_token: token,
         p_channel_id: b.channel_id ?? null,
@@ -194,7 +339,19 @@ async function route(req: Request): Promise<Response> {
         p_idempotency_key: b.idempotency_key ?? null,
         p_reply_to_event_id: b.reply_to_event_id ?? null,
         p_type: b.type ?? "text",
+        p_attachments: b.attachments ?? [],
       }));
+    }
+    if (m === "POST" && path === "/v1/attachments") {
+      const b = await body(req);
+      return json(await uploadSlot(await rpc("hub_attachment_slot", {
+        p_token: token,
+        p_channel_id: b.channel_id ?? null,
+        p_reply_to_event_id: b.reply_to_event_id ?? null,
+        p_name: String(b.name ?? ""),
+        p_mime: String(b.mime ?? ""),
+        p_size: Number(b.size) || null,
+      })));
     }
     if (m === "POST" && path === "/v1/sessions") {
       const b = await body(req);
@@ -206,6 +363,21 @@ async function route(req: Request): Promise<Response> {
     if (m === "POST" && path === "/v1/disconnect") {
       return json(await rpc("hub_disconnect", { p_token: token }));
     }
+  }
+
+  // ---- internal ----
+  if (m === "POST" && path === "/internal/attachments/sweep") {
+    const paths: string[] = await rpc("hub_attachment_orphans", { p_key: bearer(req) });
+    let deleted = 0;
+    if (paths.length) {
+      const { data, error } = await admin.storage.from(BUCKET).remove(paths);
+      if (error) {
+        console.error("attachment sweep", error);
+        throw new HttpError(500, "internal_error", "could not delete the files");
+      }
+      deleted = data.length;
+    }
+    return json({ deleted });
   }
 
   // ---- owner routes ----
@@ -233,11 +405,70 @@ async function route(req: Request): Promise<Response> {
         p_user_id: uid, p_user_code: String(b.user_code ?? ""), p_device_code: null,
       }));
     }
+    if (path === "/owner/connect") {
+      return json(await rpc("hub_connect_create", {
+        p_user_id: uid,
+        p_workspace_id: b.workspace_id ?? null,
+        p_handle: String(b.handle ?? ""),
+        p_display_name: b.display_name ?? null,
+        p_channel_ids: Array.isArray(b.channel_ids) ? b.channel_ids : [],
+        p_capabilities: Array.isArray(b.capabilities) ? b.capabilities : [],
+      }));
+    }
+    if (path === "/owner/attachments") {
+      const { data, error } = await asUser(bearer(req)).rpc("attachment_slot_for_me", {
+        p_channel_id: b.channel_id ?? null,
+        p_name: String(b.name ?? ""),
+        p_mime: String(b.mime ?? ""),
+        p_size: Number(b.size) || null,
+      });
+      if (error) throw sqlError("attachment_slot_for_me", error);
+      return json(await uploadSlot(data));
+    }
+    if (path === "/owner/attachments/urls") {
+      const ids = (Array.isArray(b.message_ids) ? b.message_ids : [])
+        .map(String).filter((x: string) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 200);
+      const urls: Record<string, string> = {};
+      if (ids.length) {
+        // Read as the person: RLS returns only messages they can see.
+        const { data, error } = await asUser(bearer(req)).from("messages")
+          .select("id, workspace_id, channel_id, attachments").in("id", ids);
+        if (error) throw sqlError("messages", error);
+        const lists = (data ?? []).map((row: any) => {
+          const prefix = `${row.workspace_id}/${row.channel_id}/`;
+          return (Array.isArray(row.attachments) ? row.attachments : [])
+            .filter((a: any) => typeof a?.path === "string" && a.path.startsWith(prefix));
+        });
+        await signAttachments(lists);
+        for (const l of lists) for (const a of l) if (a.url) urls[a.path] = a.url;
+      }
+      return json({ urls, expires_in: URL_TTL });
+    }
     if (path === "/owner/hosted-echo") {
       return json(await rpc("hub_enable_hosted_echo", {
         p_user_id: uid,
         p_workspace_id: b.workspace_id ?? null,
         p_channel_ids: Array.isArray(b.channel_ids) ? b.channel_ids : [],
+      }));
+    }
+    const del = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/delete$/);
+    if (del) {
+      return json(await rpc("hub_delete_agent", { p_user_id: uid, p_agent_id: del[1] }));
+    }
+    const ho = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/human-only$/);
+    if (ho) {
+      return json(await rpc("hub_set_human_only", {
+        p_user_id: uid, p_agent_id: ho[1],
+        p_human_only: typeof b.human_only === "boolean" ? b.human_only : null,
+      }));
+    }
+    const ta = path.match(/^\/owner\/tasks\/(\d{1,18})\/reassign$/);
+    if (ta) {
+      if (!/^[0-9a-f-]{36}$/.test(String(b.agent_id ?? ""))) {
+        throw new HttpError(400, "bad_request", "agent_id must be a bot's id");
+      }
+      return json(await rpc("hub_reassign_task", {
+        p_user_id: uid, p_assignment_id: Number(ta[1]), p_agent_id: b.agent_id, p_due_at: dueAt(b.due_at),
       }));
     }
     const rv = path.match(/^\/owner\/connectors\/([0-9a-f-]{36})\/revoke$/);
