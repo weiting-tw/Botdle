@@ -123,7 +123,6 @@ create trigger workspaces_need_invite
 create function private.invite_admin(p_user_id uuid)
 returns uuid
 language plpgsql
-stable
 set search_path = ''
 as $$
 declare
