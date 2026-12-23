@@ -384,6 +384,7 @@ export default {
     "step.accepted": "已接受",
     "step.processing": "處理中",
     "step.replied": "已回覆",
+    "step.read": "看過了，沒有回覆",
     "step.failed": "失敗",
     "step.timeout": "逾時",
     "steps.show": "看每一步",
@@ -487,6 +488,11 @@ export default {
     "approval.note": "備註：{note}",
     "approval.details": "詳細資料",
     "approval.reply": "現在還不能在這裡核准或拒絕，先用訊息回覆 {who}。",
+    "approval.say.yes": "同意",
+    "approval.say.no": "拒絕",
+    "approval.say.yes.button": "回覆同意",
+    "approval.say.no.button": "回覆拒絕",
+    "approval.say.note": "按鈕只會幫你寫好給 {who} 的訊息，要自己送出。這張卡的狀態不會變。",
 
     // ---- files ----
     "kind.image": "圖片",

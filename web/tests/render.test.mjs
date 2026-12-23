@@ -526,8 +526,8 @@ const aprPills = ["p-wait", "p-yes", "p-no", "p-late", "p-expired", "p-cancel", 
 check("approval status, overdue counted as expired", aprPills === "待核准,已核准,已拒絕,已過期,已過期,已取消,狀態不明", aprPills);
 check("a decision shows who and the note", card("p-yes").textContent.includes("你在 ") && card("p-no").textContent.includes("成員在 ") && card("p-no").textContent.includes("備註：too much") && card("p-no").textContent.includes("why I ask"), card("p-no").textContent);
 const note = (id) => card(id).querySelector(".card-note")?.textContent ?? "";
-check("only an approval still waiting says that it can't be decided here", note("p-wait") === "現在還不能在這裡核准或拒絕，先用訊息回覆 @echo。" && ["p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].every((id) => !note(id)), note("p-wait"));
-check("approval cards have no buttons", !d.querySelector("#messages .card button"));
+check("only an approval still waiting says that its buttons just write a message", note("p-wait") === "按鈕只會幫你寫好給 @echo 的訊息，要自己送出。這張卡的狀態不會變。" && ["p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].every((id) => !note(id)), note("p-wait"));
+check("only that one has buttons", d.querySelectorAll("#messages .card button").length === card("p-wait").querySelectorAll(".card-decide button").length && card("p-wait").querySelectorAll(".card-decide button").length === 2, d.querySelectorAll("#messages .card button").length);
 check("card content is never parsed as HTML", ["x-req", "x-res", "x-apr", "p1"].every((id) => !card(id).querySelector("img, script, a") && card(id).textContent.includes(EVIL)) && !globalThis.__xss
   && route("x-req").includes(EVIL) && card("x-res").querySelector(".card-about").textContent.includes("<img") && card("x-apr").querySelector(".card-action").textContent === EVIL
   && card("x-apr").textContent.includes(`備註：${EVIL}`) && JSON.parse(card("x-apr").querySelector("pre").textContent).note === EVIL, card("x-apr").outerHTML);
