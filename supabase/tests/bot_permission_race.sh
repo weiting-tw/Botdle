@@ -18,7 +18,7 @@ fail() { echo "bot_permission_race: FAILED: $*"; exit 1; }
 
 read -r uid ws gen one tok < <(q <<'SQL'
 insert into auth.users (id, email, aud, role)
-values (gen_random_uuid(), 'may-race@example.test', 'authenticated', 'authenticated') returning id as uid \gset
+values (gen_random_uuid(), 'may-race-' || gen_random_uuid() || '@example.test', 'authenticated', 'authenticated') returning id as uid \gset
 select public.hub_bootstrap(:'uid')->'workspace'->>'id' as ws \gset
 select id as gen from public.channels where workspace_id = :'ws' and name = 'general' \gset
 select public.hub_pair_token(public.hub_connect_create(:'uid', :'ws', 'two', 'Two', array[:'gen']::uuid[], '[]'::jsonb)->>'connect_code')->>'token' as t2 \gset
