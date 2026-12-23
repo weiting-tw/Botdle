@@ -204,6 +204,13 @@ def main():
     bots = [{"handle": "a", "display_name": "查資料 @b", "online": True}, {"handle": "my-bot", "display_name": "My Bot", "online": False}]
     check("bots are listed with a name that says more than the handle",
           [botdle.bot_label(b) for b in bots] == ["@a（查資料 ＠b）", "@my-bot（離線）"], str([botdle.bot_label(b) for b in bots]))
+    # --- a table for the conversation, a file for a long one
+    later = botdle.agent_prompt(ev, False, outbox="/o")
+    check("every turn says to write a short table in the reply, not lined up with spaces",
+          "|---|---|" in later and "不要用空白對齊" in later and later.index("|---|---|") < later.index("```file:"), later)
+    check("and nothing asks for plain text any more", "一般文字" not in botdle.agent_prompt(ev, True, outbox="/o"))
+    table = "週六：\n\n| 時間 | 行程 |\n|---|---|\n| 09:30 | 看展 |"
+    check("a Markdown table in a reply is sent as it is", blocks(table)[:2] == (table, {}))
     check("raw mode adds nothing to the message", botdle.agent_prompt(ev, True, raw=True, outbox="/o") == "x")
 
     failed = [n for n, ok in results if not ok]

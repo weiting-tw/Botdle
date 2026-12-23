@@ -342,6 +342,8 @@ const whens = rows("m").map((r) => r.querySelector(".when").textContent), year =
 check("times: the day this year, with the year before that", (!sameYear(90000) || /^\d+\/\d+$/.test(whens[1])) && /^\d{4}\/\d+\/\d+$/.test(whens.at(-1)), whens.join());
 await find("照這個計畫"); const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
 check("today: the time only", Date.now() - midnight < 470000 || /:\d\d$/.test(rows("m")[0].querySelector(".when").textContent), rows("m")[0].textContent);
+T.messages.push(bot("table", "a2", "行程如下\n\n| 地點 | 停車費 |\n|:---|---:|\n| 美術館 | 免費 |\n| 科博館 | **50 元** |", 310));
+for (const q of ["行程", "停車費", "科博館", "50"]) { await find(q); const hit = rows("m").find((r) => r.id === "hit-m-table")?.querySelector(".hit-text").textContent; check(`a table found by "${q}" shows what is in it, without its lines`, hit === "行程如下 地點 停車費 美術館 免費 科博館 50 元", hit); }
 await find("結論"); check("the sender's face and the channel", rows("m")[0].querySelector(".face") && rows("m")[0].querySelector(".pill").textContent === "#general");
 
 const from_ = () => rows("m")[0].querySelector(".hit-head b").textContent;
