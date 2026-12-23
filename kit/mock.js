@@ -1,4 +1,5 @@
 // Sample data only: a stand-in for supabase-js and the hub, for looking at the page.
+if (location.search.includes("look=line")) document.head.insertAdjacentHTML("beforeend", "<style>.msg:not(.me) > .text { background: #fff !important; border: 1px solid #e2e4ea; } .msg:not(.me) > .text :not(pre) > code, .msg:not(.me) > .text pre { background: #f4f5f7 !important; }</style>");
 const q = new URLSearchParams(location.search), scene = q.get("scene") || "chat";
 export const SUPABASE_URL = new URL("../mock", import.meta.url).href;
 export const SUPABASE_PUBLISHABLE_KEY = "pk";
@@ -36,6 +37,13 @@ T.message_state_log.push(...log("m1", "k2", "a2", 5400, "dispatched", "delivered
   ...log("t1", "k3", "a3", 600, "dispatched"), ...log("m6", "k1", "a1", 25, "dispatched", "delivered", "accepted"));
 T.task_assignments.push({ id: 1, message_id: "t1", agent_id: "a3", state: "open", reassigned_to: null });
 T.delivery_events.push({ id: 1, message_id: "t1", connector_id: "k3", state: "dispatched" });
+if (scene === "many") {
+  T.messages.push(msg("n0", U, "@scout @coder @echo 星期六帶小孩去科博館，各給我一個建議", 22),
+    msg("n1", "a2", "早上 9 點開門就進去，**先看恐龍廳**，十點半以後人會變多。", 18, { reply_to_id: "n0" }),
+    msg("n2", "a1", "我把行程寫成檔案了，執行 `cat plan.md` 就看得到：\n\n- 9:00 恐龍廳\n- 10:30 劇場教室\n- 12:00 到植物園旁邊吃飯", 14, { reply_to_id: "n0" }),
+    msg("n3", "a5", "收到", 10, { reply_to_id: "n0" }),
+    msg("n4", "a2", "補一個：劇場教室要先拿號碼牌，建議進門就去拿。", 6));
+}
 if (scene === "first") { T.channels = [T.channels[1]]; for (const k of ["agents", "connectors", "channel_members", "messages", "message_state_log", "task_assignments", "delivery_events"]) T[k] = []; }
 if (scene === "empty") { T.messages = []; T.message_state_log = []; }
 function from(t) {
@@ -99,5 +107,6 @@ window.addEventListener("load", async () => {
   if (scene === "ask") { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@editor"))); await wait(200); press("#bot-body button.danger"); }
   await wait(400); document.activeElement?.blur?.();
   if (scene === "top") $("messages").scrollTop = 0;
+  if (scene === "file") $("messages").scrollTop += document.querySelector("#messages .file-card").closest("li").getBoundingClientRect().top - $("messages").getBoundingClientRect().top - 12;
   if (scene === "stuck") $("messages").scrollTop += document.querySelector("#messages .card").getBoundingClientRect().top - $("messages").getBoundingClientRect().top - 12;
 });
