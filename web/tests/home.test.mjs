@@ -32,6 +32,10 @@ const x = (el) => parseFloat(el.style.translate) || 0;
 
 const home = await import(dir + "home.js");
 check("five bots on the page, hidden from screen readers", row.length === 5 && art.getAttribute("aria-hidden") === "true");
+// The menu's list of bots uses .bot as well, and other parts .done: what is meant for this row must say so.
+const css = fs.readFileSync(dir + "style.css", "utf8");
+const loose = [...css.matchAll(/(?:^|[},])\s*((?:\.live )?\.(?:bot(?=[:.]| \.face)|(?:prop|say|ask|dots|done|note|mail)(?![\w-]))[^{},]*)/gm)].map((m) => m[1].trim());
+check(`the style of this row stays in it ${loose.join(" ")}`, css.includes("#login-art .bot:nth-child(1)") && !loose.length);
 
 less = true;
 // The module asked for the setting once, when it was loaded; app.js asks before loading it.
