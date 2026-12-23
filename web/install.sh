@@ -9,9 +9,9 @@
 #   --echo                   the built-in echo bot (for a first test)
 #   --command "mybot --stdin" any CLI: the message on stdin, the reply on stdout
 #   --handler module:func    a Python function
-# --interval 10  ask every 10 s instead of long-polling; after 10 minutes with
-#              no message it asks less often, up to every 2 minutes
-#              (--idle-after / --max-interval change those)
+# --interval 10  start questions to the hub at least 10 s apart (each waits up to
+#              25 s for a message); after 10 minutes with no message at least
+#              30 s apart (--idle-after / --max-interval change those)
 # --autostart  keep it running and start it at login (macOS launchd or Linux
 #              systemd --user). Without it, the bot runs only when you start it.
 #
