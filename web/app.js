@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=39";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=43";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -17,6 +17,7 @@ const S = {
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
   openSteps: new Set(),
   botId: null, // the bot whose sheet is open
+  guard: null, // who took what away from the bots, read when a sheet that shows it opens
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
   at: null, // reading around this time instead of the latest messages
@@ -205,7 +206,7 @@ const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const stepLabel = (state) => t(`step.${state}`);
 // Why a delivery ended: "why.<code>" says what happened, "why.<code>.fix" what
 // to do about it. These have nothing to do about them.
-const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "channel_paused",
+const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "channel_paused",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
@@ -368,7 +369,7 @@ function renderBots() {
   }
   renderBotSheet();
 }
-function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
+function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); loadGuard(); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
   const a = S.agents.find((x) => x.id === S.botId);
@@ -399,6 +400,7 @@ function renderBotSheet() {
     el("div", {}, parts("bot.new.text", { version: latestVersion.join(".") })),
     cmdRow(updateCmd())));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
+  if (S.guard) box.push(guardSection(a));
   const manage = el("div", { class: "section manage" }, el("h3", {}, t("bot.connection")));
   for (const c of live) {
     manage.append(el("div", { class: "conn" },
@@ -424,6 +426,72 @@ function humanOnlySetting(a) {
   inp.addEventListener("change", () => saveHumanOnly(a, inp));
   return el("label", { class: "switch" }, inp, el("span", {}, el("b", {}, t("bot.humanonly.set")),
     el("span", { class: "help" }, t("bot.humanonly.help"))));
+}
+// What a bot may do in Botdle. Only the hub enforces it; here people see and
+// change the two layers, each its own: the bot's owner, and the workspace's
+// owner or admins, who can also do it for one channel.
+const GUARDED = ["wake_bots", "create_tasks", "attach_files"];
+async function loadGuard() {
+  try {
+    const [blocks, people] = await Promise.all([
+      sb.from("bot_permission_blocks").select("agent_id,channel_id,layer,action").eq("workspace_id", S.workspace.id).then(must),
+      sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
+    S.guard = { blocks, people };
+  } catch (err) { S.guard = { failed: friendly(err) }; } // said where the settings would be
+  const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
+  renderBotSheet(); renderChannelGuard();
+  if (at) document.querySelector(`dialog[open] [data-guard="${at}"]`)?.focus();
+}
+const isAdmin = () => S.workspace.owner_id === S.session.user.id
+  || S.guard.people.some((p) => p.user_id === S.session.user.id && ["owner", "admin"].includes(p.role));
+// As the hub decides it: who added the bot, while they are still here.
+const ownerOf = (a) => S.guard.people.some((p) => p.user_id === a.created_by) ? a.created_by : S.workspace.owner_id;
+const blocksOf = (a) => S.guard.blocks.filter((b) => b.agent_id === a.id);
+const same = (b, layer, channel) => b.layer === layer && (b.channel_id ?? null) === channel;
+function guardToggles(a, layer, channel, mayChange) {
+  return el("div", { class: "guards" }, GUARDED.map((action) => {
+    const off = blocksOf(a).filter((b) => b.action === action && (b.channel_id == null || channel === null || b.channel_id === channel));
+    const inp = el("input", { type: "checkbox", checked: !off.some((b) => same(b, layer, channel)), disabled: !mayChange,
+      "data-guard": [a.id, layer, channel ?? "", action].join(" ") });
+    inp.addEventListener("change", async () => {
+      try {
+        await hub(`/owner/agents/${a.id}/permissions`, { layer, action, allowed: inp.checked, channel_id: channel });
+        toast(t(inp.checked ? "guard.on" : "guard.off", { handle: a.handle, what: t(`guard.${action}`) }));
+      } catch (err) { inp.checked = !inp.checked; toast(t("save.failed", { why: friendly(err) })); }
+      loadGuard();
+    });
+    // Allowed here says little when someone else took it away.
+    const other = off.find((b) => b.channel_id == null && !same(b, layer, channel));
+    return el("label", { class: "switch" }, inp, el("span", {}, t(`guard.${action}`),
+      other && el("span", { class: "help" }, t(`guard.off.${other.layer}`))));
+  }));
+}
+const guardNote = () => [el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
+  el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
+const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: S.guard.failed }));
+function guardSection(a) {
+  if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
+  const mine = ownerOf(a) === S.session.user.id, admin = isAdmin();
+  const here = S.channels.map((c) => [c.name, blocksOf(a).filter((b) => b.channel_id === c.id).map((b) => t(`guard.${b.action}`))]).filter(([, x]) => x.length);
+  return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")),
+    el("h4", {}, t("guard.bot_owner")), guardToggles(a, "bot_owner", null, mine),
+    el("h4", {}, t("guard.workspace")), guardToggles(a, "workspace", null, admin),
+    here.map(([channel, what]) => el("p", { class: "help" }, t("guard.channels", { channel, what: what.join(t("list.comma")) }))),
+    el("p", { class: "help" }, t("guard.both")), guardNote());
+}
+// The same for the channel whose settings are open, one line per bot.
+function renderChannelGuard() {
+  const box = $("channel-guard"), ch = S.channels.find((c) => c.id === S.channelId);
+  const open = new Set([...box.querySelectorAll("details[open]")].map((x) => x.dataset.agent));
+  const bots = S.agents.filter((a) => S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId));
+  if (!S.guard || !ch || !bots.length) return box.replaceChildren();
+  if (S.guard.failed) return box.replaceChildren(el("h3", {}, t("guard.channel.title")), guardFailed());
+  box.replaceChildren(el("h3", {}, t("guard.channel.title")), ...bots.map((a) => {
+    const no = GUARDED.filter((x) => blocksOf(a).some((b) => b.action === x && (b.channel_id == null || b.channel_id === ch.id)));
+    return el("details", { "data-agent": a.id, open: open.has(a.id) },
+      el("summary", {}, el("b", {}, `@${a.handle}`), " ", no.length ? t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }) : t("guard.all")),
+      guardToggles(a, "workspace", ch.id, isAdmin()));
+  }), ...guardNote());
 }
 // The newest connector is the one on main, the same file install.sh downloads.
 // If it can't be read, no update hint is shown.
@@ -459,6 +527,7 @@ function renderChannelHead() {
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
+  renderChannelGuard();
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
   if (!busy) renderChannelPanel(ch, inIds, inBots);
@@ -1166,8 +1235,8 @@ function decodeText(bytes, cut) {
 }
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=2", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=2", errors: ["old", "invalid", "big"] },
+  pdf: { src: "pdf-view.html?v=43", errors: ["password", "invalid"] },
+  office: { src: "office-view.html?v=43", errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
@@ -1993,7 +2062,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=39").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=43").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 async function signedIn(session) {
@@ -2115,7 +2184,7 @@ $("connect-again").addEventListener("click", connectAgain);
 $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidden) connectDone(); else closeSheet("add-sheet"); });
 $("connect-other").addEventListener("click", forgetConnect);
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
-$("channel-gear").addEventListener("click", () => { renderChannelHead(); openSheet("channel-sheet"); });
+$("channel-gear").addEventListener("click", () => { renderChannelHead(); openSheet("channel-sheet"); loadGuard(); });
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
