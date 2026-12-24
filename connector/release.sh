@@ -12,6 +12,9 @@
 # Signing key: BOTDLE_SIGN_KEY, else `git config botdle.signkey`. A private key
 # file, or a .pub file whose private key is in an ssh-agent (Secretive); name
 # that agent's socket in BOTDLE_SIGN_AGENT or `git config botdle.signagent`.
+# Signing ssh-keygen: BOTDLE_SIGN_KEYGEN, else `git config botdle.signkeygen`,
+# else ssh-keygen. A security key needs one built with FIDO support, which the
+# macOS one isn't. Signatures are checked with the ssh-keygen the bots use.
 # Remote: BOTDLE_RELEASE_REMOTE (origin). See docs/auto-update.md.
 #
 # Before signing it lists what changed since the last release from this clone
@@ -93,8 +96,13 @@ elif action == "split":     # SIGNED SIGNATURE BODY
 PY
 }
 
+# The system one first, whatever signs, as the bots do (SSH_KEYGEN in botdle.py).
+# They also pass over one that doesn't know -Y; this doesn't check for that.
+CHECKER=/usr/bin/ssh-keygen
+[ -x "$CHECKER" ] || CHECKER=ssh-keygen
+
 verify() {  # SIGNATURE BODY [ALLOWED]
-  ssh-keygen -Y verify -f "${3:-$TMP/allowed}" -I botdle-release -n botdle-connector -s "$1" < "$2" >/dev/null
+  "$CHECKER" -Y verify -f "${3:-$TMP/allowed}" -I botdle-release -n botdle-connector -s "$1" < "$2" >/dev/null
 }
 
 git fetch -q "$REMOTE" main || die "git fetch 失敗"
@@ -138,8 +146,15 @@ fi
 KEY="${BOTDLE_SIGN_KEY:-$(git config --path botdle.signkey || true)}"
 [ -n "$KEY" ] || die "沒有簽章金鑰：git config botdle.signkey <金鑰檔>"
 AGENT="${BOTDLE_SIGN_AGENT:-$(git config --path botdle.signagent || true)}"
-say "簽章中（需要的話請按 Touch ID 或輸入密碼）…"
-env ${AGENT:+"SSH_AUTH_SOCK=$AGENT"} ssh-keygen -Y sign -n botdle-connector -f "$KEY" "$TMP/botdle.py" || die "簽章沒有完成"
+SIGNER="${BOTDLE_SIGN_KEYGEN:-$(git config --path botdle.signkeygen || true)}"
+if [ -n "$SIGNER" ]; then
+  [ -f "$SIGNER" ] && [ -x "$SIGNER" ] || die "簽章用的 ssh-keygen 不能執行：${SIGNER}（檢查 BOTDLE_SIGN_KEYGEN 或 git config botdle.signkeygen）"
+fi
+say "簽章中（需要的話請輸入金鑰檔密碼；安全金鑰閃燈時按一下，或按 Touch ID）…"
+env ${AGENT:+"SSH_AUTH_SOCK=$AGENT"} "${SIGNER:-ssh-keygen}" -Y sign -n botdle-connector -f "$KEY" "$TMP/botdle.py" || die "簽章沒有完成"
+# The signing tool could write to the file: publish only what main has.
+git cat-file blob "$MAIN:connector/botdle.py" | cmp -s - "$TMP/botdle.py" || die "簽章工具改過要發佈的檔"
+helper allowed "$TMP/botdle.py" > "$TMP/allowed" || die "讀不到 RELEASE_KEYS"
 verify "$TMP/botdle.py.sig" "$TMP/botdle.py" \
   || die "驗章沒有通過：這把金鑰不在 main 上 botdle.py 的 RELEASE_KEYS 裡"
 if [ -n "$OLD" ] && [ "$REINSTALL" -eq 0 ]; then

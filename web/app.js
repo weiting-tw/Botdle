@@ -969,12 +969,13 @@ function renderChannelGuard() {
       guardToggles(a, "workspace", ch.id, isAdmin()));
   }), ...guardNote());
 }
-// The newest connector is the one on main, the same file install.sh downloads.
-// If it can't be read, no update hint is shown.
+// The newest connector for install.sh, git and a fresh download is the one on
+// main. If it can't be read, they get no update hint.
 const CONNECTOR_SRC = "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py";
 const updateCmd = () => `curl -fsSL ${SITE}install.sh | sh`;
 let latestVersion = null;
-// The signed file that connectors update themselves from. main may be ahead of it.
+// The signed file that connectors update from, by themselves or with
+// `botdle update`. main may be ahead of it.
 const RELEASE_URL = "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed";
 let publishedVersion = null, publishedAskedAt = 0;
 const RELEASE_RETRY = 10 * 60000; // after it could not be read
@@ -989,9 +990,9 @@ async function loadLatestVersion() {
   latestVersion = await readVersion(CONNECTOR_SRC);
   if (latestVersion && S.workspace) renderBots();
 }
-// Only read when a connector reports how it updates.
+// Only read when a connector can update from it.
 async function loadPublishedVersion() {
-  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.auto === "self" || u.failed || u.manual; })) return;
+  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.command || u.failed; })) return;
   publishedAskedAt = Date.now();
   publishedVersion = await readVersion(RELEASE_URL);
   if (publishedVersion && S.workspace) renderBots();
@@ -1017,6 +1018,9 @@ function updateCaps(c) {
   }
   return u;
 }
+// A connector with update_command updates from the release, by itself or with
+// `botdle update`, except where that can't check or replace the file.
+const usesRelease = (u) => u.command && !["tool", "clone", "platform"].includes(u.manual);
 // Where a connector stands, or null when there is nothing to update. todo: a
 // person has to do something, as the connector won't by itself.
 function updateState(c) {
@@ -1026,7 +1030,7 @@ function updateState(c) {
   if (!u.failed && !u.manual && !u.auto && u.os === "windows") u.manual = "platform";
   // A bad signature is told whatever any version says, and names none.
   if (u.failed?.code === "signature") return { ...u, code: "signature", todo: true, version: "" };
-  const published = u.failed || (!u.manual && u.auto === "self");
+  const published = u.failed || usesRelease(u);
   // With the release unreadable and no failed version to name, main tells
   // whether there is anything newer at all.
   const to = published ? publishedVersion ?? (u.failed && !u.failed.version ? latestVersion : null) : latestVersion;
@@ -1074,13 +1078,16 @@ function channelToAsk(a) {
   return (S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId) && open.find((c) => c.id === S.channelId))
     || open.find((c) => S.seats.channels.has(c.id));
 }
+// The line that updates a connector installed by install.sh.
+const oneLine = (u) => usesRelease(u) ? "~/.local/bin/botdle update" : updateCmd();
 // A connector that knows /update does it itself; an older one hands the request
 // to its agent, which may say no.
 const takesSlash = (u) => u.command && !NO_SLASH.includes(u.code);
 function askText(a, u) {
   if (takesSlash(u)) return `@${a.handle} /update`;
   const how = { clone: "clone", platform: "windows", elsewhere: "elsewhere" }[u.code] ?? "install";
-  return t(`upd.request.${how}`, { handle: a.handle, version: u.version, cmd: updateCmd() });
+  const key = how === "install" && u.code === "connect" ? "connect" : how;
+  return t(`upd.request.${key}`, { handle: a.handle, version: u.version, cmd: oneLine(u) });
 }
 async function askUpdate(a, u, ch) {
   if (asking.has(a.id)) return;
@@ -1112,7 +1119,7 @@ function byHand(a, c, u) {
   } else if (u.code === "download") { // nothing to install: it tries again by itself
     out.push(help("upd.network"));
   } else if (u.code === "off") {
-    out.push(help("upd.on"), cmdRow("~/.local/bin/botdle auto-update on"), help("upd.once"), cmdRow(updateCmd()));
+    out.push(help("upd.on"), cmdRow("~/.local/bin/botdle auto-update on"), help("upd.once"), cmdRow(oneLine(u)));
   } else if (u.code === "clone") {
     out.push(help("upd.clone"), cmdRow("git pull --ff-only"));
   } else if (u.code === "elsewhere") {
@@ -1120,7 +1127,7 @@ function byHand(a, c, u) {
   } else if (u.code === "platform") {
     out.push(help("upd.windows"), el("a", { href: CONNECTOR_SRC, target: "_blank", rel: "noopener" }, "botdle.py"));
   } else {
-    out.push(help(u.code === "connect" ? "upd.run.connect" : "upd.run"), cmdRow(updateCmd()));
+    out.push(help(u.code === "connect" ? "upd.run.connect" : usesRelease(u) ? "upd.run.idle" : "upd.run"), cmdRow(oneLine(u)));
     // Its connect code is used up, so it can't be started the way it was.
     if (u.code === "connect") out.push(help("upd.restart"), ...(named ? [cmdRow(`~/.local/bin/${runCmd(a.handle)}`)] : []));
   }

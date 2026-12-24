@@ -23,6 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import sk_sign  # noqa: E402
 from mock_hub import EDGE, State, make_handler  # noqa: E402
 
 SOURCE = (HERE.parent / "botdle.py").read_text()
@@ -99,6 +100,7 @@ class HubState(State):
         self.down, self.down_for, self.extra_fields, self.seen = False, "", {}, []
         self.on_register = None     # called with the version that registers
         self.refused = {}           # event id -> (status, body) for every reply to it
+        self.no_failed = {}         # and for every report that it failed
         make = make_handler(self)
         st = self
 
@@ -116,6 +118,8 @@ class HubState(State):
                 answer = st.refused.get(self.sent.get("reply_to_event_id")) if self.command == "POST" else None
                 if self.command == "POST" and len(self.sent.get("body") or "") > 32000:
                     answer = (500, {"error": "internal_error", "message": "internal error"})     # as the hub does
+                if self.command == "POST" and self.sent.get("state") == "failed":
+                    answer = st.no_failed.get(int(self.path.split("/")[3]))
                 if answer:
                     self._send(*answer)
                 return not answer and super()._auth()
@@ -278,6 +282,8 @@ NOT_NOW = (409, {"error": "conflict", "message": "message key x is missing or is
 GONE = (404, {"error": "not_found", "message": "event not found"})
 GOOD, KEY = key("good")
 OTHER, _ = key("other")
+SK = TMP / "sk.pem"
+SK_KEY = sk_sign.new_key(SK)
 BROKEN = ("def main(argv=None):\n", "def main(argv=None):\n    sys.exit(5)\n")
 RUN = "    def run(self):\n        if self.register("
 RAISES = (RUN, RUN.replace("        if", "        if not self.trial:\n            raise KeyError('boom')\n        if", 1))
@@ -425,7 +431,7 @@ def exit_0_without_proof(m, ok):
     ok("is a failed trial", until(lambda: m.state().get("failed") == {NEW: "start"}) and m.prog.read_bytes() == before, m.state())
 
 
-@scenario()
+@scenario(consts=dict(FAST, CHECK_EVERY="(900, 900)"))
 def file_changed_during_the_trial(m, ok):
     mine = m.build(NOW) + b"# changed by hand\n"
     m.release.body = sign(m.build(NEW), GOOD)
@@ -434,6 +440,8 @@ def file_changed_during_the_trial(m, ok):
     p = m.start()
     ok("the file changed by hand stays", until(lambda: "不換檔" in m.log()) and m.prog.read_bytes() == mine and p.poll() is None)
     ok("and the version is not marked as failed", not m.state()["failed"], m.state())
+    time.sleep(1.5)
+    ok("and the bot doesn't start again", m.log().count(f"PID {p.pid} ") == 1 and len(m.ask("@echo hi")) == 1)
     m.hubs["one"].on_register = None
 
 
@@ -787,8 +795,8 @@ def switched_off(m, ok):
     until(lambda: hub.caps())
     a = m.ask("/update")
     time.sleep(1.5)
-    ok("nothing is fetched and /update names the command to switch it on",
-       r.returncode == 0 and m.release.hits == 0 and len(a) == 1 and "~/.local/bin/botdle auto-update on" in a[0], a)
+    ok("nothing is fetched and /update names the commands to update once and to switch it on", r.returncode == 0 and m.release.hits == 0
+       and len(a) == 1 and "`~/.local/bin/botdle update`" in a[0] and "`~/.local/bin/botdle auto-update on`" in a[0], a)
     ok("reported", hub.caps()[-1] == "update_manual:off", hub.caps())
     r = m.cmd("auto-update")
     ok("status says so", r.returncode == 0 and NOW in r.stdout and "關" in r.stdout, r.stdout + r.stderr)
@@ -842,7 +850,7 @@ def elsewhere(m, ok):
     by_hand(m, ok, "elsewhere")
     r = m.ask("/update")
     ok("/update names the command that updates this file, without its path", len(r) == 1 and "`python3 botdle.py update`" in r[0]
-       and "資料夾" in r[0] and "install.sh" not in r[0] and str(m.home) not in r[0], r)
+       and "資料夾" in r[0] and "connect" in r[0] and "改用 run" in r[0] and "install.sh" not in r[0] and str(m.home) not in r[0], r)
     (m.dir / "run-one.sh").write_text("")
     ok("with a run script it is a managed install", until(lambda: m.version() == NEW))
 
@@ -928,6 +936,14 @@ def refused_messages(m, ok):
         hub.refused[e] = answer
         ok(f"{what}: later messages are answered in the same process", len(m.ask("@echo later", timeout=20)) == 1 and p.poll() is None)
         ok(f"{what}: it is logged and finished", f"事件 {e}" in m.log() and not hub.replies(e) and until(lambda: not m.pending(), 5))
+        told = [b for _, path, b in hub.edge_calls if path == f"/v1/events/{e}/status" and b["state"] == "failed"]
+        ok(f"{what}: the hub is told that it failed, and why", hub.events[e]["state"] == "failed" and len(told) == 1
+           and told[0]["reason"] == ("permission_denied" if what == "403" else "other") and answer[1]["message"] in told[0]["detail"]["message"], told)
+    for what, answer in (("refused", GONE), ("a server error", (500, {"error": "internal_error", "message": "internal error"}))):
+        e = hub.post_human("@echo refused")
+        hub.refused[e], hub.no_failed[e] = FORBIDDEN, answer
+        ok(f"a report that is {what} is only logged", len(m.ask("@echo later", timeout=20)) == 1 and p.poll() is None
+           and "回報" in m.log().split(f"放棄事件 {e}")[-1] and until(lambda: not m.pending(), 5))
     e = hub.post_human("@echo refused for now")
     for what, answer in (("a 403 that is not the hub's", (403, {"nothing": "of the hub's"})), ("a 409", NOT_NOW)):
         hub.refused[e] = answer
@@ -938,6 +954,13 @@ def refused_messages(m, ok):
     hub.refused[e] = FORBIDDEN
     p = m.start()
     ok("one left by an earlier start is dropped too", len(m.ask("@echo later", timeout=20)) == 1 and p.poll() is None)
+    e = hub.post_human("@echo refused")
+    hub.no_failed[e] = (401, {"error": "unauthorized", "message": "revoked"})
+    hub.refused[e] = FORBIDDEN
+    until(lambda: p.poll() is not None, 10)
+    ok("a credential found revoked by the report ends the bot, and the message is finished", p.poll() == 3 and not m.pending(), p.poll())
+    p = m.start()
+    until(lambda: len(m.ask("@echo later")) == 1)
     hub.revoked = True
     until(lambda: p.poll() is not None, 10)
     ok("a revoked credential still ends the bot", p.poll() == 3, p.poll())
@@ -1017,7 +1040,8 @@ def very_long_reply(m, ok):
     f.write_text("print('長' * 33000)\n")
     p = m.start("one", "--command", f"{sys.executable} {f}")
     r = m.ask("@echo x", timeout=20)
-    ok("is cut to what the hub takes", len(r) == 1 and len(r[0]) == 32000 and r[0].endswith("長…") and p.poll() is None, [len(x) for x in r])
+    ok("is cut to what the hub takes, and says so", len(r) == 1 and len(r[0]) == 32000 and r[0].endswith("長（太長，後面省略）")
+       and p.poll() is None, [(len(x), x[-20:]) for x in r])
 
 
 @scenario()
@@ -1121,7 +1145,8 @@ def newer_file_put_there_by_hand(m, ok):
     until(lambda: m.release.hits >= hits + 3)
     ok("is not replaced by an older release", m.version() == NEWER and m.trials(NEW) == 0 and p.poll() is None)
     r = m.ask("/update")
-    ok("not by /update either", len(r) == 1 and NEWER in r[0] and m.version() == NEWER and m.trials(NEW) == 0, r)
+    ok("not by /update either, which names the command", len(r) == 1 and NEWER in r[0] and "`~/.local/bin/botdle update`" in r[0]
+       and "install.sh" not in r[0] and m.version() == NEWER and m.trials(NEW) == 0, r)
 
 
 @scenario(bots=("one", "two"))
@@ -1244,15 +1269,349 @@ def failed_version_that_works_now(m, ok):
     ok("is no longer marked as failed", until(lambda: m.on(p, NEW)) and not m.state()["failed"] and not m.state()["problem"], m.state())
 
 
+# A bot follows an update of its own accord only after 15 minutes here.
+HAND = dict(LATER, FOLLOW_AFTER="(900, 900)")
+
+
+def update(m, **env):
+    """`botdle update`. install.sh would make it fail."""
+    m.env.update(BOTDLE_INSTALL_URL="http://127.0.0.1:9/install.sh", **env)
+    return m.cmd("update")
+
+
+def said(r, code, *words):
+    out = r.stdout + r.stderr
+    return r.returncode == code and all(w in out for w in words) and "Traceback" not in out
+
+
+@scenario(bots=("one", "two"), consts=HAND)
+def update_command(m, ok):
+    m.cmd("auto-update", "off")
+    old = m.prog.read_bytes()
+    a, b = m.start("one"), m.start("two")
+    until(lambda: "已上線" in m.log("one") and "已上線" in m.log("two"))
+    m.release.body = sign(m.build(NEW), GOOD)
+    m.set_state(failed={NEW: "crash"}, problem={"version": NEW, "code": "crash"})
+    r = update(m)
+    ok("installs the signed release, also with automatic updates off", said(r, 0, NOW, NEW, "connect", "run")
+       and m.prog.read_bytes() == m.build(NEW) and m.prog.stat().st_mode & 0o777 == 0o755, r.stdout + r.stderr)
+    st = m.state()
+    ok("keeps the previous file, notes what it installed and forgets that it failed", (m.dir / "botdle.py.old").read_bytes() == old
+       and st["installed"] == {"version": NEW, "sha256": hashlib.sha256(m.build(NEW)).hexdigest()} and not st["failed"] and not st["problem"], st)
+    ok("running bots go on as it, each in its own process", until(lambda: m.on(a, NEW, "one") and m.on(b, NEW, "two")))
+    ok("after one trial each, and they answer", m.trials(NEW, "one") == m.trials(NEW, "two") == 1
+       and len(m.ask("@echo a", "one")) == len(m.ask("@echo b", "two")) == 1)
+    r = update(m)
+    time.sleep(1.5)
+    ok("run again it says so and nothing is tried", said(r, 0, "已是最新", NEW) and m.trials(NEW, "one") == 1 and m.on(a, NEW, "one"), r.stdout + r.stderr)
+    ok("nothing temporary is left", not [f for f in m.dir.iterdir() if f.name.startswith(".botdle-")], list(m.dir.iterdir()))
+
+
+@scenario(consts=dict(LATER, FOLLOW_AFTER="(0.1, 0.2)"))
+def update_command_for_a_file_that_is_there(m, ok):
+    m.cmd("auto-update", "off")
+    p = m.start()
+    until(lambda: "已上線" in m.log())
+    m.prog.write_bytes(m.build(NEW))
+    m.set_state(installed={"version": NEW, "sha256": hashlib.sha256(m.prog.read_bytes()).hexdigest()})
+    time.sleep(2)
+    ok("switched off, a bot follows nothing by itself", m.trials(NEW) == 0 and p.poll() is None)
+    m.release.body = sign(m.build(NEW), GOOD)
+    r = update(m)
+    ok("until the owner runs the command", said(r, 0, "已是最新", NEW) and until(lambda: m.on(p, NEW)) and m.trials(NEW) == 1, r.stdout + r.stderr)
+
+
+@scenario(folder="somewhere", consts=HAND)
+def update_command_elsewhere(m, ok):
+    m.release.body = sign(m.build(NEW), GOOD)
+    p = m.start()
+    until(lambda: m.hubs["one"].caps())
+    r = update(m)
+    ok("the bot goes on as the new version", said(r, 0, NEW) and until(lambda: m.on(p, NEW)) and len(m.ask("@echo hi")) == 1, r.stdout + r.stderr)
+    m.release.body = sign(m.build(NEWER), GOOD)
+    m.set_state(next_check=time.time())
+    time.sleep(1.5)
+    ok("and looks for nothing by itself", m.release.hits == 1 and m.version() == NEW and m.on(p, NEW), m.release.hits)
+
+
+@scenario(bots=("one", "two"), consts=HAND)
+def update_command_with_a_version_one_bot_cannot_run(m, ok):
+    picky = ("    prof = load_profile(a.profile)\n    caps_saved",
+             "    prof = load_profile(a.profile)\n    if a.profile == 'two' and not (Path.home() / 'fixed').exists():\n        raise SystemExit(4)\n    caps_saved")
+    m.cmd("auto-update", "off")
+    before = m.prog.read_bytes()
+    a = m.start("one")
+    until(lambda: "已上線" in m.log("one"))
+    m.release.body = sign(m.build(NEW, picky), GOOD)
+    b = m.start("two", *m.script(4))
+    until(lambda: "已上線" in m.log("two"))
+    e = m.hubs["two"].post_human("@echo busy")
+    until(lambda: m.hubs["two"].events[e]["state"] == "processing")
+    for n in (1, 2):
+        r = update(m)
+        ok(f"run {n}: the first bot takes it", said(r, 0, NEW) and until(lambda: m.log("one").count(f"PID {a.pid} botdle-py/{NEW} bot") == n), r.stdout + r.stderr)
+        ok(f"run {n}: the second one can't, so the file goes back", until(lambda: m.state().get("failed") == {NEW: "start"})
+           and m.prog.read_bytes() == before and b.poll() is None, m.state())
+        ok(f"run {n}: and the first bot with it", until(lambda: m.log("one").count(f"PID {a.pid} botdle-py/{NOW} bot") == n + 1))
+        time.sleep(1.5)
+        ok(f"run {n}: nothing goes round", m.trials(NEW, "one") == m.trials(NEW, "two") == n and m.version() == NOW)
+        # Busy again, so that the first bot has it before the second tries.
+        e2 = m.hubs["two"].post_human("@echo busy")
+        until(lambda: m.hubs["two"].events[e2]["state"] == "processing")
+    (m.home / "fixed").write_text("")
+    update(m)
+    ok("run 3, with the cause gone: both go on as it", until(lambda: m.on(b, NEW, "two"))
+       and m.log("one").count(f"PID {a.pid} botdle-py/{NEW} bot") == 3)
+    time.sleep(1.5)
+    ok("run 3: and stay, going back with another bot was no crash", m.version() == NEW and not m.state()["failed"]
+       and m.log("one").count(f"PID {a.pid} botdle-py/{NOW} bot") == 3, m.state())
+    ok("messages have one reply each", until(lambda: len(m.hubs["two"].replies(e)) == len(m.hubs["two"].replies(e2)) == 1))
+
+
+@scenario(ssh="/nonexistent/ssh-keygen", consts=HAND)
+def update_command_and_a_bot_without_ssh_keygen(m, ok):
+    path = m.env["PATH"]
+    (m.home / "empty").mkdir()
+    m.env["PATH"] = str(m.home / "empty")
+    p, hub = m.start(), m.hubs["one"]
+    until(lambda: hub.caps())
+    m.release.body = sign(m.build(NEW), GOOD)
+    r = update(m, PATH=path)
+    ok("the bot goes on as what the command checked", hub.caps()[-1] == "update_manual:tool" and said(r, 0, NEW)
+       and until(lambda: m.on(p, NEW)), (hub.caps(), r.stdout + r.stderr))
+
+
+@scenario(consts=HAND)
+def update_command_from_the_hermes_service(m, ok):
+    m.release.body = sign(m.build(NEW), GOOD)
+    r = update(m, XPC_SERVICE_NAME="app.botdle.hermes")
+    ok("checks the signature like any other", said(r, 0, NEW) and m.version() == NEW, r.stdout + r.stderr)
+
+
+@scenario(consts=HAND)
+def update_command_with_a_version_that_dies(m, ok):
+    m.cmd("auto-update", "off")
+    p = m.start()
+    until(lambda: "已上線" in m.log())
+    m.release.body = sign(m.build(NEW, DIES), GOOD)
+    update(m)
+    p.wait(20)
+    m.start().wait(20)
+    p = m.start()
+    ok("the third start goes back to the previous version", until(lambda: m.on(p, NOW)) and m.version() == NOW
+       and m.state()["failed"] == {NEW: "crash"}, m.state())
+    time.sleep(1.5)
+    ok("and it is not tried again", m.trials(NEW) == 1 and m.on(p, NOW))
+
+
+@scenario(consts=HAND)
+def update_command_run_by_the_bot(m, ok):
+    """An agent runs it while it answers: the answer comes first."""
+    f = m.home / "agent.py"
+    f.write_text("import os, subprocess, sys, time\n"
+                 f"r = subprocess.run([sys.executable, {str(m.prog)!r}, 'update'], capture_output=True, text=True)\n"
+                 "time.sleep(2)\nprint(bool(os.environ['BOTDLE_EVENT_ID']), r.returncode, r.stdout)\n")
+    m.release.body = sign(m.build(NEW), GOOD)
+    p, hub = m.start("one", "--command", f"{sys.executable} {f}"), m.hubs["one"]
+    until(lambda: hub.caps())
+    e = hub.post_human("@echo please update")
+    ok("the file is new and nothing is tried yet", until(lambda: m.version() == NEW) and m.trials(NEW) == 0 and not hub.replies(e))
+    ok("then the bot goes on as it", until(lambda: m.on(p, NEW)))
+    r = hub.replies(e)
+    ok("with one reply to the message", len(r) == 1 and r[0].startswith("True 0") and NEW in r[0] and m.trials(NEW) == 1, r)
+
+
+@scenario(consts=HAND)
+def update_command_and_a_long_trial(m, ok):
+    m.consts = dict(HAND, CHECK_EVERY="(900, 900)", TRIAL_TIME="2", TRIAL_MAX="4")
+    m.prog.write_bytes(m.build(NOW))
+    hub, events = m.hubs["one"], []
+    hub.on_register = lambda who: events.append(hub.post_human("@echo x")) if who == NEW and not events else None
+    p = m.start("one", *m.script(6))
+    until(lambda: hub.caps())
+    m.release.body = sign(m.build(NEW), GOOD)
+    update(m)
+    ok("a trial that proves nothing is not repeated at once", until(lambda: "試跑不算" in m.log()) and until(lambda: events and hub.replies(events[0]))
+       and not time.sleep(1.5) and m.trials(NEW) == 1 and not m.state()["failed"], m.state())
+    r = update(m)
+    ok("only when the owner asks again", said(r, 0, "已是最新") and until(lambda: m.on(p, NEW)) and m.trials(NEW) == 2, r.stdout + r.stderr)
+
+
+@scenario(consts=HAND)
+def update_command_and_single_runs(m, ok):
+    m.release.body = sign(m.build(NEW), GOOD)
+    first = m.hubs["one"].post_human("@echo x")
+    p = m.start("one", *m.script(3), "--once")
+    until(lambda: m.hubs["one"].events[first]["state"] == "processing")
+    r = update(m)
+    ok("installs the version", said(r, 0, NEW, "--once", "listen"), r.stdout + r.stderr)
+    p.wait(20)
+    ok("a run that is at work ends as usual and tries nothing", p.returncode == 0 and m.trials(NEW) == 0 and len(m.hubs["one"].replies(first)) == 1)
+    e = m.hubs["one"].post_human("@echo hi")
+    r = m.cmd("run", "--profile", "one", "--echo", "--once")
+    ok("the next --once is the new version", r.returncode == 0 and f"botdle-py/{NEW} bot" in r.stdout and len(m.hubs["one"].replies(e)) == 1, r.stdout)
+    r = m.cmd("listen", "--profile", "one", "--minutes", "0")
+    ok("and so is the next listen", r.returncode == 0 and (NEW, "/v1/register") in m.hubs["one"].seen[-4:], m.hubs["one"].seen[-6:])
+
+
+@scenario(folder="somewhere", consts=HAND)
+def update_command_and_connect(m, ok):
+    hub = m.hubs["one"]
+    hub.pairings["bdd_x"] = {"status": "approved"}
+    m.release.body = sign(m.build(NEW), GOOD)
+    p = m.start("one", "bdd_x", "--hub", hub.base, "--echo", cmd="connect")
+    until(lambda: hub.caps())
+    for what in ("elsewhere", "managed"):
+        r = update(m)
+        time.sleep(2)
+        ok(f"{what}: a bot started by connect goes on as it is", said(r, 0, NEW, "connect") and m.version() == NEW and m.trials(NEW) == 0
+           and p.poll() is None and len(m.ask("@echo hi")) == 1)
+        (m.dir / "run-one.sh").write_text("")
+
+
+@scenario(consts=HAND)
+def update_command_and_a_program_that_imports_this_one(m, ok):
+    """It can't be started again as botdle.py."""
+    f = m.home / "mine.py"
+    f.write_text(f"import sys\nsys.path.insert(0, {str(m.dir)!r})\nimport botdle\nsys.exit(botdle.main())\n")
+    with open(m.home / "one.log", "a") as out:
+        p = subprocess.Popen([sys.executable, "-B", str(f), "run", "--profile", "one", "--echo", "--wait", "0", "--interval", "0.2"],
+                             env=m.env, stdout=out, stderr=out)
+    m.procs.append(p)
+    until(lambda: m.hubs["one"].caps())
+    m.release.body = sign(m.build(NEW), GOOD)
+    update(m)
+    time.sleep(2)
+    ok("goes on as it is", m.version() == NEW and m.trials(NEW) == 0 and p.poll() is None and len(m.ask("@echo hi")) == 1)
+
+
+@scenario(bots=("one", "two"), consts=dict(LATER, FOLLOW_AFTER="(0.5, 1)", CHECK_EVERY="(900, 900)"))
+def automatic_update_after_the_command(m, ok):
+    a, b = m.start("one"), m.start("two")
+    until(lambda: "已上線" in m.log("one") and "已上線" in m.log("two"))
+    m.release.body = sign(m.build(NEW), GOOD)
+    update(m)
+    until(lambda: m.on(a, NEW, "one") and m.on(b, NEW, "two"))
+    m.release.body = sign(m.build(NEWER), GOOD)
+    m.set_state(next_check=time.time())
+    ok("one bot installs it and the other follows", until(lambda: m.on(a, NEWER, "one") and m.on(b, NEWER, "two")) and m.release.hits == 2, m.state())
+
+
+@scenario(consts=HAND)
+def update_command_that_installs_nothing(m, ok):
+    before = m.prog.read_bytes()
+    good = sign(m.build(NEW), GOOD)
+    slow = m.home / "slow-ssh-keygen"
+    slow.write_text("#!/bin/sh\ncase \"$*\" in *allowed*) exec sleep 20;; esac\nexec /usr/bin/ssh-keygen \"$@\"\n")
+    slow.chmod(0o755)
+
+    def refuses(what, body, *words, install=False):
+        m.release.body = body
+        here = m.prog.read_bytes()
+        r = update(m)
+        ok(what, said(r, 1, *words) and ("install.sh | " in r.stdout + r.stderr) == install and m.prog.read_bytes() == here
+           and not (m.dir / "botdle.py.old").exists() and not m.state().get("installed"), (r.returncode, r.stdout + r.stderr))
+    refuses("a bad signature: ask who publishes it, no command", sign(m.build(NEW), OTHER), "簽章不對", "確認")
+    refuses("a program that doesn't run", sign(m.build(NEW, BROKEN), GOOD), "不能執行")
+    m.release.missing = True
+    refuses("no release file: look at the connection", good, "抓不到", "連")
+    m.release.missing = False
+    with open(m.dir / ".auto-update.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        refuses("another update is running", good, "正在更新")
+    m.dir.chmod(0o555)
+    refuses("a folder it can't write to", good, "寫不進去")
+    m.dir.chmod(0o755)
+    r = update(m)
+    m.release.body = sign(m.build(OLD), GOOD)
+    m.prog.write_bytes(before)
+    r = update(m)
+    ok("an older release is not installed, and the file here is not called the newest", said(r, 0, NOW, OLD, "沒有換檔", "沒有經過驗章")
+       and "已是最新" not in r.stdout and m.prog.read_bytes() == before, r.stdout + r.stderr)
+    (m.dir / "botdle.py.old").unlink()
+    m.set_state(installed={})
+    m.ssh = str(slow)
+    m.prog.write_bytes(m.build(NOW, SHORT_CHECK))
+    refuses("a signature check that takes too long", good, "驗章逾時")
+    (m.home / "empty").mkdir()
+    m.ssh, m.env["PATH"] = "/nonexistent/ssh-keygen", str(m.home / "empty")
+    m.prog.write_bytes(m.build(NOW))
+    refuses("no ssh-keygen: the reason and the line with install.sh", good, "ssh-keygen", install=True)
+
+
+SHORT_CHECK = ('f"{d}/sig"], input=program, capture_output=True, timeout=60)', 'f"{d}/sig"], input=program, capture_output=True, timeout=1)')
+
+
+@scenario(folder="clone/connector")
+def update_command_in_a_clone(m, ok):
+    (m.home / "clone" / ".git").mkdir()
+    r = update(m)
+    ok("names git, and leaves the clone alone", said(r, 2, "git pull --ff-only") and m.release.hits == 0 and not m.shared.exists(), r.stdout + r.stderr)
+
+
+@scenario(consts=dict(FAST, CHECK_EVERY="(0.5, 0.6)", SAME_ANSWER="0"))
+def signature_check_that_takes_too_long(m, ok):
+    slow = m.home / "slow-ssh-keygen"
+    slow.write_text("#!/bin/sh\ncase \"$*\" in *allowed*) [ -e \"$HOME/fast\" ] || exec sleep 20;; esac\nexec /usr/bin/ssh-keygen \"$@\"\n")
+    slow.chmod(0o755)
+    m.ssh = str(slow)
+    m.prog.write_bytes(m.build(NOW, SHORT_CHECK))
+    m.release.body = sign(m.build(NEW, SHORT_CHECK), GOOD)
+    p, hub = m.start(), m.hubs["one"]
+    ok("in the background it is logged, and tried again", until(lambda: m.release.hits >= 3) and "驗章逾時" in m.log() and p.poll() is None)
+    sent = {b["capabilities"][-1] for _, path, b in hub.edge_calls if path == "/v1/register"}
+    ok("and not reported as a bad signature", sent == {"auto_update"} and not m.state()["problem"], (sent, m.state()))
+    e = hub.post_human("/update")
+    ok("/update is answered with the reason", until(lambda: hub.replies(e)) and hub.events[e]["state"] == "replied"
+       and all(w in hub.replies(e)[0] for w in ("驗章逾時", NOW, "照常使用", "自動再試")) and "`" not in hub.replies(e)[0], hub.replies(e))
+    hits = m.release.hits
+    m.set_state(problem={"version": "", "code": "signature"})
+    until(lambda: m.release.hits >= hits + 3)
+    ok("a bad signature found before stays reported", m.state()["problem"] == {"version": "", "code": "signature"}, m.state())
+    (m.home / "fast").write_text("")
+    ok("when it is quick again the version is installed", until(lambda: m.on(p, NEW)))
+
+
+@scenario(keys=[SK_KEY])
+def security_key(m, ok):
+    data = m.build(NEW)
+    p = refused(m, ok, sk_sign.sign(SK, data) + data + b"# more\n")
+    m.release.body = sk_sign.sign(SK, data) + data
+    ok("a signature by the security key is accepted", until(lambda: m.on(p, NEW)) and m.prog.read_bytes() == data)
+
+
+def either_key(m, ok, keys):
+    """RELEASE_KEYS as while a key is being replaced: both sign."""
+    m.keys = keys
+    m.prog.write_bytes(m.build(NOW))
+    data = m.build(NEW)
+    m.release.body = sk_sign.sign(SK, data) + data
+    p = m.start()
+    ok("signed by the security key", until(lambda: m.on(p, NEW)))
+    m.release.body = sign(m.build(NEWER), GOOD)
+    ok("signed by the other key", until(lambda: m.on(p, NEWER)))
+
+
+@scenario()
+def security_key_first(m, ok):
+    either_key(m, ok, [SK_KEY, KEY])
+
+
+@scenario()
+def security_key_second(m, ok):
+    either_key(m, ok, [KEY, SK_KEY])
+
+
 @scenario()
 def on_windows(m, ok):
     """Without fcntl the module still loads and says that updates are by hand."""
     code = ("import sys; sys.modules['fcntl'] = None; sys.path.insert(0, sys.argv[1]); import botdle; "
             "c = botdle.Connector('http://h', 't', 'one', botdle.echo_handler, capabilities=['echo']); "
             "c.updates = botdle.AutoUpdate(c); sys.platform = 'win32'; print(c._hello()['capabilities']); c.updates.idle(); "
-            "print(c.updates.answer())")
+            "print(c.updates.answer()); print('code', botdle.main(['update']))")
     r = subprocess.run([sys.executable, "-c", code, str(m.dir)], env=m.env, capture_output=True, text=True)
     ok("reported as platform", "['echo', 'os:windows', 'update_command', 'update_manual:platform']" in r.stdout, r.stdout + r.stderr)
+    ok("`botdle update` too", "code 2" in r.stdout and r.stdout.count("重新下載 botdle.py") == 2 and m.release.hits == 0, r.stdout + r.stderr)
     ok("/update says to download the file again", "重新下載 botdle.py" in r.stdout and "curl" not in r.stdout and "| sh" not in r.stdout, r.stdout + r.stderr)
 
 

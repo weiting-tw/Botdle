@@ -15,9 +15,11 @@
 # --autostart  keep it running and start it at login (macOS launchd or Linux
 #              systemd --user). Without it, the bot runs only when you start it.
 #
-# To update later, run it without a code (or `botdle update`): it replaces
-# botdle.py and restarts the background services. The credentials and the
-# run-<handle>.sh files stay as they are, so no new connect code is needed.
+# To update later, run it without a code: it replaces botdle.py and restarts
+# the background services. The credentials and the run-<handle>.sh files stay
+# as they are, so no new connect code is needed. `botdle update` does the same
+# only while the program has no release key; with one it installs the signed
+# release instead.
 # Run by a bot while it answers a message, it restarts the services once every
 # bot on the machine has finished.
 #

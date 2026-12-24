@@ -214,11 +214,23 @@ key is in `botdle.py` and a release has been published. By hand, on the bot's
 machine:
 
 ```bash
+~/.local/bin/botdle update
+```
+
+With a release key in the installed connector, this installs the signed release
+after checking the signature. No service is restarted: each running bot switches
+to it when idle, after finishing the reply it is on, even if it was run by a bot
+while answering. A connector without a key does what the install line does:
+
+```bash
 curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh
 ```
 
-(or `botdle update`). The bot stays connected. The web page shows 「有新版」 on
-a bot whose connector is older than the one on `main`. Which setups update by
+That line, for a first install and every rerun, takes `botdle.py` from `main`
+without a signature check and restarts the background services. The bot stays
+connected. The web page shows 「有新版」 on a bot that is behind what it updates
+from: the published release, or `main` for install.sh, git and a fresh
+download. Which setups update by
 themselves, how releases are signed and published (`sh connector/release.sh`)
 and how to turn it off: [docs/auto-update.md](docs/auto-update.md) (繁體中文).
 
@@ -605,7 +617,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
-| `.github/workflows/` | Runs six of the connector tests on every pull request |
+| `.github/workflows/` | Runs seven of the connector tests on every pull request |
 
 ### Languages
 
@@ -643,12 +655,12 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
-python3 connector/tests/test_release.py                   # 43 checks, offline (signing and publishing a release)
-python3 connector/tests/test_auto_update.py               # 262 checks, offline (signed releases, self-update, going back)
+python3 connector/tests/test_release.py                   # 55 checks, offline (signing and publishing a release)
+python3 connector/tests/test_auto_update.py               # 348 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
-node connector-update.test.mjs                                  # 73 checks: the connector's update state on the page, and asking a bot to update
+node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)

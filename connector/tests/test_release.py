@@ -3,7 +3,8 @@
     python3 connector/tests/test_release.py
 
 Every key is made in a temp folder for the run. HOME and the git config point
-there too, so no real key, agent or remote is touched.
+there too, so no real key, agent or remote is touched. A security key is stood
+in for by sk_sign.py, behind a fake signing ssh-keygen.
 """
 import os
 import re
@@ -13,8 +14,13 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+import sk_sign  # noqa: E402  (next to this file)
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 RELEASE = ROOT / "connector" / "release.sh"
+# The one the bots check with (SSH_KEYGEN in botdle.py).
+SYSTEM_KEYGEN = "/usr/bin/ssh-keygen" if os.access("/usr/bin/ssh-keygen", os.X_OK) else "ssh-keygen"
 results = []
 
 
@@ -70,7 +76,7 @@ def main():
         sig, content = blob[:blob.index(end) + len(end)], blob[blob.index(end) + len(end):]
         (tmp / "sig").write_bytes(sig)
         (tmp / "allowed").write_text(f'botdle-release namespaces="botdle-connector" {signer}\n')
-        r = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(tmp / "allowed"), "-I", "botdle-release",
+        r = subprocess.run([SYSTEM_KEYGEN, "-Y", "verify", "-f", str(tmp / "allowed"), "-I", "botdle-release",
                             "-n", "botdle-connector", "-s", str(tmp / "sig")], input=content, capture_output=True)
         return r.returncode == 0 and content == body.encode()
 
@@ -247,6 +253,72 @@ def main():
     check("a release that doesn't read back isn't recorded", baseline() != git("rev-parse", "HEAD"), baseline())
     check("it reads the release back and reports when the remote differs",
           r.returncode != 0 and "讀回" in out and "已發佈" not in out, out)
+
+    # A security key: only the ssh-keygen named for signing can sign with it.
+    hook.unlink()
+    pem = keys / "sk.pem"
+    sk_public = sk_sign.new_key(pem)
+    calls, wrong, edits = tmp / "signer-calls", tmp / "sign-wrong", tmp / "sign-edited"
+    signer = tmp / "signer" / "ssh-keygen"     # not on PATH
+    signer.parent.mkdir()
+    signer.write_text(f"""#!{sys.executable}
+import os, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+import sk_sign
+args = sys.argv[1:]
+with open({str(calls)!r}, "a") as f:
+    f.write(" ".join(args) + "\\n")
+if args[:2] != ["-Y", "sign"]:
+    sys.exit(1)
+if os.path.exists({str(edits)!r}):
+    with open(args[-1], "ab") as f:
+        f.write(b"# added by the signing tool\\n")
+data = Path(args[-1]).read_bytes() + (b"x" if os.path.exists({str(wrong)!r}) else b"")
+Path(args[-1] + ".sig").write_bytes(sk_sign.sign(Path(args[args.index("-f") + 1]), data))
+""")
+    signer.chmod(0o755)
+    both = (public, sk_public)
+    publish_main(source("0.18.0", release_keys=both), "Trust a security key")
+    r, out = release()
+    check("the release that adds the security key is signed with the old one",
+          r.returncode == 0 and verified(released(), source("0.18.0", release_keys=both)), out)
+
+    publish_main(source("0.19.0", release_keys=both), "Sign with the security key")
+    missing, plain = tmp / "nowhere" / "ssh-keygen", tmp / "not-executable"
+    plain.write_text("")
+    for name, path in (("a signing ssh-keygen that isn't there", missing),
+                       ("a signing ssh-keygen that can't be run", plain),
+                       ("a folder as the signing ssh-keygen", signer.parent)):
+        refused(name, "不能執行", sign_key=pem, BOTDLE_SIGN_KEYGEN=str(path))
+    r, out = release(sign_key=pem, BOTDLE_SIGN_KEYGEN=str(missing))
+    check("it stops before it starts signing", "簽章中" not in out, out)
+    wrong.touch()
+    refused("a signing tool that signs other bytes", "驗章沒有通過", sign_key=pem, BOTDLE_SIGN_KEYGEN=str(signer))
+    wrong.unlink()
+    edits.touch()
+    refused("a signing tool that edits the file and then signs it", "簽章工具改過要發佈的檔",
+            sign_key=pem, BOTDLE_SIGN_KEYGEN=str(signer))
+    edits.unlink()
+    calls.write_text("")
+    git("config", "botdle.signkeygen", str(missing))       # the environment comes first
+    r, out = release(sign_key=pem, BOTDLE_SIGN_KEYGEN=str(signer))
+    check("BOTDLE_SIGN_KEYGEN signs, before git config",
+          r.returncode == 0 and verified(released(), source("0.19.0", release_keys=both), sk_public), out)
+    check("the prompt covers passphrase, security key and Touch ID",
+          all(w in out for w in ("金鑰檔密碼", "安全金鑰", "Touch ID")), out)
+
+    publish_main(source("0.20.0", release_keys=both), "Sign as git config says")
+    refused("a git config path that isn't there", "不能執行", sign_key=pem)
+    git("config", "botdle.signkeygen", "~/signer/ssh-keygen")      # HOME is tmp
+    r, out = release(sign_key=pem)
+    check("git config botdle.signkeygen signs, ~ expanded",
+          r.returncode == 0 and verified(released(), source("0.20.0", release_keys=both), sk_public), out)
+    used = calls.read_text().splitlines()
+    check("the signing ssh-keygen only signs; checking is left to the system one",
+          len(used) == 2 and all(c.startswith("-Y sign ") for c in used), used)
+    git("config", "--unset", "botdle.signkeygen")
 
     found = re.findall(r"\$\w+(?=[^\x00-\x7f])", RELEASE.read_text(), re.A)
     check("no $NAME touches a non-ASCII character (macOS sh reads it as part of the name)", not found, found)

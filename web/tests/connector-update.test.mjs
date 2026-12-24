@@ -41,7 +41,10 @@ bot("crash", ["os:linux", "update_command", "update_failed:0.9.5:crash"]);
 bot("start", NEW("update_failed::start"));
 bot("sig", NEW("update_failed:0.10.0:signature"));
 bot("fine", NEW("update_failed:0.10.0:download"), { version: "0.10.0" });
-bot("off", NEW("update_manual:off"), { version: "0.10.0" });
+bot("off", NEW("update_manual:off"));
+// At the published version, though main is ahead.
+for (const [h, cap] of [["offcur", "update_manual:off"], ["connectcur", "update_manual:connect"], ["elsecur", "update_manual:elsewhere"]]) bot(h, NEW(cap), { version: "0.10.0" });
+for (const [h, cap] of [["toolcur", "update_manual:tool"], ["clonecur", "update_manual:clone"], ["wincur", "update_manual:platform"]]) bot(h, NEW(cap), { version: "0.10.0" });
 bot("clone", NEW("update_manual:clone"));
 bot("connect", NEW("update_manual:connect"));
 bot("elsewhere", NEW("update_manual:elsewhere"));
@@ -132,6 +135,7 @@ const mine = () => block()?.querySelector(".self");
 const folded = () => mine()?.tagName === "DETAILS";
 const pill = (h) => row(h).textContent.includes("有新版");
 const CURL = "curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh";
+const UPDATE = "~/.local/bin/botdle update";
 
 if (NO_RELEASE) {
   await open("crash");
@@ -147,6 +151,12 @@ if (NO_RELEASE) {
   await open("behind404");
   check("and still shown for one behind main, without claiming main's number", pill("behind404") && text().includes("有新版") && !text().includes("有新版 0"), text());
   const reads = () => fetched.filter((u) => u === RELEASE).length, reread = async () => { sub.status("SUBSCRIBED"); await wait(400); };
+  for (const h of ["off", "connect", "elsewhere"]) {
+    await open(h);
+    check(`release unreadable: ${h} updates from the release, so nothing is claimed`, !pill(h) && !block(), text());
+  }
+  await open("tool");
+  check("and tool, which updates from main, is still told", pill("tool") && text().includes("有新版 0.11.0"), text());
   releaseGone = false; await reread();
   check("an unreadable release is not fetched again at every reading", reads() === 1, reads());
   ahead = 11 * 60000; await reread(); await reread();
@@ -162,6 +172,17 @@ check("it updates itself: no to-do in the list", !pill("auto"), row("auto").text
 check("the sheet says there is nothing to do, against the published version", text().includes("有新版 0.10.0") && text().includes("幾小時內自己更新") && askBtn()?.textContent === "現在就更新" && folded(), text());
 await open("current");
 check("at the published version nothing shows, though main is ahead", !block() && !pill("current"), text());
+for (const h of ["offcur", "connectcur", "elsecur"]) {
+  await open(h);
+  check(`${h}: botdle update would change nothing, so no new version is shown`, !block() && !pill(h), text());
+}
+for (const h of ["toolcur", "clonecur", "wincur"]) {
+  await open(h);
+  check(`${h}: it updates from main, which is ahead`, pill(h) && text().includes("有新版 0.11.0"), text());
+}
+await open("auto");
+mine().open = true;
+check("by hand: botdle update, which the bot takes when idle", codes().join("|") === UPDATE && text().includes("閒置時") && !text().includes("重新啟動"), codes().join("|") + text());
 await open("git");
 check("a git service updates itself too, with no button", text().includes("自己更新") && !askBtn() && !pill("git"), text());
 
@@ -175,16 +196,19 @@ check("start: the Mac log, and it stayed where it was", text().includes("留在"
 await open("fine");
 check("a failure report on an up to date connector shows nothing", !block(), text());
 await open("off");
-check("manual connectors are compared with main", text().includes("有新版 0.11.0") && text().includes("關掉") && pill("off"), text());
-check("off: turn it on, or update by hand", codes().join("|") === `~/.local/bin/botdle auto-update on|${CURL}`, codes().join("|"));
+check("off: botdle update works, so it is compared with the release", text().includes("有新版 0.10.0") && text().includes("關掉") && pill("off"), text());
+check("off: turn it on, or update by hand", codes().join("|") === `~/.local/bin/botdle auto-update on|${UPDATE}` && text().includes("閒置時"), codes().join("|") + text());
 await open("clone");
 check("clone: git pull", codes().join("|") === "git pull --ff-only", codes().join("|"));
 await open("connect");
-check("connect: the usual line, then stop it and start it with run, keeping its options", codes().join("|") === `${CURL}|~/.local/bin/botdle run --profile connect`
+check("connect: botdle update, then stop it and start it with run, keeping its options", codes().join("|") === `${UPDATE}|~/.local/bin/botdle run --profile connect`
   && text().includes("停掉它") && text().includes("--command") && text().includes("--handler") && !text().includes("重新啟動 bot"), codes().join("|") + text());
 check("connect: the first line only updates the program, it restarts nothing", text().includes("執行這行更新程式，不用新的連線碼") && !text().includes("更新並重新啟動"), text());
 await open("elsewhere");
-check("elsewhere: update where the file is", codes().join("|") === "python3 botdle.py update" && text().includes("~/.botdle"), codes().join("|"));
+check("elsewhere: update where the file is", codes().join("|") === "python3 botdle.py update" && text().includes("~/.botdle") && text().includes("閒置時"), codes().join("|") + text());
+check("elsewhere: one started with connect is stopped and started with run", text().includes("用 connect 啟動的要停掉，改用 run 啟動"), text());
+await open("tool");
+check("tool: it can't check signatures, so install.sh, which restarts it", codes().join("|") === CURL && text().includes("更新並重新啟動") && text().includes("有新版 0.11.0"), codes().join("|") + text());
 await open("win");
 check("Windows: download the file again, no shell line", !codes().length && text().includes("botdle.py") && !text().includes("curl"), text());
 
@@ -198,10 +222,12 @@ check("then the button is replaced by when and where it was asked, and a toast s
 m = await sent("old");
 check("an old connector gets a request for its agent, in its first channel", m?.[1].channel_id === "ch2" && m[1].body.startsWith("@old ") && m[1].body.includes("0.11.0")
   && m[1].body.includes(CURL) && m[1].body.includes("綁定") && m[1].body.includes("主人") && m[1].body.includes("原因") && !m[1].body.includes("/update"), JSON.stringify(m));
-for (const h of ["off", "tool", "connect"]) {
-  m = await sent(h);
-  check(`${h}: /update would not work, so a request is sent`, m && !m[1].body.includes("/update") && m[1].body.includes(CURL), JSON.stringify(m));
-}
+m = await sent("off");
+check("off: /update would not work, so a request to run botdle update is sent", m && !m[1].body.includes("/update") && m[1].body.includes(UPDATE) && m[1].body.includes("0.10.0") && !m[1].body.includes("curl"), JSON.stringify(m));
+m = await sent("tool");
+check("tool: the request is for install.sh", m && !m[1].body.includes("/update") && m[1].body.includes(CURL) && m[1].body.includes("0.11.0"), JSON.stringify(m));
+m = await sent("connect");
+check("connect: the request is to run botdle update, then stop it and use run", m && !m[1].body.includes("/update") && m[1].body.includes(UPDATE) && m[1].body.includes("停掉") && m[1].body.includes(" run ") && !m[1].body.includes("curl"), JSON.stringify(m));
 m = await sent("elsewhere");
 check("elsewhere: the request is to update where the file is", m && m[1].body.includes("python3 botdle.py update") && !m[1].body.includes("curl") && !m[1].body.includes("/update"), JSON.stringify(m));
 await open("winnow");
@@ -237,7 +263,7 @@ for (const c of connectors) if (c.status === "connected") c.last_poll_at = c.las
 globalThis.__tick(); await wait(500);
 const notTaken = () => text().includes("有些 bot 不接受") && text().includes("安全做法");
 const failedThere = () => text().includes("它還沒更新成功，原因看它在 #general 的回覆") && text().includes("也可以在它的電腦上處理") && !text().includes("有些 bot");
-check("ten minutes later it says so by itself: after /update, the reason is in its reply", !folded() && failedThere() && codes().includes(CURL), text());
+check("ten minutes later it says so by itself: after /update, the reason is in its reply", !folded() && failedThere() && codes().join("|") === UPDATE && text().includes("閒置時"), text() + codes());
 check("and /update can be pressed again", askBtn()?.textContent === "再請它更新一次" && askBtn().classList.contains("primary"), askBtn()?.outerHTML);
 let n = inserts.length; askBtn()?.click(); await wait(80);
 check("which sends /update again and starts the ten minutes over", inserts.length === n + 1 && inserts.at(-1)[1].body === "@write /update" && !askBtn() && folded() && !text().includes("還沒更新"), text());
