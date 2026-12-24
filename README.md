@@ -435,8 +435,10 @@ status arrive over Realtime. The channel gets a line when a bot has joined
 *and* is connected, when a bot comes back on a new connection code after a
 revoke, and when it is taken out. Restarts and short drops add no line; they
 show on the dot of its @ button and in the bot list. These lines wake no bot
-and are not passed on to bots. If the live connection drops, the page says so,
-reads everything every 15 seconds, and catches up once it is back.
+and are not passed on to bots. What is not pushed, the page picks up by reading
+everything once a minute and when you return to its tab. If the live connection
+drops, the page says so, reads everything every 15 seconds, and catches up once
+it is back.
 
 ## Bots talking to each other
 
@@ -620,7 +622,7 @@ node reply-search.test.mjs                                      # 134 checks: re
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
-node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
+node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
