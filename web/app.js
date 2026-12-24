@@ -24,11 +24,14 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  unfolded: new Set(), // the long messages that were opened
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   ws: null, // what the open workspace sheet shows: the person's workspaces, names, links
+  newLink: null, // the invite link that was just made: its address is shown this once
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
-  drafts: new Map(), // by channel: { body, files, replyTo } left in the box, or that failed to go, while another one was open
+  outbox: [], // what was sent and is not among the messages yet, see send()
+  drafts: new Map(), // by channel: { body, files, replyTo } left in the box, or that was taken back, while another one was open
   reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
   deciding: new Set(), // approval ids whose answer is on its way: a row drawn again stays locked
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
@@ -42,7 +45,7 @@ const S = {
   // path, reused across re-renders so what is playing keeps playing.
   // broken: the paths of files this browser turned out not to show.
   icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
-  files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(), sending: false,
+  files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(),
 };
 // What the hub accepts (it checks again).
 const ATTACH_LIMIT = {
@@ -140,7 +143,7 @@ const ERRORS = [
   [/^join_rate_limited/, "err.invite.wait"],
   [/^bot_taken/, "err.bottaken"],
   [/^bot_audience/, "why.bot_audience"],
-  [/^too many open links/i, "err.links"],
+  [/^too many open invite links/i, "err.links"],
   [/signups? not allowed|signups? (is|are) disabled/i, "err.signup"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
@@ -151,6 +154,7 @@ const ERRORS = [
   [/at most 10 attachments/i, "err.toomany"],
   [/cannot post in this channel|policy for table "message_reactions"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
+  [/^no answer in time$/, "err.timeout"],
   [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
   [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
   [/too many attempts on this code/i, "err.codeused"],
@@ -270,7 +274,7 @@ function chainFor(msg) {
     groups.get(key).entries.push(l);
   }
   if (!groups.size) return null;
-  const box = el("div", { class: "chain" });
+  const bots = []; // one for each: its line, and the words that count it
   for (const g of groups.values()) {
     const agent = S.agents.find((a) => a.id === g.agentId);
     const conn = S.connectors.find((c) => c.id === g.connectorId);
@@ -292,9 +296,11 @@ function chainFor(msg) {
     if (terminal) {
       const code = REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
       cls = "fail"; icon = "✗"; summary = t("chain.failed", { state: stepLabel(terminal.state), why: t(`why.${code}`) });
-      if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
+      if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
+      } else if (terminal.reason_code === "not_in_channel" && agent && !managesChannel()) {
+        hint = t("chain.addit.ask");
       } else if (terminal.reason_code === "not_in_channel" && agent) {
         hint = el("span", {}, t("chain.addit"),
           el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
@@ -322,9 +328,23 @@ function chainFor(msg) {
     const more = el("details", { class: "more", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
       el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)), steps);
     if (S.openSteps.has(key)) more.open = true;
-    box.append(el("div", { class: `target ${cls}` }, more, hint ? el("div", { class: "hint" }, hint) : null));
+    const stuck = cls === "fail" || cls === "now stuck";
+    const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
+      : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
+    bots.push({ stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more, hint ? el("div", { class: "hint" }, hint) : null) });
   }
-  return box;
+  // Several bots that are fine: one line for them, which opens theirs. What failed or is
+  // stuck says why and what to do, so it is never put away, nor counted among them.
+  const quiet = bots.filter((b) => !b.stuck);
+  if (quiet.length < 2) return el("div", { class: "chain" }, bots.map((b) => b.line));
+  const counts = new Map();
+  for (const b of quiet) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
+  const key = `${msg.id}|all`;
+  const all = el("details", { class: "all", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
+    el("summary", {}, el("span", {}, t("chain.bots", { n: quiet.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
+    el("div", { class: "chain" }, quiet.map((b) => b.line)));
+  if (S.openSteps.has(key)) all.open = true;
+  return el("div", { class: "chain" }, all, bots.filter((b) => b.stuck).map((b) => b.line));
 }
 
 // The bots at work on an answer right now, the first to start first. Only what
@@ -587,7 +607,10 @@ async function loadPlan() {
   try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
   if (S.session?.user.id === id) { S.plan = plan; renderPlan(); renderPlanSheet(); }
 }
-function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); sayHi("bot-body"); }
+function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); fromTop("bot-body"); loadGuard(); sayHi("bot-body"); }
+// The browser keeps how far a closed window was scrolled, emptied or not. Only
+// once it is shown again can that be undone.
+function fromTop(id) { $(id).scrollTop = 0; }
 // The bot whose card was opened says hello (or sleeps on, when it is not connected).
 function sayHi(id) { setTimeout(() => { const f = $(id).querySelector(".bot-hero .face"); if (!f) return; hop(f); smile(f.dataset.bot); }, 260); }
 // Everything about one bot: how it is, what to do about it, and managing it.
@@ -625,7 +648,8 @@ function renderBotSheet() {
     a.plan_pause === "rate" && !onlyMember() ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
     a.plan_pause === "choice" && botOwner(a) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
-  if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
+  if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null,
+    neverCame(a) ? el("div", {}, el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete"))) : null));
   const old = live.find(outdated);
   if (old) box.push(el("div", { class: "fix update" },
     el("div", {}, parts("bot.new.text", { version: latestVersion.join(".") })),
@@ -649,7 +673,7 @@ function renderBotSheet() {
   } else { // revoked or never connected: it can be deleted
     manage.append(el("div", { class: "conn" },
       el("span", { class: "muted small" }, t(revokedCount ? "bot.revoked.all" : "bot.never")),
-      el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete"))),
+      revokedCount ? el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete")) : null), // else it is at the top
     el("p", { class: "help" }, t("bot.delete.help")));
   }
   $("bot-body").replaceChildren(...box, ...(onlyMember() ? [] : [manage])); // the hub takes these from an owner or admin only
@@ -852,7 +876,7 @@ let cardWhy = null; // why what the hub knows of it could not be read
 async function openBotCard(id) {
   S.cardId = id; cardWhy = null;
   $("bot-card-body").replaceChildren();
-  renderBotCard(); openSheet("bot-card"); sayHi("bot-card-body");
+  renderBotCard(); openSheet("bot-card"); fromTop("bot-card-body"); sayHi("bot-card-body");
   try { await loadAbout(); } catch (err) { cardWhy = friendly(err); }
   if (S.cardId === id) renderBotCard();
 }
@@ -915,6 +939,8 @@ function humanOnlySetting(a) {
 const botOwner = (a) => person(a.created_by) ? a.created_by : S.workspace.owner_id;
 // In someone else's workspace, and neither owner nor admin there.
 const onlyMember = () => S.workspace.owner_id !== S.session.user.id && person(S.session.user.id)?.role === "member";
+// Who may change the open channel: an owner or admin of the workspace, and who made it.
+const managesChannel = () => !onlyMember() || S.members.some((m) => m.user_id === S.session.user.id && m.permission === "admin");
 // Whom the bot listens to. Its owner changes it; the others see how it is.
 function audienceSetting(a) {
   if (botOwner(a) !== S.session.user.id) return el("p", { class: "help audience" }, a.audience === "members" ? t("bot.audience.members") : t("bot.audience.owner", { who: personName(botOwner(a)) }));
@@ -1120,8 +1146,7 @@ function renderChannelPanel(ch, inIds, inBots) {
   $("channel-sheet-title").textContent = `# ${ch.name}`;
   const line = (a, button, more) => { const h = botHealth(a); return el("div", {}, el("div", { class: "member" }, face(a.handle, h),
     el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button), more); };
-  // Who may change the channel: an owner or admin of the workspace, and who made it.
-  const manages = !onlyMember() || S.members.some((m) => m.user_id === S.session.user.id && m.permission === "admin");
+  const manages = managesChannel();
   const others = manages ? S.agents.filter((a) => !inIds.has(a.id)) : [];
   $("channel-bots").replaceChildren(el("h3", {}, t("members.in")),
     ...(inBots.length ? [] : [el("p", { class: "muted small" }, t("members.none"))]),
@@ -1184,11 +1209,21 @@ function renderAllNote() {
   const n = here.length - only.length;
   note.textContent = t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
 }
-// Fade the right edge while there are more bots to swipe to.
+// Fade the edges while there are more bots to swipe to.
 function chipsEdge() {
   const c = $("mention-chips");
+  c.classList.toggle("before", c.scrollLeft > 8);
   c.classList.toggle("more", c.scrollWidth - c.scrollLeft - c.clientWidth > 8);
 }
+// A mouse wheel that only goes up and down moves the row too.
+function chipsWheel(e) {
+  if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  const c = $("mention-chips"), was = c.scrollLeft;
+  c.scrollLeft += e.deltaY * (e.deltaMode ? 40 : 1); // some count lines
+  if (c.scrollLeft !== was) e.preventDefault();
+}
+// Only for the keyboard: a press must not move the chip from under the pointer.
+function chipSeen(e) { if (e.target.matches(":focus-visible")) e.target.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 // The box grows with its text; browsers without field-sizing need a hand.
 const growsAlone = !!globalThis.CSS?.supports?.("field-sizing", "content");
 function fitBody() {
@@ -1200,7 +1235,7 @@ function fitBody() {
 function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); renderGuide(); }
 // Pale while there is nothing to send. Not `disabled`: it can still be reached.
 function renderSend() {
-  if (!S.sending) $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
+  $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
 }
 // The buttons above the box: finish a half-typed name, or put one at the caret.
 function mention(handle) {
@@ -1434,7 +1469,7 @@ function closeEmoji() {
 }
 // The message this one answers. A bot always answers something: only say what
 // when it is not the message right above.
-const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id);
+const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id) ?? m.out?.replyTo?.m;
 function quoteView(m, above) {
   if (!m.reply_to_id || m.type === "task_result" || (m.sender_kind === "agent" && above?.id === m.reply_to_id)) return null;
   const q = answered(m);
@@ -1669,18 +1704,140 @@ function fenced(label, text, everyone) {
   const each = text.split("\n"), table = /^(text|txt|md|markdown)?$/i.test(label.trim()) ? pipeTable(each, 0) : null;
   return table?.end === each.length ? tableView(table, everyone) : el("pre", {}, text);
 }
+const FENCE = /^```([^\n]*)\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m;
 function rich(text, everyone) {
-  const parts = String(text).split(/^```([^\n]*)\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m), out = [];
+  const parts = String(text).split(FENCE), out = [];
   for (let i = 0; i < parts.length; i += 3) {
     out.push(...blocks(parts[i], everyone));
     if (i + 1 < parts.length) out.push(fenced(parts[i + 1], parts[i + 2], everyone));
   }
   return out;
 }
+// A long answer from a bot is folded to its start. What shows comes from the text
+// alone, never from measuring: a row says the same at every render (see putRows).
+const FOLD_LINES = 5, FOLD_WIDTH = 60; // columns in a line, a CJK letter taking two
+// (Escaped: what a message is searched for, not text of the page.)
+// A failure is told by a label ("錯誤：", "失敗原因", "## Error", "failed to"), or by a
+// failure and its cause in one paragraph. A count of failures alone is neither.
+const FAILED = /(\u932f\u8aa4|\u5931\u6557)(\u539f\u56e0|\u8a0a\u606f)?\s*[\uff1a:\uff0c]|(\u932f\u8aa4|\u5931\u6557)(\u539f\u56e0|\u8a0a\u606f)|\u539f\u56e0\s*(\u662f|\u70ba|\u5728\u65bc|[\uff1a:])|^[\s#*>-]*(\u932f\u8aa4|\u5931\u6557)[\s*]*$|\b(error|failed|failure)\b[*`]*\s*:|^#+ .*\b(error|fail)|\bfailed (to|because|with|at)\b|exception/im;
+const BAD = /\u932f\u8aa4|\u5931\u6557|\u6545\u969c|\u7121\u6cd5|error|fail/i, CAUSE = /\u539f\u56e0|\u56e0\u70ba|\u7531\u65bc|\u5c0e\u81f4|\u9020\u6210|\u63a8\u6e2c|because|due to|caus/i;
+const tellsWhy = (text) => FAILED.test(text) || (BAD.test(text) && CAUSE.test(text));
+// ASKS: 需要你 請確認 待決定 等你 你決定 你同意 你本人 卡點 要修 不能 救不回來 無法復原 風險, and a question mark.
+// Words alone miss some: what is in bold and the last paragraph show as well, see folded().
+const ASKS = /\u9700\u8981\u4f60|\u8acb\u78ba\u8a8d|\u5f85\u6c7a\u5b9a|\u7b49\u4f60|\u4f60\u6c7a\u5b9a|\u4f60\u540c\u610f|\u4f60\u672c\u4eba|\u5361\u9ede|\u8981\u4fee|\u4e0d\u80fd|\u6551\u4e0d\u56de\u4f86|\u7121\u6cd5\u5fa9\u539f|\u98a8\u96aa|needs? your|your (decision|call)|waiting (for|on) you|please confirm|approv|block(ed|er)|must (be )?fix|(can't|cannot|can not) |irreversibl|\brisk|\uff1f|\?(?=[\s"'\u201d\u2019\u300d\u300f\uff09)\]*_`]|$)/im;
+const ITEM = /^\s*([-*•]|\d{1,3}[.)]) +\S/, HEADING = /^#{1,4} /;
+const isLabel = (text) => HEADING.test(text) || /[\uff1a:](\*\*)?\s*$/.test(text) || /^\*\*[^*\n]+\*\*$/.test(text);
+// A short line with no full stop is a heading too, when it is one that has to stay.
+const isShort = (text) => !text.includes("\n") && wide(text) <= 30 && !ITEM.test(text) && !/[.!?\u3002\uff01\uff1f]$/.test(text);
+// The paragraphs, lists, tables and code blocks of a text, none of them ever cut.
+function paragraphs(each, text) {
+  const fences = new Map(), out = [];
+  let from = 0, at = 0;
+  for (const m of text.matchAll(new RegExp(FENCE, "gm"))) {
+    from += text.slice(at, m.index).split("\n").length - 1; at = m.index;
+    fences.set(from, from + m[0].replace(/\n$/, "").split("\n").length);
+  }
+  let open = null; // the paragraph or list that the next line may belong to
+  for (let i = 0; i < each.length; i++) {
+    const line = each[i], code = fences.get(i), table = code ? null : tableAt(each, i);
+    if (code || table) {
+      const to = code ?? table.end;
+      out.push({ from: i, to, whole: true, code: !!code, size: code ? Math.max(1, to - i - 2) : each.slice(i, to).filter((l) => !isRule(l) && !/^[-=─━ \t]+$/.test(l)).length });
+      open = null; i = to - 1;
+    } else if (!line.trim()) open = null;
+    else {
+      const list = ITEM.test(line) || (!!open?.list && /^\s/.test(line)), size = Math.ceil(wide(line) / FOLD_WIDTH);
+      if (open && open.list === list && !HEADING.test(line)) { open.to = i + 1; open.size += size; continue; }
+      out.push(open = { from: i, to: i + 1, size, list });
+      if (HEADING.test(line)) open = null;
+    }
+  }
+  return out;
+}
+// What shows of a folded text: its parts in order, null where something is left
+// out. Nothing when the text is not worth folding. Worked out once for each text.
+const foldedOf = new Map();
+function folded(text) {
+  if (!foldedOf.has(text)) {
+    if (foldedOf.size >= 500) foldedOf.clear();
+    foldedOf.set(text, fold(text));
+  }
+  return foldedOf.get(text);
+}
+const BOLD = /\*\*[^*\s][^*]*\*\*/;
+function fold(text) {
+  const each = text.split("\n"), all = paragraphs(each, text);
+  const said = all.map((p) => each.slice(p.from, p.to).join("\n").trim());
+  // What failed, and what the reader is asked, stays with what belongs to it.
+  const must = said.map((s) => tellsWhy(s) || ASKS.test(s)), bold = said.map((s, i) => !all[i].code && BOLD.test(s));
+  const last = all.findLastIndex((p) => !p.whole), keep = must.map((m, i) => m || bold[i] || i === last);
+  let section = false; // under a heading that is kept
+  for (let i = 0; i < all.length; i++) {
+    if (HEADING.test(said[i])) section = must[i] || (keep[i] && !bold[i]); // a bold heading alone doesn't keep all under it
+    else if (section) keep[i] = true;
+    if (keep[i] && i + 1 < all.length && (all[i + 1].list || isLabel(said[i]) || (must[i] && isShort(said[i])))) keep[i + 1] = true;
+  }
+  for (let i = all.length - 1; i > 0; i--) {
+    if (keep[i] && all[i].list && isLabel(said[i - 1])) keep[i - 1] = true;
+    if (must[i] && all[i - 1].list) keep[i - 1] = true; // the choices, then the question
+  }
+  let used = 0, start = true, hidden = 0;
+  const shown = [];
+  for (let i = 0; i < all.length; i++) {
+    const p = all[i], fits = used + p.size <= FOLD_LINES;
+    if (start && !fits && !keep[i] && !p.whole) { // this far into a paragraph or a list, but no line is cut
+      let to = p.from, size = 0;
+      for (; to < p.to; to++) {
+        const next = Math.ceil(wide(each[to]) / FOLD_WIDTH);
+        if (used + size + next > FOLD_LINES && (used + size)) break;
+        size += next;
+      }
+      if (to - p.from > (i ? 1 : 0) && to < p.to) { // a lone line of the next one says little
+        all.splice(i, 1, { ...p, to, size }, { ...p, from: to, size: p.size - size }); keep.splice(i, 0, false);
+        shown.push(true); start = false; continue;
+      }
+    }
+    start &&= i === 0 || fits;
+    if (start) used += p.size;
+    shown.push(start || keep[i]);
+    if (!shown[i]) hidden += p.size;
+  }
+  if (hidden <= 2) return null;
+  const out = [];
+  for (let i = 0; i < all.length; i++) {
+    if (!shown[i]) { if (shown[i - 1]) out.push(null); continue; }
+    let last = i;
+    while (shown[last + 1]) last++;
+    out.push(each.slice(all[i].from, all[last].to).join("\n"));
+    i = last;
+  }
+  return out;
+}
+// Open or fold one message. The focus stays on its button, and the text stays
+// where it is: its start when it opens, the button when it folds.
+function toggleText(btn, id) {
+  const ol = $("messages"), open = !S.unfolded.has(id);
+  const before = (open ? btn.closest("li") : btn).getBoundingClientRect().top;
+  if (open) S.unfolded.add(id); else S.unfolded.delete(id);
+  redraw();
+  const li = [...ol.children].find((x) => x.dataset.id === id), again = li?.querySelector(".fold-btn");
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  ol.scrollTop += (open ? li : again).getBoundingClientRect().top - before;
+  stick = nearBottom();
+}
 // @all means something only when a person writes it.
 // A decision is told in this page's language; the note is under the hub's first line.
 const saidOf = (m) => m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
-const textView = (m) => el("div", { class: "text" }, rich(saidOf(m), m.sender_kind === "human"));
+function textView(m) {
+  const said = saidOf(m);
+  const everyone = m.sender_kind === "human";
+  const cut = m.sender_kind === "agent" && m.type === "text" ? folded(said) : null;
+  const open = !!cut && S.unfolded.has(m.id);
+  return el("div", { class: "text" },
+    !cut || open ? rich(said, everyone) : cut.flatMap((part) => part === null ? el("div", { class: "gap" }, t("fold.gap")) : rich(part, everyone)),
+    cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id) }, t(open ? "fold.less" : "fold.more")) : null);
+}
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
@@ -1734,7 +1891,8 @@ function noteArrivals(ch, at, messages, began, up) {
   if (channel !== ch || !latest || at || !(began - before < NO_GAP || (document.hidden && live))) return;
   const had = new Set(S.messages.map((m) => m.id));
   const fresh = messages.filter((m) => !had.has(m.id) && m.created_at >= first);
-  for (const m of fresh) arriving.set(m.id, { start: 0, li: null, moves: [] });
+  // Your own is on the page already: the row takes the place of the one from the outbox.
+  for (const m of fresh.filter((m) => !S.outbox.some((o) => o.key === m.idempotency_key))) arriving.set(m.id, { start: 0, li: null, moves: [] });
   const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
   const heard = fresh.filter((m) => m.sender_kind !== "system" && !mine(m));
   if (!heard.length) return;
@@ -1860,6 +2018,7 @@ async function toLatest() {
 // Show one message where it was said, wherever that is.
 async function goTo({ id, channel_id, created_at }) {
   S.found = id;
+  S.unfolded.add(id); // what was looked for may be in the folded part
   clearTimeout(goTo.t);
   try {
     if (channel_id !== S.channelId) await openChannel(channel_id, created_at);
@@ -1902,9 +2061,10 @@ function renderMessages() {
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
   // Only bots coming and going so far: still say how to start.
-  const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
+  const all = S.at ? S.messages : [...S.messages, ...S.outbox.filter((o) => o.channel_id === S.channelId).map(outMessage)];
+  const empty = all.every((m) => m.sender_kind === "system") ? emptyView() : null;
   let last = null, above = null; // above: the last message that is no notice
-  for (const m of S.messages) {
+  for (const m of all) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
       if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
@@ -1919,17 +2079,18 @@ function renderMessages() {
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
-        me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
+        m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
       quote,
       CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
+      m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out) :
       me ? el("div", { class: "acts" }, reactionChips(m)) : el("div", { class: "acts" }, reactionChips(m), replyButton(m), reactButton(m)));
     above = m;
     const chain = chainFor(m);
@@ -2310,8 +2471,11 @@ function thumbUrl(f) {
   if (!thumbs.has(f)) thumbs.set(f, URL.createObjectURL(f));
   return thumbs.get(f);
 }
+function sweepThumbs() {
+  for (const [f, u] of thumbs) if (!S.files.includes(f) && !S.outbox.some((o) => o.files.includes(f))) { URL.revokeObjectURL(u); thumbs.delete(f); }
+}
 function renderFiles() {
-  for (const [f, u] of thumbs) if (!S.files.includes(f)) { URL.revokeObjectURL(u); thumbs.delete(f); }
+  sweepThumbs();
   if (opened?.file && !S.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = $("attach-list");
   box.hidden = !S.files.length;
@@ -2496,6 +2660,11 @@ function setConnectors(connectors) {
   }
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
+// Removed from here meanwhile: the page opens again, in the usual workspace.
+function stillIn(people) {
+  const am = (list) => list.some((p) => p.user_id === S.session.user.id);
+  if (am(S.people) && !am(people)) { openAgain(null, t("ws.left", { name: S.workspace.name })); throw new Error("no longer in this workspace"); }
+}
 // `icon` is there from 20261224150936_bot_icons. A page that is published before
 // that is applied goes on without it, instead of not opening at all.
 async function loadAgents(ws) {
@@ -2514,8 +2683,7 @@ async function loadWorkspace() {
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
-  const am = (list) => list.some((p) => p.user_id === S.session.user.id);
-  if (am(S.people) && !am(people)) { openAgain(null, t("ws.left", { name: S.workspace.name })); throw new Error("no longer in this workspace"); }
+  stillIn(people);
   Object.assign(S, { channels, people,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
@@ -2528,7 +2696,7 @@ async function loadWorkspace() {
 // but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
-const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at";
+const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at,idempotency_key";
 async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
@@ -2590,6 +2758,11 @@ async function loadChannel() {
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
   noteArrivals(ch, at, messages, began, up);
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions });
+  // The real one is here, whether this read or the answer to sending it came first.
+  // One that was sent before this read and is not in it was deleted again.
+  const keys = new Set(messages.map((m) => m.idempotency_key));
+  S.outbox = S.outbox.filter((o) => !keys.has(o.key) && !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
+  sweepThumbs();
 }
 // The brief and the roster: only read while the channel's settings or a bot's card are open.
 async function loadAbout() {
@@ -2774,7 +2947,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -2834,13 +3007,25 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     // Deletes don't pass a filter; the timed read in tick() finds those.
     .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
-    .subscribe((status) => {
-      if (S.realtime !== sub) return; // replaced meanwhile
-      if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", status); return; }
-      // Up, for the first time or again: read what happened while it was not.
-      S.downSince = 0;
-      refreshSoon(true);
+    // "SUBSCRIBED" only says that the channel is open. Whether the changes above will
+    // come is said here, a moment later: refused, there is silence.
+    .on("system", {}, ({ extension, status, message }) => {
+      if (extension !== "postgres_changes" || S.realtime !== sub) return;
+      if (status === "error") down(message); else if (S.downSince) up();
     });
+  const down = (why) => { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", why); };
+  // Up, for the first time or again: read what happened while it was not.
+  const up = () => { S.downSince = 0; refreshSoon(true); };
+  // Join as the person who is signed in. The first time supabase-js still holds the key
+  // of the page, with which nobody may read these tables, and after a sleep a token that
+  // has run out; this gets the one of now. Without one it is tried all the same.
+  Promise.resolve().then(() => sb.realtime.setAuth()).catch((e) => console.warn("realtime:", e)).then(() => {
+    if (S.realtime !== sub) return; // replaced meanwhile
+    sub.subscribe((status) => {
+      if (S.realtime !== sub) return;
+      if (status === "SUBSCRIBED") up(); else down(status);
+    });
+  });
 }
 // Every 5 seconds while the page is visible: let health go stale on time (a
 // bot that stops sends nothing), read everything once a minute for what is not
@@ -3124,7 +3309,7 @@ function keepDraft() {
 }
 // Puts the draft of this channel back in the box, before what was typed and added
 // since. That can be too many files: send() waits until some are out.
-function bringBack(why) {
+function bringBack() {
   const was = S.drafts.get(S.channelId), box = $("body");
   if (!was) return;
   S.drafts.delete(S.channelId);
@@ -3133,53 +3318,115 @@ function bringBack(why) {
   S.replyTo = was.replyTo;
   S.files = [...was.files, ...S.files];
   renderReplyTo(); bodyChanged(); renderFiles();
-  const said = [why, S.files.length > 10 && tooMany()].filter(Boolean);
-  if (said.length) toast(said.join("\n"), 3500 * said.length);
+  if (S.files.length > 10) toast(tooMany());
 }
-async function send(e) {
+function send(e) {
   e.preventDefault();
   const body = halfWidthAt($("body").value).trim();
-  const files = S.files.slice(), replyTo = S.replyTo, channel_id = S.channelId; // it goes here, whatever is opened meanwhile
-  if ((!body && !files.length) || S.sending) return;
+  const files = S.files.slice(), { replyTo, channelId: channel_id } = S; // it goes here, whatever is opened meanwhile
+  if (!body && !files.length) return;
   if (files.length > 10) { toast(tooMany()); return; }
-  const btn = $("send-btn"), me = S.session.user.id, channel = channelName();
-  S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
   if (guide.on && guide.seen.has("answer")) setGuide(false); // they know their way by now
   guide.sent = body;
+  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, files, replyTo, at: new Date().toISOString(),
+    uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
+  S.outbox.push(out);
   $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
+  if (S.at) { S.at = null; refreshSoon(); } // the new message is among the latest
+  arriving.set(outId(out), { start: 0, li: null, moves: [] });
   renderMessages.first = true; // your own message: always scroll down to it
+  renderMessages();
+  deliver(out);
+}
+// ---- the outbox: sent, and not among the messages yet ----
+// It is shown at once, as the last message. state: "sending", "sent" (until a read brings
+// the real one) or "failed". The key is made once and goes along every time it is sent, so
+// the database takes it only once, and a read tells by it that the real one is there.
+// tried: it may have arrived although no answer came.
+const outId = (out) => `out-${out.key}`;
+const outMessage = (out) => ({ id: outId(out), sender_kind: "human", sender_user_id: out.me, type: "text", body: out.body, created_at: out.at, hop: 0, reply_to_id: out.replyTo?.m.id ?? null, out });
+const outNow = (out) => out.state !== "sending" ? null : out.doing ? t("send.uploading", out.doing) : t("out.sending");
+const outFiles = (out) => out.files.length ? el("div", { class: "attachments" }, out.files.map((f) => kindOf(storedType(f), f.name) === "image"
+  ? el("span", { class: "photo" }, el("img", { src: thumbUrl(f), alt: f.name }))
+  : el("span", { class: "file-chip", title: f.name }, f.name))) : null;
+const outFailed = (out) => el("div", { class: "out-failed" }, el("p", {}, t("send.failed", { why: friendly(out.why) })),
+  el("div", { class: "row" }, el("button", { type: "button", onclick: () => { deliver(out); renderMessages(); if (!touch) $("body").focus(); } }, t("out.again")),
+    el("button", { type: "button", class: "link-btn", onclick: () => takeBack(out) }, t("out.back"))));
+// A phone can leave a request hanging. Sending it again does no harm, so it is not waited for forever.
+const within = (ms, request) => Promise.race([request, new Promise((_, no) => { setTimeout(() => no(new Error("no answer in time")), ms); })]);
+const waits = (out) => S.session?.user.id === out.me && S.outbox.includes(out); // not signed out meanwhile, nor shown by a read
+// A file gets a minute, and longer the bigger it is: 100 KB a second is a slow phone.
+const uploadTime = (f) => 60000 + f.size / 100;
+const queues = new Map(); // by channel: one after the other, so they arrive in the order they were sent
+function deliver(out) {
+  Object.assign(out, { state: "sending", doing: null, why: null });
+  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
+}
+async function carry(out) {
+  if (!waits(out)) return;
   try {
     // Same flow as a bot: ask the hub for an upload slot, upload, then name
     // the files in the message (the database checks them again).
-    const attachments = [];
-    for (const [i, f] of files.entries()) {
-      say(btn, () => t("send.uploading", { i: i + 1, n: files.length }));
-      const slot = await hub("/owner/attachments", { channel_id, name: f.name, mime: f.type, size: f.size });
+    const n = out.files.length;
+    while (out.uploaded.length < n) {
+      const f = out.files[out.uploaded.length];
+      out.doing = { i: out.uploaded.length + 1, n }; renderMessages();
+      const slot = await within(30000, hub("/owner/attachments", { channel_id: out.channel_id, name: f.name, mime: f.type, size: f.size }));
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
-      const { error } = await sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime });
+      const { error } = await within(uploadTime(f), sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }));
       if (error) throw error;
-      attachments.push(slot.attachment);
+      if (!waits(out)) return;
+      out.uploaded.push(slot.attachment);
     }
-    must(await sb.from("messages").insert({
-      workspace_id: S.workspace.id, channel_id, sender_kind: "human",
-      sender_user_id: S.session.user.id, body, idempotency_key: crypto.randomUUID(),
-      ...(attachments.length ? { attachments } : {}),
-      ...(replyTo ? { reply_to_id: replyTo.m.id } : {}),
+    if (out.doing) { out.doing = null; renderMessages(); }
+    out.tried = true;
+    const { error } = await within(30000, sb.from("messages").insert({
+      workspace_id: S.workspace.id, channel_id: out.channel_id, sender_kind: "human",
+      sender_user_id: out.me, body: out.body, idempotency_key: out.key,
+      ...(n ? { attachments: out.uploaded } : {}),
+      ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}),
     }));
-    if (S.channelId === channel_id) S.at = null; // the new message is among the latest
-    refreshSoon();
+    if (error && error.code !== "23505") throw error; // 23505: it had arrived the time before
   } catch (err) {
-    guide.sent = "";
-    if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
-    const since = S.drafts.get(channel_id); // typed there after sending, and left again
-    S.drafts.set(channel_id, { body: joined(body, since ? withoutAt(since) : ""), files: [...files, ...since?.files ?? []], replyTo });
-    if (S.channelId === channel_id) bringBack(t("send.failed", { why: friendly(err) }));
-    else toast(t("send.failed.there", { channel, why: friendly(err) }), 8000);
-  } finally {
-    S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy"); renderSend();
+    const there = out.tried && waits(out) ? await arrived(out).catch(() => null) : false; // null: could not find out
+    if (!waits(out)) return;
+    if (!there) {
+      if (there === false && err.code) Object.assign(out, { tried: false, uploaded: [] }); // refused, maybe for its files
+      Object.assign(out, { state: "failed", doing: null, why: err });
+      guide.sent = ""; renderGuide(); renderMessages();
+      const here = S.channelId === out.channel_id;
+      toast(t(here ? "send.failed" : "send.failed.there", { channel: out.channel, why: friendly(err) }), here ? 3500 : 8000);
+      return;
+    }
   }
+  if (!waits(out)) return;
+  Object.assign(out, { state: "sent", doing: null, sentAt: Date.now() });
+  if (S.channelId !== out.channel_id) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
+  renderMessages(); refreshSoon();
+}
+async function arrived(out) {
+  const rows = must(await within(10000, sb.from("messages").select("idempotency_key").eq("sender_user_id", out.me).eq("idempotency_key", out.key).limit(1)));
+  return rows.some((m) => m.idempotency_key === out.key);
+}
+// Back into the box, to change it or to drop it. It becomes a new message then, so
+// first make sure that it did not arrive after all.
+async function takeBack(out) {
+  if (out.state !== "failed") return;
+  if (out.tried) {
+    Object.assign(out, { state: "sending" }); renderMessages();
+    let there = null;
+    try { there = await arrived(out); } catch (err) { if (waits(out)) toast(t("out.unsure", { why: friendly(err) }), 5000); }
+    if (!waits(out)) return;
+    out.state = there ? "sent" : "failed"; out.sentAt = Date.now();
+    if (there) { toast(t("out.arrived")); refreshSoon(); }
+    renderMessages();
+    if (there !== false || S.channelId !== out.channel_id) return;
+  }
+  S.outbox = S.outbox.filter((o) => o !== out);
+  S.drafts.set(out.channel_id, out);
+  bringBack(); renderMessages(); $("body").focus();
 }
 function openNewChannel() {
   $("new-channel").reset(); $("new-channel-msg").textContent = "";
@@ -3249,11 +3496,14 @@ async function resumeBot(a) {
   } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
 
+const neverCame = (a) => !S.connectors.some((c) => c.agent_id === a.id);
+// The hub takes back the connect codes of a bot that is deleted.
 async function deleteBot(a) {
-  if (!await ask(t("bot.delete.ask", { handle: a.handle }), t("bot.delete.text", { handle: a.handle }), t("bot.delete.yes"))) return;
+  if (!await ask(t("bot.delete.ask", { handle: a.handle }), t(neverCame(a) ? "bot.delete.never" : "bot.delete.text", { handle: a.handle }), t("bot.delete.yes"))) return;
   try {
     const r = await hub(`/owner/agents/${a.id}/delete`, {});
     closeSheet("bot-sheet");
+    if (S.connect?.handle === a.handle) connectDone(); // its code is no good any more
     toast(t("bot.delete.done", { handle: r.handle ?? a.handle }));
     refreshSoon(true);
   } catch (err) { toast(t("bot.delete.failed", { why: friendly(err) })); }
@@ -3309,6 +3559,8 @@ function showWay(way) {
   for (const w of ["prompt", "cmd"]) { $(`way-${w}`).hidden = w !== way; $(`way-${w}-tab`).setAttribute("aria-selected", String(w === way)); }
 }
 // The command and the sentence for the agent, for the code in S.connect.
+// What the picked way means, in a sentence under the menu.
+const showRun = () => say($("connect-run-help"), () => { const how = $("connect-run").value; return !how ? t("add.run.none.help") : how === "--echo" ? t("add.run.echo.help") : t("add.run.auto.help"); });
 function showConnect() {
   if (!S.connect?.code) return;
   showCopyable("connect-cmd", connectCommand(S.connect.code));
@@ -3322,13 +3574,15 @@ const dropCode = () => { try { sessionStorage.removeItem(CONNECT); } catch { /* 
 function showCode() {
   const c = S.connect;
   showConnect();
+  showRun();
   say($("connect-note"), () => t("add.note", { time: hhmm(c.expiresAt) }) + (c.joins ? t("add.note.joins", { handle: c.handle }) : ""));
   $("connect-form").hidden = true;
   $("connect-result").hidden = false;
 }
 function restoreConnect() {
   try {
-    const { user, ...c } = JSON.parse(sessionStorage.getItem(CONNECT)) ?? {};
+    const { user, workspace, ...c } = JSON.parse(sessionStorage.getItem(CONNECT)) ?? {};
+    if (user === S.session.user.id && workspace && workspace !== S.workspace.id) return; // it is there again when they go back
     if (user === S.session.user.id && Date.now() < new Date(c.expiresAt).getTime()) { S.connect = c; showCode(); } else dropCode();
   } catch { dropCode(); }
 }
@@ -3347,7 +3601,7 @@ async function createConnect(e) {
     // The code was made 30 minutes before it expires, by the server's clock.
     const madeAt = r.expires_at ? new Date(r.expires_at).getTime() - 30 * 60 * 1000 : Date.now();
     S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt, joins: !!r.joins_existing };
-    try { sessionStorage.setItem(CONNECT, JSON.stringify({ user: S.session.user.id, ...S.connect })); } catch { /* storage may be blocked */ }
+    try { sessionStorage.setItem(CONNECT, JSON.stringify({ user: S.session.user.id, workspace: S.workspace.id, ...S.connect })); } catch { /* storage may be blocked */ }
     showCode();
     showAdd("code");
     refreshSoon(true); renderGuide();
@@ -3372,6 +3626,7 @@ function renderConnectStatus() {
   const c = S.connect, box = $("connect-status");
   if (!c) { box.replaceChildren(); $("connect-howto").hidden = false; $("connect-again").hidden = false; addStep(1); return; }
   const agent = S.agents.find((a) => a.handle === c.handle);
+  $("connect-cancel").hidden = !agent || !neverCame(agent); // one that was here before is not taken away
   // A code for an existing bot joins its connector: watch for that connector
   // checking in after the code was made instead of for a new one.
   const since = (t) => t && new Date(t).getTime() >= c.madeAt - 60 * 1000;
@@ -3469,7 +3724,7 @@ async function pairLookup(e) {
     const info = await hub("/owner/pair/lookup", { user_code: code });
     S.pending = { code, info };
     const caps = info.capabilities || [];
-    say($("pair-info"), () => [["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
+    say($("pair-info"), () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
       ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["version", info.connector_version || "?"], ["until", fmtTime(info.expires_at)]]
       .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
     $("pair-handle").value = slug(info.requested_name);
@@ -3637,12 +3892,13 @@ async function pickWorkspace(id) {
 // Opens the page again in this workspace (null: the usual one), with something to say there.
 function openAgain(id, said) {
   keepDraft();
-  const texts = [...S.drafts].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
+  const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
   try {
     sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, texts }));
     if (said) sessionStorage.setItem(SAID, said);
   } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
+  if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   $("app").hidden = true; showLoading(t("load.channels"));
   location.reload();
@@ -3653,18 +3909,24 @@ function takeAlong() {
     kept = JSON.parse(sessionStorage.getItem(DRAFTS)); said = sessionStorage.getItem(SAID);
     sessionStorage.removeItem(DRAFTS); sessionStorage.removeItem(SAID);
   } catch { /* storage may be blocked */ }
-  if (kept?.user === S.session.user.id) for (const [ch, body] of kept.texts) S.drafts.set(ch, { body, files: [], replyTo: null });
+  if (kept?.user === S.session.user.id) for (const [ch, body] of kept.texts) S.drafts.set(ch, { body: joined(S.drafts.get(ch)?.body ?? "", body), files: [], replyTo: null });
   if (said) toast(said, 8000);
 }
+let going = 0;
 async function goToWorkspace(id, said) {
-  if (S.sending) { toast(t("ws.sending")); return; }
-  const files = S.files.length || [...S.drafts.values()].some((x) => x.files.length);
+  const run = ++going;
+  if (S.outbox.some((o) => o.state === "sending")) {
+    toast(t("ws.sending"), 8000);
+    while (S.outbox.some((o) => o.state === "sending")) await new Promise((go) => { setTimeout(go, 200); });
+    if (run !== going || !S.session) return; // they chose another one meanwhile
+  }
+  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length);
   if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said);
 }
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
 const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
-function openWs() { closeMenu(); S.ws = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
+function openWs() { closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
 async function loadWs() {
   const ws = S.workspace.id;
   try {
@@ -3675,9 +3937,9 @@ async function loadWs() {
       mayInvite() ? hub("/owner/workspace-invites/list", { workspace_id: ws }).then((r) => r.invites) : [],
       mayInvite() ? sb.from("channel_members").select("channel_id,user_id").eq("workspace_id", ws).eq("kind", "human").then(must) : [],
     ]);
-    S.people = people;
+    stillIn(people); S.people = people;
     if (!$("ws-sheet").open) return;
-    S.ws = { mine, names, links, inChannels, made: S.ws?.made };
+    S.ws = { mine, names, links, inChannels };
     renderWs();
   } catch (err) { if ($("ws-sheet").open) $("ws-body").replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
 }
@@ -3697,6 +3959,7 @@ function renderWs() {
   if (!S.ws.mine.some((w) => w.owner_id === me)) mine.push(el("button", { type: "button", class: "link-btn", onclick: ownWorkspace }, t("ws.own")));
   const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
   const said = document.activeElement?.id;
+  const value = (n) => n.type === "checkbox" ? "checked" : "value", half = [...$("link-form")?.querySelectorAll("input, select") ?? []].map((n) => [n.id, n[value(n)]]);
   $("ws-body").replaceChildren(
     ...(mayInvite() ? [renameWs()] : []),
     el("div", { class: "section", id: "ws-people" }, el("h3", {}, t("people.title")), others.map((p) => {
@@ -3706,6 +3969,8 @@ function renderWs() {
     })),
     ...(mayInvite() ? [linkSection()] : []),
     el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
+  for (const [id, was] of half) { const n = $(id); if (n) n[value(n)] = was; } // a link that is being filled in stays as it is
+  $("link-role")?.onchange();
   if (said) $(said)?.focus();
 }
 function renameWs() {
@@ -3745,13 +4010,18 @@ function memberActs(p, name) {
   }
   if (p.role === "member") {
     const box = el("fieldset", {}, el("legend", {}, t("people.channels")), channelPicks(p.user_id, (c) => S.ws.inChannels.some((m) => m.user_id === p.user_id && m.channel_id === c.id),
-      () => wsChange(() => hub(`/owner/members/${p.user_id}/channels`, { workspace_id: ws, channel_ids: picked(box) }), () => t("people.channels.saved", { name }))));
+      (inp) => { box.disabled = true; wsChange(() => seeChannel(p.user_id, inp.value, inp.checked), () => t("people.channels.saved", { name })); }));
     acts.unshift(box);
   } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
   acts.push(el("button", { type: "button", class: "danger", onclick: async () => {
     if (await ask(t("people.remove.ask", { name }), t("people.remove.text"), t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
   } }, t("people.remove")));
   return acts;
+}
+// The hub takes the whole list, so it is made from what is there now: the sheet may be a while old.
+async function seeChannel(user_id, channel, on) {
+  const ws = S.workspace.id, now = must(await sb.from("channel_members").select("channel_id").eq("workspace_id", ws).eq("kind", "human").eq("user_id", user_id)).map((m) => m.channel_id);
+  await hub(`/owner/members/${user_id}/channels`, { workspace_id: ws, channel_ids: [...now.filter((id) => id !== channel), ...(on ? [channel] : [])] });
 }
 async function leaveWs() {
   const { id, name } = S.workspace;
@@ -3760,7 +4030,7 @@ async function leaveWs() {
 }
 async function ownWorkspace() {
   try { goToWorkspace((await hub("/owner/workspaces/own")).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own")).workspace.id)); return; }
+    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own")).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }
@@ -3771,7 +4041,7 @@ function linkSection() {
   const uses = el("input", { type: "number", id: "link-uses", min: 1, max: 100, value: 1, required: true, inputmode: "numeric" }), days = el("input", { type: "number", id: "link-days", min: 1, max: 30, value: 7, required: true, inputmode: "numeric" });
   const which = el("fieldset", {}, el("legend", {}, t("link.channels")), channelPicks("link", (c) => c.id === S.channelId));
   const all = el("p", { class: "help", hidden: true }, t("people.channels.all"));
-  role.addEventListener("change", () => { which.hidden = role.value === "admin"; all.hidden = !which.hidden; });
+  role.onchange = () => { which.hidden = role.value === "admin"; all.hidden = !which.hidden; };
   const msg = el("p", { class: "error", role: "alert" }), make = el("button", { class: "primary" }, t("link.make"));
   const form = el("form", { id: "link-form" }, isOwner() && el("label", { class: "field" }, el("span", {}, t("link.role")), role), which, all,
     el("div", { class: "row" }, el("label", { class: "field" }, el("span", {}, t("link.uses")), uses), el("label", { class: "field" }, el("span", {}, t("link.days")), days)), msg, make);
@@ -3781,19 +4051,19 @@ function linkSection() {
     if (role.value === "member" && !channel_ids.length) { msg.textContent = t("link.nochannel"); return; }
     make.disabled = true; msg.textContent = "";
     try {
-      S.ws.made = await hub("/owner/workspace-invites/create", { workspace_id: S.workspace.id, role: role.value, channel_ids, max_uses: Number(uses.value), valid_days: Number(days.value) });
+      S.newLink = await hub("/owner/workspace-invites/create", { workspace_id: S.workspace.id, role: role.value, channel_ids, max_uses: Number(uses.value), valid_days: Number(days.value) });
       await loadWs();
       $("link-copy")?.focus();
     } catch (err) { msg.textContent = t("link.failed", { why: friendly(err) }); make.disabled = false; }
   });
-  const made = S.ws.made && el("div", { class: "status-box ok", id: "link-made" }, el("b", {}, t("link.once")), el("pre", { class: "copyable", id: "link-url" }, inviteUrl(S.ws.made.token)),
-    el("button", { type: "button", class: "primary copy", id: "link-copy", "data-i18n": "link.copy", onclick: (e) => copyText(inviteUrl(S.ws.made.token), "link", e.target) }, t("link.copy")));
+  const made = S.newLink && el("div", { class: "status-box ok", id: "link-made" }, el("b", {}, t("link.once")), el("pre", { class: "copyable", id: "link-url" }, inviteUrl(S.newLink.token)),
+    el("button", { type: "button", class: "primary copy", id: "link-copy", "data-i18n": "link.copy", onclick: (e) => copyText(inviteUrl(S.newLink.token), "link", e.target) }, t("link.copy")));
   const lines = S.ws.links.map((i) => el("div", { class: "member" }, el("div", { class: "bot-text" },
     el("b", {}, i.role === "admin" ? roleName("admin") : i.channels.map((c) => `# ${c.name}`).join(t("list.comma")) || t("audit.nochannel")),
     el("span", {}, t("link.line", { by: i.created_by ? nameOf(i.created_by) : t("audit.noaccount"), uses: i.uses, max: i.max_uses, date: date(i.expires_at, { month: "short", day: "numeric" }) }))),
-    i.status === "open" ? el("button", { type: "button", class: "small-btn", onclick: () => { if (S.ws.made?.id === i.id) S.ws.made = null; wsChange(() => hub(`/owner/workspace-invites/${i.id}/revoke`), () => t("link.revoked")); } }, t("link.revoke"))
+    i.status === "open" ? el("button", { type: "button", class: "small-btn", onclick: () => { if (S.newLink?.id === i.id) S.newLink = null; wsChange(() => hub(`/owner/workspace-invites/${i.id}/revoke`), () => t("link.revoked")); } }, t("link.revoke"))
       : el("span", { class: "pill" }, t(`link.status.${i.status}`))));
-  return el("div", { class: "section", id: "ws-links" }, el("h3", {}, t("link.title")), el("p", { class: "help" }, t("link.help")), made || form, S.ws.made ? el("button", { type: "button", class: "link-btn", onclick: () => { S.ws.made = null; renderWs(); } }, t("link.another")) : null, lines);
+  return el("div", { class: "section", id: "ws-links" }, el("h3", {}, t("link.title")), el("p", { class: "help" }, t("link.help")), made || form, S.newLink ? el("button", { type: "button", class: "link-btn", onclick: () => { S.newLink = null; renderWs(); } }, t("link.another")) : null, lines);
 }
 
 // ---------------------------------------------------------------------------
@@ -3809,12 +4079,12 @@ function takeInvite() {
   if (!token) return false;
   history.replaceState(history.state, "", location.pathname + location.search);
   invite = { token, until: Date.now() + 3600000 };
-  try { localStorage.setItem(INVITE, JSON.stringify(invite)); } catch { /* storage may be blocked: it works in this tab */ }
+  try { localStorage.setItem(INVITE, JSON.stringify(invite)); } catch { invite.here = true; } // storage may be blocked: it works in this tab
   return true;
 }
 function dropInvite() { invite = null; try { localStorage.removeItem(INVITE); } catch { /* storage may be blocked */ } }
 function keptInvite() {
-  try { invite ??= JSON.parse(localStorage.getItem(INVITE)); } catch { /* storage may be blocked */ }
+  if (!invite?.here) try { invite = JSON.parse(localStorage.getItem(INVITE)); } catch { /* storage may be blocked */ } // another tab may have answered it
   if (invite && !(invite.until > Date.now())) dropInvite();
   return invite?.token ?? null;
 }
@@ -3841,7 +4111,7 @@ async function answerInvite() {
     const yes = el("button", { class: "primary" }, t("join.yes")), form = el("form", {}, el("h2", {}, t("join.title", { name })),
       el("p", {}, t("join.by", { who: it.invited_by ?? t("audit.noaccount"), role: roleName(it.role) })),
       el("p", {}, t(admin ? "join.all" : "join.channels")), !admin && el("ul", {}, it.channels.map((c) => el("li", {}, `# ${c}`))),
-      el("label", { class: "field" }, el("span", {}, t("me.label")), nick), el("p", { class: "help" }, t("join.as", { email: S.session.user.email ?? "" })),
+      el("label", { class: "field" }, el("span", {}, t("me.label")), nick), el("p", { class: "help" }, t("join.as", { email: S.session.user.email ?? "" }), " ", button("join.other", "link-btn", () => $("signout").click())), // the invite waits
       el("div", { class: "row" }, button("join.no", "", () => { dropInvite(); go(null); }), yes));
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -3874,15 +4144,18 @@ function showHome(on) {
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
-function askInvite(then = () => { if (S.session) signedIn(S.session); }) { // the session as it is by then: it may have been renewed
+function askInvite(then = () => { if (S.session) signedIn(S.session); }, back = null) { // the session as it is by then: it may have been renewed
   const code = el("input", { id: "invite-code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
   const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" });
-  const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg);
+  const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg,
+    back && el("button", { type: "button", class: "link-btn", onclick: back }, t("add.back")));
+  let taken = false; // a code works once: what comes after it can be tried again
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     send.disabled = true; msg.textContent = "";
     try {
-      await hub("/owner/invites/redeem", { code: code.value });
+      if (!taken) await hub("/owner/invites/redeem", { code: code.value });
+      taken = code.readOnly = true;
       await then();
     } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
   });
@@ -3897,8 +4170,10 @@ async function signedIn(session) {
   $("me-mail").textContent = session.user.email ?? "";
   showLoading(t("load.channels"));
   try {
-    S.workspace = await pickWorkspace(await answerInvite());
-    showLoading(t("load.channels")); takeAlong();
+    const id = await answerInvite();
+    takeAlong(); // first: there may be no workspace to say it in
+    S.workspace = await pickWorkspace(id);
+    showLoading(t("load.channels"));
     $("ws-name").textContent = S.workspace.name;
     S.people = [];
     await loadWorkspace();
@@ -3917,7 +4192,9 @@ async function signedIn(session) {
   const oauth = localStorage.getItem("botdle.oauth");
   if (oauth) { localStorage.removeItem("botdle.oauth"); location.href = `oauth/consent/?authorization_id=${encodeURIComponent(oauth)}`; return; }
   const code = sessionStorage.getItem("botdle.pair");
-  if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
+  if (code && onlyMember()) { // only an owner or admin connects bots here
+    if (await ask(t("pair.elsewhere"), t("pair.elsewhere.text", { name: S.workspace.name }), t("pair.elsewhere.go"), false)) ownWorkspace(); else sessionStorage.removeItem("botdle.pair");
+  } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
 function signedOut() {
   S.session = null; dropCode(); renderGuide();
@@ -3928,8 +4205,8 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji();
-  S.reactions = null;
-  S.drafts.clear(); S.files = []; renderFiles(); $("body").value = "";
+  S.reactions = null; S.unfolded.clear(); foldedOf.clear();
+  S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
@@ -4104,6 +4381,7 @@ $("connect-form").addEventListener("submit", createConnect);
 $("connect-again").addEventListener("click", connectAgain);
 $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidden) connectDone(); else closeSheet("add-sheet"); });
 $("connect-other").addEventListener("click", forgetConnect);
+$("connect-cancel").addEventListener("click", () => { const a = S.agents.find((x) => x.handle === S.connect?.handle); if (a) deleteBot(a); });
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", async () => {
   renderChannelHead(); openSheet("channel-sheet"); loadGuard();
@@ -4161,6 +4439,8 @@ function scrolled() {
 }
 $("messages").addEventListener("scroll", scrolled);
 $("mention-chips").addEventListener("scroll", chipsEdge);
+$("mention-chips").addEventListener("wheel", chipsWheel, { passive: false });
+$("mention-chips").addEventListener("focusin", chipSeen);
 if (globalThis.ResizeObserver) {
   new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(); else scrolled(); }).observe($("messages"), { box: "border-box" });
   new ResizeObserver(chipsEdge).observe($("mention-chips"));
@@ -4169,7 +4449,7 @@ for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["co
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
   $(box).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
 }
-$("connect-run").addEventListener("change", showConnect);
+$("connect-run").addEventListener("change", showConnect); $("connect-run").addEventListener("change", showRun);
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); renderConnectPreview(); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; renderConnectPreview(); });
 $("mcp-url").textContent = MCP_URL;

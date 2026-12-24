@@ -76,7 +76,7 @@
     <div id="side-foot">
       <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title">
         <span id="me-face" class="person" aria-hidden="true"></span>
-        <span class="me-who"><b id="me-name"></b><span id="me-mail"></span></span>
+        <span class="me-who"><b id="me-name"></b></span>
         <span class="i i-next" aria-hidden="true"></span>
       </button>
     </div>
@@ -207,13 +207,14 @@
           </div>
           <div id="way-cmd" role="tabpanel" aria-labelledby="way-cmd-tab" hidden>
             <label class="field"><span data-i18n="add.run"></span>
-              <select id="connect-run">
+              <select id="connect-run" aria-describedby="connect-run-help">
                 <option value="" data-i18n="add.run.none"></option>
                 <option value="--hermes --autostart" data-i18n="add.run.hermes"></option>
                 <option value="--claude --interval 10 --autostart" data-i18n="add.run.claude"></option>
                 <option value="--echo" data-i18n="add.run.echo"></option>
               </select>
             </label>
+            <p id="connect-run-help" class="help"></p>
             <pre id="connect-cmd" class="copyable" data-i18n-title="copy.tap"></pre>
             <button id="connect-copy" type="button" class="primary copy" data-i18n="add.copy.cmd"></button>
           </div>
@@ -224,6 +225,7 @@
           <button id="connect-done" type="button"></button>
         </div>
         <button id="connect-other" type="button" class="link-btn" data-i18n="add.other"></button>
+        <button id="connect-cancel" type="button" class="link-btn" data-i18n="add.cancel" hidden></button>
       </div>
     </div>
 
@@ -294,7 +296,9 @@
         <label class="pref"><span data-i18n="lang.label"></span><select data-lang data-i18n-label="lang.label"></select></label>
       </div>
     </section>
-    <div id="me-out"><button id="signout" type="button" class="danger wide" data-i18n="side.signout" aria-describedby="signout-help" hidden></button><p id="signout-help" class="help" data-i18n="signout.help"></p></div>
+    <div id="me-out">
+      <p id="me-account"><span class="help" data-i18n="me.mail"></span><span id="me-mail"></span></p>
+      <button id="signout" type="button" class="danger wide" data-i18n="side.signout" aria-describedby="signout-help" hidden></button><p id="signout-help" class="help" data-i18n="signout.help"></p></div>
   </div>
 </dialog>
 

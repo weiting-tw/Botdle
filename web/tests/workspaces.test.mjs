@@ -56,7 +56,7 @@ function seen(B, me, t) {
 }
 
 function tab(B, { session = null, hash = "", local = {} } = {}) {
-  const T = { pages: 0, calls: [], updates: [], subs: [], session, hub: {} };
+  const T = { pages: 0, calls: [], updates: [], subs: [], inserts: [], session, hub: {} };
   T.open = (address, kept, tabOnly) => {
     T.pages++; T.errors = [];
     const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
@@ -74,7 +74,8 @@ function tab(B, { session = null, hash = "", local = {} } = {}) {
         if (change) { T.updates.push([t, change]); for (const r of rows) Object.assign(r, change); return { data: [], error: null }; }
         return { data: structuredClone(rows), error: null };
       }).then(ok, no) };
-      for (const m of ["select", "order", "limit", "gte", "lte", "gt", "insert"]) q[m] = () => q;
+      for (const m of ["select", "order", "limit", "gte", "lte", "gt"]) q[m] = () => q;
+      q.insert = (row) => { T.inserts.push([t, row]); return T.insert?.(t, row) ?? q; };
       q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
       q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
       q.update = (x) => { change = x; return q; };
@@ -82,7 +83,7 @@ function tab(B, { session = null, hash = "", local = {} } = {}) {
     };
     let tell;
     const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) },
-      channel: () => { const sub = { filters: [], on: (_e, c) => { sub.filters.push(c.filter); return sub; }, subscribe: () => sub }; T.subs.push(sub); return sub; },
+      channel: () => { const sub = { filters: [], on: (_e, c) => { if (c.filter) sub.filters.push(c.filter); return sub; }, subscribe: () => sub }; T.subs.push(sub); return sub; },
       rpc: async (fn) => ({ data: fn === "audit_people" ? B.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name ?? m.user_id.slice(2), role: m.role })) : [], error: null }),
       auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signInWithOtp: async () => ({ error: T.otp ?? null }), signOut: async () => (T.auth("SIGNED_OUT", null), { error: null }) } });
     const fetch = async (address, { body } = {}) => {
@@ -105,7 +106,7 @@ function tab(B, { session = null, hash = "", local = {} } = {}) {
   T.type = (n, v) => { n.value = v; n.dispatchEvent(new T.w.Event("input", { bubbles: true })); };
   T.submit = (n) => n.dispatchEvent(new T.w.Event("submit", { cancelable: true, bubbles: true }));
   T.at = (text) => until(() => !T.$("app").hidden && T.$("messages").textContent.includes(text));
-  T.open("http://localhost:3000/" + hash, Object.entries({ "botdle.lang": "en", "botdle.guide.u-ann": "off", "botdle.guide.u-ben": "off", ...local }), []);
+  T.open("http://localhost:3000/" + hash, Object.entries({ "botdle.lang": "en", "botdle.guide.u-ann": "off", "botdle.guide.u-ben": "off", ...local }).filter(([, v]) => v !== null), []);
   return T;
 }
 const LOOK = "/owner/workspace-invites/look", ACCEPT = "/owner/workspace-invites/accept";
@@ -199,7 +200,7 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
 
 // ---- what a member gets ----
 {
-  const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
+  const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa", "botdle.guide.u-ben": null } }); await T.at("from the lab");
   check("a member isn't offered to connect a bot, or a guide about it", T.$("add-open").hidden && T.$("guide-open").hidden && T.$("guide").hidden);
   [...T.$("bots").querySelectorAll("button")][0].click(); await until(() => T.$("bot-body").textContent);
   check("a bot's sheet: no revoking or deleting; it says whom the bot listens to", !T.$("bot-body").querySelector(".manage") && /listens only to Ann/.test(T.$("bot-body").textContent) && !T.$("bot-body").querySelector("input.audience"), T.$("bot-body").textContent);
@@ -289,6 +290,93 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
 {
   const T = tab(world(), { session: ANN }); await T.at("from the lab"); T.$("bots").querySelector("button").click(); await until(() => T.$("bot-body").textContent);
   check("alone in the workspace: nothing about it", !T.$("bot-body").querySelector(".audience") && !T.$("bot-body").querySelector("input.audience"));
+}
+
+// ---- what can go wrong on the way ----
+const gone = (B, who) => { B.workspace_members = B.workspace_members.filter((m) => !(m.workspace_id === "wa" && m.user_id === who)); };
+const onlyIn = (B) => { B.workspaces.pop(); B.workspace_members.splice(1, 1); B.channels.pop(); return B; }; // Ben has none of his own
+const inLab = { "botdle.workspace.u-ben": "wa" };
+const needsCode = () => new Error("invite_required: enter an invite code to start using Botdle");
+{
+  const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: inLab }); await T.at("from the lab");
+  gone(B, "u-ben"); T.$("ws-open").click();
+  check("removed, and the members sheet is what finds out: the page goes too", await T.at("from my place") && /no longer in/.test(T.$("toast").textContent), T.d.body.textContent.slice(0, 200));
+}
+{
+  const B = onlyIn(world({ benIn: {} })), T = tab(B, { session: BEN, local: inLab }); await T.at("from the lab");
+  T.hub["/owner/bootstrap"] = needsCode; gone(B, "u-ben"); T.w.dispatchEvent(new T.w.Event("focus"));
+  check("removed from the only one: it says so above the question for a code", await until(() => T.$("invite-form")) && /no longer in the workspace “Ann's lab”/.test(T.$("toast").textContent), T.$("toast").textContent);
+}
+{
+  const B = onlyIn(world({ benIn: {} })), T = tab(B, { session: BEN, local: inLab }); await T.at("from the lab");
+  let codes = 0, fails = true;
+  T.hub["/owner/workspaces/own"] = needsCode; T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Create a workspace of your own");
+  await until(() => T.$("invite-form")); T.press("Back", T.$("invite-form"));
+  check("a workspace of one's own needs a code: there is a way back", !T.$("app").hidden && T.$("loading").hidden);
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Create a workspace of your own"); await until(() => T.$("invite-form") && !T.$("loading").hidden);
+  T.hub["/owner/invites/redeem"] = () => ++codes > 1 ? new Error("invite_already_redeemed: once") : { status: "ok" };
+  T.hub["/owner/workspaces/own"] = () => fails ? new Error("internal") : (B.workspaces.push({ id: "wn", name: "My Botdle", owner_id: "u-ben" }), B.workspace_members.push({ workspace_id: "wn", user_id: "u-ben", role: "owner" }), { workspace: { id: "wn" } });
+  T.type(T.$("invite-code"), "AAAA"); T.submit(T.$("invite-form")); await until(() => T.$("invite-form").querySelector("[role=status]").textContent);
+  fails = false; T.submit(T.$("invite-form"));
+  check("... and when the code was taken but the rest failed, trying again doesn't use the code twice", await until(() => T.$("ws-name").textContent === "My Botdle") && codes === 1, codes);
+}
+{
+  const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN }); await T.at("from my place");
+  T.hub["/owner/connect"] = (b) => ({ agent: { handle: b.handle, display_name: b.display_name }, connect_code: "CODE-1", expires_at: new Date(Date.now() + 1700000).toISOString() });
+  T.$("add-open").click(); T.type(T.$("connect-name"), "Helper"); T.type(T.$("connect-handle"), "helper");
+  for (const i of T.d.querySelectorAll("#connect-channels input")) i.checked = true;
+  T.submit(T.$("connect-form")); await until(() => !T.$("connect-result").hidden);
+  T.$("add-sheet").close(); T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ann's lab”"); await T.at("from the lab");
+  check("a code to connect a bot stays in the workspace it is for", T.$("connect-result").hidden && !T.$("connect-cmd").textContent.includes("CODE-1"), T.$("connect-cmd").textContent);
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ben's place”"); await T.at("from my place");
+  check("... and is there again on the way back", !T.$("connect-result").hidden && T.$("connect-cmd").textContent.includes("CODE-1"), T.$("connect-cmd").textContent);
+}
+{
+  const B = world({ benIn: {} }), T = tab(B, { hash: "?pair=ABCD", session: BEN, local: inLab });
+  T.hub["/owner/pair/lookup"] = () => ({ requested_name: "Mine", capabilities: [], expires_at: new Date().toISOString() }); T.hub["/owner/workspaces/own"] = () => ({ workspace: { id: "wb" } });
+  check("a link to approve a bot, where one is only a member: it offers their own workspace", await until(() => T.$("ask").open) && /Ann's lab/.test(T.$("ask").textContent) && !T.$("add-sheet").open, T.$("ask").textContent);
+  T.$("ask-yes").click();
+  check("... the code comes along, and the form says which workspace", await until(() => T.pages === 2 && !T.$("pair-review").hidden) && /Ben's place/.test(T.$("pair-info").textContent), T.$("pair-info").textContent);
+}
+{
+  const B = world({ benIn: {} }), T = tab(B, { session: ANN }); await T.at("from the lab");
+  B.links = [{ id: "i1", role: "member", max_uses: 1, uses: 0, created_by: "u-ann", expires_at: new Date().toISOString(), status: "open", channels: [{ id: "c1", name: "general" }] }];
+  T.$("ws-open").click(); await until(() => T.$("link-form"));
+  let sets; T.hub["/owner/members/u-ben/channels"] = (b) => { sets = b.channel_ids; return {}; };
+  B.channels.push({ id: "c3", workspace_id: "wa", name: "bens" }); B.channel_members.push({ id: "h3", workspace_id: "wa", channel_id: "c3", kind: "human", user_id: "u-ben", permission: "admin" });
+  const box = T.$("see-u-ben-c2"); box.checked = true; box.dispatchEvent(new T.w.Event("change"));
+  check("while it is saved, no other box can be pressed", T.$("see-u-ben-c1").closest("fieldset").disabled);
+  await until(() => sets);
+  check("a channel that came after the sheet was opened is not taken from the member", sets.toSorted().join() === "c1,c2,c3", sets.join());
+  await until(() => T.$("see-u-ben-c2") !== box);
+  T.type(T.$("link-uses"), "5"); T.$("link-form").querySelector(".picks input[value=c2]").checked = true;
+  T.hub["/owner/workspace-invites/i1/revoke"] = () => { B.links[0].status = "revoked"; return {}; };
+  T.press("Take back", T.$("ws-links")); await until(() => /Taken back/.test(T.$("ws-links").textContent));
+  check("a link that is being filled in stays as it is when the sheet is drawn again", T.$("link-uses").value === "5" && T.$("link-form").querySelector(".picks input[value=c2]").checked);
+  T.hub["/owner/workspace-invites/create"] = () => new Error("too many open invite links; take some back first"); T.submit(T.$("link-form")); await until(() => T.$("link-form").textContent.includes("Not"));
+  check("too many open links: it says so in the reader's language", T.$("link-form").textContent.includes("There are too many open invite links. Take some back first"), T.$("link-form").textContent);
+  let done; T.hub["/owner/workspace-invites/create"] = () => new Promise((go) => { done = () => go({ id: "i2", token: "late-tok" }); }); T.submit(T.$("link-form")); await until(() => done);
+  B.links[0].status = "open"; await wait(100); T.$("ws-rename").value = "Lab"; T.submit(T.$("ws-rename").closest("form")); await wait(100); done();
+  check("a new link shows, also when the sheet was read again meanwhile", await until(() => T.$("link-url")?.textContent.includes("late-tok")), T.$("ws-links").textContent);
+}
+{
+  const B = world(), T = tab(B, { hash: "#invite=tok-8", session: BEN }); invited(B, T); await until(() => T.$("join")?.querySelector("form"));
+  T.press("Use another account");
+  check("the wrong account: sign out, and the invite waits", await until(() => T.pages === 2 && !T.$("login").hidden) && !T.$("login-invited").hidden && !T.did(ACCEPT).length);
+  T.w.localStorage.removeItem("botdle.invite"); // answered in the tab that the e-mail opened
+  T.auth("SIGNED_IN", BEN);
+  check("answered in another tab: not asked again", await T.at("from my place") && !T.$("join"));
+}
+{
+  const T = tab(world({ benIn: {} }), { session: BEN }); await T.at("from my place");
+  let arrive; T.insert = (t) => t === "messages" ? new Promise((go) => { arrive = (error) => go({ data: [], error }); }) : null;
+  T.type(T.$("body"), "on its way"); T.submit(T.$("composer")); await until(() => arrive);
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ann's lab”"); await wait(300);
+  check("a message is on its way: it is waited for", T.pages === 1 && /still being sent/.test(T.$("toast").textContent), T.$("toast").textContent);
+  arrive({ code: "X", message: "refused" });
+  check("... then the page switches", await T.at("from the lab") && T.pages === 2);
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ben's place”"); await T.at("from my place");
+  check("... and one that did not go is in its box", T.$("body").value === "on its way", T.$("body").value);
 }
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
