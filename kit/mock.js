@@ -40,7 +40,7 @@ T.delivery_events.push({ id: 1, message_id: "t1", connector_id: "k3", state: "di
 if (["docx", "xlsx", "pptx", "pdf", "files"].includes(scene)) T.messages.push(msg("f1", "a1", L("檔案在這裡", "Here are the files"), 5, { attachments: ["docx", "xlsx", "pptx", "pdf"].map((x) => ({ path: `ws1/c/9-${x}`, name: `sample.${x}`, mime: x === "pdf" ? "application/pdf" : "application/octet-stream", size: 43000 })) }),
   msg("f2", U, "@keeper hi", 4), msg("f3", U, "@echo hi", 3));
 if (scene === "files") T.message_state_log.push({ id: 900, message_id: "f2", connector_id: "k4", state: "failed", reason_code: "hop_limit", at: iso(3), detail: { agent_id: "a4" } }, { id: 901, message_id: "f3", connector_id: "k5", state: "failed", reason_code: "not_in_channel", at: iso(2), detail: { agent_id: "a5" } });
-if (["people", "people0"].includes(scene)) { T.approvals = []; T.message_state_log = []; T.delivery_events = []; T.task_assignments = []; T.messages = [
+if (["people", "people0", "renamed"].includes(scene)) { T.approvals = []; T.message_state_log = []; T.delivery_events = []; T.task_assignments = []; T.messages = [
   msg("z1", U, L("@scout 幫我找三個週末可以帶小孩去的室內景點", "@scout Find three indoor places for the kids this weekend"), 900),
   msg("z2", "a2", L("科博館、國家歌劇院、文創園區，都在台中市區。", "The science museum, the theater and the heritage park, all in the city."), 860, { reply_to_id: "z1" }),
   msg("z3", U, L("科博館週一休館，記得避開。", "The science museum is closed on Mondays."), 300, { sender_user_id: "u2" }),
