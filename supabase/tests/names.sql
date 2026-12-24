@@ -1,4 +1,4 @@
--- Checks for 20261224080000_names.sql: who can change whose name, which names
+-- Checks for 20261224051900_names.sql: who can change whose name, which names
 -- are refused, and what bots and old messages show afterwards.
 -- Runs in one transaction that is rolled back. Every check prints PASS or FAIL;
 -- the last line is "NAMES PASSED: n checks", or psql exits non-zero.
