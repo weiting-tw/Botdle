@@ -260,6 +260,7 @@ export default {
     "send": "送出",
     "send.uploading": "上傳 {i}/{n}…",
     "send.failed": "送出失敗：{why}",
+    "send.failed.there": "#{channel} 的訊息沒有送出：{why}。內容先留著，回到那個頻道就會放回輸入框",
     // ---- replying, searching, @all ----
     "reply": "回覆",
     "reply.label": "回覆 {who} 的訊息",
@@ -762,6 +763,7 @@ export default {
     "file.empty": "{name} 是空的檔案，不能傳",
     "file.toobig": "{name} 太大：這種檔案最多 {n} MB",
     "file.toomany": "一則訊息最多 10 個附件",
+    "file.over": "現在有 {n} 個附件，一則訊息最多 10 個，請先移除 {over} 個",
     "file.folder": "{name}：資料夾不能附加，請選裡面的檔案，或先壓縮成 zip",
     "viewer.close": "關閉預覽",
     "viewer.full": "全螢幕",

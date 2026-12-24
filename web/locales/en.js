@@ -260,6 +260,7 @@ export default {
     "send": "Send",
     "send.uploading": "Uploading {i}/{n}…",
     "send.failed": "Not sent: {why}",
+    "send.failed.there": "Your message to #{channel} was not sent: {why}. It is kept, and comes back when you open that channel",
     // ---- replying, searching, @all ----
     "reply": "Reply",
     "reply.label": "Reply to the message from {who}",
@@ -762,6 +763,7 @@ export default {
     "file.empty": "{name} is empty, so it can't be sent",
     "file.toobig": "{name} is too big. The limit for this type is {n} MB",
     "file.toomany": "You can attach up to 10 files to a message",
+    "file.over": { one: "{n} file is attached. A message can have up to 10, so take out {over}", other: "{n} files are attached. A message can have up to 10, so take out {over}" },
     "file.folder": "{name}: folders can't be attached. Pick the files inside, or zip the folder first",
     "viewer.close": "Close preview",
     "viewer.full": "Full screen",
