@@ -148,5 +148,24 @@ await press(li("b1").querySelector(".avatar button"));
 button("連線和管理")?.click();
 check("the bot's own page is one press further", !card().open && $("bot-sheet").open && $("bot-title").textContent === "SCOUT2");
 
+// --- its face hops when the card opens (jsdom has no layout: this only holds the rules to the numbers in faces.js)
+d.head.append(Object.assign(d.createElement("style"), { textContent: fs.readFileSync(dir + "style.css", "utf8") }));
+globalThis.matchMedia = () => ({ matches: false });
+const { hop, drawFace } = await import(path.join(tmp, "faces.js") + "?hop");
+let frames; const jumper = drawFace("scout", 0);
+Object.defineProperty(jumper, "offsetWidth", { value: 64 }); jumper.animate = (f) => { frames = f; }; jumper.querySelector(".fa-top").animate = () => {};
+hop(jumper);
+const [, up, tall] = /translateY\(-([\d.]+)px\) scale\([\d.]+, ([\d.]+)\)/.exec(frames.map((f) => f.transform).join());
+const reach = +up + 64 * 1.14 * tall - 64; // the tallest top ends 14 of 100 above the face
+const above = frames.map((f) => f.zIndex), sheetBody = $("bot-card-body");
+sheetBody.append(jumper); sheetBody.scrollTop = 30; hop(jumper);
+check("scrolled, it stays under the title like the rest", frames.every((f) => f.zIndex === 0)); jumper.remove();
+for (const id of ["bot-card", "bot-sheet", "icon-sheet"]) {
+  const head = w.getComputedStyle($(id).querySelector(".sheet-head")), body = w.getComputedStyle($(id).querySelector(".sheet-body"));
+  const room = parseFloat(body.paddingTop), under = -parseFloat(body.marginTop);
+  check(`${id}: a hopping face has room before the scrolling part cuts it off`, room >= reach, `${room} < ${reach}`);
+  check(`${id}: that room lies under the title, so nothing moves down`, room - under === 8, `${room} - ${under}`);
+  check(`${id}: the title covers what scrolls there, but not the face`, head.position === "relative" && head.zIndex > 0 && !!head.background && above.every((z) => z > head.zIndex), `${head.position} ${head.zIndex}`);
+}
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
