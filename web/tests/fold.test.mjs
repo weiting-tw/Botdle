@@ -26,6 +26,9 @@ const msg = (...p) => p.join("\n\n");
 const INTRO = "開頭說明。", LONG = para(8, "細節");
 const TABLE = "| 項目 | 值 |\n|---|---|\n" + Array.from({ length: 7 }, (_, i) => `| 列${i} | ${i} |`).join("\n");
 const CODE = "```js\nconst a = 1;\n\n" + para(7, "code") + "\n```";
+// What a person has to decide or know, in words that were hidden once.
+const DECIDE = ["要等你同意才會合併上線", "刪除會連同訊息一起消失，救不回來。", "**要修再合併**", "這兩個還在等你決定", "要你本人在頻道確認", "目前的卡點是憑證", "這個版本不能直接升級", "刪掉後無法復原", "風險是舊連線會中斷", "It can't be undone.", "Waiting for you to pick one."];
+const REPORT = msg("進度回報：四個改善都做完了。", "- 草稿會跟著頻道走\n- 送出的訊息馬上出現\n- 長訊息會摺疊\n- 小修一批", "測試都通過，桌面和手機都看過。\n截圖附在各自的 PR。\n版本依序往上排。", "**卡點**", "- 合併順序還在等你決定\n- 清除舊資料要你本人在頻道確認", para(4, "細節"), "下一步：等順序定了就往下做。");
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: ["orca", "muse", "boss", "away"].map((handle, i) => ({ id: `a${i + 1}`, handle, display_name: handle, workspace_id: WS })),
@@ -55,12 +58,20 @@ const T = {
     bot("list", "清單如下\n" + Array.from({ length: 9 }, (_, i) => `- 項 ${i}`).join("\n")),
     bot("card", msg(INTRO, LONG), { type: "task_result", meta: { status: "ok" } }),
     bot("ap", msg(INTRO, LONG), { type: "approval_request", meta: { approval_id: "ap1" } }),
+    ...DECIDE.map((s, i) => bot(`decide${i}`, msg(INTRO, LONG, s, para(4, "其他"), "結尾。"))),
+    bot("report", REPORT),
+    bot("bold", msg(INTRO, LONG, "這裡有一個**重點**要看", para(4, "其他"), "## **粗體標題**", para(4, "底下"), "結尾。")),
+    bot("bold-code", msg(INTRO, "```\na = 2**3**4\n" + para(6, "code") + "\n```", "結尾。")),
+    bot("last", msg(INTRO, LONG, "先上線，其他之後再談。")),
+    bot("last-long", msg(INTRO, LONG, para(7, "末段"))),
     human("quoting", "這個", { reply_to_id: "long" }),
     human("two", "@orca @muse 查"), human("all-bad", "@orca @muse 再查"), human("three", "@orca @muse @boss 查"), human("one", "@orca 查"),
   ],
   message_state_log: [], delivery_events: [], task_assignments: [],
   approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", agent_id: "a1", message_id: "ap", action: "deploy", summary: msg(INTRO, LONG), payload: {}, status: "pending", created_at: iso(10) }],
 };
+// These end with a line of their own, since the last paragraph always shows.
+for (const id of ["eight", "long", "label", "label2", "loose", "section", "ask", "list", "table-first"]) T.messages.find((m) => m.id === id).body += "\n\n結尾。";
 let logId = 0;
 const chain = (message_id, agent, ...states) => states.map((state) => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id, connector_id: null, state, at: iso(100), detail: { agent_id: agent }, reason_code: state === "failed" ? "revoked" : null }));
 T.message_state_log = [
@@ -135,6 +146,26 @@ check("or shown whole", li("table-first").querySelectorAll("tbody tr").length ==
 check("code with an empty line in it is one block", btn("code") && !li("code").querySelector("pre") && !text("code").includes("code") && !text("code").includes("const a"), text("code"));
 check("a long list shows its first items, none of them cut", btn("list") && has("list", "清單如下", "項 3") && !has("list", "項 4"), text("list"));
 check("cards are never folded", ["card", "ap"].every((id) => li(id).querySelector(".card") && !btn(id) && li(id).textContent.includes("細節 8 行")), li("ap").textContent);
+
+// ---- never hidden: what is to be decided, what is in bold, and the end ----
+DECIDE.forEach((s, i) => check(`stays: ${s}`, btn(`decide${i}`) && has(`decide${i}`, s.replaceAll("**", "")) && !text(`decide${i}`).includes("細節 8 行"), text(`decide${i}`)));
+check("a report keeps what it is stuck on, and its end", btn("report") && has("report", "卡點", "還在等你決定", "要你本人在頻道確認", "下一步") && !has("report", "細節 1 行"), text("report"));
+check("a paragraph with something in bold stays; under a bold heading only what belongs to it", has("bold", "重點", "粗體標題") && !text("bold").includes("其他"), text("bold"));
+check("stars in code are no bold", btn("bold-code") && !text("bold-code").includes("code 1"), text("bold-code"));
+check("the last paragraph stays, whatever it says", btn("last") && has("last", "先上線，其他之後再談。") && !text("last").includes("細節 8 行"), text("last"));
+check("all of it, also a long one", has("last-long", "末段 1 行", "末段 7 行") && !text("last-long").includes("細節 8 行"), text("last-long"));
+{
+  // Each text is worked out once. Many code blocks took longest.
+  const worst = msg(INTRO, "```\nx\n```\n".repeat(3500), "結尾。");
+  app.S.messages = [...app.S.messages, { ...app.S.messages.find((m) => m.id === "last"), id: "worst", body: worst }];
+  app.renderAll();
+  const split = String.prototype.split; let worked = 0;
+  String.prototype.split = function (...x) { if (String(this) === worst && x[0] === "\n") worked++; return split.apply(this, x); };
+  app.renderAll(); app.renderAll();
+  String.prototype.split = split;
+  check("a text drawn again is not worked out again", worked === 0, worked);
+  app.S.messages = app.S.messages.filter((m) => m.id !== "worst"); app.renderAll();
+}
 
 // ---- opening ----
 const row = li("eight");
