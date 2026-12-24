@@ -59,7 +59,7 @@ if (["people", "people0", "renamed"].includes(scene)) { T.approvals = []; T.mess
   msg("z3", U, L("科博館週一休館，記得避開。", "The science museum is closed on Mondays."), 300, { sender_user_id: "u2" }),
   msg("z4", U, L("我週六可以開車，早上十點出發好嗎？", "I can drive on Saturday. Leave at ten?"), 290, { sender_user_id: "u2" }),
   msg("z5", U, L("好，就十點", "Yes, ten it is"), 60)]; }
-if (ic) { T.agents[1].icon = free ? null : scene === "iccrop" || scene === "icset" || scene === "icpick0" ? null : "ws1/hills-1.webp"; T.agents[3].icon = free ? null : "ws1/mug-1.webp"; }
+if (ic) { T.agents[1].icon = free ? null : scene === "iccrop" || scene === "icset" || scene === "icpick0" || scene === "icbare" ? null : "ws1/hills-1.webp"; T.agents[3].icon = free ? null : "ws1/mug-1.webp"; }
 const PLAN = { enforced: ic, plan: free ? "free" : "pro", source: free ? "default" : "manual", expires_at: null, leaving: false, light_per_bot: 4, choice: { plan: "pro", units: 10, from: null, made: false, auto_from: null, bots: [] }, bot_messages: { used: 412, limit: 30000 },
   plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, price_year: null, intro_price_month: null, bots: 3, bot_messages_per_month: 3000, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, price_year: null, intro_price_month: 3, intro_until: null, bots: 10, bot_messages_per_month: 30000, own_icon: true }] };
 const news = /^new(\d)$/.exec(scene)?.[1];
@@ -143,9 +143,9 @@ window.addEventListener("load", async () => {
   if (scene === "mename") { press("#me"); $("me-input").value = "Weiting"; }
   if (scene === "icmenu") await side();
   if (scene === "icplan") { await side(); await wait(200); press("#plan-line button"); }
-  if (["icbot", "icpick", "icpick0", "iccrop", "icset", "icfree"].includes(scene)) {
+  if (["icbot", "icbare", "icpick", "icpick0", "iccrop", "icset", "icfree"].includes(scene)) {
     await side(); press([...document.querySelectorAll("#bots li.bot button")].find((n) => n.textContent.includes("@scout"))); await wait(200);
-    if (scene !== "icbot") { press("#bot-body .change-icon"); await wait(300); }
+    if (scene !== "icbot" && scene !== "icbare") { press("#bot-body .change-icon"); await wait(300); }
     if (scene === "iccrop" || scene === "icset") {
       const dt = new DataTransfer(); dt.items.add(new File([await asBlob(paint(1800, 1100, hills), "image/jpeg")], "IMG_2041.jpg", { type: "image/jpeg" }));
       const inp = document.querySelector("#icon-body input"); inp.files = dt.files; inp.dispatchEvent(new Event("change")); await wait(700);
