@@ -34,7 +34,7 @@ w.HTMLElement.prototype.getBoundingClientRect = function () {
 };
 // --- what moves
 let moves = [], less = false;
-w.HTMLElement.prototype.animate = function (frames, options) { const m = { node: this, frames, options, cancelled: false, cancel() { this.cancelled = true; } }; moves.push(m); return m; };
+w.HTMLElement.prototype.animate = function (frames, options) { const m = { node: this, frames, options, cancelled: false, cancel() { this.cancelled = true; } }; if (!this.closest(".face")) moves.push(m); return m; }; // what the faces do is in faces.test.mjs
 globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("reduced-motion") ? less : false, addEventListener() {} });
 let sounds = 0;
 w.addEventListener("botdle:message", () => sounds++);
@@ -79,6 +79,7 @@ const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "sound.js", path.join(tmp, "sound.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
@@ -108,7 +109,7 @@ const text = inRow(m.id).find((x) => x.node.classList.contains("text"));
 check("it grows out of its corner, from the left", text?.frames[0].opacity === 0 && text.frames[0].transformOrigin === "0 0" && /scale/.test(text.frames[0].transform));
 check("and waits unseen until its turn", text.options.fill === "backwards" && text.options.delay > 0);
 check("and is there within a third of a second, without a bounce", inRow(m.id).every((x) => x.options.delay + x.options.duration <= 334 && !/, 1\.\d/.test(x.options.easing)));
-check("the face stays calm", !inRow(m.id).some((x) => x.node.classList.contains("face")));
+check("the face fades in where it is (it hops when its message is there: faces.test.mjs)", inRow(m.id).filter((x) => x.node.classList.contains("avatar")).every((x) => !x.frames[0].transform));
 const told = () => d.getElementById("arrived").textContent;
 check("a screen reader says who and what, politely", d.getElementById("arrived").getAttribute("role") === "status" && /：answer$/.test(told()), told());
 check("the rows above go up smoothly, by the height of the new one", above().length > 0 && above()[0].frames[0].transform === `translateY(${ROW}px)`, above()[0]?.frames[0].transform);
@@ -166,6 +167,7 @@ check("and the next one is new again", sounds === 1 && inRow(m.id).length > 0);
 await settled();
 hidden = true; ahead += 3600e3; m = msg("a1", "tab in the background"); await say(m);
 check("another tab is in front, still connected: it sounds", sounds === 1);
+await settled();
 const silent = console.warn; console.warn = () => {};
 sub.say("CHANNEL_ERROR"); console.warn = silent; ahead += 3600e3; T.messages.push(msg("a1", "missed")); moves = []; sounds = 0;
 sub.say("SUBSCRIBED"); await wait();

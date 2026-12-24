@@ -8,7 +8,7 @@
 <link rel="icon" href="../../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
 <link rel="manifest" href="../../icons/site.webmanifest">
-<link rel="stylesheet" href="../../style.css?v=55">
+<link rel="stylesheet" href="../../style.css?v=56">
 <style>
   body { background: var(--ink); align-items: center; justify-content: safe center; overflow: auto; height: auto; min-height: 100dvh; padding: 24px 16px; }
   .brand { display: flex; align-items: center; gap: 12px; color: #fff; font-size: 20px; margin-bottom: 20px; }
@@ -47,7 +47,7 @@
 // server. Supabase sends the user here with ?authorization_id=…
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../../config.js";
-import { t, say } from "../../i18n.js?v=55";
+import { t, say } from "../../i18n.js?v=56";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
