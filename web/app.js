@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=68";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=68";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=69";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=69";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -377,7 +377,7 @@ function faceColor(handle) {
 const lookOf = (a, handle = a?.handle) => readFace(a?.face) ?? looks(handle, a?.created_at);
 function face(handle, h, a = S.agents.find((x) => x.handle === handle)) {
   const asleep = h && !h.online ? " asleep" : "", own = ownIcon(handle);
-  if (own) return el("span", { class: `face own${asleep}`, "aria-hidden": "true" }, el("img", { src: own, alt: "", draggable: "false" }), h ? el("span", { class: `dot ${h.cls}` }) : null);
+  if (own) return el("span", { class: `face own${asleep}`, "data-bot": handle, "aria-hidden": "true" }, el("img", { src: own, alt: "", draggable: "false" }), h ? el("span", { class: `dot ${h.cls}` }) : null);
   const f = drawFace(handle, faceColor(handle), { cls: asleep, look: lookOf(a, handle) });
   if (h) f.append(el("span", { class: `dot ${h.cls}` }));
   return f;
@@ -603,7 +603,8 @@ function renderBotSheet() {
     el("div", {}, el("b", {}, `@${a.handle}`)),
     bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null),
     mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts" }, el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")),
-      el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change")),
+      // Its own picture covers the built-in face: another one of those would not be seen.
+      a.icon ? null : el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change")),
       iconPlan() ? el("button", { type: "button", class: "small-btn change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null)];
   if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
     a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
@@ -696,7 +697,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=68"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=69"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -2481,7 +2482,7 @@ async function mayDecide() {
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
   members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
-  bots: ["agent.renamed", "agent.face_changed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
+  bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
@@ -2518,6 +2519,8 @@ const AUDIT_SAYS = {
   "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
   "agent.renamed": (e, x) => ["audit.is.renamed.bot", { name: x.to }],
   "agent.face_changed": () => ["audit.is.face"],
+  "agent.icon_changed": () => ["audit.is.icon"],
+  "agent.icon_removed": () => ["audit.is.icon.none"],
   "pairing.approved": () => ["audit.is.approved"],
   "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
   "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
@@ -3467,7 +3470,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=68").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=69").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
