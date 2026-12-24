@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=44";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=45";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -120,7 +120,9 @@ const ERRORS = [
   [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
   [/rate limit|too many|security purposes/i, "err.rate"],
   [/duplicate key|already exists/i, "err.taken"],
-  [/not in that channel/i, "err.notinchannel"],
+  [/not in (that|this) channel/i, "err.notinchannel"],
+  [/default duty/i, "err.duty"],
+  [/owner or admin required/i, "err.admin"],
   [/is reserved/i, "err.reserved"],
   [/handle/i, "err.handle"],
   [/invalid.*email|email.*invalid/i, "err.email"],
@@ -377,6 +379,7 @@ function renderBots() {
 function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
+  if ($("bot-body").contains(document.activeElement) && document.activeElement.matches("input.duty")) return; // typing
   const a = S.agents.find((x) => x.id === S.botId);
   if (!a) { if (S.botId) { S.botId = null; closeSheet("bot-sheet"); } return; }
   const all = S.connectors.filter((c) => c.agent_id === a.id);
@@ -404,6 +407,10 @@ function renderBotSheet() {
   if (old) box.push(el("div", { class: "fix update" },
     el("div", {}, parts("bot.new.text", { version: latestVersion.join(".") })),
     cmdRow(updateCmd())));
+  // The hub decides whose bot it is; this is only who gets a field to type in.
+  const mine = a.created_by === S.session.user.id || (owner && !a.created_by);
+  if (mine || a.duty) box.push(el("div", { class: "section" }, el("h3", {}, t("duty.title")),
+    mine ? dutyInput(a, a.duty, t("duty.hint"), `/owner/agents/${a.id}/duty`) : dutyText(a.duty), el("p", { class: "help" }, t(mine ? "duty.help" : "duty.note"))));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
   const manage = el("div", { class: "section manage" }, el("h3", {}, t("bot.connection")));
   for (const c of live) {
@@ -470,17 +477,89 @@ function renderChannelHead() {
   if (!busy) renderChannelPanel(ch, inIds, inBots);
   renderMentionChips(inBots);
 }
+// What the hub answered about this channel's brief and roster, or null.
+const aboutHere = () => S.about?.channel === S.channelId ? S.about : null;
+const BRIEF = { goal: 500, scope: 1000, done_when: 1000, notes: 2000 }; // the hub's limits
+function renderBrief(ch) {
+  const box = $("channel-brief"), about = aboutHere();
+  if (ch && box.querySelector("form")?.dataset.channel === ch.id) return; // someone is writing
+  box.replaceChildren();
+  if (!ch || !about) return;
+  const b = about.brief, written = Object.keys(BRIEF).filter((k) => b?.[k]);
+  box.append(el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")),
+    written.length ? el("dl", { class: "brief" }, written.flatMap((k) => [el("dt", {}, t(`brief.${k}`)), el("dd", {}, b[k])]))
+      : el("p", { class: "muted small" }, t("brief.none")));
+  if (b) box.append(el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) })));
+  if (about.admin) box.append(el("button", { type: "button", id: "brief-edit", onclick: () => editBrief(ch, b) }, t("brief.edit")));
+}
+function editBrief(ch, b) {
+  let version = b?.version ?? 0;
+  const msg = el("p", { class: "msg", role: "status" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")),
+    Object.entries(BRIEF).map(([k, max]) => { const box = el("textarea", { name: k, rows: k === "goal" ? 2 : 3, maxlength: max }); box.value = b?.[k] ?? "";
+      return el("label", {}, t(`brief.${k}`), box); }),
+    msg, el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBrief(ch); } }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const text = Object.fromEntries(Object.keys(BRIEF).map((k) => [k, form.querySelector(`[name="${k}"]`).value]));
+      await hub(`/owner/channels/${ch.id}/brief`, { ...text, version });
+      await loadAbout();
+      form.remove(); renderChannelHead();
+      toast(t("brief.saved", { channel: ch.name }));
+    } catch (err) {
+      const newer = /at version (\d+)/.exec(err.message)?.[1]; // what they wrote stays; saving again is then on purpose
+      if (newer) version = Number(newer);
+      msg.textContent = newer ? t("brief.changed", { version }) : t("save.failed", { why: friendly(err) });
+    }
+    save.disabled = false;
+  });
+  $("channel-brief").replaceChildren(form);
+  form.querySelector("textarea").focus();
+}
+// What the hub knows of a bot, and apart from that what a person says of it.
+function rosterFacts(r) {
+  const { replies, checks_every_seconds: secs } = r.connection;
+  return el("div", { class: "facts" }, el("span", { class: "source" }, t("roster.known")), [
+    t("roster.owner", { who: personName(r.owner?.user_id) }),
+    replies === "when_it_checks" && secs ? t("roster.checks", { every: everyText(secs) }) : t(`roster.${replies}`),
+    r.last_seen_at && t("bot.last.seen", { ago: ago(r.last_seen_at) }),
+    r.human_only && t("bot.humanonly"),
+    r.open_task_count > 0 && t("roster.tasks", { n: r.open_task_count, titles: r.open_tasks.map((x) => t(x.state === "timeout" ? "roster.late" : "roster.title", { title: x.title })).join(t("list.comma")) }),
+  ].filter(Boolean).join(" · "));
+}
+const claim = () => el("span", { class: "source claim" }, t("duty.claim"));
+const dutyText = (text) => el("div", { class: "duty-line" }, claim(), text);
+function dutyInput(a, value, placeholder, path) {
+  const inp = el("input", { class: "duty", maxlength: 120, value: value ?? "", placeholder, "aria-label": t("duty.label", { handle: a.handle }) });
+  inp.addEventListener("change", async () => {
+    try {
+      await hub(path, { duty: inp.value });
+      toast(t("duty.saved", { handle: a.handle }));
+      refreshSoon(true);
+    } catch (err) { inp.value = value ?? ""; toast(t("save.failed", { why: friendly(err) })); }
+  });
+  return el("label", { class: "duty-line" }, claim(), inp);
+}
+function memberMore(a, m) {
+  const about = aboutHere(), r = about?.roster.find((x) => x.agent_id === a.id);
+  return r ? el("div", { class: "member-more" }, rosterFacts(r),
+    about.admin ? dutyInput(a, m.duty, a.duty ? t("duty.default", { duty: a.duty }) : t("duty.hint"), `/owner/channels/${S.channelId}/bots/${a.id}/duty`)
+      : r.duty ? dutyText(r.duty.text) : null) : null;
+}
 function renderChannelPanel(ch, inIds, inBots) {
+  renderBrief(ch);
   if (!ch) { $("channel-bots").replaceChildren(); $("channel-settings").replaceChildren(); return; }
   $("channel-sheet-title").textContent = `# ${ch.name}`;
-  const line = (a, button) => { const h = botHealth(a); return el("div", { class: "member" }, face(a.handle, h),
-    el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button); };
+  const line = (a, button, more) => { const h = botHealth(a); return el("div", {}, el("div", { class: "member" }, face(a.handle, h),
+    el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button), more); };
   const others = S.agents.filter((a) => !inIds.has(a.id));
   $("channel-bots").replaceChildren(el("h3", {}, t("members.in")),
     ...(inBots.length ? [] : [el("p", { class: "muted small" }, t("members.none"))]),
     ...inBots.map((a) => {
       const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
-      return line(a, el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")));
+      return line(a, el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
     }),
     ...(others.length ? [el("h3", {}, t("members.others")), ...others.map((a) =>
       line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), onclick: () => addBot(a.id) }, t("members.add"))))] : []));
@@ -718,12 +797,14 @@ function cardView(m) {
   const text = m.body ? textView(m) : null;
 
   if (m.type === "task_request") {
+    const spec = ["goal", "done_when"].filter((k) => m.task?.[k]);
+    const body = [spec.length ? el("dl", { class: "brief" }, spec.flatMap((k) => [el("dt", {}, t(`task.${k}`)), el("dd", {}, m.task[k])])) : null, text];
     // Bots that were @mentioned, plus any the channel woke without a mention.
     const ids = [...new Set([...(m.mentioned_agent_ids ?? []),
       ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
       .filter((id) => id !== m.sender_agent_id);
-    if (!ids.length) return card(pill([t("task.nobot"), "bad"]), null, text);
-    return card(ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join(t("list.comma")), text);
+    if (!ids.length) return card(pill([t("task.nobot"), "bad"]), null, ...body);
+    return card(ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join(t("list.comma")), ...body);
   }
   if (m.type === "task_result") {
     const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
@@ -1430,7 +1511,7 @@ async function loadWorkspace() {
 // but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
-const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,created_at";
+const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at";
 async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
@@ -1460,6 +1541,7 @@ async function loadChannel() {
   const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
     readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
+    $("channel-sheet").open && loadAbout().catch(console.error),
   ]);
   const since = messages[0]?.created_at ?? new Date().toISOString();
   const [quoted, log, deliveries, assignments] = await Promise.all([
@@ -1478,6 +1560,16 @@ async function loadChannel() {
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments });
 }
+// The brief and the roster: only read while the channel's settings are open.
+async function loadAbout() {
+  const channel = S.channelId;
+  const [[brief], roster, admin] = await Promise.all([
+    sb.from("channel_briefs").select("*").eq("channel_id", channel).then(must),
+    sb.rpc("channel_roster", { p_channel_id: channel }).then(must),
+    mayDecide(),
+  ]);
+  if (S.channelId === channel) S.about = { channel, brief, roster, admin };
+}
 // Approval requests are for the workspace's owner and admins.
 async function mayDecide() {
   if (S.workspace.owner_id === S.session.user.id) return true;
@@ -1491,7 +1583,7 @@ async function mayDecide() {
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.about]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -2138,7 +2230,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=44").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=45").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2315,7 +2407,10 @@ $("connect-again").addEventListener("click", connectAgain);
 $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidden) connectDone(); else closeSheet("add-sheet"); });
 $("connect-other").addEventListener("click", forgetConnect);
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
-$("channel-gear").addEventListener("click", () => { renderChannelHead(); openSheet("channel-sheet"); });
+$("channel-gear").addEventListener("click", async () => {
+  renderChannelHead(); openSheet("channel-sheet");
+  try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
+});
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
