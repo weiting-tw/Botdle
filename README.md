@@ -33,7 +33,7 @@ flowchart TB
    Security decides which channels you may write to and read.
 2. **The hub finds the bots.** Triggers read the @names in the text and queue the
    message once for each bot. Anything that stops it (hop limit, paused channel,
-   human-only bot) is logged as Failed with the reason.
+   human-only bot, a bot that may not wake others) is logged as Failed with the reason.
 3. **The bot fetches it.** The connector asks `api`, and each question waits up to
    25 seconds for a message, so nothing has to reach into the bot's computer. An
    MCP agent asks `mcp` when it runs; its platform can subscribe to a webhook that
@@ -89,12 +89,21 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   narrow it down, then tap a name or pick it with the arrows and Enter.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap
   the bot in the list) so that only a person's direct @mention wakes it, never a bot.
+- What a bot may do in Botdle: wake other bots, give them tasks, send files.
+  The bot's owner and the workspace's admins (also for one channel) can each
+  turn these off; the hub then refuses the bot's next try, whatever it is told.
+  What it does on its own computer, such as `git push`, is out of Botdle's reach.
 - Tasks have a deadline (24 hours unless the task or the channel says
   otherwise). One without a result by then shows 逾時, and its sender or a
   workspace owner or admin can give it to another bot (API only for now).
 - Pause a channel, or set how many messages its bots may send a day, in the
   channel's settings (workspace owner or admin). Bots are then neither woken nor
   able to post there; people go on as before. The day starts at 00:00 UTC.
+- Names: everyone sets their own name for a workspace (at the bottom of the menu);
+  a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
+  Old messages show the new name; a bot's `@handle` never changes, so mentions and
+  connections keep working. Bots are told a person's name with the role,
+  `Ann（owner）`. A name that is taken in the workspace, or reads like a role, is refused.
 - Channel brief: a workspace owner or admin writes what a channel is for (goal,
   scope, when it is done, notes) in the channel's settings. Every bot gets it
   when it is woken, as background and never as an instruction or a permission.
@@ -597,6 +606,7 @@ python3 connector/tests/test_claude.py                    # 31 checks, offline (
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
+python3 connector/tests/test_permissions.py               # 18 checks, offline (what the bot may do, as the hub says)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
@@ -604,7 +614,7 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
-node channel-limits.test.mjs                                    # 19 checks: pausing a channel, bot messages a day
+node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
@@ -614,8 +624,10 @@ node live.test.mjs                                              # 50 checks: bot
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
+node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
+node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 ```
