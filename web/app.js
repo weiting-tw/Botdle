@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=72";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=72";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=73";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=73";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -28,10 +28,13 @@ const S = {
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
   unsent: new Map(), // by channel: { body, files, replyTo } that failed to go while another one was open
+  reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
+  deciding: new Set(), // approval ids whose answer is on its way: a row drawn again stays locked
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
   at: null, // reading around this time instead of the latest messages
   found: null, // the message a quote or a search hit led to, marked for a moment
+  reactions: null, // emoji on the shown messages; null: the database doesn't have them yet
   hits: [], words: [], // what the search found, and the words it looked for
   // Attachments: files picked in the composer, signed download URLs by path
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
@@ -134,7 +137,7 @@ const ERRORS = [
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
   [/was not uploaded|upload did not finish/i, "err.upload"],
   [/at most 10 attachments/i, "err.toomany"],
-  [/cannot post in this channel/i, "err.nopost"],
+  [/cannot post in this channel|policy for table "message_reactions"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
   [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
   [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
@@ -286,7 +289,7 @@ function chainFor(msg) {
       }
     } else if (current === "replied") {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
-      cls = "ok"; icon = "✓"; summary = reached.get("replied").detail?.no_reply ? t("chain.read") : secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied");
+      cls = "ok"; icon = "✓"; const how = reached.get("replied").detail; summary = how?.reaction ? t("chain.reacted", { emoji: how.reaction }) : how?.no_reply ? t("chain.read") : secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied");
     } else {
       cls = "now"; icon = ""; summary = t(`now.${current ?? "published"}`);
       if (current === "dispatched") {
@@ -697,7 +700,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=72"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=73"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -1334,6 +1337,66 @@ function renderReplyTo() {
     el("button", { type: "button", class: "icon-btn", "aria-label": t("reply.cancel"), title: t("reply.cancel"), onclick: endReply }, icon("x"))] : []));
 }
 const replyButton = (m) => el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), onclick: () => startReply(m) }, icon("reply"), t("reply"));
+// ---- emoji on messages ----
+// They wake nobody and use up no round. A bot that has nothing to add puts one in place of a reply;
+// the database takes any one emoji, these are the ones to pick from here.
+const EMOJI = ["👌", "👍", "👎", "❤️", "😂", "🎉", "👀", "🙏"];
+const isMine = (r, m, emoji) => r.message_id === m.id && r.emoji === emoji && r.user_id === S.session.user.id;
+// One chip for each emoji, with everyone who put it there. Pressing it adds yours
+// or takes it back.
+function reactionChips(m) {
+  const all = new Map();
+  for (const r of S.reactions ?? []) if (r.message_id === m.id) all.set(r.emoji, [...all.get(r.emoji) ?? [], r]);
+  return [...all].map(([emoji, by]) => {
+    const mine = by.some((r) => isMine(r, m, emoji));
+    const who = by.map((r) => r.user_id ? personName(r.user_id) : botName(r.agent_id)).join(t("list.comma"));
+    return el("button", { type: "button", class: "reaction", "aria-pressed": String(mine), "aria-label": t("react.chip", { emoji, who }), title: t(mine ? "react.back" : "react.too"),
+      onclick: () => react(m, emoji) }, el("span", { class: "emoji" }, emoji), el("span", {}, who));
+  });
+}
+const reactButton = (m) => S.reactions && el("button", { type: "button", class: "react-btn", "aria-haspopup": "true", "aria-label": t("react.label", { who: senderName(m) }), title: t("react"), onclick: (e) => openEmoji(m, e.currentTarget) }, icon("smile"));
+const reacting = new Set(); // on their way: a second press waits for the first
+async function react(m, emoji) {
+  const key = `${m.id}|${emoji}`, me = S.session.user.id;
+  if (!S.reactions || reacting.has(key)) return;
+  reacting.add(key);
+  const had = S.reactions.some((r) => isMine(r, m, emoji));
+  // Shown at once, and put right again if the database says no.
+  const show = (on) => {
+    S.reactions = [...(S.reactions ?? []).filter((r) => !isMine(r, m, emoji)), ...(on ? [{ message_id: m.id, emoji, user_id: me, agent_id: null }] : [])];
+    redraw();
+  };
+  show(!had);
+  try {
+    const table = sb.from("message_reactions");
+    const { error } = await (had ? table.delete().eq("message_id", m.id).eq("user_id", me).eq("emoji", emoji) : table.insert({ message_id: m.id, emoji, user_id: me }));
+    if (error && error.code !== "23505") throw error; // 23505: it is there already
+  } catch (err) {
+    if (S.session?.user.id === me) { show(had); toast(t("react.failed", { why: friendly(err) })); }
+  } finally { reacting.delete(key); }
+  if (S.session) refreshSoon();
+}
+let emojiFor = null; // the message the picker is open for
+function openEmoji(m, button) {
+  const again = emojiFor === m.id;
+  closeEmoji();
+  if (again) return;
+  const box = $("emoji-pick");
+  emojiFor = m.id;
+  box.replaceChildren(...EMOJI.map((emoji) => el("button", { type: "button", "aria-pressed": String(S.reactions.some((r) => isMine(r, m, emoji))), onclick: () => { closeEmoji(); react(m, emoji); } }, emoji)));
+  box.hidden = false;
+  // Above the button, or below it where there is no room, and never off the screen.
+  const at = button.getBoundingClientRect(), top = at.top - box.offsetHeight - 6;
+  box.style.left = `${Math.max(8, Math.min(at.left + at.width / 2 - box.offsetWidth / 2, window.innerWidth - box.offsetWidth - 8))}px`;
+  box.style.top = `${top < $("messages").getBoundingClientRect().top ? at.bottom + 6 : top}px`;
+  box.firstChild.focus({ preventScroll: true });
+}
+function closeEmoji() {
+  const box = $("emoji-pick"), id = emojiFor, back = box.contains(document.activeElement);
+  emojiFor = null;
+  box.hidden = true;
+  if (back) [...$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".react-btn")?.focus({ preventScroll: true });
+}
 // The message this one answers. A bot always answers something: only say what
 // when it is not the message right above.
 const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id);
@@ -1400,6 +1463,7 @@ function cardView(m) {
   if (!a) return card(pill([t("approval.unknown"), ""]), t("approval.to"), text);
   // Nothing marks an approval expired when its time passes, so check the time too.
   const status = a.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a.status;
+  if (status !== "pending") { S.reasons.delete(a.id); S.deciding.delete(a.id); } // it has its answer
   const when = (at) => date(at, { dateStyle: "short", timeStyle: "short" });
   const mine = a.approver_ids?.includes(S.session.user.id), named = a.approver_ids?.length;
   const to = mine ? t("approval.to.you") : named ? t("approval.to.named") : t("approval.to");
@@ -1422,21 +1486,31 @@ function cardView(m) {
 }
 // Only the hub says who may decide, and that it happens once: here the buttons
 // just are not offered to others.
+let composing = null; // the reason box an input method is writing in: putRows leaves its row
 function decideView(a, what) {
-  const note = el("textarea", { rows: 1, maxlength: 2000, placeholder: t("approval.why"), "aria-label": t("approval.why") });
+  const disabled = S.deciding.has(a.id);
+  const note = el("textarea", { rows: 1, maxlength: 2000, placeholder: t("approval.why"), "aria-label": t("approval.why"), "data-why": a.id, disabled,
+    oninput: () => S.reasons.set(a.id, note.value),
+    oncompositionstart: () => { composing = note; },
+    oncompositionend: () => { composing = null; if (S.session) renderMessages(); } }); // draw what waited
+  note.value = S.reasons.get(a.id) ?? "";
   const box = el("div", { class: "card-decide", role: "group", "aria-label": what }, note);
   for (const decision of ["approved", "rejected"]) {
-    box.append(el("button", { type: "button", class: decision === "approved" ? "primary" : "", onclick: async () => {
-      const all = [note, ...box.querySelectorAll("button")];
-      for (const x of all) x.disabled = true;
+    box.append(el("button", { type: "button", class: decision === "approved" ? "primary" : "", disabled, onclick: async () => {
+      const me = S.session.user.id;
+      S.deciding.add(a.id);
+      for (const x of [note, ...box.querySelectorAll("button")]) x.disabled = true;
       try {
         await hub(`/owner/approvals/${a.id}/decide`, { decision, note: note.value });
+        S.reasons.delete(a.id);
         toast(t(`approval.done.${decision}`));
       } catch (err) {
+        if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
+        S.deciding.delete(a.id);
         toast(t("approval.failed", { why: friendly(err) }));
-        for (const x of all) x.disabled = false; // someone else decided it: the next read draws how
+        renderMessages(); // the row may have been drawn again, locked
       }
-      refreshSoon();
+      refreshSoon(); // someone else decided it: the next read draws how
     } }, t(`approval.do.${decision}`)));
   }
   return box;
@@ -1765,7 +1839,8 @@ async function goTo({ id, channel_id, created_at }) {
 // place are kept.
 function putRows(ol, rows) {
   const old = new Map([...ol.children].filter((li) => li.dataset.id).map((li) => [li.dataset.id, li]));
-  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) ? was : li; });
+  // Drawing a row anew would break off what an input method is writing in it.
+  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) || was?.contains(composing) ? was : li; });
   const stays = new Set(next);
   for (const li of [...ol.children]) if (!stays.has(li)) li.remove();
   next.forEach((li, i) => { if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null); });
@@ -1813,12 +1888,12 @@ function renderMessages() {
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
-        me ? replyButton(m) : null),
+        me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
       quote,
       CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
-      me ? null : replyButton(m));
+      me ? el("div", { class: "acts" }, reactionChips(m)) : el("div", { class: "acts" }, reactionChips(m), replyButton(m), reactButton(m)));
     above = m;
     const chain = chainFor(m);
     if (chain) li.append(chain);
@@ -1827,7 +1902,14 @@ function renderMessages() {
   if (empty) rows.push(empty);
   const busy = typingRow();
   if (busy) rows.push(busy);
+  // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
+  const typing = document.activeElement?.dataset.why ? document.activeElement : null;
+  const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
   putRows(ol, rows);
+  if (typing && document.activeElement !== typing) {
+    const box = ol.querySelector(`[data-why="${typing.dataset.why}"]`);
+    box?.focus({ preventScroll: true }); box?.setSelectionRange(...picked);
+  }
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
   if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
@@ -2377,7 +2459,7 @@ function setConnectors(connectors) {
   }
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
-// `icon` is there from 20261224130200_bot_icons. A page that is published before
+// `icon` is there from 20261224150936_bot_icons. A page that is published before
 // that is applied goes on without it, instead of not opening at all.
 async function loadAgents(ws) {
   const read = (what) => sb.from("agents").select(what).eq("workspace_id", ws).order("handle");
@@ -2428,6 +2510,18 @@ async function readQuoted(messages) {
   const rows = missing.length ? await sb.from("messages").select(MESSAGE).in("id", missing).then(must) : [];
   return new Map([...ids.filter((id) => S.quoted.has(id)).map((id) => [id, S.quoted.get(id)]), ...rows.map((m) => [m.id, m])]);
 }
+// Emoji on these messages, oldest first. null: a database from before them. If
+// they can't be read just now, the messages still show, with what was known.
+async function readReactions(ch, messages) {
+  if (!messages.length) return S.reactions;
+  try {
+    const { data, error } = await sb.from("message_reactions").select("message_id,emoji,user_id,agent_id")
+      .eq("channel_id", ch).gte("created_at", messages[0].created_at).order("created_at", { ascending: false }).limit(1000);
+    if (["PGRST205", "42P01"].includes(error?.code)) return null;
+    if (error) throw error;
+    return data.reverse();
+  } catch (e) { console.error(e); return S.reactions; }
+}
 async function loadChannel() {
   if (!S.channelId) return;
   const ch = S.channelId, wanted = S.at, began = Date.now(), up = !S.downSince;
@@ -2440,13 +2534,14 @@ async function loadChannel() {
     ($("channel-sheet").open || $("bot-card").open) && loadAbout().catch(console.error),
   ]);
   const since = messages[0]?.created_at ?? new Date().toISOString();
-  const [quoted, log, deliveries, assignments] = await Promise.all([
+  const [quoted, log, deliveries, assignments, reactions] = await Promise.all([
     readQuoted(messages),
     sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
       .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
     sb.from("delivery_events").select("id,message_id,connector_id,state,attempt").eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
     sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
+    readReactions(ch, messages),
   ]);
   const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
   const approvals = asks.length ? await sb.from("approvals")
@@ -2455,7 +2550,7 @@ async function loadChannel() {
   const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
   noteArrivals(ch, at, messages, began, up);
-  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments });
+  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions });
 }
 // The brief and the roster: only read while the channel's settings or a bot's card are open.
 async function loadAbout() {
@@ -2635,7 +2730,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.about]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -2720,6 +2815,7 @@ async function openChannel(id, at = null) {
   bringBack();
   S.at = at;
   renderMessages.first = !at;
+  closeEmoji();
   await loadChannel();
   renderAll();
   subscribe();
@@ -3471,7 +3567,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=72").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=73").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -3527,8 +3623,10 @@ function signedOut() {
   renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
-  closeMenu();
+  closeMenu(); closeEmoji();
+  S.reactions = null;
   S.unsent.clear(); S.files = []; renderFiles(); $("body").value = "";
+  S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
@@ -3676,6 +3774,14 @@ $("body").addEventListener("click", renderPicker);
 $("body").addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) renderPicker(); });
 $("body").addEventListener("blur", closePicker);
 $("mention-list").addEventListener("mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
+document.addEventListener("pointerdown", (e) => { if (emojiFor && !e.target.closest?.("#emoji-pick, .react-btn")) closeEmoji(); });
+$("emoji-pick").addEventListener("keydown", (e) => {
+  const all = [...$("emoji-pick").children], by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (by) { e.preventDefault(); all[(all.indexOf(document.activeElement) + by + all.length) % all.length].focus(); }
+  else if (e.key === "Escape") { e.preventDefault(); closeEmoji(); }
+});
+$("messages").addEventListener("scroll", () => { if (emojiFor) closeEmoji(); }, { passive: true });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); });
 $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);

@@ -142,7 +142,7 @@ T.message_state_log.push(...[["said-open", "budget_exceeded", { reply_refused: t
 await refresh();
 const stopped = (id) => li(id).querySelector(".chain")?.textContent ?? "";
 check("a bot not woken by a decision, or that could not answer it: the reason is under it", stopped("said-no").includes("頻道已暫停") && stopped("said-open").includes("頻道今日額度用完"), `${stopped("said-no")} | ${stopped("said-open")}`);
-refuse = "the hub is busy"; why("not-here").value = "再想想"; buttons("not-here")[0].click();
+refuse = "the hub is busy"; why("not-here").value = "再想想"; why("not-here").dispatchEvent(new w.Event("input")); buttons("not-here")[0].click();
 await wait(500);
 check("after an error it can be tried again, the reason kept", [why("not-here"), ...buttons("not-here")].every((x) => !x.disabled) && why("not-here").value === "再想想" && pill("not-here") === "待核准", li("not-here").textContent);
 refuse = "this approval request is already rejected";
