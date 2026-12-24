@@ -316,6 +316,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg:not(.me) > .text { justify-self: start; max-width: 100%; margin-top: 2px; background: #f1f2f6; padding: 10px 15px; border-radius: 14px 20px 20px 14px; }
 .msg:not(.me) > .text :not(pre) > code, .msg:not(.me) > .text pre { background: var(--paper); }
 .msg > .text pre:last-child { margin-bottom: 5px; }
+/* A long answer, folded: where something is left out, and the button that shows all. */
+.msg .text .gap { color: var(--muted); font-size: 13px; }
+.fold-btn { display: flex; min-height: 32px; margin: 4px 0 -4px -8px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--accent); font-size: 13px; font-weight: 600; align-items: center; }
 /* What you say yourself: a bubble on the right. */
 .msg.me { display: flex; flex-direction: column; align-items: flex-end; }
 .msg.me > .text { max-width: min(86%, 560px); background: var(--accent-soft); padding: 10px 15px; border-radius: 20px 20px 6px 20px; }
@@ -391,7 +394,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain summary { list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
 .chain summary::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
-.chain details[open] summary::after { transform: rotate(-90deg); }
+.chain details[open] > summary::after { transform: rotate(-90deg); }
+.chain .all > .chain { margin-top: 6px; }
+.msg.me .chain .all > summary { justify-content: flex-end; }
 .chain .icon { flex: none; width: 1.1em; text-align: center; }
 .chain .ok .icon { color: var(--ok); font-weight: 700; }
 .chain .now .icon { width: 8px; height: 8px; margin: 0 4px; border-radius: 9px; background: var(--busy); animation: pulse 1.4s ease-in-out infinite; }

@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=81";
+import { createClient } from "./supabase.js?v=82";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=81";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=81";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=82";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=82";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -24,6 +24,7 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  unfolded: new Set(), // the long messages that were opened
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
@@ -260,7 +261,7 @@ function chainFor(msg) {
     groups.get(key).entries.push(l);
   }
   if (!groups.size) return null;
-  const box = el("div", { class: "chain" });
+  const bots = []; // one for each: its line, and the words that count it
   for (const g of groups.values()) {
     const agent = S.agents.find((a) => a.id === g.agentId);
     const conn = S.connectors.find((c) => c.id === g.connectorId);
@@ -312,9 +313,23 @@ function chainFor(msg) {
     const more = el("details", { class: "more", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
       el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)), steps);
     if (S.openSteps.has(key)) more.open = true;
-    box.append(el("div", { class: `target ${cls}` }, more, hint ? el("div", { class: "hint" }, hint) : null));
+    const stuck = cls === "fail" || cls === "now stuck";
+    const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
+      : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
+    bots.push({ stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more, hint ? el("div", { class: "hint" }, hint) : null) });
   }
-  return box;
+  // Several bots: one line for all, which opens theirs. What failed or is stuck
+  // says why and what to do, so it is never put away.
+  const quiet = bots.filter((b) => !b.stuck);
+  if (bots.length < 2 || !quiet.length) return el("div", { class: "chain" }, bots.map((b) => b.line));
+  const counts = new Map();
+  for (const b of bots) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
+  const key = `${msg.id}|all`;
+  const all = el("details", { class: "all", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
+    el("summary", { title: t("chain.each") }, el("span", {}, t("chain.bots", { n: bots.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
+    el("div", { class: "chain" }, quiet.map((b) => b.line)));
+  if (S.openSteps.has(key)) all.open = true;
+  return el("div", { class: "chain" }, all, bots.filter((b) => b.stuck).map((b) => b.line));
 }
 
 // The bots at work on an answer right now, the first to start first. Only what
@@ -702,7 +717,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=81"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=82"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -1636,18 +1651,128 @@ function fenced(label, text, everyone) {
   const each = text.split("\n"), table = /^(text|txt|md|markdown)?$/i.test(label.trim()) ? pipeTable(each, 0) : null;
   return table?.end === each.length ? tableView(table, everyone) : el("pre", {}, text);
 }
+const FENCE = /^```([^\n]*)\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m;
 function rich(text, everyone) {
-  const parts = String(text).split(/^```([^\n]*)\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m), out = [];
+  const parts = String(text).split(FENCE), out = [];
   for (let i = 0; i < parts.length; i += 3) {
     out.push(...blocks(parts[i], everyone));
     if (i + 1 < parts.length) out.push(fenced(parts[i + 1], parts[i + 2], everyone));
   }
   return out;
 }
+// A long answer from a bot is folded to its start. What shows comes from the text
+// alone, never from measuring: a row says the same at every render (see putRows).
+const FOLD_LINES = 5, FOLD_WIDTH = 60; // columns in a line, a CJK letter taking two
+// (Escaped: what a message is searched for, not text of the page.)
+// A failure is told by a label ("錯誤：", "失敗原因", "## Error", "failed to"), or by a
+// failure and its cause in one paragraph. A count of failures alone is neither.
+const FAILED = /(\u932f\u8aa4|\u5931\u6557)(\u539f\u56e0|\u8a0a\u606f)?\s*[\uff1a:\uff0c]|(\u932f\u8aa4|\u5931\u6557)(\u539f\u56e0|\u8a0a\u606f)|\u539f\u56e0\s*(\u662f|\u70ba|\u5728\u65bc|[\uff1a:])|^[\s#*>-]*(\u932f\u8aa4|\u5931\u6557)[\s*]*$|\b(error|failed|failure)\b[*`]*\s*:|^#+ .*\b(error|fail)|\bfailed (to|because|with|at)\b|exception/im;
+const BAD = /\u932f\u8aa4|\u5931\u6557|\u6545\u969c|\u7121\u6cd5|error|fail/i, CAUSE = /\u539f\u56e0|\u56e0\u70ba|\u7531\u65bc|\u5c0e\u81f4|\u9020\u6210|\u63a8\u6e2c|because|due to|caus/i;
+const tellsWhy = (text) => FAILED.test(text) || (BAD.test(text) && CAUSE.test(text));
+// ASKS: 需要你 請你決定 請確認 待決定, and a question mark.
+const ASKS = /\u9700\u8981\u4f60|\u8acb\u4f60\u6c7a\u5b9a|\u8acb\u78ba\u8a8d|\u5f85\u6c7a\u5b9a|needs? your|your (decision|call)|please confirm|approv|\uff1f|\?(?=[\s"'\u201d\u2019\u300d\u300f\uff09)\]*_`]|$)/im;
+const ITEM = /^\s*([-*•]|\d{1,3}[.)]) +\S/, HEADING = /^#{1,4} /;
+const isLabel = (text) => HEADING.test(text) || /[\uff1a:](\*\*)?\s*$/.test(text) || /^\*\*[^*\n]+\*\*$/.test(text);
+// A short line with no full stop is a heading too, when it is one that has to stay.
+const isShort = (text) => !text.includes("\n") && wide(text) <= 30 && !ITEM.test(text) && !/[.!?\u3002\uff01\uff1f]$/.test(text);
+// The paragraphs, lists, tables and code blocks of a text, none of them ever cut.
+function paragraphs(each, text) {
+  const fences = new Map(), out = [];
+  for (const m of text.matchAll(new RegExp(FENCE, "gm"))) {
+    const from = text.slice(0, m.index).split("\n").length - 1;
+    fences.set(from, from + m[0].replace(/\n$/, "").split("\n").length);
+  }
+  let open = null; // the paragraph or list that the next line may belong to
+  for (let i = 0; i < each.length; i++) {
+    const line = each[i], code = fences.get(i), table = code ? null : tableAt(each, i);
+    if (code || table) {
+      const to = code ?? table.end;
+      out.push({ from: i, to, whole: true, size: code ? Math.max(1, to - i - 2) : each.slice(i, to).filter((l) => !isRule(l) && !/^[-=─━ \t]+$/.test(l)).length });
+      open = null; i = to - 1;
+    } else if (!line.trim()) open = null;
+    else {
+      const list = ITEM.test(line) || (!!open?.list && /^\s/.test(line)), size = Math.ceil(wide(line) / FOLD_WIDTH);
+      if (open && open.list === list && !HEADING.test(line)) { open.to = i + 1; open.size += size; continue; }
+      out.push(open = { from: i, to: i + 1, size, list });
+      if (HEADING.test(line)) open = null;
+    }
+  }
+  return out;
+}
+// What shows of a folded text: its parts in order, null where something is left
+// out. Nothing when the text is not worth folding.
+function folded(text) {
+  const each = text.split("\n"), all = paragraphs(each, text);
+  const said = all.map((p) => each.slice(p.from, p.to).join("\n").trim());
+  // What failed, and what the reader is asked, stays with what belongs to it.
+  const must = said.map((s) => tellsWhy(s) || ASKS.test(s)), keep = [...must];
+  let section = false; // under a heading that is kept
+  for (let i = 0; i < all.length; i++) {
+    if (HEADING.test(said[i])) section = keep[i];
+    else if (section) keep[i] = true;
+    if (keep[i] && i + 1 < all.length && (all[i + 1].list || isLabel(said[i]) || (must[i] && isShort(said[i])))) keep[i + 1] = true;
+  }
+  for (let i = all.length - 1; i > 0; i--) {
+    if (keep[i] && all[i].list && isLabel(said[i - 1])) keep[i - 1] = true;
+    if (must[i] && all[i - 1].list) keep[i - 1] = true; // the choices, then the question
+  }
+  let used = 0, start = true, hidden = 0;
+  const shown = [];
+  for (let i = 0; i < all.length; i++) {
+    const p = all[i], fits = used + p.size <= FOLD_LINES;
+    if (start && !fits && !keep[i] && !p.whole) { // this far into a paragraph or a list, but no line is cut
+      let to = p.from, size = 0;
+      for (; to < p.to; to++) {
+        const next = Math.ceil(wide(each[to]) / FOLD_WIDTH);
+        if (used + size + next > FOLD_LINES && (used + size)) break;
+        size += next;
+      }
+      if (to - p.from > (i ? 1 : 0) && to < p.to) { // a lone line of the next one says little
+        all.splice(i, 1, { ...p, to, size }, { ...p, from: to, size: p.size - size }); keep.splice(i, 0, false);
+        shown.push(true); start = false; continue;
+      }
+    }
+    start &&= i === 0 || fits;
+    if (start) used += p.size;
+    shown.push(start || keep[i]);
+    if (!shown[i]) hidden += p.size;
+  }
+  if (hidden <= 2) return null;
+  const out = [];
+  for (let i = 0; i < all.length; i++) {
+    if (!shown[i]) { if (shown[i - 1]) out.push(null); continue; }
+    let last = i;
+    while (shown[last + 1]) last++;
+    out.push(each.slice(all[i].from, all[last].to).join("\n"));
+    i = last;
+  }
+  return out;
+}
+// Open or fold one message. The focus stays on its button, and the text stays
+// where it is: its start when it opens, the button when it folds.
+function toggleText(btn, id) {
+  const ol = $("messages"), open = !S.unfolded.has(id);
+  const before = (open ? btn.closest("li") : btn).getBoundingClientRect().top;
+  if (open) S.unfolded.add(id); else S.unfolded.delete(id);
+  redraw();
+  const li = [...ol.children].find((x) => x.dataset.id === id), again = li?.querySelector(".fold-btn");
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  ol.scrollTop += (open ? li : again).getBoundingClientRect().top - before;
+  stick = nearBottom();
+}
 // @all means something only when a person writes it.
 // A decision is told in this page's language; the note is under the hub's first line.
 const saidOf = (m) => m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
-const textView = (m) => el("div", { class: "text" }, rich(saidOf(m), m.sender_kind === "human"));
+function textView(m) {
+  const said = saidOf(m);
+  const everyone = m.sender_kind === "human";
+  const cut = m.sender_kind === "agent" && m.type === "text" ? folded(said) : null;
+  const open = !!cut && S.unfolded.has(m.id);
+  return el("div", { class: "text" },
+    !cut || open ? rich(said, everyone) : cut.flatMap((part) => part === null ? el("div", { class: "gap" }, t("fold.gap")) : rich(part, everyone)),
+    cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id) }, t(open ? "fold.less" : "fold.more")) : null);
+}
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
@@ -1826,6 +1951,7 @@ async function toLatest() {
 // Show one message where it was said, wherever that is.
 async function goTo({ id, channel_id, created_at }) {
   S.found = id;
+  S.unfolded.add(id); // what was looked for may be in the folded part
   clearTimeout(goTo.t);
   try {
     if (channel_id !== S.channelId) await openChannel(channel_id, created_at);
@@ -2743,7 +2869,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -3651,7 +3777,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=81").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=82").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -3708,7 +3834,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji();
-  S.reactions = null;
+  S.reactions = null; S.unfolded.clear();
   S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
