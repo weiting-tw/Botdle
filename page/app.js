@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=63";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven } from "./faces.js?v=63";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=68";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=68";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -22,11 +22,12 @@ const S = {
   pending: null, connect: null,
   // The live connection: the current subscription, when it was started, and
   // since when it is down (0: it is up). refreshedAt: the last full read.
-  realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
+  realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
+  unsent: new Map(), // by channel: { body, files, replyTo } that failed to go while another one was open
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
   at: null, // reading around this time instead of the latest messages
@@ -36,6 +37,7 @@ const S = {
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
   // broken: the paths of files this browser turned out not to show.
+  icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
   files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(), sending: false,
 };
 // What the hub accepts (it checks again).
@@ -114,6 +116,17 @@ function ask(title, text, yes, danger = true) {
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/^human_rate/, "err.humanrate"],
+  [/^plan_limit/, "err.plan"],
+  [/^plan_choice/, "err.planchoice"],
+  [/^plan_icon/, "err.planicon"],
+  [/^icon_/, "err.icon"],
+  [/^invite_required/, "invite.needed"],
+  [/^invite_rate_limited/, "err.invite.wait"],
+  [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
+  [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
+  [/^invite_no_email/, "err.invite.email"],
+  [/^invite_/, "err.invite.unknown"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
   [/a name takes/i, "err.namelength"],
@@ -221,7 +234,7 @@ const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const stepLabel = (state) => t(`step.${state}`);
 // Why a delivery ended: "why.<code>" says what happened, "why.<code>.fix" what
 // to do about it. These have nothing to do about them.
-const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "channel_paused",
+const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "plan_paused", "channel_paused",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
@@ -343,7 +356,9 @@ function typingRow() {
 // rendering
 // ---------------------------------------------------------------------------
 // A bot's face: its parts and colour come from its handle, so it looks the same
-// everywhere (faces.js). Eyes closed: it is not connected. The dot says how it is.
+// everywhere (faces.js); one from before those faces came keeps the face it had.
+// Its owner can put another one together (dressBot). a: the bot, when it is not one of S.agents.
+// Eyes closed: it is not connected. The dot says how it is.
 // Two bots here with the same colour: the newer one takes the next free one.
 function faceColor(handle) {
   const sorted = [...S.agents].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.handle.localeCompare(b.handle));
@@ -355,10 +370,40 @@ function faceColor(handle) {
     taken.add(c);
   }
 }
-function face(handle, h) {
-  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "" });
+// Every face on the page comes from here: the bot's own picture where there is
+// one to show, or else its built-in face.
+const lookOf = (a, handle = a?.handle) => readFace(a?.face) ?? looks(handle, a?.created_at);
+function face(handle, h, a = S.agents.find((x) => x.handle === handle)) {
+  const asleep = h && !h.online ? " asleep" : "", own = ownIcon(handle);
+  if (own) return el("span", { class: `face own${asleep}`, "data-bot": handle, "aria-hidden": "true" }, el("img", { src: own, alt: "", draggable: "false" }), h ? el("span", { class: `dot ${h.cls}` }) : null);
+  const f = drawFace(handle, faceColor(handle), { cls: asleep, look: lookOf(a, handle) });
   if (h) f.append(el("span", { class: `dot ${h.cls}` }));
   return f;
+}
+// ---- people's own pictures for their bots ----
+// agents.icon is the path, or null when the built-in face is to be shown: no
+// picture, or a plan without them. A path is never used for another picture, so
+// each is downloaded once and then kept on this device until the person signs out.
+const ICON_STORE = "botdle.icons";
+function ownIcon(handle) {
+  const path = S.agents.find((a) => a.handle === handle)?.icon;
+  if (!path) return null;
+  if (!((S.icons.get(path)?.until ?? 0) > Date.now())) loadIcon(path);
+  return S.icons.get(path).url ?? null;
+}
+async function loadIcon(path) {
+  S.icons.set(path, { until: Infinity }); // on its way; the built-in face stands in
+  const key = `/bot-icons/${path}`;
+  let store, blob;
+  try { store = await globalThis.caches?.open(ICON_STORE); blob = await (await store?.match(key))?.blob(); } catch { /* storage may be blocked */ }
+  if (!blob) {
+    try { blob = must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
+    if (blob) store?.put(key, new Response(blob, { headers: { "Content-Type": blob.type } })).catch(() => { /* it is full: downloaded again next time */ });
+  }
+  S.icons.set(path, blob ? { url: URL.createObjectURL(blob), until: Infinity } : { until: Date.now() + 300000 });
+  if (!blob) return;
+  clearTimeout(loadIcon.t); // several come at once when the page opens
+  loadIcon.t = setTimeout(() => { if (S.session && S.workspace) renderAll(); }, 60);
 }
 // The channels and the bots can each be folded under their heading, which then
 // says how many there are. Remembered on this device.
@@ -416,11 +461,114 @@ function renderBots() {
         el("span", { class: "bot-text" },
           el("span", { class: "bot-head" }, el("b", {}, a.display_name),
             a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
-            update ? el("span", { class: "pill" }, t("bot.new")) : null),
+            planPill(a), update ? el("span", { class: "pill" }, t("bot.new")) : null),
           el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`)))));
   }
   renderBotSheet();
   renderBotCard();
+}
+// Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
+const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
+const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
+// The person's plan and what plans cost; nothing while limits are off.
+const money = (plan, n) => `${plan.currency === "USD" ? "US$" : `${plan.currency} `}${n}`;
+const planNow = () => S.plan?.enforced ? S.plan : null;
+const planName = (id) => S.plan.plans.find((x) => x.id === id)?.name ?? id;
+const planDay = (at) => date(at, { dateStyle: "medium" });
+const daysTo = (at) => (new Date(at) - Date.now()) / 86400000;
+// The hub leaves out an introductory price that is over; this page may have been open longer.
+const introOn = (x) => x.intro_price_month != null && !(x.intro_until && daysTo(x.intro_until) <= 0);
+const planPrice = (x) => el("div", {}, introOn(x) ? t("plan.price.intro", { name: x.name, price: money(x, x.intro_price_month), regular: money(x, x.price_month) })
+  : t("plan.price", { name: x.name, price: money(x, x.price_month) }),
+x.price_year != null ? t("plan.price.year", { price: money(x, x.price_year) }) : null);
+const unitsOf = (bots) => bots.reduce((n, b) => n + Number(b.units), 0);
+const overPlan = (p) => unitsOf(p.choice.bots) > p.choice.units;
+const roomFor = (p) => p.plans.find((x) => x.id === p.choice.plan)?.bots ?? p.choice.units;
+function renderPlan() {
+  const p = planNow();
+  // The page's clock comes here every few seconds: leave what is the same, someone may be on its button.
+  const put = (id, ...kids) => {
+    const box = $(id), next = el("div", {}, ...kids);
+    box.hidden = !kids.length;
+    if (box.textContent !== next.textContent) box.replaceChildren(...next.childNodes);
+  };
+  put("plan-line", ...(p ? [el("button", { type: "button", "aria-haspopup": "dialog", onclick: openPlan },
+    t(p.expires_at ? "plan.mine.until" : "plan.mine", { name: planName(p.plan), date: p.expires_at && planDay(p.expires_at) })),
+  ...p.plans.filter((x) => x.price_month > 0).map(planPrice)] : []));
+  const note = p && planNote(p);
+  put("plan-note", ...(note ? [note, " ", el("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", onclick: openPlan }, t("plan.open"))] : []));
+}
+// What the person has to know in time: more bots than their plan will have room
+// for (2 weeks ahead), or the end of the introductory price they pay (30 days).
+function planNote(p) {
+  const { from, made, auto_from: auto } = p.choice, own = p.plans.find((x) => x.id === p.plan);
+  if (!made && overPlan(p) && !(from && daysTo(from) > 14)) {
+    return [t(from ? "plan.note.choose.from" : "plan.note.choose", { n: roomFor(p), date: from && planDay(from) }), auto && t("plan.note.auto", { date: planDay(auto) })].filter(Boolean).join("");
+  }
+  if (p.source === "manual" && !p.expires_at && own && introOn(own) && own.intro_until && daysTo(own.intro_until) <= 30) {
+    return t("plan.note.price", { name: own.name, date: planDay(own.intro_until), price: money(own, own.intro_price_month), regular: money(own, own.price_month), free: freeName(p) });
+  }
+  return null;
+}
+const freeName = (p) => p.plans.find((x) => x.price_month === 0)?.name ?? "";
+function openPlan() { S.planKeep = null; openSheet("plan-sheet"); renderPlanSheet(); loadPlan(); }
+function renderPlanSheet() {
+  const p = planNow();
+  if (!p) { $("plan-body").replaceChildren(); closeSheet("plan-sheet"); return; }
+  if (!$("plan-sheet").open) return;
+  const own = p.plans.find((x) => x.id === p.plan), { bots, units, from, made, auto_from: auto } = p.choice;
+  const box = [el("div", {}, el("b", {}, t("plan.mine", { name: planName(p.plan) })),
+    p.expires_at ? el("div", {}, t("plan.ends", { date: planDay(p.expires_at), free: freeName(p) })) : null,
+    el("div", { class: "muted small" }, t("plan.used", { n: p.bot_messages.used, limit: own?.bot_messages_per_month })))];
+  if (overPlan(p)) {
+    const keep = S.planKeep ??= new Set(bots.filter((b) => b.kept).map((b) => b.agent_id));
+    const sum = el("p", { class: "help", role: "status" });
+    const save = el("button", { type: "button", class: "primary", onclick: () => changePlan("choose", { agent_ids: bots.filter((b) => keep.has(b.agent_id)).map((b) => b.agent_id) }) }, t("plan.keep"));
+    const count = () => {
+      const n = unitsOf(bots.filter((b) => keep.has(b.agent_id)));
+      sum.textContent = t("plan.keep.sum", { n, limit: units });
+      save.disabled = !n || n > units;
+    };
+    count();
+    box.push(el("fieldset", {}, el("legend", {}, t("plan.keep.title")),
+      el("p", { class: "help" }, t(from ? "plan.keep.from" : "plan.keep.now", { n: roomFor(p), date: from && planDay(from) }), auto ? t("plan.keep.auto", { date: planDay(auto) }) : null),
+      el("div", { class: "picks" }, bots.map((b) => el("label", {}, el("input", { type: "checkbox", value: b.agent_id, checked: keep.has(b.agent_id),
+        onchange: (e) => { if (e.target.checked) keep.add(b.agent_id); else keep.delete(b.agent_id); count(); } }),
+      el("span", {}, `${b.display_name} @${b.handle}`, Number(b.units) !== 1 ? el("small", { class: "muted" }, ` ${t("plan.keep.takes", { n: Number(b.units) })}`) : null)))),
+      sum, el("div", { class: "row" }, made ? el("button", { type: "button", onclick: () => changePlan("choose", { agent_ids: null }) }, t("plan.keep.undo")) : null, save)));
+  }
+  box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
+    el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
+    x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null)),
+  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
+  if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
+    box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
+      p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
+  }
+  $("plan-body").replaceChildren(...box);
+}
+// While the introductory price runs it can be taken back until its end; after that it is at once.
+async function leavePlan(p, own) {
+  const free = freeName(p);
+  if (!(introOn(own) && own.intro_until) && !await ask(t("plan.leave.ask", { free }), t("plan.leave.text", { name: own.name }), t("plan.leave", { free }))) return;
+  changePlan("leave", { leave: true });
+}
+async function changePlan(what, body) {
+  const { id } = S.session.user;
+  try {
+    const plan = await hub(`/owner/plan/${what}`, body);
+    if (S.session?.user.id !== id) return;
+    Object.assign(S, { plan, planKeep: null, planAt: Date.now() });
+    renderPlan(); renderPlanSheet(); refreshSoon(true);
+  } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
+}
+// At sign-in, when the reader comes back, and every 5 minutes: nothing tells the page of a change.
+async function loadPlan() {
+  const { id } = S.session.user;
+  S.planAt = Date.now();
+  let plan;
+  try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
+  if (S.session?.user.id === id) { S.plan = plan; renderPlan(); renderPlanSheet(); }
 }
 function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); sayHi("bot-body"); }
 // The bot whose card was opened says hello (or sleeps on, when it is not connected).
@@ -449,10 +597,16 @@ function renderBotSheet() {
   // The hub decides whose bot it is; this is only who gets a field to type in.
   const mine = a.created_by === S.session.user.id || (owner && !a.created_by);
   const box = [el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
-    el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
+    el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null, planPill(a)),
     el("div", {}, el("b", {}, `@${a.handle}`)),
     bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null),
-    mine || owner || person(S.session.user.id)?.role === "admin" ? el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")) : null)];
+    mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts" }, el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")),
+      // Its own picture covers the built-in face: another one of those would not be seen.
+      a.icon ? null : el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change")),
+      iconPlan() ? el("button", { type: "button", class: "small-btn change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null)];
+  if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
+    a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
+    a.plan_pause === "choice" && (person(a.created_by) ? a.created_by : S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
@@ -504,6 +658,145 @@ function renameBot(a) {
   });
   $("bot-body").querySelector(".bot-hero").after(form);
   inp.focus(); inp.select?.();
+}
+// ---- a picture of one's own for a bot ----
+// Only while plans are on, and one of them has it. The hub decides for this bot.
+const iconPlan = () => planNow()?.plans.find((x) => x.own_icon);
+const ICON_TYPES = "image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic,image/heif,image/bmp";
+async function openIcon(a) {
+  S.iconId = a.id;
+  $("icon-title").textContent = t("icon.title", { name: a.display_name });
+  $("icon-body").replaceChildren(el("p", { class: "muted" }, t("loading")));
+  openSheet("icon-sheet");
+  let state;
+  try { state = await hub(`/owner/agents/${a.id}/icon`); } catch (err) {
+    if (S.iconId === a.id) $("icon-body").replaceChildren(el("p", { class: "error", role: "alert" }, friendly(err)));
+    return;
+  }
+  if (S.iconId === a.id) showIcon(a, state);
+}
+// What it has now, and what can be done about it.
+function showIcon(a, state, why = "") {
+  const name = iconPlan()?.name ?? "";
+  const msg = el("p", { class: "error", role: "alert" }, why);
+  const box = [el("div", { class: "icon-now" }, face(a.handle))];
+  if (state.allowed) {
+    const inp = el("input", { type: "file", accept: ICON_TYPES, hidden: true, onchange: () => { if (inp.files[0]) pickIcon(a, state, inp.files[0]); } });
+    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")));
+  } else {
+    box.push(el("div", { class: "fix" }, el("div", {}, t(state.yours ? "icon.plan.yours" : "icon.plan.theirs", { name })), state.stored ? el("div", {}, t("icon.kept", { name })) : null,
+      state.yours ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("icon-sheet"); closeSheet("bot-sheet"); openPlan(); } }, t("plan.open"))) : null), msg);
+  }
+  if (state.stored) box.push(el("button", { type: "button", class: "wide", onclick: () => dropIcon(a, state) }, t(state.allowed ? "icon.builtin" : "icon.delete")));
+  $("icon-body").replaceChildren(...box);
+}
+async function pickIcon(a, state, file) {
+  const type = SAME_TYPE[file.type] ?? file.type;
+  if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
+  if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
+  let tool, picture;
+  try { tool = await import("./icon.js?v=68"); picture = await tool.openPicture(file); } catch (e) {
+    console.error(e);
+    return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
+  }
+  if (S.iconId !== a.id) return;
+  const canvas = el("canvas", { class: "crop", tabindex: "0", role: "img", "aria-label": t("icon.crop.label") });
+  const small = el("canvas", { width: 128, height: 128 });
+  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const crop = tool.cropper(picture, canvas, () => { const c = small.getContext("2d"); c.clearRect(0, 0, 128, 128); c.drawImage(canvas, 0, 0, 128, 128); });
+  const form = el("form", {}, canvas, el("p", { class: "help" }, t("icon.crop")),
+    el("label", { class: "field" }, el("span", {}, t("icon.zoom")), el("input", { type: "range", min: 1, max: 4, step: .01, value: 1, oninput: (e) => crop.zoom(Number(e.target.value)) })),
+    el("div", { class: "icon-small" }, el("span", { class: "face own", "aria-hidden": "true" }, small), el("span", { class: "muted small" }, t("icon.small"))), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => showIcon(a, state) }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const blob = await tool.toFile(canvas);
+      const { icon } = await hub(`/owner/agents/${a.id}/icon`, { image: await tool.toBase64(blob) });
+      S.icons.set(icon, { url: URL.createObjectURL(blob), until: Infinity }); // no need to download it
+      iconSet(a, icon, t("icon.saved", { handle: a.handle }));
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
+    save.disabled = false;
+  });
+  $("icon-body").replaceChildren(form);
+}
+async function dropIcon(a, state) {
+  const yes = t(state.allowed ? "icon.builtin" : "icon.delete");
+  if (!await ask(t(state.allowed ? "icon.drop.ask" : "icon.delete.ask"), t("icon.drop.text"), yes)) return;
+  try {
+    await hub(`/owner/agents/${a.id}/icon`, { image: null });
+    iconSet(a, null, t("icon.removed", { handle: a.handle }));
+  } catch (err) { if (S.iconId === a.id) showIcon(a, state, t("save.failed", { why: friendly(err) })); }
+}
+function iconSet(a, icon, said) {
+  for (const x of S.agents) if (x.id === a.id) x.icon = icon; // read again since, maybe
+  toast(said);
+  typing.key = null; // as in dressBot
+  if (S.iconId === a.id) closeSheet("icon-sheet");
+  renderAll(); refreshSoon(true);
+}
+// ---- another face for a bot ----
+// Put together from the parts that faces.js draws, or a random one. What it had
+// from the start stays one press away. While this is open it is all there is in the sheet.
+const PIPS = { 1: "5", 2: "19", 3: "159", 4: "1379", 5: "13579", 6: "134679" }; // which of the nine places have a dot
+const dieArt = (n) => `<svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6"/>${[...PIPS[n]].map((k) => `<circle cx="${6.5 + ((k - 1) % 3) * 5.5}" cy="${6.5 + Math.floor((k - 1) / 3) * 5.5}" r="2"/>`).join("")}</svg>`;
+function dressBot(a) {
+  const colour = faceColor(a.handle), had = readFace(a.face);
+  let rolling = 0, look = had, part = "head"; // look null: the face it had from the start
+  const drawn = (l) => drawFace("", colour, { look: l ?? looks(a.handle, a.created_at) }); // without its name: what the bot does elsewhere, such as a smile, would hide the eyes
+  const stage = el("div", { class: "dress-stage" }), options = el("div", { class: "dress-options", role: "group" });
+  const tabs = el("div", { class: "dress-tabs", role: "group", "aria-label": t("face.change") }), msg = el("p", { class: "error", role: "alert" });
+  const save = el("button", { class: "primary" }, t("brief.save"));
+  const own = el("button", { type: "button", onclick: () => wear(null) }, t("face.original"));
+  const die = el("span", { class: "die", "aria-hidden": "true" }); let pips = 5; die.innerHTML = dieArt(pips);
+  const dice = el("button", { type: "button", class: "dress-any", onclick: () => roll() }, die, t("face.random"));
+  const show = () => {
+    const base = look ?? looks(a.handle); // a face from before has no parts to change: begin with the new one of its name
+    stage.replaceChildren(drawn(look));
+    own.disabled = !look; save.disabled = !!rolling || (look && faceText(look)) === (had && faceText(had));
+    tabs.replaceChildren(...Object.keys(PARTS).map((k) => el("button", { type: "button", "data-part": k, "aria-pressed": String(k === part), onclick: () => { part = k; show(); tabs.querySelector("[aria-pressed=true]").focus(); } }, t(`face.${k}`))));
+    options.setAttribute("aria-label", t(`face.${part}`));
+    options.replaceChildren(...PARTS[part].map((x, i) => el("button", { type: "button", "data-x": x, "aria-label": t("face.option", { part: t(`face.${part}`), n: i + 1 }), "aria-pressed": String(look?.[part] === x),
+      onclick: () => { wear(fit({ ...base, [part]: x }, part)); options.children[i].focus({ preventScroll: true }); } }, drawn(fit({ ...base, [part]: x }, part)))));
+  };
+  const wear = (l) => { land(); look = l; msg.textContent = ""; show(); hop(stage.firstChild); };
+  // The dice: it tumbles, a few faces go by, and one stays. Choosing a part meanwhile ends it.
+  const land = () => { clearTimeout(rolling); rolling = 0; dice.classList.remove("rolling"); };
+  const turn = () => { pips = (pips + Math.floor(Math.random() * 5)) % 6 + 1; die.innerHTML = dieArt(pips); }; // never the same number twice
+  const roll = () => {
+    if (rolling) return;
+    turn();
+    if (calm()) return wear(anyLook());
+    let left = 5;
+    dice.classList.add("rolling"); save.disabled = true;
+    const next = () => {
+      if (!form.isConnected) return land();
+      if (!left--) return wear(anyLook());
+      turn(); stage.replaceChildren(drawn(anyLook()));
+      rolling = setTimeout(next, 90);
+    };
+    rolling = setTimeout(next, 90);
+  };
+  const form = el("form", { class: "dress" }, stage,
+    el("div", { class: "dress-acts" }, dice, own),
+    tabs, options, el("p", { class: "help" }, t("face.help")), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBotSheet(); } }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const { face: saved } = await hub(`/owner/agents/${a.id}/face`, { face: look && faceText(look) });
+      for (const x of S.agents) if (x.id === a.id) x.face = saved; // read again since, maybe
+      toast(t(saved ? "face.saved" : "face.back", { handle: a.handle }));
+      if (form.isConnected) form.remove();
+      typing.key = null; // the row that says who is at work keeps its faces
+      renderAll(); refreshSoon(true);
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); save.disabled = false; }
+  });
+  show();
+  $("bot-body").prepend(form);
+  form.querySelector(".dress-any").focus({ preventScroll: true });
 }
 // ---- what the person is called in this workspace ----
 function renderMe() {
@@ -996,7 +1289,7 @@ function saveBudget(ch, inp) {
 const CARDS = ["task_request", "task_result", "approval_request"];
 // The pill class of each status; the words are "task.<status>" and "approval.<status>".
 // stalled: the bot stopped answering, but the task's deadline has not passed.
-const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad" };
+const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 const taskPill = (status) => [t(`task.${status}`), TASK_CLASS[status]];
 const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
@@ -1059,7 +1352,7 @@ const notUsedPill = () => [t("task.unused"), "bad"];
 function taskStatus(m, agentId) {
   const a = assignment(m.id, agentId);
   if (a?.state === "done") return taskPill("result");
-  if (a?.state === "timeout") return taskPill("timeout");
+  if (a?.state === "timeout" || a?.state === "plan_paused") return taskPill(a.state);
   if (a?.state === "reassigned") {
     const to = S.assignments.find((x) => x.id === a.reassigned_to);
     return [to ? t("task.reassigned.to", { who: botName(to.agent_id) }) : t("task.reassigned"), ""];
@@ -1258,13 +1551,14 @@ const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind 
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
-const NOTICE = { bot_joined: "＋", bot_reconnected: "↻", bot_left: "－" };
+const NOTICE = { bot_joined: "＋", bot_reconnected: "↻", bot_left: "－", bot_rate_paused: "‖", bot_quota_reached: "‖" };
+const PLAN_NOTICE = ["plan_choose_bots", "plan_bots_kept"]; // about a person's plan, not about one bot
 function noticeView(m) {
   const { event, agent_id, handle, display_name } = m.meta ?? {};
   const known = Object.hasOwn(NOTICE, event ?? "");
   const here = S.agents.find((x) => x.id === agent_id), a = here ?? { handle, display_name };
   return el("li", { class: "notice-line", "data-id": m.id },
-    known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), here ? pressBot(a, "name-btn", el("b", {}, a.display_name)) : el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
+    PLAN_NOTICE.includes(event) ? `‖ ${t(`notice.${event}`, { kept: m.meta.kept, date: m.meta.until && planDay(m.meta.until) })}` : known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), here ? pressBot(a, "name-btn", el("b", {}, a.display_name)) : el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
     el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
 }
 const dayOf = (iso) => new Date(iso).toDateString();
@@ -1816,8 +2110,8 @@ function decodeText(bytes, cut) {
 }
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=2", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=2", errors: ["old", "invalid", "big"] },
+  pdf: { src: "pdf-view.html?v=3", errors: ["password", "invalid"] },
+  office: { src: "office-view.html?v=3", errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
@@ -1878,6 +2172,7 @@ function renderFiles() {
   if (opened?.file && !S.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = $("attach-list");
   box.hidden = !S.files.length;
+  if (!S.files.length) say($("attach-said"), () => ""); // sent or taken out
   renderSend();
   const picked = () => S.files.filter((f) => kindOf(storedType(f), f.name) === "image").map((f) => ({ name: f.name, size: f.size, kind: "image", file: f }));
   box.replaceChildren(...S.files.map((f) => {
@@ -1894,17 +2189,136 @@ function renderFiles() {
         onclick: () => { S.files = S.files.filter((x) => x !== f); renderFiles(); } }, "×"));
   }));
 }
-function addFiles(list) {
+// `why`: refusals there already are; one toast says them all, a line each.
+function addFiles(list, refocus = true, why = []) {
+  const added = [];
   for (const f of list) {
     const lim = ATTACH_LIMIT[storedType(f)];
-    if (BLOCKED_EXT.has(extOf(f.name))) { toast(t("file.program", { name: f.name })); continue; }
-    if (!f.size) { toast(t("file.empty", { name: f.name })); continue; }
-    if (f.size > lim) { toast(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
-    if (S.files.length >= 10) { toast(t("file.toomany")); break; }
-    S.files.push(f);
+    if (BLOCKED_EXT.has(extOf(f.name))) { why.push(t("file.program", { name: f.name })); continue; }
+    if (!f.size) { why.push(t("file.empty", { name: f.name })); continue; }
+    if (f.size > lim) { why.push(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
+    if (S.files.length >= 10) { why.push(t("file.toomany")); break; }
+    S.files.push(f); added.push(f.name);
   }
+  if (why.length) toast(why.join("\n"), 3500 + 1500 * (why.length - 1));
   renderFiles();
+  if (!added.length) return;
+  const n = S.files.length;
+  say($("attach-said"), () => t("attach.said", { names: added.join(t("list.comma")), n }));
+  if (refocus) $("body").focus();
 }
+
+// Pasting and dragging files in. Both end in addFiles, like the paperclip.
+const canAttach = () => !!(S.session && !$("app").hidden && S.channelId && !document.querySelector(MODAL) && !layout.drawer);
+const inField = (n) => !!n.closest?.("input:not([type=file]), textarea, select, [contenteditable]:not([contenteditable=false])");
+// The files and the folders of a paste or a drop. Items only last as long as the event.
+function taken(data) {
+  const files = [], folders = [];
+  const items = [...data.items ?? []].filter((i) => i.kind === "file");
+  for (const i of items) {
+    const entry = i.webkitGetAsEntry?.(), f = i.getAsFile();
+    if (entry?.isDirectory) folders.push(entry.name);
+    else if (f) files.push(f);
+  }
+  return { files: items.length ? files : [...data.files ?? []], folders };
+}
+function attach({ files, folders }) {
+  addFiles(files, true, folders.length ? [t("file.folder", { name: folders.join(t("list.comma")) })] : []);
+}
+// A picture the browser made a File of has a made-up name (Firefox 163+: a random one).
+const browserMade = (f) => f.type.startsWith("image/") && (!f.name || /^image(_[0-9a-f]{16})?\.\w+$/i.test(f.name));
+// Those get a name that starts with the time: a tile only shows how a name begins.
+function named(files) {
+  const used = new Set([...S.files, ...files.filter((f) => !browserMade(f))].map((f) => f.name));
+  const d = new Date(), two = (n) => String(n).padStart(2, "0");
+  const at = `${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`, day = `image-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  return files.map((f) => {
+    if (!browserMade(f)) return f;
+    const ext = (SAME_TYPE[f.type] ?? f.type).slice("image/".length).replace(/\+.*/, "").replace("jpeg", "jpg");
+    let name = `${at}-${day}.${ext}`;
+    for (let n = 2; used.has(name); n++) name = `${at}-${n}-${day}.${ext}`;
+    used.add(name);
+    return new File([f], name, { type: f.type, lastModified: f.lastModified });
+  });
+}
+// Excel, Word and web pages put a picture beside the text that was copied: then
+// the text is what is meant. True when the text only says which files these are.
+function onlyTheFiles(data, files) {
+  const text = data.getData("text/plain").trim(); // nbsp is trimmed too
+  if (!text) return true;
+  const names = files.map((f) => f.name);
+  if (text.split(/[\r\n]+/).every((line) => names.includes(line.trim()))) return true;
+  if (text === data.getData("text/uri-list").trim()) return true;
+  const page = new DOMParser().parseFromString(data.getData("text/html"), "text/html"); // read, never put in the page
+  const images = page.querySelectorAll("img");
+  return images.length === 1 && !page.querySelector("table") && !page.body.textContent.trim() && images[0].getAttribute("src") === text;
+}
+document.addEventListener("paste", (e) => {
+  const data = e.clipboardData;
+  if (!data || e.defaultPrevented || !canAttach() || (e.target !== $("body") && inField(e.target))) return;
+  const got = taken(data);
+  if (!got.folders.length && !(got.files.length && (got.files.some((f) => !browserMade(f)) || onlyTheFiles(data, got.files)))) return;
+  e.preventDefault();
+  attach({ ...got, files: named(got.files) });
+});
+// For iOS Safari, which offers no Paste on a text box when there is only a picture.
+$("paste-btn").addEventListener("click", async () => {
+  const channel = S.channelId, files = [];
+  try {
+    for (const item of await navigator.clipboard.read()) { // at once: it needs the press
+      const type = item.types.includes("image/png") ? "image/png" : item.types.find((x) => x.startsWith("image/"));
+      if (type) files.push(new File([await item.getType(type)], "", { type }));
+    }
+  } catch { toast(t("paste.failed")); return; }
+  if (!canAttach() || S.channelId !== channel) return; // gone elsewhere while it was read
+  if (!files.length) { toast(t("paste.none")); return; }
+  addFiles(named(files), !touch);
+});
+// A drag of files from outside: not of something on this page, and not a
+// picture out of another tab, which comes with its HTML.
+let ownDrag = false, leaving = 0;
+function dropNote(on) {
+  const note = $("drop-note");
+  if (note.hidden !== on) return; // only a change, or it flickers
+  if (on) $("drop-text").textContent = t("drop.note", { channel: channelName() });
+  note.hidden = !on;
+}
+function dragGone() {
+  clearTimeout(leaving);
+  dropNote(false);
+  document.body.classList.remove("file-drag");
+}
+function fileDrag(e) {
+  const types = [...e.dataTransfer?.types ?? []];
+  if (ownDrag || !types.includes("Files")) return;
+  clearTimeout(leaving);
+  document.body.classList.add("file-drag"); // the frames let the drag through to here
+  const picture = types.includes("text/html"), here = !picture && $("channel").contains(e.target) && canAttach();
+  dropNote(here);
+  if (picture && inField(e.target)) return;
+  e.preventDefault(); // or the browser opens the file
+  e.dataTransfer.dropEffect = here ? "copy" : "none";
+}
+for (const type of ["dragenter", "dragover"]) document.addEventListener(type, fileDrag);
+document.addEventListener("dragleave", (e) => {
+  if (e.relatedTarget) return; // still on the page: where it went to decides
+  if (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) { dragGone(); return; }
+  clearTimeout(leaving); leaving = setTimeout(dragGone, 600); // old Safari never says where it went
+});
+document.addEventListener("drop", (e) => {
+  const own = ownDrag, types = [...e.dataTransfer?.types ?? []];
+  ownDrag = false;
+  dragGone();
+  if (own || !types.includes("Files")) return;
+  if (types.includes("text/html")) { if (!inField(e.target)) e.preventDefault(); return; }
+  e.preventDefault();
+  if ($("channel").contains(e.target) && canAttach()) attach(taken(e.dataTransfer));
+});
+document.addEventListener("dragstart", (e) => { ownDrag = !e.defaultPrevented; });
+document.addEventListener("dragend", () => { ownDrag = false; dragGone(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") dragGone(); });
+// None come during a drag, so one of these says it is over.
+document.addEventListener("pointermove", () => { ownDrag = false; if (document.body.classList.contains("file-drag")) dragGone(); });
 function renderConnectChannels() {
   const box = $("connect-channels");
   const had = box.children.length > 0;
@@ -1917,7 +2331,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -1939,12 +2353,19 @@ function setConnectors(connectors) {
   }
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
+// `icon` is there from 20261224130200_bot_icons. A page that is published before
+// that is applied goes on without it, instead of not opening at all.
+async function loadAgents(ws) {
+  const read = (what) => sb.from("agents").select(what).eq("workspace_id", ws).order("handle");
+  const r = await read("*,icon");
+  return must(r.error?.code === "42703" ? await read("*") : r);
+}
 async function loadWorkspace() {
   const ws = S.workspace.id;
   const [channels, agents, people, connectors] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
-    sb.from("agents").select("*").eq("workspace_id", ws).order("handle").then(must),
+    loadAgents(ws),
     // Only names: without them the page still works, with those it had.
     readPeople(ws).catch((e) => { console.error(e); return S.people; }),
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
@@ -1955,6 +2376,7 @@ async function loadWorkspace() {
   setConnectors(connectors);
   if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); shutViewer(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
+  bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
 // than 50 after it, that is among the latest 100 anyway. `from`: all since then,
@@ -2036,7 +2458,7 @@ async function mayDecide() {
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
   members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
-  bots: ["agent.renamed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
+  bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
@@ -2069,6 +2491,9 @@ const AUDIT_SAYS = {
   "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
   "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
   "agent.renamed": (e, x) => ["audit.is.renamed.bot", { name: x.to }],
+  "agent.face_changed": () => ["audit.is.face"],
+  "agent.icon_changed": () => ["audit.is.icon"],
+  "agent.icon_removed": () => ["audit.is.icon.none"],
   "pairing.approved": () => ["audit.is.approved"],
   "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
   "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
@@ -2249,6 +2674,7 @@ function subscribe() {
 // when it stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
+  if (Date.now() - S.planAt >= 300000) loadPlan(); else renderPlan(); // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
   else {
@@ -2260,6 +2686,7 @@ function tick() {
 async function openChannel(id, at = null) {
   if (id !== S.channelId) { endReply(); shutViewer(); } // a reply stays in its channel, and so does a file
   S.channelId = id;
+  bringBack();
   S.at = at;
   renderMessages.first = !at;
   await loadChannel();
@@ -2430,7 +2857,7 @@ function shortWhen(iso) {
 function senderFace(m) {
   if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : personLetter(m.sender_user_id));
   const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
-  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
+  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false }, a ?? gone);
 }
 // A bot by the name it has in the chat, not by its @.
 function hitSender(m) {
@@ -2507,12 +2934,28 @@ function searchShortcut(e) {
 // ---------------------------------------------------------------------------
 // actions
 // ---------------------------------------------------------------------------
+const tooMany = () => t("file.over", { n: S.files.length, over: S.files.length - 10 });
+// Puts what failed to go from this channel back in the box, before what was
+// typed and added since. That can be too many files: send() waits until some are out.
+function bringBack(why) {
+  const was = S.unsent.get(S.channelId), box = $("body");
+  if (!was) return;
+  S.unsent.delete(S.channelId);
+  endReply(); // one message answers one: the one that failed keeps its own
+  box.value = [was.body, box.value].filter((x) => x.trim()).join("\n");
+  S.replyTo = was.replyTo;
+  S.files = [...was.files, ...S.files];
+  renderReplyTo(); bodyChanged(); renderFiles();
+  const said = [why, S.files.length > 10 && tooMany()].filter(Boolean);
+  if (said.length) toast(said.join("\n"), 3500 * said.length);
+}
 async function send(e) {
   e.preventDefault();
   const body = halfWidthAt($("body").value).trim();
   const files = S.files.slice(), replyTo = S.replyTo, channel_id = S.channelId; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || S.sending) return;
-  const btn = $("send-btn");
+  if (files.length > 10) { toast(tooMany()); return; }
+  const btn = $("send-btn"), me = S.session.user.id, channel = channelName();
   S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
   if (guide.on && guide.seen.has("answer")) setGuide(false); // they know their way by now
   guide.sent = body;
@@ -2542,8 +2985,10 @@ async function send(e) {
     refreshSoon();
   } catch (err) {
     guide.sent = "";
-    $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = files; renderFiles();
-    toast(t("send.failed", { why: friendly(err) }));
+    if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
+    S.unsent.set(channel_id, { body, files, replyTo });
+    if (S.channelId === channel_id) bringBack(t("send.failed", { why: friendly(err) }));
+    else toast(t("send.failed.there", { channel, why: friendly(err) }), 8000);
   } finally {
     S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy"); renderSend();
   }
@@ -2606,6 +3051,14 @@ async function saveHumanOnly(a, inp) {
     toast(t(!r.human_only ? "bot.humanonly.off" : r.failed_events ? "bot.humanonly.on.failed" : "bot.humanonly.on", { handle: a.handle, n: r.failed_events }));
     refreshSoon(true);
   } catch (err) { inp.checked = !inp.checked; toast(t("save.failed", { why: friendly(err) })); }
+}
+
+async function resumeBot(a) {
+  try {
+    await hub(`/owner/agents/${a.id}/resume`);
+    toast(t("plan.resumed", { handle: a.handle }));
+    refreshSoon(true);
+  } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
 
 async function deleteBot(a) {
@@ -2986,8 +3439,23 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=63").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=68").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
+}
+// Sign-up needs an invite code (private.invite_settings; off by default).
+function askInvite() {
+  const code = el("input", { id: "invite-code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
+  const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" });
+  const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    send.disabled = true; msg.textContent = "";
+    try {
+      await hub("/owner/invites/redeem", { code: code.value });
+      if (S.session) signedIn(S.session); // as it is now: it may have been renewed while the person looked for the code
+    } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
+  });
+  $("loading").replaceChildren(form);
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
 async function signedIn(session) {
@@ -3004,10 +3472,12 @@ async function signedIn(session) {
     await loadWorkspace();
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
+    loadPlan();
     mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
+    if (/^invite_required/.test(e.message)) { askInvite(); return; }
     $("loading").replaceChildren(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
@@ -3020,10 +3490,13 @@ async function signedIn(session) {
 function signedOut() {
   S.session = null; dropCode(); renderGuide();
   if (S.realtime) sb.removeChannel(S.realtime);
-  Object.assign(S, { realtime: null, downSince: 0, sig: null }); // sig: the next person's bots are not news
+  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null }); // sig: the next person's bots are not news
+  globalThis.caches?.delete(ICON_STORE).catch(() => { /* storage may be blocked */ });
+  renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
+  S.unsent.clear(); S.files = []; renderFiles(); $("body").value = "";
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
@@ -3132,7 +3605,10 @@ $("login-paste").addEventListener("submit", async (e) => {
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
-$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files], !touch); e.target.value = ""; });
+// A finger has no drag, and focusing the box would bring up its keyboard.
+$("paste-btn").hidden = !(touch && navigator.clipboard?.read);
+if (touch) { $("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); $("attach-btn").title = t("attach.title.touch"); }
 $("viewer-close").addEventListener("click", shutViewer);
 $("viewer-full").addEventListener("click", () => { opened.full = !opened.full; placeViewer(); $("viewer-full").focus(); });
 $("viewer").addEventListener("close", closeViewer);
@@ -3337,6 +3813,7 @@ let hiddenSince = 0;
 function catchUp(reconnect) {
   if (!S.session || !S.workspace || document.hidden) return;
   refreshSoon(true);
+  loadPlan();
   if (reconnect && S.channelId) subscribe();
 }
 document.addEventListener("visibilitychange", () => {

@@ -9,7 +9,7 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<link rel="stylesheet" href="style.css?v=63">
+<link rel="stylesheet" href="style.css?v=68">
 <script type="importmap">{"imports":{"https://esm.sh/@supabase/supabase-js@2.49.4":"../kit/mock.js","./config.js":"../kit/mock.js"}}</script></head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
@@ -65,6 +65,7 @@
     <button id="audit-open" type="button" aria-haspopup="dialog" hidden><span class="i i-check" aria-hidden="true"></span><span data-i18n="audit.title"></span></button>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <button type="button" id="guide-open" class="side-tool"><span class="i i-flag" aria-hidden="true"></span><span data-i18n="guide.open"></span></button>
+    <div id="plan-line" hidden></div>
     <div id="side-foot">
       <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title">
         <span id="me-face" class="person" aria-hidden="true"></span>
@@ -84,12 +85,14 @@
       <button id="search-open" type="button" aria-haspopup="dialog" data-i18n-label="search.title"><span class="i i-search" aria-hidden="true"></span><span data-i18n="search.title"></span><kbd id="search-shortcut"></kbd></button>
       <button id="channel-gear" type="button" aria-haspopup="dialog"><span id="channel-faces" aria-hidden="true"></span><span class="i i-tune" aria-hidden="true"></span><span class="sr" data-i18n="channel.settings"></span></button>
     </div>
+    <div id="plan-note" role="status" hidden></div>
     <div id="live-note" role="status" data-i18n="live.lost" hidden></div>
     <div id="update-note" role="status" hidden><span data-i18n="update.note"></span><button id="update-now" type="button" class="link-btn" data-i18n="update.now"></button></div>
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
     <p id="arrived" class="sr" role="status"></p>
+    <p id="attach-said" class="sr" role="status"></p>
     <form id="composer">
       <div id="composer-top">
         <div id="mention-chips"></div>
@@ -102,10 +105,12 @@
         <div id="mention-list" role="listbox" data-i18n-label="mention.list" hidden></div>
         <label id="attach-btn" data-i18n-title="attach.title"><span class="i i-clip" aria-hidden="true"></span><span class="sr" data-i18n="attach"></span>
           <input id="attach-input" type="file" multiple></label>
+        <button id="paste-btn" type="button" data-i18n-label="paste.image" data-i18n-title="paste.image" hidden><span class="i i-paste" aria-hidden="true"></span></button>
         <textarea id="body" rows="1" aria-autocomplete="list" aria-controls="mention-list" data-i18n-placeholder="body.placeholder" data-i18n-label="body.label"></textarea>
         <button class="primary" id="send-btn" aria-disabled="true" data-i18n="send"></button>
       </div>
     </form>
+    <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
   </section>
 
   <!-- A file: on the right, or over everything (app.js, layout) -->
@@ -253,6 +258,18 @@
   <div id="bot-body" class="sheet-body"></div>
 </dialog>
 
+<!-- 換 bot 的圖示：選圖、裁切，或換回內建的 -->
+<dialog id="icon-sheet" class="sheet" aria-labelledby="icon-title">
+  <div class="sheet-head"><h2 id="icon-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div id="icon-body" class="sheet-body"></div>
+</dialog>
+
+<!-- 方案，和要留哪些 bot -->
+<dialog id="plan-sheet" class="sheet" aria-labelledby="plan-title">
+  <div class="sheet-head"><h2 id="plan-title" data-i18n="plan.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div id="plan-body" class="sheet-body"></div>
+</dialog>
+
 <!-- 帳號與設定：在這個工作區的名字、這台裝置的偏好、登出 -->
 <dialog id="me-sheet" class="sheet" aria-labelledby="me-title">
   <div class="sheet-head"><h2 id="me-title" data-i18n="me.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
@@ -330,9 +347,9 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=63"></script>
-<script type="module" src="phone.js?v=63"></script>
-<script type="module" src="sound.js?v=63"></script>
-<script type="module" src="app.js?v=63"></script>
+<script type="module" src="i18n.js?v=68"></script>
+<script type="module" src="phone.js?v=68"></script>
+<script type="module" src="sound.js?v=68"></script>
+<script type="module" src="app.js?v=68"></script>
 </body>
 </html>
