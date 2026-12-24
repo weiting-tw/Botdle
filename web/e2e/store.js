@@ -81,7 +81,7 @@ export async function saveChannel(userId, channelId, saved, revision) {
 // not notice that it wrote with the key of an epoch that is over.
 export const isCurrent = (userId, channelId, revision) => transact("readonly", (store) => {
   const found = store(CHANNELS).get([userId, channelId]);
-  return () => found.result?.revision === revision;
+  return () => found.result !== undefined && found.result.revision === revision;
 });
 
 // channel id -> { revision, saved }
@@ -100,19 +100,23 @@ function removeKeys(store, userId) {
 // server could lie about at the next sign-in. channels: [{ channel, revision, stopped }]
 // for every one that is stored; state: from sealState(). What stays has no keys, and
 // nothing here needs the network. A tab that is behind gets a StaleError: it would leave
-// an old record. Someone who has signed out already keeps the record from then.
+// an old record. Someone who has signed out already keeps the record from then, and so does
+// a channel in it that this device hasn't joined again since.
 export async function signOut(userId, { channels, state }) {
   const done = await transact("readwrite", (store) => {
     const owner = store(IDENTITIES).getKey(userId);
     const keys = store(CHANNELS).getAllKeys(channelsOf(userId)), found = store(CHANNELS).getAll(channelsOf(userId));
+    const before = store(REMEMBERED).get(userId);
     let fits = true;
-    found.onsuccess = () => {
+    before.onsuccess = () => {
       if (owner.result === undefined) return;
       const given = new Map(channels.map((c) => [c.channel, c.revision]));
       fits = given.size === keys.result.length
         && keys.result.every(([, channel], i) => given.get(channel) === found.result[i].revision);
       if (!fits) return;
-      store(REMEMBERED).put({ channels: channels.map(({ channel, stopped }) => ({ channel, stopped })), state }, userId);
+      const absent = (before.result?.channels ?? []).filter((c) => !given.has(c.channel));
+      const present = channels.map(({ channel, stopped }) => ({ channel, stopped }));
+      store(REMEMBERED).put({ channels: [...absent, ...present], state }, userId);
       removeKeys(store, userId);
     };
     return () => fits;
