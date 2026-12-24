@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>moments</title><link rel="stylesheet" href="page/style.css">
+<style>body{display:block;height:auto;overflow:visible;padding:30px}.r{display:flex;gap:26px;margin:30px 0;align-items:end}.face{--s:88px}p{margin:0}</style>
+<script type="module">
+import { drawFace, hop, smile, turn, blink } from "./page/faces.js?v=56";
+const row=(t,kids)=>{const d=document.createElement("div");d.className="r";const p=document.createElement("p");p.textContent=t;document.body.append(p,d);d.append(...kids)};
+const at=(f,ms)=>{for(const a of f.getAnimations({subtree:true})){a.pause();a.currentTime=ms}};
+row("hop, held at 0 90 180 220 300 345 440 600 ms",["coder","scout","editor","keeper","echo","nora","rex","mochi"].map((n,i)=>{const f=drawFace(n,i);requestAnimationFrame(()=>{hop(f);at(f,[0,90,180,220,300,345,440,600][i])});return f}));
+row("thinking / glad / asleep / peek / look left / look right / blink",["coder","scout","editor","keeper","echo","nora","rex","atlas"].map((n,i)=>{const f=drawFace(n,i,{cls:i===2||i===3?" asleep":""});if(i===0)f.classList.add("think");if(i===1)f.classList.add("glad");if(i===3)f.classList.add("peek");if(i===4)turn(f,-1,0);if(i===5)turn(f,1,1);if(i===6)requestAnimationFrame(()=>{blink(f);at(f,80)});return f}));
+const t=document.createElement("ul");t.id="messages";t.innerHTML='<li class="typing"><span class="typing-faces"></span></li>';document.body.append(t);t.style.cssText="overflow:visible;padding:30px 0";const h=t.querySelector(".typing-faces");for(const n of ["coder","scout","muse"]){const f=drawFace(n,3);f.classList.add("think");h.append(f)}
+const e=document.createElement("div");e.className="bot-hero";e.append(drawFace("editor",0,{cls:" asleep"}));document.body.append(e);
+document.title="anims "+[...document.querySelectorAll(".typing .face, .bot-hero .face")].map(f=>f.getAnimations({subtree:true}).map(a=>a.animationName).join("+")).join(" | ");
+</script>

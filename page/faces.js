@@ -83,7 +83,7 @@ const EYES = [
   { f: both((x) => box(x - 9, -9, 18, 18, 4.5)) },
   { f: both((x) => box(x - 12, -6, 24, 12, 6)) },
   { s: both((x) => `M${x} -9V9M${x - 9} 0H${x + 9}`) },
-  { f: box(-28, -11, 23, 23, 5) + box(9, -5, 14, 14, 4) },
+  { f: box(-26, -11, 21, 21, 5) + box(9, -5, 14, 14, 4) },
 
   { f: both((x) => box(x - 5.5, -16, 11, 32, 5.5)) },
   { f: box(-21.5, -14, 11, 30, 5.5) + box(10.5, -4, 11, 20, 5.5), s: "M7 -15L24 -18" },
@@ -91,6 +91,7 @@ const EYES = [
   { s: "M-24 -9L-10 0L-24 9M24 -9L10 0L24 9" },
 ];
 const SHUT = both((x) => `M${x - 10} 0Q${x} 9 ${x + 10} 0`), SHUT_ONE = "M-15 0Q0 11 15 0";
+const PEEK = both((x) => `M${x - 9} -1h18a9 7 0 0 1 -18 0z`), PEEK_ONE = "M-15 -1h30a15 10 0 0 1 -30 0z";
 const GLAD = both((x) => `M${x - 10} 5Q${x} -13 ${x + 10} 5`), GLAD_ONE = "M-16 6Q0 -15 16 6";
 const MOUTHS = {
   none: {}, smile: { s: "M-9 -2Q0 8 9 -2" }, line: { s: "M-7 1H7" }, grille: { s: "M-10 -3V4M0 -3V4M10 -3V4" },
@@ -128,7 +129,7 @@ export function drawing({ head = 0, top = "nub", ears = "none", eyes = 0, mouth 
     + (ear ? `<g class="fa-ears"><g transform="translate(${x} ${y})">${ear}</g><g transform="translate(${100 - x} ${y}) scale(-1 1)">${ear}</g></g>` : "")
     + path("fa-head", h.d) + path(plate === "mask" ? "fa-mask" : "fa-plate", p)
     + `<g class="fa-look"><g class="fa-on-${face[0]}" transform="translate(50 ${h.eye})"><g class="fa-eyes">${path("fa-fill", eye.f)}${path("fa-line", eye.s)}</g>`
-    + `${path("fa-line fa-shut", eye.one ? SHUT_ONE : SHUT)}${path("fa-line fa-glad", eye.one ? GLAD_ONE : GLAD)}</g>`
+    + `${path("fa-line fa-shut", eye.one ? SHUT_ONE : SHUT)}${path("fa-fill fa-peek", eye.one ? PEEK_ONE : PEEK)}${path("fa-line fa-glad", eye.one ? GLAD_ONE : GLAD)}</g>`
     + (mouth === "none" ? "" : `<g class="fa-mouth fa-on-${face[1]}" transform="translate(50 ${h.eye + (plate === "visor" ? 29 : plate === "none" ? 26 : 23)})">${path("fa-line thin", m.s)}${path("fa-fill", m.f)}</g>`) + "</g>";
 }
 
@@ -184,7 +185,7 @@ export function blink(f) {
   if (!still()) f?.querySelector(".fa-eyes")?.animate({ scale: ["1 1", "1 .1", "1 1"] }, { duration: 160, easing: "ease-in-out" });
 }
 // Turn the eyes: x and y from -1 to 1.
-export const turn = (f, x, y) => { f.style.setProperty("--ex", `${(x * 7).toFixed(1)}px`); f.style.setProperty("--ey", `${(y * 6).toFixed(1)}px`); };
+export const turn = (f, x, y) => { f.style.setProperty("--ex", `${(x * 6).toFixed(1)}px`); f.style.setProperty("--ey", `${(y * 5).toFixed(1)}px`); };
 export const ahead = (f) => { f.style.removeProperty("--ex"); f.style.removeProperty("--ey"); };
 
 let point = null, looking = new Set(), frame = 0, rest = 0;
