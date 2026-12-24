@@ -516,6 +516,9 @@ export default {
     "pair.approved": "Approved @{handle}. It gets its credentials and comes online in a few seconds.",
     "pair.failed": "Not approved: {why}",
     "pair.denied": "Pairing rejected.",
+    "pair.gone": "This code has expired or was already dealt with",
+    "pair.deny.failed": "Not rejected: {why}",
+    "pair.blocked": "Too many wrong codes. Try again in 10 minutes",
 
     // ---- one bot ----
     "health.revoked": "Revoked",
@@ -839,6 +842,7 @@ export default {
     "err.network": "Can't reach the server. Check your connection and try again",
     "err.session": "Your session has expired. Reload the page and sign in again",
     "err.rate": "Too many emails. Wait a few minutes and try again (only a few sign-in emails can go out per hour)",
+    "err.codeused": "This code was tried too many times and no longer works. Start pairing again",
     "err.taken": "That name is taken. Try another one",
     "err.notinchannel": "This bot isn't in that channel",
     "err.reserved": "“all” is kept for @all. Try another name",
