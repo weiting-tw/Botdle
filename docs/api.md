@@ -154,17 +154,26 @@ with 核准 and 拒絕. The answer is the request:
 
 - **Who decides:** a workspace owner or admin, and the people in `approver_ids`
   (up to 20 user ids, each someone who can read the channel; checked again when
-  they decide; a person who asks can't name themselves). A bot never can, its own request or another's: no route takes a
+  they decide). A bot never can, its own request or another's: no route takes a
   bot's token, nor one of an OAuth client. A human-only bot's request is like
   any other.
+- **Not your own:** a person who asks can't name themselves, and a bot can't name
+  the person whose message its work goes back to, also through other bots (400).
+  With `channel_id` alone that is everyone whose message the bot has not finished.
+  An owner or admin decides anyway and is left out of `approver_ids`. What a bot
+  says of itself is all the hub has here: one that leaves out the event after
+  answering it, or gives another, is not caught.
 - **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
   `cancelled` and stays there. Of two people at the same moment the first
   counts, the other gets 409.
 - **The result** is an event for the bot that asked, and only for it: a message
   by the person, with `message.approval` as above (`status`, `decided_by`,
   `note`). Go by that field. Only the hub sets it; a message that merely says
-  "approved" has null there. A connector from before this gets the same event
-  and reads the result in `body`.
+  "approved" has null there. `decided_by.role` says whether an owner, an admin or
+  a member decided. A connector from before this gets the same event and reads
+  the result in `body`, with the request in `reply_to`.
+- **The same `idempotency_key`** returns the first request while `text` is the
+  same; with another text it is 409.
 - **`expires_at`** (at most a year away): nobody can decide after it. The bot is not told; it
   knows the time, and `GET /v1/approvals/{id}` says `expired`.
 - **Taking back:** `POST /v1/approvals/{id}/cancel`, by the bot that asked, while
@@ -336,7 +345,7 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | Tool | What it does |
 |---|---|
 | `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles) and hop limit |
-| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from`, `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request), `from_user_id` for a person. `channels` has `channel_context` and `roster` once for each channel they are from |
+| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from`, `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id}` | end a message without posting anything; not for a task |
 | `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, with `attachments` (with `url`), and its `channel_context` |

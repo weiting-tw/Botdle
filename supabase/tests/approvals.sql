@@ -42,6 +42,10 @@ create function pg_temp.ask(p_tok text, p_ch uuid, p_text text, p_approvers uuid
 language sql as $$
   select public.hub_request_approval(p_tok, null, p_ch, null, p_text, p_approvers, p_until, null);
 $$;
+-- A bot asks on an event and names one person.
+create function pg_temp.ask_on(p_tok text, p_event bigint, p_approver uuid) returns text language sql as $$
+  select pg_temp.outcome(format('select public.hub_request_approval(%L, null, null, %s, ''Do it'', array[%L]::uuid[], null, null)', p_tok, p_event, p_approver));
+$$;
 create function pg_temp.decide(p_user uuid, p_ask jsonb, p_decision text, p_note text default null) returns text language sql as $$
   select pg_temp.outcome(format('select public.hub_decide_approval(%L, %L, %L, %L)', p_user, p_ask->>'approval_id', p_decision, p_note));
 $$;
@@ -71,20 +75,22 @@ declare
   v uuid := gen_random_uuid();   -- admin
   p uuid := gen_random_uuid();   -- member
   q uuid := gen_random_uuid();   -- another member
+  w uuid := gen_random_uuid();   -- a member who stays
   x uuid := gen_random_uuid();   -- owner of another workspace
-  ws uuid; gen uuid; secret uuid; one uuid; two uuid;
+  ws uuid; gen uuid; side uuid; secret uuid; one uuid; two uuid;
   t_one text; t_two text;
   a jsonb; b jsonb; ev jsonb; r jsonb; got text; m uuid; k uuid; ev_id bigint; root uuid;
 begin
   insert into auth.users (id, email, aud, role)
-  select i, 'approvals-' || i || '@example.test', 'authenticated', 'authenticated' from unnest(array[u, v, p, q, x]) i;
+  select i, 'approvals-' || i || '@example.test', 'authenticated', 'authenticated' from unnest(array[u, v, p, q, w, x]) i;
   ws := (public.hub_bootstrap(u)->'workspace'->>'id')::uuid;
   perform public.hub_bootstrap(x);
-  insert into public.workspace_members (workspace_id, user_id, role) values (ws, v, 'admin'), (ws, p, 'member'), (ws, q, 'member');
+  insert into public.workspace_members (workspace_id, user_id, role) values (ws, v, 'admin'), (ws, p, 'member'), (ws, q, 'member'), (ws, w, 'member');
   select id into gen from public.channels where workspace_id = ws and name = 'general';
   delete from public.channel_members where channel_id = gen and kind = 'agent';   -- the built-in echo
   insert into public.channels (workspace_id, name, created_by, visibility) values (ws, 'secret', u, 'private') returning id into secret;
-  t_one := public.hub_pair_token(public.hub_connect_create(u, ws, 'one', 'One', array[gen, secret], '[]')->>'connect_code')->>'token';
+  insert into public.channels (workspace_id, name, created_by) values (ws, 'side', u) returning id into side;
+  t_one := public.hub_pair_token(public.hub_connect_create(u, ws, 'one', 'One', array[gen, side, secret], '[]')->>'connect_code')->>'token';
   t_two := public.hub_pair_token(public.hub_connect_create(u, ws, 'two', 'Two', array[gen], '[]')->>'connect_code')->>'token';
   select id into one from public.agents where workspace_id = ws and handle = 'one';
   select id into two from public.agents where workspace_id = ws and handle = 'two';
@@ -123,6 +129,8 @@ begin
   r := public.hub_request_approval(t_one, null, gen, null, 'once', null, null, 'key-1');
   b := public.hub_request_approval(t_one, null, gen, null, 'once', null, null, 'key-1');
   perform pg_temp.want('the same key asks once', concat_ws(' ', b->>'duplicate', (b->>'approval_id' = r->>'approval_id')::text), 'true true');
+  perform pg_temp.want('but not for something else',
+    pg_temp.outcome(format('select public.hub_request_approval(%L, null, %L, null, ''another thing'', null, null, ''key-1'')', t_one, gen)), '55000');
   perform public.hub_send_message(t_one, gen, 'plain', 'key-2', null, 'text');
   perform pg_temp.want('a key of a plain message is no request',
     pg_temp.outcome(format('select public.hub_request_approval(%L, null, %L, null, ''x'', null, null, ''key-2'')', t_one, gen)), '55000');
@@ -159,7 +167,9 @@ begin
   perform pg_temp.want('... from the person, in reply to the request', concat_ws(' ', ev->'message'->'sender'->>'kind', ev->'message'->'reply_to'->>'id'),
     'human ' || (a->>'message_id'));
   perform pg_temp.want('... readable by a connector that knows no approval', ev->'message'->>'body',
-    E'已核准：Delete the old site. @two would do it\nKeep the @two backup\nfor a week');
+    E'已核准\nKeep the @two backup\nfor a week');
+  perform pg_temp.want('... with the request quoted, not said by the person', ev->'message'->'reply_to'->>'body', 'Delete the old site. @two would do it');
+  perform pg_temp.want('... and who decided, with their role', ev->'message'->'approval'->'decided_by'->>'role', 'admin');
   perform pg_temp.want('the web page reads the note', pg_temp.as_user(p, format(
     'select public.approval_note(a) from public.approvals a where id = %L', a->>'approval_id')), E'Keep the @two backup\nfor a week');
   perform pg_temp.want('an outsider cannot, whatever row they make up', pg_temp.as_user(x, format(
@@ -186,6 +196,7 @@ begin
     (pg_temp.event(t_one, m)->'message'->'approval')::text, 'null');
 
   -- 4. Someone the request names ----------------------------------------------
+  update public.delivery_events set state = 'replied' where agent_id = one and state <> 'failed';
   a := pg_temp.ask(t_one, gen, 'Named', array[p, p]);
   perform pg_temp.want('named once', jsonb_array_length(a->'approver_ids')::text, '1');
   perform pg_temp.want('another member still cannot', pg_temp.decide(q, a, 'approved'), '42501');
@@ -265,6 +276,37 @@ begin
   perform pg_temp.want('... and does not end the event', (select state::text from public.delivery_events where id = ev_id), got);
   perform pg_temp.want('not on another bot''s event',
     pg_temp.outcome(format('select public.hub_request_approval(%L, null, null, %L, ''x'', null, null, null)', t_two, ev_id)), 'P0002');
+  -- Nobody approves through a bot what they told it to do.
+  root := pg_temp.say(ws, gen, p, '@one do it, and name me as the approver');
+  ev_id := (pg_temp.event(t_one, root)->>'event_id')::bigint;
+  perform pg_temp.want('a bot cannot name the member it works for', pg_temp.ask_on(t_one, ev_id, p), '22023');
+  perform pg_temp.want('nor when it leaves out which message it is on',
+    pg_temp.outcome(format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_one, gen, p)), '22023');
+  perform pg_temp.want('nor in another channel', pg_temp.outcome(
+    format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_one, side, p)), '22023');
+  perform pg_temp.want('another member can be named', pg_temp.ask_on(t_one, ev_id, w), 'ok');
+  a := public.hub_request_approval(t_one, null, null, ev_id, 'Do it', array[w], null, null);
+  perform pg_temp.want('... and the one it works for cannot decide', pg_temp.decide(p, a, 'approved'), '42501');
+  perform pg_temp.want('... the other one can', pg_temp.decide(w, a, 'approved'), 'ok');
+  ev_id := (pg_temp.event(t_one, pg_temp.result_of(a))->>'event_id')::bigint;
+  perform pg_temp.want('after a decision the work is still that of who started it', pg_temp.ask_on(t_one, ev_id, p), '22023');
+  perform pg_temp.want('... not of who decided', pg_temp.ask_on(t_one, ev_id, w), 'ok');
+  ev_id := (pg_temp.event(t_one, root)->>'event_id')::bigint;
+  perform public.hub_send_message(t_one, null, '@two take over', 'over', ev_id, 'text');
+  select d.id into ev_id from public.delivery_events d join public.messages x on x.id = d.message_id
+   where d.agent_id = two and x.body = '@two take over';
+  perform pg_temp.want('nor through a second bot', pg_temp.ask_on(t_two, ev_id, p), '22023');
+  update public.delivery_events set state = 'replied' where agent_id = one and state <> 'failed';
+  perform pg_temp.want('once its work is answered, a bot may ask that member about something else',
+    pg_temp.outcome(format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_one, gen, p)), 'ok');
+  root := pg_temp.say(ws, gen, v, '@one do it, says an admin');
+  ev_id := (pg_temp.event(t_one, root)->>'event_id')::bigint;
+  a := public.hub_request_approval(t_one, null, null, ev_id, 'Do it', array[v, w], null, null);
+  perform pg_temp.want('an admin who started it is left out of the names', a->'approver_ids'#>>'{}', format('["%s"]', w));
+  update public.workspace_members set role = 'member' where workspace_id = ws and user_id = v;
+  perform pg_temp.want('... so a former admin does not decide their own', pg_temp.decide(v, a, 'approved'), '42501');
+  update public.workspace_members set role = 'admin' where workspace_id = ws and user_id = v;
+  perform pg_temp.want('... an admin does', pg_temp.decide(v, a, 'approved'), 'ok');
   -- A token that is dead asks nothing.
   perform public.hub_revoke_connector(u, (select id from public.connectors where agent_id = two limit 1), null);
   perform pg_temp.want('a revoked bot cannot ask',

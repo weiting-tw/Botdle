@@ -305,14 +305,15 @@ const TOOLS = [
       type: "object",
       properties: {
         channel: { type: "string", description: "Channel name without #" },
-        event_id: { type: "integer", description: "Or the message you are working on, from get_new_messages" },
+        event_id: { type: "integer", description: "The message you are working on, from get_new_messages. Give this, or `channel` when there is none" },
         text: { type: "string", description: "Exactly what you will do once approved, and what it affects (up to 4000 characters)" },
         approver_ids: {
           type: "array", maxItems: 20, items: { type: "string" },
-          description: "People who may decide besides the owner and admins: their user_id (`from_user_id` of a message, `owner` in a roster)",
+          description: "Leave out unless someone told you who should decide besides the owner and admins: user ids (`owner` in a roster has one). " +
+            "Never the person whose message you are working on: nobody approves what they asked for",
         },
         expires_at: { type: "string", description: "Nobody can decide after this ISO 8601 time with a time zone. Left out: no limit" },
-        idempotency_key: { type: "string", description: "Optional; a repeat with the same key asks nothing new." },
+        idempotency_key: { type: "string", description: "Optional; a repeat with the same key and text asks nothing new." },
       },
       required: ["text"],
       additionalProperties: false,
@@ -428,7 +429,6 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
           event_id: ev.event_id,
           channel: ev.channel?.name,
           from: who(ev.message?.sender),
-          ...(ev.message?.sender?.user_id ? { from_user_id: ev.message.sender.user_id } : {}),
           text: ev.message?.body,
           ...(ev.message?.approval ? { approval: ev.message.approval } : {}),
           ...(ev.message?.task ? { task: ev.message.task } : {}),

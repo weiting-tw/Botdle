@@ -12,7 +12,7 @@ from pathlib import Path
 from test_channel_context import HERE, botdle, load, play, raw
 
 OLD = "9b47eb9"   # botdle-py/0.8.0, the last one that knows nothing of this
-BODY = "已核准：刪掉舊站\n留備份"
+BODY = "已核准\n留備份"   # the request itself is in reply_to and approval.text
 
 
 def told(approval, body=BODY):
@@ -35,8 +35,20 @@ def main():
     p, sent = play(botdle, told({"status": "approved", "note": "留備份"}), "好，開始")
     check("approved: the prompt says so, what for, and has the note", "已核准，可以照下面的內容做" in p and "\n> 刪掉舊站" in p and "留備份" in p, p)
     check("... and the bot's answer is posted", [m["body"] for m in sent] == ["好，開始"], sent)
-    p, _ = play(botdle, told({"status": "rejected"}, "已拒絕：刪掉舊站"), "好")
+    p, _ = play(botdle, told({"status": "rejected"}, "已拒絕"), "好")
     check("rejected: told not to", "已拒絕，不要做" in p and "可以照下面" not in p, p)
+    def by(status, role):
+        return play(botdle, told({"status": status, "decided_by": {"user_id": "u2", "role": role, "display_name": "小明"}}), "好")[0]
+
+    for role, who in (("owner", "工作區擁有者"), ("admin", "管理員"), ("member", "一般成員（你指名的核准人）")):
+        p = by("approved", role)
+        check(f"approved by the {role}: says who", f"可以照下面的內容做，由{who}核准。" in p, p)
+    p = by("rejected", "admin")
+    check("rejected: says who too", "已拒絕，不要做，由管理員拒絕。" in p, p)
+    bare = [by("approved", None), by("approved", "superuser"), play(botdle, told({"status": "approved", "decided_by": None}), "好")[0],
+            play(botdle, told({"status": "approved"}), "好")[0]]
+    check("no role, or one we do not know: the verdict alone, nothing raw",
+          all("可以照下面的內容做。只限" in p and "superuser" not in p and "None" not in p for p in bare), bare)
     p, _ = play(botdle, told({"status": "something new"}), "好")
     check("a status from a later hub is not taken for a yes", "沒有核准，不要做" in p and "可以照下面" not in p, p)
     p, _ = play(botdle, told(None), "好")
@@ -55,12 +67,15 @@ def main():
     r = ctx.request_approval("刪掉舊站", approver_ids=["u2"], expires_at="2099-01-01T00:00:00Z")
     ctx.request_approval("刪掉舊站")
     ctx.request_approval("寄信")
+    later = botdle.Event(raw())
+    later.id = 2
+    botdle.Context(c, later).request_approval("刪掉舊站")
     ctx.cleanup()
     method, path, body = sent[0]
     check("ctx.request_approval asks on the event and returns the request", r["approval_id"] == "ap1" and (method, path) == ("POST", "/v1/approvals")
           and (body["reply_to_event_id"], body["text"], body["approver_ids"], body["expires_at"]) == (1, "刪掉舊站", ["u2"], "2099-01-01T00:00:00Z"), sent)
     keys = [b["idempotency_key"] for _, _, b in sent]
-    check("the same text on the same event is one request, another text another", keys[0] == keys[1] != keys[2], keys)
+    check("the same text on the same event is one request, another text or event another", keys[0] == keys[1] and len(set(keys)) == 3, keys)
 
     sent.clear()
     ctx.get_approval("ap1")
@@ -82,7 +97,7 @@ def main():
         f.write_text(subprocess.run(["git", "show", f"{OLD}:connector/botdle.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout)
         old = load("old_botdle", f)
         p, sent = play(old, told({"status": "approved", "note": "留備份"}), "好，開始")
-        check(f"older connector ({old.VERSION}), new hub: reads the decision as text and answers", "已核准：刪掉舊站" in p and "留備份" in p
+        check(f"older connector ({old.VERSION}), new hub: reads the decision as text and answers", "已核准\n留備份" in p and "刪掉舊站" in p
               and [m["body"] for m in sent] == ["好，開始"], (p, sent))
 
     failed = [n for n, ok in results if not ok]

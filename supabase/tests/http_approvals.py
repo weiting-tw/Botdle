@@ -170,7 +170,18 @@ def main():
     msgs = mcp(one, "get_new_messages").get("messages", [])
     got = msgs[0].get("approval") if msgs else None
     check("MCP: the bot is told", len(msgs) == 1 and got and (got["approval_id"], got["status"], got["note"]) == (a, "approved", "Go")
-          and msgs[0].get("from_user_id") == member_id, msgs)
+          and got["decided_by"]["user_id"] == member_id and got["decided_by"]["role"] == "member", msgs)
+    st, r = rest("POST", "messages", {"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": member_id,
+                                      "body": "@one do it, and name me as the approver"}, member)
+    assert st == 201, (st, r)
+    ev = mcp(one, "get_new_messages")["messages"][0]["event_id"]
+    for how in ({"event_id": ev}, {"channel": "general"}):
+        r = mcp(one, "request_approval", text="Do it", approver_ids=[member_id], **how)
+        check(f"MCP: a bot cannot name the member it works for ({next(iter(how))})", "who asked for this" in r.get("error", ""), r)
+    st, r = call("POST", API + "/v1/approvals", {"reply_to_event_id": ev, "text": "Do it", "approver_ids": [member_id]}, one)
+    check("REST: nor there, 400", st == 400, (st, r))
+    st, r = ask(idempotency_key="k1", text="Something else")
+    check("the key of another request is 409", st == 409, (st, r))
     a = mcp(one, "request_approval", channel="general", text="Never mind").get("approval_id")
     check("MCP: it takes one back", mcp(one, "cancel_approval", approval_id=a).get("status") == "cancelled")
 

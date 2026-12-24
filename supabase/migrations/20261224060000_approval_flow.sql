@@ -63,6 +63,26 @@ as $$
                     or (c.visibility = 'public' and cm.permission is null)))));
 $$;
 
+-- The person a bot's work was started by: up through what bots wrote, as
+-- private.hub_origin, and on from a decision to what its request was about. Else
+-- a bot that asks again after one would seem to work for the person who decided.
+create function private.work_started_by(p_message_id uuid)
+returns uuid
+language sql
+stable
+set search_path = ''
+as $$
+  with recursive chain as (
+    select m.reply_to_id, m.sender_kind, m.sender_user_id, m.type
+      from public.messages m where m.id = p_message_id
+    union all
+    select p.reply_to_id, p.sender_kind, p.sender_user_id, p.type
+      from chain c join public.messages p on p.id = c.reply_to_id
+     where c.sender_kind = 'agent' or c.type = 'status'
+  )
+  select sender_user_id from chain where sender_kind = 'human' and type <> 'status';
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 3. What is told about one
 -- ---------------------------------------------------------------------------
@@ -123,12 +143,12 @@ as $$
 $$;
 
 revoke all on function
-  private.person_in_channel(uuid, uuid, boolean),
+  private.person_in_channel(uuid, uuid, boolean), private.work_started_by(uuid),
   private.approval_note(public.approvals), private.approval_json(public.approvals), private.approval_result(uuid),
   public.approval_note(public.approvals)
 from public, anon, authenticated, service_role;
 grant execute on function
-  private.person_in_channel(uuid, uuid, boolean),
+  private.person_in_channel(uuid, uuid, boolean), private.work_started_by(uuid),
   private.approval_json(public.approvals), private.approval_result(uuid)
 to service_role;
 grant execute on function private.approval_note(public.approvals) to authenticated, service_role;
@@ -170,6 +190,7 @@ declare
   say text := btrim(coalesce(p_text, ''), E' \t\r\n');
   key text := left(nullif(p_idempotency_key, ''), 200);
   approvers uuid[] := array(select distinct x from unnest(p_approver_ids) x where x is not null);
+  starters uuid[];
   stranger uuid;
 begin
   if p_token is not null then
@@ -208,6 +229,9 @@ begin
          and (p_token is not null and m.sender_kind = 'agent' and m.sender_agent_id = c.agent_id
               or p_token is null and m.sender_kind = 'human' and m.sender_user_id = p_user_id);
       if a.id is not null then
+        if private.approval_json(a)->>'text' is distinct from say then
+          raise exception 'this idempotency_key belongs to a request with another text' using errcode = '55000';
+        end if;
         return private.approval_json(a) || '{"duplicate": true}';
       end if;
     end if;
@@ -221,6 +245,21 @@ begin
     select x into stranger from unnest(approvers) x where not private.person_in_channel(x, ch_id, false) limit 1;
     if stranger is not null then
       raise exception 'approver % is not a person who can read this channel', stranger using errcode = '22023';
+    end if;
+    if p_token is not null then
+      -- Nobody approves through a bot what they told it to do. Without the event,
+      -- that may be anyone the bot has not answered yet. Owners and admins decide
+      -- anyway; they are left out, so that none does by name once a member.
+      starters := case when parent.id is not null then array[private.work_started_by(parent.id)]
+        else array(select private.work_started_by(d.message_id) from public.delivery_events d
+                    where d.agent_id = c.agent_id and d.state not in ('replied', 'failed')) end;
+      select x into stranger from unnest(approvers) x
+       where x = any(starters) and not private.has_workspace_role(x, ws, 'admin') limit 1;
+      if stranger is not null then
+        raise exception 'approver % is who asked for this: only someone else can approve it (leave approver_ids out for the owner and admins%)',
+          stranger, case when parent.id is null then ', or say which event this is for' else '' end using errcode = '22023';
+      end if;
+      approvers := array(select x from unnest(approvers) x where (x = any(starters)) is not true);
     end if;
     if p_expires_at is not null then
       perform private.task_due_at(ch_id, p_expires_at); -- in the future, at most a year away
@@ -360,10 +399,9 @@ begin
     (workspace_id, channel_id, thread_root_id, reply_to_id, sender_kind, sender_user_id, type, body, mentioned_agent_ids, meta)
   values
     (a.workspace_id, a.channel_id, req.thread_root_id, req.id, 'human', p_user_id, 'status',
-     -- One line, then the note: see private.approval_note.
-     case p_decision when 'approved' then '已核准：' else '已拒絕：' end
-       || left(btrim(regexp_replace(coalesce(a.action_summary, private.message_text(req)), '\s+', ' ', 'g')), 200)
-       || coalesce(chr(10) || note, ''),
+     -- One line, then the note: see private.approval_note. Not what was asked:
+     -- a bot's words would stand under the person's name. The reply quotes it.
+     case p_decision when 'approved' then '已核准' else '已拒絕' end || coalesce(chr(10) || note, ''),
      array_remove(array[a.requested_by_agent_id], null),
      jsonb_build_object('event', 'approval_decided', 'approval_id', a.id, 'status', p_decision))
   returning id into res;
