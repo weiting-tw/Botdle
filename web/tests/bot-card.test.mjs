@@ -148,6 +148,17 @@ await press(li("b1").querySelector(".avatar button"));
 button("連線和管理")?.click();
 check("the bot's own page is one press further", !card().open && $("bot-sheet").open && $("bot-title").textContent === "SCOUT2");
 
+// --- both windows open at the top (a browser keeps the scroll of a closed one; jsdom only the number)
+$("bot-body").scrollTop = 99; await settle();
+check("news while it is open does not move it", $("bot-body").scrollTop === 99);
+$("bot-sheet").open = false; await press(li("b1").querySelector(".avatar button"));
+$("bot-card-body").scrollTop = 99; await settle();
+check("nor the card", $("bot-card-body").scrollTop === 99);
+card().open = false; await press(li("b1").querySelector(".avatar button"));
+check("the card opens at the top", $("bot-card-body").scrollTop === 0, $("bot-card-body").scrollTop);
+button("連線和管理")?.click();
+check("and so does the bot's page", $("bot-sheet").open && $("bot-body").scrollTop === 0, $("bot-body").scrollTop);
+
 // --- its face hops when the card opens (jsdom has no layout: this only holds the rules to the numbers in faces.js)
 d.head.append(Object.assign(d.createElement("style"), { textContent: fs.readFileSync(dir + "style.css", "utf8") }));
 globalThis.matchMedia = () => ({ matches: false });

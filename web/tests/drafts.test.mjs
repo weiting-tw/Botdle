@@ -103,7 +103,9 @@ w.document.querySelector('[data-id="g1"] .reply-btn').click(); type("@orca 接�
 await go("dev"); type("dev 的草稿"); fail(); await wait();
 check("a send that fails elsewhere leaves the draft here alone", $("body").value === "dev 的草稿", box());
 await go("general");
-check("it comes before what was typed since, without the @ of the newer reply", $("body").value === "第一則\n接著打的" && $("reply-to").hidden, box());
+check("what was typed there since is still there, as the reply it is", $("body").value === "@orca 接著打的" && !$("reply-to").hidden, box());
+[...w.document.querySelectorAll("#messages .out-failed button")].at(-1).click(); await wait(200);
+check("taken back, the failed one comes before what was typed since, without the @ of the newer reply", $("body").value === "第一則\n接著打的" && $("reply-to").hidden, box());
 await go("dev");
 check("the draft here is still here", $("body").value === "dev 的草稿", box());
 sent = async () => null;
