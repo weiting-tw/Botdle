@@ -115,6 +115,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar .lang { flex: none; padding: 4px 10px 4px 20px; color: var(--on-ink-2); } #sidebar .lang option { color: var(--text); }
 
 /* ---- bot faces ---- */
+@property --c { syntax: "<color>"; inherits: true; initial-value: #3a4fe0; } /* so that it can change slowly (wake in app.js) */
 .face { --s: 36px; --c: #3a4fe0; position: relative; flex: none; display: grid; grid-auto-flow: column; place-content: center; gap: calc(var(--s) * .16); width: var(--s); height: var(--s); border-radius: 32%; background: var(--c); }
 .face i { width: calc(var(--s) * .14); height: calc(var(--s) * .24); border-radius: 99px; background: #fff; }
 .face::before { content: ""; position: absolute; left: 50%; top: calc(var(--s) * -.1); width: calc(var(--s) * .16); height: calc(var(--s) * .14); margin-left: calc(var(--s) * -.08); border-radius: 99px 99px 0 0; background: var(--c); }
@@ -449,7 +450,11 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .status-box b { font-size: 16px; }
 .status-box.wait { background: var(--accent-soft); } .status-box.wait b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 9px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 .status-box.warn { background: var(--warn-soft); } .status-box.ok { background: var(--ok-soft); } .status-box.bad { background: var(--bad-soft); }
-.status-box .face { --s: 60px; margin: 10px 0 8px; --ring: var(--ok-soft); }
+.status-box.wait { grid-template-columns: auto 1fr; gap: 14px; } .status-box.wait .face { --s: 44px; margin: 6px 0 0; --ring: var(--accent-soft); }
+.status-box.ok { justify-items: center; align-content: center; text-align: center; padding-top: 28px; } .status-box.ok .face { --s: 104px; margin-bottom: 16px; --ring: var(--ok-soft); } .status-box.ok .wide { justify-self: stretch; }
+/* What comes with a bot that wakes up: wake in app.js. */
+.face .ring { position: absolute; inset: 0; border: calc(var(--s) * .05) solid var(--c); border-radius: 32%; pointer-events: none; }
+.face .piece { position: absolute; left: 50%; top: 50%; width: calc(var(--s) * .13); height: calc(var(--s) * .13); margin: calc(var(--s) * -.065); border-radius: 28%; background: var(--c); pointer-events: none; }
 .status-box button.wide { margin-top: 10px; }
 .fix { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); font-size: 14px; }
 /* A command and its copy button, side by side. */
@@ -540,7 +545,8 @@ label.duty-line { display: grid; gap: 6px; }
 #viewer .turn.back { left: 10px; }
 #viewer .turn.next { right: 10px; }
 #viewer-body .notice { position: relative; padding: 10px 16px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
-#toast { position: fixed; inset: calc(76px + env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid #5a5c86; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); z-index: 20; text-align: center; box-shadow: 0 8px 30px rgba(25, 26, 46, .3); }
+#toast .face { --s: 40px; --ring: var(--ink); display: inline-grid; vertical-align: middle; margin: 2px 12px 2px -4px; } #toast .face + .face { margin-left: -14px; }
+#toast { position: fixed; inset: calc(76px + env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid #5a5c86; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); overflow: visible; z-index: 20; text-align: center; box-shadow: 0 8px 30px rgba(25, 26, 46, .3); }
 
 /* ---- search or jump ---- */
 kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--muted); font: 12px/1.5 system-ui, -apple-system, sans-serif; }
