@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=50";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=54";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -2444,7 +2444,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=50").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=54").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
