@@ -34,7 +34,7 @@ w.HTMLElement.prototype.getBoundingClientRect = function () {
 };
 // --- what moves
 let moves = [], less = false;
-w.HTMLElement.prototype.animate = function (frames, options) { const m = { node: this, frames, options, cancelled: false, cancel() { this.cancelled = true; } }; moves.push(m); return m; };
+w.HTMLElement.prototype.animate = function (frames, options) { const m = { node: this, frames, options, cancelled: false, cancel() { this.cancelled = true; } }; if (!this.closest(".face")) moves.push(m); return m; }; // what the faces do is in faces.test.mjs
 globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("reduced-motion") ? less : false, addEventListener() {} });
 let sounds = 0;
 w.addEventListener("botdle:message", () => sounds++);
@@ -53,7 +53,6 @@ const T = {
     last_poll_at: new Date().toISOString(), last_heartbeat_at: new Date().toISOString(), observed_poll_interval_seconds: 3600 })),
   channel_members: [1, 2].map((i) => ({ id: `cm${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1" })),
   messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
-  workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "me" }],
 };
 for (let i = 0; i < 12; i++) T.messages.push(msg(i % 2 ? "a1" : ME, `old ${i}`));
 T.messages.push(msg("a1", "in dev", { channel_id: "ch2" }));
@@ -80,6 +79,7 @@ const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "sound.js", path.join(tmp, "sound.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
@@ -109,7 +109,7 @@ const text = inRow(m.id).find((x) => x.node.classList.contains("text"));
 check("it grows out of its corner, from the left", text?.frames[0].opacity === 0 && text.frames[0].transformOrigin === "0 0" && /scale/.test(text.frames[0].transform));
 check("and waits unseen until its turn", text.options.fill === "backwards" && text.options.delay > 0);
 check("and is there within a third of a second, without a bounce", inRow(m.id).every((x) => x.options.delay + x.options.duration <= 334 && !/, 1\.\d/.test(x.options.easing)));
-check("the face stays calm", !inRow(m.id).some((x) => x.node.classList.contains("face")));
+check("the face fades in where it is (it hops when its message is there: faces.test.mjs)", inRow(m.id).filter((x) => x.node.classList.contains("avatar")).every((x) => !x.frames[0].transform));
 const told = () => d.getElementById("arrived").textContent;
 check("a screen reader says who and what, politely", d.getElementById("arrived").getAttribute("role") === "status" && /：answer$/.test(told()), told());
 check("the rows above go up smoothly, by the height of the new one", above().length > 0 && above()[0].frames[0].transform === `translateY(${ROW}px)`, above()[0]?.frames[0].transform);
@@ -167,6 +167,7 @@ check("and the next one is new again", sounds === 1 && inRow(m.id).length > 0);
 await settled();
 hidden = true; ahead += 3600e3; m = msg("a1", "tab in the background"); await say(m);
 check("another tab is in front, still connected: it sounds", sounds === 1);
+await settled();
 const silent = console.warn; console.warn = () => {};
 sub.say("CHANNEL_ERROR"); console.warn = silent; ahead += 3600e3; T.messages.push(msg("a1", "missed")); moves = []; sounds = 0;
 sub.say("SUBSCRIBED"); await wait();
@@ -216,13 +217,14 @@ ring(); ring(); check("two more within a moment: not again", started === 1, star
 let later = 0; const clock = performance.now.bind(performance); performance.now = () => clock() + later;
 later = 4000; ring(); check("bots go on talking: still one sound", started === 1, started);
 later = 5500; ring(); check("a later one: again", started === 2, started);
-const button = d.getElementById("sound"), mark = d.getElementById("me-mute"), shown = () => `${button.checked} ${mark.hidden}`;
-check("the switch says that it is on", button.checked && mark.hidden && button.closest("label").textContent.includes("新訊息提示音"), shown());
+const button = d.getElementById("sound"), shown = () => [...button.querySelectorAll("[data-sound]")].filter((s) => !s.hidden).map((s) => s.textContent).join();
+check("the switch says that it is on", shown() === "新訊息音效：開" && button.querySelector(".i-sound"), shown());
+check("a small icon, with its name for a screen reader and a mouse", [...button.querySelectorAll("[data-sound]")].every((x) => x.classList.contains("sr")) && button.title === "新訊息音效：開" && button.classList.contains("icon-btn"), button.title);
 button.click(); later += 5500; ring();
-check("switched off: it says so and stays quiet", !button.checked && !mark.hidden && mark.classList.contains("i-mute") && mark.getAttribute("aria-label") === "新訊息提示音已關閉" && mark.getAttribute("title") === "新訊息提示音已關閉" && started === 2, shown());
-check("and is remembered on this device", localStorage.getItem("botdle.sound") === "off");
+check("switched off: it says so and stays quiet", shown() === "新訊息音效：關" && !!button.querySelector(".i-mute") && started === 2, shown());
+check("and is remembered on this device", localStorage.getItem("botdle.sound") === "off" && button.title === "新訊息音效：關");
 button.click();
-check("switched on: you hear it at once", button.checked && mark.hidden && started === 3 && localStorage.getItem("botdle.sound") === null, started);
+check("switched on: you hear it at once", started === 3 && localStorage.getItem("botdle.sound") === null, started);
 state = "suspended"; later += 5500; ring(); await wait(5);
 check("the phone stopped it meanwhile: it starts again", started === 4, started);
 

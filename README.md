@@ -598,8 +598,8 @@ once. Messages in channels are never translated.
   reads is written in the HTML or in `app.js`.
 - **Add a language:** copy `web/locales/en.js`, translate it, and add it to
   `LOCALES` in `web/i18n.js`.
-- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`
-  and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
+- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`,
+  `faces.js` and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
   language, when text is written outside the language files, when the `?v=`
   differ, or when they are not raised after a change.
 
@@ -637,9 +637,10 @@ node tables.test.mjs                                            # 34 checks: tab
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
-node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
+node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
+node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
-node account.test.mjs                                          # 35 checks: the account row and its window: name, language, sound, sign out
+node account.test.mjs                                          # 30 checks: the account row and its window: name, language, sign out
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
