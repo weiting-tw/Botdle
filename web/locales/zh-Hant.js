@@ -476,7 +476,7 @@ export default {
     "limits.pause": "暫停頻道",
     "limits.resume": "恢復頻道",
     "limits.paused": "已暫停",
-    "limits.paused.since": "{ago}開始",
+    "limits.paused.since": "· {ago}",
     "limits.paused.sub": "已暫停 · {bots}",
     "limits.paused.done": "#{channel} 已暫停",
     "limits.resumed.done": "#{channel} 已恢復",
@@ -707,7 +707,7 @@ export default {
 
     // ---- times ----
     "ago.never": "從未",
-    "ago.now": "1 分鐘內",
+    "ago.now": "剛剛",
     "ago.minutes": "{n} 分鐘前",
     "ago.hours": "{n} 小時前",
     "ago.days": "{n} 天前",
