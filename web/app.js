@@ -2,7 +2,7 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient } from "./supabase.js?v=80";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
 import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=80";
 import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=80";
@@ -83,6 +83,7 @@ function el(tag, attrs = {}, ...kids) {
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") n.className = v;
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "style" && v) n.style.cssText = v; // the page's CSP refuses a style attribute
     else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? "" : v);
   }
   for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) n.append(k instanceof Node ? k : String(k));
@@ -2216,7 +2217,7 @@ function decodeText(bytes, cut) {
 }
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=3", errors: ["password", "invalid"] },
+  pdf: { src: "pdf-view.html?v=4", errors: ["password", "invalid"] },
   office: { src: "office-view.html?v=3", errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {

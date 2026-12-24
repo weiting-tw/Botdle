@@ -1,0 +1,4 @@
+# Third-party files, byte-for-byte from npm: no line-ending changes, no text diffs.
+web/vendor/** -text -diff linguist-vendored
+web/vendor/README.md text diff -linguist-vendored
+web/vendor/SHA256SUMS diff -linguist-vendored
