@@ -41,10 +41,10 @@ insert into public.workspace_members (workspace_id, user_id, role) values (pg_te
   (pg_temp.id('ws'), pg_temp.id('member'), 'member'), (pg_temp.id('ws'), pg_temp.id('gone'), 'admin'),
   (pg_temp.id('ws'), pg_temp.id('quiet'), 'member');
 insert into ids select 'general', id from public.channels where workspace_id = pg_temp.id('ws');
--- What people did themselves: member and gone wrote a message, admin changed a
+-- What people did themselves: owner, member and gone wrote a message, admin changed a
 -- role below, quiet nothing at all.
 insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body)
-select pg_temp.id('ws'), pg_temp.id('general'), 'human', pg_temp.id(k), 'hi' from unnest(array['member', 'gone']) k;
+select pg_temp.id('ws'), pg_temp.id('general'), 'human', pg_temp.id(k), 'hi' from unnest(array['owner', 'member', 'gone']) k;
 -- What the hub writes, by the hub itself.
 do $$ begin
   perform public.hub_set_member_role(pg_temp.id('admin'), pg_temp.id('ws'), pg_temp.id('quiet'), 'admin');
