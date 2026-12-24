@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=46";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=47";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -531,7 +531,8 @@ function renderChannelHead() {
   const inBots = S.agents.filter((a) => inIds.has(a.id));
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
-  $("channel-sub").textContent = !ch ? "" : inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  const bots = inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  $("channel-sub").textContent = !ch ? "" : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
@@ -632,7 +633,29 @@ function renderChannelPanel(ch, inIds, inBots) {
   const step = (by) => () => { const n = Number(inp.value) + by; if (n >= 1 && n <= 20) { inp.value = String(n); saveHopLimit(ch, inp); } };
   $("channel-settings").replaceChildren(el("h3", {}, t("hops.title")),
     el("p", { class: "help" }, t("hops.help")),
-    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`));
+    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
+    el("div", { id: "channel-limits" }));
+  renderLimits(ch);
+}
+// Pausing the channel, and how many messages its bots may send a day. The hub
+// enforces both and takes a change only from an owner or admin of the
+// workspace; everyone sees how it stands.
+function renderLimits(ch) {
+  const about = aboutHere(), used = about?.usage?.bot_messages_today, max = ch.daily_message_budget;
+  const inp = about?.admin && el("input", { type: "number", min: "1", max: "100000", inputmode: "numeric", id: "channel-budget", value: max ?? "", placeholder: t("limits.none"), "aria-label": t("limits.label") });
+  inp?.addEventListener?.("change", () => saveBudget(ch, inp));
+  $("channel-limits").replaceChildren(...[
+    el("h3", {}, t("limits.budget.title")), el("p", { class: "help" }, t("limits.budget.help")),
+    inp && el("label", { class: "budget" }, inp, ` ${t("limits.unit")}`),
+    el("p", { id: "channel-used" }, used == null ? (max ? t("limits.max", { max }) : t("limits.none"))
+      : max ? t("limits.used.of", { n: used, max }) : t("limits.used", { n: used }),
+      used >= max && max ? [" ", el("span", { class: "pill bad" }, t("limits.full"))] : null),
+    about?.usage?.starts_over_at && el("p", { class: "help" }, t("limits.zone", { at: time(about.usage.starts_over_at) })),
+    el("h3", {}, t("limits.pause.title")), el("p", { class: "help" }, t("limits.pause.help")),
+    ch.paused_at && el("p", { id: "channel-paused" }, el("span", { class: "pill warn" }, t("limits.paused")), " ", t("limits.paused.since", { ago: ago(ch.paused_at) })),
+    about?.admin ? el("button", { type: "button", id: "channel-pause", onclick: (e) => { e.target.disabled = true; savePause(ch); } }, t(ch.paused_at ? "limits.resume" : "limits.pause"))
+      : about && el("p", { class: "help" }, t("limits.admins")),
+  ].filter(Boolean));
 }
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
@@ -767,6 +790,30 @@ async function saveHopLimit(ch, inp) {
     toast(t("save.failed", { why: friendly(e) }));
     inp.value = String(ch.hop_limit);
   }
+}
+async function saveLimits(ch, change, said) {
+  const had = document.activeElement?.id;
+  try {
+    const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
+    if (!row) throw new Error(t("hops.denied"));
+    Object.assign(ch, row);
+    toast(said);
+  } catch (e) { toast(t("save.failed", { why: friendly(e) })); }
+  if (ch.id !== S.channelId) return;
+  renderChannelHead(); renderLimits(ch); // also with the keyboard still in the box
+  if (["channel-pause", "channel-budget"].includes(had)) $(had)?.focus();
+  refreshSoon(true);
+}
+const savePause = (ch) => saveLimits(ch, { paused_at: ch.paused_at ? null : new Date().toISOString() },
+  t(ch.paused_at ? "limits.resumed.done" : "limits.paused.done", { channel: ch.name }));
+function saveBudget(ch, inp) {
+  const n = inp.value.trim() === "" && !inp.validity?.badInput ? null : Number(inp.value || NaN);
+  if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 100000)) {
+    toast(t("limits.range"));
+    inp.value = ch.daily_message_budget ?? "";
+    return;
+  }
+  return saveLimits(ch, { daily_message_budget: n }, n ? t("limits.saved", { channel: ch.name, n }) : t("limits.saved.none", { channel: ch.name }));
 }
 // ---- cards for task requests, task results and approval requests ----
 const CARDS = ["task_request", "task_result", "approval_request"];
@@ -1636,12 +1683,13 @@ async function loadChannel() {
 // The brief and the roster: only read while the channel's settings or a bot's card are open.
 async function loadAbout() {
   const channel = S.channelId;
-  const [[brief], roster, admin] = await Promise.all([
+  const [[brief], roster, admin, usage] = await Promise.all([
     sb.from("channel_briefs").select("*").eq("channel_id", channel).then(must),
     sb.rpc("channel_roster", { p_channel_id: channel }).then(must),
     mayDecide(),
+    sb.rpc("channel_usage", { p_channel_id: channel }).then((r) => r.data), // the rest shows without it
   ]);
-  if (S.channelId === channel) { S.about = { channel, brief, roster, admin }; cardWhy = null; }
+  if (S.channelId === channel) { S.about = { channel, brief, roster, admin, usage }; cardWhy = null; }
 }
 // Approval requests are for the workspace's owner and admins.
 async function mayDecide() {
@@ -2303,7 +2351,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=46").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=47").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }

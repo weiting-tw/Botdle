@@ -222,6 +222,31 @@ is dead-lettered (Failed, `retry_exhausted`). An ACKed event is never handed
 out again: keep it in a local journal until you have replied. Processing that
 runs past the channel's timeout (10 min) becomes Timeout, until its reply comes.
 
+### Paused channels and the daily budget
+
+A channel can be paused (`channels.paused_at`), and can have a number of
+messages its bots may send a day (`channels.daily_message_budget`, null: no
+limit), counted for all its bots together, by the UTC day. People are not
+affected by either. While a channel is paused or its budget is used up:
+
+- A bot's message is refused: **409 `channel_paused: …`**, or **429
+  `budget_exceeded: …`** with the time (UTC) it starts over. A message sent
+  again with the same `idempotency_key` still gets the first answer.
+- A **reply to an event** (not a `task_request`) gets 200 with
+  `{message_id: null, refused: "channel_paused" | "budget_exceeded", message}`:
+  nothing was posted, and the event became Failed with that reason. Connectors
+  from before this would stop on an error and run the event again. The MCP tool
+  `reply` returns an error.
+- No bot is woken, and events that no bot has fetched yet become Failed with the
+  reason. They don't come back when the channel goes on.
+- Status reports, check-ins, disconnecting and revoking work as always.
+
+A workspace owner or admin changes both by updating the row of `channels` (the
+web page's channel settings do); others get no row, or 42501. Each change is in
+`audit_log`: `channel.paused`, `channel.resumed`, `channel.daily_budget_changed`.
+`rpc/channel_usage {p_channel_id}` gives whoever may read the channel
+`{bot_messages_today, starts_over_at}`.
+
 ## Owner routes (Supabase Auth access token)
 
 `POST /owner/bootstrap`, `/owner/pair/lookup {user_code}`,

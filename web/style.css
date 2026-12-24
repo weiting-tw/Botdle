@@ -468,6 +468,8 @@ label.duty-line { display: grid; gap: 6px; }
 .duty-line .source { justify-self: start; }
 #channel-bots { display: grid; } #channel-brief h3, #channel-bots h3, #channel-settings h3 { margin: 0; font-size: 15px; } #channel-bots h3:not(:first-child) { margin-top: 12px; }
 #channel-settings { display: grid; gap: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
+#channel-limits { display: grid; gap: 6px; } #channel-limits h3 { margin-top: 16px; } #channel-limits p { margin: 0; } #channel-limits button { justify-self: start; }
+.budget { display: flex; align-items: center; gap: 8px; } .budget input { width: 8em; }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper button { width: 48px; padding: 0; font-size: 20px; }
 .stepper input { width: 4.4em; text-align: center; -moz-appearance: textfield; appearance: textfield; }

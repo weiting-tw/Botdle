@@ -38,6 +38,7 @@ project's migration history.
 | `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
 | `20261224003130_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 | `20261224010912_channel_context` | What a channel is for (`channel_briefs`, `hub_set_channel_brief`), what a bot is there for (`agents.duty`, `channel_members.duty`, `hub_set_bot_duty`), the roster (`private.channel_roster`, for people `public.channel_roster`), and a task's goal and when it is done (`messages.task_goal`, `task_done_when`). `hub_poll`, `hub_bot_channels` and the webhook hand it over. Apply it before deploying the functions and the web page |
+| `20261224050000_channel_limits` | A paused channel (`channels.paused_at`), and one whose bots used up their messages for the day (`daily_message_budget`, UTC day), take no bot message: a trigger on `messages`. Budget N lets N through (was N + 1). What was waiting ends instead of being handed out later; only a workspace owner or admin changes the two, and each change is in `audit_log`; `public.channel_usage` for the web page. Deploy the `mcp` function first: an older one says "posted" when a reply was refused |
 
 ## Tables
 
@@ -223,6 +224,10 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_limits.sql              # rolled back
+bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_channel_limits.py      # pause and budget through the table, api, mcp and the connector
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

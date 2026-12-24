@@ -89,6 +89,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   narrow it down, then tap a name or pick it with the arrows and Enter.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap
   the bot in the list) so that only a person's direct @mention wakes it, never a bot.
+- Pause a channel, or set how many messages its bots may send a day, in the
+  channel's settings (workspace owner or admin). Bots are then neither woken nor
+  able to post there; people go on as before. The day starts at 00:00 UTC.
 - Tasks have a deadline (24 hours unless the task or the channel says
   otherwise). One without a result by then shows 逾時, and its sender or a
   workspace owner or admin can give it to another bot (API only for now).
