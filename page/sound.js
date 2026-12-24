@@ -1,4 +1,4 @@
-// The sound of a new message, and the switch for it in the left side.
+// The sound of a new message, and the switch for it: the loudspeaker at the top of the left side.
 // app.js says when: it sends the event "botdle:message" for messages from others
 // that come in while someone is here, not for what was already there.
 //
@@ -69,7 +69,10 @@ window.addEventListener("botdle:joined", () => setTimeout(play, RISE, "joined"))
 const button = document.getElementById("sound");
 function show() {
   button.querySelector(".i").className = on ? "i i-sound" : "i i-mute";
-  for (const s of button.querySelectorAll("[data-sound]")) s.hidden = (s.dataset.sound === "on") !== on;
+  for (const s of button.querySelectorAll("[data-sound]")) {
+    s.hidden = (s.dataset.sound === "on") !== on;
+    if (!s.hidden) { button.dataset.i18nTitle = s.dataset.i18n; button.title = s.textContent; } // for a mouse; i18n.js words it again in another language
+  }
 }
 button.addEventListener("click", () => {
   on = !on;
