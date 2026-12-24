@@ -9,14 +9,14 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<link rel="stylesheet" href="style.css?v=54">
+<link rel="stylesheet" href="style.css?v=67">
 <script type="importmap">{"imports":{"https://esm.sh/@supabase/supabase-js@2.49.4":"../kit/mock.js","./config.js":"../kit/mock.js"}}</script></head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
-    <span class="bot"><span class="face f4 e1"><i></i><i></i></span></span><span class="bot"><span class="face f1 e0"><i></i><i></i></span></span><span class="bot"><span class="face f2 e2"><i></i><i></i></span></span><span class="bot"><span class="face f0 e3"><i></i><i></i></span></span><span class="bot"><span class="face f5 e0"><i></i><i></i></span></span>
+    <span class="bot"><span class="face f4" data-look="1 one flop 1 none none"></span></span><span class="bot"><span class="face f1" data-look="0 two knob 8 smile screen"></span></span><span class="bot"><span class="face f2" data-look="3 sprout none 5 smile none"></span></span><span class="bot"><span class="face f0" data-look="5 lean loop 12 grin none"></span></span><span class="bot"><span class="face f5" data-look="2 ring point 0 cat none"></span></span>
   </div>
   <div id="login-card">
     <h1 data-i18n="login.title"></h1>
@@ -24,6 +24,7 @@
     <form id="login-form">
       <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
+      <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
     <!-- Only in the installed app (phone.js) -->
@@ -46,6 +47,7 @@
     <div id="side-head">
       <span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>
       <div><strong>Botdle</strong><span id="ws-name"></span></div>
+      <button type="button" id="sound" class="icon-btn" data-i18n-title="sound.on"><span class="i i-sound" aria-hidden="true"></span><span class="sr" data-sound="on" data-i18n="sound.on"></span><span class="sr" data-sound="off" data-i18n="sound.off" hidden></span></button>
       <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close"><span class="i i-side"></span></button>
     </div>
     <nav id="side-scroll">
@@ -60,13 +62,16 @@
       </div>
       <ul id="bots"></ul>
     </nav>
+    <button id="audit-open" type="button" aria-haspopup="dialog" hidden><span class="i i-check" aria-hidden="true"></span><span data-i18n="audit.title"></span></button>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
-    <button type="button" id="sound"><span class="i i-sound" aria-hidden="true"></span><span data-sound="on" data-i18n="sound.on"></span><span data-sound="off" data-i18n="sound.off" hidden></span></button>
-    <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
+    <button type="button" id="guide-open" class="side-tool"><span class="i i-flag" aria-hidden="true"></span><span data-i18n="guide.open"></span></button>
     <div id="plan-line" hidden></div>
     <div id="side-foot">
-      <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title"><b id="me-name"></b><span id="me-mail"></span></button>
-      <button id="signout" type="button" data-i18n="side.signout" hidden></button>
+      <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title">
+        <span id="me-face" class="person" aria-hidden="true"></span>
+        <span class="me-who"><b id="me-name"></b><span id="me-mail"></span></span>
+        <span class="i i-next" aria-hidden="true"></span>
+      </button>
     </div>
   </aside>
 
@@ -84,8 +89,10 @@
     <div id="live-note" role="status" data-i18n="live.lost" hidden></div>
     <div id="update-note" role="status" hidden><span data-i18n="update.note"></span><button id="update-now" type="button" class="link-btn" data-i18n="update.now"></button></div>
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
+    <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
     <p id="arrived" class="sr" role="status"></p>
+    <p id="attach-said" class="sr" role="status"></p>
     <form id="composer">
       <div id="composer-top">
         <div id="mention-chips"></div>
@@ -98,10 +105,12 @@
         <div id="mention-list" role="listbox" data-i18n-label="mention.list" hidden></div>
         <label id="attach-btn" data-i18n-title="attach.title"><span class="i i-clip" aria-hidden="true"></span><span class="sr" data-i18n="attach"></span>
           <input id="attach-input" type="file" multiple></label>
+        <button id="paste-btn" type="button" data-i18n-label="paste.image" data-i18n-title="paste.image" hidden><span class="i i-paste" aria-hidden="true"></span></button>
         <textarea id="body" rows="1" aria-autocomplete="list" aria-controls="mention-list" data-i18n-placeholder="body.placeholder" data-i18n-label="body.label"></textarea>
         <button class="primary" id="send-btn" aria-disabled="true" data-i18n="send"></button>
       </div>
     </form>
+    <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
   </section>
 
   <!-- A file: on the right, or over everything (app.js, layout) -->
@@ -261,15 +270,24 @@
   <div id="plan-body" class="sheet-body"></div>
 </dialog>
 
-<!-- 自己在這個工作區的名字 -->
+<!-- 帳號與設定：在這個工作區的名字、這台裝置的偏好、登出 -->
 <dialog id="me-sheet" class="sheet" aria-labelledby="me-title">
   <div class="sheet-head"><h2 id="me-title" data-i18n="me.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <form id="me-form" class="sheet-body">
-    <label class="field"><span data-i18n="me.label"></span><input id="me-input" maxlength="40" autocomplete="nickname" data-i18n-placeholder="me.placeholder"></label>
-    <p class="help" data-i18n="me.help"></p>
-    <p id="me-msg" class="error" role="alert"></p>
-    <button class="primary wide" id="me-save" data-i18n="brief.save"></button>
-  </form>
+  <div class="sheet-body">
+    <form id="me-form">
+      <label class="field"><span data-i18n="me.label"></span><input id="me-input" maxlength="40" autocomplete="nickname" data-i18n-placeholder="me.placeholder"></label>
+      <button class="primary" id="me-save" data-i18n="brief.save"></button>
+      <p class="help" data-i18n="me.help"></p>
+      <p id="me-msg" class="error" role="alert"></p>
+    </form>
+    <section id="me-prefs" aria-labelledby="me-prefs-title">
+      <h3 id="me-prefs-title" data-i18n="me.prefs"></h3>
+      <div class="pref-box">
+        <label class="pref"><span data-i18n="lang.label"></span><select data-lang data-i18n-label="lang.label"></select></label>
+      </div>
+    </section>
+    <div id="me-out"><button id="signout" type="button" class="danger wide" data-i18n="side.signout" hidden></button></div>
+  </div>
 </dialog>
 
 <!-- 在對話裡點一個 bot：它在這個頻道負責什麼 -->
@@ -286,6 +304,23 @@
     <div id="channel-bots"></div>
     <div id="channel-guard"></div>
     <div id="channel-settings"></div>
+  </div>
+</dialog>
+
+<!-- 稽核紀錄：只給工作區的擁有者和管理員看，資料庫也只給他們 -->
+<dialog id="audit-sheet" class="sheet" aria-labelledby="audit-title">
+  <div class="sheet-head"><h2 id="audit-title" data-i18n="audit.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div class="sheet-body">
+    <p class="help" data-i18n="audit.help"></p>
+    <div id="audit-filters">
+      <label class="field"><span data-i18n="audit.kind"></span><select id="audit-kind"></select></label>
+      <label class="field"><span data-i18n="audit.person"></span><select id="audit-person"></select></label>
+      <label class="field"><span data-i18n="audit.from"></span><input id="audit-from" type="date"></label>
+      <label class="field"><span data-i18n="audit.to"></span><input id="audit-to" type="date"></label>
+    </div>
+    <ol id="audit-list"></ol>
+    <p id="audit-note" class="muted" role="status"></p>
+    <button id="audit-more" type="button" class="wide" data-i18n="audit.more" hidden></button>
   </div>
 </dialog>
 
@@ -312,9 +347,9 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=54"></script>
-<script type="module" src="phone.js?v=54"></script>
-<script type="module" src="sound.js?v=54"></script>
-<script type="module" src="app.js?v=54"></script>
+<script type="module" src="i18n.js?v=67"></script>
+<script type="module" src="phone.js?v=67"></script>
+<script type="module" src="sound.js?v=67"></script>
+<script type="module" src="app.js?v=67"></script>
 </body>
 </html>
