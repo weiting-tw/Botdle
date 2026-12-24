@@ -2,11 +2,41 @@ name: web
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 permissions:
   contents: read
+concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
-  vendor:
+  web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
     steps:
       - uses: actions/checkout@v4
-      - run: node web/tests/vendor.test.mjs
+        with:
+          fetch-depth: 0 # i18n.test.mjs compares ?v= with origin/main, and passes without a word when it can't
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock jsdom@25
+        working-directory: web/tests
+      - run: .github/run-tests.sh node web/tests/*.test.mjs
+        env:
+          SHARD: ${{ matrix.shard }}
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock playwright@1 && npx playwright install --with-deps chromium
+        working-directory: web/tests
+      - run: .github/run-tests.sh node web/tests/browser.mjs
