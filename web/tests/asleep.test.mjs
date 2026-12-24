@@ -53,9 +53,9 @@ const check = (name, yes, info = "") => { n++; if (yes) ok++; console.log((yes ?
 const $ = (id) => d.getElementById(id);
 const row = (h) => [...$("bots").querySelectorAll("li")].find((li) => li.textContent.includes(`@${h}`));
 // The marks that are no colour: the z's, the three small dots, a plain dot.
-const mark = (f) => !f ? "none" : f.matches(".asleep") && f.querySelectorAll(".zzz b").length === 3 && !f.matches(".busy") ? "zzz"
-  : f.matches(".busy") && f.querySelectorAll(".dot b").length === 3 && !f.querySelector(".zzz") ? "dots"
-  : !f.matches(".asleep, .busy") && f.querySelector(".dot") && !f.querySelector(".dot b, .zzz") ? "plain" : f.outerHTML.slice(0, 80);
+const mark = (f) => !f ? "none" : f.matches(".asleep") && f.querySelectorAll(".zzz span").length === 3 && !f.matches(".busy") ? "zzz"
+  : f.matches(".busy") && f.querySelectorAll(".dot span").length === 3 && !f.querySelector(".zzz") ? "dots"
+  : !f.matches(".asleep, .busy") && f.querySelector(".dot") && !f.querySelector(".dot span, .zzz") ? "plain" : f.outerHTML.slice(0, 80);
 const want = { ready: "plain", busy: "dots", sleepy: "zzz" };
 
 for (const h of bots) check(`list: ${h}`, mark(row(h).querySelector(".face")) === want[h], mark(row(h).querySelector(".face")));
@@ -87,14 +87,14 @@ const rules = (sel) => css.split("\n").flatMap((l) => [...l.matchAll(/([^{}]+)\{
 const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((s, c, i) => s + c * [.2126, .7152, .0722][i], 0);
 const contrast = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
 const token = (name) => new RegExp(`${name}: (#[0-9a-f]{6})`).exec(css)[1];
-for (const [what, sel] of [["name", ".bot.off .bot-head b"], ["line under it", ".bot.off .bot-sub"]]) {
+for (const [what, sel] of [["name", "#bots .off .bot-head b"], ["line under it", "#bots .off .bot-sub"]]) {
   const color = /color: (#[0-9a-f]{6})/.exec(rules(sel))?.[1];
   check(`a sleeping row's ${what} can be read, also under the pointer`, color && [token("--ink"), token("--ink-2")].every((bg) => contrast(color, bg) >= 4.5), color);
 }
 check("no dot asleep", /display: none/.test(rules(".face.asleep .dot")));
 check("the capsule shows beside the channel's title", /display: flex/.test(rules("#channel-faces .face.busy .dot")) && /width:/.test(rules(".face.busy .dot")));
-check("three z's, the last one large", /content: "z"/.test(rules(".face .zzz b::before")) && /content: "Z"/.test(rules(".face .zzz b:nth-child(3)::before")));
-check("without animation all of it is in sight", [".face .zzz", ".face .zzz b", ".face .dot b"].every((s) => rules(s) && !/opacity|visibility|display: none/.test(rules(s)))
+check("three z's, the last one large", /content: "z"/.test(rules(".face .zzz span::before")) && /content: "Z"/.test(rules(".face .zzz span:nth-child(3)::before")));
+check("without animation all of it is in sight", [".face .zzz", ".face .zzz span", ".face .dot span"].every((s) => rules(s) && !/opacity|visibility|display: none/.test(rules(s)))
   && /@media \(prefers-reduced-motion: reduce\) \{ \*, ::before, ::after \{ animation: none !important/.test(css));
 
 console.error = realError;
