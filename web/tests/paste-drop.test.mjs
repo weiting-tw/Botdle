@@ -92,6 +92,7 @@ const T = {
   message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
 };
 const inserted = [], slots = [], uploaded = [];
+let upload = null; // set: what the next upload waits for
 function from(t) {
   const test = [], q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
   for (const k of ["select", "gte", "gt", "lte", "order", "limit"]) q[k] = () => q;
@@ -104,7 +105,7 @@ let authCb;
 globalThis.__mock = { createClient: () => ({
   from, removeChannel: () => {}, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-  storage: { from: () => ({ uploadToSignedUrl: async (p, token, blob) => { uploaded.push({ path: p, type: blob.type, size: blob.size }); return { error: null }; } }) },
+  storage: { from: () => ({ uploadToSignedUrl: async (p, token, blob) => { if (upload) return upload; uploaded.push({ path: p, type: blob.type, size: blob.size }); return { error: null }; } }) },
 }) };
 globalThis.fetch = async (url, opts) => {
   if (url.startsWith(SIGN)) return new Response("inside");
@@ -210,7 +211,8 @@ const group = async (name, f) => {
   try { await reset(); await f(); } catch (e) { check(`${name}: ran to the end`, false, e.stack?.split("\n").slice(0, 3).join(" ")); }
 };
 // The same computer clock for a while: 2026-03-04 05:06:07 here.
-const STAMP = "image-2026-03-04-050607";
+// The time comes first, as a tile cuts the end off; a clash is numbered after it.
+const dated = (ext = "png", n) => `050607-${n ? `${n}-` : ""}image-2026-03-04.${ext}`;
 const frozen = async (f) => {
   const Real = Date;
   globalThis.Date = class extends Real {
@@ -242,7 +244,8 @@ if (!touchy) {
     check("a computer has no paste button", button && button.hidden, button?.outerHTML ?? "no #paste-btn");
     check("iframes let a file drag through", /pointer-events:\s*none/.test(cssRule(/body\.file-drag\s+iframe/)));
     check("a toast can have several lines", /white-space:\s*pre-line/.test(cssRule(/#toast/)));
-    check("the page carries ?v=55 and no 54", /\?v=55/.test(read("index.html")) && !["index.html", "app.js", "i18n.js", "home.js", "phone.js", "about/index.html", "oauth/consent/index.html"].some((f) => /\?v=54\b/.test(read(f))));
+    const versions = new Set(["index.html", "app.js", "i18n.js", "home.js", "phone.js", "about/index.html", "oauth/consent/index.html"].flatMap((f) => [...read(f).matchAll(/\.(?:js|css)\?v=(\d+)/g)].map((m) => +m[1])));
+    check("every file carries one ?v=, raised from 54", versions.size === 1 && [...versions][0] > 54, [...versions].join());
     const zh = $("attach-btn").title;
     check("the paperclip's title says pasting and dragging work, with the limits (zh)", /貼上/.test(zh) && /拖/.test(zh) && ["10 MB", "50 MB", "25 MB"].every((s) => zh.includes(s)), zh);
     await setLang("en"); const en = $("attach-btn").title;
@@ -254,19 +257,19 @@ if (!touchy) {
   await group("screenshot", async () => {
     $("body").value = "typed text"; $("body").focus(); $("body").setSelectionRange(3, 3);
     const e = await frozen(() => paste({ files: [png()] }));
-    check("a screenshot is attached under a dated name", list() === `${STAMP}.png`, list());
+    check("a screenshot is attached under a dated name", list() === `${dated()}`, list());
     check("a screenshot: the browser's paste is stopped", e.defaultPrevented);
     check("a screenshot: typed text and caret stay, focus in the message box", $("body").value === "typed text" && focus() === "body" && $("body").selectionStart === 3, `${focus()} ${$("body").selectionStart}`);
-    check("a screenshot is said: its name and how many wait (zh)", told().includes("已附加") && told().includes(`${STAMP}.png`) && /1\s*個附件/.test(told()), told());
-    check("it is not said in #arrived", !$("arrived").textContent.includes(STAMP), $("arrived").textContent);
+    check("a screenshot is said: its name and how many wait (zh)", told().includes("已附加") && told().includes(dated()) && /1\s*個附件/.test(told()), told());
+    check("it is not said in #arrived", !$("arrived").textContent.includes("050607"), $("arrived").textContent);
   });
-  await attaches("a jpeg screenshot", { files: [png("image.jpeg", 8, "image/jpeg")] }, `${STAMP}.jpg`);
-  await attaches("a file with no name", { files: [png("", 8, "image/png")] }, `${STAMP}.png`);
-  await attaches("a Firefox 163 screenshot", { files: [png("image_0123456789abcdef.png")] }, `${STAMP}.png`);
-  await attaches("a web image (only an img in the html)", { files: [png()], html: '<meta charset="utf-8"><img src="https://e.test/cat.png">' }, `${STAMP}.png`);
-  await attaches("an image copied on iOS with its address as text", { files: [png()], text: "https://e.test/cat.png", uris: "https://e.test/cat.png" }, `${STAMP}.png`);
-  await attaches("an image whose text is the src of the only img", { files: [png()], text: " https://e.test/cat.png\n", html: '<div><img src="https://e.test/cat.png"></div>' }, `${STAMP}.png`);
-  await attaches("an image with only spaces and nbsp as text", { files: [png()], text: " \u00a0\n", html: "<p>&nbsp;</p><img src=a>" }, `${STAMP}.png`);
+  await attaches("a jpeg screenshot", { files: [png("image.jpeg", 8, "image/jpeg")] }, `${dated("jpg")}`);
+  await attaches("a file with no name", { files: [png("", 8, "image/png")] }, `${dated()}`);
+  await attaches("a Firefox 163 screenshot", { files: [png("image_0123456789abcdef.png")] }, `${dated()}`);
+  await attaches("a web image (only an img in the html)", { files: [png()], html: '<meta charset="utf-8"><img src="https://e.test/cat.png">' }, `${dated()}`);
+  await attaches("an image copied on iOS with its address as text", { files: [png()], text: "https://e.test/cat.png", uris: "https://e.test/cat.png" }, `${dated()}`);
+  await attaches("an image whose text is the src of the only img", { files: [png()], text: " https://e.test/cat.png\n", html: '<div><img src="https://e.test/cat.png"></div>' }, `${dated()}`);
+  await attaches("an image with only spaces and nbsp as text", { files: [png()], text: " \u00a0\n", html: "<p>&nbsp;</p><img src=a>" }, `${dated()}`);
   await attaches("one Finder file whose text is its name", { files: [doc("report.pdf")], text: "  report.pdf \n" }, "report.pdf");
   await attaches("Finder files whose text is the names", { files: [doc("a.pdf"), png("b.png")], text: "a.pdf\nb.png" }, "a.pdf|b.png");
   await attaches("a real file among other text", { files: [doc("a.pdf")], text: "some words" }, "a.pdf");
@@ -287,19 +290,34 @@ if (!touchy) {
 
   await group("names in the same second", async () => {
     await frozen(async () => { await paste({ files: [png()] }); await paste({ files: [png()] }); await paste({ files: [png()] }); });
-    check("screenshots within one second get -2, -3", list() === `${STAMP}.png|${STAMP}-2.png|${STAMP}-3.png`, list());
+    check("screenshots within one second get -2, -3", list() === `${dated()}|${dated("png", 2)}|${dated("png", 3)}`, list());
     await reset();
     await frozen(() => paste({ files: [png(), png()] }));
-    check("two in one paste get -2", list() === `${STAMP}.png|${STAMP}-2.png`, list());
+    check("two in one paste get -2", list() === `${dated()}|${dated("png", 2)}`, list());
     await reset();
-    await pick(doc(`${STAMP}.png`, 8, "image/png"));
+    await pick(doc(dated(), 8, "image/png"));
     await frozen(() => paste({ files: [png()] }));
-    check("a waiting file with that name is not doubled", list() === `${STAMP}.png|${STAMP}-2.png`, list());
+    check("a waiting file with that name is not doubled", list() === `${dated()}|${dated("png", 2)}`, list());
+  });
+
+  await attaches("image.png whose text is its name", { files: [png()], text: "image.png" }, dated());
+  await attaches("IMAGE.PNG is browser-made too", { files: [png("IMAGE.PNG")] }, dated());
+  await leaves("IMAGE.PNG among other text", { files: [png("IMAGE.PNG")], text: "a\tb" });
+  await leaves("one img whose src is the text, with other text in the html", { files: [png()], text: "https://e.test/c.png", html: '<p>look</p><img src="https://e.test/c.png">' });
+  await attaches("an svg", { files: [png("image.svg", 8, "image/svg+xml")] }, dated("svg"));
+  await attaches("the type image/jpg", { files: [png("image.jpg", 8, "image/jpg")] }, dated("jpg"));
+  await attaches("another name for a type the hub knows", { files: [png("image.bmp", 8, "image/x-ms-bmp")] }, dated("bmp"));
+  await group("a real file with the dated name in the same paste", async () => {
+    await frozen(() => paste({ files: [png(), doc(dated(), 8, "image/png")] }));
+    check("the made-up name gives way to a real one that comes after it", list() === `${dated("png", 2)}|${dated()}`, list());
   });
 
   await group("where the focus is", async () => {
     let e = await paste({ files: [doc("a.pdf")] }, document.body);
     check("focus nowhere: attached, and the message box gets the focus", list() === "a.pdf" && e.defaultPrevented && focus() === "body", `${list()} ${focus()}`);
+    await reset();
+    e = await paste({ files: [doc("a.pdf")] }, $("attach-input"));
+    check("on the paperclip's file input a paste attaches", list() === "a.pdf" && e.defaultPrevented, `${list()} prevented=${e.defaultPrevented}`);
     await reset();
     await key("k", { ctrlKey: true });
     e = await paste({ files: [doc("a.pdf")] }, $("search-text"));
@@ -346,6 +364,48 @@ if (!touchy) {
     await pick(doc("d.pdf")); await pick(doc("e.pdf"));
     check("said in English too", told().includes("e.pdf") && /attach/i.test(told()) && told().includes("2") && !/[\u3400-\u9fff]/.test(told()), told());
     await setLang("zh-Hant");
+  });
+
+  await group("what is said, later", async () => {
+    await pick(doc("a.pdf"), doc("b.pdf"));
+    const zh = told();
+    await setLang("en"); const en = told();
+    await setLang("zh-Hant");
+    check("what was said follows the language", zh.includes("已附加") && en.includes("a.pdf") && /attach/i.test(en) && !/[\u3400-\u9fff]/.test(en) && told() === zh, `${zh} / ${en} / ${told()}`);
+    document.querySelector("#attach-list .x").click(); await wait();
+    check("with one still waiting it is not emptied", names().length === 1 && told() !== "", told());
+    const had = told();
+    document.querySelector("#attach-list .x").click(); await wait();
+    check("all taken out: nothing is said any more", !!had && !names().length && told() === "", told());
+    await pick(doc("c.pdf"));
+    const before = told();
+    $("send-btn").click(); await wait(300);
+    check("sent: nothing is said any more", before.includes("c.pdf") && !names().length && told() === "", `${before} / ${told()}`);
+  });
+
+  await group("a send that fails", async () => {
+    let fail;
+    upload = new Promise((r) => (fail = () => r({ error: new Error("offline") })));
+    try {
+      await pick(doc("a.pdf"), doc("b.pdf"));
+      $("body").value = "here"; $("send-btn").click(); await wait();
+      const away = list();
+      await pick(doc("c.pdf"));
+      await paste({ files: [doc("d.pdf")] });
+      await drop($("messages"), { files: [doc("e.pdf")] });
+      fail(); await wait(300);
+      check("files attached during a send that fails are kept, after the failed ones", away === "" && list() === "a.pdf|b.pdf|c.pdf|d.pdf|e.pdf" && $("body").value === "here", `${away} / ${list()}`);
+    } finally { upload = null; }
+  });
+
+  await group("all refused", async () => {
+    const bad = doc("zero.pdf", 0);
+    $("search-open").focus(); await pick(bad);
+    check("paperclip, all refused: the focus is not taken", toasted().includes("zero.pdf") && focus() === "search-open", focus());
+    await reset(); await paste({ files: [bad] }, document.body);
+    check("paste, all refused: the focus is not taken", toasted().includes("zero.pdf") && focus() === "BODY", focus());
+    await reset(); await drop($("messages"), { files: [bad] });
+    check("drop, all refused: the focus is not taken", toasted().includes("zero.pdf") && focus() === "BODY", focus());
   });
 
   const limits = [
@@ -416,11 +476,16 @@ if (!touchy) {
       const before = overlay();
       drag("dragleave", a, files, at);
       check(`leaving the window at ${JSON.stringify(at)} takes it away at once`, before && !overlay());
+      check(`and the frames are no longer told of a drag (${JSON.stringify(at)})`, before && !document.body.classList.contains("file-drag"));
     }
     await reset(); over(a, files);
     drag("dragleave", a, files); await wait(300);
     const at300 = overlay(); await wait(500);
     check("a leave with no relatedTarget inside the window: there at 300 ms, gone by 800 ms", at300 && !overlay(), `${at300} ${overlay()}`);
+    await reset(); over(a, files);
+    drag("dragleave", a, files); await wait(500);
+    const at500 = overlay(); await wait(200);
+    check("old Safari: still there at 500 ms, gone after 600", at500 && !overlay(), `${at500} ${overlay()}`);
     await reset(); over(a, files);
     drag("dragleave", a, files); await wait(560); drag("dragover", a, files); await wait(400);
     check("old Safari: a dragover 560 ms later keeps it", overlay());
@@ -488,6 +553,15 @@ if (!touchy) {
     drag("dragstart", img, {}); drag("drop", $("messages"), { text: "t" });
     over($("messages"), { files: [doc("x.pdf")] });
     check("after a drop of the page's own drag, a file drag is accepted again", overlay());
+    for (const [what, end] of [["dragend", () => drag("dragend", img, {})], ["a moving pointer", () => document.body.dispatchEvent(new w.MouseEvent("pointermove", { bubbles: true }))]]) {
+      await reset();
+      drag("dragstart", img, {});
+      over($("messages"), { files: [doc("x.pdf")] });
+      const during = overlay();
+      end(); // nothing was dropped
+      over($("messages"), { files: [doc("x.pdf")] });
+      check(`${what} ends the page's own drag: the next file drag shows the overlay`, !during && overlay(), `${during} ${overlay()}`);
+    }
     img.remove();
   });
 
@@ -531,7 +605,7 @@ if (!touchy) {
     $("body").value = "here"; slots.length = 0; inserted.length = 0; uploaded.length = 0;
     $("send-btn").click(); await wait(300);
     const sent = inserted[0]?.attachments?.map((a) => a.name).join("|");
-    check("the files are sent under the names shown", sent === `${STAMP}.png|${STAMP}-2.png|plan b.pdf`, sent);
+    check("the files are sent under the names shown", sent === `${dated()}|${dated("png", 2)}|plan b.pdf`, sent);
     check("with their type and bytes unchanged", uploaded.map((u) => `${u.type}:${u.size}`).join() === "image/png:8,image/png:8,application/pdf:8", JSON.stringify(uploaded));
   });
 
@@ -576,6 +650,7 @@ if (!touchy) {
     } finally { await signIn(); }
   });
 } else {
+  const startTitle = $("attach-btn").title; // before anything words the page again
   const button = () => $("paste-btn");
   const item = (specs) => ({ types: Object.keys(specs), getType: async (t) => new Blob([specs[t]], { type: t }) });
   const tap = async (next) => { clipboard.next = next; button()?.focus(); button()?.click(); const now = reads; await wait(); return now; };
@@ -584,6 +659,7 @@ if (!touchy) {
   if (DEVICE === "noread") {
     await group("no clipboard reading", async () => check("without clipboard.read there is no paste button", !!button() && button().hidden, button()?.outerHTML ?? "no #paste-btn"));
   } else {
+    check("on touch the paperclip's title is the touch one from the start", startTitle === words["zh-Hant"]["attach.title.touch"] && !/拖/.test(startTitle), startTitle);
     await group("the button", async () => {
       const b = button();
       check("a phone has a paste button after the paperclip", b && !b.hidden && b.type === "button" && b.tagName === "BUTTON" && $("attach-btn").nextElementSibling === b && b.parentElement === $("composer-row"), b?.outerHTML ?? "no #paste-btn");
@@ -601,12 +677,12 @@ if (!touchy) {
       reads = 0; $("body").value = "typed";
       const e = await frozen(() => tap(image));
       check("the clipboard is read at the tap itself", e === 1, `reads=${e}`);
-      check("one file per clipboard item, png preferred, dated name", list() === `${STAMP}.png`, list());
-      check("no toast, text kept, said", !toasted() && $("body").value === "typed" && told().includes(`${STAMP}.png`), `${toasted()} ${told()}`);
+      check("one file per clipboard item, png preferred, dated name", list() === `${dated()}`, list());
+      check("no toast, text kept, said", !toasted() && $("body").value === "typed" && told().includes(dated()), `${toasted()} ${told()}`);
       check("on touch the message box is not focused (no keyboard)", names().length === 1 && focus() !== "body", focus());
       await reset();
       await frozen(() => tap(async () => [item({ "image/png": "1" }), item({ "text/plain": "t" }), item({ "image/jpeg": "22" })]));
-      check("two images in the clipboard are two files", list() === `${STAMP}.png|${STAMP}.jpg`, list());
+      check("two images in the clipboard are two files", list() === `${dated()}|${dated("jpg")}`, list());
       await reset(); await pick(doc("a.pdf"));
       check("on touch the paperclip leaves the keyboard down", names().length === 1 && !!$("attach-said") && told().includes("a.pdf") && focus() !== "body", `${told()} ${focus()}`);
     });

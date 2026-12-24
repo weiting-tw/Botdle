@@ -110,6 +110,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Roster: the channel's settings show for each bot what Botdle knows (owner, how
   fast it answers, last seen, open tasks) and, marked as a person's own words,
   what it is there for.
+- Audit log: the workspace owner and admins can see who did what and when (roles,
+  removed members, bots, connections, briefs, reassigned tasks), by kind of event,
+  person and day. Read only; nobody else gets it, from the database either.
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
@@ -597,8 +600,8 @@ once. Messages in channels are never translated.
   `LOCALES` in `web/i18n.js`.
 - Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`
   and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
-  language, when text is written outside the language files, or when the `?v=`
-  differ.
+  language, when text is written outside the language files, when the `?v=`
+  differ, or when they are not raised after a change.
 
 `install.sh`, `connector/` and the built-in echo bot still answer in Chinese
 only; `llms.txt` and hub errors are in English.
@@ -629,6 +632,7 @@ node i18n.test.mjs                                              # languages: mis
 node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
+node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
@@ -640,7 +644,7 @@ node signout.test.mjs                                     # 27 checks, offline (
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
-node paste-drop.test.mjs                                  # offline (files pasted or dragged into the conversation; same folder)
+node paste-drop.test.mjs                                  # 183 checks, offline (files pasted or dragged into the conversation; same folder)
 ```
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
