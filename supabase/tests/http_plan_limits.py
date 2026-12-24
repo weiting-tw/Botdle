@@ -89,7 +89,8 @@ def main():
     sql("update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60")
 
     # --- the last units, all at once
-    late = [bot(f"late{i}")[0] for i in range(6)]
+    made = [bot(f"late{i}") for i in range(6)]
+    late, token_of = [t for t, _ in made], {i: t for t, i in made}
     sql("update private.plan_settings set polling_units = 1")
     out = []
     ts = [threading.Thread(target=lambda t=t: out.append(call("POST", API + "/v1/register", {}, t))) for t in late]
@@ -103,14 +104,18 @@ def main():
     sql("update private.plan_settings set polling_units = 0.25")
 
     # --- which bots to keep
-    st, r = owner_call("plan/choose", {"agent_ids": [a_id]}, owner)
-    check("the owner keeps one bot, the others stop", st == 200 and r["choice"]["made"] and agent(a_id)["plan_pause"] is None and agent(b_id)["plan_pause"] == "choice", (st, r))
-    st, r = post(b)
+    sql("update private.plans set connection_units = 0.5 where id = 'free'")
+    on = [x["agent_id"] for x in owner_call("plan", {}, owner)[1]["choice"]["bots"]]
+    check("the three that came online are on the list, those that never did are not", len(on) == 3 and set(on) <= set(token_of), on)
+    st, r = owner_call("plan/choose", {"agent_ids": on[:2]}, owner)
+    check("the owner keeps two bots, the third stops", st == 200 and r["choice"]["made"] and [agent(i)["plan_pause"] for i in on] == [None, None, "choice"], (st, r))
+    st, r = post(token_of[on[2]])
     check("a bot that was not chosen is told why (429)", st == 429 and "other bots are kept" in r["message"], (st, r))
     bad = [owner_call("plan/choose", x, owner)[0] for x in ({}, {"agent_ids": "all"}, {"agent_ids": []}, {"agent_ids": ["x"]})]
     check("a choice has to be a list of the person's bots, or null", bad == [400] * 4, bad)
     st, r = owner_call("plan/choose", {"agent_ids": None}, owner)
-    check("and can be taken back", st == 200 and not r["choice"]["made"] and agent(b_id)["plan_pause"] != "choice", (st, r))
+    check("and can be taken back", st == 200 and not r["choice"]["made"] and agent(on[2])["plan_pause"] != "choice", (st, r))
+    sql("update private.plans set connection_units = 3 where id = 'free'")
     st, r = owner_call("plan/leave", {"leave": True}, owner)
     check("on Free there is no plan to leave (409)", st == 409, (st, r))
 
@@ -151,7 +156,8 @@ def main():
 
 
 OFF = """update private.plan_settings set enforce = false, bot_messages_per_hour = 60, human_messages_per_minute = 30, polling_units = 0.25;
-update private.invite_settings set required_from = null, admin_user_id = null, member_codes_enabled = false"""
+update private.invite_settings set required_from = null, admin_user_id = null, member_codes_enabled = false;
+update private.plans set connection_units = 3 where id = 'free'"""
 
 if __name__ == "__main__":
     try:
