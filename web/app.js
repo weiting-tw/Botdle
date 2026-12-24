@@ -1126,8 +1126,8 @@ function noteArrivals(ch, at, messages, began, up) {
   if (fresh.some((m) => m.sender_kind !== "system" && !mine(m))) window.dispatchEvent(new Event("botdle:message"));
 }
 const calm = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-const MOVE = 340, WAIT = 70, STEP = 80, HOP = 420; // ms: a message, before the first one, between two, a face
-const OUT = "cubic-bezier(.2, .8, .3, 1)", SPRING = "cubic-bezier(.3, 1.45, .5, 1)";
+const MOVE = 500, WAIT = 60, STEP = 90, HOP = 480; // ms: a message, before the first one, between two, a face
+const OUT = "cubic-bezier(.2, .8, .3, 1)", SPRING = "cubic-bezier(.34, 1.56, .64, 1)";
 let glides = []; // the rows above, making room
 const settle = () => { for (const g of glides) g.cancel(); glides = []; };
 // The rows above go up smoothly (`last` was the last of them, at the height `was`),
@@ -1151,11 +1151,11 @@ function moveIn(ol, last, was) {
     const corner = li.classList.contains("me") ? "100% 100%" : "0 0";
     for (const part of li.children) {
       if (part.classList.contains("avatar")) move(part, [{ opacity: 0 }, { opacity: 1 }], MOVE / 3, OUT);
-      else move(part, [{ opacity: 0, transform: "translateY(14px) scale(.94)", transformOrigin: corner }, { opacity: 1, offset: .45 }, { opacity: 1, transform: "none", transformOrigin: corner }], MOVE, SPRING);
+      else move(part, [{ opacity: 0, transform: "translateY(20px) scale(.88)", transformOrigin: corner }, { opacity: 1, offset: .45 }, { opacity: 1, transform: "none", transformOrigin: corner }], MOVE, SPRING);
     }
     // Of a message that goes on from the one above, the face is hidden.
     const face = !li.classList.contains("cont") && li.querySelector(".avatar .face");
-    if (face) move(face, [{ transform: "none" }, { transform: "translateY(-7px) scale(.97, 1.04)", offset: .35 }, { transform: "translateY(0) scale(1.06, .94)", offset: .7 }, { transform: "none" }], HOP, "ease-out");
+    if (face) move(face, [{ transform: "none" }, { transform: "translateY(-9px) scale(.96, 1.06)", offset: .35 }, { transform: "translateY(0) scale(1.08, .92)", offset: .7 }, { transform: "none" }], HOP, "ease-out");
   }
   if (!isNew || !last) return;
   settle();

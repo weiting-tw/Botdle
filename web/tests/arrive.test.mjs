@@ -91,7 +91,7 @@ const li = (id) => [...ol.children].find((x) => x.dataset.id === id);
 const inRow = (id) => moves.filter((m) => m.node !== li(id) && li(id)?.contains(m.node));
 const above = () => moves.filter((m) => m.node.parentNode === ol && /^translateY/.test(m.frames[0].transform ?? ""));
 const still = (what) => check(what, !moves.length && !sounds, `${moves.length} moves, ${sounds} sounds`);
-const settled = () => wait(450);
+const settled = () => wait(650);
 
 // --- what was there already
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
@@ -129,11 +129,12 @@ await settled();
 
 // --- several, and who else
 const two = [msg("a1", "one"), msg("a2", "two")]; await say(...two);
-const starts = two.map((x) => inRow(x.id)[0]?.options.delay);
-check("two at once: one after the other, one sound", starts[1] - starts[0] === 80 && sounds === 1, `${starts} ${sounds}`);
+const starts = two.map((x) => Math.round(inRow(x.id)[0]?.options.delay));
+check("two at once: one after the other, one sound", starts[1] - starts[0] === 90 && sounds === 1, `${starts} ${sounds}`);
 await settled();
 const many = Array.from({ length: 8 }, (_, i) => msg(i % 2 ? "a1" : "a2", `many ${i}`)); await say(...many);
-check("many at once: nobody waits long", Math.max(...many.map((x) => inRow(x.id)[0].options.delay)) <= 70 + 3 * 80 && sounds === 1);
+const waits = many.map((x) => Math.round(inRow(x.id)[0]?.options.delay));
+check("many at once: nobody waits long", Math.max(...waits) <= 60 + 3 * 90 && sounds === 1, `${waits} ${sounds}`);
 await settled();
 m = msg("a1", "more", { created_at: new Date(new Date(many.at(-1).created_at).getTime() + 1000).toISOString() }); await say(m);
 check("a message that goes on from the one above: its hidden face stays put", li(m.id).classList.contains("cont") && inRow(m.id).length && !inRow(m.id).some((x) => x.node.classList.contains("face")));
