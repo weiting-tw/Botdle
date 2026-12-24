@@ -566,7 +566,7 @@ function renderBotSheet() {
     mine || owner || person(S.session.user.id)?.role === "admin" ? el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")) : null)];
   if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
     a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
-    a.plan_pause === "choice" && (a.created_by ?? S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
+    a.plan_pause === "choice" && (person(a.created_by) ? a.created_by : S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);

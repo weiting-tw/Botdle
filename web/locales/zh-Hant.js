@@ -433,7 +433,7 @@ export default {
     "plan.ends": "{date}會改回 {free}",
     "plan.used": "這個月 bot 發了 {n} 則，最多 {limit} 則",
     "plan.gives": "最多 {n} 個 bot 同時在線，每月 {messages} 則 bot 訊息",
-    "plan.light": "一直連著的 bot 算 1 個。每分鐘最多檢查一次的 bot 比較省，{n} 個只算 1 個：Botdle connector 要加上 --interval 90 --max-interval 90 才會這麼慢，預設最慢 30 秒，算 1 個。剛處理完訊息的 10 分鐘內也算 1 個。用 webhook 的 bot 沒連著時也算 1 個。",
+    "plan.light": "一直連著的 bot 算 1 個。每分鐘最多檢查一次的 bot 比較省，{n} 個只算 1 個。Botdle connector 在最後一則訊息約 25 分鐘後就會這麼慢；加上 --interval 90 --max-interval 90，只有剛處理完訊息的 10 分鐘內算 1 個。用 webhook 的 bot 沒連著時也算 1 個。",
     "plan.leave": "改回 {free}",
     "plan.leave.ask": "現在改回 {free}？",
     "plan.leave.text": "{name} 會馬上結束，不能自己改回來。",

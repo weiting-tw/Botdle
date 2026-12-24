@@ -146,7 +146,7 @@ const last = (route) => calls.filter(([p]) => p === route).at(-1)?.[1];
 await signIn(on({}));
 await press(d.getElementById("plan-line"), "方案");
 check("a plan is said in bots", planSheet().includes("最多 3 個 bot 同時在線") && planSheet().includes("最多 10 個 bot 同時在線") && planSheet().includes("4 個只算 1 個"), planSheet());
-check("and how a bot becomes one of those, and what a webhook counts", planSheet().includes("--interval 90 --max-interval 90") && planSheet().includes("webhook"), planSheet());
+check("and how a bot becomes one of those, and what a webhook counts", planSheet().includes("--interval 90 --max-interval 90") && planSheet().includes("webhook") && planSheet().includes("25 分鐘") && !planSheet().includes("30 秒"), planSheet());
 check("nothing to do, nothing said", note() === "" && !d.querySelector("#plan-body input"), note());
 await signIn(on({ intro_until: days(31) }, "pro"));
 check("31 days before the introductory price ends: nothing yet", note() === "", note());
@@ -188,6 +188,13 @@ await signIn(on({}, "free", choice({})));
 check("on Free with too many bots it asks too", note().includes("最多 3 個 bot"), note());
 tables.agents[3].plan_pause = "choice"; w.dispatchEvent(new w.Event("focus")); await wait(300);
 check("a bot that was not chosen says so", sheet("fine").textContent.includes("放不下全部的 bot"), sheet("fine").textContent);
+const choose = () => [...sheet("fine").querySelectorAll("button")].some((x) => x.textContent === "選要留哪些 bot");
+tables.workspace_members = [{ user_id: U, role: "owner" }, { user_id: "u2", role: "member" }];
+tables.agents[3].created_by = "u2"; await signIn(on({}, "free", choice({})));
+const theirs = choose();
+tables.workspace_members.pop(); await signIn(on({}, "free", choice({})));
+check("the bot of someone who left is the workspace owner's to choose, not while they are here", !theirs && choose(), `${theirs} ${choose()}`);
+tables.agents[3].created_by = U;
 check("the page never says 連線單位", !/連線單位/.test(d.documentElement.textContent) && !/連線單位/.test(fs.readFileSync(dir + "locales/zh-Hant.js", "utf8")));
 
 // --- changed in the database while the page is open

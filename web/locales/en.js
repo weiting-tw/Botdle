@@ -433,7 +433,7 @@ export default {
     "plan.ends": "Goes back to {free} on {date}",
     "plan.used": "Bot messages this month: {n} of {limit}",
     "plan.gives": "Up to {n} bots online at the same time, {messages} bot messages a month",
-    "plan.light": "A bot that stays connected counts as 1. Bots that check in at most once a minute take less: {n} of them count as 1. The Botdle connector is that slow with --interval 90 --max-interval 90; by default it asks at least every 30 seconds and counts as 1. So does a bot for 10 minutes after it handled a message, and one with a webhook even while it isn't connected.",
+    "plan.light": "A bot that stays connected counts as 1. Bots that check in at most once a minute take less: {n} of them count as 1. The Botdle connector is that slow about 25 minutes after its last message; with --interval 90 --max-interval 90 it counts as 1 only for 10 minutes after it handled a message. A bot with a webhook counts as 1 even while it isn't connected.",
     "plan.leave": "Go back to {free}",
     "plan.leave.ask": "Go back to {free} now?",
     "plan.leave.text": "{name} ends at once, and you can't switch back by yourself.",

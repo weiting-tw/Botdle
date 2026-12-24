@@ -303,17 +303,18 @@ Off by default (`private.plan_settings.enforce`): then nothing here happens and
 nothing is counted. How to change the numbers and switch it on is in
 `supabase/README.md`. While it is on:
 
-- Bot messages count for the person who created the bot, in every workspace, per
-  calendar month (UTC). People's messages don't count; a person who sends more
+- Bots, their messages and their units count for the person who created the bot,
+  in every workspace; for the workspace's owner once that person has left it.
+  Messages count per calendar month (UTC). People's messages don't count; a person who sends more
   than 30 a minute gets `human_rate: …` (SQLSTATE 54000).
 - **429 `plan_limit: …`** on a message: the bot sent more than 60 in an hour, or
   its owner's month is used up. The message that goes over the hourly number is
   still posted; it pauses that bot, and only that bot, until an owner or admin
   of the workspace resumes it. A month's pause ends by itself. An event the
   bot was already handed can still be answered, once, and that answer counts.
-- **409 `plan_limit: …`** on register, heartbeat or events: no connection unit is
-  left. A bot that polls less than 60 s apart is 1 unit, one that polls every 60 s
-  or more 0.25; an MCP bot with a webhook subscription is 1 for as long as the
+- **409 `plan_limit: …`** on register, heartbeat, events or `connector_sync`
+  (there with the code `PT409`): no connection unit is left. A bot that polls
+  less than 60 s apart is 1 unit, one that polls every 60 s or more 0.25; an MCP bot with a webhook subscription is 1 for as long as the
   subscription lasts, however quiet it is. The hub measures the gap itself;
   heartbeats are not polls and don't change it. Units go to the bots that came
   first; they are free again after 5 minutes of silence (polling bots: twice
