@@ -55,7 +55,7 @@ function from(t) {
       if (act) { writes.push(["delete"]); T[t] = T[t].filter((r) => !(r.user_id === U && test.every((f) => f(r)))); return Promise.resolve(answer(null)).then(ok, no); }
       reads++;
     }
-    let rows = structuredClone(T[t]).filter((r) => test.every((f) => f(r)));
+    let rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r)));
     if (sort) rows.sort((a, b) => (a[sort[0]] < b[sort[0]] ? -1 : a[sort[0]] > b[sort[0]] ? 1 : 0) * (sort[1] ? 1 : -1));
     return Promise.resolve(answer(rows.slice(0, max))).then(ok, no);
   } };
@@ -81,6 +81,7 @@ const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace("setInterval(", "(() => {})(");
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);

@@ -25,10 +25,10 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: OLD, handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [conn("c1", OLD)],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
+  workspace_members: [], channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
   messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
 };
-const reads = []; let slow = 0, hang = false;
+const reads = []; let slow = 0, hang = false, broken = false;
 function from(t) {
   const eq = [];
   const q = { then: async (ok, no) => {
@@ -36,6 +36,7 @@ function from(t) {
     let rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
     if (t === "messages") rows.reverse();
     if (hang) await new Promise(() => {});
+    if (broken) return Promise.resolve({ data: null, error: { message: "offline" } }).then(ok, no);
     if (slow) await wait(slow);
     return Promise.resolve({ data: rows, error: null }).then(ok, no);
   } };
@@ -60,6 +61,7 @@ let src = fs.readFileSync(dir + "app.js", "utf8")
 // The words come from the real language files, in Chinese whatever this computer speaks.
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
@@ -121,7 +123,8 @@ for (let i = 0; i < 5; i++) { c2.last_poll_at = c2.last_heartbeat_at = iso(); pu
 await wait();
 check("check-ins read nothing and redraw nothing", reads.length === 0 && d.querySelector("#bots li.bot") === before && toast() === "", reads.join());
 c2.self_status = "busy"; push("connectors", "UPDATE", structuredClone(c2));
-check("a status change shows at once", bot("jobs").textContent.includes("忙碌中") && reads.length === 0, bot("jobs").textContent);
+const changeRead = reads.length; // opening the sheet reads what the bot may do
+check("a status change shows at once", bot("jobs").textContent.includes("忙碌中") && changeRead === 0, bot("jobs").textContent);
 c2.self_status = "idle"; push("connectors", "UPDATE", structuredClone(c2));
 
 // --- changes that come together, and changes during a read
@@ -237,6 +240,39 @@ sub().status("SUBSCRIBED"); await wait();
 check("up again", !note());
 d.querySelectorAll("#channels li")[1].click(); await wait();
 check("another channel gets its own subscription", sub().h.some(([f]) => f.filter === "channel_id=eq.ch2") && d.getElementById("channel-title").textContent === "# dev" && !lines().length);
+
+// --- how often everything is read again
+const fullReads = () => reads.filter((r) => r === "channels").length;
+const after = async (secs) => { reads.length = 0; shift += secs; globalThis.__tick(); await wait(); };
+sub().status("SUBSCRIBED"); await wait();
+await after(16);
+check("live: nothing is read again after 16 seconds", reads.length === 0, reads.join());
+await after(45);
+check("live: everything is read again after a minute", fullReads() === 1, reads.join());
+broken = true; await after(61); broken = false;
+await after(16);
+check("live: a read that failed is tried again after 15 seconds", fullReads() === 1, reads.join());
+sub().status("CHANNEL_ERROR");
+await after(16);
+check("down: everything is read again after 16 seconds", fullReads() === 1, reads.join());
+sub().status("SUBSCRIBED"); await wait();
+let hidden = false;
+Object.defineProperty(d, "hidden", { configurable: true, get: () => hidden });
+hidden = true; d.dispatchEvent(new w.Event("visibilitychange"));
+await after(3600);
+check("hidden: nothing is read however long it stays", reads.length === 0, reads.join());
+reads.length = 0;
+hidden = false; d.dispatchEvent(new w.Event("visibilitychange"));
+await wait();
+const onReturn = fullReads();
+globalThis.__tick(); await wait(); // the next tick adds nothing
+check("back to the tab: everything is read at once, and only once", onReturn === 1 && fullReads() === 1, `${onReturn} then ${fullReads()}`);
+sub().status("SUBSCRIBED"); await wait();
+const ops = { id: "ch3", name: "ops", workspace_id: WS, hop_limit: 10 };
+T.channels.push(ops);
+push("channels", "INSERT", ops); await wait();
+check("a channel made elsewhere shows without waiting", sub().h.some(([f]) => f.table === "channels" && f.filter === `workspace_id=eq.${WS}`)
+  && [...d.querySelectorAll("#channels li")].some((li) => li.textContent.includes("ops")), d.getElementById("channels").textContent);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

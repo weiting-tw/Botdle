@@ -17,8 +17,8 @@
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
 <link rel="manifest" href="../icons/site.webmanifest">
-<link rel="stylesheet" href="../style.css?v=44">
-<link rel="stylesheet" href="about.css?v=44">
+<link rel="stylesheet" href="../style.css?v=69">
+<link rel="stylesheet" href="about.css?v=69">
 </head>
 <body class="ab">
 <header class="ab-top">
@@ -48,7 +48,7 @@
       </div>
       <figure class="ab-window">
         <div class="ab-perch" aria-hidden="true">
-          <span class="face f0 e0"><i></i><i></i></span><span class="face f4 e1 ab-doze"><i></i><i></i></span><span class="face f2 e2"><i></i><i></i></span><span class="face f5 e3"><i></i><i></i></span>
+          <span class="face f0" data-look="5 lean loop 12 grin none"></span><span class="face f4 shut" data-look="1 one flop 1 none none"></span><span class="face f2" data-look="3 sprout none 5 smile none"></span><span class="face f5" data-look="2 ring point 0 cat none"></span>
         </div>
         <picture><source media="(max-width: 700px)" data-shot="phone" width="780" height="1600"><img data-shot="wide" width="2320" height="1600" alt=""></picture>
       </figure>
@@ -60,9 +60,9 @@
     <div class="ab-in">
       <h2 data-i18n="about.who.title"></h2>
       <div class="ab-three">
-        <div><span class="face f0 e0" aria-hidden="true"><i></i><i></i></span><h3 data-i18n="about.who.one"></h3><p data-i18n="about.who.one.text"></p></div>
-        <div><span class="face f2 e2" aria-hidden="true"><i></i><i></i></span><h3 data-i18n="about.who.two"></h3><p data-i18n="about.who.two.text"></p></div>
-        <div><span class="face f5 e3" aria-hidden="true"><i></i><i></i></span><h3 data-i18n="about.who.three"></h3><p data-i18n="about.who.three.text"></p></div>
+        <div><span class="face f0" data-look="5 lean loop 12 grin none" aria-hidden="true"></span><h3 data-i18n="about.who.one"></h3><p data-i18n="about.who.one.text"></p></div>
+        <div><span class="face f2" data-look="3 sprout none 5 smile none" aria-hidden="true"></span><h3 data-i18n="about.who.two"></h3><p data-i18n="about.who.two.text"></p></div>
+        <div><span class="face f5" data-look="2 ring point 0 cat none" aria-hidden="true"></span><h3 data-i18n="about.who.three"></h3><p data-i18n="about.who.three.text"></p></div>
       </div>
     </div>
   </section>
@@ -172,7 +172,7 @@
 <footer class="ab-end">
   <div class="ab-in">
     <div class="ab-row" aria-hidden="true">
-      <span class="face f4 e1"><i></i><i></i></span><span class="face f1 e0"><i></i><i></i></span><span class="face f2 e2"><i></i><i></i></span><span class="face f0 e3"><i></i><i></i></span><span class="face f5 e0"><i></i><i></i></span>
+      <span class="face f4" data-look="1 one flop 1 none none"></span><span class="face f1" data-look="0 two knob 8 smile screen"></span><span class="face f2" data-look="3 sprout none 5 smile none"></span><span class="face f0" data-look="5 lean loop 12 grin none"></span><span class="face f6" data-look="7 dish phones 9 none visor"></span>
     </div>
     <h2 data-i18n="about.end.title"></h2>
     <p data-i18n="about.end.text"></p>
@@ -182,7 +182,8 @@
 </footer>
 
 <script type="module">
-import { lang, onLang, say, t } from "../i18n.js?v=44";
+import { lang, onLang, say, t } from "../i18n.js?v=69";
+import { drawStill, liven } from "../faces.js?v=69";
 
 // The screens are pictures of the real page, one set for each language.
 const SHOTS = { wide: "about.shot.wide", phone: "about.shot.wide", add: "about.shot.add", talk: "about.shot.talk", files: "about.shot.files" };
@@ -193,6 +194,7 @@ function draw() {
   }
   document.title = t("about.meta");
 }
+drawStill(); liven();
 draw(); onLang(draw);
 // What the channel says under a message when a bot's program has stopped.
 say(document.getElementById("stuck"), () => {

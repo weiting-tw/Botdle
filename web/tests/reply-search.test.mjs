@@ -27,7 +27,7 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [["a1", "orca", "Orca"], ["a2", "muse", "Muse"], ["a3", "boss", "Boss", { human_only: true }], ["a4", "away", "Away"], ["a5", "old", "Olga", { archived_at: iso(50) }]].map(([id, handle, display_name, x]) => ({ id, handle, display_name, workspace_id: WS, ...x })),
   connectors: [],
-  channel_members: ["a1", "a2", "a3"].map((a, i) => ({ id: `m${i}`, kind: "agent", agent_id: a, channel_id: "ch1" })),
+  workspace_members: [], channel_members: ["a1", "a2", "a3"].map((a, i) => ({ id: `m${i}`, kind: "agent", agent_id: a, channel_id: "ch1" })),
   messages: [
     human("old-plan", "部署計畫：週五上線 100% 完成", 90000),
     human("dev-1", "dev 這邊也要部署", 80000, { channel_id: "ch2" }),
@@ -93,6 +93,7 @@ const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace("setInterval(", "(() => {})(");
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
@@ -139,8 +140,10 @@ refuse = "nope"; type("body", "try"); await submit(); refuse = null;
 check("if sending fails, the text and the reply come back", $("body").value === "try" && !$("reply-to").hidden && $("reply-to").textContent.includes("I was here"));
 const go = async (name) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await wait(400); };
 reply("r1"); refuse = "nope"; type("body", "@orca try"); submit(); await go("dev"); refuse = null;
-check("it does not come back in a channel opened meanwhile", $("reply-to").hidden && $("body").value === "@orca try", $("body").value);
-await go("general"); type("body", "");
+check("it does not come back in a channel opened meanwhile, and neither does the text", $("reply-to").hidden && $("body").value === "", $("body").value);
+await go("general");
+check("both come back in the channel they were for", !$("reply-to").hidden && $("body").value === "@orca try", $("body").value);
+$("reply-to").querySelector("button").click(); type("body", "");
 reply("evil");
 check("quoted text is only ever text", $("reply-to").textContent.includes(EVIL) && !$("reply-to").querySelector("img"));
 

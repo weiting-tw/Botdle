@@ -4,19 +4,30 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=44";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=69";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=69";
 
-const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
+  const r = await fetch(...args);
+  // Once a sign-in link has worked, take it out of the address here: supabase-js
+  // would add a step to the history instead, and Back would lead to the link.
+  if (r.ok && /[#&]access_token=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  return r;
+} } });
 const $ = (id) => document.getElementById(id);
+drawStill(); liven();
 const S = {
   session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
   pending: null, connect: null,
   // The live connection: the current subscription, when it was started, and
   // since when it is down (0: it is up). refreshedAt: the last full read.
-  realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
+  realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   botId: null, // the bot whose sheet is open
+  guard: null, // who took what away from the bots, read when a sheet that shows it opens
+  unsent: new Map(), // by channel: { body, files, replyTo } that failed to go while another one was open
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
   at: null, // reading around this time instead of the latest messages
@@ -27,6 +38,7 @@ const S = {
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
   // broken: the paths of files this browser turned out not to show.
+  icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
   files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(), sending: false,
 };
 // What the hub accepts (it checks again).
@@ -75,7 +87,7 @@ function el(tag, attrs = {}, ...kids) {
   return n;
 }
 function toast(msg, ms = 3500) {
-  const box = $("toast"); box.textContent = msg; box.hidden = false;
+  const box = $("toast"); box.replaceChildren(msg); box.hidden = false;
   // As a popover it also shows above an open sheet.
   try { box.hidePopover?.(); box.showPopover?.(); } catch { /* shown as a plain box */ }
   clearTimeout(toast.t); toast.t = setTimeout(() => (box.hidden = true), ms);
@@ -105,6 +117,20 @@ function ask(title, text, yes, danger = true) {
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/^human_rate/, "err.humanrate"],
+  [/^plan_limit/, "err.plan"],
+  [/^plan_choice/, "err.planchoice"],
+  [/^plan_icon/, "err.planicon"],
+  [/^icon_/, "err.icon"],
+  [/^invite_required/, "invite.needed"],
+  [/^invite_rate_limited/, "err.invite.wait"],
+  [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
+  [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
+  [/^invite_no_email/, "err.invite.email"],
+  [/^invite_/, "err.invite.unknown"],
+  [/name is taken/i, "err.nametaken"],
+  [/name is kept/i, "err.namekept"],
+  [/a name takes/i, "err.namelength"],
   [/programs and installers/i, "err.program"],
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
   [/was not uploaded|upload did not finish/i, "err.upload"],
@@ -113,9 +139,14 @@ const ERRORS = [
   [/still connected/i, "err.connected"],
   [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
   [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
-  [/rate limit|too many|security purposes/i, "err.rate"],
+  [/too many attempts on this code/i, "err.codeused"],
+  [/rate limit|security purposes/i, "err.rate"], // sign-in e-mails
   [/duplicate key|already exists/i, "err.taken"],
-  [/not in that channel/i, "err.notinchannel"],
+  [/not in (that|this) channel/i, "err.notinchannel"],
+  [/default duty/i, "err.duty"],
+  [/request is already/i, "err.decided"],
+  [/may decide it/i, "err.decide"],
+  [/owner or admin required/i, "err.admin"],
   [/is reserved/i, "err.reserved"],
   [/handle/i, "err.handle"],
   [/invalid.*email|email.*invalid/i, "err.email"],
@@ -206,7 +237,7 @@ const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const stepLabel = (state) => t(`step.${state}`);
 // Why a delivery ended: "why.<code>" says what happened, "why.<code>.fix" what
 // to do about it. These have nothing to do about them.
-const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "channel_paused",
+const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "plan_paused", "channel_paused",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
@@ -282,16 +313,55 @@ function chainFor(msg) {
   return box;
 }
 
+// The bots at work on an answer right now, the first to start first. Only what
+// the page has already read counts: a bot took a message and has not ended it.
+// One that has not been heard from for three minutes may have stopped (a running
+// connector checks in every 30 seconds while it works), so it is left out: the
+// sign must not promise an answer that is not coming.
+const WORK_QUIET = 180000;
+const TAKEN = ["delivered", "accepted", "processing"], ENDED = ["replied", "failed", "timeout"];
+function botsAtWork() {
+  if (S.at) return []; // looking at old messages
+  const work = new Map();
+  for (const l of S.log) {
+    const key = `${l.message_id}|${l.connector_id}`;
+    if (ENDED.includes(l.state)) work.set(key, null);
+    else if (TAKEN.includes(l.state) && work.get(key) !== null) work.set(key, l);
+  }
+  const ids = new Set();
+  for (const l of work.values()) {
+    const c = l && S.connectors.find((x) => x.id === l.connector_id);
+    if (!c || !health(c).online) continue;
+    const heard = Math.max(...[l.at, c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((x) => new Date(x).getTime()));
+    if (Date.now() - heard < WORK_QUIET) ids.add(c.agent_id);
+  }
+  return [...ids].map((id) => S.agents.find((a) => a.id === id)).filter(Boolean);
+}
+// Three moving dots at the bottom left, beside the faces of those bots. It stays
+// the same element while it is there, so the dots don't start over at every status.
+const typing = { row: null, key: "" };
+function typingRow() {
+  const bots = botsAtWork();
+  if (!bots.length) { typing.row = null; return null; }
+  if (!typing.row) {
+    typing.key = "";
+    typing.row = el("li", { class: "typing" }, el("span", { class: "typing-faces" }),
+      el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), el("span", { class: "typing-who" }));
+  }
+  const [faces, , who] = typing.row.children, key = bots.map((a) => a.handle).join(" ");
+  if (key !== typing.key) { typing.key = key; faces.replaceChildren(...bots.slice(0, 3).map((a) => { const f = face(a.handle); f.classList.add("think"); return f; })); }
+  const names = bots.slice(0, 3).map((a) => a.display_name).join(t("list.comma"));
+  who.textContent = t(bots.length > 3 ? "typing.more" : bots.length > 1 ? "typing.some" : "typing.one", { who: names, n: bots.length - 3 });
+  return typing.row;
+}
+
 // ---------------------------------------------------------------------------
 // rendering
 // ---------------------------------------------------------------------------
-// A bot's face: eyes and colour come from its handle, so it looks the same
-// everywhere. Eyes closed: it is not connected. The dot says how it is.
-function hash(text) {
-  let n = 2166136261;
-  for (const ch of String(text ?? "")) n = Math.imul(n ^ ch.codePointAt(0), 16777619) >>> 0;
-  return n ^ (n >>> 15);
-}
+// A bot's face: its parts and colour come from its handle, so it looks the same
+// everywhere (faces.js); one from before those faces came keeps the face it had.
+// Its owner can put another one together (dressBot). a: the bot, when it is not one of S.agents.
+// Eyes closed: it is not connected. The dot says how it is.
 // Two bots here with the same colour: the newer one takes the next free one.
 function faceColor(handle) {
   const sorted = [...S.agents].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.handle.localeCompare(b.handle));
@@ -303,10 +373,40 @@ function faceColor(handle) {
     taken.add(c);
   }
 }
-function face(handle, h) {
-  const asleep = h && !h.online ? " asleep" : "";
-  return el("span", { class: `face f${faceColor(handle)} e${(hash(handle) >>> 4) % 4}${asleep}`, "aria-hidden": "true" }, el("i"), el("i"),
-    h ? el("span", { class: `dot ${h.cls}` }) : null);
+// Every face on the page comes from here: the bot's own picture where there is
+// one to show, or else its built-in face.
+const lookOf = (a, handle = a?.handle) => readFace(a?.face) ?? looks(handle, a?.created_at);
+function face(handle, h, a = S.agents.find((x) => x.handle === handle)) {
+  const asleep = h && !h.online ? " asleep" : "", own = ownIcon(handle);
+  if (own) return el("span", { class: `face own${asleep}`, "aria-hidden": "true" }, el("img", { src: own, alt: "", draggable: "false" }), h ? el("span", { class: `dot ${h.cls}` }) : null);
+  const f = drawFace(handle, faceColor(handle), { cls: asleep, look: lookOf(a, handle) });
+  if (h) f.append(el("span", { class: `dot ${h.cls}` }));
+  return f;
+}
+// ---- people's own pictures for their bots ----
+// agents.icon is the path, or null when the built-in face is to be shown: no
+// picture, or a plan without them. A path is never used for another picture, so
+// each is downloaded once and then kept on this device until the person signs out.
+const ICON_STORE = "botdle.icons";
+function ownIcon(handle) {
+  const path = S.agents.find((a) => a.handle === handle)?.icon;
+  if (!path) return null;
+  if (!((S.icons.get(path)?.until ?? 0) > Date.now())) loadIcon(path);
+  return S.icons.get(path).url ?? null;
+}
+async function loadIcon(path) {
+  S.icons.set(path, { until: Infinity }); // on its way; the built-in face stands in
+  const key = `/bot-icons/${path}`;
+  let store, blob;
+  try { store = await globalThis.caches?.open(ICON_STORE); blob = await (await store?.match(key))?.blob(); } catch { /* storage may be blocked */ }
+  if (!blob) {
+    try { blob = must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
+    if (blob) store?.put(key, new Response(blob, { headers: { "Content-Type": blob.type } })).catch(() => { /* it is full: downloaded again next time */ });
+  }
+  S.icons.set(path, blob ? { url: URL.createObjectURL(blob), until: Infinity } : { until: Date.now() + 300000 });
+  if (!blob) return;
+  clearTimeout(loadIcon.t); // several come at once when the page opens
+  loadIcon.t = setTimeout(() => { if (S.session && S.workspace) renderAll(); }, 60);
 }
 // The channels and the bots can each be folded under their heading, which then
 // says how many there are. Remembered on this device.
@@ -364,16 +464,124 @@ function renderBots() {
         el("span", { class: "bot-text" },
           el("span", { class: "bot-head" }, el("b", {}, a.display_name),
             a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
-            update ? el("span", { class: "pill" }, t("bot.new")) : null),
+            planPill(a), update ? el("span", { class: "pill" }, t("bot.new")) : null),
           el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`)))));
   }
   renderBotSheet();
+  renderBotCard();
 }
-function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
+// Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
+const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
+const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
+// The person's plan and what plans cost; nothing while limits are off.
+const money = (plan, n) => `${plan.currency === "USD" ? "US$" : `${plan.currency} `}${n}`;
+const planNow = () => S.plan?.enforced ? S.plan : null;
+const planName = (id) => S.plan.plans.find((x) => x.id === id)?.name ?? id;
+const planDay = (at) => date(at, { dateStyle: "medium" });
+const daysTo = (at) => (new Date(at) - Date.now()) / 86400000;
+// The hub leaves out an introductory price that is over; this page may have been open longer.
+const introOn = (x) => x.intro_price_month != null && !(x.intro_until && daysTo(x.intro_until) <= 0);
+const planPrice = (x) => el("div", {}, introOn(x) ? t("plan.price.intro", { name: x.name, price: money(x, x.intro_price_month), regular: money(x, x.price_month) })
+  : t("plan.price", { name: x.name, price: money(x, x.price_month) }),
+x.price_year != null ? t("plan.price.year", { price: money(x, x.price_year) }) : null);
+const unitsOf = (bots) => bots.reduce((n, b) => n + Number(b.units), 0);
+const overPlan = (p) => unitsOf(p.choice.bots) > p.choice.units;
+const roomFor = (p) => p.plans.find((x) => x.id === p.choice.plan)?.bots ?? p.choice.units;
+function renderPlan() {
+  const p = planNow();
+  // The page's clock comes here every few seconds: leave what is the same, someone may be on its button.
+  const put = (id, ...kids) => {
+    const box = $(id), next = el("div", {}, ...kids);
+    box.hidden = !kids.length;
+    if (box.textContent !== next.textContent) box.replaceChildren(...next.childNodes);
+  };
+  put("plan-line", ...(p ? [el("button", { type: "button", "aria-haspopup": "dialog", onclick: openPlan },
+    t(p.expires_at ? "plan.mine.until" : "plan.mine", { name: planName(p.plan), date: p.expires_at && planDay(p.expires_at) })),
+  ...p.plans.filter((x) => x.price_month > 0).map(planPrice)] : []));
+  const note = p && planNote(p);
+  put("plan-note", ...(note ? [note, " ", el("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", onclick: openPlan }, t("plan.open"))] : []));
+}
+// What the person has to know in time: more bots than their plan will have room
+// for (2 weeks ahead), or the end of the introductory price they pay (30 days).
+function planNote(p) {
+  const { from, made, auto_from: auto } = p.choice, own = p.plans.find((x) => x.id === p.plan);
+  if (!made && overPlan(p) && !(from && daysTo(from) > 14)) {
+    return [t(from ? "plan.note.choose.from" : "plan.note.choose", { n: roomFor(p), date: from && planDay(from) }), auto && t("plan.note.auto", { date: planDay(auto) })].filter(Boolean).join("");
+  }
+  if (p.source === "manual" && !p.expires_at && own && introOn(own) && own.intro_until && daysTo(own.intro_until) <= 30) {
+    return t("plan.note.price", { name: own.name, date: planDay(own.intro_until), price: money(own, own.intro_price_month), regular: money(own, own.price_month), free: freeName(p) });
+  }
+  return null;
+}
+const freeName = (p) => p.plans.find((x) => x.price_month === 0)?.name ?? "";
+function openPlan() { S.planKeep = null; openSheet("plan-sheet"); renderPlanSheet(); loadPlan(); }
+function renderPlanSheet() {
+  const p = planNow();
+  if (!p) { $("plan-body").replaceChildren(); closeSheet("plan-sheet"); return; }
+  if (!$("plan-sheet").open) return;
+  const own = p.plans.find((x) => x.id === p.plan), { bots, units, from, made, auto_from: auto } = p.choice;
+  const box = [el("div", {}, el("b", {}, t("plan.mine", { name: planName(p.plan) })),
+    p.expires_at ? el("div", {}, t("plan.ends", { date: planDay(p.expires_at), free: freeName(p) })) : null,
+    el("div", { class: "muted small" }, t("plan.used", { n: p.bot_messages.used, limit: own?.bot_messages_per_month })))];
+  if (overPlan(p)) {
+    const keep = S.planKeep ??= new Set(bots.filter((b) => b.kept).map((b) => b.agent_id));
+    const sum = el("p", { class: "help", role: "status" });
+    const save = el("button", { type: "button", class: "primary", onclick: () => changePlan("choose", { agent_ids: bots.filter((b) => keep.has(b.agent_id)).map((b) => b.agent_id) }) }, t("plan.keep"));
+    const count = () => {
+      const n = unitsOf(bots.filter((b) => keep.has(b.agent_id)));
+      sum.textContent = t("plan.keep.sum", { n, limit: units });
+      save.disabled = !n || n > units;
+    };
+    count();
+    box.push(el("fieldset", {}, el("legend", {}, t("plan.keep.title")),
+      el("p", { class: "help" }, t(from ? "plan.keep.from" : "plan.keep.now", { n: roomFor(p), date: from && planDay(from) }), auto ? t("plan.keep.auto", { date: planDay(auto) }) : null),
+      el("div", { class: "picks" }, bots.map((b) => el("label", {}, el("input", { type: "checkbox", value: b.agent_id, checked: keep.has(b.agent_id),
+        onchange: (e) => { if (e.target.checked) keep.add(b.agent_id); else keep.delete(b.agent_id); count(); } }),
+      el("span", {}, `${b.display_name} @${b.handle}`, Number(b.units) !== 1 ? el("small", { class: "muted" }, ` ${t("plan.keep.takes", { n: Number(b.units) })}`) : null)))),
+      sum, el("div", { class: "row" }, made ? el("button", { type: "button", onclick: () => changePlan("choose", { agent_ids: null }) }, t("plan.keep.undo")) : null, save)));
+  }
+  box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
+    el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
+    x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null)),
+  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
+  if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
+    box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
+      p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
+  }
+  $("plan-body").replaceChildren(...box);
+}
+// While the introductory price runs it can be taken back until its end; after that it is at once.
+async function leavePlan(p, own) {
+  const free = freeName(p);
+  if (!(introOn(own) && own.intro_until) && !await ask(t("plan.leave.ask", { free }), t("plan.leave.text", { name: own.name }), t("plan.leave", { free }))) return;
+  changePlan("leave", { leave: true });
+}
+async function changePlan(what, body) {
+  const { id } = S.session.user;
+  try {
+    const plan = await hub(`/owner/plan/${what}`, body);
+    if (S.session?.user.id !== id) return;
+    Object.assign(S, { plan, planKeep: null, planAt: Date.now() });
+    renderPlan(); renderPlanSheet(); refreshSoon(true);
+  } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
+}
+// At sign-in, when the reader comes back, and every 5 minutes: nothing tells the page of a change.
+async function loadPlan() {
+  const { id } = S.session.user;
+  S.planAt = Date.now();
+  let plan;
+  try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
+  if (S.session?.user.id === id) { S.plan = plan; renderPlan(); renderPlanSheet(); }
+}
+function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); sayHi("bot-body"); }
+// The bot whose card was opened says hello (or sleeps on, when it is not connected).
+function sayHi(id) { setTimeout(() => { const f = $(id).querySelector(".bot-hero .face"); if (!f) return; hop(f); smile(f.dataset.bot); }, 260); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
+  if ($("bot-body").contains(document.activeElement) && document.activeElement.matches("input.duty")) return; // typing
   const a = S.agents.find((x) => x.id === S.botId);
   if (!a) { if (S.botId) { S.botId = null; closeSheet("bot-sheet"); } return; }
+  if ($("bot-body").querySelector("form")) return; // someone is writing a new name
   const all = S.connectors.filter((c) => c.agent_id === a.id);
   const live = all.filter((c) => c.status !== "revoked");
   const revokedCount = all.length - live.length;
@@ -389,17 +597,28 @@ function renderBotSheet() {
     if (main.observed_poll_interval_seconds != null && isProgram(main) && h.online) bits.push(t("bot.every", { every: everyText(main.observed_poll_interval_seconds) }));
     if (waitingFor(main)) bits.push(t("bot.has.waiting", { n: waitingFor(main) }));
   }
+  // The hub decides whose bot it is; this is only who gets a field to type in.
+  const mine = a.created_by === S.session.user.id || (owner && !a.created_by);
   const box = [el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
-    el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
+    el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null, planPill(a)),
     el("div", {}, el("b", {}, `@${a.handle}`)),
-    bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null))];
+    bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null),
+    mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts" }, el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")),
+      el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change")),
+      iconPlan() ? el("button", { type: "button", class: "small-btn change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null)];
+  if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
+    a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
+    a.plan_pause === "choice" && (person(a.created_by) ? a.created_by : S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
   if (old) box.push(el("div", { class: "fix update" },
     el("div", {}, parts("bot.new.text", { version: latestVersion.join(".") })),
     cmdRow(updateCmd())));
+  if (mine || a.duty) box.push(el("div", { class: "section" }, el("h3", {}, t("duty.title")),
+    mine ? dutyInput(a, a.duty, t("duty.hint"), `/owner/agents/${a.id}/duty`) : dutyText(a.duty), el("p", { class: "help" }, t(mine ? "duty.help" : "duty.note"))));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
+  if (S.guard) box.push(guardSection(a));
   const manage = el("div", { class: "section manage" }, el("h3", {}, t("bot.connection")));
   for (const c of live) {
     manage.append(el("div", { class: "conn" },
@@ -419,12 +638,332 @@ function renderBotSheet() {
   }
   $("bot-body").replaceChildren(...box, manage);
 }
+// The name people see. The @handle stays, so old mentions and connections keep working.
+function renameBot(a) {
+  const inp = el("input", { required: true, maxlength: 80, autocomplete: "off", value: a.display_name });
+  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const done = () => { form.remove(); renderBotSheet(); };
+  const form = el("form", { class: "rename-form" }, el("label", { class: "field" }, el("span", {}, t("rename.label")), inp),
+    el("p", { class: "help" }, t("rename.help", { handle: a.handle })), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: done }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const { display_name } = await hub(`/owner/agents/${a.id}/name`, { name: inp.value });
+      for (const x of S.agents) if (x.id === a.id) x.display_name = display_name; // read again since, maybe
+      toast(t("rename.saved", { handle: a.handle, name: display_name }));
+      if (form.isConnected) form.remove();
+      renderAll(); refreshSoon(true);
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
+    save.disabled = false;
+  });
+  $("bot-body").querySelector(".bot-hero").after(form);
+  inp.focus(); inp.select?.();
+}
+// ---- a picture of one's own for a bot ----
+// Only while plans are on, and one of them has it. The hub decides for this bot.
+const iconPlan = () => planNow()?.plans.find((x) => x.own_icon);
+const ICON_TYPES = "image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic,image/heif,image/bmp";
+async function openIcon(a) {
+  S.iconId = a.id;
+  $("icon-title").textContent = t("icon.title", { name: a.display_name });
+  $("icon-body").replaceChildren(el("p", { class: "muted" }, t("loading")));
+  openSheet("icon-sheet");
+  let state;
+  try { state = await hub(`/owner/agents/${a.id}/icon`); } catch (err) {
+    if (S.iconId === a.id) $("icon-body").replaceChildren(el("p", { class: "error", role: "alert" }, friendly(err)));
+    return;
+  }
+  if (S.iconId === a.id) showIcon(a, state);
+}
+// What it has now, and what can be done about it.
+function showIcon(a, state, why = "") {
+  const name = iconPlan()?.name ?? "";
+  const msg = el("p", { class: "error", role: "alert" }, why);
+  const box = [el("div", { class: "icon-now" }, face(a.handle))];
+  if (state.allowed) {
+    const inp = el("input", { type: "file", accept: ICON_TYPES, hidden: true, onchange: () => { if (inp.files[0]) pickIcon(a, state, inp.files[0]); } });
+    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")));
+  } else {
+    box.push(el("div", { class: "fix" }, el("div", {}, t(state.yours ? "icon.plan.yours" : "icon.plan.theirs", { name })), state.stored ? el("div", {}, t("icon.kept", { name })) : null,
+      state.yours ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("icon-sheet"); closeSheet("bot-sheet"); openPlan(); } }, t("plan.open"))) : null), msg);
+  }
+  if (state.stored) box.push(el("button", { type: "button", class: "wide", onclick: () => dropIcon(a, state) }, t(state.allowed ? "icon.builtin" : "icon.delete")));
+  $("icon-body").replaceChildren(...box);
+}
+async function pickIcon(a, state, file) {
+  const type = SAME_TYPE[file.type] ?? file.type;
+  if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
+  if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
+  let tool, picture;
+  try { tool = await import("./icon.js?v=69"); picture = await tool.openPicture(file); } catch (e) {
+    console.error(e);
+    return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
+  }
+  if (S.iconId !== a.id) return;
+  const canvas = el("canvas", { class: "crop", tabindex: "0", role: "img", "aria-label": t("icon.crop.label") });
+  const small = el("canvas", { width: 128, height: 128 });
+  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const crop = tool.cropper(picture, canvas, () => { const c = small.getContext("2d"); c.clearRect(0, 0, 128, 128); c.drawImage(canvas, 0, 0, 128, 128); });
+  const form = el("form", {}, canvas, el("p", { class: "help" }, t("icon.crop")),
+    el("label", { class: "field" }, el("span", {}, t("icon.zoom")), el("input", { type: "range", min: 1, max: 4, step: .01, value: 1, oninput: (e) => crop.zoom(Number(e.target.value)) })),
+    el("div", { class: "icon-small" }, el("span", { class: "face own", "aria-hidden": "true" }, small), el("span", { class: "muted small" }, t("icon.small"))), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => showIcon(a, state) }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const blob = await tool.toFile(canvas);
+      const { icon } = await hub(`/owner/agents/${a.id}/icon`, { image: await tool.toBase64(blob) });
+      S.icons.set(icon, { url: URL.createObjectURL(blob), until: Infinity }); // no need to download it
+      iconSet(a, icon, t("icon.saved", { handle: a.handle }));
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
+    save.disabled = false;
+  });
+  $("icon-body").replaceChildren(form);
+}
+async function dropIcon(a, state) {
+  const yes = t(state.allowed ? "icon.builtin" : "icon.delete");
+  if (!await ask(t(state.allowed ? "icon.drop.ask" : "icon.delete.ask"), t("icon.drop.text"), yes)) return;
+  try {
+    await hub(`/owner/agents/${a.id}/icon`, { image: null });
+    iconSet(a, null, t("icon.removed", { handle: a.handle }));
+  } catch (err) { if (S.iconId === a.id) showIcon(a, state, t("save.failed", { why: friendly(err) })); }
+}
+function iconSet(a, icon, said) {
+  for (const x of S.agents) if (x.id === a.id) x.icon = icon; // read again since, maybe
+  toast(said);
+  typing.key = null; // as in dressBot
+  if (S.iconId === a.id) closeSheet("icon-sheet");
+  renderAll(); refreshSoon(true);
+}
+// ---- another face for a bot ----
+// Put together from the parts that faces.js draws, or a random one. What it had
+// from the start stays one press away. While this is open it is all there is in the sheet.
+const PIPS = { 1: "5", 2: "19", 3: "159", 4: "1379", 5: "13579", 6: "134679" }; // which of the nine places have a dot
+const dieArt = (n) => `<svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6"/>${[...PIPS[n]].map((k) => `<circle cx="${6.5 + ((k - 1) % 3) * 5.5}" cy="${6.5 + Math.floor((k - 1) / 3) * 5.5}" r="2"/>`).join("")}</svg>`;
+function dressBot(a) {
+  const colour = faceColor(a.handle), had = readFace(a.face);
+  let rolling = 0, look = had, part = "head"; // look null: the face it had from the start
+  const drawn = (l) => drawFace("", colour, { look: l ?? looks(a.handle, a.created_at) }); // without its name: what the bot does elsewhere, such as a smile, would hide the eyes
+  const stage = el("div", { class: "dress-stage" }), options = el("div", { class: "dress-options", role: "group" });
+  const tabs = el("div", { class: "dress-tabs", role: "group", "aria-label": t("face.change") }), msg = el("p", { class: "error", role: "alert" });
+  const save = el("button", { class: "primary" }, t("brief.save"));
+  const own = el("button", { type: "button", onclick: () => wear(null) }, t("face.original"));
+  const die = el("span", { class: "die", "aria-hidden": "true" }); let pips = 5; die.innerHTML = dieArt(pips);
+  const dice = el("button", { type: "button", class: "dress-any", onclick: () => roll() }, die, t("face.random"));
+  const show = () => {
+    const base = look ?? looks(a.handle); // a face from before has no parts to change: begin with the new one of its name
+    stage.replaceChildren(drawn(look));
+    own.disabled = !look; save.disabled = !!rolling || (look && faceText(look)) === (had && faceText(had));
+    tabs.replaceChildren(...Object.keys(PARTS).map((k) => el("button", { type: "button", "data-part": k, "aria-pressed": String(k === part), onclick: () => { part = k; show(); tabs.querySelector("[aria-pressed=true]").focus(); } }, t(`face.${k}`))));
+    options.setAttribute("aria-label", t(`face.${part}`));
+    options.replaceChildren(...PARTS[part].map((x, i) => el("button", { type: "button", "data-x": x, "aria-label": t("face.option", { part: t(`face.${part}`), n: i + 1 }), "aria-pressed": String(look?.[part] === x),
+      onclick: () => { wear(fit({ ...base, [part]: x }, part)); options.children[i].focus({ preventScroll: true }); } }, drawn(fit({ ...base, [part]: x }, part)))));
+  };
+  const wear = (l) => { land(); look = l; msg.textContent = ""; show(); hop(stage.firstChild); };
+  // The dice: it tumbles, a few faces go by, and one stays. Choosing a part meanwhile ends it.
+  const land = () => { clearTimeout(rolling); rolling = 0; dice.classList.remove("rolling"); };
+  const turn = () => { pips = (pips + Math.floor(Math.random() * 5)) % 6 + 1; die.innerHTML = dieArt(pips); }; // never the same number twice
+  const roll = () => {
+    if (rolling) return;
+    turn();
+    if (calm()) return wear(anyLook());
+    let left = 5;
+    dice.classList.add("rolling"); save.disabled = true;
+    const next = () => {
+      if (!form.isConnected) return land();
+      if (!left--) return wear(anyLook());
+      turn(); stage.replaceChildren(drawn(anyLook()));
+      rolling = setTimeout(next, 90);
+    };
+    rolling = setTimeout(next, 90);
+  };
+  const form = el("form", { class: "dress" }, stage,
+    el("div", { class: "dress-acts" }, dice, own),
+    tabs, options, el("p", { class: "help" }, t("face.help")), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBotSheet(); } }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const { face: saved } = await hub(`/owner/agents/${a.id}/face`, { face: look && faceText(look) });
+      for (const x of S.agents) if (x.id === a.id) x.face = saved; // read again since, maybe
+      toast(t(saved ? "face.saved" : "face.back", { handle: a.handle }));
+      if (form.isConnected) form.remove();
+      typing.key = null; // the row that says who is at work keeps its faces
+      renderAll(); refreshSoon(true);
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); save.disabled = false; }
+  });
+  show();
+  $("bot-body").prepend(form);
+  form.querySelector(".dress-any").focus({ preventScroll: true });
+}
+// ---- what the person is called in this workspace ----
+function renderMe() {
+  const name = person(S.session.user.id)?.display_name;
+  $("me-name").textContent = name ?? t("me.none");
+  $("me-name").classList.toggle("none", !name);
+  $("me-face").textContent = personLetter(S.session.user.id);
+}
+function openMe() {
+  $("me-input").value = person(S.session.user.id)?.display_name ?? "";
+  say($("me-msg"), () => "");
+  $("me").focus(); // Safari does not focus a pressed button, and the dialog gives the focus back to what had it
+  openSheet("me-sheet");
+}
+async function saveMe(e) {
+  e.preventDefault();
+  $("me-save").disabled = true; say($("me-msg"), () => "");
+  try {
+    const { display_name } = await hub("/owner/me/name", { workspace_id: S.workspace.id, name: $("me-input").value });
+    const me = person(S.session.user.id);
+    if (me) me.display_name = display_name;
+    toast(display_name ? t("me.saved", { name: display_name }) : t("me.cleared"));
+    closeSheet("me-sheet");
+    renderMe(); refreshSoon(true);
+  } catch (err) { say($("me-msg"), () => t("save.failed", { why: friendly(err) })); }
+  $("me-save").disabled = false;
+}
+// ---- pressing a bot in the conversation: what it does in this channel ----
+// A button that opens it. In the middle of a sentence it is a span, so that the
+// words around it still wrap and can be selected.
+const pressBot = (a, cls, ...kids) => el("button", { type: "button", class: cls, "aria-haspopup": "dialog", title: t("botcard.open", { name: a.display_name }), onclick: () => openBotCard(a.id) }, kids);
+const atBot = (a, text) => el("span", { class: "at-bot", role: "button", tabindex: "0", "aria-haspopup": "dialog", title: t("botcard.open", { name: a.display_name }), onclick: () => openBotCard(a.id),
+  onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openBotCard(a.id); } } }, text);
+let cardWhy = null; // why what the hub knows of it could not be read
+async function openBotCard(id) {
+  S.cardId = id; cardWhy = null;
+  $("bot-card-body").replaceChildren();
+  renderBotCard(); openSheet("bot-card"); sayHi("bot-card-body");
+  try { await loadAbout(); } catch (err) { cardWhy = friendly(err); }
+  if (S.cardId === id) renderBotCard();
+}
+// The description is the duty: the one written for this channel, else the
+// default of the bot's owner. The same text the channel's roster has.
+function renderBotCard() {
+  const a = S.agents.find((x) => x.id === S.cardId), ch = S.channels.find((c) => c.id === S.channelId), body = $("bot-card-body");
+  if (!a || !ch) { if (S.cardId) closeSheet("bot-card"); return; }
+  if (body.querySelector("form")) return; // someone is writing
+  const m = S.members.find((x) => x.agent_id === a.id && x.channel_id === ch.id), about = aboutHere(), r = about?.roster.find((x) => x.agent_id === a.id);
+  const h = botHealth(a), duty = m?.duty || a.duty, canWrite = m && about?.admin;
+  // The pill above says that it takes people only, and that it is offline: then "answers when mentioned" would mislead.
+  const facts = r ? rosterLines({ ...r, human_only: false }).filter((x) => h.online || x !== t("roster.at_once")) : [];
+  $("bot-card-title").textContent = a.display_name;
+  body.replaceChildren(
+    el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
+      el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
+      el("div", {}, el("b", {}, `@${a.handle}`)))),
+    el("div", { class: "section duty-here" }, el("h3", {}, m ? t("botcard.here", { channel: ch.name }) : t("botcard.anywhere")),
+      el("p", { class: duty ? "duty" : "muted" }, duty || t("botcard.none")),
+      duty ? el("p", { class: "help" }, t(m?.duty ? "botcard.by.channel" : "botcard.by.owner")) : m && about && !canWrite ? el("p", { class: "help" }, t("botcard.none.who")) : null,
+      canWrite ? el("button", { type: "button", class: "small-btn", onclick: () => writeDuty(a, m, ch) }, t(duty ? "botcard.edit" : "botcard.write")) : null),
+    ...(m ? [el("div", { class: "section" }, el("h3", {}, t("botcard.now")),
+      r && !cardWhy ? el("ul", { class: "facts" }, facts.map((x) => el("li", {}, x)))
+        : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: cardWhy }) : t("loading")))]
+      : [el("p", { class: "help" }, t("botcard.away", { channel: ch.name }))]),
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => { closeSheet("bot-card"); openBot(a.id); } }, t("botcard.manage")),
+      m ? el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-card"); mention(a.handle); } }, t("search.mention")) : null));
+}
+function writeDuty(a, m, ch) {
+  const box = el("textarea", { rows: 3, maxlength: 120, placeholder: a.duty ? t("duty.default", { duty: a.duty }) : t("duty.hint"), "aria-label": t("duty.label", { handle: a.handle }) });
+  box.value = m.duty ?? "";
+  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const form = el("form", {}, box, el("p", { class: "help" }, t(a.duty ? "botcard.help.default" : "botcard.help", { channel: ch.name })), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBotCard(); } }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const { duty } = await hub(`/owner/channels/${ch.id}/bots/${a.id}/duty`, { duty: box.value });
+      for (const x of S.members) if (x.agent_id === a.id && x.channel_id === ch.id) x.duty = duty;
+      toast(t("duty.saved", { handle: a.handle }));
+      refreshSoon(true);
+      if (form.isConnected) { form.remove(); renderBotCard(); }
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
+    save.disabled = false;
+  });
+  const here = $("bot-card-body").querySelector(".duty-here");
+  here.replaceChildren(here.firstElementChild, form);
+  box.focus();
+}
 // Only the workspace owner may change it; the hub checks again.
 function humanOnlySetting(a) {
   const inp = el("input", { type: "checkbox", class: "human-only", checked: a.human_only });
   inp.addEventListener("change", () => saveHumanOnly(a, inp));
   return el("label", { class: "switch" }, inp, el("span", {}, el("b", {}, t("bot.humanonly.set")),
     el("span", { class: "help" }, t("bot.humanonly.help"))));
+}
+// What a bot may do in Botdle. Only the hub enforces it; here people see and
+// change the two layers, each its own: the bot's owner, and the workspace's
+// owner or admins, who can also do it for one channel.
+const GUARDED = ["wake_bots", "create_tasks", "attach_files"];
+async function loadGuard() {
+  try {
+    const [blocks, people] = await Promise.all([
+      sb.from("bot_permission_blocks").select("agent_id,channel_id,layer,action").eq("workspace_id", S.workspace.id).then(must),
+      sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
+    S.guard = { blocks, people };
+  } catch (err) { S.guard = { failed: friendly(err) }; } // said where the settings would be
+  const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
+  renderBotSheet(); renderChannelGuard();
+  if (at) document.querySelector(`dialog[open] [data-guard="${at}"]`)?.focus();
+}
+const isAdmin = () => S.workspace.owner_id === S.session.user.id
+  || S.guard.people.some((p) => p.user_id === S.session.user.id && ["owner", "admin"].includes(p.role));
+// As the hub decides it: who added the bot, while they are still here.
+const ownerOf = (a) => S.guard.people.some((p) => p.user_id === a.created_by) ? a.created_by : S.workspace.owner_id;
+const blocksOf = (a) => S.guard.blocks.filter((b) => b.agent_id === a.id);
+const same = (b, layer, channel) => b.layer === layer && (b.channel_id ?? null) === channel;
+// A task needs waking as well, as in the hub (private.bot_denied_by).
+const stoppedBy = (action) => action === "create_tasks" ? ["create_tasks", "wake_bots"] : [action];
+const cannot = (a, action, channel) => blocksOf(a).some((b) => stoppedBy(action).includes(b.action) && (b.channel_id == null || b.channel_id === channel));
+function guardToggles(a, layer, channel, mayChange) {
+  return el("div", { class: "guards" }, GUARDED.map((action) => {
+    const off = blocksOf(a).filter((b) => b.action === action && (b.channel_id == null || channel === null || b.channel_id === channel));
+    const inp = el("input", { type: "checkbox", checked: !off.some((b) => same(b, layer, channel)), disabled: !mayChange,
+      "data-guard": [a.id, layer, channel ?? "", action].join(" ") });
+    inp.addEventListener("change", async () => {
+      try {
+        await hub(`/owner/agents/${a.id}/permissions`, { layer, action, allowed: inp.checked, channel_id: channel });
+        toast(t(inp.checked ? "guard.on" : "guard.off", { handle: a.handle, what: t(`guard.${action}`) }));
+      } catch (err) { inp.checked = !inp.checked; toast(t("save.failed", { why: friendly(err) })); }
+      loadGuard();
+    });
+    // Allowed here says little when someone else took it away.
+    const other = off.find((b) => b.channel_id == null && !same(b, layer, channel));
+    const why = other ? `guard.off.${other.layer}` : inp.checked && cannot(a, action, channel) ? "guard.off.wake" : null;
+    return el("label", { class: "switch" }, inp, el("span", {}, t(`guard.${action}`),
+      why && el("span", { class: "help" }, t(why))));
+  }));
+}
+const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
+  el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
+const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: S.guard.failed }));
+function guardSection(a) {
+  if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
+  const mine = ownerOf(a) === S.session.user.id, admin = isAdmin();
+  const here = S.channels.map((c) => [c.name, blocksOf(a).filter((b) => b.channel_id === c.id).map((b) => t(`guard.${b.action}`))]).filter(([, x]) => x.length);
+  return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")),
+    el("h4", {}, t("guard.bot_owner")), guardToggles(a, "bot_owner", null, mine),
+    el("h4", {}, t("guard.workspace")), guardToggles(a, "workspace", null, admin),
+    here.map(([channel, what]) => el("p", { class: "help" }, t("guard.channels", { channel, what: what.join(t("list.comma")) }))),
+    el("p", { class: "help" }, t("guard.both")), guardNote());
+}
+// The same for the channel whose settings are open, one line per bot.
+function renderChannelGuard() {
+  const box = $("channel-guard"), ch = S.channels.find((c) => c.id === S.channelId);
+  const open = new Set([...box.querySelectorAll("details[open]")].map((x) => x.dataset.agent));
+  const bots = S.agents.filter((a) => S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId));
+  if (!S.guard || !ch || !bots.length) return box.replaceChildren();
+  if (S.guard.failed) return box.replaceChildren(el("h3", {}, t("guard.channel.title")), guardFailed());
+  box.replaceChildren(el("h3", {}, t("guard.channel.title")), ...bots.map((a) => {
+    const no = GUARDED.filter((x) => cannot(a, x, ch.id));
+    return el("details", { "data-agent": a.id, open: open.has(a.id) },
+      el("summary", {}, el("b", {}, `@${a.handle}`), " ", no.length ? t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }) : t("guard.all")),
+      guardToggles(a, "workspace", ch.id, isAdmin()));
+  }), ...guardNote());
 }
 // The newest connector is the one on main, the same file install.sh downloads.
 // If it can't be read, no update hint is shown.
@@ -456,26 +995,101 @@ function renderChannelHead() {
   const inBots = S.agents.filter((a) => inIds.has(a.id));
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
-  $("channel-sub").textContent = !ch ? "" : inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  const bots = inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  $("channel-sub").textContent = !ch ? "" : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
+  renderChannelGuard();
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
   if (!busy) renderChannelPanel(ch, inIds, inBots);
   renderMentionChips(inBots);
 }
+// What the hub answered about this channel's brief and roster, or null.
+const aboutHere = () => S.about?.channel === S.channelId ? S.about : null;
+const BRIEF = { goal: 500, scope: 1000, done_when: 1000, notes: 2000 }; // the hub's limits
+function renderBrief(ch) {
+  const box = $("channel-brief"), about = aboutHere();
+  if (ch && box.querySelector("form")?.dataset.channel === ch.id) return; // someone is writing
+  box.replaceChildren();
+  if (!ch || !about) return;
+  const b = about.brief, written = Object.keys(BRIEF).filter((k) => b?.[k]);
+  box.append(el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")),
+    written.length ? el("dl", { class: "brief" }, written.flatMap((k) => [el("dt", {}, t(`brief.${k}`)), el("dd", {}, b[k])]))
+      : el("p", { class: "muted small" }, t("brief.none")));
+  if (b) box.append(el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) })));
+  if (about.admin) box.append(el("button", { type: "button", id: "brief-edit", onclick: () => editBrief(ch, b) }, t("brief.edit")));
+}
+function editBrief(ch, b) {
+  let version = b?.version ?? 0;
+  const msg = el("p", { class: "msg", role: "status" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")),
+    Object.entries(BRIEF).map(([k, max]) => { const box = el("textarea", { name: k, rows: k === "goal" ? 2 : 3, maxlength: max }); box.value = b?.[k] ?? "";
+      return el("label", {}, t(`brief.${k}`), box); }),
+    msg, el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBrief(ch); } }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const text = Object.fromEntries(Object.keys(BRIEF).map((k) => [k, form.querySelector(`[name="${k}"]`).value]));
+      await hub(`/owner/channels/${ch.id}/brief`, { ...text, version });
+      await loadAbout();
+      form.remove(); renderChannelHead();
+      toast(t("brief.saved", { channel: ch.name }));
+    } catch (err) {
+      const newer = /at version (\d+)/.exec(err.message)?.[1]; // what they wrote stays; saving again is then on purpose
+      if (newer) version = Number(newer);
+      msg.textContent = newer ? t("brief.changed", { version }) : t("save.failed", { why: friendly(err) });
+    }
+    save.disabled = false;
+  });
+  $("channel-brief").replaceChildren(form);
+  form.querySelector("textarea").focus();
+}
+// What the hub knows of a bot, and apart from that what a person says of it.
+function rosterLines(r) {
+  const { replies, checks_every_seconds: secs } = r.connection;
+  return [
+    t("roster.owner", { who: personName(r.owner?.user_id) }),
+    replies === "when_it_checks" && secs ? t("roster.checks", { every: everyText(secs) }) : t(`roster.${replies}`),
+    r.last_seen_at && t("bot.last.seen", { ago: ago(r.last_seen_at) }),
+    r.human_only && t("bot.humanonly"),
+    r.open_task_count > 0 && t("roster.tasks", { n: r.open_task_count, titles: r.open_tasks.map((x) => t(x.state === "timeout" ? "roster.late" : "roster.title", { title: x.title })).join(t("list.comma")) }),
+  ].filter(Boolean);
+}
+const rosterFacts = (r) => el("div", { class: "facts" }, el("span", { class: "source" }, t("roster.known")), rosterLines(r).join(" · "));
+const claim = () => el("span", { class: "source claim" }, t("duty.claim"));
+const dutyText = (text) => el("div", { class: "duty-line" }, claim(), text);
+function dutyInput(a, value, placeholder, path) {
+  const inp = el("input", { class: "duty", maxlength: 120, value: value ?? "", placeholder, "aria-label": t("duty.label", { handle: a.handle }) });
+  inp.addEventListener("change", async () => {
+    try {
+      await hub(path, { duty: inp.value });
+      toast(t("duty.saved", { handle: a.handle }));
+      refreshSoon(true);
+    } catch (err) { inp.value = value ?? ""; toast(t("save.failed", { why: friendly(err) })); }
+  });
+  return el("label", { class: "duty-line" }, claim(), inp);
+}
+function memberMore(a, m) {
+  const about = aboutHere(), r = about?.roster.find((x) => x.agent_id === a.id);
+  return r ? el("div", { class: "member-more" }, rosterFacts(r),
+    about.admin ? dutyInput(a, m.duty, a.duty ? t("duty.default", { duty: a.duty }) : t("duty.hint"), `/owner/channels/${S.channelId}/bots/${a.id}/duty`)
+      : r.duty ? dutyText(r.duty.text) : null) : null;
+}
 function renderChannelPanel(ch, inIds, inBots) {
+  renderBrief(ch);
   if (!ch) { $("channel-bots").replaceChildren(); $("channel-settings").replaceChildren(); return; }
   $("channel-sheet-title").textContent = `# ${ch.name}`;
-  const line = (a, button) => { const h = botHealth(a); return el("div", { class: "member" }, face(a.handle, h),
-    el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button); };
+  const line = (a, button, more) => { const h = botHealth(a); return el("div", {}, el("div", { class: "member" }, face(a.handle, h),
+    el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button), more); };
   const others = S.agents.filter((a) => !inIds.has(a.id));
   $("channel-bots").replaceChildren(el("h3", {}, t("members.in")),
     ...(inBots.length ? [] : [el("p", { class: "muted small" }, t("members.none"))]),
     ...inBots.map((a) => {
       const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
-      return line(a, el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")));
+      return line(a, el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
     }),
     ...(others.length ? [el("h3", {}, t("members.others")), ...others.map((a) =>
       line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), onclick: () => addBot(a.id) }, t("members.add"))))] : []));
@@ -484,7 +1098,29 @@ function renderChannelPanel(ch, inIds, inBots) {
   const step = (by) => () => { const n = Number(inp.value) + by; if (n >= 1 && n <= 20) { inp.value = String(n); saveHopLimit(ch, inp); } };
   $("channel-settings").replaceChildren(el("h3", {}, t("hops.title")),
     el("p", { class: "help" }, t("hops.help")),
-    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`));
+    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
+    el("div", { id: "channel-limits" }));
+  renderLimits(ch);
+}
+// Pausing the channel, and how many messages its bots may send a day. The hub
+// enforces both and takes a change only from an owner or admin of the
+// workspace; everyone sees how it stands.
+function renderLimits(ch) {
+  const about = aboutHere(), used = about?.usage?.bot_messages_today, max = ch.daily_message_budget;
+  const inp = about?.admin && el("input", { type: "number", min: "1", max: "100000", inputmode: "numeric", id: "channel-budget", value: max ?? "", placeholder: t("limits.none"), "aria-label": t("limits.label") });
+  inp?.addEventListener?.("change", () => saveBudget(ch, inp));
+  $("channel-limits").replaceChildren(...[
+    el("h3", {}, t("limits.budget.title")), el("p", { class: "help" }, t("limits.budget.help")),
+    inp && el("label", { class: "budget" }, inp, ` ${t("limits.unit")}`),
+    el("p", { id: "channel-used" }, used == null ? (max ? t("limits.max", { max }) : t("limits.none"))
+      : max ? t("limits.used.of", { n: used, max }) : t("limits.used", { n: used }),
+      used >= max && max ? [" ", el("span", { class: "pill bad" }, t("limits.full"))] : null),
+    about?.usage?.starts_over_at && el("p", { class: "help" }, t("limits.zone", { at: time(about.usage.starts_over_at) })),
+    el("h3", {}, t("limits.pause.title")), el("p", { class: "help" }, t("limits.pause.help")),
+    ch.paused_at && el("p", { id: "channel-paused" }, el("span", { class: "pill warn" }, t("limits.paused")), " ", t("limits.paused.since", { ago: ago(ch.paused_at) })),
+    about?.admin ? el("button", { type: "button", id: "channel-pause", onclick: (e) => { e.target.disabled = true; savePause(ch); } }, t(ch.paused_at ? "limits.resume" : "limits.pause"))
+      : about && el("p", { class: "help" }, t("limits.admins")),
+  ].filter(Boolean));
 }
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
@@ -523,7 +1159,7 @@ function fitBody() {
   box.style.height = "auto";
   if (box.value) box.style.height = `${box.scrollHeight}px`;
 }
-function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); }
+function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); renderGuide(); }
 // Pale while there is nothing to send. Not `disabled`: it can still be reached.
 function renderSend() {
   if (!S.sending) $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
@@ -534,6 +1170,13 @@ function mention(handle) {
   if (half) insertMention(handle, half);
   else if (!names(box.value, handle)) insertMention(handle, { start: at, end: at }, /\S$/.test(box.value.slice(0, at)) ? " " : "");
   box.focus();
+  called(handle);
+}
+// Being called: its face over the message box looks up and hops.
+function called(handle) {
+  const f = [...$("mention-chips").querySelectorAll(".face")].find((x) => x.dataset.bot === handle);
+  if (f && !f.classList.contains("asleep")) smile(handle, 1100);
+  hop(f, 1.2);
 }
 // ---- the list that opens on typing @ ----
 // The @ being typed at the caret, where the hub would read one. A Chinese
@@ -620,15 +1263,41 @@ async function saveHopLimit(ch, inp) {
     inp.value = String(ch.hop_limit);
   }
 }
+async function saveLimits(ch, change, said) {
+  const had = document.activeElement?.id;
+  try {
+    const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
+    if (!row) throw new Error(t("hops.denied"));
+    Object.assign(ch, row);
+    toast(said);
+  } catch (e) { toast(t("save.failed", { why: friendly(e) })); }
+  if (ch.id !== S.channelId) return;
+  renderChannelHead(); renderLimits(ch); // also with the keyboard still in the box
+  if (["channel-pause", "channel-budget"].includes(had)) $(had)?.focus();
+  refreshSoon(true);
+}
+const savePause = (ch) => saveLimits(ch, { paused_at: ch.paused_at ? null : new Date().toISOString() },
+  t(ch.paused_at ? "limits.resumed.done" : "limits.paused.done", { channel: ch.name }));
+function saveBudget(ch, inp) {
+  const n = inp.value.trim() === "" && !inp.validity?.badInput ? null : Number(inp.value || NaN);
+  if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 100000)) {
+    toast(t("limits.range"));
+    inp.value = ch.daily_message_budget ?? "";
+    return;
+  }
+  return saveLimits(ch, { daily_message_budget: n }, n ? t("limits.saved", { channel: ch.name, n }) : t("limits.saved.none", { channel: ch.name }));
+}
 // ---- cards for task requests, task results and approval requests ----
 const CARDS = ["task_request", "task_result", "approval_request"];
 // The pill class of each status; the words are "task.<status>" and "approval.<status>".
 // stalled: the bot stopped answering, but the task's deadline has not passed.
-const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad" };
+const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 const taskPill = (status) => [t(`task.${status}`), TASK_CLASS[status]];
 const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
-const personName = (userId) => t(userId === S.session.user.id ? "you" : "member");
+const person = (userId) => S.people.find((p) => p.user_id === userId);
+const personName = (userId) => userId === S.session.user.id ? t("you") : person(userId)?.display_name ?? t("member");
+const personLetter = (userId) => [...(person(userId)?.display_name ?? "")][0]?.toUpperCase() ?? t("member.letter");
 function botName(id) {
   const a = S.agents.find((x) => x.id === id);
   if (a) return `@${a.handle}`;
@@ -638,15 +1307,14 @@ function botName(id) {
 // What a message says, in one line and without its marks, for quoting it.
 const plain = (text) => (text.split("\n").some(isRule) ? text.split("\n").filter((l) => !isRule(l)).map((l) => l.includes("|") ? pipeCells(l).join(" ") : l).join("\n") : text)
   .replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
-const gist = (m) => plain(m.body || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"))).slice(0, 160);
+const gist = (m) => plain(saidOf(m) || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"))).slice(0, 160);
 // ---- replying to a chosen message ----
 // Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
 // in plain sight: take it out and the bot is not woken.
-// `answer`: what the message says already, for an approval request.
-function startReply(m, answer = "") {
+function startReply(m) {
   endReply();
   const box = $("body"), a = botsHere().find((x) => x.id === m.sender_agent_id);
-  const at = answer ? `@${a.handle} ${answer}${box.value && "\n"}` : a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
+  const at = a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
   box.value = at + box.value;
   S.replyTo = { m, at };
   renderReplyTo(); bodyChanged();
@@ -745,7 +1413,7 @@ const notUsedPill = () => [t("task.unused"), "bad"];
 function taskStatus(m, agentId) {
   const a = assignment(m.id, agentId);
   if (a?.state === "done") return taskPill("result");
-  if (a?.state === "timeout") return taskPill("timeout");
+  if (a?.state === "timeout" || a?.state === "plan_paused") return taskPill(a.state);
   if (a?.state === "reassigned") {
     const to = S.assignments.find((x) => x.id === a.reassigned_to);
     return [to ? t("task.reassigned.to", { who: botName(to.agent_id) }) : t("task.reassigned"), ""];
@@ -773,12 +1441,14 @@ function cardView(m) {
   const text = m.body ? textView(m) : null;
 
   if (m.type === "task_request") {
+    const spec = ["goal", "done_when"].filter((k) => m.task?.[k]);
+    const body = [spec.length ? el("dl", { class: "brief" }, spec.flatMap((k) => [el("dt", {}, t(`task.${k}`)), el("dd", {}, m.task[k])])) : null, text];
     // Bots that were @mentioned, plus any the channel woke without a mention.
     const ids = [...new Set([...(m.mentioned_agent_ids ?? []),
       ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
       .filter((id) => id !== m.sender_agent_id);
-    if (!ids.length) return card(pill([t("task.nobot"), "bad"]), null, text);
-    return card(ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join(t("list.comma")), text);
+    if (!ids.length) return card(pill([t("task.nobot"), "bad"]), null, ...body);
+    return card(ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join(t("list.comma")), ...body);
   }
   if (m.type === "task_result") {
     const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
@@ -791,24 +1461,45 @@ function cardView(m) {
   // Nothing marks an approval expired when its time passes, so check the time too.
   const status = a.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a.status;
   const when = (at) => date(at, { dateStyle: "short", timeStyle: "short" });
+  const mine = a.approver_ids?.includes(S.session.user.id), named = a.approver_ids?.length;
+  const to = mine ? t("approval.to.you") : named ? t("approval.to.named") : t("approval.to");
   const facts = [
-    a.decided_at ? t("approval.decided", { who: personName(a.decided_by), when: when(a.decided_at) }) : null,
+    a.decided_at ? t(a.status === "rejected" ? "approval.decided.rejected" : "approval.decided", { who: personName(a.decided_by), when: when(a.decided_at) }) : null,
     status === "pending" && a.expires_at ? t("approval.until", { when: when(a.expires_at) }) : null,
-    a.decision_note ? t("approval.note", { note: a.decision_note }) : null,
+    status === "expired" && a.expires_at ? t("approval.ended", { when: when(a.expires_at) }) : null,
+    a.note ? t("approval.note", { note: a.note }) : null,
   ].filter(Boolean);
   const key = `payload|${m.id}`;
   const payload = Object.keys(a.payload ?? {}).length ? el("details", { open: S.openSteps.has(key),
     ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, t("approval.details")), el("pre", {}, JSON.stringify(a.payload, null, 2))) : null;
-  const canAnswer = S.decides && botsHere().some((x) => x.id === m.sender_agent_id);
-  return card(pill(Object.hasOwn(APPROVAL_CLASS, status) ? [t(`approval.${status}`), APPROVAL_CLASS[status]] : [t("approval.unknown"), ""]), t("approval.to"),
-    el("div", { class: "text card-action" }, a.action_summary),
+  return card(pill(Object.hasOwn(APPROVAL_CLASS, status) ? [t(`approval.${status}`), APPROVAL_CLASS[status]] : [t("approval.unknown"), ""]), to,
+    // Requests from before the hub took them have a summary of their own.
+    a.action_summary ? el("div", { class: "text card-action" }, a.action_summary) : null,
     m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload,
-    // The hub can't pass a decision on to a bot yet: the buttons only start a message.
-    status === "pending" && canAnswer ? el("div", { class: "card-decide", role: "group", "aria-label": a.action_summary }, ["yes", "no"].map((x) =>
-      el("button", { type: "button", onclick: () => startReply(m, t(`approval.say.${x}`)) }, t(`approval.say.${x}.button`)))) : null,
-    status === "pending" ? el("div", { class: "card-note" }, t(canAnswer ? "approval.say.note" : "approval.reply", { who: from })) : null);
+    status === "pending" ? (S.decides || mine ? decideView(a, a.action_summary ?? gist(m)) : el("div", { class: "card-note" }, t(named ? "approval.wait.named" : "approval.wait"))) : null);
+}
+// Only the hub says who may decide, and that it happens once: here the buttons
+// just are not offered to others.
+function decideView(a, what) {
+  const note = el("textarea", { rows: 1, maxlength: 2000, placeholder: t("approval.why"), "aria-label": t("approval.why") });
+  const box = el("div", { class: "card-decide", role: "group", "aria-label": what }, note);
+  for (const decision of ["approved", "rejected"]) {
+    box.append(el("button", { type: "button", class: decision === "approved" ? "primary" : "", onclick: async () => {
+      const all = [note, ...box.querySelectorAll("button")];
+      for (const x of all) x.disabled = true;
+      try {
+        await hub(`/owner/approvals/${a.id}/decide`, { decision, note: note.value });
+        toast(t(`approval.done.${decision}`));
+      } catch (err) {
+        toast(t("approval.failed", { why: friendly(err) }));
+        for (const x of all) x.disabled = false; // someone else decided it: the next read draws how
+      }
+      refreshSoon();
+    } }, t(`approval.do.${decision}`)));
+  }
+  return box;
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
 // # headings, lists, tables, web links and @names of bots here. Built from text nodes only,
@@ -824,7 +1515,10 @@ function inline(text, everyone) {
     else if (link) {
       link = all = link.replace(/[.,;:!?)\]]+$/, "");
       node = el("a", { href: link, target: "_blank", rel: "noopener noreferrer nofollow" }, link);
-    } else if (name && ((everyone && name.toLowerCase() === "all") || S.agents.some((a) => a.handle === name)) && !/[\w.]/.test(text[m.index - 1] ?? "")) node = el("span", { class: "at-bot" }, all);
+    } else if (name && !/[\w.]/.test(text[m.index - 1] ?? "")) {
+      const a = S.agents.find((x) => x.handle === name);
+      node = a ? atBot(a, all) : everyone && name.toLowerCase() === "all" ? el("span", { class: "at-bot" }, all) : null;
+    }
     if (!node) continue;
     if (m.index > at) out.push(text.slice(at, m.index));
     out.push(node);
@@ -935,17 +1629,20 @@ function rich(text, everyone) {
   return out;
 }
 // @all means something only when a person writes it.
-const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind === "human"));
+// A decision is told in this page's language; the note is under the hub's first line.
+const saidOf = (m) => m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
+const textView = (m) => el("div", { class: "text" }, rich(saidOf(m), m.sender_kind === "human"));
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
-const NOTICE = { bot_joined: "＋", bot_reconnected: "↻", bot_left: "－" };
+const NOTICE = { bot_joined: "＋", bot_reconnected: "↻", bot_left: "－", bot_rate_paused: "‖", bot_quota_reached: "‖" };
+const PLAN_NOTICE = ["plan_choose_bots", "plan_bots_kept"]; // about a person's plan, not about one bot
 function noticeView(m) {
   const { event, agent_id, handle, display_name } = m.meta ?? {};
   const known = Object.hasOwn(NOTICE, event ?? "");
-  const a = S.agents.find((x) => x.id === agent_id) ?? { handle, display_name };
+  const here = S.agents.find((x) => x.id === agent_id), a = here ?? { handle, display_name };
   return el("li", { class: "notice-line", "data-id": m.id },
-    known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
+    PLAN_NOTICE.includes(event) ? `‖ ${t(`notice.${event}`, { kept: m.meta.kept, date: m.meta.until && planDay(m.meta.until) })}` : known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), here ? pressBot(a, "name-btn", el("b", {}, a.display_name)) : el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
     el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
 }
 const dayOf = (iso) => new Date(iso).toDateString();
@@ -965,7 +1662,145 @@ function emptyView() {
     button(t("empty.nobots.button"), () => openSheet("channel-sheet")));
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.first")), el("p", {}, t("empty.first.help")), button(t("add.title"), openAdd));
 }
+// Beside the name, which opens the same: the keyboard only stops at the name.
+function faceButton(a) {
+  const b = pressBot(a, "face-btn", face(a.handle));
+  b.setAttribute("tabindex", "-1"); b.setAttribute("aria-label", b.title);
+  return b;
+}
 const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
+// ---- a message that comes in while someone is here ----
+// It moves into place and makes a sound (sound.js). What was there already does
+// neither: not when a channel is opened, nor what is read after a time away.
+const NO_GAP = 90000; // while someone looks, everything is read again well within this time
+// channel, latest: what the last read showed. at: when it began. live: nothing was
+// missed since then, because the connection was up all the time.
+const follow = { channel: null, latest: false, at: 0, live: false };
+const arriving = new Map(); // message id -> { start, li, moves }, while it moves into place
+function noteArrivals(ch, at, messages, began, up) {
+  const { channel, latest, at: before, live } = follow, first = S.messages[0]?.created_at ?? "";
+  Object.assign(follow, { channel: ch, latest: !at, at: began, live: up && !S.downSince });
+  if (channel !== ch || !latest || at || !(began - before < NO_GAP || (document.hidden && live))) return;
+  const had = new Set(S.messages.map((m) => m.id));
+  const fresh = messages.filter((m) => !had.has(m.id) && m.created_at >= first);
+  for (const m of fresh) arriving.set(m.id, { start: 0, li: null, moves: [] });
+  const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
+  const heard = fresh.filter((m) => m.sender_kind !== "system" && !mine(m));
+  if (!heard.length) return;
+  pleased(heard);
+  window.dispatchEvent(new Event("botdle:message"));
+  // For a screen reader. Not the list itself: it is drawn again at every new status.
+  $("arrived").textContent = heard.length > 1 ? t("arrived.many", { n: heard.length }) : t("arrived.one", { who: senderName(heard[0]), text: gist(heard[0]) });
+}
+// A bot is pleased when it has answered: it smiles, and hops once its message is there.
+function pleased(heard) {
+  const bots = new Set(heard.map((m) => S.agents.find((a) => a.id === m.sender_agent_id)?.handle).filter(Boolean));
+  for (const handle of [...bots].slice(-2)) {
+    smile(handle, 2200);
+    setTimeout(() => hop([...document.querySelectorAll("#messages .msg:not(.cont) .avatar .face")].findLast((f) => f.dataset.bot === handle)), 360);
+  }
+}
+const calm = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const MOVE = 260, WAIT = 40, STEP = 60, GLIDE = 200; // ms: a message, before the first one, between two, the rows above
+const OUT = "cubic-bezier(.22, 1, .36, 1)"; // quick at first, then soft, without a bounce: there can be many in a day
+let glides = []; // the rows above, making room
+const settle = () => { for (const g of glides) g.cancel(); glides = []; };
+// The rows above go up smoothly (`last` was the last of them, at the height `was`),
+// then the message comes up out of the corner it is said from. A row can be drawn
+// again meanwhile (a new status under it): the new one goes on where the old one was.
+function moveIn(ol, last, was) {
+  const now = performance.now(), rows = [...ol.children];
+  if (calm() || !ol.animate) { arriving.clear(); return; }
+  let turn = 0, isNew = false;
+  for (const [id, a] of arriving) {
+    if (a.start && now - a.start > MOVE) { arriving.delete(id); continue; }
+    const li = rows.find((x) => x.dataset.id === id);
+    if (!li) { arriving.delete(id); continue; }
+    if (!a.start) { a.start = now + WAIT + STEP * Math.min(turn++, 3); isNew = true; }
+    if (li === a.li) continue;
+    for (const m of a.moves) m.cancel();
+    const move = (n, frames) => { const m = n.animate(frames, { duration: MOVE, easing: OUT, fill: "backwards", delay: a.start - now }); a.moves.push(m); };
+    a.li = li; a.moves = [];
+    if (li.classList.contains("notice-line")) { move(li, [{ opacity: 0 }, { opacity: 1 }]); continue; }
+    const corner = li.classList.contains("me") ? "100% 100%" : "0 0";
+    for (const part of li.children) {
+      if (part.classList.contains("avatar")) move(part, [{ opacity: 0 }, { opacity: 1 }]);
+      else move(part, [{ opacity: 0, transform: "translateY(12px) scale(.96)", transformOrigin: corner }, { opacity: 1, transform: "none", transformOrigin: corner }]);
+    }
+  }
+  if (!isNew || !last) return;
+  settle();
+  const is = rows.find((x) => x.dataset.id === last)?.getBoundingClientRect().top, by = Math.min(was - is, 160);
+  if (!(by > 1)) return;
+  const { top, bottom } = ol.getBoundingClientRect();
+  for (const li of rows) {
+    if (arriving.has(li.dataset.id)) break;
+    const box = li.getBoundingClientRect();
+    if (box.bottom + by > top && box.top < bottom) glides.push(li.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: GLIDE, easing: OUT }));
+  }
+}
+// ---- a bot that connects for the first time ----
+// Until then its eyes are closed. Now it jumps up, gets its colour, opens its eyes
+// and lands with one ring around it. The first bot of your own also brings a
+// handful of coloured pieces. Once for each bot: not when it connects again, nor
+// when the page is loaded. While nobody looks (the phone shows the app where the
+// text is being pasted) it waits until the page is back.
+const newcomers = new Map(); // agent id -> { first, party }: is it here for the first time, and the first of your own; until it was shown
+const OPEN = 170, LAND = 440, PIECES = 9; // ms: when its eyes open, when it is back on the ground
+// The colour a face has asleep, whatever it is drawn like.
+function sleepColour(f) {
+  f.classList.add("asleep");
+  const colour = getComputedStyle(f).getPropertyValue("--c").trim();
+  f.classList.remove("asleep");
+  return colour;
+}
+// steps: [ms, style], all from the same moment, so the parts stay together.
+const act = (n, steps, easing) => n.animate(steps.map(([ms, style]) => ({ ...style, offset: ms / steps.at(-1)[0] })), { duration: steps.at(-1)[0], fill: "backwards", easing });
+// from: where its sleeping face was on the screen. rest: what is said beside it, one
+// after the other; a button among it works from the start. All of it within a second.
+function wake(f, { from, rest = [], party }) {
+  if (calm() || !f.animate) return;
+  const is = f.getBoundingClientRect(), size = is.width, up = size / 6, small = from?.width ? from.width / size : 1;
+  const there = from?.width ? `${from.left + from.width / 2 - is.left - size / 2}px ${from.bottom - is.bottom}px` : "0 0";
+  const sized = (x, y) => `${small * x} ${small * y}`, foot = { transformOrigin: "50% 100%" };
+  act(f, [[0, { ...foot, translate: there, scale: sized(1, 1), easing: "ease-in-out" }], [100, { ...foot, translate: there, scale: sized(1.1, .84), easing: OUT }],
+    [300, { ...foot, translate: `0 ${-up}px`, scale: ".95 1.07", easing: "ease-in" }], [LAND, { ...foot, translate: "0 0", scale: "1.1 .88", easing: "ease-out" }],
+    [LAND + 150, { ...foot, translate: "0 0", scale: "1 1" }]]);
+  const eyes = f.querySelector(".fa-eyes"), own = getComputedStyle(f).getPropertyValue("--c").trim(), asleep = sleepColour(f); // no eyes: a picture of its own
+  if (own && asleep) act(f, [[0, { "--c": asleep }], [100, { "--c": asleep }], [280, { "--c": own }]]);
+  // Its closed eyes open, and blink once when it is all over.
+  if (eyes) {
+    f.classList.add("shut"); setTimeout(() => f.classList.remove("shut"), OPEN);
+    act(eyes, [[0, { scale: "1 .12" }], [OPEN, { scale: "1 .12" }], [270, { scale: "1 1.12" }], [350, { scale: "1 1" }], [840, { scale: "1 1" }], [900, { scale: "1.1 .1" }], [980, { scale: "1 1" }]]);
+  }
+  const dot = f.querySelector(".dot");
+  if (dot) act(dot, [[0, { scale: "0" }], [LAND, { scale: "0" }], [LAND + 100, { scale: "1.35" }], [LAND + 200, { scale: "1" }]]);
+  const extra = (cls, steps) => { const n = el("span", { class: cls }); f.append(n); act(n, steps).onfinish = () => n.remove(); };
+  extra("ring", [[0, { opacity: 0, scale: "1" }], [LAND - 20, { opacity: 0, scale: "1", easing: "step-end" }], [LAND, { opacity: .7, scale: "1", easing: OUT }], [LAND + 500, { opacity: 0, scale: "1.8" }]]);
+  // Close around its head, so that they never cover what is said below.
+  if (party) for (let i = 0; i < PIECES; i++) {
+    const angle = (-165 + i * 150 / (PIECES - 1)) * Math.PI / 180, far = size * (i % 2 ? .8 : 1.02), x = Math.cos(angle) * far, y = Math.sin(angle) * far * .9, turn = (i % 3 - 1) * 160 + 50;
+    const edge = { translate: `${x * .6}px ${y * .6}px`, scale: ".4", rotate: "0deg" }; // out from behind the face
+    extra(`piece f${i % 8}`, [[0, { opacity: 0, ...edge }], [LAND - 20, { opacity: 0, ...edge, easing: "step-end" }], [LAND, { opacity: 1, ...edge, easing: "cubic-bezier(.2, .7, .4, 1)" }],
+      [LAND + 340, { opacity: 1, translate: `${x}px ${y}px`, scale: "1", rotate: `${turn * .6}deg`, easing: "cubic-bezier(.4, 0, .8, .6)" }], [LAND + 840, { opacity: 0, translate: `${x * 1.1}px ${y + size * .4}px`, scale: ".9", rotate: `${turn}deg` }]]);
+  }
+  rest.forEach((n, i) => act(n, [[0, { opacity: 0, translate: "0 10px" }], [260 + i * 50, { opacity: 0, translate: "0 10px", easing: OUT }], [430 + i * 50, { opacity: 1, translate: "0 0" }]]));
+}
+function greetNew() {
+  if (!newcomers.size || document.hidden) return;
+  const here = [...newcomers].map(([id, how]) => ({ bot: S.agents.find((a) => a.id === id), ...how })).filter((x) => x.bot);
+  newcomers.clear();
+  const box = $("connect-status"), inSheet = (x) => $("add-sheet").open && !$("add-code").hidden && x.bot.handle === S.connect?.handle; // the sheet says it for its bot
+  const said = here.find(inSheet), others = here.filter((x) => !inSheet(x));
+  if (said?.first && box.classList.contains("ok")) wake(box.querySelector(".face"), { from: renderConnectStatus.was, rest: [...box.children].slice(1), party: said.party });
+  if (others.length) {
+    const woken = others.filter((x) => x.first).slice(0, 3).map((x) => ({ f: face(x.bot.handle, botHealth(x.bot)), party: x.party }));
+    toast(t("add.online", { who: others.map((x) => `@${x.bot.handle}`).join(t("list.comma")) }), woken.length ? 5000 : 3500);
+    $("toast").prepend(...woken.map((x) => x.f));
+    for (const { f, party } of woken) wake(f, { party });
+  }
+  if (here.some((x) => x.first)) window.dispatchEvent(new Event("botdle:joined"));
+}
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
 async function toLatest() {
   if (S.at) { S.at = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
@@ -1011,7 +1846,9 @@ function renderMessages() {
   // Go down with a new message, or with one that grows while you are right at
   // the bottom. Everywhere else what you read stays where it is.
   const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  if (!atBottom) settle();
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
+  const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
   // Only bots coming and going so far: still say how to start.
   const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
   let last = null, above = null; // above: the last message that is no notice
@@ -1031,10 +1868,10 @@ function renderMessages() {
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
     const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
-      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : face(agent?.handle ?? gone?.display_name, agent ? undefined : { cls: "", online: false })),
+      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false })),
       el("div", { class: "msg-head" },
-        el("span", { class: "who" }, m.sender_kind === "human" ? t(me ? "you" : "member") : agent ? agent.display_name : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
-        agent ? [" ", el("span", { class: "at" }, `@${agent.handle}`)] : null,
+        agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
+          : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
       quote,
@@ -1048,10 +1885,18 @@ function renderMessages() {
     rows.push(li);
   }
   if (empty) rows.push(empty);
+  const busy = typingRow();
+  if (busy) rows.push(busy);
   putRows(ol, rows);
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
-  if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) { toBottom(); renderMessages.first = false; return; }
+  if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
+    toBottom(); renderMessages.first = false;
+    if (arriving.size) moveIn(ol, end?.dataset.id, was);
+    return;
+  }
+  // Someone reads further up: only the button that leads down shows it.
+  if (arriving.size) { arriving.clear(); if (!calm()) $("to-latest").animate?.([{ transform: "none" }, { transform: "translateY(-5px)", offset: .35 }, { transform: "none" }], { duration: 300, easing: "ease-out" }); }
   for (const [id, top] of seen) {
     const li = [...ol.children].find((x) => x.dataset.id === id);
     if (!li) continue; // gone: hold on to the next one
@@ -1349,8 +2194,8 @@ function decodeText(bytes, cut) {
 }
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=2", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=2", errors: ["old", "invalid", "big"] },
+  pdf: { src: "pdf-view.html?v=3", errors: ["password", "invalid"] },
+  office: { src: "office-view.html?v=3", errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
@@ -1411,6 +2256,7 @@ function renderFiles() {
   if (opened?.file && !S.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = $("attach-list");
   box.hidden = !S.files.length;
+  if (!S.files.length) say($("attach-said"), () => ""); // sent or taken out
   renderSend();
   const picked = () => S.files.filter((f) => kindOf(storedType(f), f.name) === "image").map((f) => ({ name: f.name, size: f.size, kind: "image", file: f }));
   box.replaceChildren(...S.files.map((f) => {
@@ -1427,17 +2273,136 @@ function renderFiles() {
         onclick: () => { S.files = S.files.filter((x) => x !== f); renderFiles(); } }, "×"));
   }));
 }
-function addFiles(list) {
+// `why`: refusals there already are; one toast says them all, a line each.
+function addFiles(list, refocus = true, why = []) {
+  const added = [];
   for (const f of list) {
     const lim = ATTACH_LIMIT[storedType(f)];
-    if (BLOCKED_EXT.has(extOf(f.name))) { toast(t("file.program", { name: f.name })); continue; }
-    if (!f.size) { toast(t("file.empty", { name: f.name })); continue; }
-    if (f.size > lim) { toast(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
-    if (S.files.length >= 10) { toast(t("file.toomany")); break; }
-    S.files.push(f);
+    if (BLOCKED_EXT.has(extOf(f.name))) { why.push(t("file.program", { name: f.name })); continue; }
+    if (!f.size) { why.push(t("file.empty", { name: f.name })); continue; }
+    if (f.size > lim) { why.push(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
+    if (S.files.length >= 10) { why.push(t("file.toomany")); break; }
+    S.files.push(f); added.push(f.name);
   }
+  if (why.length) toast(why.join("\n"), 3500 + 1500 * (why.length - 1));
   renderFiles();
+  if (!added.length) return;
+  const n = S.files.length;
+  say($("attach-said"), () => t("attach.said", { names: added.join(t("list.comma")), n }));
+  if (refocus) $("body").focus();
 }
+
+// Pasting and dragging files in. Both end in addFiles, like the paperclip.
+const canAttach = () => !!(S.session && !$("app").hidden && S.channelId && !document.querySelector(MODAL) && !layout.drawer);
+const inField = (n) => !!n.closest?.("input:not([type=file]), textarea, select, [contenteditable]:not([contenteditable=false])");
+// The files and the folders of a paste or a drop. Items only last as long as the event.
+function taken(data) {
+  const files = [], folders = [];
+  const items = [...data.items ?? []].filter((i) => i.kind === "file");
+  for (const i of items) {
+    const entry = i.webkitGetAsEntry?.(), f = i.getAsFile();
+    if (entry?.isDirectory) folders.push(entry.name);
+    else if (f) files.push(f);
+  }
+  return { files: items.length ? files : [...data.files ?? []], folders };
+}
+function attach({ files, folders }) {
+  addFiles(files, true, folders.length ? [t("file.folder", { name: folders.join(t("list.comma")) })] : []);
+}
+// A picture the browser made a File of has a made-up name (Firefox 163+: a random one).
+const browserMade = (f) => f.type.startsWith("image/") && (!f.name || /^image(_[0-9a-f]{16})?\.\w+$/i.test(f.name));
+// Those get a name that starts with the time: a tile only shows how a name begins.
+function named(files) {
+  const used = new Set([...S.files, ...files.filter((f) => !browserMade(f))].map((f) => f.name));
+  const d = new Date(), two = (n) => String(n).padStart(2, "0");
+  const at = `${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`, day = `image-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  return files.map((f) => {
+    if (!browserMade(f)) return f;
+    const ext = (SAME_TYPE[f.type] ?? f.type).slice("image/".length).replace(/\+.*/, "").replace("jpeg", "jpg");
+    let name = `${at}-${day}.${ext}`;
+    for (let n = 2; used.has(name); n++) name = `${at}-${n}-${day}.${ext}`;
+    used.add(name);
+    return new File([f], name, { type: f.type, lastModified: f.lastModified });
+  });
+}
+// Excel, Word and web pages put a picture beside the text that was copied: then
+// the text is what is meant. True when the text only says which files these are.
+function onlyTheFiles(data, files) {
+  const text = data.getData("text/plain").trim(); // nbsp is trimmed too
+  if (!text) return true;
+  const names = files.map((f) => f.name);
+  if (text.split(/[\r\n]+/).every((line) => names.includes(line.trim()))) return true;
+  if (text === data.getData("text/uri-list").trim()) return true;
+  const page = new DOMParser().parseFromString(data.getData("text/html"), "text/html"); // read, never put in the page
+  const images = page.querySelectorAll("img");
+  return images.length === 1 && !page.querySelector("table") && !page.body.textContent.trim() && images[0].getAttribute("src") === text;
+}
+document.addEventListener("paste", (e) => {
+  const data = e.clipboardData;
+  if (!data || e.defaultPrevented || !canAttach() || (e.target !== $("body") && inField(e.target))) return;
+  const got = taken(data);
+  if (!got.folders.length && !(got.files.length && (got.files.some((f) => !browserMade(f)) || onlyTheFiles(data, got.files)))) return;
+  e.preventDefault();
+  attach({ ...got, files: named(got.files) });
+});
+// For iOS Safari, which offers no Paste on a text box when there is only a picture.
+$("paste-btn").addEventListener("click", async () => {
+  const channel = S.channelId, files = [];
+  try {
+    for (const item of await navigator.clipboard.read()) { // at once: it needs the press
+      const type = item.types.includes("image/png") ? "image/png" : item.types.find((x) => x.startsWith("image/"));
+      if (type) files.push(new File([await item.getType(type)], "", { type }));
+    }
+  } catch { toast(t("paste.failed")); return; }
+  if (!canAttach() || S.channelId !== channel) return; // gone elsewhere while it was read
+  if (!files.length) { toast(t("paste.none")); return; }
+  addFiles(named(files), !touch);
+});
+// A drag of files from outside: not of something on this page, and not a
+// picture out of another tab, which comes with its HTML.
+let ownDrag = false, leaving = 0;
+function dropNote(on) {
+  const note = $("drop-note");
+  if (note.hidden !== on) return; // only a change, or it flickers
+  if (on) $("drop-text").textContent = t("drop.note", { channel: channelName() });
+  note.hidden = !on;
+}
+function dragGone() {
+  clearTimeout(leaving);
+  dropNote(false);
+  document.body.classList.remove("file-drag");
+}
+function fileDrag(e) {
+  const types = [...e.dataTransfer?.types ?? []];
+  if (ownDrag || !types.includes("Files")) return;
+  clearTimeout(leaving);
+  document.body.classList.add("file-drag"); // the frames let the drag through to here
+  const picture = types.includes("text/html"), here = !picture && $("channel").contains(e.target) && canAttach();
+  dropNote(here);
+  if (picture && inField(e.target)) return;
+  e.preventDefault(); // or the browser opens the file
+  e.dataTransfer.dropEffect = here ? "copy" : "none";
+}
+for (const type of ["dragenter", "dragover"]) document.addEventListener(type, fileDrag);
+document.addEventListener("dragleave", (e) => {
+  if (e.relatedTarget) return; // still on the page: where it went to decides
+  if (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) { dragGone(); return; }
+  clearTimeout(leaving); leaving = setTimeout(dragGone, 600); // old Safari never says where it went
+});
+document.addEventListener("drop", (e) => {
+  const own = ownDrag, types = [...e.dataTransfer?.types ?? []];
+  ownDrag = false;
+  dragGone();
+  if (own || !types.includes("Files")) return;
+  if (types.includes("text/html")) { if (!inField(e.target)) e.preventDefault(); return; }
+  e.preventDefault();
+  if ($("channel").contains(e.target) && canAttach()) attach(taken(e.dataTransfer));
+});
+document.addEventListener("dragstart", (e) => { ownDrag = !e.defaultPrevented; });
+document.addEventListener("dragend", () => { ownDrag = false; dragGone(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") dragGone(); });
+// None come during a drag, so one of these says it is over.
+document.addEventListener("pointermove", () => { ownDrag = false; if (document.body.classList.contains("file-drag")) dragGone(); });
 function renderConnectChannels() {
   const box = $("connect-channels");
   const had = box.children.length > 0;
@@ -1450,42 +2415,59 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
 // ---------------------------------------------------------------------------
-// Put new connections in place; say so when a bot came online for the first
-// time, wherever the person is on the page.
+// Put new connections in place; say so when one came online for the first time,
+// wherever the person is on the page (greetNew, once this is drawn).
 function setConnectors(connectors) {
-  const started = new Set(S.connectors.filter(hasStarted).map((c) => c.id));
+  const before = S.connectors.filter(hasStarted), started = new Set(before.map((c) => c.id));
   const fresh = S.sig ? connectors.filter((c) => c.status !== "revoked" && hasStarted(c) && !started.has(c.id)) : [];
   S.connectors = connectors;
-  const names = [...new Set(fresh.map((c) => S.agents.find((a) => a.id === c.agent_id)?.handle))]
-    .filter((h) => h && !($("add-sheet").open && h === S.connect?.handle)); // the add sheet already says it for its bot
-  if (names.length) toast(t("add.online", { who: names.map((h) => `@${h}`).join(t("list.comma")) }));
+  // A bot that was here before only has a new connection: it doesn't wake up again.
+  // Of several that come at once, one is the first of your own.
+  let none = !before.some((c) => !isHosted(c));
+  for (const c of fresh) {
+    if (newcomers.get(c.agent_id)?.first) continue;
+    const party = none && !isHosted(c);
+    if (party) none = false;
+    newcomers.set(c.agent_id, { first: !before.some((x) => x.agent_id === c.agent_id), party });
+  }
+}
+const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
+// `icon` is there from 20261224130200_bot_icons. A page that is published before
+// that is applied goes on without it, instead of not opening at all.
+async function loadAgents(ws) {
+  const read = (what) => sb.from("agents").select(what).eq("workspace_id", ws).order("handle");
+  const r = await read("*,icon");
+  return must(r.error?.code === "42703" ? await read("*") : r);
 }
 async function loadWorkspace() {
   const ws = S.workspace.id;
-  const [channels, agents, connectors] = await Promise.all([
+  const [channels, agents, people, connectors] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
-    sb.from("agents").select("*").eq("workspace_id", ws).order("handle").then(must),
+    loadAgents(ws),
+    // Only names: without them the page still works, with those it had.
+    readPeople(ws).catch((e) => { console.error(e); return S.people; }),
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
-  Object.assign(S, { channels,
+  Object.assign(S, { channels, people,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
   if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); shutViewer(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
+  bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
 // than 50 after it, that is among the latest 100 anyway. `from`: all since then,
 // but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
-const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,created_at";
+const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at";
 async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
@@ -1520,13 +2502,14 @@ async function readReactions(ch, messages) {
 }
 async function loadChannel() {
   if (!S.channelId) return;
-  const ch = S.channelId, wanted = S.at;
+  const ch = S.channelId, wanted = S.at, began = Date.now(), up = !S.downSince;
   // New messages push the oldest out of the latest 100. While you read further up
   // it reads from the oldest one shown, until you are back at the bottom.
   const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
   const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
     readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
+    ($("channel-sheet").open || $("bot-card").open) && loadAbout().catch(console.error),
   ]);
   const since = messages[0]?.created_at ?? new Date().toISOString();
   const [quoted, log, deliveries, assignments, reactions] = await Promise.all([
@@ -1540,26 +2523,190 @@ async function loadChannel() {
   ]);
   const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
   const approvals = asks.length ? await sb.from("approvals")
-    .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
+    .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids")
     .in("request_message_id", asks).then(must) : [];
   const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
+  noteArrivals(ch, at, messages, began, up);
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions });
 }
-// Approval requests are for the workspace's owner and admins.
+// The brief and the roster: only read while the channel's settings or a bot's card are open.
+async function loadAbout() {
+  const channel = S.channelId;
+  const [[brief], roster, admin, usage] = await Promise.all([
+    sb.from("channel_briefs").select("*").eq("channel_id", channel).then(must),
+    sb.rpc("channel_roster", { p_channel_id: channel }).then(must),
+    mayDecide(),
+    sb.rpc("channel_usage", { p_channel_id: channel }).then((r) => r.data), // the rest shows without it
+  ]);
+  if (S.channelId === channel) { S.about = { channel, brief, roster, admin, usage }; cardWhy = null; }
+}
+// The workspace's owner and admins decide approval requests, besides whom one names.
 async function mayDecide() {
   if (S.workspace.owner_id === S.session.user.id) return true;
   try {
     const [me] = must(await sb.from("workspace_members").select("role").eq("workspace_id", S.workspace.id).eq("user_id", S.session.user.id));
     return ["owner", "admin"].includes(me?.role);
-  } catch { return false; } // the card then says to answer with a message
+  } catch { return false; }
+}
+// ---- the audit log ----
+// Read straight from the table, newest first: Row Level Security gives rows to
+// the workspace's owner and admins only, and lets nobody change them.
+const AUDIT_PAGE = 50;
+const AUDIT_KINDS = {
+  members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  bots: ["agent.renamed", "agent.face_changed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
+  connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
+    "connector.connected", "connector.disconnected", "connector.revoked"],
+  channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
+  tasks: ["task.reassigned"],
+  approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
+};
+const audit = { rows: [], people: [], run: 0, busy: false };
+function auditPerson(id) {
+  if (id === S.session.user.id) return t("you");
+  const p = audit.people.find((x) => x.user_id === id), short = String(id).slice(0, 8);
+  if (!p?.name) return t("audit.someone", { id: short });
+  return audit.people.some((x) => x !== p && x.name === p.name) ? `${p.name} (${short})` : p.name;
+}
+const auditChannel = (id) => { const c = S.channels.find((x) => x.id === id); return c ? `#${c.name}` : t("audit.nochannel"); };
+const auditRole = (r) => ["owner", "admin", "member"].includes(r) ? t(`audit.role.${r}`) : String(r);
+function auditActor(e) {
+  if (e.actor_kind === "human") return e.actor_user_id ? auditPerson(e.actor_user_id) : t("audit.noaccount");
+  return e.actor_agent_id ? botName(e.actor_agent_id) : t("audit.system");
+}
+function auditTarget({ target_type: type, target_id: id }) {
+  if (type === "user") return auditPerson(id);
+  if (type === "agent") return botName(id);
+  if (type === "channel") return auditChannel(id);
+  return ""; // an id that says nothing to people; it is in the entry itself
+}
+const auditAsked = (x) => ({ by: x.requested_by_agent_id ? botName(x.requested_by_agent_id) : x.requested_by_user_id ? auditPerson(x.requested_by_user_id) : t("audit.noaccount"),
+  channel: auditChannel(x.channel_id) });
+// What happened, as a key and its values. What people wrote (a brief, a duty, a
+// reason) is not repeated here: it is in the entry itself, one press further.
+const AUDIT_SAYS = {
+  "workspace.bootstrapped": () => ["audit.is.created"],
+  "member.role_changed": (e, x) => ["audit.is.role", { whom: auditTarget(e), from: auditRole(x.from), to: auditRole(x.to) }],
+  "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
+  "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
+  "agent.renamed": (e, x) => ["audit.is.renamed.bot", { name: x.to }],
+  "agent.face_changed": () => ["audit.is.face"],
+  "pairing.approved": () => ["audit.is.approved"],
+  "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
+  "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
+  "connector.token_reissued": () => ["audit.is.reissued"],
+  "connector.connected": () => ["audit.is.online"],
+  "connector.disconnected": () => ["audit.is.offline"],
+  "connector.revoked": () => ["audit.is.revoked"],
+  "agent.deleted": (e, x) => ["audit.is.deleted", { bot: x.handle ? `@${x.handle}` : botName(e.actor_agent_id) }],
+  "agent.human_only_changed": (e, x) => [x.human_only ? "audit.is.humanonly" : "audit.is.anyone"],
+  "agent.duty_changed": (e, x) => x.channel_id ? ["audit.is.duty.here", { channel: auditChannel(x.channel_id) }] : ["audit.is.duty"],
+  "agent.permission_changed": (e, x) => [x.allowed ? "audit.is.allowed" : "audit.is.blocked", {
+    what: ["wake_bots", "create_tasks", "attach_files"].includes(x.action) ? t(`guard.${x.action}`) : x.action,
+    where: x.channel_id ? auditChannel(x.channel_id) : t(x.layer === "bot_owner" ? "audit.side.owner" : "audit.side.workspace") }],
+  "channel.brief_changed": (e, x) => x.version && Array.isArray(x.changed)
+    ? ["audit.is.brief", { channel: auditTarget(e), version: x.version, what: x.changed.map((k) => Object.hasOwn(BRIEF, k) ? t(`brief.${k}`) : k).join(t("list.comma")) }]
+    : ["audit.is.brief.plain", { channel: auditTarget(e) }],
+  "channel.paused": (e) => ["audit.is.paused", { channel: auditTarget(e) }],
+  "channel.resumed": (e) => ["audit.is.resumed", { channel: auditTarget(e) }],
+  "channel.daily_budget_changed": (e, x) => x.to ? ["audit.is.budget", { channel: auditTarget(e), n: x.to }] : ["audit.is.budget.none", { channel: auditTarget(e) }],
+  "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
+  "approval.requested": (e, x) => ["audit.is.asked", { channel: auditChannel(x.channel_id) }],
+  "approval.cancelled": (e, x) => ["audit.is.withdrawn", { channel: auditChannel(x.channel_id) }],
+  "approval.approved": (e, x) => ["audit.is.agreed", auditAsked(x)],
+  "approval.rejected": (e, x) => ["audit.is.refused", auditAsked(x)],
+};
+function auditSentence(e) {
+  const target = auditTarget(e);
+  // A kind that is newer than this page still says who, what and whom.
+  const [key, values] = Object.hasOwn(AUDIT_SAYS, e.action) ? AUDIT_SAYS[e.action](e, e.detail ?? {})
+    : [target ? "audit.is.other" : "audit.is.other.plain", { action: e.action, target }];
+  const named = { who: auditActor(e), bot: botName(e.actor_agent_id), ...values };
+  return parts(key, Object.fromEntries(Object.entries(named).map(([k, v]) => [k, ["version", "what", "action"].includes(k) ? String(v) : el("b", {}, v)])));
+}
+const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted small" }, date(e.at, { dateStyle: "medium", timeStyle: "short" })),
+  el("p", { class: "audit-what" }, auditSentence(e)),
+  el("details", {}, el("summary", {}, t("audit.raw")), el("pre", {}, JSON.stringify(e, null, 2))));
+function renderAuditFilters() {
+  const option = (value, text) => el("option", { value }, text);
+  const fill = (id, ...kids) => { const was = $(id).value; $(id).replaceChildren(...kids); $(id).value = was; if ($(id).selectedIndex < 0) $(id).value = ""; };
+  fill("audit-kind", option("", t("audit.all")),
+    ...Object.entries(AUDIT_KINDS).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
+    option("other", t("audit.kind.other")));
+  const label = (p) => p.role ? auditPerson(p.user_id) : t("audit.former", { who: auditPerson(p.user_id) });
+  fill("audit-person", option("", t("audit.all")), ...audit.people.map((p) => option(p.user_id, label(p))));
+}
+function auditQuery() {
+  let q = sb.from("audit_log").select("id,at,actor_kind,actor_user_id,actor_agent_id,actor_connector_id,action,target_type,target_id,detail").eq("workspace_id", S.workspace.id);
+  const kind = $("audit-kind").value, person = $("audit-person").value;
+  // A day is the person's own, from midnight to midnight.
+  const midnight = (id, days) => { const [y, m, d] = $(id).value.split("-").map(Number); return new Date(y, m - 1, d + days).toISOString(); };
+  if (kind === "other") q = q.not("action", "in", `(${Object.values(AUDIT_KINDS).flat().join(",")})`);
+  else if (kind) q = q.eq("action", kind);
+  if (person) q = q.or(`actor_user_id.eq.${person},and(target_type.eq.user,target_id.eq.${person})`);
+  if ($("audit-from").value) q = q.gte("at", midnight("audit-from", 0));
+  if ($("audit-to").value) q = q.lt("at", midnight("audit-to", 1));
+  return q;
+}
+// Starts a read; only the last one started counts.
+function startAudit(more) {
+  audit.busy = true;
+  if (!more) { audit.rows = []; $("audit-list").replaceChildren(); $("audit-more").hidden = true; }
+  say($("audit-note"), () => t("loading"));
+  return ++audit.run;
+}
+async function auditPeople() {
+  try {
+    const people = await sb.rpc("audit_people", { p_workspace_id: S.workspace.id }).then(must);
+    return people.sort((a, b) => !a.name - !b.name || String(a.name).localeCompare(String(b.name)));
+  } catch (err) {
+    // For who is no admin anymore the log would look empty. Without names it can still be read.
+    if (/owner or admin required/.test(err.message)) throw err;
+    console.error(err);
+    return [];
+  }
+}
+// The first page with the names, or the page after what is shown.
+async function loadAudit(more = false) {
+  if (more && audit.busy) return;
+  const run = startAudit(more);
+  try {
+    let q = auditQuery();
+    if (more) q = q.lt("id", audit.rows.at(-1).id);
+    const [rows, people] = await Promise.all([q.order("id", { ascending: false }).limit(AUDIT_PAGE + 1).then(must), more ? audit.people : auditPeople()]);
+    if (run !== audit.run) return;
+    // The filters are only drawn again for other names, not under someone's finger.
+    const others = JSON.stringify(people) !== JSON.stringify(audit.people);
+    audit.people = people;
+    if (others) renderAuditFilters();
+    const page = rows.slice(0, AUDIT_PAGE);
+    audit.rows.push(...page);
+    $("audit-list").append(...page.map(auditRow));
+    $("audit-more").hidden = rows.length <= AUDIT_PAGE;
+    say($("audit-note"), () => audit.rows.length ? "" : t("audit.none"));
+  } catch (err) {
+    if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
+  } finally { if (run === audit.run) audit.busy = false; }
+}
+function openAudit() {
+  closeMenu();
+  if (!$("audit-kind").options.length) renderAuditFilters(); // also when nothing can be read
+  openSheet("audit-sheet"); loadAudit();
+}
+function clearAudit() {
+  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false });
+  for (const id of ["list", "kind", "person"]) $(`audit-${id}`).replaceChildren();
 }
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
+  // A bot that has gone quiet leaves the row of dots without anything new to read.
+  const atWork = botsAtWork().map((a) => a.id).join();
+  if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -1581,7 +2728,10 @@ async function readNow() {
     await loadChannel();
     redraw();
     ensureUrls();
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    console.error(e);
+    S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+  }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
   pendingRead.startedAt = 0;
   if (pendingRead.wanted) refreshSoon();
@@ -1599,6 +2749,7 @@ function subscribe() {
   const ch = S.channelId, ws = S.workspace.id;
   S.subscribedAt = Date.now();
   S.downSince ||= S.subscribedAt;
+  follow.live = false;
   // A new name every time: leaving the old subscription must not take a new
   // one of the same name with it.
   const sub = sb.channel(`botdle-${ch}-${crypto.randomUUID()}`);
@@ -1609,26 +2760,35 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
     .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
+    // Deletes don't pass a filter; the timed read in tick() finds those.
+    .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     .subscribe((status) => {
       if (S.realtime !== sub) return; // replaced meanwhile
-      if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); console.warn("realtime:", status); return; }
+      if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", status); return; }
       // Up, for the first time or again: read what happened while it was not.
       S.downSince = 0;
       refreshSoon(true);
     });
 }
 // Every 5 seconds while the page is visible: let health go stale on time (a
-// bot that stops sends nothing), read everything every 15 seconds for what is
-// not pushed, and start over when the live connection stays down.
+// bot that stops sends nothing), read everything once a minute for what is not
+// pushed (every 15 seconds while the live connection is down), and start over
+// when it stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
+  if (Date.now() - S.planAt >= 300000) loadPlan(); else renderPlan(); // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
-  if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
+  if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
+  else {
+    if (pendingRead.wanted) refreshSoon(); // it was held by a read that hangs
+    redraw();
+  }
 }
 // `at`: open it at the messages from around then.
 async function openChannel(id, at = null) {
   if (id !== S.channelId) { endReply(); shutViewer(); } // a reply stays in its channel, and so does a file
   S.channelId = id;
+  bringBack();
   S.at = at;
   renderMessages.first = !at;
   closeEmoji();
@@ -1719,6 +2879,7 @@ const ACTIONS = [
   { id: "add", icon: "plus", button: "add-open", label: () => t("add.title"), words: () => inLocales("add.title") + inLocales("search.words.add"), common: true },
   { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
+  { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
   { id: "signout", icon: "out", button: "signout", label: () => t("side.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
 ];
 // Latin letters count from the start of a word ("age" is not in "language").
@@ -1797,9 +2958,9 @@ function shortWhen(iso) {
   return date(iso, new Date(iso).getFullYear() === new Date().getFullYear() ? { month: "numeric", day: "numeric" } : { dateStyle: "short" });
 }
 function senderFace(m) {
-  if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : t("member.letter"));
+  if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : personLetter(m.sender_user_id));
   const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
-  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
+  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false }, a ?? gone);
 }
 // A bot by the name it has in the chat, not by its @.
 function hitSender(m) {
@@ -1876,13 +3037,31 @@ function searchShortcut(e) {
 // ---------------------------------------------------------------------------
 // actions
 // ---------------------------------------------------------------------------
+const tooMany = () => t("file.over", { n: S.files.length, over: S.files.length - 10 });
+// Puts what failed to go from this channel back in the box, before what was
+// typed and added since. That can be too many files: send() waits until some are out.
+function bringBack(why) {
+  const was = S.unsent.get(S.channelId), box = $("body");
+  if (!was) return;
+  S.unsent.delete(S.channelId);
+  endReply(); // one message answers one: the one that failed keeps its own
+  box.value = [was.body, box.value].filter((x) => x.trim()).join("\n");
+  S.replyTo = was.replyTo;
+  S.files = [...was.files, ...S.files];
+  renderReplyTo(); bodyChanged(); renderFiles();
+  const said = [why, S.files.length > 10 && tooMany()].filter(Boolean);
+  if (said.length) toast(said.join("\n"), 3500 * said.length);
+}
 async function send(e) {
   e.preventDefault();
   const body = halfWidthAt($("body").value).trim();
   const files = S.files.slice(), replyTo = S.replyTo, channel_id = S.channelId; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || S.sending) return;
-  const btn = $("send-btn");
+  if (files.length > 10) { toast(tooMany()); return; }
+  const btn = $("send-btn"), me = S.session.user.id, channel = channelName();
   S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
+  if (guide.on && guide.seen.has("answer")) setGuide(false); // they know their way by now
+  guide.sent = body;
   $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   renderMessages.first = true; // your own message: always scroll down to it
   try {
@@ -1908,8 +3087,11 @@ async function send(e) {
     if (S.channelId === channel_id) S.at = null; // the new message is among the latest
     refreshSoon();
   } catch (err) {
-    $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = files; renderFiles();
-    toast(t("send.failed", { why: friendly(err) }));
+    guide.sent = "";
+    if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
+    S.unsent.set(channel_id, { body, files, replyTo });
+    if (S.channelId === channel_id) bringBack(t("send.failed", { why: friendly(err) }));
+    else toast(t("send.failed.there", { channel, why: friendly(err) }), 8000);
   } finally {
     S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy"); renderSend();
   }
@@ -1972,6 +3154,14 @@ async function saveHumanOnly(a, inp) {
     toast(t(!r.human_only ? "bot.humanonly.off" : r.failed_events ? "bot.humanonly.on.failed" : "bot.humanonly.on", { handle: a.handle, n: r.failed_events }));
     refreshSoon(true);
   } catch (err) { inp.checked = !inp.checked; toast(t("save.failed", { why: friendly(err) })); }
+}
+
+async function resumeBot(a) {
+  try {
+    await hub(`/owner/agents/${a.id}/resume`);
+    toast(t("plan.resumed", { handle: a.handle }));
+    refreshSoon(true);
+  } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
 
 async function deleteBot(a) {
@@ -2039,6 +3229,24 @@ function showConnect() {
   showCopyable("connect-cmd", connectCommand(S.connect.code));
   showCopyable("connect-prompt", agentPrompt(S.connect.code));
 }
+// The code, how to hand it over, and until when. A phone may load this page again
+// while someone is in another app handing the code to their bot, so the tab keeps it
+// until it is used, has expired, or they sign out.
+const CONNECT = "botdle.connect";
+const dropCode = () => { try { sessionStorage.removeItem(CONNECT); } catch { /* storage may be blocked */ } };
+function showCode() {
+  const c = S.connect;
+  showConnect();
+  say($("connect-note"), () => t("add.note", { time: hhmm(c.expiresAt) }) + (c.joins ? t("add.note.joins", { handle: c.handle }) : ""));
+  $("connect-form").hidden = true;
+  $("connect-result").hidden = false;
+}
+function restoreConnect() {
+  try {
+    const { user, ...c } = JSON.parse(sessionStorage.getItem(CONNECT)) ?? {};
+    if (user === S.session.user.id && Date.now() < new Date(c.expiresAt).getTime()) { S.connect = c; showCode(); } else dropCode();
+  } catch { dropCode(); }
+}
 async function createConnect(e) {
   e?.preventDefault();
   const handle = $("connect-handle").value.trim() || slug($("connect-name").value);
@@ -2054,12 +3262,10 @@ async function createConnect(e) {
     // The code was made 30 minutes before it expires, by the server's clock.
     const madeAt = r.expires_at ? new Date(r.expires_at).getTime() - 30 * 60 * 1000 : Date.now();
     S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt, joins: !!r.joins_existing };
-    showConnect();
-    say($("connect-note"), () => t("add.note", { time: hhmm(r.expires_at) }) + (r.joins_existing ? t("add.note.joins", { handle: r.agent.handle }) : ""));
-    $("connect-form").hidden = true;
-    $("connect-result").hidden = false;
+    try { sessionStorage.setItem(CONNECT, JSON.stringify({ user: S.session.user.id, ...S.connect })); } catch { /* storage may be blocked */ }
+    showCode();
     showAdd("code");
-    refreshSoon(true);
+    refreshSoon(true); renderGuide();
   } catch (err) { say($("connect-msg"), () => t("add.failed", { why: friendly(err) })); }
   finally { btn.disabled = false; say(btn, () => t("add.next")); }
 }
@@ -2069,7 +3275,7 @@ async function connectAgain() {
   await createConnect();
 }
 function forgetConnect() {
-  S.connect = null;
+  S.connect = null; dropCode();
   $("connect-result").hidden = true; $("connect-form").hidden = false;
   $("connect-form").reset(); delete $("connect-handle").dataset.touched;
   showWay("prompt"); showAdd("pick");
@@ -2088,24 +3294,33 @@ function renderConnectStatus() {
     .filter((x) => x.agent_id === agent.id && x.status !== "revoked"
       && (since(x.paired_at) || (c.joins && (since(x.last_poll_at) || since(x.last_heartbeat_at)))))
     .sort((x, y) => new Date(y.paired_at) - new Date(x.paired_at))[0];
-  box.className = "status-box";
+  // Drawn again only when it says something else, or a check-in would cut the
+  // waking up short. The dot follows how the bot is.
+  const h = conn && health(conn), ch = S.channels.find((x) => x.id === c.channel_ids[0]);
+  const expired = !conn && c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
+  const says = JSON.stringify([lang, c.handle, !conn ? (expired ? "expired" : "waiting") : h.notStarted ? "idle" : isMcp(conn) ? "mcp" : "ok", conn && ch && [ch.id, ch.name]]);
+  const same = box.firstChild && says === renderConnectStatus.says;
+  renderConnectStatus.says = says;
+  const asleep = box.querySelector(".face")?.getBoundingClientRect(), tall = $("add-sheet").offsetHeight;
   // Once the code is used it is spent: hide the sentence and the command.
+  if (conn) dropCode();
   $("connect-howto").hidden = !!conn;
   $("connect-again").hidden = !!conn;
   $("connect-other").hidden = !!conn;
   $("connect-done").textContent = t(conn ? "done" : "add.later");
   c.online = false;
   addStep(conn ? 3 : 2);
-  const expired = !conn && c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
   $("connect-again").classList.toggle("primary", !!expired);
+  if (conn && !h.notStarted) c.online = true;
+  if (same) { const dot = box.querySelector(".dot"); if (dot && conn) dot.className = `dot ${h.cls}`; return; }
+  box.className = "status-box"; box.style.minHeight = "";
   if (!conn) {
     box.classList.add(expired ? "bad" : "wait");
-    box.replaceChildren(expired
-      ? el("span", {}, t("add.expired"))
-      : el("span", {}, el("b", {}, t("add.waiting", { handle: c.handle })), el("br"), t("add.waiting.help")));
+    box.replaceChildren(...(expired
+      ? [el("span", {}, t("add.expired"))]
+      : [face(c.handle, { cls: "", online: false }), el("span", {}, el("b", {}, t("add.waiting", { handle: c.handle })), el("br"), t("add.waiting.help"))]));
     return;
   }
-  const h = health(conn);
   if (h.notStarted) {
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
@@ -2113,11 +3328,14 @@ function renderConnectStatus() {
     return;
   }
   box.classList.add("ok");
-  c.online = true;
-  const ch = S.channels.find((x) => x.id === c.channel_ids[0]);
+  renderConnectStatus.was = asleep;
   box.replaceChildren(face(c.handle, h), el("b", {}, t(isMcp(conn) ? "add.ok.mcp" : "add.ok", { handle: c.handle })),
-    t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help"),
+    el("span", {}, t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help")),
     ...(ch ? [el("button", { type: "button", class: "primary wide", onclick: () => greet(ch.id, c.handle) }, t("add.greet", { channel: ch.name }))] : []));
+  // What was needed to connect is gone. The room goes to the bot, so that the
+  // sheet doesn't jump at the very moment there is something to look at.
+  const less = tall - $("add-sheet").offsetHeight;
+  if (less > 0) box.style.minHeight = `${box.offsetHeight + less}px`;
 }
 async function greet(channelId, handle) {
   closeMenu();
@@ -2154,6 +3372,9 @@ async function copyText(text, what, btn) {
 }
 
 function slug(s) { return (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot"; }
+// Why looking up, approving or rejecting a pairing code failed. After too many
+// wrong codes the hub refuses all three, right code or not.
+const pairWhy = (err, key, why = friendly(err)) => /too many wrong codes/i.test(err.message) ? t("pair.blocked") : t(key, { why });
 async function pairLookup(e) {
   e?.preventDefault();
   const code = $("pair-code").value.trim();
@@ -2171,7 +3392,7 @@ async function pairLookup(e) {
     const box = $("pair-channels"); box.replaceChildren();
     for (const c of S.channels) box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked: c.id === S.channelId }), ` #${c.name}`));
     $("pair-review").hidden = false;
-  } catch (err) { say($("pair-msg"), () => t("pair.notfound", { why: err.message })); }
+  } catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.notfound")); }
 }
 async function pairApprove() {
   const p = S.pending; if (!p || !$("pair-handle").reportValidity()) return;
@@ -2185,13 +3406,127 @@ async function pairApprove() {
     say($("pair-msg"), () => t("pair.approved", { handle: r.agent.handle }));
     sessionStorage.removeItem("botdle.pair");
     refreshSoon(true);
-  } catch (err) { say($("pair-msg"), () => t("pair.failed", { why: friendly(err) })); }
+  } catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.failed")); }
 }
 async function pairCancel() {
   const p = S.pending; if (!p) return;
-  try { await hub("/owner/pair/cancel", { user_code: p.code }); } catch (_) { /* already gone */ }
-  $("pair-review").hidden = true; S.pending = null; say($("pair-msg"), () => t("pair.denied"));
+  let r;
+  try { r = await hub("/owner/pair/cancel", { user_code: p.code }); }
+  catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.deny.failed")); return; }
+  $("pair-review").hidden = true; S.pending = null;
+  // Not cancelled: it ran out, or was approved or rejected in another tab.
+  say($("pair-msg"), () => t(r.cancelled ? "pair.denied" : "pair.gone"));
   sessionStorage.removeItem("botdle.pair");
+}
+
+// ---------------------------------------------------------------------------
+// first steps: from signing in to the first answer from your own bot
+// ---------------------------------------------------------------------------
+// Three steps above the conversation, for someone who never had a bot of their own
+// here: say hello to the built-in one, connect your own, ask it something. A step is
+// done when the data says so, not when a button was pressed. Kept on this device for
+// each person: "off" once it was put away, or the steps that were done, so that
+// opening another channel doesn't undo them.
+const GUIDE = "botdle.guide.";
+const guide = { on: false, seen: new Set(), drawn: "", sent: "" }; // sent: what was just sent, until it is among the messages
+const isBuiltin = (a) => S.connectors.some((c) => c.agent_id === a.id && isHosted(c));
+const hadOwnBot = () => S.connectors.some((c) => !isHosted(c) && (hasStarted(c) || c.status === "revoked"));
+function keepGuide() {
+  try { localStorage.setItem(GUIDE + S.session.user.id, guide.on ? ["on", ...guide.seen].join(" ") : "off"); } catch { /* kept until the page closes */ }
+}
+function startGuide() {
+  let kept = null;
+  try { kept = localStorage.getItem(GUIDE + S.session.user.id); } catch { /* storage may be blocked */ }
+  guide.on = kept ? kept !== "off" : !hadOwnBot();
+  guide.seen = new Set((kept ?? "").split(" ").filter((x) => ["hello", "answer"].includes(x)));
+  if (guide.on && !kept) keepGuide(); // it goes on after their bot has connected, also when the page is loaded again
+}
+function setGuide(on) {
+  guide.on = on; guide.seen.clear();
+  keepGuide(); renderGuide();
+}
+const saw = (what, now) => { if (now && !guide.seen.has(what)) { guide.seen.add(what); keepGuide(); } return guide.seen.has(what); };
+// Bots that don't answer at once: with MCP only when something else starts them,
+// others when their schedule has them look, for example once an hour.
+function pace(c) {
+  return isMcp(c) ? "mcp." : isVisitor(c) || (c.observed_poll_interval_seconds ?? 0) >= 300 ? "slow." : "";
+}
+// Where someone is: { step, bot, how }. how: what there is to say about that step.
+function guideAt() {
+  const here = botsHere(), echo = here.find(isBuiltin), own = S.agents.filter((a) => !isBuiltin(a));
+  const said = (a) => S.messages.some((m) => m.sender_agent_id === a.id);
+  // The one that is here first, then the one connected last.
+  const running = own.filter((a) => { const c = liveConnector(a.id); return c && hasStarted(c); })
+    .sort((x, y) => here.includes(y) - here.includes(x) || new Date(liveConnector(y.id).paired_at) - new Date(liveConnector(x.id).paired_at));
+  // Asking a bot: written, sent, or stuck because the bot isn't running.
+  const asking = (a) => {
+    const asked = S.messages.findLastIndex((m) => m.sender_kind === "human" && m.sender_user_id === S.session.user.id && names(m.body ?? "", a.handle));
+    const c = liveConnector(a.id);
+    if (c && fixFor(c, a.handle)) return "stuck";
+    if (names($("body").value, a.handle)) return "written";
+    if (names(guide.sent, a.handle) && !S.messages.some((m) => m.body === guide.sent)) return "sent";
+    return asked >= 0 && !S.messages.slice(asked).some((m) => m.sender_agent_id === a.id) ? "sent" : "ask";
+  };
+  if (saw("answer", running.some(said))) return { step: 3, bot: running.find(said) ?? running[0] };
+  if (running.length) return { step: 2, bot: running[0], how: asking(running[0]), when: pace(liveConnector(running[0].id)) };
+  const idle = own.find((a) => liveConnector(a.id)); // has its credential, was never started
+  const left = own.find((a) => !liveConnector(a.id) && !wasRevoked(a)); // named once, and the code is gone
+  if (echo && !saw("hello", said(echo)) && !idle && !left && !S.connect) return { step: 0, bot: echo, how: asking(echo) };
+  if (idle) return { step: 1, bot: idle, how: "idle" };
+  if (S.connect) return { step: 1, bot: { handle: S.connect.handle }, how: Date.now() > new Date(S.connect.expiresAt).getTime() ? "expired" : "waiting" };
+  return left ? { step: 1, bot: left, how: "left" } : { step: 1, how: "add" };
+}
+function renderGuide() {
+  const box = $("guide");
+  if (!guide.on || !S.session || !S.workspace) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
+  const { step, bot, how, when } = guideAt(), handle = bot?.handle ?? "";
+  // The whole page while nothing was said yet, a strip above the messages afterwards.
+  const full = step < 3 && !S.at && S.messages.every((m) => m.sender_kind === "system");
+  const sig = JSON.stringify([lang, full, step, handle, how, when]);
+  if (sig === guide.drawn) return; // buttons stay under the finger, and the focus where it is
+  guide.drawn = sig;
+  const button = (key, onclick, cls = "primary") => el("button", { type: "button", class: cls, onclick }, t(key, { handle }));
+  const line = (key) => el("p", { class: `help${["waiting", "sent"].includes(how) ? " wait" : ""}`, role: "status" }, parts(key, { handle }));
+  const own = () => button("guide.own", openAdd, "link-btn");
+  const now = [
+    () => [line(`guide.hello.${how}`), el("div", { class: "row" }, how === "ask" ? button("guide.hello.go", () => guideAsk(bot, "empty.hello")) : null, own())],
+    () => [line(`guide.add.${how}`), el("div", { class: "row" }, button(`guide.add.${how}.go`, { idle: () => openBot(bot.id), left: () => connectFor(bot) }[how] ?? openAdd))],
+    () => [line(`guide.ask.${["ask", "sent"].includes(how) ? when : ""}${how}`),
+      el("div", { class: "row" }, how === "ask" ? button("guide.ask.go", () => guideAsk(bot, "add.greeting")) : how === "stuck" ? button("guide.ask.stuck.go", () => openBot(bot.id)) : null)],
+    () => [line("guide.done.help"), el("div", { class: "row" }, button("guide.done.go", () => setGuide(false)), button("guide.done.add", () => { setGuide(false); openAdd(); }, ""), button("guide.done.channel", () => { setGuide(false); openNewChannel(); }, ""))],
+  ][step]();
+  const title = (i) => t(["guide.hello", "guide.add", "guide.ask", "guide.done"][i], { handle });
+  const skip = () => { setGuide(false); if (step < 3) toast(t("guide.skipped"), 5000); };
+  box.replaceChildren(...full ? [el("div", { class: "guide-page" },
+    face(handle && step !== 1 ? handle : "botdle"), el("h2", {}, t("guide.title")), el("p", { class: "muted" }, t("guide.lead")),
+    el("ol", {}, [0, 1, 2].map((i) => el("li", { class: i < step ? "done" : i === step ? "now" : "", "aria-current": i === step && "step" },
+      el("span", { class: "num" }, i < step ? icon("check") : i + 1), el("div", {}, el("b", {}, title(i)), i < step ? el("span", { class: "sr" }, t("guide.ticked")) : null, i === step ? now : null)))),
+    el("button", { type: "button", class: "link-btn", onclick: skip }, t("guide.skip")))]
+    : [el("div", { class: "guide-head" }, step < 3 ? el("span", { class: "count" }, t("guide.count", { n: step + 1 })) : icon("check"), el("b", {}, title(step)),
+      el("button", { type: "button", class: "icon-btn", "aria-label": t(step < 3 ? "guide.skip" : "close"), title: t(step < 3 ? "guide.skip" : "close"), onclick: skip }, icon("x"))),
+    el("div", { class: "guide-now" }, now)]);
+  box.classList.toggle("done", step === 3);
+  $("channel").classList.toggle("welcome", full);
+  box.hidden = false;
+}
+// Writes the first words to a bot, in a channel it is in. Sending them is up to the person.
+async function guideAsk(a, key) {
+  try {
+    if (!botsHere().includes(a)) {
+      const rows = must(await sb.from("channel_members").select("channel_id").eq("agent_id", a.id));
+      const ch = rows.find((r) => S.channels.some((c) => c.id === r.channel_id))?.channel_id;
+      if (!ch) { $("channel-gear").click(); return; } // in no channel: put it in this one
+      await openChannel(ch);
+    }
+    $("body").value = t(key, { handle: a.handle }); bodyChanged(); $("body").focus();
+  } catch (err) { toast(t("load.failed", { why: friendly(err) })); }
+}
+// A new code for a bot that has a name but never came.
+function connectFor(a) {
+  $("connect-form").reset();
+  $("connect-name").value = a.display_name; $("connect-handle").value = a.handle; $("connect-handle").dataset.touched = "1";
+  $("connect-result").hidden = true; $("connect-form").hidden = false;
+  showAdd("code"); openSheet("add-sheet");
 }
 
 // ---------------------------------------------------------------------------
@@ -2207,24 +3542,45 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=44").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=69").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
+// Sign-up needs an invite code (private.invite_settings; off by default).
+function askInvite() {
+  const code = el("input", { id: "invite-code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
+  const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" });
+  const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    send.disabled = true; msg.textContent = "";
+    try {
+      await hub("/owner/invites/redeem", { code: code.value });
+      if (S.session) signedIn(S.session); // as it is now: it may have been renewed while the person looked for the code
+    } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
+  });
+  $("loading").replaceChildren(form);
+}
+function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
 async function signedIn(session) {
   S.session = session;
+  clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   showHome(false);
   $("login").hidden = true; $("signout").hidden = false;
-  $("me").textContent = session.user.email ?? "";
+  $("me-mail").textContent = session.user.email ?? "";
   showLoading(t("load.channels"));
   try {
     const r = await hub("/owner/bootstrap");
     S.workspace = r.workspace;
     $("ws-name").textContent = S.workspace.name;
     await loadWorkspace();
+    startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
+    loadPlan();
+    mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
+    if (/^invite_required/.test(e.message)) { askInvite(); return; }
     $("loading").replaceChildren(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
@@ -2235,16 +3591,47 @@ async function signedIn(session) {
   if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
 function signedOut() {
-  S.session = null;
+  S.session = null; dropCode(); renderGuide();
   if (S.realtime) sb.removeChannel(S.realtime);
-  Object.assign(S, { realtime: null, downSince: 0, sig: null }); // sig: the next person's bots are not news
+  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null }); // sig: the next person's bots are not news
+  globalThis.caches?.delete(ICON_STORE).catch(() => { /* storage may be blocked */ });
+  renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji();
   S.reactions = null;
-  endReply(); clearSearch(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
+  S.unsent.clear(); S.files = []; renderFiles(); $("body").value = "";
+  endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
+  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
+}
+
+// Nothing of one person may be left for the next one in this tab: not what is on
+// the page or was typed, nor an answer still on its way. So the page is loaded
+// again, which also covers whatever is added to it later. The tab remembers who was
+// here last, because some browsers put typed text back when a page is loaded again.
+const LAST = "botdle.user";
+function lastUser(id) {
+  try {
+    if (id === undefined) return sessionStorage.getItem(LAST);
+    if (id) sessionStorage.setItem(LAST, id); else sessionStorage.removeItem(LAST);
+  } catch { /* storage may be blocked */ }
+  return null;
+}
+// True when the page is on its way out. The new one comes here again, to clear
+// what the browser and the tab kept.
+function startOver() {
+  if (S.session) {
+    if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+    signedOut();
+    location.reload();
+    return true;
+  }
+  lastUser(null);
+  dropCode();
+  try { sessionStorage.removeItem("botdle.pair"); } catch { /* storage may be blocked */ }
+  clearTyped();
+  return false;
 }
 
 const url = new URL(location.href);
@@ -2255,6 +3642,7 @@ if (url.searchParams.get("authorization_id")) {
 }
 if (url.searchParams.get("pair")) {
   sessionStorage.setItem("botdle.pair", url.searchParams.get("pair"));
+  lastUser(null); // the code is for whoever signs in now
   url.searchParams.delete("pair");
   history.replaceState(null, "", url.toString());
 }
@@ -2321,7 +3709,10 @@ $("login-paste").addEventListener("submit", async (e) => {
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
-$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files], !touch); e.target.value = ""; });
+// A finger has no drag, and focusing the box would bring up its keyboard.
+$("paste-btn").hidden = !(touch && navigator.clipboard?.read);
+if (touch) { $("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); $("attach-btn").title = t("attach.title.touch"); }
 $("viewer-close").addEventListener("click", shutViewer);
 $("viewer-full").addEventListener("click", () => { opened.full = !opened.full; placeViewer(); $("viewer-full").focus(); });
 $("viewer").addEventListener("close", closeViewer);
@@ -2363,10 +3754,19 @@ $("connect-again").addEventListener("click", connectAgain);
 $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidden) connectDone(); else closeSheet("add-sheet"); });
 $("connect-other").addEventListener("click", forgetConnect);
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
-$("channel-gear").addEventListener("click", () => { renderChannelHead(); openSheet("channel-sheet"); });
+$("channel-gear").addEventListener("click", async () => {
+  renderChannelHead(); openSheet("channel-sheet"); loadGuard();
+  try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
+});
+$("audit-open").addEventListener("click", openAudit);
+for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => loadAudit());
+$("audit-more").addEventListener("click", () => loadAudit(true));
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
+$("guide-open").addEventListener("click", () => { closeMenu(); setGuide(true); $("guide").querySelector("button")?.focus(); });
 $("add-open").addEventListener("click", openAdd);
+$("me").addEventListener("click", openMe);
+$("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));
 for (const w of ["prompt", "cmd"]) $(`way-${w}-tab`).addEventListener("click", () => showWay(w));
@@ -2376,6 +3776,7 @@ for (const d of document.querySelectorAll("dialog.sheet")) {
   d.addEventListener("click", (e) => { if (e.target === d) closeSheet(d.id); });
 }
 $("bot-sheet").addEventListener("close", () => { S.botId = null; });
+$("bot-card").addEventListener("close", () => { S.cardId = null; });
 $("ask").addEventListener("close", () => ask.answer?.(false));
 $("ask-yes").addEventListener("click", () => ask.answer?.(true));
 $("ask-no").addEventListener("click", () => ask.answer?.(false));
@@ -2524,10 +3925,12 @@ let hiddenSince = 0;
 function catchUp(reconnect) {
   if (!S.session || !S.workspace || document.hidden) return;
   refreshSoon(true);
+  loadPlan();
   if (reconnect && S.channelId) subscribe();
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { hiddenSince = Date.now(); return; }
+  greetNew(); // a bot may have connected meanwhile
   catchUp(Date.now() - hiddenSince > 5000);
 });
 window.addEventListener("focus", () => catchUp(false));
@@ -2540,12 +3943,16 @@ onLang(() => {
   renderFiles();
   renderReplyTo();
   if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
+  if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
 });
 
 let booted = false;
 sb.auth.onAuthStateChange((event, session) => {
+  const last = S.session?.user.id ?? lastUser();
+  if (last && last !== session?.user.id && startOver()) return;
+  if (session) lastUser(session.user.id);
   if (session && (!booted || event === "SIGNED_IN") && S.session?.user?.id !== session.user.id) {
     booted = true;
     signedIn(session).catch((e) => toast(t("load.failed", { why: e.message }), 8000));

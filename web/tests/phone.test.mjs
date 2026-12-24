@@ -50,7 +50,7 @@ let w, d, $, verify, served, sent;
 async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-phone-"));
   fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-  for (const f of ["i18n.js", "phone.js"]) fs.cpSync(dir + f, path.join(tmp, f));
+  for (const f of ["i18n.js", "faces.js", "phone.js"]) fs.cpSync(dir + f, path.join(tmp, f));
   fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "app.mjs"), src);
   w = new JSDOM(html, { url: HOME, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);

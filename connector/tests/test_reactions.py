@@ -78,6 +78,13 @@ def main():
     hub, prompt, posted = one("👌", "coder", "@scout 查一下票價", type="task_request")
     check("a task gets a result, never an emoji", hub.reacted == [] and posted == [("👌", "task_result")] and "只回一個 emoji" not in prompt, str(posted))
 
+    # --- how a person decided what the bot asked for
+    raw = {"event_id": 1, "channel": GENERAL, "reactions": [], "message": {"id": "m", "body": "已核准", "type": "status", "sender": {"kind": "human"}}}
+    decided = dict(raw, message=dict(raw["message"], approval={"status": "approved", "text": "刪掉舊站"}))
+    check("a decision on the bot's request is not to be ended with an emoji",
+          botdle.can_react(botdle.Event(raw)) and not botdle.can_react(botdle.Event(decided))
+          and "只回一個 emoji" not in botdle.reply_guide(botdle.Event(decided), "/tmp/out"))
+
     # --- a file along with it
     hub = Hub()
     hub.post("coder", "@scout 好了", hop=1)
