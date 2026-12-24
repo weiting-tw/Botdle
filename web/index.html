@@ -63,10 +63,12 @@
     </nav>
     <button id="audit-open" type="button" aria-haspopup="dialog" hidden><span class="i i-check" aria-hidden="true"></span><span data-i18n="audit.title"></span></button>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
-    <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
     <div id="side-foot">
-      <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title"><b id="me-name"></b><span id="me-mail"></span></button>
-      <button id="signout" type="button" data-i18n="side.signout" hidden></button>
+      <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title">
+        <span id="me-face" class="person" aria-hidden="true"></span>
+        <span class="me-who"><b id="me-name"></b><span id="me-mail"></span></span>
+        <span class="i i-next" aria-hidden="true"></span>
+      </button>
     </div>
   </aside>
 
@@ -251,15 +253,24 @@
   <div id="bot-body" class="sheet-body"></div>
 </dialog>
 
-<!-- 自己在這個工作區的名字 -->
+<!-- 帳號與設定：在這個工作區的名字、這台裝置的偏好、登出 -->
 <dialog id="me-sheet" class="sheet" aria-labelledby="me-title">
   <div class="sheet-head"><h2 id="me-title" data-i18n="me.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <form id="me-form" class="sheet-body">
-    <label class="field"><span data-i18n="me.label"></span><input id="me-input" maxlength="40" autocomplete="nickname" data-i18n-placeholder="me.placeholder"></label>
-    <p class="help" data-i18n="me.help"></p>
-    <p id="me-msg" class="error" role="alert"></p>
-    <button class="primary wide" id="me-save" data-i18n="brief.save"></button>
-  </form>
+  <div class="sheet-body">
+    <form id="me-form">
+      <label class="field"><span data-i18n="me.label"></span><input id="me-input" maxlength="40" autocomplete="nickname" data-i18n-placeholder="me.placeholder"></label>
+      <button class="primary" id="me-save" data-i18n="brief.save"></button>
+      <p class="help" data-i18n="me.help"></p>
+      <p id="me-msg" class="error" role="alert"></p>
+    </form>
+    <section id="me-prefs" aria-labelledby="me-prefs-title">
+      <h3 id="me-prefs-title" data-i18n="me.prefs"></h3>
+      <div class="pref-box">
+        <label class="pref"><span data-i18n="lang.label"></span><select data-lang data-i18n-label="lang.label"></select></label>
+      </div>
+    </section>
+    <div id="me-out"><button id="signout" type="button" class="danger wide" data-i18n="side.signout" hidden></button></div>
+  </div>
 </dialog>
 
 <!-- 在對話裡點一個 bot：它在這個頻道負責什麼 -->

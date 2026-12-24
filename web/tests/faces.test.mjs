@@ -14,7 +14,7 @@ w.HTMLElement.prototype.animate = function (f) { moved.push([this, f]); return {
 const F = await import(dir + "faces.js");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const names = Array.from({ length: 4000 }, (_, i) => `bot-${i}`), all = names.map(F.looks), key = (l) => JSON.stringify(l);
+const names = Array.from({ length: 4000 }, (_, i) => `bot-${i}`), all = names.map((x) => F.looks(x)), key = (l) => JSON.stringify(l);
 check("the same name always gets the same face", names.every((x, i) => key(F.looks(x)) === key(all[i])));
 check("many faces", new Set(all.map(key)).size > 3300, new Set(all.map(key)).size);
 const kinds = (k) => new Set(all.map((l) => l[k])).size;
@@ -22,7 +22,11 @@ check("every part is used", kinds("head") === 8 && kinds("top") === 10 && kinds(
 check("the kind of eyes stays what it was", names.every((x, i) => Math.floor(all[i].eyes / 4) === (F.hash(x) >>> 4) % 4));
 check("parts that don't go together never meet", all.every((l) => !(l.plate === "mask" && (l.head === 3 || l.top === "rotor")) && !(l.head === 2 && [5, 6, 7].includes(l.eyes)) && !(["point", "flop"].includes(l.ears) && ["two", "three", "rotor", "dish"].includes(l.top))));
 check("the app's own face is the plain one", F.looks("botdle").ears === "none" && F.looks("botdle").eyes === 0);
-check("every drawing is whole", all.every((l) => { const s = F.drawing(l); return !/undefined|NaN|null/.test(s) && (s.match(/<g/g).length === s.match(/<\/g>/g).length) && s.includes("fa-eyes") && s.includes("fa-shut") && s.includes("fa-glad"); }));
+const old = "2026-12-20T00:00:00+00:00", late = "2026-12-24T10:30:00.123456+00:00";
+check("a bot from before keeps the face it had", names.every((x) => { const l = F.looks(x, old); return l.first && l.eyes === (F.hash(x) >>> 4) % 4 && !F.drawing(l).includes("fa-ears"); }));
+check("a bot made later has one of the new ones", names.every((x, i) => key(F.looks(x, late)) === key(all[i])) && !F.looks("x", null).first);
+check("two bots with one name in two workspaces are not mixed up", F.drawFace("coder", 1, { made: old }).querySelector(".fa-nub") && !F.drawFace("coder", 1, { made: late }).querySelector(".fa-nub"));
+check("every drawing is whole", [...all, ...[0, 1, 2, 3].map((eyes) => ({ first: true, eyes }))].every((l) => { const s = F.drawing(l); return !/undefined|NaN|null/.test(s) && (s.match(/<g/g).length === s.match(/<\/g>/g).length) && s.includes("fa-eyes") && s.includes("fa-shut") && s.includes("fa-glad"); }));
 
 const f = F.drawFace('x"><b>', 3, { cls: " asleep" });
 check("a name is never read as HTML", f.dataset.bot === 'x"><b>' && !f.querySelector("b") && f.className === "face drawn f3 asleep" && f.getAttribute("aria-hidden") === "true");

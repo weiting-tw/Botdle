@@ -106,14 +106,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 
-/* The language picker: quiet, at the end of the sign-in card and the side menu. */
+/* The language picker: quiet, at the end of the sign-in card and on the about page. */
 .lang { display: flex; align-items: center; justify-self: start; max-width: 100%; color: var(--muted); }
 .lang .i { width: 18px; height: 18px; }
 .lang select { width: auto; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 8px; border-color: transparent; background: none; color: inherit; text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
 .install { display: flex; align-items: center; justify-self: start; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); }
 .install .i { width: 18px; height: 18px; flex: none; }
 #sidebar .install { flex: none; margin: 4px 10px 0; padding: 0 10px; color: #aab4ff; }
-#sidebar .lang { flex: none; padding: 4px 10px 4px 20px; color: var(--on-ink-2); } #sidebar .lang option { color: var(--text); }
 
 /* ---- bot faces ---- */
 @property --c { syntax: "<color>"; inherits: true; initial-value: #3a4fe0; } /* so that it can change slowly (wake in app.js) */
@@ -143,6 +142,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .fa-shut, .fa-peek, .fa-glad, .asleep .fa-eyes, .shut .fa-eyes, .doze .fa-eyes, .face.glad:not(.asleep) .fa-eyes { display: none; }
 .asleep .fa-shut, .shut .fa-shut, .doze .fa-shut, .face.glad:not(.asleep) .fa-glad { display: inline; }
 .asleep.peek .fa-peek { display: inline; } .asleep.peek .fa-shut { display: none; }
+#channel-faces .fa-nub, #mention-chips .fa-nub, #mention-list .fa-nub { display: none; } /* the first faces have none where they are small */
+#channel-faces .face.first + .first { margin-left: -6px; box-shadow: 0 0 0 2px var(--paper); } .typing-faces .first + .first { margin-left: -9px; box-shadow: 0 0 0 2px var(--paper); } /* and overlap */
 .face.think { --ex: 5px; --ey: -5px; }
 /* Large, and alone: there is room to see it breathe in its sleep. */
 .bot-hero .face.asleep > svg, .empty .face.asleep > svg { animation: asleep 4s ease-in-out infinite; transform-origin: 50% 100%; }
@@ -218,8 +219,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-ink-2); font-size: 14px; }
 #side-scroll .side-add { height: 44px; color: #aab4ff; border-radius: 10px; }
 #side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
-#me { flex: 1; min-width: 0; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
-#me b, #me span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
+#me .person { color: var(--ink); font-size: 15px; }
+#me .me-who { flex: 1; min-width: 0; }
+.me-who b, .me-who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#me .i { width: 18px; height: 18px; color: var(--on-ink-2); }
 #me b { font-size: 14px; color: var(--on-ink); } #me b.none { color: #aab4ff; font-weight: 550; }
 #scrim { display: none; }
 .side-off #sidebar { display: none; }
@@ -535,8 +539,10 @@ label.duty-line { display: grid; gap: 6px; }
 .stepper button { width: 48px; padding: 0; font-size: 20px; }
 .stepper input { width: 4.4em; text-align: center; -moz-appearance: textfield; appearance: textfield; }
 .stepper input::-webkit-inner-spin-button { display: none; }
-#audit-open { flex: none; display: flex; align-items: center; gap: 8px; justify-self: start; min-height: 44px; margin: 4px 10px 0; padding: 0 10px; } #audit-open[hidden] { display: none; }
-#sidebar #audit-open { color: var(--on-ink-2); } #audit-open .i { width: 18px; height: 18px; flex: none; }
+#audit-open { flex: none; display: flex; align-items: center; min-height: 44px; margin: 4px 10px 0; padding: 0 10px; }
+#sidebar #audit-open { color: #dcddec; } #audit-open .i { width: 18px; height: 18px; flex: none; }
+/* The rows above the account line up with it: their icons under the faces, their words under the names. */
+#sidebar :is(#audit-open, .install) { gap: 12px; font-weight: 450; } #sidebar :is(#audit-open, .install) .i { margin: 0 9px; }
 #audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
 #audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
 #audit-list { list-style: none; margin: 0; padding: 0; } #audit-list > li { padding: 12px 0; border-top: 1px solid var(--line); }
@@ -641,6 +647,21 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   .face + .hit-name { line-height: 1.35; }
   #search-keys { display: none; }
 }
+
+/* ---- account and settings ---- */
+#me-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px 8px; }
+#me-form input { display: block; }
+#me-save { height: 48px; }
+#me-form > p { grid-column: 1 / -1; }
+#me-prefs, #me-out { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+#me-prefs h3 { margin: 0 0 10px; font-size: 14px; font-weight: 550; }
+.pref-box { border: 1px solid var(--line); border-radius: var(--r); }
+.pref { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 14px; cursor: pointer; }
+/* The select takes the rest of its row, so that a press there opens it. */
+.pref select { flex: 1; min-width: 0; padding: 0 4px; border-color: transparent; background: none; text-align: right; text-align-last: right; text-overflow: ellipsis; cursor: pointer; }
+#signout { background: var(--paper); border-color: var(--edge); }
+@media (hover: hover) { #signout:hover { background: var(--mist); } } /* a phone would keep it after the press */
+#me-sheet button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* ---- a narrow conversation: on a phone, or with a file beside it ---- */
 @container channel (max-width: 639px) {

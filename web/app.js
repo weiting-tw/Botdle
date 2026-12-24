@@ -344,7 +344,8 @@ function typingRow() {
 // rendering
 // ---------------------------------------------------------------------------
 // A bot's face: its parts and colour come from its handle, so it looks the same
-// everywhere (faces.js). Eyes closed: it is not connected. The dot says how it is.
+// everywhere (faces.js); one from before those faces came keeps the face it had.
+// Eyes closed: it is not connected. The dot says how it is.
 // Two bots here with the same colour: the newer one takes the next free one.
 function faceColor(handle) {
   const sorted = [...S.agents].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.handle.localeCompare(b.handle));
@@ -356,8 +357,8 @@ function faceColor(handle) {
     taken.add(c);
   }
 }
-function face(handle, h) {
-  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "" });
+function face(handle, h, made = S.agents.find((a) => a.handle === handle)?.created_at) {
+  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "", made });
   if (h) f.append(el("span", { class: `dot ${h.cls}` }));
   return f;
 }
@@ -511,15 +512,17 @@ function renderMe() {
   const name = person(S.session.user.id)?.display_name;
   $("me-name").textContent = name ?? t("me.none");
   $("me-name").classList.toggle("none", !name);
+  $("me-face").textContent = personLetter(S.session.user.id);
 }
 function openMe() {
   $("me-input").value = person(S.session.user.id)?.display_name ?? "";
-  $("me-msg").textContent = "";
+  say($("me-msg"), () => "");
+  $("me").focus(); // Safari does not focus a pressed button, and the dialog gives the focus back to what had it
   openSheet("me-sheet");
 }
 async function saveMe(e) {
   e.preventDefault();
-  $("me-save").disabled = true; $("me-msg").textContent = "";
+  $("me-save").disabled = true; say($("me-msg"), () => "");
   try {
     const { display_name } = await hub("/owner/me/name", { workspace_id: S.workspace.id, name: $("me-input").value });
     const me = person(S.session.user.id);
@@ -527,7 +530,7 @@ async function saveMe(e) {
     toast(display_name ? t("me.saved", { name: display_name }) : t("me.cleared"));
     closeSheet("me-sheet");
     renderMe(); refreshSoon(true);
-  } catch (err) { $("me-msg").textContent = t("save.failed", { why: friendly(err) }); }
+  } catch (err) { say($("me-msg"), () => t("save.failed", { why: friendly(err) })); }
   $("me-save").disabled = false;
 }
 // ---- pressing a bot in the conversation: what it does in this channel ----
@@ -2550,7 +2553,7 @@ function shortWhen(iso) {
 function senderFace(m) {
   if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : personLetter(m.sender_user_id));
   const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
-  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
+  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false }, (a ?? gone)?.created_at);
 }
 // A bot by the name it has in the chat, not by its @.
 function hitSender(m) {
@@ -3033,7 +3036,7 @@ function signedOut() {
   closeMenu();
   S.unsent.clear(); S.files = []; renderFiles(); $("body").value = "";
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
+  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
 
