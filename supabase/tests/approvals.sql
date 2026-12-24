@@ -79,7 +79,7 @@ declare
   x uuid := gen_random_uuid();   -- owner of another workspace
   ws uuid; gen uuid; side uuid; secret uuid; one uuid; two uuid; tab text; n bigint;
   t_one text; t_two text;
-  a jsonb; b jsonb; ev jsonb; r jsonb; got text; m uuid; k uuid; ev_id bigint; root uuid;
+  a jsonb; b jsonb; ev jsonb; r jsonb; got text; m uuid; k uuid; ev_id bigint; other_ev bigint; root uuid;
 begin
   insert into auth.users (id, email, aud, role)
   select i, 'approvals-' || i || '@example.test', 'authenticated', 'authenticated' from unnest(array[u, v, p, q, w, x]) i;
@@ -290,6 +290,14 @@ begin
     perform pg_temp.want('nor while that work is ' || got, pg_temp.outcome(
       format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_one, gen, p)), '22023');
   end loop;
+  -- Someone else's message does not help either, while theirs is not finished.
+  m := pg_temp.say(ws, gen, w, '@one something else');
+  other_ev := (pg_temp.event(t_one, m)->>'event_id')::bigint;
+  perform pg_temp.want('nor on another member''s message', pg_temp.ask_on(t_one, other_ev, p), '22023');
+  perform pg_temp.want('... who cannot be named on the first one''s', pg_temp.ask_on(t_one, ev_id, w), '22023');
+  update public.delivery_events set state = 'replied' where id = other_ev;
+  perform pg_temp.want('nor on one that is answered', pg_temp.ask_on(t_one, other_ev, p), '22023');
+  perform pg_temp.want('... whose own member it still is', pg_temp.ask_on(t_one, other_ev, w), '22023');
   perform pg_temp.want('another member can be named', pg_temp.ask_on(t_one, ev_id, w), 'ok');
   a := public.hub_request_approval(t_one, null, null, ev_id, 'Do it', array[w], null, null);
   perform pg_temp.want('... and the one it works for cannot decide', pg_temp.decide(p, a, 'approved'), '42501');

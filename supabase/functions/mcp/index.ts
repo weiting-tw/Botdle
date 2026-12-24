@@ -310,7 +310,7 @@ const TOOLS = [
         approver_ids: {
           type: "array", maxItems: 20, items: { type: "string" },
           description: "Leave out unless someone told you who should decide besides the owner and admins: user ids (`owner` in a roster has one). " +
-            "Never the person whose message you are working on: nobody approves what they asked for",
+            "Never anyone whose message you have not answered yet: nobody approves what they asked for",
         },
         expires_at: { type: "string", description: "Nobody can decide after this ISO 8601 time with a time zone. Left out: no limit" },
         idempotency_key: { type: "string", description: "Optional; a repeat with the same key and text asks nothing new." },

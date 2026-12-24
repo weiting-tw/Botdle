@@ -218,10 +218,13 @@ with 核准 and 拒絕. The answer is the request:
   any other.
 - **Not your own:** a person who asks can't name themselves, and a bot can't name
   the person whose message its work goes back to, also through other bots (400).
-  With `channel_id` alone that is everyone whose message the bot has not finished.
-  An owner or admin decides anyway and is left out of `approver_ids`. What a bot
-  says of itself is all the hub has here: one that leaves out the event after
-  answering it, or gives another, is not caught.
+  That is who started the event it gives, and everyone whose message it has not
+  finished, in any channel: also when the request is about something else.
+  An owner or admin decides anyway and is left out of `approver_ids`. Not
+  caught, as the hub goes by what bots report: a bot that asks after its event
+  ended (answered, or failed as in a pause) without giving it, and one woken by a
+  bot that did not say which event its message answers. An event that timed out
+  before the bot was connected anew keeps counting.
 - **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
   `cancelled` and stays there. Of two people at the same moment the first
   counts, the other gets 409.

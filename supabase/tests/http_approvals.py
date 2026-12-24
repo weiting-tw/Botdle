@@ -70,7 +70,7 @@ def main():
         head = part(b'{"alg":"HS256","typ":"JWT"}') + "." + part(json.dumps(body).encode())
         return head + "." + part(hmac.new(JWT_SECRET.encode(), head.encode(), hashlib.sha256).digest())
 
-    owner, _ = person("owner")
+    owner, owner_id = person("owner")
     boss, boss_id = person("admin")
     member, member_id = person("member")
     outsider, _ = person("outsider")
@@ -180,6 +180,18 @@ def main():
         check(f"MCP: a bot cannot name the member it works for ({next(iter(how))})", "who asked for this" in r.get("error", ""), r)
     st, r = call("POST", API + "/v1/approvals", {"reply_to_event_id": ev, "text": "Do it", "approver_ids": [member_id]}, one)
     check("REST: nor there, 400", st == 400, (st, r))
+    # The member's message is still unanswered when the owner's arrives.
+    st, r = rest("POST", "messages", {"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": owner_id,
+                                      "body": "@one and tidy up too"}, owner)
+    assert st == 201, (st, r)
+    theirs = mcp(one, "get_new_messages")["messages"][0]["event_id"]
+    r = mcp(one, "request_approval", event_id=theirs, text="Do it", approver_ids=[member_id])
+    check("MCP: nor on somebody else's event", "who asked for this" in r.get("error", ""), r)
+    st, r = call("POST", API + "/v1/approvals", {"reply_to_event_id": theirs, "text": "Do it", "approver_ids": [member_id]}, one)
+    check("REST: nor on somebody else's event, 400", st == 400 and "who asked for this" in json.dumps(r), (st, r))
+    r = mcp(one, "request_approval", event_id=theirs, text="Tidy up")
+    check("MCP: with no approver named, the owner's event takes a request", r.get("status") == "pending", r)
+    mcp(one, "cancel_approval", approval_id=r.get("approval_id"))
     st, r = ask(idempotency_key="k1", text="Something else")
     check("the key of another request is 409", st == 409, (st, r))
     a = mcp(one, "request_approval", channel="general", text="Never mind").get("approval_id")

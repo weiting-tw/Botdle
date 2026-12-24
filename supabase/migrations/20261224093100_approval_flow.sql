@@ -247,17 +247,19 @@ begin
       raise exception 'approver % is not a person who can read this channel', stranger using errcode = '22023';
     end if;
     if p_token is not null then
-      -- Nobody approves through a bot what they told it to do. Without the event,
-      -- that may be anyone the bot has not answered yet. Owners and admins decide
-      -- anyway; they are left out, so that none does by name once a member.
-      starters := case when parent.id is not null then array[private.work_started_by(parent.id)]
-        else array(select private.work_started_by(d.message_id) from public.delivery_events d
-                    where d.agent_id = c.agent_id and d.state not in ('replied', 'failed')) end;
+      -- Nobody approves through a bot what they told it to do. Which message a
+      -- request is about is only what the bot says, so everyone it has not
+      -- answered yet counts, besides who started the event it gives. Owners and
+      -- admins decide anyway; they are left out, so that none does by name once
+      -- a member.
+      starters := array(select private.work_started_by(d.message_id) from public.delivery_events d
+                         where d.agent_id = c.agent_id
+                           and (d.id = p_reply_to_event_id or d.state not in ('replied', 'failed')));
       select x into stranger from unnest(approvers) x
        where x = any(starters) and not private.has_workspace_role(x, ws, 'admin') limit 1;
       if stranger is not null then
-        raise exception 'approver % is who asked for this: only someone else can approve it (leave approver_ids out for the owner and admins%)',
-          stranger, case when parent.id is null then ', or say which event this is for' else '' end using errcode = '22023';
+        raise exception 'approver % is who asked for this, or for something you have not answered yet: only someone else can approve it (leave approver_ids out for the owner and admins)',
+          stranger using errcode = '22023';
       end if;
       approvers := array(select x from unnest(approvers) x where (x = any(starters)) is not true);
     end if;
