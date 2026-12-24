@@ -65,7 +65,7 @@ const T = {
     bot("last", msg(INTRO, LONG, "先上線，其他之後再談。")),
     bot("last-long", msg(INTRO, LONG, para(7, "末段"))),
     human("quoting", "這個", { reply_to_id: "long" }),
-    human("two", "@orca @muse 查"), human("all-bad", "@orca @muse 再查"), human("three", "@orca @muse @boss 查"), human("one", "@orca 查"),
+    human("two", "@orca @muse 查"), human("all-bad", "@orca @muse 再查"), human("mixed", "@orca @muse @boss @away 查"), human("three", "@orca @muse @boss 查"), human("one", "@orca 查"),
   ],
   message_state_log: [], delivery_events: [], task_assignments: [],
   approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", agent_id: "a1", message_id: "ap", action: "deploy", summary: msg(INTRO, LONG), payload: {}, status: "pending", created_at: iso(10) }],
@@ -78,6 +78,7 @@ T.message_state_log = [
   ...chain("one", "a1", "dispatched", "replied"),
   ...chain("two", "a1", "dispatched", "replied"), ...chain("two", "a2", "dispatched", "failed"),
   ...chain("all-bad", "a1", "failed"), ...chain("all-bad", "a2", "failed"),
+  ...chain("mixed", "a1", "dispatched", "replied"), ...chain("mixed", "a2", "dispatched", "replied"), ...chain("mixed", "a3", "dispatched", "failed"), ...chain("mixed", "a4", "dispatched", "timeout"),
   ...chain("three", "a1", "dispatched", "replied"), ...chain("three", "a2", "dispatched", "replied"), ...chain("three", "a3", "dispatched", "processing"),
 ];
 function from(t) {
@@ -199,27 +200,28 @@ for (const k of ["scrollHeight", "clientHeight", "scrollTop"]) delete box[k];
 const sum = (id) => li(id).querySelector(".chain details.all > summary");
 const out = (id) => [...li(id).querySelectorAll(":scope > .chain > .target")];
 check("one bot: its line as before", !sum("one") && out("one").length === 1);
-check("three bots: one line for all", sum("three")?.textContent === "3 個 bot：2 已回覆 · 1 處理中" && !li("three").querySelector("details.all").open && !out("three").length && li("three").querySelectorAll("details.all .target").length === 3, sum("three")?.textContent);
+check("three bots: one line for all", sum("three")?.textContent === "查看 3 個 bot 狀態：2 已回覆 · 1 處理中" && !li("three").querySelector("details.all").open && !out("three").length && li("three").querySelectorAll("details.all .target").length === 3, sum("three")?.textContent);
 check("each still has its steps", li("three").querySelectorAll("details.all .target details.more .step").length >= 6);
-check("a failed one is not put away, with why", sum("two").textContent === "2 個 bot：1 已回覆 · 1 失敗" && out("two").length === 1 && out("two")[0].classList.contains("fail") && out("two")[0].textContent.includes("@muse") && !!out("two")[0].querySelector(".hint"), li("two").querySelector(".chain").textContent);
+check("one failed, one fine: both lines, no summary", !sum("two") && out("two").length === 2 && out("two").some((x) => x.classList.contains("fail") && x.textContent.includes("@muse") && !!x.querySelector(".hint")), li("two").querySelector(".chain").textContent);
+check("a failed one and one that timed out stay in sight and are not counted among the others", sum("mixed")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && out("mixed").length === 2 && out("mixed").every((x) => x.classList.contains("fail") && x.querySelector(".hint")) && ["@boss", "@away"].every((h) => out("mixed").some((x) => x.textContent.includes(h))), li("mixed").querySelector(".chain").textContent);
 check("all failed: the lines, no summary", !sum("all-bad") && out("all-bad").length === 2);
 const all = li("three").querySelector("details.all");
 all.open = true; await wait(20);
 T.message_state_log.push(...chain("three", "a3", "replied"));
 app.S.log = structuredClone(T.message_state_log); app.redraw();
-check("open stays open when the status changes", li("three").querySelector("details.all").open && sum("three").textContent === "3 個 bot：3 已回覆", sum("three").textContent);
+check("open stays open when the status changes", li("three").querySelector("details.all").open && sum("three").textContent === "查看 3 個 bot 狀態：3 已回覆", sum("three").textContent);
 
 // A bot whose program has stopped holds its line up.
 app.S.connectors = [{ id: "c4", agent_id: "a4", mode: "polling", status: "connected", version: "botdle-py/0.9.1", last_poll_at: iso(90000), observed_poll_interval_seconds: 25 }];
 app.S.log = [...app.S.log, ...chain("two", "a4", "dispatched").map((l) => ({ ...l, connector_id: "c4", detail: {} }))];
 app.redraw();
-check("a stuck one is not put away either", out("two").length === 2 && out("two").some((x) => x.classList.contains("stuck") && x.textContent.includes("@away")) && sum("two").textContent.includes("1 卡住"), li("two").querySelector(".chain").textContent);
+check("a stuck one is not put away either", !sum("two") && out("two").length === 3 && out("two").some((x) => x.classList.contains("stuck") && x.textContent.includes("@away")), li("two").querySelector(".chain").textContent);
 
 // ---- English ----
 const { setLang } = await import(path.join(tmp, "i18n.js") + /\/i18n\.js(\?v=\d+)/.exec(src)[1]);
 setLang("en"); await wait(50);
 check("English: button and gap", btn("table").textContent === "Show all" && li("table").querySelector(".gap").textContent.includes("hidden") && btn("long").textContent === "Show less", btn("table").textContent);
-check("English: the line for all bots", sum("three").textContent === "3 bots: 3 replied", sum("three")?.textContent);
+check("English: the line for all bots", sum("three").textContent === "See 3 bots: 3 replied", sum("three")?.textContent);
 
 app.signedOut();
 check("signing out forgets what was open", app.S.unfolded.size === 0);
