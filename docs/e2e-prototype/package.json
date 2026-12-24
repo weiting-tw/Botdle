@@ -1,0 +1,8 @@
+{
+  "name": "e2e-prototype",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "hpke": "1.1.10"
+  }
+}

@@ -214,7 +214,7 @@ export function hop(f, high = 1) {
     f.animate({ rotate: ["0deg", "-3deg", "2deg", "0deg"] }, { duration: 420, easing: "ease-in-out" });
     return;
   }
-  const up = f.offsetWidth * .16 * high, foot = { transformOrigin: "50% 100%" };
+  const up = f.offsetWidth * .16 * high, foot = { transformOrigin: "50% 100%", zIndex: f.closest(".sheet-body")?.scrollTop ? 0 : 2 }; // above the title of a sheet, unless scrolled
   f.animate([{ ...foot, transform: "none", easing: "ease-out" }, { ...foot, transform: "scale(1.07, .9)", offset: .2, easing: "cubic-bezier(.2, .7, .3, 1)" },
     { ...foot, transform: `translateY(${-up}px) scale(.97, 1.04)`, offset: .5, easing: "ease-in" }, { ...foot, transform: "scale(1.05, .94)", offset: .78, easing: "ease-out" }, { ...foot, transform: "none" }], { duration: 440 });
   f.querySelector(".fa-top")?.animate({ rotate: ["0deg", "0deg", "-13deg", "9deg", "-4deg", "0deg"] }, { duration: 800, easing: "ease-in-out" });
