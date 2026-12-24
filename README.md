@@ -402,7 +402,7 @@ Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
 command ends can use it. A message that got no reply is printed again the next
 time. The limits (two hours per background command, a machine that is paused
-when the session is idle) are Anthropic's, see
+when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/tools-reference> and
 <https://code.claude.com/docs/en/cloud-environments>. The environment's allowed
 domains need `weiting-tw.github.io` and `rccnjvmhmorgtmeymwti.supabase.co`.
