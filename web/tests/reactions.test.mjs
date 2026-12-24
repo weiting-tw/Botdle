@@ -74,7 +74,14 @@ globalThis.__mock = { createClient: () => ({
   channel: () => { const c = { on: (_, f, fn) => { subs.push([f, fn]); return c; }, subscribe: () => c }; return c; },
   removeChannel: () => {},
 }) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
+let owner = U, hubRefuses = null, hubSlow = 0; // for approval requests
+const decisions = [];
+globalThis.fetch = async (url, init) => {
+  if (!url.endsWith("/decide")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: owner } }) };
+  decisions.push([url.split("/").at(-2), JSON.parse(init.body)]);
+  await wait(hubSlow || 30);
+  return hubRefuses ? { ok: false, status: 409, json: async () => ({ message: hubRefuses }) } : { ok: true, json: async () => ({}) };
+};
 const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
@@ -157,6 +164,70 @@ open("q1"); await pick("👍"); await wait(400);
 check("one given on another device meanwhile is no error", chips("q1").includes("👍你*") && T.message_reactions.filter((r) => r.message_id === "q1" && r.user_id === U).length === 1, chips("q1").join());
 [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes("dev")).click(); await wait(400);
 check("another channel shows its own", chips("d1").join() === "🎉@orca", chips("d1").join());
+
+// ---- the reason typed into an approval card ----
+// The hub's mock leaves a decided request pending, as a read that lags would:
+// what clears the reason after sending is then the page itself.
+const ask = (id, ago) => bot(id, "a1", `do ${id}`, ago, { type: "approval_request" });
+const request = (id) => ({ id: `id-${id}`, request_message_id: id, action_summary: null, payload: {}, status: "pending", expires_at: iso(-3600), approver_ids: [], note: null, decided_by: null, decided_at: null });
+T.messages.push(ask("p1", 300), ask("p2", 290));
+T.approvals.push(request("p1"), request("p2"));
+const goto = async (name) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await wait(400); };
+const changed = async (id) => { subs.filter(([f]) => f.table === "messages").at(-1)[1]({ eventType: "UPDATE", new: { id } }); await wait(400); };
+const why = (id) => li(id).querySelector(".card-decide textarea");
+const buttons = (id) => [...li(id).querySelectorAll(".card-decide button")];
+const write = (id, text) => { why(id).value = text; why(id).dispatchEvent(new w.Event("input", { bubbles: true })); };
+let extra = 0; // someone else's emoji: the row changes, so it is drawn again
+const react = async (id) => { T.message_reactions.push(given(id, ["🎉", "🙏", "👀", "🚀", "❤️", "😂"][extra++], "a2", 0)); await changed(id); };
+await goto("general");
+write("p1", "預算內可以"); write("p2", "另一張的理由");
+why("p1").focus(); why("p1").setSelectionRange(1, 4, "backward");
+let box = why("p1");
+await react("p1");
+const sel = () => [why("p1").selectionStart, why("p1").selectionEnd, why("p1").selectionDirection].join();
+check("someone's emoji draws the card again, and the reason is still there", why("p1") !== box && why("p1").value === "預算內可以", why("p1").value);
+check("with the keyboard and what was selected", w.document.activeElement === why("p1") && sel() === "1,4,backward", `${w.document.activeElement.tagName} ${sel()}`);
+await react("p2");
+check("two cards keep their own", why("p1").value === "預算內可以" && why("p2").value === "另一張的理由", `${why("p1").value} | ${why("p2").value}`);
+box = why("p1");
+box.dispatchEvent(new w.Event("compositionstart"));
+await react("p1");
+check("while an input method writes, its row is left alone", why("p1") === box && w.document.activeElement === box);
+box.dispatchEvent(new w.Event("compositionend")); await wait(60);
+check("and drawn once it is done", why("p1") !== box && why("p1").value === "預算內可以" && chips("p1").length === 2 && w.document.activeElement === why("p1"), chips("p1").join("|"));
+await goto("dev"); await goto("general");
+check("still there after another channel and back", why("p1").value === "預算內可以" && why("p2").value === "另一張的理由", `${why("p1").value} | ${why("p2").value}`);
+
+hubRefuses = "the hub is busy"; hubSlow = 700;
+box = why("p1"); buttons("p1")[0].click();
+await react("p1");
+check("drawn again while it is sent, the card stays locked", why("p1") !== box && [why("p1"), ...buttons("p1")].every((x) => x.disabled));
+buttons("p1")[0].click(); buttons("p1")[1].click(); await wait(500);
+check("so it is sent once, with the reason", decisions.length === 1 && JSON.stringify(decisions[0]) === '["id-p1",{"decision":"approved","note":"預算內可以"}]', JSON.stringify(decisions));
+check("after it fails the reason is kept and it can be tried again", why("p1").value === "預算內可以" && [why("p1"), ...buttons("p1")].every((x) => !x.disabled), why("p1").value);
+await react("p1");
+check("also when drawn once more", why("p1").value === "預算內可以", why("p1").value);
+hubRefuses = null; hubSlow = 0;
+write("p1", "改成同意"); buttons("p1")[0].click(); await wait(500);
+check("sent again: the new words go", JSON.stringify(decisions.at(-1)) === '["id-p1",{"decision":"approved","note":"改成同意"}]', JSON.stringify(decisions));
+await goto("dev"); await goto("general");
+check("and once it is through, the reason is gone", why("p1").value === "" && why("p2").value === "另一張的理由", why("p1").value);
+
+const p2 = T.approvals.find((a) => a.id === "id-p2");
+Object.assign(p2, { status: "rejected", decided_by: "u9", decided_at: iso(0) }); await changed("p2");
+check("someone else decides: no box any more", !why("p2"));
+Object.assign(p2, { status: "pending", decided_by: null, decided_at: null }); await changed("p2");
+check("and what was typed for it is forgotten", why("p2").value === "", why("p2").value);
+
+write("p2", "只給第一個帳號看");
+authCb("SIGNED_OUT", null);
+$("messages").replaceChildren(); // the real page is loaded again here, which jsdom can't do
+owner = "u2"; authCb("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "other@example.com" } }); await wait(400);
+await goto("general");
+check("the next account in the tab doesn't find it", why("p2")?.value === "", why("p2")?.value);
+owner = U; authCb("SIGNED_OUT", null); $("messages").replaceChildren();
+authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(400);
+await goto("dev");
 
 // ---- a database from before them ----
 missing = true;

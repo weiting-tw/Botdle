@@ -28,6 +28,8 @@ const S = {
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
   unsent: new Map(), // by channel: { body, files, replyTo } that failed to go while another one was open
+  reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
+  deciding: new Set(), // approval ids whose answer is on its way: a row drawn again stays locked
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
   at: null, // reading around this time instead of the latest messages
@@ -1461,6 +1463,7 @@ function cardView(m) {
   if (!a) return card(pill([t("approval.unknown"), ""]), t("approval.to"), text);
   // Nothing marks an approval expired when its time passes, so check the time too.
   const status = a.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a.status;
+  if (status !== "pending") { S.reasons.delete(a.id); S.deciding.delete(a.id); } // it has its answer
   const when = (at) => date(at, { dateStyle: "short", timeStyle: "short" });
   const mine = a.approver_ids?.includes(S.session.user.id), named = a.approver_ids?.length;
   const to = mine ? t("approval.to.you") : named ? t("approval.to.named") : t("approval.to");
@@ -1483,21 +1486,31 @@ function cardView(m) {
 }
 // Only the hub says who may decide, and that it happens once: here the buttons
 // just are not offered to others.
+let composing = null; // the reason box an input method is writing in: putRows leaves its row
 function decideView(a, what) {
-  const note = el("textarea", { rows: 1, maxlength: 2000, placeholder: t("approval.why"), "aria-label": t("approval.why") });
+  const disabled = S.deciding.has(a.id);
+  const note = el("textarea", { rows: 1, maxlength: 2000, placeholder: t("approval.why"), "aria-label": t("approval.why"), "data-why": a.id, disabled,
+    oninput: () => S.reasons.set(a.id, note.value),
+    oncompositionstart: () => { composing = note; },
+    oncompositionend: () => { composing = null; if (S.session) renderMessages(); } }); // draw what waited
+  note.value = S.reasons.get(a.id) ?? "";
   const box = el("div", { class: "card-decide", role: "group", "aria-label": what }, note);
   for (const decision of ["approved", "rejected"]) {
-    box.append(el("button", { type: "button", class: decision === "approved" ? "primary" : "", onclick: async () => {
-      const all = [note, ...box.querySelectorAll("button")];
-      for (const x of all) x.disabled = true;
+    box.append(el("button", { type: "button", class: decision === "approved" ? "primary" : "", disabled, onclick: async () => {
+      const me = S.session.user.id;
+      S.deciding.add(a.id);
+      for (const x of [note, ...box.querySelectorAll("button")]) x.disabled = true;
       try {
         await hub(`/owner/approvals/${a.id}/decide`, { decision, note: note.value });
+        S.reasons.delete(a.id);
         toast(t(`approval.done.${decision}`));
       } catch (err) {
+        if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
+        S.deciding.delete(a.id);
         toast(t("approval.failed", { why: friendly(err) }));
-        for (const x of all) x.disabled = false; // someone else decided it: the next read draws how
+        renderMessages(); // the row may have been drawn again, locked
       }
-      refreshSoon();
+      refreshSoon(); // someone else decided it: the next read draws how
     } }, t(`approval.do.${decision}`)));
   }
   return box;
@@ -1826,7 +1839,8 @@ async function goTo({ id, channel_id, created_at }) {
 // place are kept.
 function putRows(ol, rows) {
   const old = new Map([...ol.children].filter((li) => li.dataset.id).map((li) => [li.dataset.id, li]));
-  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) ? was : li; });
+  // Drawing a row anew would break off what an input method is writing in it.
+  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) || was?.contains(composing) ? was : li; });
   const stays = new Set(next);
   for (const li of [...ol.children]) if (!stays.has(li)) li.remove();
   next.forEach((li, i) => { if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null); });
@@ -1888,7 +1902,14 @@ function renderMessages() {
   if (empty) rows.push(empty);
   const busy = typingRow();
   if (busy) rows.push(busy);
+  // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
+  const typing = document.activeElement?.dataset.why ? document.activeElement : null;
+  const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
   putRows(ol, rows);
+  if (typing && document.activeElement !== typing) {
+    const box = ol.querySelector(`[data-why="${typing.dataset.why}"]`);
+    box?.focus({ preventScroll: true }); box?.setSelectionRange(...picked);
+  }
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
   if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
@@ -3604,6 +3625,7 @@ function signedOut() {
   closeMenu(); closeEmoji();
   S.reactions = null;
   S.unsent.clear(); S.files = []; renderFiles(); $("body").value = "";
+  S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
