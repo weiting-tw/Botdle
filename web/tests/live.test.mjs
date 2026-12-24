@@ -122,7 +122,8 @@ for (let i = 0; i < 5; i++) { c2.last_poll_at = c2.last_heartbeat_at = iso(); pu
 await wait();
 check("check-ins read nothing and redraw nothing", reads.length === 0 && d.querySelector("#bots li.bot") === before && toast() === "", reads.join());
 c2.self_status = "busy"; push("connectors", "UPDATE", structuredClone(c2));
-check("a status change shows at once", bot("jobs").textContent.includes("忙碌中") && reads.length === 0, bot("jobs").textContent);
+const changeRead = reads.length; // opening the sheet reads what the bot may do
+check("a status change shows at once", bot("jobs").textContent.includes("忙碌中") && changeRead === 0, bot("jobs").textContent);
 c2.self_status = "idle"; push("connectors", "UPDATE", structuredClone(c2));
 
 // --- changes that come together, and changes during a read
