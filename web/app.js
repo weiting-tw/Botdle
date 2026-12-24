@@ -1949,7 +1949,10 @@ async function readNow() {
     await loadChannel();
     redraw();
     ensureUrls();
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    console.error(e);
+    S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+  }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
   pendingRead.startedAt = 0;
   if (pendingRead.wanted) refreshSoon();
@@ -1978,6 +1981,8 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
     .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
+    // Deletes don't pass a filter; the timed read in tick() finds those.
+    .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     .subscribe((status) => {
       if (S.realtime !== sub) return; // replaced meanwhile
       if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", status); return; }
@@ -1987,12 +1992,17 @@ function subscribe() {
     });
 }
 // Every 5 seconds while the page is visible: let health go stale on time (a
-// bot that stops sends nothing), read everything every 15 seconds for what is
-// not pushed, and start over when the live connection stays down.
+// bot that stops sends nothing), read everything once a minute for what is not
+// pushed (every 15 seconds while the live connection is down), and start over
+// when it stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
-  if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
+  if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
+  else {
+    if (pendingRead.wanted) refreshSoon(); // it was held by a read that hangs
+    redraw();
+  }
 }
 // `at`: open it at the messages from around then.
 async function openChannel(id, at = null) {
