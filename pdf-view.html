@@ -4,13 +4,18 @@
      can reach the Botdle page, its sign-in or its storage. app.js hands over
      the bytes with postMessage; the CSP lets this page load PDF.js and nothing
      else. PDF.js draws to a canvas: scripts and links in the PDF do nothing.
+     The CSP comes in two steps, because 'self' does not work for everything in
+     a page without an origin (Safari): the script first adds the same rules
+     once more with only the folder of PDF.js, wherever this site is hosted.
+     A browser keeps to both, so the "http: https:" below is gone before
+     PDF.js or a file is here.
      When the script below changes, update its hash in the CSP
      (web/tests/render.test.mjs checks it and prints the right one). -->
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-06r9FoGRiH5dDrZfotddo2Rp4UGpZcy+1oZPQ7xcTr4=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; worker-src blob:; connect-src https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; style-src 'unsafe-inline'; img-src blob: data:; font-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-thiX07qTZotna8NiTJR49T4pNXEqfQ8emqaecfO3ybU=' 'wasm-unsafe-eval' http: https:; worker-src blob:; connect-src http: https:; style-src 'unsafe-inline'; img-src blob: data:; font-src data: http: https:">
 <title>Botdle</title>
 <style>
   body { margin: 0; background: #e5e5ea; font: 14px/1.4 system-ui, sans-serif; }
@@ -32,7 +37,9 @@
   if (window.origin !== "null" || window.parent === window) return;
   // A file dragged straight into this frame from outside the window: don't open it.
   for (const type of ["dragover", "drop"]) window.addEventListener(type, (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "none"; });
-  const LIB = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/";
+  const LIB = new URL("vendor/pdfjs-dist-5.4.530/", document.baseURI).href;
+  const csp = document.querySelector("meta[http-equiv]");
+  document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: csp.httpEquiv, content: csp.content.replaceAll("http: https:", LIB) }));
   const ZOOMS = [1, 1.5, 2, 3, 4];
   const MAX_PIXELS = 16e6; // phones refuse larger canvases
   const $ = (id) => document.getElementById(id);
@@ -105,6 +112,9 @@
   }
   async function open(bytes) {
     const lib = await import(LIB + "legacy/build/pdf.min.mjs");
+    // The address looks like our own, but a page without an origin can't start a
+    // worker from it directly: let PDF.js go through a blob, as for another site.
+    lib.PDFWorker._isSameOrigin = () => false;
     lib.GlobalWorkerOptions.workerSrc = LIB + "legacy/build/pdf.worker.min.mjs";
     doc = await lib.getDocument({
       data: new Uint8Array(bytes), isEvalSupported: false, enableXfa: false,
