@@ -507,6 +507,8 @@ async function channelChanged(c, change) {
   refreshSoon(true);
   if (c.id === S.channelId && (!change || change.archived_at)) { closeSheet("channel-sheet"); closeMenu(); await openChannel(homeChannel().id).catch(console.error); }
   else renderAll();
+  // Its row had the focus and is gone.
+  if (document.activeElement === document.body) ($("menu").hidden ? $("channels").querySelector("li.active button") : $("menu"))?.focus();
 }
 let deleting = null; // the channel whose name is being typed: { c, busy }
 const typedName = () => $("delete-name").value.trim().replace(/^#/, "");
@@ -2684,8 +2686,10 @@ async function loadWorkspace() {
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
   // One that was archived meanwhile stays open, to read.
-  if (S.channelId && !channelById()) { S.at = null; keepDraft(); shutViewer(); }
+  const gone = S.channelId && !channelById();
+  if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
   if (!S.channelId || !channelById()) S.channelId = homeChannel()?.id;
+  if (gone && S.channelId) subscribe(); // the live connection was for the one that is gone
   bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer

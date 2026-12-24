@@ -225,6 +225,8 @@ begin
   perform pg_temp.ok('open: a member posts, reacts and uploads', pg_temp.post(q, ws, side) = 'ok:1'
     and pg_temp.as_user(q, format('insert into public.message_reactions (message_id, emoji, user_id) values (%L, ''👍'', %L)', liked, q)) = 'ok:1'
     and pg_temp.as_user(q, format('select public.attachment_slot_for_me(%L, ''a.txt'', ''text/plain'', 10)', side)) = 'ok:1');
+  perform pg_temp.ok('open: a bot gets the files of an event', pg_temp.hub(format('select public.hub_event_attachments(%L, %s)', t_one, ev3)) like '{%'
+    and pg_temp.hub(format('select public.hub_event_files(%L, %s, array[%L]::uuid[])', t_one, ev3, liked)) like '%notes.txt%');
   asked := (public.hub_request_approval(t_one, null, side, null, 'May I?', null, null, null)->>'approval_id')::uuid;
   perform pg_temp.ok('open: a bot reads, sees the channel and its file', jsonb_typeof(public.hub_bot_read(t_one, side, 5)) = 'array'
     and public.hub_bot_channels(t_one)->'channels' @> jsonb_build_array(jsonb_build_object('id', side))
@@ -301,6 +303,10 @@ begin
   perform pg_temp.ok('a bot cannot read it', got like '55000 channel_archived:%', got);
   got := pg_temp.hub(format('select public.hub_bot_attachment(%L, %L)', t_one, path));
   perform pg_temp.ok('nor its files', got like '55000 channel_archived:%', got);
+  got := pg_temp.hub(format('select public.hub_event_attachments(%L, %s)', t_one, ev3));
+  perform pg_temp.ok('nor through an event from before', got like '42501 channel_archived:%', got);
+  got := pg_temp.hub(format('select public.hub_event_files(%L, %s, array[%L]::uuid[])', t_one, ev3, liked));
+  perform pg_temp.ok('nor the files that came with one', got like '42501 channel_archived:%', got);
   got := pg_temp.hub(format('select public.hub_bot_read(%L, %L, 5)', t_one, secret));
   perform pg_temp.ok('of a channel it is not in it does not learn that it is archived', got like '42501%' and got not like '%archived%', got);
   got := pg_temp.hub(format('select public.hub_bot_attachment(%L, %L)', t_one, replace(path, side::text, secret::text)));

@@ -456,7 +456,9 @@ back), uploads or new approval requests. For bots it is closed:
 - No bot is woken, and events that no bot has fetched yet become Failed with the
   reason. They don't come back when the channel is restored.
 - The channel is not in the lists of `register` and the MCP tool
-  `list_channels`. `read_channel` and `get_attachment` are refused.
+  `list_channels`. `read_channel` and `get_attachment` are refused, and so are
+  fresh links for an event from before (`POST /v1/events/{id}/attachments`):
+  403 `channel_archived: …`. A link signed before works until it ends (1 hour).
 - Webhook subscriptions send nothing for it, and work again once it is restored.
 - Status reports, check-ins, disconnecting and revoking work as always. A task's
   deadline goes on.

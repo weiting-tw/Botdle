@@ -51,10 +51,10 @@ function from(t) {
   q.delete = () => { writes.push([t, "delete"]); return q; };
   return q;
 }
-let authCb; const heard = {}, calls = [];
+let listening, authCb; const heard = {}, calls = [];
 globalThis.__mock = { createClient: () => ({
   from, rpc: async (fn) => ({ data: fn === "search_messages" ? search : fn === "channel_usage" ? { bot_messages_today: 1 } : [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
-  channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {},
+  channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; if (f.table === "messages") listening = f.filter; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {},
 }) };
 let refuse = null, hold = null; // the hub's next no, and what it waits for
 globalThis.fetch = async (url, o) => {
@@ -260,7 +260,7 @@ check("an archived one that is then deleted by someone else: the default channel
 await again("admin", "c-dev");
 await more("c-dev"); await pick("delete");
 const text = $("delete-sheet").textContent;
-check("deleting says what is lost, and what is kept", $("delete-sheet").open && text.includes(DELETE) && text.includes("附件") && text.includes("Botdle 也救不回來") && text.includes("大約一天") && text.includes("稽核紀錄"), text);
+check("deleting says what is lost, and what is kept", $("delete-sheet").open && text.includes(DELETE) && text.includes("附件") && text.includes("救不回來") && text.includes("一天左右") && text.includes("備份") && text.includes("稽核紀錄"), text);
 check("its button waits for the name", $("delete-yes").disabled);
 for (const [no, why] of [["", "nothing"], ["de", "a part of it"], ["dev2", "more than it"], ["Dev", "capitals"], ["##dev", "two #"]]) { type(no); await enter(); check(`${why} is not enough, not with Enter either`, $("delete-yes").disabled && !calls.length && $("delete-sheet").open, calls); }
 type("#dev"); check("the name with its # is", !$("delete-yes").disabled);
@@ -287,6 +287,16 @@ await openArchived(); $("archived-list").children[1].querySelectorAll("button")[
 check("from the archived ones: no more word about archiving", $("delete-sheet").open && $("delete-instead").hidden);
 type("mine"); await enter(); await wait(200);
 check("deleted from there, the list follows and the open channel stays", JSON.stringify(calls) === '[["/owner/channels/c-mine/delete",{"name":"mine"}]]' && rows().length === 1 && title() === "# lobby", [calls, rows()]);
+
+// ---- the open one is deleted by someone else ----
+await again("admin", "c-dev"); await settings();
+T.channels = T.channels.filter((c) => c.id !== "c-dev"); await reread();
+check("the default channel opens, its new messages arrive live, and the old settings are closed", title() === "# lobby" && listening === "channel_id=eq.c-home" && !$("channel-sheet").open, [title(), listening]);
+
+// ---- the keyboard has a place after its row is gone ----
+await again("admin", "c-home");
+await more("c-dev"); await pick("archive"); d.activeElement.blur(); $("ask-yes").click(); await wait(300);
+check("after archiving, the focus is on the open channel or the menu", d.activeElement === li("c-home").firstChild || d.activeElement === $("menu"), d.activeElement?.outerHTML?.slice(0, 80));
 
 // ---- the hub's no, in words ----
 await again("admin", "c-dev");

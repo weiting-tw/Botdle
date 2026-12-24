@@ -171,6 +171,10 @@ begin
     where e.workspace_id = ch.workspace_id and e.channel_id = ch.id
       and e.state in ('dispatched', 'delivered', 'accepted', 'processing')
     order by e.id for update;
+  -- The same with the tasks that hub_task_sweep and hub_reassign_task hold.
+  perform 1 from public.task_assignments a
+    where a.channel_id = ch.id and a.state in ('open', 'timeout')
+    order by a.id for update;
   select count(*), coalesce(sum(jsonb_array_length(m.attachments)), 0) into n_messages, n_files
     from public.messages m where m.channel_id = ch.id;
   perform private.hub_audit(ch.workspace_id, 'human', p_user_id, null, null, 'channel.deleted', 'channel', ch.id::text,
@@ -312,6 +316,15 @@ $b$),
        $a$  select x.value into att$a$,
        $b$  perform private.channel_not_archived(ch);
   select x.value into att$b$),
+      -- Also not through an event from before. 42501: a connector logs it and goes on.
+      ('public.hub_event_attachments(text, bigint)'::regprocedure,
+       $a$  return jsonb_build_object('event_id', p_event_id, 'attachments', att);$a$,
+       $b$  perform private.channel_not_archived((select d.channel_id from public.delivery_events d where d.id = p_event_id), '42501');
+  return jsonb_build_object('event_id', p_event_id, 'attachments', att);$b$),
+      ('public.hub_event_files(text, bigint, uuid[])'::regprocedure,
+       $a$  return public.hub_message_attachments(array($a$,
+       $b$  perform private.channel_not_archived(own.channel_id, '42501');
+  return public.hub_message_attachments(array($b$),
       -- 42501 for the answer to an event: a connector (0.14.0) then leaves the
       -- file out and sends the reply, which ends the event (private.reply_refused).
       -- On 55000 it stops, starts again and runs the model for it each time.
