@@ -18,3 +18,5 @@ jobs:
       - run: python3 connector/tests/test_sync.py
       - run: python3 connector/tests/test_auto_update.py
       - run: python3 connector/tests/test_release.py
+      - run: python3 connector/tests/test_approvals.py
+      - run: python3 connector/tests/test_reactions.py

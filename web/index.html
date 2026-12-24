@@ -4,12 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#191a2e">
+<!-- What this page may load and talk to: its own files, the Supabase project of
+     config.js, and the newest connector (loadLatestVersion in app.js). Nothing
+     from another site runs here. GitHub Pages can't send headers, and a <meta>
+     can't say frame-ancestors (who may show this page in a frame). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Botdle</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<link rel="stylesheet" href="style.css?v=74">
+<link rel="stylesheet" href="style.css?v=76">
 </head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
@@ -91,6 +96,7 @@
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
+    <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
     <form id="composer">
@@ -347,9 +353,9 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=74"></script>
-<script type="module" src="phone.js?v=74"></script>
-<script type="module" src="sound.js?v=74"></script>
-<script type="module" src="app.js?v=74"></script>
+<script type="module" src="i18n.js?v=76"></script>
+<script type="module" src="phone.js?v=76"></script>
+<script type="module" src="sound.js?v=76"></script>
+<script type="module" src="app.js?v=76"></script>
 </body>
 </html>

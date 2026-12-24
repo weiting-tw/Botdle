@@ -503,7 +503,7 @@ const redraw = async () => { d.querySelector("#channels li").click(); await wait
 const html = () => [...d.querySelectorAll("#messages .msg")].map((x) => x.outerHTML);
 await redraw();
 const plainBefore = html();
-const ask = (id, extra = {}) => ({ request_message_id: id, action_summary: `summary ${id}`, payload: {}, status: "pending", decided_by: null, decided_at: null, decision_note: null, expires_at: null, ...extra });
+const ask = (id, extra = {}) => ({ id: `id-${id}`, request_message_id: id, action_summary: `summary ${id}`, payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, approver_ids: [], expires_at: null, ...extra });
 const req = (id, body, agents, extra = {}) => ({ id, type: "task_request", sender_kind: "human", sender_user_id: U, body, mentioned_agent_ids: agents, created_at: iso(9), hop: 0, ...extra });
 const res = (id, body, extra = {}) => ({ id, type: "task_result", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(8), hop: 1, ...extra });
 const apr = (id, body = `summary ${id}`) => ({ id, type: "approval_request", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(7), hop: 1 });
@@ -524,9 +524,9 @@ tables.message_state_log.push(...logs("t-wait", "dispatched"), ...logs("t-work",
   ...logs("t-two", "dispatched", "accepted"), { id: logId++, message_id: "t-two", connector_id: C2, state: "failed", at: iso(5) },
   { id: logId++, message_id: "t-many", state: "failed", reason_code: "not_in_channel", at: iso(5), detail: { agent_id: "a3" } });
 tables.approvals = [ask("p-wait", { expires_at: iso(-3600), payload: { cost: 5 } }), ask("p-yes", { status: "approved", decided_by: U, decided_at: iso(3) }),
-  ask("p-no", { status: "rejected", decided_by: "u2", decided_at: iso(3), decision_note: "too much" }), ask("p-late", { expires_at: iso(60) }),
+  ask("p-no", { status: "rejected", decided_by: "u2", decided_at: iso(3), note: "too much" }), ask("p-late", { expires_at: iso(60) }),
   ask("p-expired", { status: "expired" }), ask("p-cancel", { status: "cancelled" }),
-  ask("x-apr", { action_summary: EVIL, payload: { note: EVIL }, status: "rejected", decided_by: U, decided_at: iso(1), decision_note: EVIL })];
+  ask("x-apr", { action_summary: EVIL, payload: { note: EVIL }, status: "rejected", decided_by: U, decided_at: iso(1), note: EVIL })];
 const refresh = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await wait(400); };
 await refresh(); // reads the bots again too; the next one redraws only if something changed
 check("task request card: type, who to whom and the text", card("t-wait").querySelector(".card-head b")?.textContent === "任務請求"
@@ -545,13 +545,11 @@ check("approval card: type, who to whom and what for", card("p-wait").querySelec
   && card("p-wait").querySelector("pre").textContent.includes('"cost": 5'), card("p-wait").outerHTML);
 const aprPills = ["p-wait", "p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].map(pills).join();
 check("approval status, overdue counted as expired", aprPills === "待核准,已核准,已拒絕,已過期,已過期,已取消,狀態不明", aprPills);
-check("a decision shows who and the note", card("p-yes").textContent.includes("你在 ") && card("p-no").textContent.includes("成員在 ") && card("p-no").textContent.includes("備註：too much") && card("p-no").textContent.includes("why I ask"), card("p-no").textContent);
-const note = (id) => card(id).querySelector(".card-note")?.textContent ?? "";
-check("only an approval still waiting says that its buttons just write a message", note("p-wait") === "按鈕只會幫你寫好給 @echo 的訊息，要自己送出。這張卡的狀態不會變。" && ["p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].every((id) => !note(id)), note("p-wait"));
+check("a decision shows who and the note", card("p-yes").textContent.includes("你在 ") && card("p-no").textContent.includes("成員在 ") && card("p-no").textContent.includes("理由：too much") && card("p-no").textContent.includes("why I ask"), card("p-no").textContent);
 check("only that one has buttons", d.querySelectorAll("#messages .card button").length === card("p-wait").querySelectorAll(".card-decide button").length && card("p-wait").querySelectorAll(".card-decide button").length === 2, d.querySelectorAll("#messages .card button").length);
 check("card content is never parsed as HTML", ["x-req", "x-res", "x-apr", "p1"].every((id) => !card(id).querySelector("img, script, a") && card(id).textContent.includes(EVIL)) && !globalThis.__xss
   && route("x-req").includes(EVIL) && card("x-res").querySelector(".card-about").textContent.includes("<img") && card("x-apr").querySelector(".card-action").textContent === EVIL
-  && card("x-apr").textContent.includes(`備註：${EVIL}`) && JSON.parse(card("x-apr").querySelector("pre").textContent).note === EVIL, card("x-apr").outerHTML);
+  && card("x-apr").textContent.includes(`理由：${EVIL}`) && JSON.parse(card("x-apr").querySelector("pre").textContent).note === EVIL, card("x-apr").outerHTML);
 check("text and status messages look the same as before", [...old.map((x) => x.id), "s1", "p1"].every((id) => !card(id).querySelector(".card"))
   && plainBefore.length === old.length && html().slice(0, old.length).join() === plainBefore.join() && card("s1").querySelector(".text").outerHTML === '<div class="text">status line</div>');
 // Assignments: deadline passed, reassigned, results nobody uses.
@@ -629,8 +627,9 @@ const csp = pv.match(/Content-Security-Policy" content="([^"]*)"/)[1];
 const want = `'sha256-${crypto.createHash("sha256").update(pv.match(/<script>([\s\S]*?)<\/script>/)[1]).digest("base64")}'`;
 const scripts = csp.match(/script-src ([^;]*)/)[1].split(" ");
 check("pdf-view.html's CSP has the hash of its script", scripts.includes(want), `should be ${want}`);
-check("pdf-view.html can load only PDF.js", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
-  && (csp.match(/https:[^ ;]*/g) ?? []).every((u) => /^https:\/\/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@\d+\.\d+\.\d+\/$/.test(u)), csp);
+check("pdf-view.html can load only PDF.js: before a file is here, its script narrows the CSP to PDF.js's own folder", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
+  && !/https?:\/\//.test(csp) && /const LIB = new URL\("vendor\/pdfjs-dist-[\d.]+\/", document\.baseURI\)\.href;\n.*\n.*content: csp\.content\.replaceAll\("http: https:", LIB\)/.test(pv)
+  && !csp.replaceAll("http: https:", "").match(/https?:/), csp);
 
 // --- video, audio, pictures a browser may not show, and Office files
 const show = async (...list) => {

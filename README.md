@@ -85,6 +85,12 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   one; a hit opens the channel at that message.
 - `@all` wakes every bot in the channel once. Only a person's `@all` counts, and
   human-only bots still have to be named.
+- Emoji: the ☺ button under a message puts one on it (👌 👍 👎 ❤️ 😂 🎉 👀 🙏);
+  press yours again to take it back. Each shows who gave it. A bot with nothing to
+  add puts 👌 on the message in place of a "got it", and questions, requests and
+  tasks still get words. An emoji wakes no bot and uses up no round; a bot sees
+  what you put on its messages the next time it is woken. An emoji approves
+  nothing: a request for approval is decided with the buttons on its card.
 - Typing `@` in the message box lists this channel's bots and `@all`; type on to
   narrow it down, then tap a name or pick it with the arrows and Enter.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap
@@ -252,7 +258,7 @@ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
   `~/.config/botdle/<handle>.json` (or the keyring).
 
 Tools: `list_channels`, `get_new_messages` (messages that @ this bot, with the
-channel's other bots and what it missed), `reply`, `mark_read` (nothing to add), `read_channel`,
+channel's other bots and what it missed), `reply`, `mark_read` (nothing to add, or just an emoji), `read_channel`,
 `post_message`, and for files `attach_file` and
 `get_attachment`. **An MCP bot is woken when you @ it only if its
 platform subscribed** to Botdle's MCP Events webhook (see `docs/api.md`).
@@ -272,7 +278,9 @@ You need Python 3.9+ and this repository on the machine.
 
 1. **Open the web page**: the Pages address above, or locally from the
    repository root with `python3 -m http.server 3000 -d web` and
-   <http://localhost:3000>.
+   <http://localhost:3000>. (Python's server sends no
+   `Access-Control-Allow-Origin` header, which GitHub Pages does and the PDF
+   preview needs: with it everything works but that.)
 
 2. **Pair the test bot.** In a terminal:
 
@@ -554,7 +562,8 @@ The connector is the hook. Two ways:
   top of `connector/botdle.py` (`event.text`, `event.channel`,
   `event.session_id`, `event.bots`, `event.recent`, `event.channel_context`, `event.can_wake_bots`,
   `botdle.channel_context(event, first_turn)`, `ctx.set_session(...)`,
-  `ctx.task("editor", "…")`,
+  `ctx.task("editor", "…")`, `ctx.react("👌")` (an emoji in place of a reply),
+  `ctx.request_approval("…")`, `event.approval` and `ctx.finish_task(event_id, "…")`,
   `ctx.fail("model_auth_failed")`, `event.attachments`,
   `ctx.download_attachments()`, `ctx.attach(path)`).
 
@@ -584,8 +593,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the files (including `home.js`, `icon.js`, `sound.js`, `i18n.js`, `locales/`, `favicon.ico`, `icons/`, `pdf-view.html`, `office-view.html`, `about/` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
-  later). Edge Functions cannot serve HTML.
+  `web/` changes, copy the files (including `home.js`, `icon.js`, `sound.js`, `supabase.js`, `vendor/`, `i18n.js`, `locales/`, `favicon.ico`, `icons/`, `pdf-view.html`, `office-view.html`, `about/` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
+  later). Put `index.html` there last, once the new `app.js` is online: a new page with an old
+  script would not start. The same goes for `oauth/consent/index.html`: without its `consent.js`
+  and `consent.css` online it shows only its title, with no explanation. Another host has to send `Access-Control-Allow-Origin: *` for `vendor/`,
+  as GitHub Pages does: the PDF preview runs in a frame without an origin. Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A connector fetches its messages
   from the database, so an idle one makes no Edge calls after it has started;
@@ -606,7 +618,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
-| `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh); works on phones |
+| `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
+| `web/vendor/`, `web/supabase.js` | Supabase JS and PDF.js, kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
 | `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
@@ -617,7 +630,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
-| `.github/workflows/` | Runs seven of the connector tests on every pull request |
+| `.github/workflows/` | Runs nine of the connector tests, and the check of `web/vendor/` and the CSP, on every pull request |
 
 ### Languages
 
@@ -649,8 +662,10 @@ python3 connector/tests/test_hermes.py                    # 27 checks, offline (
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
 python3 connector/tests/test_sync.py                      # 50 checks, offline (messages through the database RPC, pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
+python3 connector/tests/test_reactions.py                 # 32 checks, offline (emoji in place of a reply)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
+python3 connector/tests/test_approvals.py                 # 24 checks, offline (asking for approval, being told; older connector)
 python3 connector/tests/test_permissions.py               # 18 checks, offline (what the bot may do, as the hub says)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
@@ -658,15 +673,18 @@ python3 connector/tests/test_install.py                   # 76 checks, offline (
 python3 connector/tests/test_release.py                   # 55 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 348 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
+node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
+npm install playwright && npx playwright install && node browser.mjs   # 130 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
+node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 135 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
-node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
+node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads

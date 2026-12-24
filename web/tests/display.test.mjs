@@ -18,8 +18,8 @@ const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", U = "u1";
-const ask = (id, agent, ago) => ({ id, workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_agent_id: agent, type: "approval_request", body: id, created_at: iso(ago), hop: 1, attachments: [], meta: {} });
-const approval = (id, x = {}) => ({ request_message_id: id, action_summary: `do ${id}`, payload: {}, status: "pending", expires_at: iso(-3600), ...x });
+const ask = (id, agent, ago) => ({ id, workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_agent_id: agent, type: "approval_request", body: `do ${id}`, created_at: iso(ago), hop: 1, attachments: [], meta: {} });
+const approval = (id, x = {}) => ({ id: `id-${id}`, request_message_id: id, action_summary: null, payload: {}, status: "pending", expires_at: iso(-3600), approver_ids: [], note: null, decided_by: null, decided_at: null, ...x });
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "small", workspace_id: WS, hop_limit: 10 }, { id: "ch3", name: "quiet", workspace_id: WS, hop_limit: 10 }],
   agents: ["scout", "coder", "editor", "muse", "away"].map((handle, i) => ({ id: `a${i + 1}`, handle, display_name: handle, workspace_id: WS })),
@@ -27,36 +27,48 @@ const T = {
   channel_members: [["a1", "ch1"], ["a2", "ch1"], ["a3", "ch1"], ["a4", "ch1"], ["a1", "ch2"], ["a2", "ch2"], ["a1", "ch3"]].map(([agent_id, channel_id], i) => ({ id: `m${i}`, kind: "agent", agent_id, channel_id })),
   messages: [
     { id: "said", workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, type: "text", body: "@scout @coder thanks", created_at: iso(900), hop: 0, attachments: [], meta: {} },
-    ask("open", "a1", 800), ask("late", "a1", 700), ask("done", "a1", 600), ask("not-here", "a5", 500)],
+    ask("open", "a1", 800), ask("late", "a1", 700), ask("done", "a1", 600), ask("not-here", "a5", 500), ask("gone", "a1", 400), ask("no", "a1", 300)],
   message_state_log: [
     { id: 1, message_id: "said", channel_id: "ch1", connector_id: "c1", state: "dispatched", at: iso(900), detail: { agent_id: "a1" } },
     { id: 2, message_id: "said", channel_id: "ch1", connector_id: "c1", state: "replied", at: iso(890), detail: { agent_id: "a1", no_reply: true } },
     { id: 3, message_id: "said", channel_id: "ch1", connector_id: "c2", state: "dispatched", at: iso(900), detail: { agent_id: "a2" } },
     { id: 4, message_id: "said", channel_id: "ch1", connector_id: "c2", state: "replied", at: iso(880), detail: { agent_id: "a2" } }],
   delivery_events: [], task_assignments: [],
-  approvals: [approval("open"), approval("late", { expires_at: iso(60) }), approval("done", { status: "approved", decided_by: U, decided_at: iso(1) }), approval("not-here")],
+  approvals: [approval("open"), approval("late", { expires_at: iso(60) }), approval("done", { status: "approved", decided_by: U, decided_at: iso(1) }), approval("not-here"), approval("gone", { status: "cancelled" }), approval("no")],
   workspace_members: [{ workspace_id: WS, user_id: U, role: "member" }],
 };
 const inserts = [];
 let failing = null; // a table that can't be read
 function from(t) {
-  const test = [], q = { then: (ok, no) => Promise.resolve(t === failing ? { data: null, error: new Error("no") } : { data: structuredClone(T[t]).filter((r) => test.every((f) => f(r))).sort((a, b) => (t === "messages" ? (a.created_at < b.created_at ? 1 : -1) : 0)), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "gt", "lte", "order", "limit"]) q[k] = () => q;
+  let cols = null; // approvals: only what the page asks for comes back
+  const picked = (r) => cols ? Object.fromEntries(cols.map((k) => [k, r[k]])) : r;
+  const test = [], q = { then: (ok, no) => Promise.resolve(t === failing ? { data: null, error: new Error("no") } : { data: structuredClone(T[t]).filter((r) => test.every((f) => f(r))).map(picked).sort((a, b) => (t === "messages" ? (a.created_at < b.created_at ? 1 : -1) : 0)), error: null }).then(ok, no) };
+  q.select = (list) => { if (t === "approvals") cols = list.split(",").map((c) => c.split(":")[0]); return q; };
+  for (const k of ["gte", "gt", "lte", "order", "limit"]) q[k] = () => q;
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
   q.insert = (row) => { q.then = async (ok, no) => { await wait(30); inserts.push(row); return Promise.resolve({ data: null, error: null }).then(ok, no); }; return q; };
   return q;
 }
 let authCb, owner = U;
-const hubCalls = [];
+const hubCalls = [], sent = [];
+let refuse = null; // what the hub answers instead of deciding
 globalThis.__mock = { createClient: () => ({
   from,
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
   removeChannel: () => {},
 }) };
-globalThis.fetch = async (url) => {
-  hubCalls.push(url);
+globalThis.fetch = async (url, init) => {
+  hubCalls.push(url); sent.push([url, JSON.parse(init?.body ?? "null")]);
+  if (url.endsWith("/decide")) {
+    await wait(30);
+    if (refuse) return { ok: false, status: 409, json: async () => ({ message: refuse }) };
+    const a = T.approvals.find((x) => url.includes(`/${x.id}/`)), { decision, note } = sent.at(-1)[1];
+    Object.assign(a, { status: decision, note, decided_by: U, decided_at: iso(0) });
+    T.messages.push({ id: `said-${a.request_message_id}`, workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, type: "status", reply_to_id: a.request_message_id, body: `${decision === "approved" ? "已核准" : "已拒絕"}\n${note}`, created_at: iso(0), hop: 0, attachments: [], meta: { event: "approval_decided", status: decision } });
+    return { ok: true, json: async () => ({}) };
+  }
   return { ok: true, json: async () => url.endsWith("/lookup") ? { requested_name: "Echo", requested_mode: "polling", expires_at: iso(-600) } : url.endsWith("/approve") ? { agent: { handle: "echo" } } : { workspace: { id: WS, name: "W", owner_id: owner } } };
 };
 const src = fs.readFileSync(dir + "app.js", "utf8")
@@ -89,33 +101,69 @@ check("a real reply is still called one", steps[1].includes("已回覆") && !ste
 
 // ---- approval requests ----
 const buttons = (id = "open") => [...li(id).querySelectorAll(".card-decide button")];
+const why = (id = "open") => li(id).querySelector(".card-decide textarea");
 const note = (id = "open") => li(id).querySelector(".card-note")?.textContent ?? "";
-check("the owner gets two buttons", buttons().map((b) => b.textContent).join() === "回覆同意,回覆拒絕", li("open").textContent);
-check("and the note that the card's status doesn't change", note().includes("這張卡的狀態不會變") && note().includes("@scout"), note());
+const pill = (id = "open") => li(id).querySelector(".card .pill").textContent;
+const refresh = async () => { w.document.dispatchEvent(new w.Event("visibilitychange")); await wait(400); };
+const decided = () => sent.filter(([u]) => u.endsWith("/decide"));
+check("the owner gets both buttons and room for a reason", buttons().map((b) => b.textContent).join() === "核准,拒絕" && !!why() && !note(), li("open").textContent);
 check("the buttons are named after what is asked", li("open").querySelector('.card-decide[role="group"]')?.getAttribute("aria-label") === "do open");
-check("none once it is decided or its time has passed", !buttons("done").length && !buttons("late").length && !note("done") && !note("late"));
-check("none for a bot that is not in this channel: an @ would not reach it", !buttons("not-here").length && note("not-here").includes("先用訊息回覆"), note("not-here"));
-buttons()[0].click();
-check("agree starts a reply to that card", $("body").value === "@scout 同意" && $("reply-to").textContent.includes("@scout") && w.document.activeElement === $("body"), $("body").value);
-check("nothing is sent by itself", (await wait(60), inserts.length === 0));
-buttons()[1].click();
-check("reject takes its place", $("body").value === "@scout 拒絕", $("body").value);
-await submit();
-check("the person sends it, as an answer to the card", inserts.length === 1 && inserts[0].body === "@scout 拒絕" && inserts[0].reply_to_id === "open", JSON.stringify(inserts));
+check("none once it is decided, withdrawn or its time has passed", ["done", "late", "gone"].every((id) => !buttons(id).length && !note(id)));
+check("also for a bot that has left the channel", buttons("not-here").length === 2);
+check("a waiting one says until when", /\d/.test(li("open").querySelector(".card").textContent.split("期限")[1] ?? ""), li("open").textContent);
+// Its line under the card's head, in gray, with the reader's own clock.
+const ended = (id = "late") => [...li(id).querySelectorAll(".card > .muted.small:not(.card-route)")].map((x) => x.textContent).join("|");
+const lateAt = (locale) => new Date(T.approvals.find((a) => a.id === "id-late").expires_at).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
+check("one whose time has passed says when", pill("late") === "已過期" && ended() === `已於 ${lateAt("zh-Hant")} 過期`, ended());
+T.approvals.find((a) => a.id === "id-late").status = "expired";
+for (const id of ["id-done", "id-gone"]) T.approvals.find((a) => a.id === id).expires_at = iso(0.5);
+await refresh();
+check("also once the hub has marked it expired", pill("late") === "已過期" && ended() === `已於 ${lateAt("zh-Hant")} 過期`, ended());
+check("a decided or withdrawn one does not, when that time comes", !/過期/.test(li("done").textContent + li("gone").textContent) && pill("done") === "已核准", li("done").textContent + li("gone").textContent);
+const pickLang = async (to) => { const s = w.document.querySelector("[data-lang]"); s.value = to; s.dispatchEvent(new w.Event("change")); await wait(); };
+await pickLang("en");
+check("and in English", pill("late") === "Expired" && ended() === `Expired at ${lateAt("en")}`, ended());
+await pickLang("zh-Hant");
 type("寫到一半");
-buttons()[0].click();
-check("what was typed stays, below", $("body").value === "@scout 同意\n寫到一半", $("body").value);
-buttons()[1].click();
-check("also when changing one's mind", $("body").value === "@scout 拒絕\n寫到一半", $("body").value);
-$("reply-to").querySelector("button").click();
-check("and when cancelling", $("body").value === "寫到一半", $("body").value);
+why().value = "預算內"; buttons()[0].click();
+check("the buttons and the reason are locked while it is sent", [why(), ...buttons()].every((x) => x.disabled));
+buttons()[0].click(); buttons()[1].click();
+await wait(500);
+check("one press sends one decision, with the reason", decided().length === 1 && decided()[0][0].endsWith("/owner/approvals/id-open/decide") && JSON.stringify(decided()[0][1]) === '{"decision":"approved","note":"預算內"}', JSON.stringify(sent));
+check("and says it is approved", $("toast").textContent === "已核准", $("toast").textContent);
+check("nothing goes into the message box or the channel", $("body").value === "寫到一半" && !inserts.length);
+check("the card then shows the result, who and why, and no buttons", pill() === "已核准" && !buttons().length && /你在 .*\d.* 核准/.test(li("open").textContent) && li("open").textContent.includes("理由：預算內"), li("open").textContent);
+check("the decision in the channel is said in the page's language, with the reason", li("said-open").querySelector(".text").textContent === "核准了這個請求\n預算內" && li("said-open").querySelector(".quote").textContent.includes("open"), li("said-open").textContent);
+why("no").value = "太貴"; buttons("no")[1].click();
+await wait(500);
+check("拒絕 sends rejected, with the reason", decided().length === 2 && decided()[1][0].endsWith("/owner/approvals/id-no/decide") && JSON.stringify(decided()[1][1]) === '{"decision":"rejected","note":"太貴"}', JSON.stringify(decided()));
+check("and the toast, the card and the channel say rejected", $("toast").textContent === "已拒絕" && pill("no") === "已拒絕" && /你在 .* 拒絕/.test(li("no").textContent) && li("said-no").querySelector(".text").textContent === "拒絕了這個請求\n太貴", `${$("toast").textContent} ${li("no").textContent} ${li("said-no").textContent}`);
+T.message_state_log.push(...[["said-open", "budget_exceeded", { reply_refused: true }], ["said-no", "channel_paused", { not_woken: true }]].map(([message_id, reason_code, detail], i) => ({ id: 10 + i, message_id, channel_id: "ch1", connector_id: null, state: "failed", reason_code, at: iso(0), detail: { agent_id: "a1", ...detail } })));
+await refresh();
+const stopped = (id) => li(id).querySelector(".chain")?.textContent ?? "";
+check("a bot not woken by a decision, or that could not answer it: the reason is under it", stopped("said-no").includes("頻道已暫停") && stopped("said-open").includes("頻道今日額度用完"), `${stopped("said-no")} | ${stopped("said-open")}`);
+refuse = "the hub is busy"; why("not-here").value = "再想想"; why("not-here").dispatchEvent(new w.Event("input")); buttons("not-here")[0].click();
+await wait(500);
+check("after an error it can be tried again, the reason kept", [why("not-here"), ...buttons("not-here")].every((x) => !x.disabled) && why("not-here").value === "再想想" && pill("not-here") === "待核准", li("not-here").textContent);
+refuse = "this approval request is already rejected";
+buttons("not-here")[1].click();
+Object.assign(T.approvals.find((a) => a.id === "id-not-here"), { status: "rejected", decided_by: "u9", decided_at: iso(0) });
+await wait(500);
+check("someone else was first: it says so and shows theirs", $("toast").textContent.includes("已經有結果") && pill("not-here") === "已拒絕" && /成員在 .* 拒絕/.test(li("not-here").textContent), $("toast").textContent);
+refuse = null; type("");
+Object.assign(T.approvals.find((a) => a.id === "id-open"), { status: "pending", decided_by: null, decided_at: null, note: null });
 await signIn("admin");
 check("an admin gets the buttons", buttons().length === 2);
 await signIn("member");
-check("a member keeps the note only", !buttons().length && note().includes("現在還不能在這裡核准或拒絕"), note());
+check("a member only reads who decides", !buttons().length && note() === "等擁有者或管理員決定。", note());
+T.approvals.find((a) => a.id === "id-open").approver_ids = ["u7"]; await refresh();
+check("also when it names someone else", !buttons().length && note().includes("指定的人") && li("open").querySelector(".card-route").textContent.includes("指定的人"), li("open").textContent);
+T.approvals.find((a) => a.id === "id-open").approver_ids = ["u7", U]; await refresh();
+check("a member it names gets the buttons", buttons().length === 2 && li("open").querySelector(".card-route").textContent.includes("你"), li("open").textContent);
+T.approvals.find((a) => a.id === "id-open").approver_ids = [];
 failing = "workspace_members";
 await signIn("admin");
-check("if the role can't be read, the page still opens, without buttons", $("loading").hidden && !buttons().length && note().includes("先用訊息回覆"), $("loading").textContent);
+check("if the role can't be read, the page still opens, without buttons", $("loading").hidden && !buttons().length && note().includes("等擁有者"), $("loading").textContent);
 failing = null;
 await signIn("owner");
 

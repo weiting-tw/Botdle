@@ -391,7 +391,7 @@ if (!touchy) {
     check("a computer has no paste button", button && button.hidden, button?.outerHTML ?? "no #paste-btn");
     check("iframes let a file drag through", /pointer-events:\s*none/.test(cssRule(/body\.file-drag\s+iframe/)));
     check("a toast can have several lines", /white-space:\s*pre-line/.test(cssRule(/#toast/)));
-    const versions = new Set(["index.html", "app.js", "i18n.js", "home.js", "phone.js", "about/index.html", "oauth/consent/index.html"].flatMap((f) => [...read(f).matchAll(/\.(?:js|css)\?v=(\d+)/g)].map((m) => +m[1])));
+    const versions = new Set(["index.html", "app.js", "i18n.js", "home.js", "phone.js", "about/index.html", "oauth/consent/index.html", "oauth/consent/consent.js"].flatMap((f) => [...read(f).matchAll(/\.(?:js|css)\?v=(\d+)/g)].map((m) => +m[1])));
     check("every file carries one ?v=, raised from 54", versions.size === 1 && [...versions][0] > 54, [...versions].join());
     const zh = $("attach-btn").title;
     check("the paperclip's title says pasting and dragging work, with the limits (zh)", /貼上/.test(zh) && /拖/.test(zh) && ["10 MB", "50 MB", "25 MB"].every((s) => zh.includes(s)), zh);
@@ -908,10 +908,10 @@ if (!touchy) {
   await group("preview frames", async () => {
     await press(document.querySelector('[data-file$="doc.pdf"]')); await wait(100);
     const src = $("viewer-body").querySelector("iframe")?.getAttribute("src");
-    check("the PDF frame is asked for as ?v=3", src === "pdf-view.html?v=3", src);
+    check("the PDF frame is asked for as ?v=4", src === "pdf-view.html?v=4", src);
     check("so is the Office frame", /office-view\.html\?v=3/.test(read("app.js")));
     for (const name of ["pdf-view.html", "office-view.html"]) {
-      const page = new JSDOM(read(name).replace(/<script>[\s\S]*<\/script>/, ""), { virtualConsole: new VirtualConsole() }).window;
+      const page = new JSDOM(read(name).replace(/<script>[\s\S]*<\/script>/, ""), { url: `https://example.com/${name}`, virtualConsole: new VirtualConsole() }).window;
       const frame = { origin: "null", parent: { postMessage() {} }, document: page.document, addEventListener: page.addEventListener.bind(page), devicePixelRatio: 1, innerHeight: 600 };
       new Function("window", "document", "addEventListener", read(name).match(/<script>([\s\S]*)<\/script>/)[1])(frame, page.document, frame.addEventListener);
       for (const type of ["dragover", "drop"]) {

@@ -24,7 +24,7 @@ const agent = (id, handle, created_by) => ({ id, handle, display_name: handle.to
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "mine", ME), agent("a2", "jobs", BOSS), agent("a3", "orphan", "gone")],
-  connectors: [], delivery_events: [], approvals: [], task_assignments: [],
+  connectors: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
   message_state_log: [{ id: 1, message_id: "t1", state: "failed", reason_code: "bot_permission", detail: { agent_id: "a2", not_woken: true, denied_by: "workspace" }, created_at: iso(4) }],
   channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1" }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }, { workspace_id: WS, user_id: BOSS, role: "owner" }],

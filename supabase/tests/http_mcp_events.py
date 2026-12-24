@@ -273,6 +273,19 @@ def main():
     check("reply works with the event_id from the webhook", r["result"]["structuredContent"]["posted"], r)
     check("the delivery is recorded", wait(lambda: delivery("/a").startswith("delivered 1")), delivery("/a"))
 
+    # --- how a person decided a request of the bot ---------------------------
+    check("a message that is no decision says so", "approval" in d and d["approval"] is None, d)
+    n = len(events("/a"))
+    ask = json.loads(rpc(tok, "tools/call", {"name": "request_approval", "arguments": {"channel": "general", "text": "Delete it"}})[1]
+                     ["result"]["content"][-1]["text"])
+    st, r = call("POST", f"{API}/owner/approvals/{ask['approval_id']}/decide", {"decision": "rejected", "note": "Not yet"}, a["owner"])
+    check("a person rejects a request of the bot", st == 200, (st, r))
+    check("the decision reaches the endpoint", wait(lambda: len(events("/a")) > n))
+    e = events("/a")[-1]
+    ap = e["body"]["data"].get("approval") or {}
+    check("with its status and note, signed", (ap.get("approval_id"), ap.get("status"), ap.get("note")) == (ask["approval_id"], "rejected", "Not yet")
+          and signed_by(e, SECRET), e["body"])
+
     # --- what must not be sent -----------------------------------------------
     n = len(events("/a"))
     say(a, "no mention here")
