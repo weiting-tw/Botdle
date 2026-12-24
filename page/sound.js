@@ -6,7 +6,7 @@
 // recording in it: two short wooden notes going up, E5 and then B5.
 const MESSAGE = { notes: [[659.26, 0, 0.75], [987.77, 0.08, 1]], length: 0.3 }; // notes: pitch in Hz, when in seconds, how strong
 // A bot connected for the first time: the same two and one more on top, E6.
-export const JOINED = { notes: [[659.26, 0, 0.7], [987.77, 0.1, 0.85], [1318.51, 0.2, 1]], length: 0.6 };
+export const JOINED = { notes: [[659.26, 0, 0.7], [987.77, 0.08, 0.85], [1318.51, 0.16, 1]], length: 0.45 };
 const PEAK = 0.11; // the loudest sample, where 1 is as loud as it gets (-19 dB)
 const PARTS = [[1, 1, 0.06], [2, 0.18, 0.035], [4, 0.12, 0.014]]; // times the pitch, how strong, how fast it dies away
 export function notes(rate, tune = MESSAGE) {
@@ -27,7 +27,7 @@ export function notes(rate, tune = MESSAGE) {
 // ---- playing ----
 const OFF = "botdle.sound"; // "off" when it was switched off, on this device
 const AGAIN = 5000; // ms: messages closer together than this make one sound, as when bots talk to each other
-const RISE = 220; // ms: when a bot that wakes up opens its eyes
+const RISE = 170; // ms: when a bot that wakes up opens its eyes
 let on = true;
 try { on = localStorage.getItem(OFF) !== "off"; } catch { /* storage may be blocked */ }
 let audio = null, tunes = null, played = -Infinity;
