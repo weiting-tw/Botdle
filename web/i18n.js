@@ -10,8 +10,8 @@
 // To add a language: copy locales/en.js, translate it, and list it in LOCALES.
 // web/tests/i18n.test.mjs says which keys are missing.
 // When a file here or in locales/ changes, raise ?v= everywhere (the test checks it).
-import zhHant from "./locales/zh-Hant.js?v=47";
-import en from "./locales/en.js?v=47";
+import zhHant from "./locales/zh-Hant.js?v=49";
+import en from "./locales/en.js?v=49";
 
 export const LOCALES = { "zh-Hant": zhHant, en };
 const FALLBACK = "en"; // for a device in any other language
