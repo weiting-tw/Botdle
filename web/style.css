@@ -495,14 +495,14 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 /* Another face for a bot: the face, the parts to choose from, and what each would make of it. */
 #bot-body:has(.dress) > :not(.dress) { display: none; }
 .dress { display: grid; gap: 14px; } .dress p { margin: 0; }
-.dress-stage { display: grid; place-items: center; padding: 34px 0 24px; border-radius: 18px; background: var(--mist); } .dress-stage .face { --s: 96px; }
+.dress-stage { display: grid; place-items: center; padding: 28px 0 18px; border-radius: 18px; background: var(--mist); } .dress-stage .face { --s: 96px; }
 .dress-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .dress-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--chip); }
 .dress-tabs button { min-width: 0; padding: 0 2px; border: 0; border-radius: 11px; background: none; color: var(--muted); font-size: 14px; } .dress-tabs [aria-pressed="true"] { background: var(--paper); color: var(--text); box-shadow: 0 1px 3px rgba(25, 26, 46, .18); }
-.dress-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); align-content: start; gap: 8px; min-height: 212px; }
-.dress-options button { display: grid; place-items: center; height: 66px; padding: 6px 0 0; border: 2px solid transparent; border-radius: 14px; background: var(--mist); } .dress-options .face { --s: 40px; }
+.dress-options { display: grid; grid-template-columns: repeat(4, 1fr); align-content: start; gap: 8px; min-height: 212px; }
+.dress-options button { display: grid; place-items: center; height: 66px; padding: 6px 0 0; border: 2px solid transparent; border-radius: 14px; background: var(--mist); } .dress-options .face { --s: 42px; }
 .dress-options [aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
-.dress .row > * { flex: 1; }
+.dress .row { position: sticky; bottom: 0; padding: 8px 0; background: var(--paper); } .dress .row > * { flex: 1; }
 .section { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .section h3 { margin: 0; font-size: 15px; }
 .brief { display: grid; gap: 8px; margin: 0; }
