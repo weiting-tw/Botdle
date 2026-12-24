@@ -541,6 +541,8 @@ if (!touchy) {
       await paste({ files: [doc("d.pdf")] });
       await drop($("messages"), { files: [doc("e.pdf")] });
       fail(); await wait(300);
+      check("a failed send leaves the box alone, its files show in the conversation", list() === "c.pdf|d.pdf|e.pdf" && $("messages").querySelector(".out-failed")?.parentElement.textContent.includes("b.pdf"), list());
+      [...document.querySelectorAll("#messages .out-failed button")].at(-1).click(); await wait(200);
       check("files attached during a send that fails are kept, after the failed ones", away === "" && list() === "a.pdf|b.pdf|c.pdf|d.pdf|e.pdf" && $("body").value === "here", `${away} / ${list()}`);
     } finally { upload = null; }
   });
@@ -550,6 +552,7 @@ if (!touchy) {
   const write = (v) => { $("body").value = v; $("body").dispatchEvent(new w.Event("input", { bubbles: true })); };
   const takeAll = async () => { for (let x; (x = document.querySelector("#attach-list .x"));) x.click(); write(""); $("toast").hidden = true; await wait(); };
   const replying = () => !$("reply-to").hidden;
+  const takeBack = async () => { [...document.querySelectorAll("#messages .out-failed button")].at(-1)?.click(); await wait(200); }; // "back to the box"
   const box = () => `box=${JSON.stringify($("body").value)} files=${list()} reply=${replying()}`;
   const num = (n, text) => new RegExp(`(?<!\\d)${n}(?!\\d)`).test(text);
   // Press send; the upload, or the message itself, fails when the test says.
@@ -592,8 +595,8 @@ if (!touchy) {
       const m = inserted[0];
       check(`${where}: sending in #other sends only its own things there`, inserted.length === 1 && m.channel_id === "ch2" && m.body === "in B" && !m.reply_to_id && m.attachments?.map((a) => a.name).join() === "b.pdf" && slots.every((x) => x.channel_id === "ch2" && x.name === "b.pdf"), JSON.stringify(inserted));
       write("left in B");
-      await go("general");
-      check(`${where}: opening #general puts text, files and reply back, before what is there`, $("body").value === "from A\nmeanwhile" && list() === "a.pdf|m.pdf" && replying(), box());
+      await go("general"); await takeBack();
+      check(`${where}: back in #general the box takes text, files and reply back, before what is there`, $("body").value === "from A\nmeanwhile" && list() === "a.pdf|m.pdf" && replying(), box());
       inserted.length = 0;
       $("send-btn").click(); await wait(300);
       check(`${where}: what came back is sent from #general as the reply it was`, inserted[0]?.channel_id === "ch1" && inserted[0].reply_to_id === "first" && inserted[0].attachments?.length === 2, JSON.stringify(inserted));
@@ -609,8 +612,8 @@ if (!touchy) {
       await pick(doc("a.pdf"));
       const fail = await sendHeld(where);
       await go("other"); await go("general");
-      await fail();
-      check(`${where} fails after coming back to #general: restored there`, $("body").value === "from A" && list() === "a.pdf" && replying() && toasted().includes("送出失敗"), `${box()} ${toasted()}`);
+      await fail(); await takeBack();
+      check(`${where} fails after coming back to #general: restored there`, $("body").value === "from A" && list() === "a.pdf" && replying() && toasted().includes("沒送出"), `${box()} ${toasted()}`);
       await go("other");
       check(`${where}: the reply stays in #general`, !replying(), box());
     });
@@ -623,13 +626,15 @@ if (!touchy) {
     let fail = await sendHeld("upload");
     await go("other"); await fail();
     check("the toast for another channel (en) names #general and says it was not sent", toasted().includes("#general") && /not sent/i.test(toasted()) && !/[\u3400-\u9fff]/.test(toasted()), toasted());
-    await go("general"); await takeAll();
+    await go("general"); await takeBack(); await takeAll();
     await pick(...Array.from({ length: 10 }, (_, i) => doc(`f${i}.pdf`)));
     fail = await sendHeld("upload");
     await pick(...Array.from({ length: 4 }, (_, i) => doc(`g${i}.pdf`)));
     await fail();
+    check("a failure is said (en)", /not sent/i.test(toasted()), toasted());
+    await takeBack();
     const t1 = toasted();
-    check("too many after a failure (en): not sent, 14 files, up to 10, take out 4", /not sent/i.test(t1) && num(14, t1) && num(10, t1) && /take out 4(?!\d)/i.test(t1), t1);
+    check("too many after taking it back (en): 14 files, up to 10, take out 4", num(14, t1) && num(10, t1) && /take out 4(?!\d)/i.test(t1), t1);
     await setLang("zh-Hant");
   });
 
@@ -642,10 +647,11 @@ if (!touchy) {
       if (back !== "at once") { await go("other"); await fail(); }
       $("toast").hidden = true;
       if (back === "at once") await fail(); else await go("general");
+      await takeBack();
       const all = [...Array.from({ length: 10 }, (_, i) => `f${i}.pdf`), ...Array.from({ length: 4 }, (_, i) => `g${i}.pdf`)].join("|");
       check(`${back}: all 14 files are there`, list() === all && $("body").value === "ten", box());
       const t1 = toasted();
-      check(`${back}: the toast says there are 14, at most 10, take out 4`, num(14, t1) && num(10, t1) && /移除 4(?!\d)/.test(t1) && (back !== "at once" || t1.includes("送出失敗")), t1);
+      check(`${back}: the toast says there are 14, at most 10, take out 4`, num(14, t1) && num(10, t1) && /移除 4(?!\d)/.test(t1), t1);
       $("toast").hidden = true; slots.length = 0; inserted.length = 0;
       $("send-btn").click(); await wait(300);
       check(`${back}: send with 14 uploads and inserts nothing, keeps text and files, says so`, !slots.length && !inserted.length && list() === all && $("body").value === "ten" && num(14, toasted()) && /移除 4(?!\d)/.test(toasted()), `${slots.length} ${inserted.length} ${toasted()}`);
@@ -664,7 +670,7 @@ if (!touchy) {
       await pick(doc("a.pdf"));
       const fail = await sendHeld("upload");
       write(then);
-      await fail();
+      await fail(); await takeBack();
       check(what, $("body").value === want, JSON.stringify($("body").value));
     });
   }
@@ -688,7 +694,7 @@ if (!touchy) {
         await replyTo("later question");
         const started = $("body").value;
         write(`${started}meanwhile`);
-        await fail();
+        await fail(); await takeBack();
         check(`${what}: the new reply's @bot goes with it, the text typed meanwhile stays`, started === "@coder " && $("body").value === `${sent}\nmeanwhile`, `started=${JSON.stringify(started)} box=${JSON.stringify($("body").value)}`);
         check(`${what}: ${own ? "its own reply target is back" : "there is no reply target"}`, own ? replying() && $("reply-to").textContent.includes("@scout") && !$("reply-to").textContent.includes("@coder") : !replying(), $("reply-to").textContent || "no reply");
         inserted.length = 0;

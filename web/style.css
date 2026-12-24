@@ -325,6 +325,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg.me.cont .msg-head { display: flex; }
 .msg.me > .card { width: min(100%, 560px); }
 .msg.me > .chain { order: 6; max-width: 100%; }
+/* Sent and not confirmed yet: pale, in the place and height it will keep. */
+.msg.out.sending > :is(.text, .attachments) { opacity: .6; }
+.msg.out .file-chip { align-self: flex-start; } .msg.out .photo { cursor: default; } .msg.out .photo img { display: block; max-width: 100%; max-height: 240px; border-radius: var(--r); }
+.out-now { display: inline-flex; align-items: center; min-height: 32px; margin-left: 8px; font-size: 13px; color: var(--muted); } .out-now:empty { display: none; }
+.out-failed { order: 6; max-width: min(86%, 560px); margin-top: 4px; padding: 8px 12px 10px; border-radius: var(--r); background: var(--bad-soft); font-size: 14px; }
+.out-failed p { margin: 0 0 8px; color: var(--bad); overflow-wrap: anywhere; } .out-failed .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 /* Replying: the button under each message, and what a message answers. */
 .reply-btn, .react-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 2px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
 .reply-btn .i { width: 16px; height: 16px; }
@@ -491,7 +497,6 @@ body.file-drag iframe { pointer-events: none; }
 #send-btn { flex: none; min-width: 44px; height: 44px; padding: 0; border-radius: 99px; font-size: 0; position: relative; }
 #send-btn::before { --i: var(--up); content: ""; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 #send-btn[aria-disabled="true"], #send-btn[aria-disabled="true"]:hover { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); cursor: default; }
-#send-btn.busy { font-size: 14px; padding: 0 14px; } #send-btn.busy::before { display: none; }
 .tile { position: relative; flex: none; width: 108px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); overflow: hidden; }
 .tile .open { display: flex; flex-direction: column; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; }
 .tile .shot { display: grid; place-items: center; height: 72px; width: 100%; border-radius: 0; font-size: 15px; object-fit: cover; }

@@ -281,7 +281,12 @@ export default {
     "send": "Send",
     "send.uploading": "Uploading {i}/{n}…",
     "send.failed": "Not sent: {why}",
-    "send.failed.there": "Your message to #{channel} was not sent: {why}. It is kept, and comes back when you open that channel",
+    "send.failed.there": "Your message to #{channel} was not sent: {why}. It is kept there, and you can send it again",
+    "out.sending": "Sending…",
+    "out.again": "Send again",
+    "out.back": "Back to the box",
+    "out.arrived": "This one did arrive, so there is no need to send it again",
+    "out.unsure": "It can’t go back to the box yet, because we could not check whether it arrived: {why}",
     // ---- replying, searching, @all ----
     "reply": "Reply",
     "reply.label": "Reply to the message from {who}",

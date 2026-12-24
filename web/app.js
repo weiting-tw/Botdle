@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=80";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=80";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=81";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=81";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -27,7 +27,8 @@ const S = {
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
-  drafts: new Map(), // by channel: { body, files, replyTo } left in the box, or that failed to go, while another one was open
+  outbox: [], // what was sent and is not among the messages yet, see send()
+  drafts: new Map(), // by channel: { body, files, replyTo } left in the box, or that was taken back, while another one was open
   reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
   deciding: new Set(), // approval ids whose answer is on its way: a row drawn again stays locked
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
@@ -41,7 +42,7 @@ const S = {
   // path, reused across re-renders so what is playing keeps playing.
   // broken: the paths of files this browser turned out not to show.
   icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
-  files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(), sending: false,
+  files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(),
 };
 // What the hub accepts (it checks again).
 const ATTACH_LIMIT = {
@@ -700,7 +701,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=80"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=81"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -1165,7 +1166,7 @@ function fitBody() {
 function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); renderGuide(); }
 // Pale while there is nothing to send. Not `disabled`: it can still be reached.
 function renderSend() {
-  if (!S.sending) $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
+  $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
 }
 // The buttons above the box: finish a half-typed name, or put one at the caret.
 function mention(handle) {
@@ -1399,7 +1400,7 @@ function closeEmoji() {
 }
 // The message this one answers. A bot always answers something: only say what
 // when it is not the message right above.
-const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id);
+const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id) ?? m.out?.replyTo?.m;
 function quoteView(m, above) {
   if (!m.reply_to_id || m.type === "task_result" || (m.sender_kind === "agent" && above?.id === m.reply_to_id)) return null;
   const q = answered(m);
@@ -1697,7 +1698,8 @@ function noteArrivals(ch, at, messages, began, up) {
   if (channel !== ch || !latest || at || !(began - before < NO_GAP || (document.hidden && live))) return;
   const had = new Set(S.messages.map((m) => m.id));
   const fresh = messages.filter((m) => !had.has(m.id) && m.created_at >= first);
-  for (const m of fresh) arriving.set(m.id, { start: 0, li: null, moves: [] });
+  // Your own is on the page already: the row takes the place of the one from the outbox.
+  for (const m of fresh.filter((m) => !S.outbox.some((o) => o.key === m.idempotency_key))) arriving.set(m.id, { start: 0, li: null, moves: [] });
   const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
   const heard = fresh.filter((m) => m.sender_kind !== "system" && !mine(m));
   if (!heard.length) return;
@@ -1865,9 +1867,10 @@ function renderMessages() {
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
   // Only bots coming and going so far: still say how to start.
-  const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
+  const all = S.at ? S.messages : [...S.messages, ...S.outbox.filter((o) => o.channel_id === S.channelId).map(outMessage)];
+  const empty = all.every((m) => m.sender_kind === "system") ? emptyView() : null;
   let last = null, above = null; // above: the last message that is no notice
-  for (const m of S.messages) {
+  for (const m of all) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
       if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
@@ -1882,17 +1885,18 @@ function renderMessages() {
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
-        me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
+        m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
       quote,
       CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
+      m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out) :
       me ? el("div", { class: "acts" }, reactionChips(m)) : el("div", { class: "acts" }, reactionChips(m), replyButton(m), reactButton(m)));
     above = m;
     const chain = chainFor(m);
@@ -2273,8 +2277,11 @@ function thumbUrl(f) {
   if (!thumbs.has(f)) thumbs.set(f, URL.createObjectURL(f));
   return thumbs.get(f);
 }
+function sweepThumbs() {
+  for (const [f, u] of thumbs) if (!S.files.includes(f) && !S.outbox.some((o) => o.files.includes(f))) { URL.revokeObjectURL(u); thumbs.delete(f); }
+}
 function renderFiles() {
-  for (const [f, u] of thumbs) if (!S.files.includes(f)) { URL.revokeObjectURL(u); thumbs.delete(f); }
+  sweepThumbs();
   if (opened?.file && !S.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = $("attach-list");
   box.hidden = !S.files.length;
@@ -2489,7 +2496,7 @@ async function loadWorkspace() {
 // but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
-const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at";
+const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at,idempotency_key";
 async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
   if (at) {
@@ -2551,6 +2558,11 @@ async function loadChannel() {
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
   noteArrivals(ch, at, messages, began, up);
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions });
+  // The real one is here, whether this read or the answer to sending it came first.
+  // One that was sent before this read and is not in it was deleted again.
+  const keys = new Set(messages.map((m) => m.idempotency_key));
+  S.outbox = S.outbox.filter((o) => !keys.has(o.key) && !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
+  sweepThumbs();
 }
 // The brief and the roster: only read while the channel's settings or a bot's card are open.
 async function loadAbout() {
@@ -3075,7 +3087,7 @@ function keepDraft() {
 }
 // Puts the draft of this channel back in the box, before what was typed and added
 // since. That can be too many files: send() waits until some are out.
-function bringBack(why) {
+function bringBack() {
   const was = S.drafts.get(S.channelId), box = $("body");
   if (!was) return;
   S.drafts.delete(S.channelId);
@@ -3084,53 +3096,113 @@ function bringBack(why) {
   S.replyTo = was.replyTo;
   S.files = [...was.files, ...S.files];
   renderReplyTo(); bodyChanged(); renderFiles();
-  const said = [why, S.files.length > 10 && tooMany()].filter(Boolean);
-  if (said.length) toast(said.join("\n"), 3500 * said.length);
+  if (S.files.length > 10) toast(tooMany());
 }
-async function send(e) {
+function send(e) {
   e.preventDefault();
   const body = halfWidthAt($("body").value).trim();
-  const files = S.files.slice(), replyTo = S.replyTo, channel_id = S.channelId; // it goes here, whatever is opened meanwhile
-  if ((!body && !files.length) || S.sending) return;
+  const files = S.files.slice(), { replyTo, channelId: channel_id } = S; // it goes here, whatever is opened meanwhile
+  if (!body && !files.length) return;
   if (files.length > 10) { toast(tooMany()); return; }
-  const btn = $("send-btn"), me = S.session.user.id, channel = channelName();
-  S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
   if (guide.on && guide.seen.has("answer")) setGuide(false); // they know their way by now
   guide.sent = body;
+  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, files, replyTo, at: new Date().toISOString(),
+    uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
+  S.outbox.push(out);
   $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
+  if (S.at) { S.at = null; refreshSoon(); } // the new message is among the latest
+  arriving.set(outId(out), { start: 0, li: null, moves: [] });
   renderMessages.first = true; // your own message: always scroll down to it
+  renderMessages();
+  deliver(out);
+}
+// ---- the outbox: sent, and not among the messages yet ----
+// It is shown at once, as the last message. state: "sending", "sent" (until a read brings
+// the real one) or "failed". The key is made once and goes along every time it is sent, so
+// the database takes it only once, and a read tells by it that the real one is there.
+// tried: it may have arrived although no answer came.
+const outId = (out) => `out-${out.key}`;
+const outMessage = (out) => ({ id: outId(out), sender_kind: "human", sender_user_id: out.me, type: "text", body: out.body, created_at: out.at, hop: 0, reply_to_id: out.replyTo?.m.id ?? null, out });
+const outNow = (out) => out.state !== "sending" ? null : out.doing ? t("send.uploading", out.doing) : t("out.sending");
+const outFiles = (out) => out.files.length ? el("div", { class: "attachments" }, out.files.map((f) => kindOf(storedType(f), f.name) === "image"
+  ? el("span", { class: "photo" }, el("img", { src: thumbUrl(f), alt: f.name }))
+  : el("span", { class: "file-chip", title: f.name }, f.name))) : null;
+const outFailed = (out) => el("div", { class: "out-failed" }, el("p", {}, t("send.failed", { why: friendly(out.why) })),
+  el("div", { class: "row" }, el("button", { type: "button", onclick: () => { deliver(out); renderMessages(); if (!touch) $("body").focus(); } }, t("out.again")),
+    el("button", { type: "button", class: "link-btn", onclick: () => takeBack(out) }, t("out.back"))));
+// A phone can leave a request hanging. Sending it again does no harm, so it is not waited for forever.
+const within = (ms, request) => Promise.race([request, new Promise((_, no) => { setTimeout(() => no(new Error("Failed to fetch")), ms); })]);
+const waits = (out) => S.session?.user.id === out.me && S.outbox.includes(out); // not signed out meanwhile, nor shown by a read
+let line = Promise.resolve(); // one after the other, so they arrive in the order they were sent
+function deliver(out) {
+  Object.assign(out, { state: "sending", doing: null, why: null });
+  line = line.then(() => carry(out)).catch(console.error);
+}
+async function carry(out) {
+  if (!waits(out)) return;
   try {
     // Same flow as a bot: ask the hub for an upload slot, upload, then name
     // the files in the message (the database checks them again).
-    const attachments = [];
-    for (const [i, f] of files.entries()) {
-      say(btn, () => t("send.uploading", { i: i + 1, n: files.length }));
-      const slot = await hub("/owner/attachments", { channel_id, name: f.name, mime: f.type, size: f.size });
+    const n = out.files.length;
+    while (out.uploaded.length < n) {
+      const f = out.files[out.uploaded.length];
+      out.doing = { i: out.uploaded.length + 1, n }; renderMessages();
+      const slot = await hub("/owner/attachments", { channel_id: out.channel_id, name: f.name, mime: f.type, size: f.size });
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
       const { error } = await sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime });
       if (error) throw error;
-      attachments.push(slot.attachment);
+      if (!waits(out)) return;
+      out.uploaded.push(slot.attachment);
     }
-    must(await sb.from("messages").insert({
-      workspace_id: S.workspace.id, channel_id, sender_kind: "human",
-      sender_user_id: S.session.user.id, body, idempotency_key: crypto.randomUUID(),
-      ...(attachments.length ? { attachments } : {}),
-      ...(replyTo ? { reply_to_id: replyTo.m.id } : {}),
+    if (out.doing) { out.doing = null; renderMessages(); }
+    out.tried = true;
+    const { error } = await within(30000, sb.from("messages").insert({
+      workspace_id: S.workspace.id, channel_id: out.channel_id, sender_kind: "human",
+      sender_user_id: out.me, body: out.body, idempotency_key: out.key,
+      ...(n ? { attachments: out.uploaded } : {}),
+      ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}),
     }));
-    if (S.channelId === channel_id) S.at = null; // the new message is among the latest
-    refreshSoon();
+    if (error && error.code !== "23505") throw error; // 23505: it had arrived the time before
   } catch (err) {
-    guide.sent = "";
-    if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
-    const since = S.drafts.get(channel_id); // typed there after sending, and left again
-    S.drafts.set(channel_id, { body: joined(body, since ? withoutAt(since) : ""), files: [...files, ...since?.files ?? []], replyTo });
-    if (S.channelId === channel_id) bringBack(t("send.failed", { why: friendly(err) }));
-    else toast(t("send.failed.there", { channel, why: friendly(err) }), 8000);
-  } finally {
-    S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy"); renderSend();
+    const there = out.tried && waits(out) ? await arrived(out).catch(() => null) : false; // null: could not find out
+    if (!waits(out)) return;
+    if (!there) {
+      if (there === false && err.code) Object.assign(out, { tried: false, uploaded: [] }); // refused, maybe for its files
+      Object.assign(out, { state: "failed", doing: null, why: err });
+      guide.sent = ""; renderGuide(); renderMessages();
+      const here = S.channelId === out.channel_id;
+      toast(t(here ? "send.failed" : "send.failed.there", { channel: out.channel, why: friendly(err) }), here ? 3500 : 8000);
+      return;
+    }
   }
+  if (!waits(out)) return;
+  Object.assign(out, { state: "sent", doing: null, sentAt: Date.now() });
+  if (S.channelId !== out.channel_id) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
+  renderMessages(); refreshSoon();
+}
+async function arrived(out) {
+  const rows = must(await within(10000, sb.from("messages").select("idempotency_key").eq("sender_user_id", out.me).eq("idempotency_key", out.key).limit(1)));
+  return rows.some((m) => m.idempotency_key === out.key);
+}
+// Back into the box, to change it or to drop it. It becomes a new message then, so
+// first make sure that it did not arrive after all.
+async function takeBack(out) {
+  if (out.state !== "failed") return;
+  if (out.tried) {
+    Object.assign(out, { state: "sending" }); renderMessages();
+    let there = null;
+    try { there = await arrived(out); } catch (err) { if (waits(out)) toast(t("out.unsure", { why: friendly(err) }), 5000); }
+    if (!waits(out)) return;
+    out.state = there ? "sent" : "failed"; out.sentAt = Date.now();
+    if (there) { toast(t("out.arrived")); refreshSoon(); }
+    renderMessages();
+    if (there !== false || S.channelId !== out.channel_id) return;
+  }
+  S.outbox = S.outbox.filter((o) => o !== out);
+  S.drafts.set(out.channel_id, out);
+  bringBack(); renderMessages(); $("body").focus();
 }
 function openNewChannel() {
   $("new-channel").reset(); $("new-channel-msg").textContent = "";
@@ -3578,7 +3650,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=80").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=81").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -3636,7 +3708,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji();
   S.reactions = null;
-  S.drafts.clear(); S.files = []; renderFiles(); $("body").value = "";
+  S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
