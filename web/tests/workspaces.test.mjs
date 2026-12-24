@@ -1,0 +1,295 @@
+// More than one workspace on the page: coming with an invite link, going from one
+// workspace to another, the members and links sheet, what a member doesn't get,
+// being removed, and whom a bot listens to. web/app.js with a mocked Supabase.
+//   cd web/tests && npm install jsdom@25 && node workspaces.test.mjs
+// As in signout.test.mjs each page is a new JSDOM, and location.reload() opens the
+// next one with the storage of the browser and the tab.
+import { JSDOM } from "jsdom";
+import fs from "fs";
+import { fileURLToPath } from "url";
+import path from "path";
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
+const read = (f) => fs.readFileSync(dir + f, "utf8");
+const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const until = async (ok) => { for (let i = 0; i < 100; i++) { if (ok()) return true; await wait(30); } return false; };
+const results = [];
+const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
+
+const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default", "return")} })()`;
+const i18n = read("i18n.js").replace(/^import zhHant.*$/m, `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, `const en = ${words("en")};`).replace(/^export /gm, "");
+const names = /^import \{([^}]*)\} from "\.\/i18n\.js/m.exec(read("app.js"))[1];
+const faces = read("faces.js").replace(/^export /gm, ""), faceNames = /^import \{([^}]*)\} from "\.\/faces\.js/m.exec(read("app.js"))[1];
+const app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
+  .replace(/^import \{[^}]*\} from "\.\/i18n\.js.*$/m, () => `const {${names}} = (() => { ${i18n}; return {${names}}; })();`)
+  .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)");
+const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
+process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
+
+const login = (who) => ({ access_token: who, user: { id: `u-${who}`, email: `${who}@example.com` } });
+const ANN = login("ann"), BEN = login("ben");
+// Ann's workspace with two channels, and Ben's own.
+function world({ benIn = null } = {}) {
+  const now = new Date().toISOString();
+  const said = (id, ws, ch, who, body) => ({ id, workspace_id: ws, channel_id: ch, sender_kind: "human", sender_user_id: `u-${who}`, type: "text", body, created_at: now, hop: 0, attachments: [] });
+  const B = {
+    workspaces: [{ id: "wa", name: "Ann's lab", owner_id: "u-ann" }, { id: "wb", name: "Ben's place", owner_id: "u-ben" }],
+    workspace_members: [{ workspace_id: "wa", user_id: "u-ann", role: "owner", display_name: "Ann" }, { workspace_id: "wb", user_id: "u-ben", role: "owner", display_name: "Ben" }],
+    channels: [{ id: "c1", workspace_id: "wa", name: "general", hop_limit: 10 }, { id: "c2", workspace_id: "wa", name: "secret", hop_limit: 10 }, { id: "cb", workspace_id: "wb", name: "home", hop_limit: 10 }],
+    channel_members: [{ id: "m1", workspace_id: "wa", channel_id: "c1", kind: "agent", agent_id: "a1", permission: "post" }, { id: "mb", workspace_id: "wb", channel_id: "cb", kind: "agent", agent_id: "ab", permission: "post" }],
+    agents: [{ id: "a1", workspace_id: "wa", handle: "helper", display_name: "Helper", created_by: "u-ann", audience: "owner" }, { id: "ab", workspace_id: "wb", handle: "bbot", display_name: "Bbot", created_by: "u-ben", audience: "owner" }],
+    messages: [said("x1", "wa", "c1", "ann", "from the lab"), said("x2", "wa", "c2", "ann", "lab secret"), said("x3", "wb", "cb", "ben", "from my place")],
+    connectors: [{ id: "k1", workspace_id: "wa", agent_id: "a1", status: "connected", capabilities: [], version: "botdle-py/0.12.0", last_poll_at: now, last_heartbeat_at: now, paired_at: now }],
+    message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [], approvals: [], channel_briefs: [],
+  };
+  if (benIn) join(B, benIn);
+  return B;
+}
+function join(B, { role = "member", channels = ["c1"] }) {
+  B.workspace_members.push({ workspace_id: "wa", user_id: "u-ben", role, display_name: null });
+  for (const c of channels) B.channel_members.push({ id: `h-${c}`, workspace_id: "wa", channel_id: c, kind: "human", user_id: "u-ben", permission: "post" });
+}
+// What Row Level Security leaves of a table for someone.
+function seen(B, me, t) {
+  const role = (ws) => B.workspace_members.find((m) => m.workspace_id === ws && m.user_id === me)?.role;
+  const channel = (id) => { const c = B.channels.find((x) => x.id === id), r = c && role(c.workspace_id); return !!r && (r !== "member" || B.channel_members.some((m) => m.channel_id === id && m.user_id === me)); };
+  return B[t].filter((r) => t === "workspaces" ? role(r.id) : t === "channels" ? channel(r.id) : r.channel_id ? channel(r.channel_id) : role(r.workspace_id));
+}
+
+function tab(B, { session = null, hash = "", local = {} } = {}) {
+  const T = { pages: 0, calls: [], updates: [], subs: [], session, hub: {} };
+  T.open = (address, kept, tabOnly) => {
+    T.pages++; T.errors = [];
+    const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
+    for (const [k, v] of kept) w.localStorage.setItem(k, v);
+    for (const [k, v] of tabOnly) w.sessionStorage.setItem(k, v);
+    w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
+    w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; setTimeout(() => this.dispatchEvent(new w.Event("close"))); } };
+    w.Element.prototype.scrollIntoView = () => {};
+    const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
+      reload() { T.shownAtReload = !d.getElementById("app").hidden; setTimeout(() => { if (T.w === w) T.open(w.location.href, Object.entries(w.localStorage), Object.entries(w.sessionStorage)); }, 20); } };
+    const from = (t) => {
+      const tests = []; let change = null;
+      const q = { then: (ok, no) => Promise.resolve().then(() => {
+        const rows = seen(B, T.session?.user.id, t).filter((r) => tests.every((f) => f(r)));
+        if (change) { T.updates.push([t, change]); for (const r of rows) Object.assign(r, change); return { data: [], error: null }; }
+        return { data: structuredClone(rows), error: null };
+      }).then(ok, no) };
+      for (const m of ["select", "order", "limit", "gte", "lte", "gt", "insert"]) q[m] = () => q;
+      q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
+      q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
+      q.update = (x) => { change = x; return q; };
+      return q;
+    };
+    let tell;
+    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) },
+      channel: () => { const sub = { filters: [], on: (_e, c) => { sub.filters.push(c.filter); return sub; }, subscribe: () => sub }; T.subs.push(sub); return sub; },
+      rpc: async (fn) => ({ data: fn === "audit_people" ? B.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name ?? m.user_id.slice(2), role: m.role })) : [], error: null }),
+      auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signInWithOtp: async () => ({ error: T.otp ?? null }), signOut: async () => (T.auth("SIGNED_OUT", null), { error: null }) } });
+    const fetch = async (address, { body } = {}) => {
+      const p = String(address).replace(/^\/api/, ""), b = body ? JSON.parse(body) : {}, me = T.session?.user.id;
+      T.calls.push([p, b]);
+      const usual = {
+        "/owner/bootstrap": () => ({ workspace: seen(B, me, "workspaces").toSorted((x, y) => (y.owner_id === me) - (x.owner_id === me))[0] }),
+        "/owner/workspace-invites/list": () => ({ invites: B.links ?? [] }),
+      };
+      const got = await (T.hub[p] ?? usual[p])?.(b) ?? {};
+      return got instanceof Error ? { ok: false, status: 409, json: async () => ({ message: got.message }) } : { ok: true, json: async () => got };
+    };
+    const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" },
+      fetch, createClient, setInterval: (f) => { T.tick = f; return 0; }, console: { ...console, error: (...x) => T.errors.push(x.map((y) => y?.stack ?? y).join(" ")), warn() {} } };
+    Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
+    new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
+  };
+  T.did = (p) => T.calls.filter(([x]) => x === p).map(([, b]) => b);
+  T.press = (text, root = T.d) => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent.trim() === text || x.getAttribute("aria-label") === text); if (!b) throw new Error(`no button "${text}" in ${root.textContent.slice(0, 300)}`); b.click(); };
+  T.type = (n, v) => { n.value = v; n.dispatchEvent(new T.w.Event("input", { bubbles: true })); };
+  T.submit = (n) => n.dispatchEvent(new T.w.Event("submit", { cancelable: true, bubbles: true }));
+  T.at = (text) => until(() => !T.$("app").hidden && T.$("messages").textContent.includes(text));
+  T.open("http://localhost:3000/" + hash, Object.entries({ "botdle.lang": "en", "botdle.guide.u-ann": "off", "botdle.guide.u-ben": "off", ...local }), []);
+  return T;
+}
+const LOOK = "/owner/workspace-invites/look", ACCEPT = "/owner/workspace-invites/accept";
+const invited = (B, T, x = {}) => Object.assign(T.hub, {
+  [LOOK]: () => ({ status: "ok", role: "member", workspace: { id: "wa", name: "Ann's lab" }, invited_by: "Ann", channels: ["general"], ...x }),
+  [ACCEPT]: () => { join(B, { role: x.role ?? "member" }); return { status: "ok", workspace_id: "wa", role: x.role ?? "member" }; } });
+
+// ---- coming with a link ----
+{
+  const B = world(), T = tab(B, { hash: "#invite=tok-1" }); invited(B, T); await wait();
+  check("signed out: the page says that an invite waits and what happens next", !T.$("login").hidden && !T.$("login-invited").hidden && /account/.test(T.$("login-invited").textContent));
+  check("the token is out of the address at once", !T.w.location.href.includes("tok-1") && !T.w.location.hash, T.w.location.href);
+  check("... and nothing was asked yet", !T.calls.some(([p]) => p.startsWith("/owner")));
+  T.otp = { message: "Signups not allowed for otp" }; T.type(T.$("email"), "new@example.com"); T.submit(T.$("login-form")); await wait();
+  check("without an account it says so", /no Botdle account/.test(T.$("login-msg").textContent), T.$("login-msg").textContent);
+  // The link in the e-mail opens another tab: only localStorage goes with it.
+  const local = Object.fromEntries(Object.entries(T.w.localStorage)), M = tab(B, { session: BEN, local }); invited(B, M);
+  await until(() => M.$("join")?.querySelector("form"));
+  const text = M.$("loading").textContent;
+  check("signed in, in another tab: who invites, where to, which channels, that earlier messages show, and as whom", ["Ann", "Ann's lab", "# general", "earlier messages", "ben@example.com"].every((x) => text.includes(x)), text);
+  check("asked before a workspace is made or anything is joined", M.did(LOOK)[0]?.token === "tok-1" && !M.did("/owner/bootstrap").length && !M.did(ACCEPT).length && M.$("app").hidden, JSON.stringify(M.calls));
+  M.type(M.$("join-name"), "Benny"); M.submit(M.$("join").querySelector("form"));
+  check("joined: that workspace opens", await M.at("from the lab") && M.$("ws-name").textContent === "Ann's lab", M.$("ws-name").textContent);
+  check("... with one accept, the name given, and no workspace of their own made", M.did(ACCEPT).length === 1 && M.did("/owner/me/name")[0]?.name === "Benny" && !M.did("/owner/bootstrap").length);
+  check("... and the token is kept nowhere", !JSON.stringify([...Object.entries(M.w.localStorage), ...Object.entries(M.w.sessionStorage)]).includes("tok-1"));
+  check("... only the channels they were given", M.$("channels").textContent.includes("general") && !M.$("channels").textContent.includes("secret"));
+}
+{
+  const B = world(), T = tab(B, { hash: "#invite=tok-2", session: BEN }); invited(B, T);
+  await until(() => T.$("join")?.querySelector("form"));
+  T.press("Not now", T.$("join"));
+  check("not now: their usual workspace opens and nothing is joined", await T.at("from my place") && !T.did(ACCEPT).length && !T.w.localStorage.getItem("botdle.invite"));
+}
+{
+  const B = world(), T = tab(B, { hash: "#invite=tok-3", session: BEN }); invited(B, T, { role: "admin", channels: [] });
+  await until(() => T.$("join")?.querySelector("form"));
+  check("an admin link says that every channel shows", /every channel/.test(T.$("join").textContent) && /admin/.test(T.$("join").textContent) && !T.$("join").querySelector("ul"));
+}
+for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/], ["expired", /has expired/], ["used_up", /already been used/], ["left", /You left/]]) {
+  const T = tab(world(), { hash: "#invite=tok-4", session: BEN }); T.hub[LOOK] = () => new Error(`join_${status}: refused`);
+  await until(() => T.$("join"));
+  const said = T.$("join")?.textContent ?? "";
+  T.press("Go on to Botdle");
+  check(`a link that is ${status}: says so, and the page goes on`, says.test(said) && await T.at("from my place") && !T.w.localStorage.getItem("botdle.invite"), said);
+}
+{
+  let slow = true;
+  const B = world(), T = tab(B, { hash: "#invite=tok-5", session: BEN }); invited(B, T); const look = T.hub[LOOK];
+  T.hub[LOOK] = () => slow ? new Error("join_rate_limited: wait") : look();
+  await until(() => T.$("join"));
+  const said = T.$("join").textContent; slow = false; T.press("Try again");
+  check("too many tries: it can be tried again, the link stays", /10 minutes/.test(said) && await until(() => T.$("join")?.querySelector("form")), said);
+  T.hub[ACCEPT] = () => new Error("join_used_up: gone"); T.submit(T.$("join").querySelector("form"));
+  check("used up between looking and joining: says so", await until(() => /already been used/.test(T.$("join")?.textContent)), T.$("join").textContent);
+}
+{
+  const T = tab(world({ benIn: {} }), { hash: "#invite=tok-6", session: BEN }); T.hub[LOOK] = () => ({ status: "already_member", workspace_id: "wa" });
+  check("already a member: that workspace opens and it says so", await T.at("from the lab") && /already in/.test(T.$("toast").textContent) && !T.did(ACCEPT).length, T.$("toast").textContent);
+}
+{
+  const B = world(), T = tab(B, { session: BEN }); invited(B, T); await T.at("from my place");
+  T.w.location.hash = "#invite=tok-7";
+  check("a link pasted into a page that is open: it is asked there too", await until(() => T.pages === 2 && T.$("join")?.querySelector("form")) && !T.w.location.hash);
+}
+
+// ---- from one workspace to another ----
+{
+  const T = tab(world({ benIn: {} }), { session: BEN }); await T.at("from my place");
+  T.type(T.$("body"), "half a thought"); T.$("ws-open").click(); await until(() => T.$("ws-mine"));
+  check("the sheet lists both, and which one is open", /Ben's place.*Open now/.test(T.$("ws-mine").textContent) && /Ann's lab/.test(T.$("ws-mine").textContent), T.$("ws-mine").textContent);
+  T.press("Switch to “Ann's lab”");
+  check("switched: only the other one's content", await T.at("from the lab") && T.pages === 2 && !/my place|Bbot|half a thought/.test(T.d.body.textContent) && !T.$("body").value);
+  check("... and nothing of the old one showed while it loaded", T.shownAtReload === false);
+  check("a member sees no other workspace's rows live either", T.subs.at(-1).filters.every((f) => /c1|wa/.test(f)), T.subs.at(-1).filters.join());
+  T.type(T.$("body"), "for the lab"); T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ben's place”");
+  check("back: the draft is where it was written", await T.at("from my place") && T.$("body").value === "half a thought", T.$("body").value);
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ann's lab”"); await T.at("from the lab");
+  check("... in the other one too", T.$("body").value === "for the lab", T.$("body").value);
+  const again = tab(world({ benIn: {} }), { session: BEN, local: Object.fromEntries(Object.entries(T.w.localStorage)) });
+  check("opened another day: the workspace they were in last", await again.at("from the lab"));
+  const other = tab(world({ benIn: {} }), { session: ANN, local: Object.fromEntries(Object.entries(T.w.localStorage)) });
+  check("... which says nothing about the next person", await other.at("from the lab") && other.did("/owner/bootstrap").length === 1);
+}
+{
+  const B = world({ benIn: {} }); B.workspaces.pop(); B.workspace_members.splice(1, 1); B.channels.pop();
+  const T = tab(B, { session: BEN }); await T.at("from the lab");
+  T.hub["/owner/workspaces/own"] = () => { B.workspaces.push({ id: "wn", name: "My Botdle", owner_id: "u-ben" }); B.workspace_members.push({ workspace_id: "wn", user_id: "u-ben", role: "owner" }); B.channels.push({ id: "cn", workspace_id: "wn", name: "general" }); return { workspace: { id: "wn" } }; };
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Create a workspace of your own");
+  check("someone with no workspace of their own can make one, and it opens", await until(() => T.pages === 2 && T.$("ws-name").textContent === "My Botdle"), T.$("ws-name").textContent);
+}
+
+// ---- what a member gets ----
+{
+  const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
+  check("a member isn't offered to connect a bot, or a guide about it", T.$("add-open").hidden && T.$("guide-open").hidden && T.$("guide").hidden);
+  [...T.$("bots").querySelectorAll("button")][0].click(); await until(() => T.$("bot-body").textContent);
+  check("a bot's sheet: no revoking or deleting; it says whom the bot listens to", !T.$("bot-body").querySelector(".manage") && /listens only to Ann/.test(T.$("bot-body").textContent) && !T.$("bot-body").querySelector("input.audience"), T.$("bot-body").textContent);
+  T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait();
+  check("a channel's settings: nothing to press that the database refuses", !T.$("channel-panel").querySelector(".remove-bot, .add-bot, .stepper"), T.$("channel-panel").textContent);
+  T.$("channel-sheet").close(); T.$("ws-open").click(); await until(() => T.$("ws-people"));
+  check("the members, but no links and no managing", /Ann/.test(T.$("ws-people").textContent) && !T.$("ws-links") && !T.$("ws-rename") && T.$("ws-people").querySelectorAll("details").length === 1 && !T.did("/owner/workspace-invites/list").length, T.$("ws-people").textContent);
+  T.hub["/owner/members/u-ben/remove"] = () => { B.workspace_members = B.workspace_members.filter((m) => !(m.workspace_id === "wa" && m.user_id === "u-ben")); return {}; };
+  T.press("Leave this workspace"); await wait(); T.$("ask-yes").click();
+  check("leaving: their own opens, and it says what happened", await T.at("from my place") && /no longer in the workspace “Ann's lab”/.test(T.$("toast").textContent), T.$("toast").textContent);
+}
+{
+  const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
+  B.workspace_members = B.workspace_members.filter((m) => !(m.workspace_id === "wa" && m.user_id === "u-ben"));
+  T.w.dispatchEvent(new T.w.Event("focus"));
+  check("removed by someone else: gone from the page at the next read, and it says so", await T.at("from my place") && !/from the lab/.test(T.d.body.textContent) && /no longer in/.test(T.$("toast").textContent), T.$("messages").textContent);
+}
+{
+  const B = world({ benIn: { channels: [] } }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } });
+  check("in no channel: says so, with no box to write in", await T.at("no channel for you yet") && T.$("composer").hidden, T.$("messages").textContent);
+  check("... and doesn't listen to a channel that isn't there", T.subs.every((s) => s.filters.every((f) => !/undefined|null/.test(f))), T.subs.map((s) => s.filters).join());
+  B.channel_members.push({ id: "h", workspace_id: "wa", channel_id: "c1", kind: "human", user_id: "u-ben", permission: "post" });
+  T.w.dispatchEvent(new T.w.Event("focus"));
+  check("... added to one: it shows by itself, and live", await T.at("from the lab") && !T.$("composer").hidden && T.subs.at(-1).filters.includes("channel_id=eq.c1"), T.subs.at(-1).filters.join());
+}
+
+// ---- members and links, for who manages them ----
+{
+  const B = world({ benIn: {} }), T = tab(B, { session: ANN }); await T.at("from the lab");
+  B.links = [{ id: "i1", role: "member", max_uses: 1, uses: 1, created_by: "u-ann", expires_at: new Date().toISOString(), status: "used_up", channels: [{ id: "c1", name: "general" }] }];
+  T.$("ws-open").click(); await until(() => T.$("link-form"));
+  check("someone who gave no name yet is told apart by the start of their e-mail, for an admin", /ben/.test(T.$("ws-people").textContent), T.$("ws-people").textContent);
+  check("a used link can't be taken back anymore", /Used up/.test(T.$("ws-links").textContent) && ![...T.$("ws-links").querySelectorAll("button")].some((b) => b.textContent === "Take back"));
+  const picks = [...T.$("link-form").querySelectorAll(".picks input")];
+  check("a new link: one use, seven days, the open channel", T.$("link-uses").value === "1" && T.$("link-days").value === "7" && picks.filter((i) => i.checked).map((i) => i.value).join() === "c1");
+  picks[0].checked = false; T.submit(T.$("link-form")); await wait();
+  check("without a channel nothing is made, and it says why", !T.did("/owner/workspace-invites/create").length && /at least one channel/.test(T.$("link-form").textContent));
+  picks[1].checked = true;
+  T.hub["/owner/workspace-invites/create"] = (b) => { B.links.unshift({ id: "i2", role: b.role, max_uses: b.max_uses, uses: 0, created_by: "u-ann", expires_at: new Date().toISOString(), status: "open", channels: [{ id: "c2", name: "secret" }] }); return { id: "i2", token: "new-tok", ...b }; };
+  T.submit(T.$("link-form")); await until(() => T.$("link-url"));
+  check("made: the hub gets what was picked", JSON.stringify(T.did("/owner/workspace-invites/create")[0]) === JSON.stringify({ workspace_id: "wa", role: "member", channel_ids: ["c2"], max_uses: 1, valid_days: 7 }), JSON.stringify(T.did("/owner/workspace-invites/create")));
+  check("... and the link is shown, with the token after #", T.$("link-url").textContent === "http://localhost:3000/#invite=new-tok", T.$("link-url").textContent);
+  T.hub["/owner/workspace-invites/i2/revoke"] = () => { B.links[0].status = "revoked"; return { id: "i2", changed: true }; };
+  T.press("Take back", T.$("ws-links")); await until(() => /Taken back/.test(T.$("ws-links").textContent));
+  check("taken back: the list says so and the link is gone from the page", /Taken back/.test(T.$("ws-links").textContent) && !T.$("link-url"));
+
+  const ben = () => T.d.querySelector('#ws-people details[data-user="u-ben"]');
+  ben().open = true;
+  T.hub["/owner/members/u-ben/channels"] = (b) => { B.channel_members = B.channel_members.filter((m) => m.user_id !== "u-ben"); for (const c of b.channel_ids) B.channel_members.push({ id: `h-${c}`, workspace_id: "wa", channel_id: c, kind: "human", user_id: "u-ben" }); return {}; };
+  const box = T.$("see-u-ben-c2"); box.focus(); box.checked = true; box.dispatchEvent(new T.w.Event("change")); await until(() => T.did("/owner/members/u-ben/channels").length && T.$("see-u-ben-c2") !== box);
+  check("a member's channels: all that are ticked go to the hub, and the row stays open under the keyboard", T.did("/owner/members/u-ben/channels")[0].channel_ids.join() === "c1,c2" && T.$("see-u-ben-c2").checked && ben().open && T.d.activeElement.id === "see-u-ben-c2");
+  T.hub["/owner/members/u-ben/role"] = ({ role }) => { B.workspace_members.find((m) => m.user_id === "u-ben" && m.workspace_id === "wa").role = role; return {}; };
+  T.press("Make admin", ben()); await wait();
+  check("making an admin is asked first", T.$("ask").open && !T.did("/owner/members/u-ben/role").length);
+  T.$("ask-yes").click(); await until(() => /Every|every channel/.test(ben().textContent));
+  check("... then done", T.did("/owner/members/u-ben/role")[0]?.role === "admin" && /admin/.test(ben().textContent), ben().textContent);
+  T.hub["/owner/members/u-ben/remove"] = () => { B.workspace_members = B.workspace_members.filter((m) => !(m.workspace_id === "wa" && m.user_id === "u-ben")); return {}; };
+  T.press("Remove from workspace", ben()); await wait(); T.$("ask-yes").click(); await until(() => !ben());
+  check("removed: gone from the list", !ben() && T.did("/owner/members/u-ben/remove")[0]?.workspace_id === "wa");
+  T.type(T.$("ws-rename"), "The lab"); T.submit(T.$("ws-rename").closest("form")); await until(() => T.$("ws-name").textContent === "The lab");
+  check("the workspace gets another name", T.$("ws-name").textContent === "The lab" && T.updates.some(([t, x]) => t === "workspaces" && x.name === "The lab"));
+}
+{
+  const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
+  B.workspace_members.push({ workspace_id: "wa", user_id: "u-cat", role: "member", display_name: "Cat" });
+  T.$("ws-open").click(); await until(() => T.$("link-form"));
+  const text = T.$("ws-people").textContent;
+  check("an admin: invites members, not admins; removes members; makes nobody an admin", !T.$("link-role") && /Remove from workspace/.test(text) && !/Make admin/.test(text), text);
+}
+
+// ---- whom a bot listens to ----
+{
+  const B = world({ benIn: {} }), T = tab(B, { session: ANN });
+  B.message_state_log = [{ id: 1, message_id: "x1", channel_id: "c1", state: "failed", reason_code: "bot_audience", detail: { agent_id: "a1", owner_id: "u-ann" }, at: new Date().toISOString() }];
+  await T.at("from the lab");
+  check("a bot that wasn't woken: the message says why, and who can help", /listens only to its owner/.test(T.$("messages").textContent), T.$("messages").textContent);
+  T.$("bots").querySelector("button").click(); await until(() => T.$("bot-body").querySelector("input.audience"));
+  const box = T.$("bot-body").querySelector("input.audience");
+  T.hub["/owner/agents/a1/audience"] = ({ audience }) => { B.agents[0].audience = audience; return { audience, failed_events: 2 }; };
+  check("off by default", !box.checked);
+  box.checked = true; box.dispatchEvent(new T.w.Event("change")); await until(() => /Everyone/.test(T.$("toast").textContent));
+  check("its owner opens it to the workspace", T.did("/owner/agents/a1/audience")[0].audience === "members" && /Everyone/.test(T.$("toast").textContent));
+  await wait(300);
+  const now = T.$("bot-body").querySelector("input.audience"); now.checked = false; now.dispatchEvent(new T.w.Event("change")); await until(() => /only to you/.test(T.$("toast").textContent));
+  check("... and closes it: what waited from others is said", T.did("/owner/agents/a1/audience")[1]?.audience === "owner" && /2 messages/.test(T.$("toast").textContent), T.$("toast").textContent);
+}
+{
+  const T = tab(world(), { session: ANN }); await T.at("from the lab"); T.$("bots").querySelector("button").click(); await until(() => T.$("bot-body").textContent);
+  check("alone in the workspace: nothing about it", !T.$("bot-body").querySelector(".audience") && !T.$("bot-body").querySelector("input.audience"));
+}
+
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);

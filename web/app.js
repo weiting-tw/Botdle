@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=80";
+import { createClient } from "./supabase.js?v=100";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=80";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=80";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=100";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=100";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -25,6 +25,7 @@ const S = {
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
+  ws: null, // what the open workspace sheet shows: the person's workspaces, names, links
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
   drafts: new Map(), // by channel: { body, files, replyTo } left in the box, or that failed to go, while another one was open
@@ -131,6 +132,16 @@ const ERRORS = [
   [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
   [/^invite_no_email/, "err.invite.email"],
   [/^invite_/, "err.invite.unknown"],
+  [/^join_invalid/, "err.join.invalid"],
+  [/^join_revoked/, "err.join.revoked"],
+  [/^join_expired/, "err.join.expired"],
+  [/^join_used_up/, "err.join.used"],
+  [/^join_left/, "err.join.left"],
+  [/^join_rate_limited/, "err.invite.wait"],
+  [/^bot_taken/, "err.bottaken"],
+  [/^bot_audience/, "why.bot_audience"],
+  [/^too many open links/i, "err.links"],
+  [/signups? not allowed|signups? (is|are) disabled/i, "err.signup"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
   [/a name takes/i, "err.namelength"],
@@ -240,7 +251,7 @@ const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const stepLabel = (state) => t(`step.${state}`);
 // Why a delivery ended: "why.<code>" says what happened, "why.<code>.fix" what
 // to do about it. These have nothing to do about them.
-const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "plan_paused", "channel_paused",
+const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_audience", "bot_permission", "plan_paused", "channel_paused",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
@@ -281,7 +292,7 @@ function chainFor(msg) {
     if (terminal) {
       const code = REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
       cls = "fail"; icon = "✗"; summary = t("chain.failed", { state: stepLabel(terminal.state), why: t(`why.${code}`) });
-      if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: t(`why.${code}.fix`) });
+      if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) {
@@ -611,8 +622,8 @@ function renderBotSheet() {
       a.icon ? null : el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change")),
       iconPlan() ? el("button", { type: "button", class: "small-btn change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null)];
   if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
-    a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
-    a.plan_pause === "choice" && (person(a.created_by) ? a.created_by : S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
+    a.plan_pause === "rate" && !onlyMember() ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
+    a.plan_pause === "choice" && botOwner(a) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
@@ -622,6 +633,7 @@ function renderBotSheet() {
   if (mine || a.duty) box.push(el("div", { class: "section" }, el("h3", {}, t("duty.title")),
     mine ? dutyInput(a, a.duty, t("duty.hint"), `/owner/agents/${a.id}/duty`) : dutyText(a.duty), el("p", { class: "help" }, t(mine ? "duty.help" : "duty.note"))));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
+  if (a.audience && (S.people.length > 1 || a.audience === "members")) box.push(el("div", { class: "section" }, audienceSetting(a)));
   if (S.guard) box.push(guardSection(a));
   const manage = el("div", { class: "section manage" }, el("h3", {}, t("bot.connection")));
   for (const c of live) {
@@ -640,7 +652,7 @@ function renderBotSheet() {
       el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete"))),
     el("p", { class: "help" }, t("bot.delete.help")));
   }
-  $("bot-body").replaceChildren(...box, manage);
+  $("bot-body").replaceChildren(...box, ...(onlyMember() ? [] : [manage])); // the hub takes these from an owner or admin only
 }
 // The name people see. The @handle stays, so old mentions and connections keep working.
 function renameBot(a) {
@@ -701,7 +713,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=80"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=100"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -899,6 +911,26 @@ function humanOnlySetting(a) {
   return el("label", { class: "switch" }, inp, el("span", {}, el("b", {}, t("bot.humanonly.set")),
     el("span", { class: "help" }, t("bot.humanonly.help"))));
 }
+// Whose bot it is, as the hub decides it: who connected it, while they are still here.
+const botOwner = (a) => person(a.created_by) ? a.created_by : S.workspace.owner_id;
+// In someone else's workspace, and neither owner nor admin there.
+const onlyMember = () => S.workspace.owner_id !== S.session.user.id && person(S.session.user.id)?.role === "member";
+// Whom the bot listens to. Its owner changes it; the others see how it is.
+function audienceSetting(a) {
+  if (botOwner(a) !== S.session.user.id) return el("p", { class: "help audience" }, a.audience === "members" ? t("bot.audience.members") : t("bot.audience.owner", { who: personName(botOwner(a)) }));
+  const inp = el("input", { type: "checkbox", class: "audience", checked: a.audience === "members" });
+  inp.addEventListener("change", async () => {
+    inp.disabled = true;
+    try {
+      const { audience, failed_events: n } = await hub(`/owner/agents/${a.id}/audience`, { audience: inp.checked ? "members" : "owner" });
+      for (const x of S.agents) if (x.id === a.id) x.audience = audience;
+      toast(audience === "members" ? t("bot.audience.on", { handle: a.handle }) : n ? t("bot.audience.off.failed", { handle: a.handle, n }) : t("bot.audience.off", { handle: a.handle }));
+      refreshSoon(true);
+    } catch (err) { inp.checked = !inp.checked; toast(t("save.failed", { why: friendly(err) })); }
+    inp.disabled = false;
+  });
+  return el("label", { class: "switch" }, inp, el("span", {}, el("b", {}, t("bot.audience.set")), el("span", { class: "help" }, t("bot.audience.help"))));
+}
 // What a bot may do in Botdle. Only the hub enforces it; here people see and
 // change the two layers, each its own: the bot's owner, and the workspace's
 // owner or admins, who can also do it for one channel.
@@ -1088,12 +1120,14 @@ function renderChannelPanel(ch, inIds, inBots) {
   $("channel-sheet-title").textContent = `# ${ch.name}`;
   const line = (a, button, more) => { const h = botHealth(a); return el("div", {}, el("div", { class: "member" }, face(a.handle, h),
     el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button), more); };
-  const others = S.agents.filter((a) => !inIds.has(a.id));
+  // Who may change the channel: an owner or admin of the workspace, and who made it.
+  const manages = !onlyMember() || S.members.some((m) => m.user_id === S.session.user.id && m.permission === "admin");
+  const others = manages ? S.agents.filter((a) => !inIds.has(a.id)) : [];
   $("channel-bots").replaceChildren(el("h3", {}, t("members.in")),
     ...(inBots.length ? [] : [el("p", { class: "muted small" }, t("members.none"))]),
     ...inBots.map((a) => {
       const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
-      return line(a, el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
+      return line(a, manages && el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
     }),
     ...(others.length ? [el("h3", {}, t("members.others")), ...others.map((a) =>
       line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), onclick: () => addBot(a.id) }, t("members.add"))))] : []));
@@ -1102,7 +1136,7 @@ function renderChannelPanel(ch, inIds, inBots) {
   const step = (by) => () => { const n = Number(inp.value) + by; if (n >= 1 && n <= 20) { inp.value = String(n); saveHopLimit(ch, inp); } };
   $("channel-settings").replaceChildren(el("h3", {}, t("hops.title")),
     el("p", { class: "help" }, t("hops.help")),
-    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
+    !manages ? el("p", {}, `${ch.hop_limit ?? 10} ${t("hops.unit")}`) : el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
     el("div", { id: "channel-limits" }));
   renderLimits(ch);
 }
@@ -1671,6 +1705,8 @@ function emptyView() {
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const first = S.agents.find((a) => inIds.has(a.id));
   const button = (label, onclick) => el("button", { type: "button", class: "primary", onclick }, label);
+  if (!S.channelId) return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.nochannel")), el("p", {}, t("empty.nochannel.help")));
+  if (!first && onlyMember()) return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.nobots")));
   if (first) return el("li", { class: "empty" }, face(first.handle, botHealth(first)), el("b", {}, t("empty.ready", { name: first.display_name })), el("p", {}, t("empty.ready.help")),
     button(t("empty.hello.button", { handle: first.handle }), () => { $("body").value = t("empty.hello", { handle: first.handle }); bodyChanged(); $("body").focus(); }));
   if (S.agents.length) return el("li", { class: "empty" }, face(S.agents[0].handle), el("b", {}, t("empty.nobots")), el("p", {}, t("empty.nobots.help")),
@@ -2438,7 +2474,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
+function renderAll() { $("live-note").hidden = !liveLost(); $("composer").hidden = !S.channelId; $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -2478,11 +2514,13 @@ async function loadWorkspace() {
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
+  const am = (list) => list.some((p) => p.user_id === S.session.user.id);
+  if (am(S.people) && !am(people)) { openAgain(null, t("ws.left", { name: S.workspace.name })); throw new Error("no longer in this workspace"); }
   Object.assign(S, { channels, people,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
   if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; keepDraft(); shutViewer(); }
-  if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
+  if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id ?? null;
   bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
@@ -2524,7 +2562,7 @@ async function readReactions(ch, messages) {
   } catch (e) { console.error(e); return S.reactions; }
 }
 async function loadChannel() {
-  if (!S.channelId) return;
+  if (!S.channelId) { Object.assign(S, { at: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [] }); return; }
   const ch = S.channelId, wanted = S.at, began = Date.now(), up = !S.downSince;
   // New messages push the oldest out of the latest 100. While you read further up
   // it reads from the oldest one shown, until you are back at the bottom.
@@ -2577,8 +2615,8 @@ async function mayDecide() {
 // the workspace's owner and admins only, and lets nobody change them.
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
-  members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
-  bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
+  members: ["workspace_invite.created", "workspace_invite.revoked", "member.joined", "member.channels_changed", "member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.audience_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
@@ -2610,6 +2648,10 @@ const auditAsked = (x) => ({ by: x.requested_by_agent_id ? botName(x.requested_b
 // reason) is not repeated here: it is in the entry itself, one press further.
 const AUDIT_SAYS = {
   "workspace.bootstrapped": () => ["audit.is.created"],
+  "workspace_invite.created": (e, x) => ["audit.is.link", { role: auditRole(x.role) }],
+  "workspace_invite.revoked": (e, x) => x.reason === "creator_changed" ? ["audit.is.link.gone", { by: x.created_by ? auditPerson(x.created_by) : t("audit.noaccount") }] : ["audit.is.link.off"],
+  "member.joined": (e, x) => ["audit.is.entered", { by: x.invited_by ? auditPerson(x.invited_by) : t("audit.noaccount") }],
+  "member.channels_changed": (e) => ["audit.is.channels", { whom: auditTarget(e) }],
   "member.role_changed": (e, x) => ["audit.is.role", { whom: auditTarget(e), from: auditRole(x.from), to: auditRole(x.to) }],
   "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
   "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
@@ -2626,6 +2668,7 @@ const AUDIT_SAYS = {
   "connector.revoked": () => ["audit.is.revoked"],
   "agent.deleted": (e, x) => ["audit.is.deleted", { bot: x.handle ? `@${x.handle}` : botName(e.actor_agent_id) }],
   "agent.human_only_changed": (e, x) => [x.human_only ? "audit.is.humanonly" : "audit.is.anyone"],
+  "agent.audience_changed": (e, x) => [x.audience === "members" ? "audit.is.audience.members" : "audit.is.audience.owner"],
   "agent.duty_changed": (e, x) => x.channel_id ? ["audit.is.duty.here", { channel: auditChannel(x.channel_id) }] : ["audit.is.duty"],
   "agent.permission_changed": (e, x) => [x.allowed ? "audit.is.allowed" : "audit.is.blocked", {
     what: ["wake_bots", "create_tasks", "attach_files"].includes(x.action) ? t(`guard.${x.action}`) : x.action,
@@ -2749,7 +2792,11 @@ async function readNow() {
   const everything = pendingRead.all, startedAt = Date.now();
   Object.assign(pendingRead, { timer: null, startedAt, wanted: false, all: false });
   try {
-    if (everything) { S.refreshedAt = Date.now(); await loadWorkspace(); }
+    if (everything) {
+      const was = S.channelId;
+      S.refreshedAt = Date.now(); await loadWorkspace();
+      if (S.channelId !== was) subscribe(); // the open one is gone, or this is the first
+    }
     await loadChannel();
     redraw();
     ensureUrls();
@@ -2780,10 +2827,10 @@ function subscribe() {
   const sub = sb.channel(`botdle-${ch}-${crypto.randomUUID()}`);
   S.realtime = sub;
   if (old) sb.removeChannel(old);
-  sub.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
-    .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
-    .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
-    .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
+  if (ch) for (const table of ["messages", "message_state_log", "delivery_events"]) {
+    sub.on("postgres_changes", { event: "*", schema: "public", table, filter: `channel_id=eq.${ch}` }, () => refreshSoon());
+  }
+  sub.on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     // Deletes don't pass a filter; the timed read in tick() finds those.
     .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
@@ -2904,6 +2951,7 @@ const ACTIONS = [
   { id: "new", icon: "plus", button: "new-open", label: () => t("new.title"), words: () => inLocales("new.title") + inLocales("search.words.new"), common: true },
   { id: "add", icon: "plus", button: "add-open", label: () => t("add.title"), words: () => inLocales("add.title") + inLocales("search.words.add"), common: true },
   { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
+  { id: "ws", icon: "home", button: "ws-open", label: () => t("ws.title"), words: () => inLocales("ws.title") + inLocales("search.words.ws") },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
   { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
   // Not found by its own label: "dev" would find "device".
@@ -3474,7 +3522,7 @@ function keepGuide() {
 function startGuide() {
   let kept = null;
   try { kept = localStorage.getItem(GUIDE + S.session.user.id); } catch { /* storage may be blocked */ }
-  guide.on = kept ? kept !== "off" : !hadOwnBot();
+  guide.on = !onlyMember() && (kept ? kept !== "off" : !hadOwnBot()); // it is about connecting a bot
   guide.seen = new Set((kept ?? "").split(" ").filter((x) => ["hello", "answer"].includes(x)));
   if (guide.on && !kept) keepGuide(); // it goes on after their bot has connected, also when the page is loaded again
 }
@@ -3567,6 +3615,249 @@ function connectFor(a) {
 }
 
 // ---------------------------------------------------------------------------
+// the workspaces a person is in, their members and invite links
+// ---------------------------------------------------------------------------
+// One workspace is open at a time, and going to another loads the page again: so
+// nothing of this one can stay behind. The text of drafts comes along; they are
+// kept by channel, so each is found where it was written.
+const HERE = "botdle.workspace."; // + the person's id: the one they were in last, on this device
+const DRAFTS = "botdle.drafts", SAID = "botdle.said"; // for the page that opens next in this tab
+function rememberWorkspace(id) {
+  const key = HERE + S.session.user.id;
+  try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* storage may be blocked: their own opens */ }
+}
+async function pickWorkspace(id) {
+  try { id ??= localStorage.getItem(HERE + S.session.user.id); } catch { /* storage may be blocked */ }
+  if (id) {
+    const [ws] = must(await sb.from("workspaces").select("*").eq("id", id));
+    if (ws) { rememberWorkspace(id); return ws; }
+  }
+  return (await hub("/owner/bootstrap")).workspace;
+}
+// Opens the page again in this workspace (null: the usual one), with something to say there.
+function openAgain(id, said) {
+  keepDraft();
+  const texts = [...S.drafts].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
+  try {
+    sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, texts }));
+    if (said) sessionStorage.setItem(SAID, said);
+  } catch { /* storage may be blocked */ }
+  rememberWorkspace(id);
+  for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
+  $("app").hidden = true; showLoading(t("load.channels"));
+  location.reload();
+}
+function takeAlong() {
+  let kept = null, said = null;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(DRAFTS)); said = sessionStorage.getItem(SAID);
+    sessionStorage.removeItem(DRAFTS); sessionStorage.removeItem(SAID);
+  } catch { /* storage may be blocked */ }
+  if (kept?.user === S.session.user.id) for (const [ch, body] of kept.texts) S.drafts.set(ch, { body, files: [], replyTo: null });
+  if (said) toast(said, 8000);
+}
+async function goToWorkspace(id, said) {
+  if (S.sending) { toast(t("ws.sending")); return; }
+  const files = S.files.length || [...S.drafts.values()].some((x) => x.files.length);
+  if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said);
+}
+const roleName = (role) => t(`audit.role.${role}`);
+const mayInvite = () => !onlyMember();
+const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
+function openWs() { closeMenu(); S.ws = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
+async function loadWs() {
+  const ws = S.workspace.id;
+  try {
+    const [mine, people, names, links, inChannels] = await Promise.all([
+      sb.from("workspaces").select("id,name,owner_id").order("created_at").then(must),
+      readPeople(ws),
+      mayInvite() ? auditPeople() : [], // these say who someone is before they gave a name
+      mayInvite() ? hub("/owner/workspace-invites/list", { workspace_id: ws }).then((r) => r.invites) : [],
+      mayInvite() ? sb.from("channel_members").select("channel_id,user_id").eq("workspace_id", ws).eq("kind", "human").then(must) : [],
+    ]);
+    S.people = people;
+    if (!$("ws-sheet").open) return;
+    S.ws = { mine, names, links, inChannels, made: S.ws?.made };
+    renderWs();
+  } catch (err) { if ($("ws-sheet").open) $("ws-body").replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
+}
+const nameOf = (id) => id === S.session.user.id ? personName(id) : person(id)?.display_name ?? S.ws.names.find((x) => x.user_id === id)?.name ?? t("member");
+const channelPicks = (who, on, change) => el("div", { class: "picks" }, S.channels.map((c) => {
+  const inp = el("input", { type: "checkbox", id: `see-${who}-${c.id}`, value: c.id, checked: on(c) }); // the id: the keyboard stays on it
+  if (change) inp.addEventListener("change", () => change(inp));
+  return el("label", {}, inp, el("span", {}, `# ${c.name}`));
+}));
+const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
+function renderWs() {
+  const me = S.session.user.id, open = $("ws-body").querySelector("details[open]")?.dataset.user;
+  const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
+  const first = (text) => [...text][0]?.toUpperCase() ?? "";
+  const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
+    : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
+  if (!S.ws.mine.some((w) => w.owner_id === me)) mine.push(el("button", { type: "button", class: "link-btn", onclick: ownWorkspace }, t("ws.own")));
+  const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
+  const said = document.activeElement?.id;
+  $("ws-body").replaceChildren(
+    ...(mayInvite() ? [renameWs()] : []),
+    el("div", { class: "section", id: "ws-people" }, el("h3", {}, t("people.title")), others.map((p) => {
+      const name = nameOf(p.user_id), line = row(first(name), name, roleName(p.role));
+      const acts = memberActs(p, name);
+      return acts ? el("details", { "data-user": p.user_id, open: open === p.user_id }, el("summary", { "aria-label": t("people.manage", { name }) }, line), el("div", { class: "member-acts" }, acts)) : line;
+    })),
+    ...(mayInvite() ? [linkSection()] : []),
+    el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
+  if (said) $(said)?.focus();
+}
+function renameWs() {
+  const inp = el("input", { id: "ws-rename", required: true, maxlength: 80, autocomplete: "off", value: S.workspace.name });
+  const form = el("form", { class: "field-row" }, el("label", { class: "field" }, el("span", {}, t("ws.name")), inp), el("button", {}, t("brief.save")));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = inp.value.trim();
+    if (!name || name === S.workspace.name) return;
+    try {
+      must(await sb.from("workspaces").update({ name }).eq("id", S.workspace.id));
+      S.workspace.name = $("ws-name").textContent = name;
+      toast(t("ws.renamed", { name })); loadWs();
+    } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
+  });
+  return form;
+}
+// Runs one change, says how it went, and reads the sheet again: also after an
+// error, because the switch or the box shows what was not saved.
+async function wsChange(run, done) {
+  try { toast(done(await run())); } catch (err) { toast(t("save.failed", { why: friendly(err) }), 6000); }
+  await loadWs();
+  refreshSoon(true);
+}
+// What the person looking may do with someone, or null. The hub decides it again.
+function memberActs(p, name) {
+  const ws = S.workspace.id, self = p.user_id === S.session.user.id;
+  if (self) return p.role === "owner" ? null : [el("button", { type: "button", class: "danger", onclick: leaveWs }, t("people.leave"))];
+  if (!mayInvite() || p.role === "owner") return null;
+  const acts = [];
+  if (isOwner()) {
+    const to = p.role === "admin" ? "member" : "admin";
+    acts.push(el("button", { type: "button", onclick: async () => {
+      if (to === "admin" && !await ask(t("people.admin.ask", { name }), t("people.admin.text"), t("people.admin"), false)) return;
+      wsChange(() => hub(`/owner/members/${p.user_id}/role`, { workspace_id: ws, role: to }), () => t("people.role.saved", { name, role: roleName(to) }));
+    } }, t(to === "admin" ? "people.admin" : "people.member")));
+  }
+  if (p.role === "member") {
+    const box = el("fieldset", {}, el("legend", {}, t("people.channels")), channelPicks(p.user_id, (c) => S.ws.inChannels.some((m) => m.user_id === p.user_id && m.channel_id === c.id),
+      () => wsChange(() => hub(`/owner/members/${p.user_id}/channels`, { workspace_id: ws, channel_ids: picked(box) }), () => t("people.channels.saved", { name }))));
+    acts.unshift(box);
+  } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
+  acts.push(el("button", { type: "button", class: "danger", onclick: async () => {
+    if (await ask(t("people.remove.ask", { name }), t("people.remove.text"), t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
+  } }, t("people.remove")));
+  return acts;
+}
+async function leaveWs() {
+  const { id, name } = S.workspace;
+  if (!await ask(t("people.leave.ask", { name }), t("people.leave.text"), t("people.leave"))) return;
+  try { await hub(`/owner/members/${S.session.user.id}/remove`, { workspace_id: id }); openAgain(null, t("ws.left", { name })); } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
+}
+async function ownWorkspace() {
+  try { goToWorkspace((await hub("/owner/workspaces/own")).workspace.id); } catch (err) {
+    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own")).workspace.id)); return; }
+    toast(t("ws.own.failed", { why: friendly(err) }));
+  }
+}
+// ---- invite links ----
+const inviteUrl = (token) => `${location.origin}${location.pathname}#invite=${token}`;
+function linkSection() {
+  const role = el("select", { id: "link-role" }, el("option", { value: "member" }, roleName("member")), el("option", { value: "admin" }, roleName("admin")));
+  const uses = el("input", { type: "number", id: "link-uses", min: 1, max: 100, value: 1, required: true, inputmode: "numeric" }), days = el("input", { type: "number", id: "link-days", min: 1, max: 30, value: 7, required: true, inputmode: "numeric" });
+  const which = el("fieldset", {}, el("legend", {}, t("link.channels")), channelPicks("link", (c) => c.id === S.channelId));
+  const all = el("p", { class: "help", hidden: true }, t("people.channels.all"));
+  role.addEventListener("change", () => { which.hidden = role.value === "admin"; all.hidden = !which.hidden; });
+  const msg = el("p", { class: "error", role: "alert" }), make = el("button", { class: "primary" }, t("link.make"));
+  const form = el("form", { id: "link-form" }, isOwner() && el("label", { class: "field" }, el("span", {}, t("link.role")), role), which, all,
+    el("div", { class: "row" }, el("label", { class: "field" }, el("span", {}, t("link.uses")), uses), el("label", { class: "field" }, el("span", {}, t("link.days")), days)), msg, make);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const channel_ids = role.value === "admin" ? [] : picked(which);
+    if (role.value === "member" && !channel_ids.length) { msg.textContent = t("link.nochannel"); return; }
+    make.disabled = true; msg.textContent = "";
+    try {
+      S.ws.made = await hub("/owner/workspace-invites/create", { workspace_id: S.workspace.id, role: role.value, channel_ids, max_uses: Number(uses.value), valid_days: Number(days.value) });
+      await loadWs();
+      $("link-copy")?.focus();
+    } catch (err) { msg.textContent = t("link.failed", { why: friendly(err) }); make.disabled = false; }
+  });
+  const made = S.ws.made && el("div", { class: "status-box ok", id: "link-made" }, el("b", {}, t("link.once")), el("pre", { class: "copyable", id: "link-url" }, inviteUrl(S.ws.made.token)),
+    el("button", { type: "button", class: "primary copy", id: "link-copy", "data-i18n": "link.copy", onclick: (e) => copyText(inviteUrl(S.ws.made.token), "link", e.target) }, t("link.copy")));
+  const lines = S.ws.links.map((i) => el("div", { class: "member" }, el("div", { class: "bot-text" },
+    el("b", {}, i.role === "admin" ? roleName("admin") : i.channels.map((c) => `# ${c.name}`).join(t("list.comma")) || t("audit.nochannel")),
+    el("span", {}, t("link.line", { by: i.created_by ? nameOf(i.created_by) : t("audit.noaccount"), uses: i.uses, max: i.max_uses, date: date(i.expires_at, { month: "short", day: "numeric" }) }))),
+    i.status === "open" ? el("button", { type: "button", class: "small-btn", onclick: () => { if (S.ws.made?.id === i.id) S.ws.made = null; wsChange(() => hub(`/owner/workspace-invites/${i.id}/revoke`), () => t("link.revoked")); } }, t("link.revoke"))
+      : el("span", { class: "pill" }, t(`link.status.${i.status}`))));
+  return el("div", { class: "section", id: "ws-links" }, el("h3", {}, t("link.title")), el("p", { class: "help" }, t("link.help")), made || form, S.ws.made ? el("button", { type: "button", class: "link-btn", onclick: () => { S.ws.made = null; renderWs(); } }, t("link.another")) : null, lines);
+}
+
+// ---------------------------------------------------------------------------
+// coming with an invite link
+// ---------------------------------------------------------------------------
+// The token is in the part of the address that is not sent anywhere (#invite=), and
+// is taken out of it at once. It is kept on this device for an hour, because the
+// link in the sign-in e-mail opens another tab.
+const INVITE = "botdle.invite";
+let invite = null;
+function takeInvite() {
+  const token = new URLSearchParams(location.hash.slice(1)).get("invite");
+  if (!token) return false;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  invite = { token, until: Date.now() + 3600000 };
+  try { localStorage.setItem(INVITE, JSON.stringify(invite)); } catch { /* storage may be blocked: it works in this tab */ }
+  return true;
+}
+function dropInvite() { invite = null; try { localStorage.removeItem(INVITE); } catch { /* storage may be blocked */ } }
+function keptInvite() {
+  try { invite ??= JSON.parse(localStorage.getItem(INVITE)); } catch { /* storage may be blocked */ }
+  if (invite && !(invite.until > Date.now())) dropInvite();
+  return invite?.token ?? null;
+}
+// Who invites, where to, and what one gets to see; joining only after a yes.
+// Gives the id of the workspace to open, or nothing: the usual one.
+async function answerInvite() {
+  const token = keptInvite();
+  if (!token) return null;
+  showLoading(t("join.busy"));
+  const show = (...kids) => $("loading").replaceChildren(el("div", { id: "join" }, ...kids));
+  const button = (key, cls, onclick) => el("button", { type: "button", class: cls, onclick }, t(key));
+  const failed = (err) => new Promise((go) => {
+    const over = /^join_(?!rate)/.test(err.message); // it will not work later either
+    if (over) dropInvite();
+    show(el("p", { role: "alert" }, friendly(err)), el("div", { class: "row" }, over ? button("join.on", "primary", () => go(null))
+      : [button("join.no", "", () => { dropInvite(); go(null); }), button("retry", "primary", () => go(answerInvite()))]));
+  });
+  let it;
+  try { it = await hub("/owner/workspace-invites/look", { token }); } catch (err) { return failed(err); }
+  if (it.status === "already_member") { dropInvite(); toast(t("join.already"), 6000); return it.workspace_id; }
+  const { name } = it.workspace, admin = it.role === "admin";
+  return new Promise((go) => {
+    const nick = el("input", { id: "join-name", maxlength: 40, autocomplete: "nickname", placeholder: t("me.placeholder") });
+    const yes = el("button", { class: "primary" }, t("join.yes")), form = el("form", {}, el("h2", {}, t("join.title", { name })),
+      el("p", {}, t("join.by", { who: it.invited_by ?? t("audit.noaccount"), role: roleName(it.role) })),
+      el("p", {}, t(admin ? "join.all" : "join.channels")), !admin && el("ul", {}, it.channels.map((c) => el("li", {}, `# ${c}`))),
+      el("label", { class: "field" }, el("span", {}, t("me.label")), nick), el("p", { class: "help" }, t("join.as", { email: S.session.user.email ?? "" })),
+      el("div", { class: "row" }, button("join.no", "", () => { dropInvite(); go(null); }), yes));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      yes.disabled = true;
+      try {
+        const { workspace_id } = await hub("/owner/workspace-invites/accept", { token });
+        dropInvite(); toast(t("join.done", { name }), 6000);
+        if (nick.value.trim()) await hub("/owner/me/name", { workspace_id, name: nick.value }).catch((err) => toast(t("save.failed", { why: friendly(err) }), 6000));
+        go(workspace_id);
+      } catch (err) { go(failed(err)); }
+    });
+    show(form);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 function showLoading(text) {
@@ -3579,11 +3870,11 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=80").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=100").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
-function askInvite() {
+function askInvite(then = () => { if (S.session) signedIn(S.session); }) { // the session as it is by then: it may have been renewed
   const code = el("input", { id: "invite-code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
   const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" });
   const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg);
@@ -3592,7 +3883,7 @@ function askInvite() {
     send.disabled = true; msg.textContent = "";
     try {
       await hub("/owner/invites/redeem", { code: code.value });
-      if (S.session) signedIn(S.session); // as it is now: it may have been renewed while the person looked for the code
+      await then();
     } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
   });
   $("loading").replaceChildren(form);
@@ -3606,9 +3897,10 @@ async function signedIn(session) {
   $("me-mail").textContent = session.user.email ?? "";
   showLoading(t("load.channels"));
   try {
-    const r = await hub("/owner/bootstrap");
-    S.workspace = r.workspace;
+    S.workspace = await pickWorkspace(await answerInvite());
+    showLoading(t("load.channels")); takeAlong();
     $("ws-name").textContent = S.workspace.name;
+    S.people = [];
     await loadWorkspace();
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
@@ -3640,7 +3932,7 @@ function signedOut() {
   S.drafts.clear(); S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
+  $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
 
@@ -3667,7 +3959,7 @@ function startOver() {
   }
   lastUser(null);
   dropCode();
-  try { sessionStorage.removeItem("botdle.pair"); } catch { /* storage may be blocked */ }
+  try { for (const k of ["botdle.pair", DRAFTS, SAID]) sessionStorage.removeItem(k); } catch { /* storage may be blocked */ }
   clearTyped();
   return false;
 }
@@ -3684,6 +3976,15 @@ if (url.searchParams.get("pair")) {
   url.searchParams.delete("pair");
   history.replaceState(null, "", url.toString());
 }
+
+takeInvite();
+// Opened in a tab that has the page already: only the part after # changes then.
+window.addEventListener("hashchange", () => {
+  if (!takeInvite()) return;
+  if (!S.session) $("login-invited").hidden = false;
+  else if (S.workspace) goToWorkspace(S.workspace.id); // the page asks when it opens again
+  else location.reload();
+});
 
 // A magic link that was expired or already used comes back with the reason in
 // the URL hash; say it plainly instead of showing a silent login form.
@@ -3809,6 +4110,8 @@ $("channel-gear").addEventListener("click", async () => {
   try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
 });
 $("audit-open").addEventListener("click", openAudit);
+$("ws-open").addEventListener("click", openWs);
+$("ws-sheet").addEventListener("close", () => { S.ws = null; $("ws-body").replaceChildren(); }); // a link that was made is shown once
 for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => loadAudit());
 $("audit-more").addEventListener("click", () => loadAudit(true));
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
@@ -3993,6 +4296,7 @@ onLang(() => {
   renderFiles();
   renderReplyTo();
   if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
+  if (S.ws) renderWs();
   if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();

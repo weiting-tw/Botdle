@@ -286,6 +286,46 @@ await part("invite code", { signedIn: false, fine: /^error: Failed to load resou
   check("invite code: a good one lets the person in", call("POST", "/functions/v1/api/owner/invites/redeem").map((r) => r.postDataJSON().code).join() === "AAAA,BBBB-CCCC" && await $("#app").isVisible() && await $("#invite-form").count() === 0);
 });
 
+// Someone comes with an invite link, on a phone; and the members and links in a wide window.
+await part("invite link", { signedIn: false, viewport: { width: 390, height: 780 } }, async (b) => {
+  const { page, $, call, p } = b;
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: "u2" }];
+  p.hub = { "/owner/workspace-invites/look": () => ({ status: "ok", role: "member", workspace: { id: WS, name: "我的工作區" }, invited_by: "小安", channels: ["general", "a-channel-with-quite-a-long-name-that-has-to-break-somewhere-on-a-phone"] }),
+    "/owner/workspace-invites/accept": () => ({ status: "ok", workspace_id: WS, role: "member" }) };
+  await page.goto(`${home}#invite=tok`);
+  await $("#login-invited").waitFor();
+  check("invite link: the sign-in page says so, and the token is out of the address", !page.url().includes("tok") && await fits());
+  await shot(b, "invite-link-login");
+  await page.goto(`${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`);
+  await page.reload(); // as in the new tab that the e-mail opens
+  await $("#join form").waitFor();
+  check("invite link: who, where and which channels, before anything is joined", (await $("#join").innerText()).includes("小安") && await $("#join li").count() === 2 && !call("POST", "/functions/v1/api/owner/workspace-invites/accept").length && await fits());
+  await shot(b, "invite-link-join");
+  await $("#join form button.primary").click();
+  await $("#messages .msg").first().waitFor();
+  check("invite link: in after a yes, without a workspace of one's own", !call("POST", "/functions/v1/api/owner/bootstrap").length && await $("#app").isVisible());
+});
+for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone", { width: 390, height: 780 }]]) await part(`members, ${size}`, { viewport }, async (b) => {
+  const { page, $, p } = b;
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "ws2", name: "另一個名字很長很長很長很長很長很長的工作區", owner_id: "u2" }];
+  p.tables.workspace_members.push({ user_id: "u2", workspace_id: WS, role: "member", display_name: "阿德" });
+  p.hub = { "/owner/workspace-invites/list": () => ({ invites: [{ id: "i1", role: "member", max_uses: 1, uses: 0, created_by: U, expires_at: iso(-600000), status: "open", channels: [{ id: CH, name: "general" }] }] }),
+    "/owner/workspace-invites/create": () => ({ id: "i2", token: "x".repeat(43) }) };
+  await enter(b);
+  if (size === "phone") await $("#menu").click();
+  await $("#ws-open").click();
+  await $("#ws-people details summary").click();
+  await shot(b, `members-${size}`);
+  const fits = () => $("#ws-body").evaluate((n) => n.scrollWidth <= n.clientWidth);
+  check(`members, ${size}: everything fits`, await fits() && await $("#ws-people .member-acts button").count() === 2);
+  await $("#link-form button.primary").click();
+  await $("#link-url").waitFor();
+  check(`members, ${size}: the new link fits, and the button to copy it has the focus`, await fits() && await page.evaluate(() => document.activeElement.id) === "link-copy" && (await $("#link-url").innerText()).includes("#invite=xxx"));
+  await $("#link-made").scrollIntoViewIfNeeded();
+  await shot(b, `link-${size}`);
+});
+
 const consent = `${home}oauth/consent/?authorization_id=auth1`;
 await part("consent, signed out", { signedIn: false }, async ({ page, $ }) => {
   await page.goto(consent);
