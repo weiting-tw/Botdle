@@ -90,6 +90,7 @@
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
     <p id="arrived" class="sr" role="status"></p>
+    <p id="attach-said" class="sr" role="status"></p>
     <form id="composer">
       <div id="composer-top">
         <div id="mention-chips"></div>
@@ -102,10 +103,12 @@
         <div id="mention-list" role="listbox" data-i18n-label="mention.list" hidden></div>
         <label id="attach-btn" data-i18n-title="attach.title"><span class="i i-clip" aria-hidden="true"></span><span class="sr" data-i18n="attach"></span>
           <input id="attach-input" type="file" multiple></label>
+        <button id="paste-btn" type="button" data-i18n-label="paste.image" data-i18n-title="paste.image" hidden><span class="i i-paste" aria-hidden="true"></span></button>
         <textarea id="body" rows="1" aria-autocomplete="list" aria-controls="mention-list" data-i18n-placeholder="body.placeholder" data-i18n-label="body.label"></textarea>
         <button class="primary" id="send-btn" aria-disabled="true" data-i18n="send"></button>
       </div>
     </form>
+    <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
   </section>
 
   <!-- A file: on the right, or over everything (app.js, layout) -->

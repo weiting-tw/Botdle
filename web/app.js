@@ -27,6 +27,7 @@ const S = {
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
+  unsent: new Map(), // by channel: { body, files, replyTo } that failed to go while another one was open
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
   at: null, // reading around this time instead of the latest messages
@@ -1882,8 +1883,8 @@ function decodeText(bytes, cut) {
 }
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=2", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=2", errors: ["old", "invalid", "big"] },
+  pdf: { src: "pdf-view.html?v=3", errors: ["password", "invalid"] },
+  office: { src: "office-view.html?v=3", errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
@@ -1944,6 +1945,7 @@ function renderFiles() {
   if (opened?.file && !S.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = $("attach-list");
   box.hidden = !S.files.length;
+  if (!S.files.length) say($("attach-said"), () => ""); // sent or taken out
   renderSend();
   const picked = () => S.files.filter((f) => kindOf(storedType(f), f.name) === "image").map((f) => ({ name: f.name, size: f.size, kind: "image", file: f }));
   box.replaceChildren(...S.files.map((f) => {
@@ -1960,17 +1962,136 @@ function renderFiles() {
         onclick: () => { S.files = S.files.filter((x) => x !== f); renderFiles(); } }, "×"));
   }));
 }
-function addFiles(list) {
+// `why`: refusals there already are; one toast says them all, a line each.
+function addFiles(list, refocus = true, why = []) {
+  const added = [];
   for (const f of list) {
     const lim = ATTACH_LIMIT[storedType(f)];
-    if (BLOCKED_EXT.has(extOf(f.name))) { toast(t("file.program", { name: f.name })); continue; }
-    if (!f.size) { toast(t("file.empty", { name: f.name })); continue; }
-    if (f.size > lim) { toast(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
-    if (S.files.length >= 10) { toast(t("file.toomany")); break; }
-    S.files.push(f);
+    if (BLOCKED_EXT.has(extOf(f.name))) { why.push(t("file.program", { name: f.name })); continue; }
+    if (!f.size) { why.push(t("file.empty", { name: f.name })); continue; }
+    if (f.size > lim) { why.push(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
+    if (S.files.length >= 10) { why.push(t("file.toomany")); break; }
+    S.files.push(f); added.push(f.name);
   }
+  if (why.length) toast(why.join("\n"), 3500 + 1500 * (why.length - 1));
   renderFiles();
+  if (!added.length) return;
+  const n = S.files.length;
+  say($("attach-said"), () => t("attach.said", { names: added.join(t("list.comma")), n }));
+  if (refocus) $("body").focus();
 }
+
+// Pasting and dragging files in. Both end in addFiles, like the paperclip.
+const canAttach = () => !!(S.session && !$("app").hidden && S.channelId && !document.querySelector(MODAL) && !layout.drawer);
+const inField = (n) => !!n.closest?.("input:not([type=file]), textarea, select, [contenteditable]:not([contenteditable=false])");
+// The files and the folders of a paste or a drop. Items only last as long as the event.
+function taken(data) {
+  const files = [], folders = [];
+  const items = [...data.items ?? []].filter((i) => i.kind === "file");
+  for (const i of items) {
+    const entry = i.webkitGetAsEntry?.(), f = i.getAsFile();
+    if (entry?.isDirectory) folders.push(entry.name);
+    else if (f) files.push(f);
+  }
+  return { files: items.length ? files : [...data.files ?? []], folders };
+}
+function attach({ files, folders }) {
+  addFiles(files, true, folders.length ? [t("file.folder", { name: folders.join(t("list.comma")) })] : []);
+}
+// A picture the browser made a File of has a made-up name (Firefox 163+: a random one).
+const browserMade = (f) => f.type.startsWith("image/") && (!f.name || /^image(_[0-9a-f]{16})?\.\w+$/i.test(f.name));
+// Those get a name that starts with the time: a tile only shows how a name begins.
+function named(files) {
+  const used = new Set([...S.files, ...files.filter((f) => !browserMade(f))].map((f) => f.name));
+  const d = new Date(), two = (n) => String(n).padStart(2, "0");
+  const at = `${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`, day = `image-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  return files.map((f) => {
+    if (!browserMade(f)) return f;
+    const ext = (SAME_TYPE[f.type] ?? f.type).slice("image/".length).replace(/\+.*/, "").replace("jpeg", "jpg");
+    let name = `${at}-${day}.${ext}`;
+    for (let n = 2; used.has(name); n++) name = `${at}-${n}-${day}.${ext}`;
+    used.add(name);
+    return new File([f], name, { type: f.type, lastModified: f.lastModified });
+  });
+}
+// Excel, Word and web pages put a picture beside the text that was copied: then
+// the text is what is meant. True when the text only says which files these are.
+function onlyTheFiles(data, files) {
+  const text = data.getData("text/plain").trim(); // nbsp is trimmed too
+  if (!text) return true;
+  const names = files.map((f) => f.name);
+  if (text.split(/[\r\n]+/).every((line) => names.includes(line.trim()))) return true;
+  if (text === data.getData("text/uri-list").trim()) return true;
+  const page = new DOMParser().parseFromString(data.getData("text/html"), "text/html"); // read, never put in the page
+  const images = page.querySelectorAll("img");
+  return images.length === 1 && !page.querySelector("table") && !page.body.textContent.trim() && images[0].getAttribute("src") === text;
+}
+document.addEventListener("paste", (e) => {
+  const data = e.clipboardData;
+  if (!data || e.defaultPrevented || !canAttach() || (e.target !== $("body") && inField(e.target))) return;
+  const got = taken(data);
+  if (!got.folders.length && !(got.files.length && (got.files.some((f) => !browserMade(f)) || onlyTheFiles(data, got.files)))) return;
+  e.preventDefault();
+  attach({ ...got, files: named(got.files) });
+});
+// For iOS Safari, which offers no Paste on a text box when there is only a picture.
+$("paste-btn").addEventListener("click", async () => {
+  const channel = S.channelId, files = [];
+  try {
+    for (const item of await navigator.clipboard.read()) { // at once: it needs the press
+      const type = item.types.includes("image/png") ? "image/png" : item.types.find((x) => x.startsWith("image/"));
+      if (type) files.push(new File([await item.getType(type)], "", { type }));
+    }
+  } catch { toast(t("paste.failed")); return; }
+  if (!canAttach() || S.channelId !== channel) return; // gone elsewhere while it was read
+  if (!files.length) { toast(t("paste.none")); return; }
+  addFiles(named(files), !touch);
+});
+// A drag of files from outside: not of something on this page, and not a
+// picture out of another tab, which comes with its HTML.
+let ownDrag = false, leaving = 0;
+function dropNote(on) {
+  const note = $("drop-note");
+  if (note.hidden !== on) return; // only a change, or it flickers
+  if (on) $("drop-text").textContent = t("drop.note", { channel: channelName() });
+  note.hidden = !on;
+}
+function dragGone() {
+  clearTimeout(leaving);
+  dropNote(false);
+  document.body.classList.remove("file-drag");
+}
+function fileDrag(e) {
+  const types = [...e.dataTransfer?.types ?? []];
+  if (ownDrag || !types.includes("Files")) return;
+  clearTimeout(leaving);
+  document.body.classList.add("file-drag"); // the frames let the drag through to here
+  const picture = types.includes("text/html"), here = !picture && $("channel").contains(e.target) && canAttach();
+  dropNote(here);
+  if (picture && inField(e.target)) return;
+  e.preventDefault(); // or the browser opens the file
+  e.dataTransfer.dropEffect = here ? "copy" : "none";
+}
+for (const type of ["dragenter", "dragover"]) document.addEventListener(type, fileDrag);
+document.addEventListener("dragleave", (e) => {
+  if (e.relatedTarget) return; // still on the page: where it went to decides
+  if (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) { dragGone(); return; }
+  clearTimeout(leaving); leaving = setTimeout(dragGone, 600); // old Safari never says where it went
+});
+document.addEventListener("drop", (e) => {
+  const own = ownDrag, types = [...e.dataTransfer?.types ?? []];
+  ownDrag = false;
+  dragGone();
+  if (own || !types.includes("Files")) return;
+  if (types.includes("text/html")) { if (!inField(e.target)) e.preventDefault(); return; }
+  e.preventDefault();
+  if ($("channel").contains(e.target) && canAttach()) attach(taken(e.dataTransfer));
+});
+document.addEventListener("dragstart", (e) => { ownDrag = !e.defaultPrevented; });
+document.addEventListener("dragend", () => { ownDrag = false; dragGone(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") dragGone(); });
+// None come during a drag, so one of these says it is over.
+document.addEventListener("pointermove", () => { ownDrag = false; if (document.body.classList.contains("file-drag")) dragGone(); });
 function renderConnectChannels() {
   const box = $("connect-channels");
   const had = box.children.length > 0;
@@ -2021,6 +2142,7 @@ async function loadWorkspace() {
   setConnectors(connectors);
   if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); shutViewer(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
+  bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
 // than 50 after it, that is among the latest 100 anyway. `from`: all since then,
@@ -2327,6 +2449,7 @@ function tick() {
 async function openChannel(id, at = null) {
   if (id !== S.channelId) { endReply(); shutViewer(); } // a reply stays in its channel, and so does a file
   S.channelId = id;
+  bringBack();
   S.at = at;
   renderMessages.first = !at;
   await loadChannel();
@@ -2574,12 +2697,28 @@ function searchShortcut(e) {
 // ---------------------------------------------------------------------------
 // actions
 // ---------------------------------------------------------------------------
+const tooMany = () => t("file.over", { n: S.files.length, over: S.files.length - 10 });
+// Puts what failed to go from this channel back in the box, before what was
+// typed and added since. That can be too many files: send() waits until some are out.
+function bringBack(why) {
+  const was = S.unsent.get(S.channelId), box = $("body");
+  if (!was) return;
+  S.unsent.delete(S.channelId);
+  endReply(); // one message answers one: the one that failed keeps its own
+  box.value = [was.body, box.value].filter((x) => x.trim()).join("\n");
+  S.replyTo = was.replyTo;
+  S.files = [...was.files, ...S.files];
+  renderReplyTo(); bodyChanged(); renderFiles();
+  const said = [why, S.files.length > 10 && tooMany()].filter(Boolean);
+  if (said.length) toast(said.join("\n"), 3500 * said.length);
+}
 async function send(e) {
   e.preventDefault();
   const body = halfWidthAt($("body").value).trim();
   const files = S.files.slice(), replyTo = S.replyTo, channel_id = S.channelId; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || S.sending) return;
-  const btn = $("send-btn");
+  if (files.length > 10) { toast(tooMany()); return; }
+  const btn = $("send-btn"), me = S.session.user.id, channel = channelName();
   S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
   if (guide.on && guide.seen.has("answer")) setGuide(false); // they know their way by now
   guide.sent = body;
@@ -2609,8 +2748,10 @@ async function send(e) {
     refreshSoon();
   } catch (err) {
     guide.sent = "";
-    $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = files; renderFiles();
-    toast(t("send.failed", { why: friendly(err) }));
+    if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
+    S.unsent.set(channel_id, { body, files, replyTo });
+    if (S.channelId === channel_id) bringBack(t("send.failed", { why: friendly(err) }));
+    else toast(t("send.failed.there", { channel, why: friendly(err) }), 8000);
   } finally {
     S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy"); renderSend();
   }
@@ -3091,6 +3232,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
+  S.unsent.clear(); S.files = []; renderFiles(); $("body").value = "";
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
@@ -3199,7 +3341,10 @@ $("login-paste").addEventListener("submit", async (e) => {
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
-$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files], !touch); e.target.value = ""; });
+// A finger has no drag, and focusing the box would bring up its keyboard.
+$("paste-btn").hidden = !(touch && navigator.clipboard?.read);
+if (touch) { $("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); $("attach-btn").title = t("attach.title.touch"); }
 $("viewer-close").addEventListener("click", shutViewer);
 $("viewer-full").addEventListener("click", () => { opened.full = !opened.full; placeViewer(); $("viewer-full").focus(); });
 $("viewer").addEventListener("close", closeViewer);
