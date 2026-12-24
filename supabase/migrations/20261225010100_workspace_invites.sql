@@ -548,19 +548,21 @@ begin
       ('private.mcp_token_for(uuid, uuid, uuid)'::regprocedure,
        $a$ws := ((public.hub_bootstrap(p_user_id))->'workspace'->>'id')::uuid;$a$,
        $b$ws := private.mcp_workspace(p_user_id);$b$),
-      -- The old name only where it was: it can be another bot's elsewhere.
+      -- The old name only where it was, and while the bot is still theirs.
       ('private.mcp_token_for(uuid, uuid, uuid)'::regprocedure,
        $a$     where c.id = m.connector_id;
   end if;$a$,
-       $b$     where c.id = m.connector_id and c.workspace_id = ws;
+       $b$     where c.id = m.connector_id and c.workspace_id = ws and private.bot_owner(a.id) = p_user_id;
   end if;$b$),
-      -- The built-in bot has one handle: whoever adds it again after a revoke owns it.
+      -- The built-in bot has one handle: whoever adds it again after a revoke owns it,
+      -- unless someone's own computer goes by that handle now.
       ('private.hosted_echo_add(uuid, uuid, uuid[])'::regprocedure,
        $a$  ps := public.hub_pair_start($a$,
        $b$  update public.agents a set created_by = p_user_id -- hub_pair_approve would refuse another's
    where a.workspace_id = p_workspace_id and a.handle = 'echo'
      and exists (select 1 from public.connectors c join private.hosted_connectors h on h.connector_id = c.id
-                  where c.agent_id = a.id);
+                  where c.agent_id = a.id)
+     and not exists (select 1 from public.connectors c where c.agent_id = a.id and c.status <> 'revoked');
   ps := public.hub_pair_start($b$),
       -- Its computer would take orders from the bot's owner, and not from who
       -- connected it.

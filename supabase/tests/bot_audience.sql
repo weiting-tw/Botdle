@@ -52,6 +52,17 @@ create function pg_temp.tok(p_k text) returns text language sql as $$ select tok
 create function pg_temp.post(p_k text, p_ch uuid, p_body text) returns uuid language sql as $$
   select (public.hub_send_message(pg_temp.tok(p_k), p_ch, p_body, null, null, 'text')->>'message_id')::uuid;
 $$;
+-- As a bot that listens only to its owner, without ending what waits: then only
+-- the work of others that it holds stands in the way.
+create function pg_temp.post_as_owners(p_k text, p_ch uuid, p_body text) returns uuid language plpgsql as $$
+declare r uuid;
+begin
+  update public.agents set audience = 'owner' where id = pg_temp.id(p_k);
+  r := pg_temp.post(p_k, p_ch, p_body);
+  update public.agents set audience = 'members' where id = pg_temp.id(p_k);
+  return r;
+end;
+$$;
 create function pg_temp.event(p_msg uuid, p_k text) returns bigint language sql as $$
   select id from public.delivery_events where message_id = p_msg and agent_id = pg_temp.id(p_k) limit 1;
 $$;
@@ -218,6 +229,17 @@ begin
   perform pg_temp.want('older owner event, member''s job timed out within a day', pg_temp.woke(m1, 'own'), 'bot_audience');
   alter table public.delivery_events enable trigger delivery_events_set_updated_at;
   perform pg_temp.clear(ws);
+  foreach k in array array['dispatched', 'delivered', 'accepted', 'processing', 'timeout'] loop
+    m0 := pg_temp.say(ws, gen, m, '@a-open a job');
+    update public.delivery_events set state = k::public.lifecycle_state where message_id = m0;
+    m1 := pg_temp.post_as_owners('open', gen, '@a-own by myself');
+    perform pg_temp.want('an owner-only bot by itself, a member''s job ' || k, pg_temp.woke(m1, 'own'), 'bot_audience');
+    perform pg_temp.clear(ws);
+    delete from public.delivery_events where message_id = m0;
+  end loop;
+  m1 := pg_temp.post_as_owners('open', gen, '@a-own by myself');
+  perform pg_temp.want('... holding none it wakes', pg_temp.woke(m1, 'own'), 'woken');
+  perform pg_temp.clear(ws);
   m1 := pg_temp.answer('open', old, '@a-own follow-up');
   perform pg_temp.want('... holding nothing, an open bot''s follow-up on finished work has nobody behind it', pg_temp.woke(m1, 'own'), 'bot_audience');
   perform pg_temp.clear(ws);
@@ -272,6 +294,10 @@ begin
     (select count(*)::text from jsonb_array_elements(r) i where i->'data'->>'message_id' = m0::text), '1');
   m1 := pg_temp.post('open', gen, '@a-own deploy now');
   perform pg_temp.want('a bot handed the work by webhook posts by itself: blocked', pg_temp.woke(m1, 'own'), 'bot_audience');
+  update public.delivery_events set state = 'failed', attempt = 0 where message_id = m0;
+  m1 := pg_temp.post_as_owners('open', gen, '@a-own deploy now');
+  perform pg_temp.want('... also once that ended, never polled, with the bot owner-only', pg_temp.woke(m1, 'own'), 'bot_audience');
+  delete from public.delivery_events where message_id = m0; -- it would count for a day
   perform pg_temp.clear(ws);
   old := pg_temp.say(ws, gen, a, '@a-open older job');
   perform pg_temp.answer('open', old, 'done');

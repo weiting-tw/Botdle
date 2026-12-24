@@ -507,6 +507,11 @@ begin
 
   perform pg_temp.want('the built-in bot is of whoever made the workspace', (select (created_by = o)::text from public.agents where workspace_id = ws and handle = 'echo'), 'true');
   perform public.hub_revoke_connector(o, (select c.id from public.connectors c join public.agents a on a.id = c.agent_id where a.workspace_id = ws and a.handle = 'echo'), 'user_revoked');
+  perform public.hub_pair_token(public.hub_connect_create(o, ws, 'echo', 'echo', array[c1], '[]')->>'connect_code');
+  perform pg_temp.want('the owner''s own computer goes by @echo now: an admin cannot add the built-in one over it',
+    pg_temp.outcome(format('select public.hub_enable_hosted_echo(%L, %L, array[%L]::uuid[])', ad2, ws, c1)), '55000');
+  perform pg_temp.want('... and it stays the owner''s', (select (created_by = o)::text from public.agents where workspace_id = ws and handle = 'echo'), 'true');
+  perform public.hub_revoke_connector(o, (select c.id from public.connectors c join public.agents a on a.id = c.agent_id where a.workspace_id = ws and a.handle = 'echo' and c.status <> 'revoked'), 'user_revoked');
   perform public.hub_enable_hosted_echo(ad2, ws, array[c1]);
   perform pg_temp.want('added again by an admin, it is theirs', (select (created_by = ad2)::text from public.agents where workspace_id = ws and handle = 'echo'), 'true');
 end $test$;

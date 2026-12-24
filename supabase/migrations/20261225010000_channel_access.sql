@@ -12,7 +12,8 @@ do $$
 begin
   for try in 1..100 loop
     begin
-      lock table public.workspace_members, public.channels, public.channel_members in access exclusive mode nowait;
+      lock table public.workspace_members, public.channels, public.channel_members,
+                 public.agents, public.connectors, public.bot_permission_blocks in access exclusive mode nowait;
       exit;
     exception when lock_not_available then
       if try = 100 then raise; end if;
