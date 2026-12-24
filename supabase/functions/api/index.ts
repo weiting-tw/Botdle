@@ -38,6 +38,8 @@
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/agents/:id/resume  let a bot go on that was paused for sending too much
+//     POST /api/owner/agents/:id/icon    {} what the plan allows; {image: base64 of a 256 x 256 webp or png} a picture
+//                                        of their own for the bot; {image: null} back to the built-in face
 //     POST /api/owner/plan               plan, bot messages and connection units used ({enforced: false} while limits are off)
 //     POST /api/owner/plan/choose        {agent_ids: [bot ids to keep] | null}  null takes the choice back
 //     POST /api/owner/plan/leave         {leave}                back to the default plan when the introductory price ends, or stay
@@ -68,6 +70,7 @@
 // execute. This function holds the service role key; it never leaves here.
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 function serviceKey(): string {
@@ -111,6 +114,7 @@ function asUser(token: string) {
 }
 
 const BUCKET = "attachments";
+const ICONS = "bot-icons";
 const URL_TTL = 3600; // seconds a download URL works
 const UPLOAD_TTL = 7200; // Storage's fixed lifetime of a signed upload URL
 
@@ -173,6 +177,50 @@ async function uploadSlot(slot: Record<string, any>) {
     // Send this in `attachments` of POST /v1/messages once the upload is done.
     attachment: { path: slot.path, name: slot.name, mime: slot.mime, size: slot.size },
   };
+}
+
+// A bot's own picture, or null for the built-in face. Small enough to come with
+// the request; read here before anything is stored.
+async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: unknown) {
+  const store = admin.storage.from(ICONS);
+  let path: string | null = null;
+  if (image !== null) {
+    let icon;
+    try {
+      if (typeof image !== "string" || image.length > Math.ceil(ICON_MAX / 3) * 4) throw new BadIcon("icon_big: the picture is too large");
+      let raw: string;
+      try {
+        raw = atob(image);
+      } catch {
+        throw new BadIcon("icon_bad: image must be base64");
+      }
+      icon = readIcon(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
+    } catch (e) {
+      if (e instanceof BadIcon) throw new HttpError(400, "bad_request", e.message);
+      throw e;
+    }
+    path = await rpc("hub_icon_slot", { ...who, p_mime: icon.mime }) as string;
+    // The name is never used again, so browsers may keep the file for a year.
+    const { error } = await store.upload(path, icon.bytes, { contentType: icon.mime, cacheControl: "31536000" });
+    if (error) {
+      console.error("icon upload", error);
+      throw new HttpError(500, "internal_error", "could not store the picture");
+    }
+  }
+  // What stays behind when a delete fails is found by the hourly clean-up.
+  const drop = async (p: string) => {
+    const { error } = await store.remove([p]);
+    if (error) console.error("icon delete", error);
+  };
+  let res;
+  try {
+    res = await rpc("hub_set_icon", { ...who, p_path: path });
+  } catch (e) {
+    if (path) await drop(path);
+    throw e;
+  }
+  if (res.old) await drop(res.old);
+  return { agent_id: res.agent_id, icon: res.icon };
 }
 
 // An ISO 8601 time with a time zone, or null when left out.
@@ -438,15 +486,16 @@ async function route(req: Request): Promise<Response> {
 
   // ---- internal ----
   if (m === "POST" && path === "/internal/attachments/sweep") {
-    const paths: string[] = await rpc("hub_attachment_orphans", { p_key: bearer(req) });
     let deleted = 0;
-    if (paths.length) {
-      const { data, error } = await admin.storage.from(BUCKET).remove(paths);
+    for (const [bucket, orphans] of [[BUCKET, "hub_attachment_orphans"], [ICONS, "hub_icon_orphans"]]) {
+      const paths: string[] = await rpc(orphans, { p_key: bearer(req) });
+      if (!paths.length) continue;
+      const { data, error } = await admin.storage.from(bucket).remove(paths);
       if (error) {
         console.error("attachment sweep", error);
         throw new HttpError(500, "internal_error", "could not delete the files");
       }
-      deleted = data.length;
+      deleted += data.length;
     }
     return json({ deleted });
   }
@@ -577,6 +626,11 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_invite_revoke", {
         p_user_id: uid, p_ids: ids, p_label: b.label ?? null, p_reason: b.reason ?? null,
       }));
+    }
+    const ic = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/icon$/);
+    if (ic) {
+      const who = { p_user_id: uid, p_agent_id: ic[1] };
+      return json(b.image === undefined ? await rpc("hub_icon_state", who) : await setIcon(who, b.image));
     }
     const nm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/name$/);
     if (nm) {

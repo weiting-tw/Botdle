@@ -370,8 +370,16 @@ then inserts the message itself and the database checks the files),
 for messages the person can read under RLS),
 `/owner/agents/{id}/resume` (let a bot go on that was paused for its hourly
 number; workspace owner or admin; returns `{agent_id, resumed}`),
+`/owner/agents/{id}/icon` (a bot's own picture, for the bot's owner and an owner or
+admin of the workspace. `{}`: `{agent_id, allowed, stored, yours}`, whether the
+plan of the bot's owner has pictures now, whether one is stored, and whether that
+plan is the caller's. `{image}`: base64 of a WebP or PNG of 256 x 256, up to 300 KB,
+that doesn't move; returns `{agent_id, icon}`; 403 `plan_icon: …` when the plan has
+none, always while limits are off; 400 `icon_type`, `icon_size`, `icon_big`,
+`icon_moving` or `icon_bad: …` for the file. `{image: null}`: back to the built-in
+face, on any plan),
 `/owner/plan` (`{enforced: false}`, or the person's plan with bot messages and
-connection units used, and `plans` with every plan's prices and limits:
+connection units used, and `plans` with every plan's prices and limits (`own_icon`: whether bots can have their own pictures):
 `intro_price_month` is null when there is none or it is over, `price_year` is null
 while no yearly price is set; `source` is `default`, `manual`, `trial` or `gift`,
 `expires_at` when the plan ends, `leaving` that the person ended it; `choice` has the

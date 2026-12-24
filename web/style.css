@@ -128,6 +128,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .face.asleep i { width: calc(var(--s) * .2); height: calc(var(--s) * .06); }
 .face .dot { position: absolute; right: -3px; bottom: -3px; width: calc(var(--s) * .22 + 5px); height: calc(var(--s) * .22 + 5px); border: 2.5px solid var(--ring, var(--paper)); border-radius: 99px; background: var(--idle); }
 .face .dot.ok { background: #27a35a; } .face .dot.warn { background: var(--busy); } .face .dot.bad { background: #d43a2f; }
+/* Someone's own picture instead: the same shape and size, no eyes or antenna. White shows through where it is see-through. */
+.face.own { background: #fff; } .face.own::before { content: none; }
+.face.own > img, .face.own > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 32%; outline: 1px solid rgba(25, 26, 46, .12); outline-offset: -1px; }
+.face.own.asleep > img { filter: grayscale(1); opacity: .55; }
 .person { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 99px; background: #d8dae1; font-weight: 650; }
 
 /* ---- sign in ---- */
@@ -427,7 +431,7 @@ dialog { color: inherit; }
 #add-back { margin-left: -14px; }
 .sheet-head .icon-btn { color: var(--muted); }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 24px max(24px, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
-form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-cmd, #pair-review, #bot-body, #bot-card-body, #channel-panel, .small-sheet .sheet-body { display: grid; gap: 16px; align-content: start; }
+form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-cmd, #pair-review, #bot-body, #icon-body, #bot-card-body, #channel-panel, .small-sheet .sheet-body { display: grid; gap: 16px; align-content: start; }
 #connect-howto { display: grid; gap: 14px; }
 #install-steps { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
 #install-steps li { display: flex; align-items: center; gap: 14px; }
@@ -464,7 +468,11 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .bot-hero { display: flex; align-items: center; gap: 18px; }
 .bot-hero .face { --s: 64px; }
 .bot-hero .pill { margin: 0 6px 4px 0; }
-.bot-hero .rename { flex: none; margin-left: auto; } #bot-body:has(form) .rename { display: none; }
+.hero-acts { flex: none; display: grid; gap: 8px; margin-left: auto; } #bot-body:has(form) .hero-acts { display: none; }
+.icon-now { display: grid; justify-items: center; padding: 14px 0 6px; } .icon-now .face { --s: 112px; }
+.crop { justify-self: center; width: min(256px, 100%); aspect-ratio: 1; border-radius: 32%; background: #fff; box-shadow: 0 0 0 1px var(--line); cursor: grab; touch-action: none; } .crop:active { cursor: grabbing; }
+#icon-body p { margin: 0; } .crop + .help { text-align: center; } #icon-body input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
+.icon-small { display: flex; align-items: center; gap: 12px; }
 .section { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .section h3 { margin: 0; font-size: 15px; }
 .brief { display: grid; gap: 8px; margin: 0; }
