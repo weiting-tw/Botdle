@@ -502,7 +502,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .dress-options { display: grid; grid-template-columns: repeat(4, 1fr); align-content: start; gap: 8px; min-height: 212px; }
 .dress-options button { display: grid; place-items: center; height: 66px; padding: 6px 0 0; border: 2px solid transparent; border-radius: 14px; background: var(--mist); } .dress-options .face { --s: 42px; }
 .dress-options [aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
-.dress .row { position: sticky; bottom: 0; padding: 8px 0; background: var(--paper); } .dress .row > * { flex: 1; }
+.dress .row { position: sticky; z-index: 1; bottom: 0; padding: 8px 0; background: var(--paper); box-shadow: 0 24px 0 var(--paper); } .dress .row > * { flex: 1; }
 .section { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .section h3 { margin: 0; font-size: 15px; }
 .brief { display: grid; gap: 8px; margin: 0; }
