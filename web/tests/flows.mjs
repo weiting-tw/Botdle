@@ -140,6 +140,7 @@ async function open({ width, height, touch = false, noTick = false }) {
   await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
     const url = new URL(route.request().url());
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
+    if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.origin !== stack) { strays.push(url.href); return route.abort(); }
     if (url.pathname !== URLS || route.request().method() !== "POST") return route.continue();
     // Only on a local stack: the function knows Storage by its name inside Docker, and signs links with that.
