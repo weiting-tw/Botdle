@@ -73,6 +73,17 @@ create function pg_temp.hook(p_conn uuid, p_id text) returns void language sql a
   insert into private.mcp_subscriptions (id, connector_id, name, arguments, url, secret_id, verified_at, expires_at)
   values (p_id, p_conn, 'mention.created', '{}', 'https://example.test', gen_random_uuid(), now(), now() + interval '1 hour');
 $$;
+-- private.person_bots is private.agent_owner the other way round, each bot once,
+-- and private.agent_owner is private.bot_owner.
+create function pg_temp.owners_agree(p_users uuid[]) returns boolean language sql as $$
+  select not exists (select 1 from public.agents a where private.agent_owner(a.id) is distinct from private.bot_owner(a.id))
+     and not exists (select 1 from unnest(p_users) u(id) where
+       array(select b.id from private.person_bots(u.id) b order by b.id)
+       is distinct from array(select a.id from public.agents a where private.agent_owner(a.id) = u.id order by a.id));
+$$;
+create function pg_temp.listed(p_user uuid, p_agent uuid) returns boolean language sql as $$
+  select exists (select 1 from jsonb_array_elements(public.hub_plan_status(p_user)->'choice'->'bots') e where (e->>'agent_id')::uuid = p_agent);
+$$;
 create table pg_temp.bots (h text primary key, id uuid, conn uuid, tok text);
 create function pg_temp.bot(p_user uuid, p_ch uuid, p_h text) returns pg_temp.bots language plpgsql as $$
 declare r jsonb; b pg_temp.bots;
@@ -103,6 +114,11 @@ declare
   v uuid := gen_random_uuid();   -- signs up after charging starts
   ws uuid; gen uuid; ws2 uuid; gen2 uuid;
   b pg_temp.bots[]; x pg_temp.bots; ids uuid[]; msg uuid; got text; r jsonb; day0 timestamptz;
+  o uuid := gen_random_uuid();   -- owns ws3
+  m uuid := gen_random_uuid();   -- admin of ws3 who leaves and comes back; owns ws4
+  k uuid := gen_random_uuid();   -- admin of ws3 who stays
+  ws3 uuid; gen3 uuid; ws4 uuid; gen4 uuid;
+  mb pg_temp.bots; kb pg_temp.bots; o1 pg_temp.bots; o2 pg_temp.bots; o3 pg_temp.bots; m1 pg_temp.bots; m2 pg_temp.bots; m3 pg_temp.bots; m4 pg_temp.bots;
   checks int := 0; failures text[] := '{}';
 begin
   insert into auth.users (id, email, aud, role, created_at) values
@@ -360,6 +376,92 @@ begin
   reset role;
   checks := checks + 1;
   if got <> '42501/42501/42501/42501' then failures := failures || format('a signed-in person reaches none of it directly (%s)', got); end if;
+
+  -- 9. Who added a bot leaves its workspace ------------------------------------------------------------
+  insert into auth.users (id, email, aud, role, created_at)
+  select i, 'terms-' || i || '@example.test', 'authenticated', 'authenticated', now() from unnest(array[o, m, k]) i;
+  ws3 := (public.hub_bootstrap(o)->'workspace'->>'id')::uuid; ws4 := (public.hub_bootstrap(m)->'workspace'->>'id')::uuid;
+  insert into public.workspace_members (workspace_id, user_id, role) values (ws3, m, 'admin'), (ws3, k, 'admin');
+  select id into gen3 from public.channels where workspace_id = ws3 and name = 'general';
+  select id into gen4 from public.channels where workspace_id = ws4 and name = 'general';
+  mb := pg_temp.bot(m, gen3, 'mb'); kb := pg_temp.bot(k, gen3, 'kb');
+  o1 := pg_temp.bot(o, gen3, 'o1'); o2 := pg_temp.bot(o, gen3, 'o2');
+  m1 := pg_temp.bot(m, gen4, 'm1'); m2 := pg_temp.bot(m, gen4, 'm2');
+  got := concat_ws('/', pg_temp.twice(mb.tok, mb.conn, '25 s'), pg_temp.twice(kb.tok, kb.conn, '25 s'), pg_temp.twice(o1.tok, o1.conn, '25 s'),
+    pg_temp.twice(o2.tok, o2.conn, '25 s'), pg_temp.twice(m1.tok, m1.conn, '25 s'), pg_temp.twice(m2.tok, m2.conn, '25 s'),
+    pg_temp.post(mb.tok, gen3), pg_temp.post(kb.tok, gen3));
+  checks := checks + 1;
+  if got <> 'ok/ok/ok/ok/ok/ok/ok/ok' or private.agent_owner(mb.id) <> m or private.agent_owner(kb.id) <> k or pg_temp.used(m) <> 1 or pg_temp.used(k) <> 1
+     or pg_temp.used(o) <> 0 or pg_temp.units(m) <> 3 or pg_temp.units(o) <> 2 or pg_temp.units(k) <> 1 or not pg_temp.owners_agree(array[o, m, k]) then
+    failures := failures || format('while they are in the workspace, a bot counts for who added it (%s, m %s, o %s)', got, pg_temp.units(m), pg_temp.units(o)); end if;
+  -- Choices saved before anybody leaves: m does without mb, o keeps both of theirs.
+  got := concat_ws('/', pg_temp.choose(m, array[m1.id, m2.id]), pg_temp.choose(o, array[o1.id, o2.id]));
+  checks := checks + 1;
+  if got <> 'ok/ok' or private.plan_block(mb.id) is not null then failures := failures || format('set up: saved choices (%s)', got); end if;
+
+  got := pg_temp.outcome(format('select public.hub_remove_member(%L, %L, %L)', o, ws3, m));
+  checks := checks + 1;
+  if got <> 'ok' or (select status from public.connectors where id = mb.conn) <> 'revoked' or private.agent_owner(mb.id) is distinct from o
+     or (select count(*) from private.person_bots(o) b where b.id = mb.id) <> 1 or exists (select 1 from private.person_bots(m) b where b.id = mb.id)
+     or not pg_temp.owners_agree(array[o, m, k]) then
+    failures := failures || format('once they left, the bot is the workspace owner''s (%s)', got); end if;
+  -- Another admin pairs it again: it is the same bot, still created_by the one who left.
+  mb := pg_temp.bot(k, gen3, 'mb');
+  got := concat_ws('/', pg_temp.twice(mb.tok, mb.conn, '25 s'), pg_temp.post(mb.tok, gen3, 2));
+  checks := checks + 1;
+  if got <> 'ok/ok' or (select created_by from public.agents where id = mb.id) <> m or private.agent_owner(mb.id) <> o
+     or (select user_id from private.connection_seats where connector_id = mb.conn) is distinct from o then
+    failures := failures || format('paired again by somebody else, its seat is the workspace owner''s (%s)', got); end if;
+  checks := checks + 1;
+  if pg_temp.used(o) <> 2 or pg_temp.used(m) <> 1 or pg_temp.used(k) <> 1 then
+    failures := failures || format('and so are its messages (o %s, m %s, k %s)', pg_temp.used(o), pg_temp.used(m), pg_temp.used(k)); end if;
+  checks := checks + 1;
+  if not pg_temp.listed(o, mb.id) or pg_temp.listed(m, mb.id) or pg_temp.listed(k, mb.id) or pg_temp.units(o) <> 3 or pg_temp.units(k) <> 1 then
+    failures := failures || format('it is on the owner''s plan page, not the leaver''s (o %s, k %s)', pg_temp.units(o), pg_temp.units(k)); end if;
+  -- The choice o saved does not know it: it takes the free unit, and the next one has none.
+  o3 := pg_temp.bot(o, gen3, 'o3');
+  got := concat_ws('/', coalesce(private.plan_block(mb.id), 'ok'), coalesce(private.plan_block(o1.id), 'ok'), coalesce(private.plan_block(o2.id), 'ok'), left(pg_temp.poll(o3.tok), 5));
+  checks := checks + 1;
+  if got <> 'ok/ok/ok/55000' then failures := failures || format('it uses one of the owner''s units (%s)', got); end if;
+  -- The choice m saved still names it, and stops nothing of m's: three of their own fit.
+  m3 := pg_temp.bot(m, gen4, 'm3');
+  got := concat_ws('/', pg_temp.twice(m3.tok, m3.conn, '25 s'), pg_temp.blocks(array[m1.id, m2.id, m3.id]));
+  checks := checks + 1;
+  if got <> 'ok/ok/ok/ok' or pg_temp.units(m) <> 3 then failures := failures || format('the leaver''s plan is not reduced by it (%s, %s)', got, pg_temp.units(m)); end if;
+  m4 := pg_temp.bot(m, gen4, 'm4');
+  got := concat_ws('/', left(pg_temp.poll(m4.tok), 5), pg_temp.choose(m, array[m1.id, m2.id, m3.id]), pg_temp.choose(m, array[mb.id]));
+  checks := checks + 1;
+  if got not like '55000/ok/P0002%' then failures := failures || format('the leaver can choose among their own only (%s)', got); end if;
+  delete from public.agents where id = m4.id;
+  update private.plan_choices set left_out = array[mb.id] where user_id = m;   -- as saved before they left
+  -- The minute check finds it under the workspace's owner, also when it is the only bot of theirs that is not archived.
+  update public.agents set archived_at = now() where workspace_id = ws3 and id <> mb.id and private.agent_owner(id) = o;
+  update private.plans set bot_messages_per_month = 2 where id = 'free';
+  perform private.plan_sweep();
+  checks := checks + 1;
+  if pg_temp.pause(mb.id) is distinct from 'quota' then failures := failures || format('the minute check stops it with the owner''s plan (%s)', pg_temp.pause(mb.id)); end if;
+  update public.agents set plan_pause = null where id = mb.id;
+  perform private.plan_sweep(o);
+  checks := checks + 1;
+  if pg_temp.pause(mb.id) is distinct from 'quota' then failures := failures || format('so does the check for the owner alone (%s)', pg_temp.pause(mb.id)); end if;
+  update private.plans set bot_messages_per_month = 1000 where id = 'free';
+  perform private.plan_sweep(o);
+  checks := checks + 1;
+  if pg_temp.pause(mb.id) is not null then failures := failures || 'and lets it go again'::text; end if;
+  update public.agents set archived_at = null where workspace_id = ws3;
+
+  -- They join again: theirs once more, and the choice they saved holds for it.
+  insert into public.workspace_members (workspace_id, user_id, role) values (ws3, m, 'member');
+  got := pg_temp.post(mb.tok, gen3);
+  checks := checks + 1;
+  if got not like '54000 plan_limit%' or private.agent_owner(mb.id) <> m or private.plan_block(mb.id) is distinct from 'choice' or pg_temp.used(o) <> 2
+     or not pg_temp.listed(m, mb.id) or pg_temp.listed(o, mb.id) or pg_temp.units(o) <> 2 or not pg_temp.owners_agree(array[o, m, k]) then
+    failures := failures || format('back again, it is theirs, and left out as they had chosen (%s, %s)', got, private.plan_block(mb.id)); end if;
+  got := pg_temp.choose(m, null);
+  delete from public.agents where id = m3.id;
+  got := concat_ws('/', got, coalesce(private.plan_block(mb.id), 'ok'), pg_temp.poll(mb.tok), pg_temp.post(mb.tok, gen3));
+  checks := checks + 1;
+  if got <> 'ok/ok/ok/ok' or pg_temp.used(m) <> 2 or pg_temp.units(m) <> 3 then failures := failures || format('with room it works on their plan (%s, %s)', got, pg_temp.used(m)); end if;
 
   if cardinality(failures) > 0 then
     raise exception 'account_terms: % of % checks FAILED: %', cardinality(failures), checks, array_to_string(failures, ' | ');

@@ -5,8 +5,9 @@
 --   Settings   private.plans, private.plan_settings (one row), and
 --              private.account_plans (who is on what; no row = the default plan).
 --              Only the database owner changes them, with SQL (supabase/README.md).
---   Account    a bot counts for the person who created it (agents.created_by; the
---              workspace's owner if that person is gone), in every workspace.
+--   Account    a bot counts for the person who created it (agents.created_by)
+--              while they are in its workspace, else for the workspace's owner
+--              (private.bot_owner), in every workspace.
 --   Messages   only bots' messages count, per calendar month in UTC. People's are
 --              only limited per minute.
 --   Units      a bot that is always connected is 1 unit, one that checks in at
@@ -187,11 +188,7 @@ language sql
 stable
 security definer
 set search_path = ''
-as $$
-  select coalesce(a.created_by, w.owner_id)
-  from public.agents a join public.workspaces w on w.id = a.workspace_id
-  where a.id = p_agent_id;
-$$;
+as $$ select private.bot_owner(p_agent_id) $$;
 
 -- The plan a person is on: the best of their own and the gift, or else the
 -- default. ended_*: the one that ended last. The gift is worked out, not stored,
@@ -273,6 +270,7 @@ $$;
 -- looked up once, not again for each bot. `rows 5` says that a person has few of
 -- them: otherwise Postgres expects 1,000 and reads every connection and
 -- subscription there is for each person (supabase/tests/plan_speed.sql).
+-- The bots private.bot_owner gives to this person: the two must say the same.
 create function private.person_bots(p_user_id uuid)
 returns setof public.agents
 language sql
@@ -281,10 +279,13 @@ rows 5
 security definer
 set search_path = ''
 as $$
-  select a.* from public.agents a where a.created_by = p_user_id
+  select a.* from public.agents a
+  join public.workspace_members m on m.workspace_id = a.workspace_id and m.user_id = a.created_by
+  where a.created_by = p_user_id
   union all
   select a.* from public.workspaces w join public.agents a on a.workspace_id = w.id
-  where w.owner_id = p_user_id and a.created_by is null;
+  where w.owner_id = p_user_id
+    and not exists (select 1 from public.workspace_members m where m.workspace_id = a.workspace_id and m.user_id = a.created_by);
 $$;
 
 -- A person's bots that take a place, in every workspace, and how much of it when
@@ -836,9 +837,11 @@ begin
   if not private.plan_enforced() then
     return;
   end if;
-  for o in select distinct coalesce(g.created_by, w.owner_id) as id
+  -- private.bot_owner as a join: not a call for every bot.
+  for o in select distinct coalesce(m.user_id, w.owner_id) as id
              from public.agents g join public.workspaces w on w.id = g.workspace_id
-            where g.archived_at is null and (p_owner is null or coalesce(g.created_by, w.owner_id) = p_owner)
+             left join public.workspace_members m on m.workspace_id = g.workspace_id and m.user_id = g.created_by
+            where g.archived_at is null and (p_owner is null or coalesce(m.user_id, w.owner_id) = p_owner)
             order by 1 loop
     perform private.plan_auto_choice(o.id);
     for a in select g.id, b.block from private.plan_blocks(o.id) b join public.agents g on g.id = b.agent_id

@@ -455,6 +455,19 @@ begin
   checks := checks + 1;
   if pg_temp.poll(a.tok) <> 'ok' or pg_temp.poll(e.tok) not like '55000%' or private.plan_block(a.id) is not null or private.plan_block(e.id) is distinct from 'connections' then
     failures := failures || 'a smaller plan stops the newest first'::text; end if;
+  -- The way past the api function (public.connector_sync) polls through the same trigger.
+  delete from private.connection_seats where connector_id = e.conn;
+  got := pg_temp.outcome(format('select public.connector_sync(%L)', e.tok));
+  checks := checks + 1;
+  if got not like 'PT409 plan_limit%' or exists (select 1 from private.connection_seats where connector_id = e.conn) then
+    failures := failures || format('connector_sync refuses a bot without a unit (%s)', got); end if;
+  update private.plans set connection_units = 100 where id = 'free';
+  got := pg_temp.outcome(format('select public.connector_sync(%L)', e.tok));
+  checks := checks + 1;
+  if got <> 'ok' or not exists (select 1 from private.connection_seats where connector_id = e.conn and user_id = u) then
+    failures := failures || format('a poll through connector_sync takes a seat (%s)', got); end if;
+  delete from private.connection_seats where connector_id = e.conn;
+  update private.plans set connection_units = 1 where id = 'free';
   checks := checks + 1;
   if private.plan_block(echo) is not null or exists (select 1 from private.connection_seats s join public.connectors k on k.id = s.connector_id where k.agent_id = echo) then
     failures := failures || 'the hosted echo takes no units'::text; end if;
