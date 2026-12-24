@@ -211,7 +211,7 @@ def _verify(public_key, signature, label, *parts):
 
 
 def _key_id(key):
-    return b64(hkdf(key, None, framed(LABEL_KEY_ID), 16))
+    return b64(hkdf(key, None, framed(LABEL_KEY_ID), 32))
 
 
 def hpke_seal(enc, info, plaintext):
@@ -258,7 +258,7 @@ def _parse_grant(grant):
     roster = header["roster"]
     _need(_is_count(header["v"]) and header["v"] == 1 and _is_text(header["channel"]) and _is_count(header["epoch"])
           and _is_text(header["issuer"]) and isinstance(roster, list))
-    unb64(header["key_id"], 16)
+    unb64(header["key_id"], 32)
     if header["prev"] is not None:
         unb64(header["prev"], 32)
     _need((header["epoch"] == 1) == (header["prev"] is None))
@@ -342,7 +342,7 @@ class Channel:
 
     def __init__(self, identity, channel, pins=None, anchor=None, seen=()):
         self.me, self.channel, self.pins, self.anchor = identity, channel, dict(pins or {}), anchor
-        self.latest, self.epochs, self.seen, self.forked = 0, {}, set(seen), False
+        self.latest, self.epochs, self.seen, self.forked = 0, {}, {tuple(x) for x in seen}, False
 
     def pin(self, id, value):
         self.pins[id] = value
@@ -440,6 +440,11 @@ class Channel:
             unb64(blob["w"], WRAP_LEN)
             unb64(blob["s"], 64)
         digest = sha256(data)
+        # prev 只證明「簽下一代的人指向這一份」。惡意管理者可以指向任何自己做的通知，頻道與代數也要接得上。
+        if header["channel"] != self.channel:
+            raise E2EError("wrong_channel")
+        if header["epoch"] != min(self.epochs) - 1:
+            raise E2EError("epoch_gap")
         if self.epochs[min(self.epochs)]["header"]["prev"] != b64(digest):
             raise E2EError("prev_mismatch")
         if blob is None:
@@ -493,9 +498,10 @@ class Channel:
         if once:
             if self.me.pub["id"] not in header["mentions"]:
                 raise E2EError("not_addressed")
-            if header["id"] in self.seen:
+            handled = (header["sender"], header["id"])  # 只看 id 的話，別人可以先用掉同一個 id
+            if handled in self.seen:
                 raise E2EError("replay")
-            self.seen.add(header["id"])
+            self.seen.add(handled)
         return plaintext
 
 

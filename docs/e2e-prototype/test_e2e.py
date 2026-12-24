@@ -337,6 +337,21 @@ class Scenario:
                 carol.accept_history(grant=first, blob=blobs[i])
                 self.reads(carol, old, "加入前")
 
+    def test_fake_previous_grant_is_rejected(self):
+        """惡意管理者可以讓 prev 指向任何一份自己做的通知，所以頻道與代數也要接得上。"""
+        for code, channel, epoch in (("wrong_channel", "channel-2", 1), ("epoch_gap", CHANNEL, 9), ("epoch_gap", CHANNEL, 2)):
+            prev = None if epoch == 1 else self.alice.latest()["hash"]
+            fake = self.alice.create_grant(channel=channel, epoch=epoch, prev=prev, roster=self.roster)
+            real = self.alice.create_grant(channel=CHANNEL, epoch=2, prev=anchor_of(fake)["hash"], roster=self.roster)
+            for lang in ("js", "py"):
+                with self.subTest(channel=channel, epoch=epoch, receiver=lang):
+                    p = self.bot if self.bot.lang == lang else self.alice
+                    p.join(channel=CHANNEL, pins={}, anchor=anchor_of(real))
+                    p.accept(grant=real)
+                    self.rejects(code, p.accept_history, grant=fake)
+                    self.assertEqual(p.latest(), anchor_of(real))
+            self.join(self.alice, self.server["grants"][0])  # 回到第 1 代，準備下一種假通知
+
     def test_history_only_from_manager_to_current_roster_entry(self):
         carol, first = Person(self, self.other_lang, "carol"), self.server["grants"][0]
         mallory = self.with_second_manager()
@@ -545,6 +560,16 @@ class Scenario:
                 p.join(channel=CHANNEL, pins={}, anchor=anchor_of(grant), seen=p.seen())
                 p.accept(grant=grant)
                 self.rejects("replay", p.open, row=row, once=True)
+
+    def test_same_id_from_another_member_does_not_block_the_task(self):
+        """別的成員先用同一個 id 發一則，真正的任務仍要能執行；同一人重送才算重放。"""
+        decoy = self.send(self.bob, id="same", mentions=["bot", "alice"])
+        task = self.send(self.alice, id="same", mentions=["bot", "alice"])
+        for p in (self.alice, self.bot):
+            with self.subTest(receiver=p.lang):
+                p.open(row=decoy, once=True)
+                self.assertEqual(p.open(row=task, once=True), {"text": TEXT})
+                self.rejects("replay", p.open, row=task, once=True)
 
     def test_bot_ignores_messages_not_addressed_to_it(self):
         row = self.send(self.alice, mentions=["bob"])

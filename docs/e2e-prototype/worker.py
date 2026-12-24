@@ -33,7 +33,7 @@ class Worker:
         self.channel = e2e.Channel(self.me, channel, pins, anchor, seen)
 
     def seen(self):
-        return sorted(self.channel.seen)
+        return sorted(map(list, self.channel.seen))
 
     def pin(self, id, value):
         self.channel.pin(id, value)

@@ -190,7 +190,7 @@ const sigKey = (entry) => importPublic(unb64(entry.sig), ECDSA, ['verify'])
 
 // ---- 頻道金鑰 ----
 
-const keyId = async (key) => b64(await hkdf(key, new Uint8Array(), framed(LABEL.keyId), 16))
+const keyId = async (key) => b64(await hkdf(key, new Uint8Array(), framed(LABEL.keyId), 32))
 
 export async function hpkeSeal(enc, info, plaintext) {
   const pk = await importPublic(unb64(enc), ECDH, [])
@@ -235,7 +235,7 @@ function parseGrant(grant) {
   fields(header, 'v', 'channel', 'epoch', 'prev', 'key_id', 'roster', 'issuer')
   const { roster } = header
   need(header.v === 1 && isText(header.channel) && isCount(header.epoch) && isText(header.issuer) && Array.isArray(roster))
-  unb64(header.key_id, 16)
+  unb64(header.key_id, 32)
   if (header.prev !== null) unb64(header.prev, 32)
   need((header.epoch === 1) === (header.prev === null))
   roster.forEach(checkMember)
@@ -304,7 +304,7 @@ export class Channel {
 
   constructor(identity, channel, { pins = {}, anchor = null, seen = [] } = {}) {
     Object.assign(this, { me: identity, channel, anchor, pins: new Map(Object.entries(pins)) })
-    Object.assign(this, { latest: 0, epochs: new Map(), seen: new Set(seen), forked: false })
+    Object.assign(this, { latest: 0, epochs: new Map(), seen: new Set(seen.map((x) => JSON.stringify(x))), forked: false })
   }
 
   pin(id, value) { this.pins.set(id, value) }
@@ -403,7 +403,11 @@ export class Channel {
       unb64(blob.s, 64)
     }
     const hash = await sha256(bytes)
-    if (this.epochs.get(Math.min(...this.epochs.keys())).header.prev !== b64(hash)) fail('prev_mismatch')
+    const oldest = Math.min(...this.epochs.keys())
+    // prev 只證明「簽下一代的人指向這一份」。惡意管理者可以指向任何自己做的通知，頻道與代數也要接得上。
+    if (header.channel !== this.channel) fail('wrong_channel')
+    if (header.epoch !== oldest - 1) fail('epoch_gap')
+    if (this.epochs.get(oldest).header.prev !== b64(hash)) fail('prev_mismatch')
     if (blob === null) {
       this.epochs.set(header.epoch, await this.#store(bytes, header, this.#ownWrap(grant), LABEL.grantWrap))
       return
@@ -445,8 +449,9 @@ export class Channel {
     const plaintext = await decryptEnvelope(state.key, row.envelope)
     if (once) {
       if (!header.mentions.includes(this.me.pub.id)) fail('not_addressed')
-      if (this.seen.has(header.id)) fail('replay')
-      this.seen.add(header.id)
+      const handled = JSON.stringify([header.sender, header.id]) // 只看 id 的話，別人可以先用掉同一個 id
+      if (this.seen.has(handled)) fail('replay')
+      this.seen.add(handled)
     }
     return plaintext
   }

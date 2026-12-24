@@ -17,7 +17,7 @@ const ops = {
   fingerprint: ({ pub }) => e2e.fingerprint(pub),
   verify_contact: ({ pub, expected }) => e2e.verifyContact(pub, expected),
   join({ channel: id, pins, anchor, seen }) { channel = new e2e.Channel(me, id, { pins, anchor, seen }) },
-  seen: () => [...channel.seen],
+  seen: () => [...channel.seen].map((x) => JSON.parse(x)),
   pin: ({ id, value }) => channel.pin(id, value),
   async create_grant(args) {
     const { grant, key } = await e2e.createGrant(me, args)
