@@ -231,7 +231,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
 #me .person { color: var(--ink); font-size: 15px; }
 #me .me-who { flex: 1; min-width: 0; }
-.me-who b, .me-who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #me .i { width: 18px; height: 18px; color: var(--on-ink-2); }
 #me b { font-size: 14px; color: var(--on-ink); } #me b.none { color: #aab4ff; font-weight: 550; }
 #scrim { display: none; }
@@ -316,6 +316,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg:not(.me) > .text { justify-self: start; max-width: 100%; margin-top: 2px; background: #f1f2f6; padding: 10px 15px; border-radius: 14px 20px 20px 14px; }
 .msg:not(.me) > .text :not(pre) > code, .msg:not(.me) > .text pre { background: var(--paper); }
 .msg > .text pre:last-child { margin-bottom: 5px; }
+/* A long answer, folded: where something is left out, and the button that shows all. */
+.msg .text .gap { color: var(--muted); font-size: 13px; }
+.fold-btn { display: flex; min-height: 32px; margin: 4px 0 -4px -8px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--accent); font-size: 13px; font-weight: 600; align-items: center; }
 /* What you say yourself: a bubble on the right. */
 .msg.me { display: flex; flex-direction: column; align-items: flex-end; }
 .msg.me > .text { max-width: min(86%, 560px); background: var(--accent-soft); padding: 10px 15px; border-radius: 20px 20px 6px 20px; }
@@ -325,6 +328,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg.me.cont .msg-head { display: flex; }
 .msg.me > .card { width: min(100%, 560px); }
 .msg.me > .chain { order: 6; max-width: 100%; }
+/* Sent and not confirmed yet: pale, in the place and height it will keep. */
+.msg.out.sending > :is(.text, .attachments) { opacity: .6; }
+.msg.out .file-chip { align-self: flex-start; } .msg.out .photo { cursor: default; } .msg.out .photo img { display: block; max-width: 100%; max-height: 240px; border-radius: var(--r); }
+.out-now { display: inline-flex; align-items: center; min-height: 32px; margin-left: 8px; font-size: 13px; color: var(--muted); } .out-now:empty { display: none; }
+.out-failed { order: 6; max-width: min(86%, 560px); margin-top: 4px; padding: 8px 12px 10px; border-radius: var(--r); background: var(--bad-soft); font-size: 14px; }
+.out-failed p { margin: 0 0 8px; color: var(--bad); overflow-wrap: anywhere; } .out-failed .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 /* Replying: the button under each message, and what a message answers. */
 .reply-btn, .react-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 2px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
 .reply-btn .i { width: 16px; height: 16px; }
@@ -385,7 +394,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain summary { list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
 .chain summary::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
-.chain details[open] summary::after { transform: rotate(-90deg); }
+.chain details[open] > summary::after { transform: rotate(-90deg); }
+.chain .all > .chain { margin-top: 6px; }
+.msg.me .chain .all > summary { justify-content: flex-end; }
 .chain .icon { flex: none; width: 1.1em; text-align: center; }
 .chain .ok .icon { color: var(--ok); font-weight: 700; }
 .chain .now .icon { width: 8px; height: 8px; margin: 0 4px; border-radius: 9px; background: var(--busy); animation: pulse 1.4s ease-in-out infinite; }
@@ -453,12 +464,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* ---- composer ---- */
 #composer { flex: none; padding: 8px max(28px, calc((100% - 800px) / 2)) max(16px, env(safe-area-inset-bottom)); }
 #composer-top { display: flex; align-items: center; gap: 8px; }
-#mention-chips.more { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
-#mention-chips { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px 0 8px; margin: 0 -4px; padding-inline: 4px; }
+/* Paler at an edge that hides more; the name under it can still be read. */
+#mention-chips { --l: 0px; --r: 0px; --fade: linear-gradient(90deg, rgba(0, 0, 0, .35), #000 var(--l), #000 calc(100% - var(--r)), rgba(0, 0, 0, .35)); -webkit-mask: var(--fade); mask: var(--fade); }
+#mention-chips.more { --r: 24px; } #mention-chips.before { --l: 24px; }
+#mention-chips { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 5px; margin: 0 -5px; scroll-padding-inline: 28px; } /* 5px: the focus ring */
 #mention-chips:empty { display: none; }
-#mention-chips button { position: relative; flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 8px; font-size: 14px; border-radius: 99px; }
-#mention-chips .face { --s: 24px; }
-#mention-chips .all-chip { padding: 0 14px; }
+#mention-chips button { position: relative; flex: none; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px 0 8px; font-size: 14px; white-space: nowrap; border-radius: 99px; }
+#mention-chips .face { --s: 20px; }
+#mention-chips .all-chip { padding: 0 12px; }
+@media (pointer: coarse) { #mention-chips button { min-height: 40px; } #mention-chips .face { --s: 24px; } }
 #all-note { padding: 0 8px 8px; }
 #reply-to { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding-left: 14px; border-radius: var(--r); background: var(--mist); color: var(--muted); font-size: 14px; line-height: 1.4; }
 #reply-to > div { flex: 1; min-width: 0; padding: 6px 0; }
@@ -491,7 +505,6 @@ body.file-drag iframe { pointer-events: none; }
 #send-btn { flex: none; min-width: 44px; height: 44px; padding: 0; border-radius: 99px; font-size: 0; position: relative; }
 #send-btn::before { --i: var(--up); content: ""; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 #send-btn[aria-disabled="true"], #send-btn[aria-disabled="true"]:hover { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); cursor: default; }
-#send-btn.busy { font-size: 14px; padding: 0 14px; } #send-btn.busy::before { display: none; }
 .tile { position: relative; flex: none; width: 108px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); overflow: hidden; }
 .tile .open { display: flex; flex-direction: column; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; }
 .tile .shot { display: grid; place-items: center; height: 72px; width: 100%; border-radius: 0; font-size: 15px; object-fit: cover; }
@@ -725,6 +738,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 }
 
 /* ---- account and settings ---- */
+#me-account { margin: 0 0 12px; overflow-wrap: anywhere; } #me-account > span { display: block; }
 #me-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px 8px; }
 #me-form input { display: block; }
 #me-save { height: 48px; }

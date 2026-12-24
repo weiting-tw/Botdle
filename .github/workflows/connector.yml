@@ -2,21 +2,19 @@ name: connector
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 permissions:
   contents: read
+concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
-  version:
+  connector:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - run: python3 connector/tests/test_version_bump.py "origin/$GITHUB_BASE_REF"
-      - run: python3 connector/tests/test_install.py
-      - run: python3 connector/tests/test_connector.py
-      - run: python3 connector/tests/test_weekend.py
-      - run: python3 connector/tests/test_sync.py
-      - run: python3 connector/tests/test_auto_update.py
-      - run: python3 connector/tests/test_release.py
-      - run: python3 connector/tests/test_approvals.py
-      - run: python3 connector/tests/test_reactions.py
+          fetch-depth: 0 # test_version_bump.py compares with origin/main, test_channel_context.py runs an old connector
+      - run: .github/run-tests.sh python3 connector/tests/test_*.py

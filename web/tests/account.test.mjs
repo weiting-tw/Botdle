@@ -84,7 +84,9 @@ check("signed in", !$("app").hidden && !$("signout").hidden);
 check("no language picker or sign out in the left side", !d.querySelector("#sidebar select, #sidebar #signout"));
 check("one sound switch on the page, at the top of the left side", d.querySelectorAll("#sound").length === 1 && $("side-head").contains($("sound")) && $("sound").localName === "button", [...d.querySelectorAll("#sound")].map((n) => n.outerHTML).join());
 check("its foot holds only the account row", [...$("side-foot").children].map((n) => n.id).join() === "me", $("side-foot").innerHTML);
-check("the row shows the letter, the name and the e-mail", $("me").contains($("me-face")) && $("me-face").textContent === "W" && $("me").contains($("me-name")) && $("me-name").textContent === "weiting" && $("me").contains($("me-mail")) && $("me-mail").textContent === "me@example.com", $("me").textContent);
+check("the row shows the letter and the name", $("me").contains($("me-face")) && $("me-face").textContent === "W" && $("me").contains($("me-name")) && $("me-name").textContent === "weiting", $("me").textContent);
+check("the address is not in the row, its title or its label", ![$("me").textContent, $("me").title, $("me").getAttribute("aria-label") ?? "", $("side-foot").innerHTML].some((s) => s.includes("me@example.com")), $("side-foot").innerHTML);
+check("it is in the account window, with what it is", $("me-sheet").contains($("me-mail")) && $("me-mail").textContent === "me@example.com" && $("me-account").textContent.startsWith("登入用的電子郵件"), $("me-account").textContent);
 
 // --- the window
 d.activeElement?.blur(); focused.length = 0;
@@ -94,7 +96,7 @@ check("the row has the focus before the window is opened, so that it is given ba
 const body = $("me-sheet").querySelector(".sheet-body");
 const zones = [...body.children].map((n) => `${n.localName}#${n.id}`).join();
 check("three zones, in this order: your name, preferences, sign out", zones === "form#me-form,section#me-prefs,div#me-out", zones);
-check("the last zone holds sign out, and says that it is for this device only", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "button#signout,p#signout-help" && $("signout").getAttribute("aria-describedby") === "signout-help" && $("signout-help").textContent === "只登出這台裝置，其他裝置會維持登入。", $("me-out").innerHTML);
+check("the last zone holds sign out, and says that it is for this device only", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "p#me-account,button#signout,p#signout-help" && $("signout").getAttribute("aria-describedby") === "signout-help" && $("signout-help").textContent === "只登出這台裝置，其他裝置會維持登入。", $("me-out").innerHTML);
 const help = () => $("me-form").querySelector(".help")?.textContent;
 check("under your name, who sees it", help() === "其他人與 bot 會看到（舊訊息也會更新）。留空則顯示「成員」。", help());
 check("only the name is in the form", [...$("me-form").querySelectorAll("input, select, textarea")].map((n) => n.id).join() === "me-input" && [...$("me-form").querySelectorAll("button")].map((n) => n.id).join() === "me-save" && $("me-input").value === "weiting", $("me-form").innerHTML);

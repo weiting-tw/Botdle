@@ -94,7 +94,7 @@ check("someone without one, or who has left, is 成員", who("h3") === "成員" 
 check("you are still 你", who("h1") === "你", who("h1"));
 
 // --- your own
-check("the menu offers to set yours, over the address you signed in with", $("me-name").textContent === "設定你的名字" && $("me-mail").textContent === "me@example.com");
+check("the menu offers to set yours, without the address you signed in with", $("me-name").textContent === "設定你的名字" && !$("me").textContent.includes("me@example.com") && $("me-mail").textContent === "me@example.com");
 $("me").click();
 check("pressing it opens an empty box", $("me-sheet").open && $("me-input").value === "");
 hubError = "this name is taken in the workspace"; $("me-input").value = "Boss"; await submit($("me-form"));
