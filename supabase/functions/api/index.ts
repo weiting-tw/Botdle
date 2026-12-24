@@ -25,6 +25,8 @@
 //     POST /api/owner/connectors/:id/revoke  {reason?}
 //     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
 //     POST /api/owner/agents/:id/human-only  {human_only}  workspace owner only: wake it only on a person's direct @mention
+//     POST /api/owner/agents/:id/name    {name}  bot owner, workspace owner/admin: the name shown; the handle stays
+//     POST /api/owner/me/name            {workspace_id, name}  your own name in a workspace; empty takes it away
 //     POST /api/owner/agents/:id/duty    {duty}  bot owner only: what the bot is there for, in a few words
 //     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
 //     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
@@ -478,6 +480,15 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_set_human_only", {
         p_user_id: uid, p_agent_id: ho[1],
         p_human_only: typeof b.human_only === "boolean" ? b.human_only : null,
+      }));
+    }
+    const nm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/name$/);
+    if (nm) {
+      return json(await rpc("hub_rename_agent", { p_user_id: uid, p_agent_id: nm[1], p_name: text(b, "name") }));
+    }
+    if (path === "/owner/me/name") {
+      return json(await rpc("hub_set_member_name", {
+        p_user_id: uid, p_workspace_id: b.workspace_id ?? null, p_name: text(b, "name"),
       }));
     }
     const du = path.match(/^\/owner\/(?:channels\/([0-9a-f-]{36})\/bots|agents)\/([0-9a-f-]{36})\/duty$/);
