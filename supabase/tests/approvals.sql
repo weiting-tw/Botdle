@@ -284,6 +284,11 @@ begin
     pg_temp.outcome(format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_one, gen, p)), '22023');
   perform pg_temp.want('nor in another channel', pg_temp.outcome(
     format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_one, side, p)), '22023');
+  for got in select unnest(array['accepted', 'processing', 'timeout', 'delivered']) loop
+    update public.delivery_events set state = got::public.lifecycle_state where id = ev_id;
+    perform pg_temp.want('nor while that work is ' || got, pg_temp.outcome(
+      format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_one, gen, p)), '22023');
+  end loop;
   perform pg_temp.want('another member can be named', pg_temp.ask_on(t_one, ev_id, w), 'ok');
   a := public.hub_request_approval(t_one, null, null, ev_id, 'Do it', array[w], null, null);
   perform pg_temp.want('... and the one it works for cannot decide', pg_temp.decide(p, a, 'approved'), '42501');
@@ -291,7 +296,7 @@ begin
   ev_id := (pg_temp.event(t_one, pg_temp.result_of(a))->>'event_id')::bigint;
   perform pg_temp.want('after a decision the work is still that of who started it', pg_temp.ask_on(t_one, ev_id, p), '22023');
   perform pg_temp.want('... not of who decided', pg_temp.ask_on(t_one, ev_id, w), 'ok');
-  ev_id := (pg_temp.event(t_one, root)->>'event_id')::bigint;
+  select d.id into ev_id from public.delivery_events d where d.agent_id = one and d.message_id = root;
   perform public.hub_send_message(t_one, null, '@two take over', 'over', ev_id, 'text');
   select d.id into ev_id from public.delivery_events d join public.messages x on x.id = d.message_id
    where d.agent_id = two and x.body = '@two take over';
