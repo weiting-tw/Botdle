@@ -123,7 +123,8 @@ const ERRORS = [
   [/still connected/i, "err.connected"],
   [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
   [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
-  [/rate limit|too many|security purposes/i, "err.rate"],
+  [/too many attempts on this code/i, "err.codeused"],
+  [/rate limit|security purposes/i, "err.rate"], // sign-in e-mails
   [/duplicate key|already exists/i, "err.taken"],
   [/not in (that|this) channel/i, "err.notinchannel"],
   [/default duty/i, "err.duty"],
@@ -2557,6 +2558,9 @@ async function copyText(text, what, btn) {
 }
 
 function slug(s) { return (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot"; }
+// Why looking up, approving or rejecting a pairing code failed. After too many
+// wrong codes the hub refuses all three, right code or not.
+const pairWhy = (err, key, why = friendly(err)) => /too many wrong codes/i.test(err.message) ? t("pair.blocked") : t(key, { why });
 async function pairLookup(e) {
   e?.preventDefault();
   const code = $("pair-code").value.trim();
@@ -2574,7 +2578,7 @@ async function pairLookup(e) {
     const box = $("pair-channels"); box.replaceChildren();
     for (const c of S.channels) box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked: c.id === S.channelId }), ` #${c.name}`));
     $("pair-review").hidden = false;
-  } catch (err) { say($("pair-msg"), () => t("pair.notfound", { why: err.message })); }
+  } catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.notfound")); }
 }
 async function pairApprove() {
   const p = S.pending; if (!p || !$("pair-handle").reportValidity()) return;
@@ -2588,11 +2592,12 @@ async function pairApprove() {
     say($("pair-msg"), () => t("pair.approved", { handle: r.agent.handle }));
     sessionStorage.removeItem("botdle.pair");
     refreshSoon(true);
-  } catch (err) { say($("pair-msg"), () => t("pair.failed", { why: friendly(err) })); }
+  } catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.failed")); }
 }
 async function pairCancel() {
   const p = S.pending; if (!p) return;
-  try { await hub("/owner/pair/cancel", { user_code: p.code }); } catch (_) { /* already gone */ }
+  try { await hub("/owner/pair/cancel", { user_code: p.code }); }
+  catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.deny.failed")); return; } // a code already gone is no error
   $("pair-review").hidden = true; S.pending = null; say($("pair-msg"), () => t("pair.denied"));
   sessionStorage.removeItem("botdle.pair");
 }

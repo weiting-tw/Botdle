@@ -427,6 +427,8 @@ export default {
     "pair.approved": "已核准 @{handle}。connector 幾秒內會拿到憑證並上線。",
     "pair.failed": "核准失敗：{why}",
     "pair.denied": "已拒絕這次配對。",
+    "pair.deny.failed": "沒有拒絕成功：{why}",
+    "pair.blocked": "輸錯太多次了，請 10 分鐘後再試",
 
     // ---- one bot ----
     "health.revoked": "已撤銷",
@@ -743,6 +745,7 @@ export default {
     "err.network": "連不到伺服器，檢查網路後再試一次",
     "err.session": "登入過期了，請重新整理頁面再登入",
     "err.rate": "寄太多次了，請過幾分鐘再試（每小時只能寄幾封登入信）",
+    "err.codeused": "這組配對碼試太多次，已經失效，請重新配對",
     "err.taken": "這個名字已經有人用了，換一個試試",
     "err.notinchannel": "這個 bot 不在那個頻道",
     "err.reserved": "「all」保留給 @all 用，換一個名字試試",
