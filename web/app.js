@@ -1902,7 +1902,7 @@ async function mayDecide() {
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
   members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
-  bots: ["agent.renamed", "agent.duty_changed", "agent.human_only_changed", "agent.deleted"],
+  bots: ["agent.renamed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed"],
@@ -1945,6 +1945,9 @@ const AUDIT_SAYS = {
   "agent.deleted": (e, x) => ["audit.is.deleted", { bot: x.handle ? `@${x.handle}` : botName(e.actor_agent_id) }],
   "agent.human_only_changed": (e, x) => [x.human_only ? "audit.is.humanonly" : "audit.is.anyone"],
   "agent.duty_changed": (e, x) => x.channel_id ? ["audit.is.duty.here", { channel: auditChannel(x.channel_id) }] : ["audit.is.duty"],
+  "agent.permission_changed": (e, x) => [x.allowed ? "audit.is.allowed" : "audit.is.blocked", {
+    what: ["wake_bots", "create_tasks", "attach_files"].includes(x.action) ? t(`guard.${x.action}`) : x.action,
+    where: x.channel_id ? auditChannel(x.channel_id) : t(x.layer === "bot_owner" ? "audit.side.owner" : "audit.side.workspace") }],
   "channel.brief_changed": (e, x) => x.version && Array.isArray(x.changed)
     ? ["audit.is.brief", { channel: auditTarget(e), version: x.version, what: x.changed.map((k) => Object.hasOwn(BRIEF, k) ? t(`brief.${k}`) : k).join(t("list.comma")) }]
     : ["audit.is.brief.plain", { channel: auditTarget(e) }],
