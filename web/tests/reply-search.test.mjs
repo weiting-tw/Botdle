@@ -251,8 +251,8 @@ check("no signing out or language among the common functions", texts("f").length
 $("new-open").hidden = true; await find("");
 check("a function whose button this person does not have is not offered", texts("f").length === 2 && !texts("f").join().includes("建立頻道"), texts("f").join()); $("new-open").hidden = false;
 type("search-text", "登出");
-check("found at once, without waiting for messages", texts("f").join() === "登出" && titles() === "功能,訊息", titles());
-for (const [q, want] of [["sign out", "登出"], ["logout", "登出"], ["語言", "切換語言：English"], ["language", "切換語言：English"], ["設定", "頻道設定 #general"], ["settings", "頻道設定 #general"], ["新增 bot", "新增 bot"], ["create channel", "建立頻道"]]) {
+check("found at once, without waiting for messages", texts("f").join() === "登出這台裝置" && titles() === "功能,訊息", titles());
+for (const [q, want] of [["sign out", "登出這台裝置"], ["logout", "登出這台裝置"], ["語言", "切換語言：English"], ["language", "切換語言：English"], ["設定", "頻道設定 #general"], ["settings", "頻道設定 #general"], ["新增 bot", "新增 bot"], ["create channel", "建立頻道"]]) {
   type("search-text", q); check(`"${q}" finds ${want}`, texts("f").includes(want), texts("f").join());
 }
 type("search-text", "nguage"); check("not in the middle of an English word", !rows("f").length, texts("f").join());

@@ -150,7 +150,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .face.think { --ex: 5px; --ey: -5px; }
 /* Large, and alone: there is room to see it breathe in its sleep. */
 .bot-hero .face.asleep > svg, .empty .face.asleep > svg { animation: asleep 4s ease-in-out infinite; transform-origin: 50% 100%; }
-.bot-hero .face.asleep::after { content: "z"; position: absolute; right: -6px; top: -12px; color: var(--muted); font-size: 15px; font-weight: 700; line-height: 1; animation: zzz 4s ease-out infinite; }
+.bot-hero .face.asleep::after { content: "z"; position: absolute; right: -6px; top: -8px; color: var(--muted); font-size: 15px; font-weight: 700; line-height: 1; animation: zzz 4s ease-out infinite; }
 @keyframes asleep { 50% { transform: scale(1.02, .965); } }
 @keyframes zzz { 0%, 20% { translate: -6px 8px; opacity: 0; } 45% { opacity: .9; } 80%, 100% { translate: 5px -6px; opacity: 0; } }
 /* Someone's own picture instead: the same shape and size, no eyes or antenna. White shows through where it is see-through. */
@@ -495,6 +495,10 @@ dialog { color: inherit; }
 #add-back { margin-left: -14px; }
 .sheet-head .icon-btn { color: var(--muted); }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 24px max(24px, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+/* A face that hops here would be cut off where the scrolling part begins. So that part begins higher, under
+   the title's own ground: what scrolls stays hidden there, and only a hopping face comes above it (hop in faces.js). */
+:is(#bot-sheet, #bot-card, #icon-sheet) > .sheet-head { position: relative; z-index: 1; background: var(--paper); }
+:is(#bot-body, #bot-card-body, #icon-body) { margin-top: -20px; padding-top: 28px; scroll-padding-top: 20px; }
 form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-cmd, #pair-review, #bot-body, #icon-body, #bot-card-body, #channel-panel, .small-sheet .sheet-body { display: grid; gap: 16px; align-content: start; }
 #connect-howto { display: grid; gap: 14px; }
 #install-steps { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
@@ -714,6 +718,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 /* The select takes the rest of its row, so that a press there opens it. */
 .pref select { flex: 1; min-width: 0; padding: 0 4px; border-color: transparent; background: none; text-align: right; text-align-last: right; text-overflow: ellipsis; cursor: pointer; }
 #signout { background: var(--paper); border-color: var(--edge); }
+#me-out .help { margin: 8px 0 0; }
 @media (hover: hover) { #signout:hover { background: var(--mist); } } /* a phone would keep it after the press */
 #me-sheet button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 

@@ -2808,7 +2808,8 @@ const ACTIONS = [
   { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
   { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
-  { id: "signout", icon: "out", button: "signout", label: () => t("side.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
+  // Not found by its own label: "dev" would find "device".
+  { id: "signout", icon: "out", button: "signout", label: () => t("search.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
 ];
 // Latin letters count from the start of a word ("age" is not in "language").
 const hasWord = (text, word) => new RegExp((/^[a-z0-9]/i.test(word) ? "(?<![a-z0-9])" : "") + literal(word), "i").test(text);
@@ -3634,7 +3635,19 @@ $("login-paste").addEventListener("submit", async (e) => {
   btn.disabled = false;
   if (error) say(msg, () => /expired/i.test(`${error.code} ${error.message}`) ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
 });
-$("signout").addEventListener("click", () => sb.auth.signOut());
+$("signout").addEventListener("click", async () => {
+  $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
+  try {
+    // Only here: without a scope every device of this person is signed out.
+    const { error } = await sb.auth.signOut({ scope: "local" });
+    if (error) throw error;
+  } catch (err) {
+    // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
+    if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
+  }
+  $("signout").disabled = false; say($("signout"), () => t("side.signout"));
+  if ($("me-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
+});
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files], !touch); e.target.value = ""; });
 // A finger has no drag, and focusing the box would bring up its keyboard.
