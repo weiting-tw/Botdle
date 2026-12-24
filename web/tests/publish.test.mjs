@@ -15,7 +15,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-publish-"));
 // Every file under a folder, without tests/ and dot files.
 const files = (dir) => fs.readdirSync(dir, { recursive: true })
   .filter((f) => !/^tests(\/|$)|(^|\/)\./.test(f) && fs.statSync(path.join(dir, f)).isFile()).sort();
-const ours = (f) => /\.(html|js)$/.test(f) && !f.startsWith("vendor/");
+const ours = (f) => /\.(html|m?js|css)$/.test(f) && !f.startsWith("vendor/");
+const isPage = (f) => path.basename(f) === "index.html";
 
 // --- no version numbers in the sources
 const numbered = files(web).filter((f) => ours(f) && /\.(m?js|css)\?v=/.test(fs.readFileSync(path.join(web, f), "utf8")));
@@ -27,27 +28,32 @@ const out = path.join(tmp, "out");
 const built = node(script, "build", out, "81");
 check("build of web/ succeeds", built.status === 0, built.stderr);
 if (built.status === 0) {
-  const sources = files(web), copies = files(out), want = [...sources, ".nojekyll"].sort();
+  const sources = files(web), pages = sources.filter(isPage), bytes = (dir, f) => fs.readFileSync(path.join(dir, f), "latin1");
+  // At the top: the pages, and what is no code and keeps its address. Under v81/: all of web/ but the pages.
+  const top = [...pages, ...sources.filter((f) => !/\.(m?js|css|html)$/.test(f) && !f.startsWith("vendor/"))];
+  const want = [...top, ...sources.filter((f) => !isPage(f)).map((f) => `v81/${f}`), ".nojekyll"].sort();
   const all = fs.readdirSync(out, { recursive: true }).filter((f) => fs.statSync(path.join(out, f)).isFile()).sort();
-  check("it holds web/ without tests/, and an empty .nojekyll", all.join() === want.join() && !fs.readFileSync(path.join(out, ".nojekyll")).length,
+  check("it holds web/ under v81/, the pages and the other files that are no code at the top, and no tests/", all.join() === want.join() && !bytes(out, ".nojekyll"),
     [...all.filter((f) => !want.includes(f)), ...want.filter((f) => !all.includes(f))].join(" "));
-  const bytes = (dir, f) => fs.readFileSync(path.join(dir, f), "latin1");
-  const changed = sources.filter((f) => copies.includes(f) && (ours(f) ? bytes(out, f).replaceAll("?v=81", "") : bytes(out, f)) !== bytes(web, f));
-  check("apart from ?v=81 every byte is the same, and vendor/ and other files are untouched", !changed.length, changed.join(" "));
-  // Found on its own, more loosely than the program does: whatever follows import or from, and every script and link tag.
-  const refs = copies.filter(ours).flatMap((f) => [
-    ...bytes(out, f).matchAll(/\b(?:from|import)\s*\(?\s*["'`]([^"'`\n]*)["'`]/g),
-    ...(f.endsWith(".html") ? bytes(out, f).matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)\s*=\s*["']?([^"'\s>]*)/gi) : []),
-  ].map((m) => [f, m[1]])).filter(([, to]) => /\.(m?js|css)($|[?#])/.test(to) && !/^([a-z]+:|\/\/)/i.test(to));
-  const bare = refs.filter(([, to]) => !to.endsWith("?v=81"));
-  check("every local script, style and import carries ?v=81", refs.length > 20 && !bare.length, bare.join(" "));
-  const stamps = copies.filter(ours).reduce((n, f) => n + bytes(out, f).split("?v=81").length - 1, 0);
-  check("and nothing else does", stamps === refs.length, `${stamps} stamps, ${refs.length} references`);
-  for (const [f, to] of [["app.js", "./config.js"], ["oauth/consent/consent.js", "../../config.js"],
-    ["supabase.js", "./vendor/supabase-js-2.49.4/supabase.js"], ["e2e/e2e.js", "../vendor/hpke-1.1.10/index.js"]]) {
-    check(`${f} imports ${to}?v=81`, bytes(out, f).includes(`"${to}?v=81"`));
+  const changed = [...sources.filter((f) => !isPage(f)).filter((f) => bytes(out, `v81/${f}`) !== bytes(web, f)), ...top.filter((f) => !isPage(f) && bytes(out, f) !== bytes(web, f))];
+  check("but for the pages, every byte is the same", !changed.length, changed.join(" "));
+  // Found on its own, not with the program's patterns: every src, href, from and import of a page.
+  const REF = /(\s(?:src|href)\s*=\s*["']?|\b(?:from|import)\s*\(?\s*["'`])([^"'`\s>]*)/gi;
+  const wrong = [];
+  let moved = 0;
+  for (const page of pages) {
+    const before = [...bytes(web, page).matchAll(REF)].map((m) => m[2]), after = [...bytes(out, page).matchAll(REF)].map((m) => m[2]);
+    if (bytes(web, page).replace(REF, "$1") !== bytes(out, page).replace(REF, "$1") || before.length !== after.length) wrong.push(`${page}: more than the references changed`);
+    before.forEach((from, i) => {
+      const to = after[i], code = /\.(m?js|css)$/.test(from) && !/^([a-z]+:|\/\/)/i.test(from);
+      if (!code) return void (from !== to && wrong.push(`${page}: ${from} -> ${to}`));
+      const name = path.posix.join(path.posix.dirname(page), from), [there, query] = path.posix.join(path.posix.dirname(page), to).split("?");
+      moved++;
+      if (there !== `v81/${name}` || query !== (name === "app.js" ? "v=81" : undefined) || !fs.existsSync(path.join(out, there))) wrong.push(`${page}: ${from} -> ${to}`);
+    });
   }
-  check("pdf-view.html, whose script is pinned by a hash, is unchanged", bytes(out, "pdf-view.html") === bytes(web, "pdf-view.html"));
+  check("every script, style and import of the pages is the one in v81/, and only app.js has a ?v=", moved > 10 && !wrong.length, `${moved} ${wrong.join(" | ")}`);
+  check("index.html asks for app.js?v=81, which is what an open page looks for", bytes(out, "index.html").includes('src="v81/app.js?v=81"'));
 }
 
 // --- every form of reference, and what it refuses: a small repo of its own
@@ -64,23 +70,26 @@ const PAGE = `<!doctype html>
 <link rel="icon" href="i.svg"><link rel="manifest" href="m.webmanifest">
 <link rel="stylesheet" href="https://example.com/x.css"><script src="//example.com/x.js"></script>
 <a href="a.js">a</a><iframe src="v.html?v=4"></iframe>
-<script type="module" src="a.js"></script>
+<script type="module" src="app.js"></script><script type="module" src="a.js"></script>
 <script type="module">import "./a.js"; const f = "v.html?v=3";</script>
 `;
-const CODE = `import a from "./a.js";
-import './a.js';
-export { b } from "../a.js";
-const c = await import("../s.css");
-const d = LIB + "legacy/x.js", e = "./";
+const DEEP = `<link rel="stylesheet" href="d.css"><script type="module">
+import a from "../../a.js";
+export { b } from './e.js';
+const c = await import("../../s.css");
+const g = LIB + "legacy/x.js", h = "./";
+</script>
 `;
-const good = { "p.html": PAGE, "a.js": "", "s.css": "", "sub/t.css": "", "sub/c.js": CODE, "sub/a.js": "", "vendor/v.js": `import "./w.js";\n`, "vendor/w.js": "" };
+const good = { "index.html": PAGE, "sub/deep/index.html": DEEP, "a.js": "", "app.js": `import "./a.js";`, "s.css": "", "sub/t.css": "", "sub/deep/d.css": "", "sub/deep/e.js": "",
+  "v.html": "v", "i.svg": "i", "m.webmanifest": "m", "vendor/v.js": `import "./w.js";\n`, "vendor/w.js": "", "vendor/LICENSE": "l" };
 const all = fixture("good", good)();
 const read = (f) => fs.existsSync(path.join(all.dir, f)) ? fs.readFileSync(path.join(all.dir, f), "utf8") : "";
-check("tags: local scripts and styles only, not icons, links, iframes or other sites", read("p.html") === PAGE
-  .replace('"s.css"', '"s.css?v=7"').replace("'sub/t.css'", "'sub/t.css?v=7'").replace('src="a.js"', 'src="a.js?v=7"').replace('"./a.js"', '"./a.js?v=7"'), all.stderr + read("p.html"));
-check("code: import, export from and import(), not other strings", read("sub/c.js") === CODE
-  .replaceAll('a.js"', 'a.js?v=7"').replace("a.js'", "a.js?v=7'").replace('s.css"', 's.css?v=7"'), read("sub/c.js"));
-check("files in vendor/ stay as they are", read("vendor/v.js") === good["vendor/v.js"], read("vendor/v.js"));
+check("a page: its local scripts, styles and imports come from the folder, not icons, links, iframes or other sites", read("index.html") === PAGE
+  .replace('"s.css"', '"v7/s.css"').replace("'sub/t.css'", "'v7/sub/t.css'").replace('src="app.js"', 'src="v7/app.js?v=7"').replace('src="a.js"', 'src="v7/a.js"').replace('"./a.js"', '"./v7/a.js"'), all.stderr + read("index.html"));
+check("a page further down: the way back up is right, and other strings stay", read("sub/deep/index.html") === DEEP
+  .replace('"d.css"', '"../../v7/sub/deep/d.css"').replace("../../a.js", "../../v7/a.js").replace("./e.js", "../../v7/sub/deep/e.js").replace("../../s.css", "../../v7/s.css"), read("sub/deep/index.html"));
+check("the folder has the code as it is, without the pages", read("v7/app.js") === good["app.js"] && read("v7/vendor/v.js") === good["vendor/v.js"] && !fs.existsSync(path.join(all.dir, "v7/index.html")));
+check("at the top: files that are no code, but none of vendor/", read("i.svg") === "i" && read("m.webmanifest") === "m" && !["a.js", "s.css", "v.html", "vendor"].some((f) => fs.existsSync(path.join(all.dir, f))));
 
 let n = 0;
 const refuses = (what, extra, says, dir, version) => {
@@ -92,12 +101,11 @@ put(full, { "keep": "me" });
 refuses("the folder has something in it", {}, /not empty/, full);
 check("and leaves it alone", fs.readdirSync(full).join() === "keep");
 for (const v of ["0", "1.5", "x", ""]) refuses(`version "${v}"`, {}, /version/, undefined, v);
-refuses("an import already has a number", { "b.js": `import "./a.js?v=3";` }, /b\.js.*a\.js\?v=3.*query/);
-refuses("an import has any query", { "b.js": `import "./a.js?x";` }, /b\.js.*a\.js\?x.*query/);
-refuses("a tag already has a number", { "q.html": `<script src="a.js?v=3"></script>` }, /q\.html.*a\.js\?v=3.*query/);
-refuses("an imported file is not there", { "b.js": `import "./no.js";` }, /b\.js.*no\.js/);
-refuses("a tag's file is not there", { "q.html": `<link href="no.css">` }, /q\.html.*no\.css/);
-refuses("an import points into tests/", { "b.js": `import "./tests/x.js";`, "tests/x.js": "" }, /b\.js.*tests\/x\.js/);
+refuses("an import already has a number", { "b.js": `import "./a.js?v=3";` }, /b\.js.*\?v=/);
+refuses("a page already has a number", { "q/index.html": `<script src="../a.js?v=3"></script>` }, /q\/index\.html.*\?v=/);
+refuses("a page's reference has any query", { "q/index.html": `<script src="../a.js?x"></script>` }, /q\/index\.html.*a\.js\?x.*query/);
+refuses("a page's file is not there", { "q/index.html": `<link href="no.css">` }, /q\/index\.html.*no\.css/);
+refuses("a page imports from tests/", { "q/index.html": `<script type="module">import "../tests/x.js";</script>`, "tests/x.js": "" }, /tests\/x\.js/);
 
 // --- publishing, to a bare repo on disk that a small server here serves, as Pages would
 const bare = path.join(tmp, "remote.git"), clone = path.join(tmp, "clone"), other = path.join(tmp, "other");
@@ -114,8 +122,11 @@ const push = (dir, branch, all) => {
 git(tmp, "init", "-q", "--bare", bare);
 git(bare, "config", "receive.autogc", "false");
 push(clone, "main", { "scripts/publish-web.mjs": fs.readFileSync(script), ...Object.fromEntries(files(web).map((f) => [`web/${f}`, fs.readFileSync(path.join(web, f))])) });
-// The page as it was left by hand. The number in vendor/ is not one of ours.
-push(path.join(tmp, "seed"), "gh-pages", { "index.html": `<script type="module" src="app.js?v=80"></script>`, "app.js": "old", "old.js": "old", "vendor/x.js": `"./y.js?v=999"` });
+// The site as it was left by hand, and folders of earlier publishes.
+const by = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const folders = (from, to) => Object.fromEntries(by(from, to).map((v) => [`v${v}/a.js`, `${v}`]));
+push(path.join(tmp, "seed"), "gh-pages", { "index.html": `<script type="module" src="app.js?v=80"></script>`, "about/index.html": "old", "install.sh": "old", ".nojekyll": "",
+  "app.js": "old", "home.js": "old", "style.css": "old", "pdf-view.html": "old", "vendor/x.js": "old", ...folders(48, 79) });
 // Someone else moves main on; this clone has not fetched that, and has work of its own that is not on main.
 git(tmp, "clone", "-q", "-b", "main", bare, other);
 push(other, "main", { "web/llms.txt": "newer than the clone\n" });
@@ -162,69 +173,80 @@ const publish = ({ wait = 120, remote } = {}) => new Promise((done) => {
 });
 const changes = (a, b) => git(bare, "diff", "--no-renames", "--name-status", a, b).split("\n").filter(Boolean).map((l) => l.split("\t"));
 const shown = (f, sha = head()) => tree(sha).get(f)?.toString() ?? "";
-const versionOf = (f, sha) => shown(f, sha).match(/app\.js\?v=(\d+)/)?.[1];
+const online = () => Number(/app\.js\?v=(\d+)/.exec(shown("index.html"))?.[1]);
+const kept = () => [...new Set([...tree(head()).keys()].flatMap((f) => /^v(\d+)\//.exec(f)?.[1] ?? []).map(Number))].sort((a, b) => a - b);
+const inFolder = (sha, v) => [...tree(sha)].filter(([f]) => f.startsWith(`v${v}/`)).map(([f, body]) => `${f} ${body.toString("base64")}`).join();
 
 const seed = head();
 let once = true;
-stale = (f) => f === "app.js" && once && !(once = false); // the site is a moment behind
+stale = (f) => f === "v81/app.js" && once && !(once = false); // the site is a moment behind
 let r = await publish();
 check("the first publish succeeds and says the version", r.status === 0 && /\b81\b/.test(r.text), r.text);
 const second = head(), first = git(bare, "rev-parse", `${second}^`);
 check("in two commits on top of gh-pages", git(bare, "rev-parse", `${first}^`) === seed);
 const early = changes(seed, first), late = changes(first, second);
-check("the first one adds the files: no index.html, nothing removed", early.length > 200 && !early.some(([what, f]) => what === "D" || path.basename(f) === "index.html"),
-  early.filter(([what, f]) => what === "D" || path.basename(f) === "index.html").join(" "));
-check("the second one has the index.html pages, and removes what web/ no longer has",
-  late.every(([what, f]) => what === "D" || path.basename(f) === "index.html") && late.filter(([what]) => what === "D").map(([, f]) => f).sort().join() === "old.js,vendor/x.js", late.join(" "));
-const unseen = [...tree(first).keys()].filter((f) => f !== ".nojekyll" && path.basename(f) !== "index.html" && !["old.js", "vendor/x.js"].includes(f)
-  && !seen.some((s) => s.file === f && s.sha === first && s.right));
-check("the pages are pushed only after the site showed every other file as it is now", !unseen.length, unseen.slice(0, 5).join(" "));
+check("the first one only adds v81/: nothing that is online changes", early.length > 200 && early.every(([what, f]) => what === "A" && f.startsWith("v81/")),
+  early.filter(([what, f]) => what !== "A" || !f.startsWith("v81/")).join(" "));
+const unseen = [...tree(first).keys()].filter((f) => f.startsWith("v81/") && !seen.some((s) => s.file === f && s.sha === first && s.right));
+check("the pages are pushed only after the site showed every file of v81/", !unseen.length, unseen.slice(0, 5).join(" "));
 check("every request asks past the cache", seen.length > 200 && seen.every((s) => s.busted));
+// What a page from before asks for, now or later, is what it was.
+const moved = [...tree(seed)].filter(([f, body]) => !isPage(f) && f !== "install.sh" && !/^v(48|49|50|51)\//.test(f) && !tree(second).get(f)?.equals(body)).map(([f]) => f);
+check("every file a page from before can ask for is as it was", !moved.length, moved.join(" "));
+const off = late.filter(([what, f]) => what === "D" ? !/^v(48|49|50|51)\//.test(f) : /\.(m?js|css|html)$/.test(f) && !isPage(f));
+check("the second one changes only the pages and files that are no code, and removes only the oldest folders", !off.length, off.join(" "));
+check("30 folders less the one there never was for the page by hand: v52 to v79 and v81", kept().join() === [...by(52, 79), 81].join(), kept().join(" "));
 const expect = path.join(tmp, "expect");
 git(other, "pull", "-q", "origin", "main");
 node(path.join(other, "scripts/publish-web.mjs"), "build", expect, "81");
-const same = (sha) => {
-  const want = [...files(expect), ".nojekyll"].sort(), got = [...tree(sha).keys()].sort();
-  return got.join() === want.join() && want.every((f) => fs.readFileSync(path.join(expect, f)).equals(tree(sha).get(f)));
-};
-check("gh-pages is now the build of the remote's main, version 81", same(second));
-check("nothing from this checkout that is not on main", !shown("app.js").includes("not committed") && !tree(second).has("local.js") && !tree(second).has("untracked.js"));
+const differs = fs.readdirSync(expect, { recursive: true }).filter((f) => fs.statSync(path.join(expect, f)).isFile() && !tree(second).get(f)?.equals(fs.readFileSync(path.join(expect, f))));
+check("gh-pages has the build of the remote's main, version 81", !differs.length && online() === 81, differs.slice(0, 5).join(" "));
+check("nothing from this checkout that is not on main", !shown("v81/app.js").includes("not committed") && !tree(second).has("v81/local.js") && !tree(second).has("v81/untracked.js"));
 check("and the checkout is as it was", state() === before, state());
 
 stale = () => false;
 r = await publish();
-check("publishing again gives 82", r.status === 0 && versionOf("index.html") === "82" && versionOf("app.js") === undefined && shown("app.js").includes(`i18n.js?v=82`), r.text);
+check("publishing again gives 82", r.status === 0 && online() === 82 && shown("index.html").includes("v82/app.js?v=82") && !shown("index.html").includes("v81/"), r.text);
+check("and v81/ stays as it was, for pages opened before", inFolder(head(), 81) === inFolder(second, 81) && kept().join() === [...by(52, 79), 81, 82].join(), kept().join(" "));
 
 const at82 = head();
-stale = (f) => f === "locales/en.js";
+stale = (f) => f === "v83/locales/en.js";
 r = await publish({ wait: 5 });
-check("a site that never shows a file stops it", r.status > 0 && /waiting for the files/.test(r.text) && /index\.html.*old.*again/s.test(r.text), r.text);
-check("with no index.html changed", git(bare, "rev-parse", `${head()}^`) === at82 && !changes(at82, head()).some(([, f]) => path.basename(f) === "index.html") && versionOf("index.html") === "82");
+check("a site that never shows a file stops it, and says that what is online works", r.status > 0 && /waiting for the folder/.test(r.text) && /works as before.*again/s.test(r.text), r.text);
+check("with only v83/ added", git(bare, "rev-parse", `${head()}^`) === at82 && changes(at82, head()).every(([what, f]) => what === "A" && f.startsWith("v83/")) && online() === 82);
 stale = () => false;
 r = await publish();
-check("the next run takes a larger number than the half publish", r.status === 0 && versionOf("index.html") === "84" && shown("app.js").includes("i18n.js?v=84"), `${versionOf("index.html")} ${r.text}`);
+check("the next run takes a larger number than the half publish", r.status === 0 && online() === 84, `${online()} ${r.text}`);
+check("and the folder that goes is the oldest", kept().join() === [...by(54, 79), 81, 82, 83, 84].join(), kept().join(" "));
 
 stale = (f) => f === "index.html";
 r = await publish({ wait: 5 });
-check("a site that does not show the new pages in time: everything is pushed, and it says so", r.status > 0 && /Everything is pushed/.test(r.text) && versionOf("index.html") === "85", r.text);
+check("a site that does not show the new pages in time: everything is pushed, and it says so", r.status > 0 && /Everything is pushed/.test(r.text) && online() === 85, r.text);
 stale = () => false;
 
 const hook = path.join(bare, "hooks/pre-receive"), held = head();
 fs.mkdirSync(path.dirname(hook), { recursive: true });
 fs.writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 r = await publish();
-check("a rejected push stops it, and nothing changed", r.status > 0 && /pushing the files/.test(r.text) && /Nothing changed/.test(r.text) && head() === held && !seen.length, r.text);
+check("a rejected push stops it, and nothing changed", r.status > 0 && /pushing the new folder/.test(r.text) && /Nothing changed/.test(r.text) && head() === held && !seen.length, r.text);
 fs.writeFileSync(hook, "#!/bin/sh\n[ -e once ] && exit 1\ntouch once\n", { mode: 0o755 });
 r = await publish();
 check("a rejected second push leaves the old pages, and says to run it again",
-  r.status > 0 && /pushing the pages/.test(r.text) && /index\.html.*old.*again/s.test(r.text) && git(bare, "rev-parse", `${head()}^`) === held && versionOf("index.html") === "85", r.text);
+  r.status > 0 && /pushing the pages/.test(r.text) && /works as before.*again/s.test(r.text) && git(bare, "rev-parse", `${head()}^`) === held && online() === 85, r.text);
 fs.rmSync(hook);
+
+// The pages still use an old folder after many publishes that stopped: it stays.
+const late2 = path.join(tmp, "late");
+git(tmp, "clone", "-q", "-b", "gh-pages", bare, late2);
+push(late2, "gh-pages", { ...folders(90, 130), "index.html": `<script type="module" src="v60/app.js?v=60"></script>` });
+r = await publish();
+check("the folder the pages use is never removed", r.status === 0 && online() === 131 && kept()[0] === 60 && kept().length === 30, `${kept().join(" ")} ${r.text}`);
 
 r = await publish({ remote: "nowhere" });
 check("a remote that can't be read is an error, not an empty site", r.status > 0 && /Nothing changed/.test(r.text), r.text);
 git(bare, "update-ref", "-d", "refs/heads/gh-pages");
 r = await publish({ remote: "origin" });
-check("the very first publish, with no gh-pages branch yet", r.status === 0 && versionOf("index.html") === "81" && git(bare, "rev-list", "--count", "gh-pages") === "2", r.text);
+check("the very first publish, with no gh-pages branch yet", r.status === 0 && online() === 81 && git(bare, "rev-list", "--count", "gh-pages") === "2", r.text);
 server.close();
 server.closeAllConnections();
 

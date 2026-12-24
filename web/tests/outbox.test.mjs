@@ -179,7 +179,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   check("a failure is said there, with the channel's name", $("toast").textContent.includes("#general") && !$("toast").hidden && !rows("在 general 送").length, $("toast").textContent);
   await go("general");
   check("and it waits in its own channel", one("在 general 送")?.classList.contains("failed"), show("在 general 送"));
-  const { setLang } = await import(path.join(tmp, "i18n.js") + fs.readFileSync(dir + "app.js", "utf8").match(/i18n\.js(\?v=\d+)/)[1]);
+  const { setLang } = await import(path.join(tmp, "i18n.js"));
   await setLang("en"); await wait();
   check("in English", /Not sent/.test(one("在 general 送").textContent) && one("在 general 送").textContent.includes("Send again") && one("在 general 送").textContent.includes("Back to the box"), show("在 general 送"));
   await setLang("zh-Hant"); await wait();

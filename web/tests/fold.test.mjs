@@ -218,7 +218,7 @@ app.redraw();
 check("a stuck one is not put away either", !sum("two") && out("two").length === 3 && out("two").some((x) => x.classList.contains("stuck") && x.textContent.includes("@away")), li("two").querySelector(".chain").textContent);
 
 // ---- English ----
-const { setLang } = await import(path.join(tmp, "i18n.js") + /\/i18n\.js(\?v=\d+)/.exec(src)[1]);
+const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait(50);
 check("English: button and gap", btn("table").textContent === "Show all" && li("table").querySelector(".gap").textContent.includes("hidden") && btn("long").textContent === "Show less", btn("table").textContent);
 check("English: the line for all bots", sum("three").textContent === "See 3 bots: 3 replied", sum("three")?.textContent);

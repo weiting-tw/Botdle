@@ -1,14 +1,18 @@
-// The copy of web/ that goes to gh-pages. The sources carry no version numbers;
-// this adds ?v=N to every local script, style and import, so that a browser
-// never mixes files of two versions.
+// The copy of web/ that goes to gh-pages. Every publish puts web/ in a folder of
+// its own, v<N>/, and only then points the pages there. GitHub Pages does not
+// look at a query, so nothing a page that is already out asks for is ever
+// changed: old and new pages work at every moment, also when a publish stops.
 //   node scripts/publish-web.mjs publish <site-url> [remote]   main of the remote -> its gh-pages
 //   node scripts/publish-web.mjs build <dir> <version>         only the copy, of this checkout
+// At the top of the copy are the index.html pages, and the files that are no
+// code and keep their address (icons, install.sh, llms.txt, pictures).
 import { execFileSync } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const KEEP = 30; // version folders left on gh-pages, for pages opened before
 
 // A relative name of a script or style in a string, as the imports have it.
 const IN_CODE = /(["'`])(\.\.?\/[^"'`\s]*?\.(?:m?js|css)(?:[?#][^"'`\s]*)?)\1/g;
@@ -16,30 +20,47 @@ const IN_CODE = /(["'`])(\.\.?\/[^"'`\s]*?\.(?:m?js|css)(?:[?#][^"'`\s]*)?)\1/g;
 const ATTRS = `(?:"[^"]*"|'[^']*'|[^"'>])*>`;
 const IN_PAGE = new RegExp(`<!--[\\s\\S]*?-->|(<script\\b${ATTRS})([\\s\\S]*?)(?=</script)|<link\\b${ATTRS}`, "gi");
 const isLocal = (ref) => /^[^?#]*\.(m?js|css)([?#]|$)/.test(ref) && !/^([a-z][\w+.-]*:|\/\/)/i.test(ref);
+const list = (dir) => fs.readdirSync(dir, { recursive: true }).map((f) => f.split(path.sep).join("/"))
+  .filter((f) => fs.statSync(path.join(dir, f)).isFile());
 
-// web/ from `src` into `out`, with ?v=`version` on the references.
+// A page at its own address, `file` of web/, with its scripts and styles taken from `folder`.
+function pointed(text, file, web, folder) {
+  const dir = path.posix.dirname(file);
+  const to = (ref) => {
+    if (/[?#]/.test(ref)) throw new Error(`${file}: "${ref}" must have no ?v= or other query, publishing adds it`);
+    const name = path.posix.join(dir, ref);
+    if (!fs.existsSync(path.join(web, name))) throw new Error(`${file}: "${ref}" is not in web/`);
+    // Open pages look for app.js?v=N in the page that is online, to say there is a new one.
+    return path.posix.relative(dir, `${folder}/${name}`) + (name === "app.js" ? `?v=${folder.slice(1)}` : "");
+  };
+  const code = (js) => js.replace(IN_CODE, (all, q, ref) => q + to(ref).replace(/^(?!\.)/, "./") + q);
+  const tag = (html, name) => html.replace(new RegExp(`(\\s${name}\\s*=\\s*)(["'])(.*?)\\2`, "i"),
+    (all, before, q, ref) => isLocal(ref) ? before + q + to(ref) + q : all);
+  return text.replace(IN_PAGE, (all, script, body) => script ? tag(script, "src") + code(body) : all.startsWith("<!--") ? all : tag(all, "href"));
+}
+
+// web/ from `src` into `out`: all of it under v<version>/, and at the top what keeps its address.
 function build(src, out, version) {
   if (!/^[1-9]\d*$/.test(version)) throw new Error(`the version must be a positive integer, not "${version}"`);
   if (fs.existsSync(out) && fs.readdirSync(out).length) throw new Error(`${out} is not empty`);
+  const folder = `v${version}`, web = path.join(out, folder);
   const skip = (from) => path.relative(src, from) === "tests" || path.basename(from).startsWith(".");
-  fs.cpSync(src, out, { recursive: true, filter: (from) => from === src || !skip(from) });
-  const files = new Set(fs.readdirSync(out, { recursive: true }).filter((f) => fs.statSync(path.join(out, f)).isFile()));
-  for (const file of files) {
-    if (!/\.(html|js)$/.test(file) || file.startsWith("vendor/")) continue;
-    // A number written by hand would be stale sooner or later, and a missing file breaks the page.
-    const stamp = (ref) => {
-      if (/[?#]/.test(ref)) throw new Error(`${file}: "${ref}" must have no ?v= or other query, publishing adds it`);
-      if (!files.has(path.join(ref.startsWith("/") ? "." : path.dirname(file), ref))) throw new Error(`${file}: "${ref}" is not in the copy`);
-      return `${ref}?v=${version}`;
-    };
-    const code = (text) => text.replace(IN_CODE, (all, q, ref) => q + stamp(ref) + q);
-    const tag = (text, name) => text.replace(new RegExp(`(\\s${name}\\s*=\\s*)(["'])(.*?)\\2`, "i"),
-      (all, before, q, ref) => isLocal(ref) ? before + q + stamp(ref) + q : all);
+  fs.cpSync(src, web, { recursive: true, filter: (from) => from === src || !skip(from) });
+  const pages = [];
+  for (const file of list(web)) {
+    if (file.startsWith("vendor/")) continue; // only in the folder, as it is
+    const code = /\.(html|m?js|css)$/.test(file);
     // latin1 keeps every byte as it is; the names we look for are ASCII.
-    const text = fs.readFileSync(path.join(out, file), "latin1");
-    fs.writeFileSync(path.join(out, file), file.endsWith(".js") ? code(text) : text.replace(IN_PAGE, (all, script, body) =>
-      script ? tag(script, "src") + code(body) : all.startsWith("<!--") ? all : tag(all, "href")), "latin1");
+    const text = code ? fs.readFileSync(path.join(web, file), "latin1") : "";
+    // A number written by hand would give one module two addresses.
+    if (/\.(m?js|css)\?v=/.test(text)) throw new Error(`${file}: take the ?v= off, the folder carries the version`);
+    fs.mkdirSync(path.join(out, path.dirname(file)), { recursive: true });
+    if (path.basename(file) === "index.html") {
+      pages.push(file);
+      fs.writeFileSync(path.join(out, file), pointed(text, file, web, folder), "latin1");
+    } else if (!code) fs.copyFileSync(path.join(web, file), path.join(out, file));
   }
+  for (const file of pages) fs.rmSync(path.join(web, file)); // one address for each page
   fs.writeFileSync(path.join(out, ".nojekyll"), "");
 }
 
@@ -47,16 +68,12 @@ function build(src, out, version) {
 const git = (args, { env, cwd = root } = {}) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.safecrlf=false", ...args],
   { cwd, env: { ...process.env, ...env }, encoding: "utf8", stdio: "pipe", maxBuffer: 1 << 26 }).trim();
 
-// One more than any number on gh-pages, also from a publish that stopped half way.
-// 80 is the last one written by hand.
-function nextVersion(pages) {
-  let found = "";
-  try {
-    if (pages) found = git(["grep", "-hoE", "\\.(js|mjs|css)\\?v=[0-9]+", pages, "--", "*.html", "*.js", ":(exclude)vendor"]);
-  } catch (e) {
-    if (e.status !== 1) throw e; // 1: nothing matches
-  }
-  return String(1 + Math.max(80, ...[...found.matchAll(/=(\d+)/g)].map((m) => Number(m[1]))));
+// What gh-pages has: its version folders, and the number the page online says.
+function published(pages) {
+  if (!pages) return { folders: [], live: 0 };
+  const top = git(["ls-tree", "--name-only", pages]).split("\n");
+  const page = top.includes("index.html") ? git(["show", `${pages}:index.html`]) : "";
+  return { folders: top.flatMap((n) => /^v(\d+)$/.exec(n)?.[1] ?? []).map(Number), live: Number(/app\.js\?v=(\d+)/.exec(page)?.[1] ?? 0) };
 }
 
 // Until the site has every one of these files exactly as in `dir`.
@@ -82,8 +99,8 @@ async function served(site, dir, files, seconds) {
   }
 }
 
-// Two pushes: every file first, and the index.html pages, which name the new
-// version, only when the site has all they ask for.
+// Two pushes: the new folder first, which no page asks for yet, and the pages
+// that point there only when the site has all of it.
 async function publish(siteUrl, remote) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-publish-"));
   const built = path.join(tmp, "built"), index = (name) => ({ GIT_INDEX_FILE: path.join(tmp, name) });
@@ -97,37 +114,41 @@ async function publish(siteUrl, remote) {
     git(["fetch", "--quiet", "--no-tags", remote, "refs/heads/main", ...(pages ? ["refs/heads/gh-pages"] : [])]);
 
     step = "building";
-    const version = nextVersion(pages);
+    // Larger than any before, also after a publish that stopped half way. 80 is the last one written by hand.
+    const { folders, live } = published(pages);
+    const version = 1 + Math.max(80, live, ...folders), folder = `v${version}`;
     git(["read-tree", `${main}:web`], { env: index("main") });
     git(["checkout-index", "-a", `--prefix=${tmp}/web/`], { env: index("main") });
-    build(path.join(tmp, "web"), built, version);
-    const files = fs.readdirSync(built, { recursive: true }).filter((f) => f !== ".nojekyll" && fs.statSync(path.join(built, f)).isFile());
+    build(path.join(tmp, "web"), built, String(version));
+    const files = list(built).filter((f) => f !== ".nojekyll");
 
-    // A commit of files in `built`, on top of `parent`; nothing is checked out.
+    // A commit on top of `parent`, made in an index of its own from the files in `built`; nothing is checked out.
     const gitDir = git(["rev-parse", "--absolute-git-dir"]);
-    const commit = (name, parent, keep, add, what) => {
+    const commit = (name, parent, what, ...changes) => {
       const env = index(name);
-      if (keep) git(["read-tree", keep], { env });
-      git([`--git-dir=${gitDir}`, `--work-tree=${built}`, "add", "-f", ...add], { env, cwd: built }); // -f: no ignore rule applies
-      return git(["commit-tree", git(["write-tree"], { env }), ...(parent ? ["-p", parent] : []), "-m", `Publish web/ from main ${main.slice(0, 7)} (?v=${version}): ${what}`]);
+      if (parent) git(["read-tree", parent], { env });
+      for (const args of changes) git([`--git-dir=${gitDir}`, `--work-tree=${built}`, ...args], { env, cwd: built });
+      return git(["commit-tree", git(["write-tree"], { env }), ...(parent ? ["-p", parent] : []), "-m", `Publish web/ from main ${main.slice(0, 7)} (v${version}): ${what}`]);
     };
     // Not forced: if gh-pages moved meanwhile, the push is rejected.
     const push = (sha) => git(["push", "--quiet", remote, `${sha}:refs/heads/gh-pages`]);
 
-    step = "pushing the files";
-    const first = commit("first", pages, pages, ["--ignore-removal", ".", ":(exclude,glob)**/index.html"], "files first");
+    step = "pushing the new folder";
+    const first = commit("first", pages, "the folder", ["add", "-f", folder, ".nojekyll"]); // -f: no ignore rule applies
     push(first);
-    now = `The new files are on ${remote} gh-pages, but the index.html pages are still the old ones: run publish again.`;
-    step = "waiting for the files";
-    console.log(`version ${version}: files pushed, waiting for ${site}`);
-    await served(site, built, files.filter((f) => path.basename(f) !== "index.html"), wait);
+    now = `The new version is on ${remote} gh-pages in ${folder}/, but no page points there yet: what is online works as before. Run publish again.`;
+    step = "waiting for the folder";
+    console.log(`version ${version}: ${folder}/ pushed, waiting for ${site}`);
+    await served(site, built, files.filter((f) => f.startsWith(`${folder}/`)), wait);
 
     step = "pushing the pages";
-    push(commit("last", first, null, ["."], "pages last"));
+    // The oldest folders go. The one the pages used until now stays.
+    const old = folders.filter((v) => v !== live).sort((a, b) => b - a).slice(KEEP - 2).map((v) => `v${v}`);
+    push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : [])));
     now = `Everything is pushed to ${remote} gh-pages, but the site has not shown all of it yet.`;
     step = "waiting for the site";
     console.log("pages pushed, waiting again");
-    await served(site, built, files, wait);
+    await served(site, built, files.filter((f) => !f.startsWith(`${folder}/`)), wait);
     console.log(`Published version ${version}.`);
   } catch (e) {
     throw new Error(`Stopped while ${step}. ${now}\n${e.message}`);

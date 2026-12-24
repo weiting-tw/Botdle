@@ -4,10 +4,10 @@
 // Nothing leaves this computer: the project of config.js is answered from the sample data here, any other
 // address is refused and fails the test, and what gets past that ends at a proxy that lets nothing through.
 // Set SHOTS to a directory to keep pictures of the page.
-// The site served is a copy as published (scripts/publish-web.mjs), with ?v=81 on its scripts and styles.
+// The site served is a copy as published (scripts/publish-web.mjs): the pages at the top, everything else under v81/.
 import { createServer } from "node:http";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,8 +29,13 @@ const site = { root: built, seen: [], missing: [], change: (path, body) => body 
 const asked = []; // every request of the run: parts empty site.seen
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, "http://x"), path = normalize(decodeURIComponent(pathname)).replace(/\/$/, "/index.html");
+  // The publisher looking at the site: under /pushed/ what gh-pages holds now, elsewhere nothing has arrived yet.
+  if (/^\/(pushed|nowhere)\//.test(path)) {
+    let body; try { if (path.startsWith("/pushed/")) body = readFileSync(join(site.pushed(), path.slice(8))); } catch { /* not there */ }
+    return void res.writeHead(body ? 200 : 404).end(body);
+  }
   site.seen.push(req.url);
-  asked.push(req.url);
+  if (site.root === built) asked.push(req.url);
   try {
     if (!path.startsWith("/Botdle/")) throw new Error("not the site");
     const body = site.change(path.slice(8), readFileSync(join(site.root, path.slice(8))));
@@ -253,7 +258,7 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
     await $("#login-paste-go").click();
     await $("#messages .msg").first().waitFor();
     check("app window: a pasted link signs in", call("POST", "/auth/v1/verify")[0]?.postDataJSON().token_hash === "abc123");
-    check("app window: it runs the old page", site.seen.includes("/Botdle/app.js?v=80"), site.seen);
+    check("app window: it runs the old page", site.seen.includes("/Botdle/v81/app.js?v=80"), site.seen);
     const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
     await back();
     check("app window: no note while nothing is new", await $("#update-note").isHidden());
@@ -262,7 +267,7 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
     await $("#update-note").waitFor();
     site.seen.length = 0;
     await $("#update-now").click();
-    check("app window: the note of a new version loads it", await until(() => site.seen.includes("/Botdle/app.js?v=81")), site.seen);
+    check("app window: the note of a new version loads it", await until(() => site.seen.includes("/Botdle/v81/app.js?v=81")), site.seen);
     await $("#messages .msg").first().waitFor();
     await back();
     check("app window: still signed in after that, and the note is gone", await $("#update-note").isHidden());
@@ -419,8 +424,8 @@ await part("previews", {}, async (b) => {
   // Inside that frame: only the folder of PDF.js may be read.
   const get = (url) => frame.evaluate((u) => fetch(u).then((r) => r.status, () => "refused"), url);
   const refusals = () => b.log.slice(before).filter((l) => l.includes(`${REFUSED}: connect-src`)).length;
-  const lib = await get(`${home}vendor/pdfjs-dist-5.4.530/LICENSE`), before = b.log.length;
-  const outside = [await get(`${home}app.js`), await get(`${home}vendor/README.md`), await get("https://other.example/x")];
+  const lib = await get(`${home}v81/vendor/pdfjs-dist-5.4.530/LICENSE`), before = b.log.length;
+  const outside = [await get(`${home}v81/app.js`), await get(`${home}v81/vendor/README.md`), await get("https://other.example/x")];
   check("refused in the PDF frame: the rest of this site, and other hosts", lib === 200 && outside.every((x) => x === "refused") && await until(() => refusals() >= 3), [lib, ...outside, ...b.log.slice(before)]);
   await page.waitForTimeout(100);
   b.log.length = before;
@@ -622,10 +627,90 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
 await browser.close(); server.close(); proxy.close();
 const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
+
+// ---- pages that are already out, while a new version is published ----
+// GitHub Pages does not look at the query: an old page gets whatever is at the path it asks for. The real
+// publisher runs here, against a remote on disk. The new version is one that an old page can't run with.
+const scratch = () => mkdtempSync(join(tmpdir(), "botdle-publish-"));
+const sources = fileURLToPath(new URL("..", import.meta.url)), publisher = fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url));
+const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.com" };
+const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { env, stdio: "pipe" });
+const copy = (from, to) => cpSync(from, to, { recursive: true, filter: (f) => f !== join(from, "tests") });
+const edit = (file, f) => writeFileSync(file, f(readFileSync(file, "utf8")));
+// A remote whose main has the new version and whose gh-pages is `old`.
+function remote(old) {
+  const bare = scratch(), main = scratch(), pages = scratch();
+  git(bare, "init", "-q", "--bare");
+  const push = (dir, branch) => { git(dir, "init", "-q"); git(dir, "add", "-A"); git(dir, "commit", "-qm", "x"); git(dir, "push", "-q", bare, `HEAD:refs/heads/${branch}`); };
+  cpSync(old, pages, { recursive: true });
+  push(pages, "gh-pages");
+  copy(sources, join(main, "web"));
+  cpSync(publisher, join(main, "scripts", "publish-web.mjs"));
+  const web = (f) => join(main, "web", f);
+  edit(web("index.html"), (s) => s.replace("</body>", '<i id="only-new" hidden></i>\n</body>'));
+  edit(web("app.js"), (s) => `document.getElementById("only-new").id;\n${s}`);
+  for (const f of ["home.js", "icon.js"]) edit(web(f), (s) => `if (!document.getElementById("only-new")) console.error("a file of the new version in an old page");\n${s}`);
+  push(main, "main");
+  git(main, "remote", "add", "origin", bare);
+  return { bare, main };
+}
+const publish = (main, url, seconds) => new Promise((done) => {
+  const p = spawn(process.execPath, [join(main, "scripts", "publish-web.mjs"), "publish", url], { env: { ...env, PUBLISH_WAIT_SECONDS: String(seconds) } });
+  let text = ""; p.stdout.on("data", (d) => (text += d)); p.stderr.on("data", (d) => (text += d));
+  p.on("close", (status) => done({ status, text }));
+});
+const checkouts = new Map(); // of gh-pages, by commit
+const checkout = (bare) => {
+  const sha = readFileSync(join(bare, "refs/heads/gh-pages"), "utf8").trim();
+  if (!checkouts.has(sha)) { const dir = scratch(); git(dir, "clone", "-q", "-b", "gh-pages", bare, "."); checkouts.set(sha, dir); }
+  return checkouts.get(sha);
+};
+// What is online before: web/ as it was put there by hand, or as the publisher left it.
+const flat = scratch(); copy(sources, flat);
+edit(join(flat, "index.html"), (s) => s.replace('src="app.js"', 'src="app.js?v=80"'));
+const earlier = scratch();
+execFileSync(process.execPath, [publisher, "build", earlier, "80"]);
+for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
+  const what = `publishing over a page put up ${name}`;
+  await part(what, { signedIn: false, app: true }, async ({ page, $ }) => {
+    const { bare, main } = remote(old);
+    site.root = old;
+    await page.goto(home);
+    await $("#login").waitFor();
+    // Half way, and so also after a publish that failed there.
+    const half = await publish(main, `${origin}/nowhere/`, 1);
+    check(`${what}: stopped between the two pushes`, half.status === 1 && /waiting for the folder/.test(half.text), half.text);
+    site.root = checkout(bare);
+    const fresh = await open({ signedIn: false });
+    await fresh.page.goto(home);
+    check(`${what}: half way, the old page still opens to the sign-in`, await until(() => fresh.$("#login").isVisible()));
+    await fresh.close(`${what}, half way`);
+    site.pushed = () => checkout(bare);
+    const whole = await publish(main, `${origin}/pushed/`, 300);
+    check(`${what}: the next run finishes`, whole.status === 0, whole.text);
+    site.root = checkout(bare);
+    const after = await open({ signedIn: false });
+    await after.page.goto(home);
+    check(`${what}: then the new page opens`, await until(() => after.$("#login").isVisible()) && await after.$("#only-new").count() === 1);
+    await after.close(`${what}, the new page`);
+    // The window from before is still there, and loads more as it goes.
+    await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+    await $("#login-paste-go").click();
+    await $("#messages .msg").first().waitFor();
+    await $("#messages .file-main", { hasText: "paper.pdf" }).click();
+    check(`${what}: the window from before still previews a PDF`, await $("#viewer-body iframe").contentFrame().locator("canvas").waitFor().then(() => true, () => false));
+    await $("#viewer-close").click();
+    await $("#bots li.bot").filter({ hasText: "Coder" }).click();
+    await $("#bot-body .change-icon").click();
+    await $("#icon-body input[type=file]").setInputFiles(pick("photo.png"));
+    check(`${what}: and still crops a bot's picture`, await $("canvas.crop").waitFor().then(() => true, () => false));
+  });
+}
+site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
-// One address for each, so no module is loaded twice. PDF.js has its version in the name of its folder, app.js?v=80 is the old page of "app window".
-const code = asked.filter((u) => /\.(m?js|css)$/.test(new URL(u, origin).pathname) && !u.startsWith("/Botdle/vendor/pdfjs-dist-"));
-const bare = code.filter((u) => !u.endsWith("?v=81") && u !== "/Botdle/app.js?v=80");
-check("every script and style was asked for with ?v=81", code.length > 50 && !bare.length, bare.length ? bare : `only ${code.length} requests`);
+// All of one version, and one address for each, so that no module is loaded twice. app.js?v=80 is the old page of "app window".
+const code = asked.filter((u) => /\.(m?js|css)$/.test(new URL(u, origin).pathname));
+const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=8[01]$/.test(u)));
+check("every script and style was asked for from v81/, only app.js with a ?v=", code.length > 50 && !off.length, off.length ? off : `only ${code.length} requests`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);

@@ -10,7 +10,7 @@
 // WEB_DIR tests another copy of web/.
 import { JSDOM, VirtualConsole } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import os from "os";
 import path from "path";
 import { spawn } from "child_process";
@@ -50,6 +50,7 @@ async function leave() {
   const i18n = bare(read("i18n.js").replace(/^import zhHant.*$/m, () => `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, () => `const en = ${words("en")};`));
   let app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
     .replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)");
+  app = app.replaceAll("import.meta.url", '"https://x.example/app.js"'); // it runs as a plain script here
   for (const [file, code] of [["i18n", i18n], ["faces", fs.existsSync(dir + "faces.js") ? bare(read("faces.js")) : ""]]) {
     app = app.replace(new RegExp(`^import \\{([^}]*)\\} from "\\./${file}\\.js.*$`, "m"), (_, names) => `const {${names}} = (() => { ${code}; return {${names}}; })();`);
   }
@@ -916,7 +917,7 @@ if (!touchy) {
   await group("preview frames", async () => {
     await press(document.querySelector('[data-file$="doc.pdf"]')); await wait(100);
     const src = $("viewer-body").querySelector("iframe")?.getAttribute("src");
-    check("the PDF frame is asked for as ?v=4", src === "pdf-view.html?v=4", src);
+    check("the PDF frame is the one beside app.js (in the published copy, its version folder), as ?v=4", src === new URL("pdf-view.html?v=4", pathToFileURL(path.join(fs.realpathSync(tmp), "app.mjs"))).href, src);
     check("so is the Office frame", /office-view\.html\?v=3/.test(read("app.js")));
     for (const name of ["pdf-view.html", "office-view.html"]) {
       const page = new JSDOM(read(name).replace(/<script>[\s\S]*<\/script>/, ""), { url: `https://example.com/${name}`, virtualConsole: new VirtualConsole() }).window;
