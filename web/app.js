@@ -512,26 +512,47 @@ function renameBot(a) {
 // ---- another face for a bot ----
 // Put together from the parts that faces.js draws, or a random one. What it had
 // from the start stays one press away. While this is open it is all there is in the sheet.
+const PIPS = { 1: "5", 2: "19", 3: "159", 4: "1379", 5: "13579", 6: "134679" }; // which of the nine places have a dot
+const dieArt = (n) => `<svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6"/>${[...PIPS[n]].map((k) => `<circle cx="${6.5 + ((k - 1) % 3) * 5.5}" cy="${6.5 + Math.floor((k - 1) / 3) * 5.5}" r="2"/>`).join("")}</svg>`;
 function dressBot(a) {
   const colour = faceColor(a.handle), had = readFace(a.face);
-  let look = had, part = "head"; // look null: the face it had from the start
+  let rolling = 0, look = had, part = "head"; // look null: the face it had from the start
   const drawn = (l) => drawFace("", colour, { look: l ?? looks(a.handle, a.created_at) }); // without its name: what the bot does elsewhere, such as a smile, would hide the eyes
   const stage = el("div", { class: "dress-stage" }), options = el("div", { class: "dress-options", role: "group" });
   const tabs = el("div", { class: "dress-tabs", role: "group", "aria-label": t("face.change") }), msg = el("p", { class: "error", role: "alert" });
   const save = el("button", { class: "primary" }, t("brief.save"));
   const own = el("button", { type: "button", onclick: () => wear(null) }, t("face.original"));
+  const die = el("span", { class: "die", "aria-hidden": "true" }); let pips = 5; die.innerHTML = dieArt(pips);
+  const dice = el("button", { type: "button", class: "dress-any", onclick: () => roll() }, die, t("face.random"));
   const show = () => {
     const base = look ?? looks(a.handle); // a face from before has no parts to change: begin with the new one of its name
     stage.replaceChildren(drawn(look));
-    own.disabled = !look; save.disabled = (look && faceText(look)) === (had && faceText(had));
+    own.disabled = !look; save.disabled = !!rolling || (look && faceText(look)) === (had && faceText(had));
     tabs.replaceChildren(...Object.keys(PARTS).map((k) => el("button", { type: "button", "data-part": k, "aria-pressed": String(k === part), onclick: () => { part = k; show(); tabs.querySelector("[aria-pressed=true]").focus(); } }, t(`face.${k}`))));
     options.setAttribute("aria-label", t(`face.${part}`));
     options.replaceChildren(...PARTS[part].map((x, i) => el("button", { type: "button", "data-x": x, "aria-label": t("face.option", { part: t(`face.${part}`), n: i + 1 }), "aria-pressed": String(look?.[part] === x),
       onclick: () => { wear(fit({ ...base, [part]: x }, part)); options.children[i].focus({ preventScroll: true }); } }, drawn(fit({ ...base, [part]: x }, part)))));
   };
-  const wear = (l) => { look = l; msg.textContent = ""; show(); hop(stage.firstChild); };
+  const wear = (l) => { land(); look = l; msg.textContent = ""; show(); hop(stage.firstChild); };
+  // The dice: it tumbles, a few faces go by, and one stays. Choosing a part meanwhile ends it.
+  const land = () => { clearTimeout(rolling); rolling = 0; dice.classList.remove("rolling"); };
+  const turn = () => { pips = (pips + Math.floor(Math.random() * 5)) % 6 + 1; die.innerHTML = dieArt(pips); }; // never the same number twice
+  const roll = () => {
+    if (rolling) return;
+    turn();
+    if (calm()) return wear(anyLook());
+    let left = 5;
+    dice.classList.add("rolling"); save.disabled = true;
+    const next = () => {
+      if (!form.isConnected) return land();
+      if (!left--) return wear(anyLook());
+      turn(); stage.replaceChildren(drawn(anyLook()));
+      rolling = setTimeout(next, 90);
+    };
+    rolling = setTimeout(next, 90);
+  };
   const form = el("form", { class: "dress" }, stage,
-    el("div", { class: "dress-acts" }, el("button", { type: "button", class: "dress-any", onclick: () => wear(anyLook()) }, t("face.random")), own),
+    el("div", { class: "dress-acts" }, dice, own),
     tabs, options, el("p", { class: "help" }, t("face.help")), msg,
     el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBotSheet(); } }, t("cancel")), save));
   form.addEventListener("submit", async (e) => {

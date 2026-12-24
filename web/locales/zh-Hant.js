@@ -332,7 +332,7 @@ export default {
     "rename.help": "舊訊息上的名字也會一起換。@{handle} 不會變，所以之前的 @ 和連線都照常。",
     "rename.saved": "@{handle} 現在叫「{name}」",
     "face.change": "換造型",
-    "face.random": "換一個",
+    "face.random": "擲骰子",
     "face.original": "換回原本的臉",
     "face.head": "頭形",
     "face.top": "頭頂",

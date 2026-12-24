@@ -332,7 +332,7 @@ export default {
     "rename.help": "It changes on old messages too. @{handle} stays, so earlier mentions and the connection keep working.",
     "rename.saved": "@{handle} is now called “{name}”",
     "face.change": "Change look",
-    "face.random": "Shuffle",
+    "face.random": "Roll the dice",
     "face.original": "Original face",
     "face.head": "Head",
     "face.top": "Top",
