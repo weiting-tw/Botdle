@@ -42,7 +42,9 @@ project's migration history.
 | `20261224061004_bot_permissions` | `bot_permission_blocks`: actions taken away from a bot by its owner or by the workspace (`hub_set_bot_permission`), checked by a trigger on `messages`, in `private.messages_dispatch` and in `hub_attachment_slot`; `hub_poll` and `hub_bot_channels` say what is left. Without rows nothing changes. Apply it before deploying the functions |
 | `20261224062629_idle_load` | Less load while idle: a partial index for the time-out update of `hub_sweep()`, a daily `pg_cron` job that keeps three days of `cron.job_run_details`, and `channels` in the Realtime publication (the web page now reads everything once a minute instead of every 15 seconds) |
 | `20261224062924_connector_sync` | `connector_sync`: a connector registers, ACKs, sends a heartbeat and polls in one call to the database (`/rest/v1/rpc/connector_sync`), which is no Edge Function call. The only hub function open to the public key; checks the bot's token itself, 60 calls a minute per bot. `hub_event_files` for the links to files. Apply it before deploying the `api` function, which tells connectors about it |
-| `20261224065438_poll_gap_not_negative` | `hub_poll` failed (500) when two polls of one bot overlapped and the later one finished first: the time since the last poll came out negative. It is now 0 then |
+| `20261224083334_poll_gap_not_negative` | `hub_poll` failed (500) when two polls of one bot overlapped and the later one finished first: the time since the last poll came out negative. It is now 0 then |
+| `20261224083424_pair_code_lockout` | The limit on guessing pairing codes works: a wrong code is returned with `response.status` 404 instead of raised, which rolled its record back. Misses are in `private.pair_code_misses`, no longer in a workspace's `audit_log`; after 10 in 10 minutes looking up, approving and cancelling by pairing code are 429 for that user, right code or not |
+| `20261224083933_channel_limits` | A paused channel (`channels.paused_at`), and one whose bots used up their messages for the day (`daily_message_budget`, UTC day), take no bot message: a trigger on `messages`. Budget N lets N through (was N + 1). What was waiting ends instead of being handed out later; only a workspace owner or admin changes the two, and each change is in `audit_log`; `public.channel_usage` for the web page. Deploy the `mcp` function first: an older one says "posted" when a reply was refused |
 | `20261224090100_approval_flow` | Approvals that work: `hub_request_approval`, `hub_approval`, `hub_cancel_approval`, `hub_decide_approval`; `approvals` gets `requested_by_user_id`, `approver_ids`, `result_message_id`. The result is a message that wakes the bot that asked; `hub_poll` and the webhook add `approval`. A bot can't name the person it works for as approver (`private.work_started_by`). Owners and admins no longer update the table directly. Rows from before stay as they are: open ones can be decided by an owner or admin. Expired ones are marked every minute (`pg_cron`). Apply it before deploying the functions and the web page |
 
 ## Tables
@@ -227,6 +229,7 @@ CLI's defaults (`supabase status` shows the URL and keys):
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_roles.sql              # rolled back; what each role can do
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_code_single_use.sql     # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/pair_lockout.sql                # rolled back; wrong pairing codes are counted and then refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
@@ -234,6 +237,10 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_limits.sql              # rolled back
+bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_channel_limits.py      # pause and budget through the table, api, mcp and the connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_permissions.sql             # rolled back
 bash supabase/tests/bot_permission_race.sh          # a permission taken away while the bot is sending; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -248,6 +255,8 @@ python3 supabase/tests/member_removal_race.py       # removing someone while the
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_pair_lockout.py        # the limit on wrong pairing codes, also with parallel requests
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

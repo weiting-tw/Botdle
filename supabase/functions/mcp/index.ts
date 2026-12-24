@@ -458,6 +458,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
         p_token: token, p_channel_id: null, p_body: text, p_idempotency_key: `reply:${id}`,
         p_reply_to_event_id: id, p_type: "text", p_attachments: attachments,
       });
+      if (r.refused) throw new ToolError(`not posted: ${r.message}`);
       return { posted: !r.duplicate, duplicate: !!r.duplicate, message_id: r.message_id, hop: r.hop, attachments: r.attachments };
     }
     case "mark_read": {

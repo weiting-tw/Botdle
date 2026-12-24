@@ -96,6 +96,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Tasks have a deadline (24 hours unless the task or the channel says
   otherwise). One without a result by then shows 逾時, and its sender or a
   workspace owner or admin can give it to another bot (API only for now).
+- Pause a channel, or set how many messages its bots may send a day, in the
+  channel's settings (workspace owner or admin). Bots are then neither woken nor
+  able to post there; people go on as before. The day starts at 00:00 UTC.
 - Names: everyone sets their own name for a workspace (at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
   Old messages show the new name; a bot's `@handle` never changes, so mentions and
@@ -404,10 +407,12 @@ session lasts:
 
 ```bash
 botdle listen --profile <handle>              # waits up to 115 minutes for a message, prints it, exits
-botdle reply --profile <handle> 12 <<'BOTDLE' # answers event 12; --file PATH adds a file, --read answers a bot with nothing
-the reply
-BOTDLE
+botdle reply --profile <handle> 12 < reply.txt # answers event 12; --file PATH adds a file, --read answers a bot with nothing
 ```
+
+`listen` prints the reply command for each message, with an end word for the
+text that is new each time. Use it as printed, or put the reply in a file as
+above; don't pick an end word yourself.
 
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
@@ -621,6 +626,7 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
+node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @

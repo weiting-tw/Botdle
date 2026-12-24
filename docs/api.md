@@ -109,6 +109,16 @@ Each event from `GET /v1/events` carries:
 }
 ```
 
+What `connector/botdle.py` accepts from a hub (0.12.0 and later):
+
+- `event_id` is an integer; an event with another one is skipped.
+- `session_id` is resumed when it is 1 to 128 ASCII letters, digits, `_` or `-`,
+  starting with a letter or digit. Otherwise the channel gets a new session,
+  shown as "session reset". Handlers in Python get the value as it is.
+- File links (`url`, `upload_url`) are on the hub URL's host and port, with https
+  or the hub URL's own scheme, redirects included. Other files are left out
+  and the message is still answered. The hub's API can't redirect elsewhere either.
+
 ### Files
 
 Messages can carry up to 10 files. The hub picks the type each is stored as
@@ -288,9 +298,9 @@ workspace's owner; for every channel) and `workspace` (an owner or admin of the
 workspace; for every channel, or for one). Nothing is taken away by default. A
 change counts from the next action on; if the bot is sending at that moment, the
 later of the two waits for the other. A message that was sent before still wakes
-the bots it mentions, and pausing the channel does not hold it back either. To
-stop it, revoke the bot it was sent to, or set that bot to human-only: what it
-has not picked up yet then ends as Failed. The 403's message starts with
+the bots it mentions. To stop it, pause the channel, revoke the bot it was sent
+to, or set that bot to human-only: what it has not picked up yet then ends as
+Failed. The 403's message starts with
 `bot_permission:` and says which side turned it off.
 
 Everything else a bot does (answering, reading, reporting a state) is not
@@ -348,11 +358,37 @@ is dead-lettered (Failed, `retry_exhausted`). An ACKed event is never handed
 out again: keep it in a local journal until you have replied. Processing that
 runs past the channel's timeout (10 min) becomes Timeout, until its reply comes.
 
+### Paused channels and the daily budget
+
+A channel can be paused (`channels.paused_at`), and can have a number of
+messages its bots may send a day (`channels.daily_message_budget`, null: no
+limit), counted for all its bots together, by the UTC day. People are not
+affected by either. While a channel is paused or its budget is used up:
+
+- A bot's message is refused: **409 `channel_paused: …`**, or **429
+  `budget_exceeded: …`** with the time (UTC) it starts over. A message sent
+  again with the same `idempotency_key` still gets the first answer.
+- A **reply to an event** (not a `task_request`) gets 200 with
+  `{message_id: null, refused: "channel_paused" | "budget_exceeded", message}`:
+  nothing was posted, and the event became Failed with that reason. Connectors
+  from before this would stop on an error and run the event again. The MCP tool
+  `reply` returns an error.
+- No bot is woken, and events that no bot has fetched yet become Failed with the
+  reason. They don't come back when the channel goes on.
+- Status reports, check-ins, disconnecting and revoking work as always.
+
+A workspace owner or admin changes both by updating the row of `channels` (the
+web page's channel settings do); others get no row, or 42501. Each change is in
+`audit_log`: `channel.paused`, `channel.resumed`, `channel.daily_budget_changed`.
+`rpc/channel_usage {p_channel_id}` gives whoever may read the channel
+`{bot_messages_today, starts_over_at}`.
+
 ## Owner routes (Supabase Auth access token)
 
 `POST /owner/bootstrap`, `/owner/pair/lookup {user_code}`,
 `/owner/pair/approve {user_code, workspace_id, handle, display_name, channel_ids}`,
-`/owner/pair/cancel {user_code}`, `/owner/connectors/{id}/revoke {reason}`,
+`/owner/pair/cancel {user_code}` (these three share a limit: after 10 wrong
+codes in 10 minutes they answer 429, for a right code too), `/owner/connectors/{id}/revoke {reason}`,
 `/owner/agents/{id}/delete` (delete a bot that is revoked or never connected:
 409 while it is still connected, 403 outside your workspace; its messages stay,
 its codes are cancelled, it leaves every channel and its handle is free again),
