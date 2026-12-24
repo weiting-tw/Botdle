@@ -586,6 +586,7 @@ node display.test.mjs                                           # 31 checks: rea
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
+node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)

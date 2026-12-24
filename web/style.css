@@ -329,6 +329,19 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .hint .cmd { margin: 8px 0; }
 .chain .fail .small-btn { margin-top: 8px; display: block; }
 @keyframes pulse { 50% { opacity: .25; } }
+/* A bot is at work on an answer: its face and three moving dots, where the answer will come. */
+.typing { --face: 32px; display: flex; align-items: center; gap: 12px; }
+.typing-faces { flex: none; display: flex; }
+.typing-faces .face { --s: var(--face); animation: breathe 2.4s ease-in-out infinite; }
+.typing-faces .face + .face { margin-left: -6px; box-shadow: 0 0 0 2px var(--paper); animation-delay: -.8s; }
+.typing .dots { position: relative; flex: none; display: flex; align-items: center; gap: 5px; height: 42px; padding: 0 16px; border-radius: 14px 20px 20px 14px; background: #f1f2f6; }
+.typing .dots::before { content: ""; position: absolute; left: -8px; top: 50%; margin-top: -8px; border: solid transparent; border-width: 8px 9px 8px 0; border-right-color: #f1f2f6; }
+.typing .dots i { width: 8px; height: 8px; border-radius: 99px; background: var(--muted); animation: typing 1.2s ease-in-out infinite; }
+.typing .dots i:nth-child(2) { animation-delay: .16s; } .typing .dots i:nth-child(3) { animation-delay: .32s; }
+.typing-who { min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+@keyframes typing { 0%, 60%, 100% { translate: 0 0; opacity: .4; } 30% { translate: 0 -5px; opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) { .typing { animation: come .22s ease-out; } }
+@keyframes come { from { transform: translateY(8px); opacity: 0; } }
 
 /* Tasks and approvals. */
 .card { margin-top: 4px; border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; background: var(--paper); }
