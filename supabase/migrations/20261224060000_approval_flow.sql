@@ -35,6 +35,9 @@ create index approvals_result_message_idx on public.approvals (workspace_id, res
 
 drop policy approvals_decide on public.approvals;
 revoke update on public.approvals from authenticated;
+-- It named whoever is signed in as the one who decided, for those updates.
+drop trigger approvals_stamp_decision on public.approvals;
+drop function private.stamp_approval_decision();
 
 -- ---------------------------------------------------------------------------
 -- 2. Who may
