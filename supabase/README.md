@@ -46,6 +46,7 @@ project's migration history.
 | `20261224083424_pair_code_lockout` | The limit on guessing pairing codes works: a wrong code is returned with `response.status` 404 instead of raised, which rolled its record back. Misses are in `private.pair_code_misses`, no longer in a workspace's `audit_log`; after 10 in 10 minutes looking up, approving and cancelling by pairing code are 429 for that user, right code or not |
 | `20261224083933_channel_limits` | A paused channel (`channels.paused_at`), and one whose bots used up their messages for the day (`daily_message_budget`, UTC day), take no bot message: a trigger on `messages`. Budget N lets N through (was N + 1). What was waiting ends instead of being handed out later; only a workspace owner or admin changes the two, and each change is in `audit_log`; `public.channel_usage` for the web page. Deploy the `mcp` function first: an older one says "posted" when a reply was refused |
 | `20261224091657_audit_people` | Names for the audit log on the web page (`public.audit_people`, for a workspace's owner and admins; the name they chose in the workspace, else the part of the e-mail address before the @, but that only of people who did something there), `workspace_members.created_at` no longer set by who adds a person, and an index for reading the log page by page. Apply it before deploying the web page |
+| `20261224120040_bot_faces` | A bot's built-in face can be put together by hand: `agents.face`, set by `hub_set_agent_face` (the bot's owner, or a workspace owner or admin; in the audit log). Null for every bot until then. Apply it, and deploy the `api` function, before publishing the web page |
 
 ## Tables
 
@@ -246,6 +247,7 @@ bash supabase/tests/bot_permission_race.sh          # a permission taken away wh
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_bot_permissions.py     # both layers, through api and mcp
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/names.sql  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/bot_faces.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/idle_load.sql                   # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connector_sync.sql              # rolled back; one call for a waiting connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_gap.sql                    # rolled back
