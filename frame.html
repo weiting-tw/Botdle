@@ -4,7 +4,7 @@
 <script>
 // Pictures: ?s=chat,menu&l=zh-Hant,en&w=390&h=844&z=1. Check: ?check=360,390,1200&l=en lists text that is cut off or sticks out.
 const q=new URLSearchParams(location.search),w=+(q.get("w")||390),h=+(q.get("h")||844),z=+(q.get("z")||1),L=(q.get("l")||"zh-Hant,en").split(",");
-const r=document.getElementById("r");if(q.get("col"))r.className="col";const cap={"zh-Hant":"繁體中文",en:"English"};
+const host=document.getElementById("r"),sh=q.get("check")?null:host.attachShadow({mode:"closed"}),r=sh?document.createElement("div"):host;if(sh){host.style.cssText="display:block;padding:0";const st=document.querySelector("style").cloneNode(true);sh.append(st,r);r.id="r"}if(q.get("col"))r.className="col";const cap={"zh-Hant":"繁體中文",en:"English"};
 const ALL="icchat,icmenu,icbot,icpick,iccrop,icset,icfree,icplan,people,people0,menuname,mename,rename,renamed,card,cardown,cardnone,cardwrite,login,sent,first,empty,chat,top,stuck,steps,files,menu,bot,coder,keeper,add,name,code,cmd,done,mcp,pair,settings,channel,ask,docx,xlsx,pptx,pdf,consent".split(",");
 const src=(s,l)=>s==="consent"?`page/oauth/consent/index.html?authorization_id=x&lang=${l}`:`page/index.html?scene=${s}&lang=${l}`;
 let k=0;const make=(s,l,w,h,z=1)=>{const b=document.createElement("div"),i=document.createElement("iframe");b.className="b";b.setAttribute("aria-hidden","true");b.style.width=w*z+"px";b.style.height=h*z+"px";i.style.width=w+"px";i.style.height=h+"px";i.style.transform=`scale(${z})`;i.src=src(s,l);b.append(i);return b};
@@ -25,5 +25,5 @@ if(!d.documentElement.dataset.ready&&s!=="consent")out.push(`${wd} ${l} ${s} NOT
 const next=async()=>{while(jobs.length){const j=jobs.shift();try{await one(j)}catch(e){out.push(j.join(" ")+" ERROR "+e.message)}}};
 await Promise.all(Array.from({length:6},next));const p=document.createElement("pre");p.id="out";p.textContent=out.join("\n")||"nothing found";document.body.append(p);document.title="checked"})();
 // where the sign is, for putting a clip together
-setTimeout(()=>{document.body.dataset.rows=JSON.stringify([...document.querySelectorAll('iframe')].map(i=>{const t=i.contentDocument.querySelector('.typing'),o=i.getBoundingClientRect();if(!t)return null;const b=t.getBoundingClientRect();return [o.left+b.left*z,o.top+b.top*z,b.width*z,b.height*z]}));document.title='ready '+[...document.querySelectorAll('iframe')].map(i=>i.contentWindow.__check??'').join('')+document.body.dataset.rows},9000);
+setTimeout(()=>{document.body.dataset.rows=JSON.stringify([...r.querySelectorAll('iframe')].map(i=>{const t=i.contentDocument.querySelector('.typing'),o=i.getBoundingClientRect();if(!t)return null;const b=t.getBoundingClientRect();return [o.left+b.left*z,o.top+b.top*z,b.width*z,b.height*z]}));document.title='ready '+[...r.querySelectorAll('iframe')].map(i=>i.contentWindow.__check??'').join('')+document.body.dataset.rows},8000);
 </script>
