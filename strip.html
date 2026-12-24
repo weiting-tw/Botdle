@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>strip</title><link rel="stylesheet" href="page/style.css">
+<style>html,body{margin:0;height:auto;background:#fff;overflow:visible}#g{position:absolute;inset:0 auto auto 0;display:grid;grid-template-columns:repeat(4,440px);grid-auto-rows:72px}.c{overflow:hidden;width:440px;height:72px}.c>ul{margin:0;padding:5px 6px;list-style:none;zoom:1.4;width:302px}iframe{position:absolute;left:0;top:1200px;border:0}</style><div id="g"></div>
+<script>
+// Every moment of the sign at once: ?s=typing1&from=0&row=0 -> 48 cells, 50 ms apart. row: when the row came, face: when its faces came (both ms before `from`).
+const q=new URLSearchParams(location.search),row0=+q.get("row"),face0=+q.get("face"),f=document.createElement("iframe");f.width=390;f.height=700;f.src=`page/index.html?scene=${q.get("s")}&lang=${q.get("l")||"zh-Hant"}`;document.body.append(f);
+(async()=>{let r;for(let n=0;n<80&&!(r=f.contentDocument?.documentElement.dataset.ready&&f.contentDocument.querySelector(".typing"));n++)await new Promise(k=>setTimeout(k,150));
+for(let i=0;i<48;i++){const c=document.createElement("div"),u=document.createElement("ul");c.className="c";u.innerHTML=r.outerHTML;c.append(u);g.append(c);for(const a of u.getAnimations({subtree:true})){a.pause();a.currentTime=i*50+(a.effect.target.closest(".face")?face0:row0)}}
+document.title="ready"})();
+</script>
