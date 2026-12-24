@@ -1,8 +1,8 @@
 // Consent page for MCP agents that sign in with Supabase Auth's OAuth 2.1
 // server. Supabase sends the user here with ?authorization_id=…
-import { createClient } from "../../supabase.js?v=80";
+import { createClient } from "../../supabase.js?v=90";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../../config.js";
-import { t, say } from "../../i18n.js?v=80";
+import { t, say } from "../../i18n.js?v=90";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);

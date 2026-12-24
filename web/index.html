@@ -14,7 +14,7 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<link rel="stylesheet" href="style.css?v=80">
+<link rel="stylesheet" href="style.css?v=90">
 </head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
@@ -61,6 +61,7 @@
         <button id="new-open" type="button" class="icon-btn side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus"></span></button>
       </div>
       <ul id="channels"></ul>
+      <button id="archived-open" type="button" aria-haspopup="dialog" hidden><span class="i i-archive" aria-hidden="true"></span><span></span></button>
       <div class="side-list">
         <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
         <button id="add-open" type="button" class="icon-btn side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus"></span></button>
@@ -116,6 +117,7 @@
         <button class="primary" id="send-btn" aria-disabled="true" data-i18n="send"></button>
       </div>
     </form>
+    <div id="archived-note" role="status" hidden></div>
     <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
   </section>
 
@@ -306,11 +308,39 @@
 <dialog id="channel-sheet" class="sheet" aria-labelledby="channel-sheet-title">
   <div class="sheet-head"><h2 id="channel-sheet-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div id="channel-panel" class="sheet-body">
+    <div id="channel-options"></div>
     <div id="channel-brief"></div>
     <div id="channel-bots"></div>
     <div id="channel-guard"></div>
     <div id="channel-settings"></div>
   </div>
+</dialog>
+
+<!-- 一個頻道的選單，從左邊那一列打開（app.js 決定位置） -->
+<div id="channel-menu" role="menu" hidden></div>
+
+<!-- 已封存的頻道 -->
+<dialog id="archived-sheet" class="sheet" aria-labelledby="archived-title">
+  <div class="sheet-head"><h2 id="archived-title" data-i18n="archived.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div class="sheet-body">
+    <p class="help" data-i18n="archived.help"></p>
+    <ul id="archived-list"></ul>
+    <p id="archived-none" class="muted" data-i18n="archived.none" hidden></p>
+  </div>
+</dialog>
+
+<!-- 永久刪除頻道：要打出頻道名稱才能按 -->
+<dialog id="delete-sheet" class="sheet small-sheet" aria-labelledby="delete-title" aria-describedby="delete-what">
+  <form id="delete-form" class="sheet-body" novalidate>
+    <h2 id="delete-title"></h2>
+    <p id="delete-what" data-i18n="option.delete.what"></p>
+    <p data-i18n="option.delete.more"></p>
+    <p class="help" data-i18n="option.delete.audit"></p>
+    <label class="field"><span id="delete-label"></span><input id="delete-name" maxlength="81" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+    <p id="delete-msg" class="error" role="alert"></p>
+    <div class="row"><button id="delete-no" type="button" data-i18n="cancel"></button><button id="delete-yes" class="primary danger" disabled></button></div>
+    <button id="delete-instead" type="button" class="link-btn" data-i18n="option.delete.instead"></button>
+  </form>
 </dialog>
 
 <!-- 稽核紀錄：只給工作區的擁有者和管理員看，資料庫也只給他們 -->
@@ -347,15 +377,15 @@
 <dialog id="ask" class="sheet small-sheet" aria-labelledby="ask-title" aria-describedby="ask-text">
   <div class="sheet-body">
     <h2 id="ask-title"></h2>
-    <p id="ask-text"></p>
+    <div id="ask-text"></div>
     <div class="row"><button id="ask-no" type="button" data-i18n="cancel"></button><button id="ask-yes" type="button" class="primary danger"></button></div>
   </div>
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=80"></script>
-<script type="module" src="phone.js?v=80"></script>
-<script type="module" src="sound.js?v=80"></script>
-<script type="module" src="app.js?v=80"></script>
+<script type="module" src="i18n.js?v=90"></script>
+<script type="module" src="phone.js?v=90"></script>
+<script type="module" src="sound.js?v=90"></script>
+<script type="module" src="app.js?v=90"></script>
 </body>
 </html>
