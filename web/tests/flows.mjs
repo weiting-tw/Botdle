@@ -119,6 +119,8 @@ proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", (
 await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
 const browser = await playwright[engine].launch({ proxy: { server: `http://127.0.0.1:${proxy.address().port}`, bypass: "127.0.0.1,localhost" } });
 const REFUSED = "securitypolicyviolation";
+// WebKit on Linux says so about a word in index.html that only other browsers know, and goes on.
+const NOISE = /^error: Viewport argument key "interactive-widget" not recognized and ignored\.$/;
 const URLS = "/functions/v1/api/owner/attachments/urls";
 
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
@@ -128,7 +130,7 @@ async function open({ width, height, touch = false, noTick = false }) {
   context.setDefaultTimeout(15000);
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault.
-  const note = (text) => { if (!(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text))) log.push(text); };
+  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text))) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
