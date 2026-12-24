@@ -1,0 +1,436 @@
+// Whole flows in a real browser against a real local Supabase stack: the sign-in mail, RLS, the live connection,
+// Storage, the edge functions and the connector as it is in this repository. flows.sh starts the stack and runs it.
+//   SUPABASE_URL=http://127.0.0.1:56321 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:56324 node web/tests/flows.mjs [chromium|webkit]
+// SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
+// must end with 1; BREAK=list prints the names. Leaves its throwaway users in the scratch database.
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as playwright from "playwright";
+import { site, server, origin, home, png, check, results, until } from "./site.mjs";
+import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
+
+// name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
+const BREAKS = {
+  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
+  "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
+  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", '{ S.drafts.set(S.channelId, { body, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
+  // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
+  "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
+  // ... and without that reload, what was not cleared.
+  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); $("body").value = "";', "renderFiles();", "location.reload();\n    return true;", "return false;"],
+  "tap-does-not-open": ["phone", "app.js", "closeMenu(); openChannel(c.id)", "closeMenu()"],
+  "drawer-stays": ["phone", "app.js", "closeMenu(); openChannel(c.id)", "openChannel(c.id)"],
+  "file-not-attached": ["phone", "app.js", "? { attachments", "&& 0 ? { attachments"],
+  "no-live": ["phone", "app.js", "S.realtime = sub;", "S.realtime = sub; return;"],
+  "search-not-full": ["phone", "style.css", "#search-sheet { width: 100vw;", "#search-sheet { width: 90vw;"],
+  "search-wrong-channel": ["phone", "app.js", "await openChannel(channel_id, created_at)", "await 0"],
+  "name-not-saved": ["phone", "app.js", 'hub("/owner/me/name", ', '((path, b) => ({ display_name: b.name }))("", '],
+  "language-not-kept": ["phone", "i18n.js", "localStorage.setItem(STORE, choice)", "0"],
+};
+
+const engine = process.argv[2] ?? "chromium";
+const broken = process.env.BREAK;
+const stop = (why) => { console.log(why); process.exit(2); };
+if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.exit(0); }
+if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
+if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
+const local = (name) => {
+  let url;
+  try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
+  if (url.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(url.hostname)) stop(`${name} must be http on 127.0.0.1 or localhost: this makes users and messages`);
+  return url.origin;
+};
+const stack = local("SUPABASE_URL"), mailpit = local("MAILPIT_URL"), KEY = process.env.SUPABASE_ANON_KEY;
+if (!KEY) stop("set SUPABASE_ANON_KEY");
+const started = Date.now(), run = `${Date.now().toString(36)}${process.pid.toString(36)}`;
+const word = (name) => `${name}${run}`;
+const SHOTS = process.env.SHOTS;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+// ---- the page, pointed at the local stack ----
+function once(text, find, replace, what) {
+  const n = text.split(find).length - 1;
+  if (n !== 1) throw new Error(`${what}: ${JSON.stringify(find)} is there ${n} times, not once`);
+  return text.replace(find, () => replace);
+}
+function all(text, find, replace, what) {
+  if (!text.includes(find)) throw new Error(`${what}: ${JSON.stringify(find)} is not there`);
+  return text.replaceAll(find, () => replace);
+}
+site.change = (path, body) => {
+  const [, file, ...edits] = BREAKS[broken] ?? [];
+  if (!["index.html", "config.js", file].includes(path)) return body;
+  let text = String(body);
+  if (path === "index.html") text = all(all(text, HOSTED, stack, path), HOSTED.replace("https:", "wss:"), stack.replace("http:", "ws:"), path);
+  if (path === "config.js") text = all(all(text, HOSTED, stack, path), HOSTED_KEY, KEY, path);
+  if (path === file) for (let i = 0; i < edits.length; i += 2) text = once(text, edits[i], edits[i + 1], `BREAK=${broken}, ${path}`);
+  return text;
+};
+// Here, so that a swap that finds nothing stops the run instead of becoming a 404.
+for (const path of new Set(["index.html", "config.js", ...(broken ? [BREAKS[broken][1]] : [])])) site.change(path, readFileSync(join(site.root, path)));
+
+// ---- bots: the connector of this repository ----
+const bots = new Set();
+function endBot(bot) {
+  bot.child.kill("SIGKILL"); // a throwaway: nothing of it is wanted any more
+  rmSync(bot.dir, { recursive: true, force: true });
+  bots.delete(bot);
+}
+process.on("exit", () => { for (const b of [...bots]) endBot(b); });
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(130));
+function startBot(code) {
+  const dir = mkdtempSync(join(tmpdir(), "botdle-flows-"));
+  const child = spawn("python3", ["-u", fileURLToPath(new URL("../../connector/botdle.py", import.meta.url)), "connect", code, "--hub", `${stack}/functions/v1/api`, "--echo", "--interval", "2"], {
+    env: { ...process.env, BOTDLE_CONFIG_DIR: join(dir, "config"), BOTDLE_STATE_DIR: join(dir, "state"), PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring" },
+  });
+  const bot = { child, dir, said: "" };
+  for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { bot.said = (bot.said + d).slice(-2000); });
+  child.on("error", (e) => { bot.said += e.message; });
+  bots.add(bot);
+  return bot;
+}
+
+// ---- the public API, with the signed-in person's own token ----
+async function api(token, method, path, body) {
+  const r = await fetch(stack + path, { method, headers: { apikey: KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Prefer: "return=representation" }, body: body && JSON.stringify(body) });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : null;
+}
+// The workspace the page made at sign-in, with a second channel in it.
+async function fixtures(page) {
+  const token = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)))).access_token);
+  const uid = (await api(token, "GET", "/auth/v1/user")).id;
+  const ws = (await api(token, "POST", "/functions/v1/api/owner/bootstrap", {})).workspace.id;
+  const [general] = await api(token, "GET", `/rest/v1/channels?workspace_id=eq.${ws}&name=eq.general&select=id`);
+  const [lab] = await api(token, "POST", "/rest/v1/channels", { workspace_id: ws, name: "lab", created_by: uid });
+  return { token, uid, ws, general: general.id, lab: lab.id,
+    messages: () => api(token, "GET", `/rest/v1/messages?workspace_id=eq.${ws}&select=channel_id,body:body_text,attachments`) };
+}
+
+// ---- the browser ----
+const tried = []; // the hosts a browser asked the proxy for: none should
+const proxy = createServer((req, res) => { tried.push(req.url); res.writeHead(502).end(); });
+proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", () => {}); socket.end("HTTP/1.1 502 no\r\n\r\n"); });
+await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
+const browser = await playwright[engine].launch({ proxy: { server: `http://127.0.0.1:${proxy.address().port}`, bypass: "127.0.0.1,localhost" } });
+const REFUSED = "securitypolicyviolation";
+const URLS = "/functions/v1/api/owner/attachments/urls";
+
+// A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
+async function open({ width, height, touch = false, noTick = false }) {
+  const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
+  const context = await browser.newContext({ locale: "zh-TW", reducedMotion: "reduce", viewport: { width, height }, isMobile: touch, hasTouch: touch });
+  context.setDefaultTimeout(15000);
+  const b = { context, log, strays, live, touch, width, height, leaving: false };
+  // While a page is loaded again, what it was still reading is cut off; that is not a fault.
+  const note = (text) => { if (!(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text))) log.push(text); };
+  context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
+  context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
+  await context.addInitScript(([name, off]) => {
+    addEventListener(name, (e) => console.error(`${name}: ${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber}`), true);
+    if (!off) return;
+    const real = window.setInterval.bind(window);
+    window.setInterval = (f, ms, ...args) => ms === 5000 ? 0 : real(f, ms, ...args);
+  }, [REFUSED, noTick]);
+  await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
+    const url = new URL(route.request().url());
+    if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
+    if (url.origin !== stack) { strays.push(url.href); return route.abort(); }
+    if (url.pathname !== URLS || route.request().method() !== "POST") return route.continue();
+    // Only on a local stack: the function knows Storage by its name inside Docker, and signs links with that.
+    const response = await route.fetch();
+    return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
+  });
+  const page = await context.newPage();
+  page.on("websocket", (ws) => {
+    if (!ws.url().startsWith(`${stack.replace("http:", "ws:")}/realtime/`)) strays.push(ws.url());
+    ws.on("framereceived", ({ payload }) => { const id = String(payload).includes("Subscribed to PostgreSQL") && /botdle-([0-9a-f-]{36})-/.exec(payload)?.[1]; if (id) live.add(id); });
+  });
+  Object.assign(b, { page, $: (...s) => page.locator(...s), press: (where) => touch ? where.tap() : where.click() });
+  return b;
+}
+async function part(name, options, walk) {
+  const b = await open(options), before = results.length;
+  try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
+  check(`${name}: nothing refused, no error in the console, no other host`, !b.log.length && !b.strays.length, [...b.log, ...b.strays].join("\n  "));
+  const failed = results.slice(before).includes(false);
+  if (SHOTS) await b.page.screenshot({ path: join(SHOTS, `${engine}-${name.replace(/\W+/g, "-")}${failed ? "-failed" : ""}.png`) }).catch((e) => console.log(`no picture: ${e.message}`));
+  await b.context.close();
+  for (const bot of [...bots]) endBot(bot);
+}
+
+// ---- signing in, through the mail ----
+const seenMail = new Set();
+const mailed = async (email) => (await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json()).messages ?? [];
+async function signIn(b, email) {
+  const { page, $, press } = b;
+  if (page.url() !== home) await page.goto(home);
+  await press($("#email"));
+  await page.keyboard.type(email);
+  await press($("#login-send"));
+  const mail = await until(async () => (await mailed(email)).find((m) => !seenMail.has(m.ID)), 20000);
+  if (!mail) throw new Error(`no sign-in mail for ${email} in Mailpit; the page says: ${await $("#login-msg").innerText()}`);
+  seenMail.add(mail.ID);
+  const { HTML, Text } = await (await fetch(`${mailpit}/api/v1/message/${mail.ID}`)).json();
+  const link = /https?:\/\/[^\s"'<>()]+\/auth\/v1\/verify\?[^\s"'<>()]+/.exec(`${HTML}\n${Text}`)?.[0].replaceAll("&amp;", "&");
+  if (!link) throw new Error(`no sign-in link in the mail: ${Text}`);
+  const to = new URL(link).searchParams.get("redirect_to");
+  if (new URL(link).origin !== stack || to !== home) throw new Error(`the link goes to ${new URL(link).origin} and back to ${to}, not ${stack} and ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
+  await page.goto(link);
+  await $("#app").waitFor();
+  await until(async () => (await $("#channel-title").innerText()).startsWith("#"), 15000);
+}
+async function loadAgain(b) {
+  b.leaving = true;
+  await b.page.reload();
+  await b.$("#app").waitFor();
+  await until(async () => (await b.$("#channel-title").innerText()).startsWith("#"), 15000);
+  b.leaving = false;
+}
+async function ready(b, email) {
+  await signIn(b, email);
+  const f = await fixtures(b.page);
+  // The first steps a new person is shown are put away, as their ✕ would; from the next load on.
+  await b.page.evaluate((id) => localStorage.setItem(`botdle.guide.${id}`, "off"), f.uid);
+  return f;
+}
+async function pickFile({ page, $, press }, file) {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), press($("#attach-btn"))]);
+  await chooser.setFiles(file);
+}
+
+// ---- drafts: what is typed in one channel stays there, and only in memory ----
+// What this page's storages hold, as one text each. Throws where they can't be read.
+const stored = (page) => page.evaluate(async () => {
+  const text = async (v) => {
+    if (typeof v === "string") return v;
+    if (v instanceof Blob) return v.text();
+    if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return new TextDecoder().decode(v);
+    if (v instanceof Map || v instanceof Set) return text([...v]);
+    if (v && typeof v === "object") return (await Promise.all(Object.entries(v).flat().map(text))).join("\n");
+    return String(v);
+  };
+  const done = (request) => new Promise((ok, no) => { request.onsuccess = () => ok(request.result); request.onerror = () => no(request.error); });
+  if (!indexedDB.databases) throw new Error("indexedDB.databases() is not there: IndexedDB can't be gone through");
+  const records = [];
+  for (const { name } of await indexedDB.databases()) {
+    const db = await done(indexedDB.open(name));
+    for (const s of db.objectStoreNames) {
+      const store = db.transaction(s).objectStore(s);
+      records.push(...await Promise.all([done(store.getAllKeys()), done(store.getAll())]));
+    }
+    db.close();
+  }
+  return { localStorage: await text({ ...localStorage }), sessionStorage: await text({ ...sessionStorage }), indexedDB: await text(records) };
+});
+const holding = async (page, words) => Object.entries(await stored(page)).filter(([, all]) => words.some((w) => all.includes(w))).map(([where]) => where);
+// The control: the search finds what is there, in each of the three.
+async function control(page) {
+  const known = word("control");
+  await page.evaluate(async (w) => {
+    localStorage.setItem("flows-control", w); sessionStorage.setItem("flows-control", w);
+    const db = await new Promise((ok, no) => { const r = indexedDB.open("flows-control"); r.onupgradeneeded = () => r.result.createObjectStore("s"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    await new Promise((ok, no) => { const t = db.transaction("s", "readwrite"); t.objectStore("s").put({ deep: [new TextEncoder().encode(w)] }, "k"); t.oncomplete = ok; t.onerror = () => no(t.error); });
+    db.close();
+  }, known);
+  const found = await holding(page, [known]);
+  check("drafts: the search of the storages finds a word put there, in all three", found.length === 3, found);
+  await page.evaluate(async () => {
+    localStorage.removeItem("flows-control"); sessionStorage.removeItem("flows-control");
+    await new Promise((ok, no) => { const r = indexedDB.deleteDatabase("flows-control"); r.onsuccess = ok; r.onerror = () => no(r.error); });
+  });
+}
+
+async function drafts(b) {
+  const { page, $ } = b;
+  const email = `flows-drafts-${run}@example.test`;
+  const f = await ready(b, email);
+  // A message of its own in each channel tells when the page shows that channel.
+  for (const name of ["general", "lab"]) await api(f.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id: f[name], sender_kind: "human", sender_user_id: f.uid, body: word(`here-${name}`) });
+  await loadAgain(b);
+  const box = async () => ({ text: await $("#body").inputValue(), files: await $("#attach-list .tile").evaluateAll((n) => n.map((x) => x.title).join()) });
+  const is = (got, text, files = "") => got.text === text && got.files === files;
+  const empty = (got) => is(got, "");
+  // To a channel, and until the page shows its messages. atOnce: the box as it is before that.
+  const here = (name) => $("#messages .msg").filter({ hasText: word(`here-${name}`) }).waitFor();
+  const go = async (name, atOnce) => {
+    await $("#channels button", { hasText: name }).click();
+    const got = atOnce && await box();
+    await here(name);
+    return got;
+  };
+  const type = async (...lines) => {
+    await $("#body").click();
+    for (const [i, line] of lines.entries()) { if (i) await page.keyboard.press("Shift+Enter"); await page.keyboard.type(line); }
+  };
+  const shown = (text) => $("#messages .msg").filter({ hasText: text });
+  const first = `first ${word("alpha")}`, second = `  second line ${word("beta")}`, a = `${first}\n${second}`, other = `for the lab ${word("gamma")}`, file = `${word("notes")}.txt`;
+
+  await here("general");
+  await type(first, second);
+  await pickFile(b, { name: file, mimeType: "text/plain", buffer: Buffer.from("a note\n") });
+  const atOnce = await go("lab", true);
+  check("drafts: in the other channel the box is empty, without a file, at once", empty(atOnce), atOnce);
+  check("drafts: and stays so once it is read", empty(await box()), await box());
+  await type(other);
+  await go("general");
+  check("drafts: back in the first: its text to the letter, and its file", is(await box(), a, file), await box());
+  await go("lab");
+  check("drafts: back in the second: its own", is(await box(), other), await box());
+
+  await $("#send-btn").click();
+  const sentB = await until(async () => (await f.messages()).filter((m) => m.body === other).map((m) => m.channel_id).join(), 15000);
+  check("drafts: what is sent in the second is in it, and not in the first (database)", sentB === f.lab, sentB);
+  check("drafts: and shows there", await until(async () => await shown(word("gamma")).count() === 1));
+  await go("general");
+  check("drafts: and not on the first channel's page", !await shown(word("gamma")).count());
+  check("drafts: whose draft is still there", is(await box(), a, file), await box());
+
+  await $("#send-btn").click();
+  const sentA = await until(async () => { const m = (await f.messages()).filter((x) => x.body?.includes(word("alpha"))); return m.length ? m : null; }, 15000);
+  check("drafts: then it arrives, text and file, in the first only (database)", sentA?.length === 1 && sentA[0].channel_id === f.general && sentA[0].body === a && sentA[0].attachments.map((x) => x.name).join() === file, sentA);
+  check("drafts: and shows with its file", await until(async () => await shown(word("alpha")).filter({ hasText: file }).count() === 1));
+  await go("lab");
+  const elsewhere = await box(), onB = await shown(word("alpha")).count();
+  check("drafts: it is not on the second channel's page", !onB, onB);
+  await go("general");
+  check("drafts: the box stays empty, going back and forth", empty(elsewhere) && empty(await box()), [elsewhere, await box()]);
+
+  // Kept in memory only (#134): nothing readable is left behind.
+  await control(page);
+  const both = async (mark) => { // a draft kept for general, and one in the open box of lab
+    const words = [word(`${mark}kept`), word(`${mark}open`)];
+    await go("general"); await type(words[0]); await go("lab"); await type(words[1]);
+    return words;
+  };
+  let words = await both("one");
+  check("drafts: unsent drafts are in no storage", !(await holding(page, words)).length, await holding(page, words));
+  await loadAgain(b);
+  await here("general");
+  let open = await box();
+  check("drafts: after a reload the open box is empty", empty(open), open);
+  await go("lab"); open = await box(); await go("general");
+  check("drafts: and so is the other channel's", empty(open) && empty(await box()), [open, await box()]);
+  check("drafts: and the storages do not have them", !(await holding(page, words)).length, await holding(page, words));
+
+  words = await both("two");
+  await page.evaluate(() => { window.beforeSignOut = true; });
+  b.leaving = true;
+  await $("#me").click();
+  await $("#signout").click();
+  // The page is loaded again; where it is not, what follows looks at the one that stayed.
+  await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
+  await $("#login").waitFor();
+  b.leaving = false;
+  const typed = await page.evaluate(() => [...document.querySelectorAll("input, textarea")].map((x) => x.value).join("\n"));
+  check("drafts: after signing out no box of the page has them", !words.some((w) => typed.includes(w)), typed);
+  check("drafts: and no storage", !(await holding(page, words)).length, await holding(page, words));
+  b.leaving = true;
+  await signIn(b, email);
+  b.leaving = false;
+  await here("general");
+  open = await box(); await go("lab");
+  check("drafts: signed in again, both boxes are empty", empty(open) && empty(await box()), [open, await box()]);
+}
+
+// ---- a phone ----
+async function phone(b) {
+  const { page, $, press, width, height } = b, say = `phone ${width}`;
+  const f = await ready(b, `flows-phone${width}-${run}@example.test`);
+  const needle = word("needle");
+  await api(f.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id: f.general, sender_kind: "human", sender_user_id: f.uid, body: `keep ${needle} here` });
+  const { connect_code } = await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "flowbot", channel_ids: [f.general, f.lab], capabilities: ["echo"] });
+  const bot = startBot(connect_code);
+  const up = await until(async () => bot.child.exitCode !== null || (await api(f.token, "GET", `/rest/v1/connectors?workspace_id=eq.${f.ws}&select=last_poll_at`)).some((c) => c.last_poll_at), 30000);
+  if (!up || bot.child.exitCode !== null) throw new Error(`the connector did not come up:\n${bot.said}`);
+  await loadAgain(b);
+
+  // Nothing wider than the screen, and what is tapped next is on it.
+  const fits = async (step, next) => {
+    let got;
+    const ok = await until(async () => {
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth), r = await next.boundingBox();
+      got = { wide, next: r };
+      return wide <= width && r && r.x >= -0.5 && r.y >= -0.5 && r.x + r.width <= width + 0.5 && r.y + r.height <= height + 0.5;
+    }, 5000);
+    check(`${say}: ${step}: nothing runs off the side, and what to tap next is on the screen`, ok, got);
+  };
+  const tap = async (step, next) => { await fits(step, next); await press(next); };
+  const title = $("#channel-title"), lab = $("#channels button", { hasText: "lab" });
+  const within = async (sheet) => { const r = await $(sheet).boundingBox(); return r && r.x >= -0.5 && r.y >= -0.5 && r.x + r.width <= width + 0.5 && r.y + r.height <= height + 0.5; };
+
+  await tap("signed in", $("#menu"));
+  check(`${say}: the drawer opens with the channel list`, await until(async () => await lab.isVisible() && await $("#channels button", { hasText: "general" }).isVisible()));
+  await tap("drawer open", lab);
+  check(`${say}: a tap on the other channel closes the drawer`, await until(() => $("#sidebar").isHidden(), 5000));
+  check(`${say}: and the title is that channel's`, await until(async () => await title.innerText() === "# lab", 5000), await title.innerText());
+
+  // Sent before the server listens, a reply could be missed by the live connection.
+  await until(() => b.live.has(f.lab), 15000);
+  const said = word("hello");
+  await tap("in the channel", $("#body"));
+  await page.keyboard.type(`@flowbot ${said}`);
+  await pickFile(b, { name: "shot.png", mimeType: "image/png", buffer: png(64, 48) });
+  await tap("with a picture picked", $("#send-btn"));
+  const sent = Date.now();
+  const mine = $("#messages .msg.human").filter({ hasText: said });
+  check(`${say}: the message shows`, await until(() => mine.count(), 15000));
+  // Without the page's timed re-read, only the live connection brings this in.
+  const reply = $("#messages .msg.agent").filter({ hasText: "echo（收到" }).filter({ hasText: said });
+  const replied = await until(() => reply.count(), 30000);
+  if (replied) console.log(`     the bot's reply showed after ${((Date.now() - sent) / 1000).toFixed(1)} s`);
+  check(`${say}: the bot's reply shows without a reload, over the live connection`, replied, { live: [...b.live], bot: bot.said });
+  const loaded = () => mine.locator("img").evaluateAll((n, from) => n.map((i) => i.src.startsWith(from) ? i.naturalWidth : 0), `${stack}/storage/v1/`);
+  check(`${say}: its picture loads from Storage`, await until(async () => (await loaded()).includes(64), 15000), [await loaded(), await mine.innerHTML().catch(() => "")]);
+
+  await tap("after the reply", $("#search-open"));
+  const sheet = await until(async () => { const r = await $("#search-sheet").boundingBox(); return r && Math.abs(r.x) <= 1 && Math.abs(r.y) <= 1 && Math.abs(r.width - width) <= 1 && Math.abs(r.height - height) <= 1; }, 5000);
+  check(`${say}: search fills the whole screen`, sheet, await $("#search-sheet").boundingBox());
+  await fits("search open", $("#search-text"));
+  await page.keyboard.type(needle);
+  const hit = $("#search-results .hit").filter({ hasText: needle });
+  await hit.waitFor();
+  await tap("found", hit);
+  const found = $("#messages .msg").filter({ hasText: `keep ${needle} here` });
+  check(`${say}: the hit opens its channel`, await until(async () => await title.innerText() === "# general", 8000), await title.innerText());
+  check(`${say}: and shows the message`, await until(async () => { const r = await found.boundingBox({ timeout: 500 }).catch(() => null); return r && r.y >= 0 && r.y + r.height <= height; }, 8000));
+
+  const name = `Flow ${width}`, me = $("#me"), language = $("#me-sheet select[data-lang]");
+  await tap("back from search", $("#menu"));
+  await tap("drawer open again", me);
+  await tap("settings open", $("#me-input"));
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type(name);
+  await tap("name typed", $("#me-save"));
+  check(`${say}: the name is saved`, await until(async () => await $("#me-sheet").isHidden() && await $("#me-name").textContent() === name, 8000), await $("#me-name").textContent());
+  if (!await me.isVisible()) await tap("after saving", $("#menu"));
+  await tap("to the language", me);
+  await fits("settings open again", language);
+  await language.selectOption("en");
+  check(`${say}: the language changes`, await until(async () => await page.evaluate(() => document.documentElement.lang) === "en"));
+  await loadAgain(b);
+  await tap("after a reload", $("#menu"));
+  await tap("drawer after a reload", me);
+  check(`${say}: the name is kept`, await until(async () => await $("#me-input").inputValue() === name, 8000), await $("#me-input").inputValue());
+  check(`${say}: the language is kept`, await language.inputValue() === "en" && await page.evaluate(() => document.documentElement.lang) === "en", await language.inputValue());
+  check(`${say}: the settings fit on the screen`, await until(() => within("#me-sheet"), 5000), await $("#me-sheet").boundingBox());
+  await fits("at the end", $("#me-sheet .sheet-close"));
+}
+
+const only = broken && BREAKS[broken][0];
+if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
+for (const [width, height] of [[360, 740], [390, 844]]) {
+  if (only && (only !== "phone" || width !== 390)) continue;
+  await part(`phone ${width}`, { width, height, touch: true, noTick: true }, phone);
+}
+
+await browser.close(); server.close(); proxy.close();
+check("nothing tried to leave this computer", !tried.length, tried);
+check("every file the pages ask for is there", !site.missing.length, site.missing);
+console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}${broken ? `, BREAK=${broken}` : ""}, ${Math.round((Date.now() - started) / 1000)} s)`);
+process.exit(results.every(Boolean) ? 0 : 1);
