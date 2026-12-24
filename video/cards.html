@@ -16,6 +16,9 @@
 </style>
 <body>
 <script type="module">
+import { drawStill } from "../web/faces.js";
+// Five of the faces that a bot can have: colour, and head, top, ears, eyes, mouth, plate.
+const FACES = [["f0", "0 one none 0 smile none"], ["f1", "3 two none 5 smile none"], ["f2", "5 lean loop 12 grin none"], ["f4", "1 ring point 8 cat none"], ["f5", "4 dish knob 1 smirk screen"]];
 // cards.html?i=0, 1, 2 …: captions, three to a sheet; then the big words; then
 // the faces and the line at the bottom. compose.py knows where each one is.
 const { captions, big, foot } = await fetch("captions.json").then((r) => r.json());
@@ -26,8 +29,9 @@ if (i < capSheets) caps.slice(i * 3, i * 3 + 3).forEach((c, k) => { el("cap", c)
 else if (i < capSheets + bigSheets) bigs.slice((i - capSheets) * 2, (i - capSheets) * 2 + 2).forEach((c, k) => { el(c.length > 1 ? "cap big name" : "cap big", c).style.top = `${k * 480}px`; });
 else {
   const row = document.createElement("div"); row.className = "faces";
-  row.innerHTML = ["f0 e1", "f1 e0", "f2 e3", "f4 e2", "f5 e0"].map((c) => `<span class="face ${c}"><i></i><i></i></span>`).join("");
+  row.innerHTML = FACES.map(([f, look]) => `<span class="face ${f}" data-look="${look}"></span>`).join("");
   document.body.append(row);
+  drawStill();
   const f = document.createElement("div"); f.className = "foot"; f.textContent = foot; f.style.top = "300px"; document.body.append(f);
 }
 document.title = `ready card ${i} of ${capSheets + bigSheets + 1}`;
