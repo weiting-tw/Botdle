@@ -1,6 +1,6 @@
 // How a built-in bot face is drawn. A face is put together from parts (head, top,
 // ears, eyes, mouth, plate) that all come from the bot's handle, so a bot looks the
-// same everywhere and always, and nothing has to be saved. The colour comes from
+// same everywhere and always, or that somebody chose for it (readFace). The colour comes from
 // outside: .f0 to .f7 in style.css set --c, and everything here is mixed from it.
 //
 // Drawn in a square of 100 by 100 that fills the face's box; the top may reach 12
@@ -129,6 +129,27 @@ export function looks(handle, made) {
   return { head, top, ears, eyes: kind * 4 + (kind === 1 && head === 2 ? 0 : which), mouth: pick(handle, "mouth", ["none", "none", ...Object.keys(MOUTHS)]), plate };
 }
 
+// ---- a face that somebody chose ----
+// Kept as text, "head top ears eyes mouth plate": "3 two none 5 smile visor".
+export const PARTS = { head: Object.keys(HEADS).map(Number), top: Object.keys(TOPS), ears: Object.keys(EARS), eyes: Object.keys(EYES).map(Number), mouth: Object.keys(MOUTHS), plate: Object.keys(PLATES) };
+const WIDE = ["two", "three", "sprout", "dish", "rotor", "lean"]; // no room beside ears that stand on the head
+// The same face where all parts go together. `keep` was chosen last: the others make room for it.
+export function fit(look, keep) {
+  const l = { ...look };
+  if (l.plate === "mask" && (l.head === 3 || l.top === "rotor")) { if (keep === "plate") { if (l.head === 3) l.head = 0; if (l.top === "rotor") l.top = "one"; } else l.plate = "screen"; }
+  if (l.head === 2 && [5, 6, 7].includes(l.eyes)) { if (keep === "head") l.eyes = 4; else l.head = 0; }
+  if (["point", "flop"].includes(l.ears) && WIDE.includes(l.top)) { if (keep === "top") l.ears = "none"; else l.top = "one"; }
+  return l;
+}
+export const faceText = (look) => Object.keys(PARTS).map((k) => look[k]).join(" ");
+// Null for what is no face: nothing chosen, or a part that this page doesn't know.
+export function readFace(text) {
+  const words = String(text ?? "").split(" "), look = {};
+  Object.entries(PARTS).forEach(([k, all], i) => { look[k] = all.find((x) => String(x) === words[i]); });
+  return words.length === 6 && !Object.values(look).includes(undefined) ? fit(look) : null;
+}
+export const anyLook = () => looks(`${Math.random()}`);
+
 // The drawing as text, for one <svg>. Only parts from the lists above go in.
 export function drawing({ first, head = 0, top = "nub", ears = "none", eyes = 0, mouth = "none", plate = "none" }) {
   if (first) return drawFirst(eyes);
@@ -157,9 +178,9 @@ function picture(look) {
   }
   return svg.cloneNode(true);
 }
-// The element. colour: 0 to 7. made: when the bot was made.
-export function drawFace(handle, colour, { cls = "", made } = {}) {
-  const f = document.createElement("span"), look = looks(handle, made);
+// The element. colour: 0 to 7. made: when the bot was made. look: parts other than its own.
+export function drawFace(handle, colour, { cls = "", made, look = looks(handle, made) } = {}) {
+  const f = document.createElement("span");
   f.className = `face drawn f${colour}${look.first ? " first" : ""}${cls}${moods.get(handle) > Date.now() ? " glad" : ""}`;
   f.dataset.bot = handle ?? ""; f.setAttribute("aria-hidden", "true");
   f.append(picture(look));
