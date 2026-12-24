@@ -171,7 +171,7 @@ check("connected bots say to revoke before deleting", sheet("echo").textContent.
 delBtn("never-on").click();
 const asked = d.getElementById("ask-title").textContent + d.getElementById("ask-text").textContent;
 await answer(false);
-check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("訊息會留著") && asked.includes("不能復原") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
+check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("連線碼馬上作廢") && asked.includes("不能復原") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
 delBtn("never-on").click();
 await answer();
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
@@ -244,7 +244,10 @@ check("button is back to normal after creating", !d.getElementById("connect-subm
 check("one-line command with the code is shown",
   !d.getElementById("connect-result").hidden && /^curl -fsSL https:\/\/weiting-tw\.github\.io\/Botdle\/install\.sh \| sh -s -- bdd_code\d+$/.test(cmd), cmd);
 check("agent prompt points at llms.txt with the code", /llms\.txt\n[^]*\nbdd_code\d+\n/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
+const runHelp = () => d.getElementById("connect-run-help").textContent;
+check("the menu of ways to run has short names, and a sentence on the picked one", [...d.getElementById("connect-run").options].every((o) => o.textContent.length <= 22) && runHelp().includes("botdle run"), runHelp());
 const sel = d.getElementById("connect-run"); sel.value = "--hermes --autostart"; sel.dispatchEvent(new w.Event("change"));
+check("the sentence follows the pick", runHelp().includes("電腦重開"), runHelp());
 check("picking Hermes adds the flags", d.getElementById("connect-cmd").textContent.endsWith(" --hermes --autostart"), d.getElementById("connect-cmd").textContent);
 check("picking Hermes names path A and the full line in the agent prompt",
   /A 路徑[^]*install\.sh \| sh -s -- bdd_code\d+ --hermes --autostart/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
@@ -627,8 +630,9 @@ const csp = pv.match(/Content-Security-Policy" content="([^"]*)"/)[1];
 const want = `'sha256-${crypto.createHash("sha256").update(pv.match(/<script>([\s\S]*?)<\/script>/)[1]).digest("base64")}'`;
 const scripts = csp.match(/script-src ([^;]*)/)[1].split(" ");
 check("pdf-view.html's CSP has the hash of its script", scripts.includes(want), `should be ${want}`);
-check("pdf-view.html can load only PDF.js", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
-  && (csp.match(/https:[^ ;]*/g) ?? []).every((u) => /^https:\/\/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@\d+\.\d+\.\d+\/$/.test(u)), csp);
+check("pdf-view.html can load only PDF.js: before a file is here, its script narrows the CSP to PDF.js's own folder", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
+  && !/https?:\/\//.test(csp) && /const LIB = new URL\("vendor\/pdfjs-dist-[\d.]+\/", document\.baseURI\)\.href;\n.*\n.*content: csp\.content\.replaceAll\("http: https:", LIB\)/.test(pv)
+  && !csp.replaceAll("http: https:", "").match(/https?:/), csp);
 
 // --- video, audio, pictures a browser may not show, and Office files
 const show = async (...list) => {
