@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=64";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven } from "./faces.js?v=64";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=65";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=65";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -344,6 +344,7 @@ function typingRow() {
 // ---------------------------------------------------------------------------
 // A bot's face: its parts and colour come from its handle, so it looks the same
 // everywhere (faces.js); one from before those faces came keeps the face it had.
+// Its owner can put another one together (dressBot). a: the bot, when it is not one of S.agents.
 // Eyes closed: it is not connected. The dot says how it is.
 // Two bots here with the same colour: the newer one takes the next free one.
 function faceColor(handle) {
@@ -356,8 +357,9 @@ function faceColor(handle) {
     taken.add(c);
   }
 }
-function face(handle, h, made = S.agents.find((a) => a.handle === handle)?.created_at) {
-  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "", made });
+const lookOf = (a, handle = a?.handle) => readFace(a?.face) ?? looks(handle, a?.created_at);
+function face(handle, h, a = S.agents.find((x) => x.handle === handle)) {
+  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "", look: lookOf(a, handle) });
   if (h) f.append(el("span", { class: `dot ${h.cls}` }));
   return f;
 }
@@ -453,7 +455,8 @@ function renderBotSheet() {
     el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
     el("div", {}, el("b", {}, `@${a.handle}`)),
     bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null),
-    mine || owner || person(S.session.user.id)?.role === "admin" ? el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")) : null)];
+    mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts" }, el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")),
+      el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change"))) : null)];
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
@@ -505,6 +508,68 @@ function renameBot(a) {
   });
   $("bot-body").querySelector(".bot-hero").after(form);
   inp.focus(); inp.select?.();
+}
+// ---- another face for a bot ----
+// Put together from the parts that faces.js draws, or a random one. What it had
+// from the start stays one press away. While this is open it is all there is in the sheet.
+const PIPS = { 1: "5", 2: "19", 3: "159", 4: "1379", 5: "13579", 6: "134679" }; // which of the nine places have a dot
+const dieArt = (n) => `<svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6"/>${[...PIPS[n]].map((k) => `<circle cx="${6.5 + ((k - 1) % 3) * 5.5}" cy="${6.5 + Math.floor((k - 1) / 3) * 5.5}" r="2"/>`).join("")}</svg>`;
+function dressBot(a) {
+  const colour = faceColor(a.handle), had = readFace(a.face);
+  let rolling = 0, look = had, part = "head"; // look null: the face it had from the start
+  const drawn = (l) => drawFace("", colour, { look: l ?? looks(a.handle, a.created_at) }); // without its name: what the bot does elsewhere, such as a smile, would hide the eyes
+  const stage = el("div", { class: "dress-stage" }), options = el("div", { class: "dress-options", role: "group" });
+  const tabs = el("div", { class: "dress-tabs", role: "group", "aria-label": t("face.change") }), msg = el("p", { class: "error", role: "alert" });
+  const save = el("button", { class: "primary" }, t("brief.save"));
+  const own = el("button", { type: "button", onclick: () => wear(null) }, t("face.original"));
+  const die = el("span", { class: "die", "aria-hidden": "true" }); let pips = 5; die.innerHTML = dieArt(pips);
+  const dice = el("button", { type: "button", class: "dress-any", onclick: () => roll() }, die, t("face.random"));
+  const show = () => {
+    const base = look ?? looks(a.handle); // a face from before has no parts to change: begin with the new one of its name
+    stage.replaceChildren(drawn(look));
+    own.disabled = !look; save.disabled = !!rolling || (look && faceText(look)) === (had && faceText(had));
+    tabs.replaceChildren(...Object.keys(PARTS).map((k) => el("button", { type: "button", "data-part": k, "aria-pressed": String(k === part), onclick: () => { part = k; show(); tabs.querySelector("[aria-pressed=true]").focus(); } }, t(`face.${k}`))));
+    options.setAttribute("aria-label", t(`face.${part}`));
+    options.replaceChildren(...PARTS[part].map((x, i) => el("button", { type: "button", "data-x": x, "aria-label": t("face.option", { part: t(`face.${part}`), n: i + 1 }), "aria-pressed": String(look?.[part] === x),
+      onclick: () => { wear(fit({ ...base, [part]: x }, part)); options.children[i].focus({ preventScroll: true }); } }, drawn(fit({ ...base, [part]: x }, part)))));
+  };
+  const wear = (l) => { land(); look = l; msg.textContent = ""; show(); hop(stage.firstChild); };
+  // The dice: it tumbles, a few faces go by, and one stays. Choosing a part meanwhile ends it.
+  const land = () => { clearTimeout(rolling); rolling = 0; dice.classList.remove("rolling"); };
+  const turn = () => { pips = (pips + Math.floor(Math.random() * 5)) % 6 + 1; die.innerHTML = dieArt(pips); }; // never the same number twice
+  const roll = () => {
+    if (rolling) return;
+    turn();
+    if (calm()) return wear(anyLook());
+    let left = 5;
+    dice.classList.add("rolling"); save.disabled = true;
+    const next = () => {
+      if (!form.isConnected) return land();
+      if (!left--) return wear(anyLook());
+      turn(); stage.replaceChildren(drawn(anyLook()));
+      rolling = setTimeout(next, 90);
+    };
+    rolling = setTimeout(next, 90);
+  };
+  const form = el("form", { class: "dress" }, stage,
+    el("div", { class: "dress-acts" }, dice, own),
+    tabs, options, el("p", { class: "help" }, t("face.help")), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBotSheet(); } }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const { face: saved } = await hub(`/owner/agents/${a.id}/face`, { face: look && faceText(look) });
+      for (const x of S.agents) if (x.id === a.id) x.face = saved; // read again since, maybe
+      toast(t(saved ? "face.saved" : "face.back", { handle: a.handle }));
+      if (form.isConnected) form.remove();
+      typing.key = null; // the row that says who is at work keeps its faces
+      renderAll(); refreshSoon(true);
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); save.disabled = false; }
+  });
+  show();
+  $("bot-body").prepend(form);
+  form.querySelector(".dress-any").focus({ preventScroll: true });
 }
 // ---- what the person is called in this workspace ----
 function renderMe() {
@@ -2037,7 +2102,7 @@ async function mayDecide() {
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
   members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
-  bots: ["agent.renamed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
+  bots: ["agent.renamed", "agent.face_changed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
@@ -2070,6 +2135,7 @@ const AUDIT_SAYS = {
   "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
   "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
   "agent.renamed": (e, x) => ["audit.is.renamed.bot", { name: x.to }],
+  "agent.face_changed": () => ["audit.is.face"],
   "pairing.approved": () => ["audit.is.approved"],
   "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
   "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
@@ -2431,7 +2497,7 @@ function shortWhen(iso) {
 function senderFace(m) {
   if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : personLetter(m.sender_user_id));
   const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
-  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false }, (a ?? gone)?.created_at);
+  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false }, a ?? gone);
 }
 // A bot by the name it has in the chat, not by its @.
 function hitSender(m) {
@@ -2987,7 +3053,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=64").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=65").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
