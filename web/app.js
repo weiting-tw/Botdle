@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=63";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven } from "./faces.js?v=63";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=64";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven } from "./faces.js?v=64";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -343,7 +343,8 @@ function typingRow() {
 // rendering
 // ---------------------------------------------------------------------------
 // A bot's face: its parts and colour come from its handle, so it looks the same
-// everywhere (faces.js). Eyes closed: it is not connected. The dot says how it is.
+// everywhere (faces.js); one from before those faces came keeps the face it had.
+// Eyes closed: it is not connected. The dot says how it is.
 // Two bots here with the same colour: the newer one takes the next free one.
 function faceColor(handle) {
   const sorted = [...S.agents].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.handle.localeCompare(b.handle));
@@ -355,8 +356,8 @@ function faceColor(handle) {
     taken.add(c);
   }
 }
-function face(handle, h) {
-  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "" });
+function face(handle, h, made = S.agents.find((a) => a.handle === handle)?.created_at) {
+  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "", made });
   if (h) f.append(el("span", { class: `dot ${h.cls}` }));
   return f;
 }
@@ -2430,7 +2431,7 @@ function shortWhen(iso) {
 function senderFace(m) {
   if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : personLetter(m.sender_user_id));
   const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
-  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
+  return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false }, (a ?? gone)?.created_at);
 }
 // A bot by the name it has in the chat, not by its @.
 function hitSender(m) {
@@ -2986,7 +2987,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=63").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=64").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
