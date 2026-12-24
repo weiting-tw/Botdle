@@ -67,6 +67,8 @@ def main():
     if mine == ws:
         mine = rest("POST", "workspaces", {"name": "mine", "owner_id": member_id}, member)[1][0]["id"]
     ids = [m["user_id"] for m in rest("GET", f"workspace_members?select=user_id&workspace_id=eq.{ws}", token=member)[1]]
+    st, r = rest("POST", "workspace_members", {"workspace_id": mine, "user_id": owner_id, "created_at": "1970-01-01T00:00:00Z"}, member)
+    check("a member can't add a colleague as if they had long been there: 403", st == 403, (st, r))
     st, r = rest("POST", "workspace_members", [{"workspace_id": mine, "user_id": u} for u in ids if u != member_id], member)
     check("a member adds colleagues to a workspace of their own", st == 201 and len(r) == 2, (st, r))
     st, r = rest("POST", "rpc/audit_people", {"p_workspace_id": mine}, member)

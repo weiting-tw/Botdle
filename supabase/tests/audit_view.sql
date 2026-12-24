@@ -104,6 +104,10 @@ do $$ begin
   perform public.hub_set_member_role(pg_temp.id('member'), pg_temp.id('ws_m'), pg_temp.id('owner'), 'admin');
 end $$;
 select pg_temp.want('nor by doing something to them, which the log has', pg_temp.name_of('member', 'ws_m', 'owner'), '?:admin');
+insert into public.audit_log (workspace_id, actor_kind, actor_user_id, action) values (pg_temp.id('ws_m'), 'human', pg_temp.id('owner'), 'pairing.code_miss');
+select pg_temp.want('nor by a wrong pairing code of theirs that was put down there', pg_temp.name_of('member', 'ws_m', 'owner'), '?:admin');
+select pg_temp.want('who adds a person can''t say since when they are there', pg_temp.run('authenticated', 'member',
+  $$insert into public.workspace_members (workspace_id, user_id, created_at) values ({ws_m}, {admin}, '1970-01-01')$$), '42501');
 select pg_temp.want('nor the name they go by here', pg_temp.name_of('owner', 'ws', 'owner') || ' ' || pg_temp.name_of('member', 'ws_m', 'owner'), 'Boss Lady:owner ?:admin');
 do $$ begin
   perform public.hub_remove_member(pg_temp.id('owner'), pg_temp.id('ws_m'), pg_temp.id('owner'));

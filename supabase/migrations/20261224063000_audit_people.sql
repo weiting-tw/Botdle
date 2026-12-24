@@ -15,6 +15,8 @@
 -- your address away. Only what people do themselves counts: a message, or an entry
 -- in the log. Leaving, or anything else done to oneself, doesn't: someone who
 -- was added by a stranger must be able to leave without telling who they are.
+-- Nor does a wrong pairing code: hub_pair_lookup puts it in the workspace the
+-- person has been in longest, whichever that is.
 create function public.audit_people(p_workspace_id uuid)
 returns table (user_id uuid, name text, role public.workspace_role)
 language plpgsql
@@ -39,6 +41,7 @@ begin
     ), active as (
       select a.actor_user_id as id from public.audit_log a
        where a.workspace_id = p_workspace_id and a.target_id is distinct from a.actor_user_id::text
+         and a.action <> 'pairing.code_miss'
     )
     select u.id,
            coalesce(wm.display_name,
@@ -53,5 +56,10 @@ end;
 $$;
 revoke all on function public.audit_people(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.audit_people(uuid) to authenticated;
+
+-- Since when someone is a member is not for the one who adds them to say: it
+-- decides which workspace is their first. Everything else can be given as before.
+revoke insert on public.workspace_members from authenticated;
+grant insert (workspace_id, user_id, role, display_name) on public.workspace_members to authenticated;
 
 create index audit_log_workspace_id_idx on public.audit_log (workspace_id, id desc);
