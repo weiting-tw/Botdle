@@ -104,6 +104,7 @@ begin
   d := pg_temp.bot(u, gen, 'd'); e := pg_temp.bot(u, gen, 'e');
   va := pg_temp.bot(v, gen, 'va');     -- v's bot in u's workspace
   u2 := pg_temp.bot(u, gen2, 'u2');    -- u's bot in v's workspace
+  update public.agents set audience = 'members' where id in (va.id, u2.id);   -- the other of the two wakes them
   select id into echo from public.agents where workspace_id = ws and handle = 'echo';
 
   -- 0. Defaults --------------------------------------------------------------

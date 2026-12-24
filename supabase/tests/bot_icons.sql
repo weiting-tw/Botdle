@@ -101,7 +101,15 @@ select pg_temp.want('a file of another workspace is refused', pg_temp.set_icon('
 select pg_temp.want('the bot''s owner sets a picture', pg_temp.set_icon('member', 'scout', pg_temp.f('one')), '-');
 
 -- ---- who sees it ----------------------------------------------------------
-select pg_temp.want('everyone in the workspace is told of it', pg_temp.icon('member2', 'scout'), pg_temp.f('one'));
+select pg_temp.want('a member in no channel with the bot is not told of it', pg_temp.icon('member2', 'scout'), 'null');
+select pg_temp.want('... nor can read the file', pg_temp.file('member2', pg_temp.f('one')), '0');
+insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission)
+select c.workspace_id, c.id, 'human', pg_temp.id(k), 'post' from public.channels c, unnest(array['member', 'member2']) k
+ where c.workspace_id = pg_temp.id('ws') and c.name = 'general';
+insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission)
+select c.workspace_id, c.id, 'agent', pg_temp.id(k), 'post' from public.channels c, unnest(array['scout', 'coder']) k
+ where c.workspace_id = pg_temp.id('ws') and c.name = 'general';
+select pg_temp.want('everyone in a channel with the bot is told of it', pg_temp.icon('member2', 'scout'), pg_temp.f('one'));
 select pg_temp.want('and can read the file', pg_temp.file('member2', pg_temp.f('one')), '1');
 select pg_temp.want('a bot without one has none', pg_temp.icon('member2', 'coder'), 'null');
 select pg_temp.want('someone else sees no bot at all', pg_temp.icon('b_owner', 'scout'), 'null');
