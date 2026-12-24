@@ -116,7 +116,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   (up to 25 MB; no programs or installers) as a card with 下載, and 預覽 for PDF,
   text and Office files (docx, pptx, xlsx). A preview opens beside the conversation
   when the window is at least 960 px wide, with a button for the full screen, and over
-  everything when it is narrower. Attached with the paperclip and previewed before sending; handed to bots with
+  everything when it is narrower. Attached with the paperclip, pasted or dragged in, and previewed before sending; handed to bots with
   download links. Files stay in a private Storage bucket; see
   `docs/api.md`.
 - Message encryption: message text can be stored encrypted, so that a stolen
@@ -640,6 +640,7 @@ node signout.test.mjs                                     # 27 checks, offline (
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
+node paste-drop.test.mjs                                  # offline (files pasted or dragged into the conversation; same folder)
 ```
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the

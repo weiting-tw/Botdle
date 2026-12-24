@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=54";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=55";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -1736,8 +1736,8 @@ function decodeText(bytes, cut) {
 }
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=2", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=2", errors: ["old", "invalid", "big"] },
+  pdf: { src: "pdf-view.html?v=3", errors: ["password", "invalid"] },
+  office: { src: "office-view.html?v=3", errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
@@ -1798,6 +1798,7 @@ function renderFiles() {
   if (opened?.file && !S.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = $("attach-list");
   box.hidden = !S.files.length;
+  if (!S.files.length) say($("attach-said"), () => ""); // sent or taken out
   renderSend();
   const picked = () => S.files.filter((f) => kindOf(storedType(f), f.name) === "image").map((f) => ({ name: f.name, size: f.size, kind: "image", file: f }));
   box.replaceChildren(...S.files.map((f) => {
@@ -1814,17 +1815,136 @@ function renderFiles() {
         onclick: () => { S.files = S.files.filter((x) => x !== f); renderFiles(); } }, "×"));
   }));
 }
-function addFiles(list) {
+// `why`: refusals there already are; one toast says them all, a line each.
+function addFiles(list, refocus = true, why = []) {
+  const added = [];
   for (const f of list) {
     const lim = ATTACH_LIMIT[storedType(f)];
-    if (BLOCKED_EXT.has(extOf(f.name))) { toast(t("file.program", { name: f.name })); continue; }
-    if (!f.size) { toast(t("file.empty", { name: f.name })); continue; }
-    if (f.size > lim) { toast(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
-    if (S.files.length >= 10) { toast(t("file.toomany")); break; }
-    S.files.push(f);
+    if (BLOCKED_EXT.has(extOf(f.name))) { why.push(t("file.program", { name: f.name })); continue; }
+    if (!f.size) { why.push(t("file.empty", { name: f.name })); continue; }
+    if (f.size > lim) { why.push(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
+    if (S.files.length >= 10) { why.push(t("file.toomany")); break; }
+    S.files.push(f); added.push(f.name);
   }
+  if (why.length) toast(why.join("\n"), 3500 + 1500 * (why.length - 1));
   renderFiles();
+  if (!added.length) return;
+  const n = S.files.length;
+  say($("attach-said"), () => t("attach.said", { names: added.join(t("list.comma")), n }));
+  if (refocus) $("body").focus();
 }
+
+// Pasting and dragging files in. Both end in addFiles, like the paperclip.
+const canAttach = () => !!(S.session && !$("app").hidden && S.channelId && !document.querySelector(MODAL) && !layout.drawer);
+const inField = (n) => !!n.closest?.("input:not([type=file]), textarea, select, [contenteditable]:not([contenteditable=false])");
+// The files and the folders of a paste or a drop. Items only last as long as the event.
+function taken(data) {
+  const files = [], folders = [];
+  const items = [...data.items ?? []].filter((i) => i.kind === "file");
+  for (const i of items) {
+    const entry = i.webkitGetAsEntry?.(), f = i.getAsFile();
+    if (entry?.isDirectory) folders.push(entry.name);
+    else if (f) files.push(f);
+  }
+  return { files: items.length ? files : [...data.files ?? []], folders };
+}
+function attach({ files, folders }) {
+  addFiles(files, true, folders.length ? [t("file.folder", { name: folders.join(t("list.comma")) })] : []);
+}
+// A picture the browser made a File of has a made-up name (Firefox 163+: a random one).
+const browserMade = (f) => f.type.startsWith("image/") && (!f.name || /^image(_[0-9a-f]{16})?\.\w+$/i.test(f.name));
+// Those get a name that starts with the time: a tile only shows how a name begins.
+function named(files) {
+  const used = new Set([...S.files, ...files.filter((f) => !browserMade(f))].map((f) => f.name));
+  const d = new Date(), two = (n) => String(n).padStart(2, "0");
+  const at = `${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`, day = `image-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  return files.map((f) => {
+    if (!browserMade(f)) return f;
+    const ext = (SAME_TYPE[f.type] ?? f.type).slice("image/".length).replace(/\+.*/, "").replace("jpeg", "jpg");
+    let name = `${at}-${day}.${ext}`;
+    for (let n = 2; used.has(name); n++) name = `${at}-${n}-${day}.${ext}`;
+    used.add(name);
+    return new File([f], name, { type: f.type, lastModified: f.lastModified });
+  });
+}
+// Excel, Word and web pages put a picture beside the text that was copied: then
+// the text is what is meant. True when the text only says which files these are.
+function onlyTheFiles(data, files) {
+  const text = data.getData("text/plain").trim(); // nbsp is trimmed too
+  if (!text) return true;
+  const names = files.map((f) => f.name);
+  if (text.split(/[\r\n]+/).every((line) => names.includes(line.trim()))) return true;
+  if (text === data.getData("text/uri-list").trim()) return true;
+  const page = new DOMParser().parseFromString(data.getData("text/html"), "text/html"); // read, never put in the page
+  const images = page.querySelectorAll("img");
+  return images.length === 1 && !page.querySelector("table") && !page.body.textContent.trim() && images[0].getAttribute("src") === text;
+}
+document.addEventListener("paste", (e) => {
+  const data = e.clipboardData;
+  if (!data || e.defaultPrevented || !canAttach() || (e.target !== $("body") && inField(e.target))) return;
+  const got = taken(data);
+  if (!got.folders.length && !(got.files.length && (got.files.some((f) => !browserMade(f)) || onlyTheFiles(data, got.files)))) return;
+  e.preventDefault();
+  attach({ ...got, files: named(got.files) });
+});
+// For iOS Safari, which offers no Paste on a text box when there is only a picture.
+$("paste-btn").addEventListener("click", async () => {
+  const channel = S.channelId, files = [];
+  try {
+    for (const item of await navigator.clipboard.read()) { // at once: it needs the press
+      const type = item.types.includes("image/png") ? "image/png" : item.types.find((x) => x.startsWith("image/"));
+      if (type) files.push(new File([await item.getType(type)], "", { type }));
+    }
+  } catch { toast(t("paste.failed")); return; }
+  if (!canAttach() || S.channelId !== channel) return; // gone elsewhere while it was read
+  if (!files.length) { toast(t("paste.none")); return; }
+  addFiles(named(files), !touch);
+});
+// A drag of files from outside: not of something on this page, and not a
+// picture out of another tab, which comes with its HTML.
+let ownDrag = false, leaving = 0;
+function dropNote(on) {
+  const note = $("drop-note");
+  if (note.hidden !== on) return; // only a change, or it flickers
+  if (on) $("drop-text").textContent = t("drop.note", { channel: channelName() });
+  note.hidden = !on;
+}
+function dragGone() {
+  clearTimeout(leaving);
+  dropNote(false);
+  document.body.classList.remove("file-drag");
+}
+function fileDrag(e) {
+  const types = [...e.dataTransfer?.types ?? []];
+  if (ownDrag || !types.includes("Files")) return;
+  clearTimeout(leaving);
+  document.body.classList.add("file-drag"); // the frames let the drag through to here
+  const picture = types.includes("text/html"), here = !picture && $("channel").contains(e.target) && canAttach();
+  dropNote(here);
+  if (picture && inField(e.target)) return;
+  e.preventDefault(); // or the browser opens the file
+  e.dataTransfer.dropEffect = here ? "copy" : "none";
+}
+for (const type of ["dragenter", "dragover"]) document.addEventListener(type, fileDrag);
+document.addEventListener("dragleave", (e) => {
+  if (e.relatedTarget) return; // still on the page: where it went to decides
+  if (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) { dragGone(); return; }
+  clearTimeout(leaving); leaving = setTimeout(dragGone, 600); // old Safari never says where it went
+});
+document.addEventListener("drop", (e) => {
+  const own = ownDrag, types = [...e.dataTransfer?.types ?? []];
+  ownDrag = false;
+  dragGone();
+  if (own || !types.includes("Files")) return;
+  if (types.includes("text/html")) { if (!inField(e.target)) e.preventDefault(); return; }
+  e.preventDefault();
+  if ($("channel").contains(e.target) && canAttach()) attach(taken(e.dataTransfer));
+});
+document.addEventListener("dragstart", (e) => { ownDrag = !e.defaultPrevented; });
+document.addEventListener("dragend", () => { ownDrag = false; dragGone(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") dragGone(); });
+// None come during a drag, so one of these says it is over.
+document.addEventListener("pointermove", () => { ownDrag = false; if (document.body.classList.contains("file-drag")) dragGone(); });
 function renderConnectChannels() {
   const box = $("connect-channels");
   const had = box.children.length > 0;
@@ -2311,7 +2431,7 @@ async function send(e) {
     if (S.channelId === channel_id) S.at = null; // the new message is among the latest
     refreshSoon();
   } catch (err) {
-    $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = files; renderFiles();
+    $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = [...files, ...S.files]; renderFiles(); // with what was added meanwhile
     toast(t("send.failed", { why: friendly(err) }));
   } finally {
     S.sending = false; btn.disabled = false; say(btn, () => t("send")); btn.classList.remove("busy"); renderSend();
@@ -2610,7 +2730,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=54").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=55").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2753,7 +2873,10 @@ $("login-paste").addEventListener("submit", async (e) => {
 });
 $("signout").addEventListener("click", () => sb.auth.signOut());
 $("composer").addEventListener("submit", send);
-$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files], !touch); e.target.value = ""; });
+// A finger has no drag, and focusing the box would bring up its keyboard.
+$("paste-btn").hidden = !(touch && navigator.clipboard?.read);
+if (touch) { $("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); $("attach-btn").title = t("attach.title.touch"); }
 $("viewer-close").addEventListener("click", shutViewer);
 $("viewer-full").addEventListener("click", () => { opened.full = !opened.full; placeViewer(); $("viewer-full").focus(); });
 $("viewer").addEventListener("close", closeViewer);
