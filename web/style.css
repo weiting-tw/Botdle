@@ -436,6 +436,9 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .bot-hero .pill { margin: 0 6px 4px 0; }
 .section { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .section h3 { margin: 0; font-size: 15px; }
+.brief { display: grid; gap: 8px; margin: 0; }
+.brief dt { color: var(--muted); font-size: 13px; }
+.brief dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .conn { display: flex; align-items: center; gap: 12px; }
 .conn > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .conn button { flex: none; } .conn .muted span { display: block; }
@@ -444,7 +447,16 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .member { display: flex; align-items: center; gap: 12px; min-height: 56px; }
 .member .bot-text { flex: 1; min-width: 0; line-height: 1.35; }
 .member .bot-text span { display: block; font-size: 13px; color: var(--muted); }
-#channel-bots { display: grid; } #channel-bots h3, #channel-settings h3 { margin: 0; font-size: 15px; } #channel-bots h3:not(:first-child) { margin-top: 12px; }
+#channel-brief { display: grid; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--line); } #channel-brief:empty { display: none; }
+#channel-brief button { justify-self: start; } #channel-brief p { margin: 0; } #channel-brief label { display: grid; gap: 6px; }
+.member-more { display: grid; gap: 6px; margin: 0 0 12px 52px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.member-more:empty { display: none; }
+.facts { color: var(--muted); }
+.source { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.source.claim { border-style: dashed; }
+label.duty-line { display: grid; gap: 6px; }
+.duty-line .source { justify-self: start; }
+#channel-bots { display: grid; } #channel-brief h3, #channel-bots h3, #channel-settings h3 { margin: 0; font-size: 15px; } #channel-bots h3:not(:first-child) { margin-top: 12px; }
 #channel-settings { display: grid; gap: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper button { width: 48px; padding: 0; font-size: 20px; }
