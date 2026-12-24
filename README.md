@@ -659,7 +659,7 @@ python3 connector/tests/test_install.py                   # 62 checks, offline (
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
-npm install playwright && npx playwright install && node browser.mjs   # 91 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
+npm install playwright && npx playwright install && node browser.mjs   # 127 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
