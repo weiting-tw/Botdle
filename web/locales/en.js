@@ -406,6 +406,7 @@ export default {
     "icon.unreadable": "This browser can't open the picture. Try it as a PNG or JPEG",
     "me.none": "Set your name",
     "me.title": "Account and settings",
+    "me.mail": "Signed in with this e-mail",
     "me.label": "Name in this workspace",
     "me.prefs": "Preferences (this device only)",
     "me.placeholder": "What people call you",

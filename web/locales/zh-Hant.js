@@ -406,6 +406,7 @@ export default {
     "icon.unreadable": "這個瀏覽器打不開這張圖片，換成 PNG 或 JPEG 再試一次",
     "me.none": "設定你的名字",
     "me.title": "帳號與設定",
+    "me.mail": "登入用的電子郵件",
     "me.label": "在這個工作區的名字",
     "me.prefs": "偏好設定（只影響這台裝置）",
     "me.placeholder": "大家怎麼叫你",

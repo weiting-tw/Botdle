@@ -231,7 +231,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
 #me .person { color: var(--ink); font-size: 15px; }
 #me .me-who { flex: 1; min-width: 0; }
-.me-who b, .me-who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #me .i { width: 18px; height: 18px; color: var(--on-ink-2); }
 #me b { font-size: 14px; color: var(--on-ink); } #me b.none { color: #aab4ff; font-weight: 550; }
 #scrim { display: none; }
@@ -464,12 +464,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* ---- composer ---- */
 #composer { flex: none; padding: 8px max(28px, calc((100% - 800px) / 2)) max(16px, env(safe-area-inset-bottom)); }
 #composer-top { display: flex; align-items: center; gap: 8px; }
-#mention-chips.more { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
-#mention-chips { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px 0 8px; margin: 0 -4px; padding-inline: 4px; }
+/* Paler at an edge that hides more; the name under it can still be read. */
+#mention-chips { --l: 0px; --r: 0px; --fade: linear-gradient(90deg, rgba(0, 0, 0, .35), #000 var(--l), #000 calc(100% - var(--r)), rgba(0, 0, 0, .35)); -webkit-mask: var(--fade); mask: var(--fade); }
+#mention-chips.more { --r: 24px; } #mention-chips.before { --l: 24px; }
+#mention-chips { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 5px; margin: 0 -5px; scroll-padding-inline: 28px; } /* 5px: the focus ring */
 #mention-chips:empty { display: none; }
-#mention-chips button { position: relative; flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 8px; font-size: 14px; border-radius: 99px; }
-#mention-chips .face { --s: 24px; }
-#mention-chips .all-chip { padding: 0 14px; }
+#mention-chips button { position: relative; flex: none; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px 0 8px; font-size: 14px; white-space: nowrap; border-radius: 99px; }
+#mention-chips .face { --s: 20px; }
+#mention-chips .all-chip { padding: 0 12px; }
+@media (pointer: coarse) { #mention-chips button { min-height: 40px; } #mention-chips .face { --s: 24px; } }
 #all-note { padding: 0 8px 8px; }
 #reply-to { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding-left: 14px; border-radius: var(--r); background: var(--mist); color: var(--muted); font-size: 14px; line-height: 1.4; }
 #reply-to > div { flex: 1; min-width: 0; padding: 6px 0; }
@@ -731,6 +734,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 }
 
 /* ---- account and settings ---- */
+#me-account { margin: 0 0 12px; overflow-wrap: anywhere; } #me-account > span { display: block; }
 #me-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px 8px; }
 #me-form input { display: block; }
 #me-save { height: 48px; }

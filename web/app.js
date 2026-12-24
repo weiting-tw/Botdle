@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=82";
+import { createClient } from "./supabase.js?v=83";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=82";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=82";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=83";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=83";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -592,7 +592,10 @@ async function loadPlan() {
   try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
   if (S.session?.user.id === id) { S.plan = plan; renderPlan(); renderPlanSheet(); }
 }
-function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); sayHi("bot-body"); }
+function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); fromTop("bot-body"); loadGuard(); sayHi("bot-body"); }
+// The browser keeps how far a closed window was scrolled, emptied or not. Only
+// once it is shown again can that be undone.
+function fromTop(id) { $(id).scrollTop = 0; }
 // The bot whose card was opened says hello (or sleeps on, when it is not connected).
 function sayHi(id) { setTimeout(() => { const f = $(id).querySelector(".bot-hero .face"); if (!f) return; hop(f); smile(f.dataset.bot); }, 260); }
 // Everything about one bot: how it is, what to do about it, and managing it.
@@ -717,7 +720,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=82"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=83"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -856,7 +859,7 @@ let cardWhy = null; // why what the hub knows of it could not be read
 async function openBotCard(id) {
   S.cardId = id; cardWhy = null;
   $("bot-card-body").replaceChildren();
-  renderBotCard(); openSheet("bot-card"); sayHi("bot-card-body");
+  renderBotCard(); openSheet("bot-card"); fromTop("bot-card-body"); sayHi("bot-card-body");
   try { await loadAbout(); } catch (err) { cardWhy = friendly(err); }
   if (S.cardId === id) renderBotCard();
 }
@@ -1166,11 +1169,21 @@ function renderAllNote() {
   const n = here.length - only.length;
   note.textContent = t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
 }
-// Fade the right edge while there are more bots to swipe to.
+// Fade the edges while there are more bots to swipe to.
 function chipsEdge() {
   const c = $("mention-chips");
+  c.classList.toggle("before", c.scrollLeft > 8);
   c.classList.toggle("more", c.scrollWidth - c.scrollLeft - c.clientWidth > 8);
 }
+// A mouse wheel that only goes up and down moves the row too.
+function chipsWheel(e) {
+  if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  const c = $("mention-chips"), was = c.scrollLeft;
+  c.scrollLeft += e.deltaY * (e.deltaMode ? 40 : 1); // some count lines
+  if (c.scrollLeft !== was) e.preventDefault();
+}
+// Only for the keyboard: a press must not move the chip from under the pointer.
+function chipSeen(e) { if (e.target.matches(":focus-visible")) e.target.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 // The box grows with its text; browsers without field-sizing need a hand.
 const growsAlone = !!globalThis.CSS?.supports?.("field-sizing", "content");
 function fitBody() {
@@ -3777,7 +3790,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=82").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=83").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -4056,6 +4069,8 @@ function scrolled() {
 }
 $("messages").addEventListener("scroll", scrolled);
 $("mention-chips").addEventListener("scroll", chipsEdge);
+$("mention-chips").addEventListener("wheel", chipsWheel, { passive: false });
+$("mention-chips").addEventListener("focusin", chipSeen);
 if (globalThis.ResizeObserver) {
   new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(); else scrolled(); }).observe($("messages"), { box: "border-box" });
   new ResizeObserver(chipsEdge).observe($("mention-chips"));
