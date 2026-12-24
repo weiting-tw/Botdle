@@ -66,7 +66,7 @@
       <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title">
         <span id="me-face" class="person" aria-hidden="true"></span>
         <span class="me-who"><b id="me-name"></b><span id="me-mail"></span></span>
-        <span id="me-mute" class="i i-mute" role="img" data-i18n-label="sound.muted" hidden></span>
+        <span id="me-mute" class="i i-mute" role="img" data-i18n-label="sound.muted" data-i18n-title="sound.muted" hidden></span>
         <span class="i i-next" aria-hidden="true"></span>
       </button>
     </div>
@@ -267,7 +267,7 @@
         <label class="pref"><span data-i18n="sound.label"></span><input id="sound" type="checkbox" role="switch" autocomplete="off"></label>
       </div>
     </section>
-    <button id="signout" type="button" class="danger wide" data-i18n="side.signout" hidden></button>
+    <div id="me-out"><button id="signout" type="button" class="danger wide" data-i18n="side.signout" hidden></button></div>
   </div>
 </dialog>
 

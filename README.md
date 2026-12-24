@@ -639,7 +639,7 @@ node scroll.test.mjs                                            # 25 checks: a l
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
-node account.test.mjs                                          # 32 checks: the account row and its window: name, language, sound, sign out
+node account.test.mjs                                          # 35 checks: the account row and its window: name, language, sound, sign out
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it

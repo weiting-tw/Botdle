@@ -195,8 +195,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-ink-2); font-size: 14px; }
 #side-scroll .side-add { height: 44px; color: #aab4ff; border-radius: 10px; }
 #side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
-#me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
-#me .person { width: 32px; height: 32px; color: var(--ink); font-size: 14px; }
+#me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
+#me .person { color: var(--ink); font-size: 15px; }
 #me .me-who { flex: 1; min-width: 0; }
 .me-who b, .me-who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #me .i { width: 18px; height: 18px; color: var(--on-ink-2); }
@@ -497,8 +497,10 @@ label.duty-line { display: grid; gap: 6px; }
 .stepper button { width: 48px; padding: 0; font-size: 20px; }
 .stepper input { width: 4.4em; text-align: center; -moz-appearance: textfield; appearance: textfield; }
 .stepper input::-webkit-inner-spin-button { display: none; }
-#audit-open { flex: none; display: flex; align-items: center; gap: 8px; justify-self: start; min-height: 44px; margin: 4px 10px 0; padding: 0 10px; } #audit-open[hidden] { display: none; }
-#sidebar #audit-open { color: var(--on-ink-2); } #audit-open .i { width: 18px; height: 18px; flex: none; }
+#audit-open { flex: none; display: flex; align-items: center; min-height: 44px; margin: 4px 10px 0; padding: 0 10px; }
+#sidebar #audit-open { color: #dcddec; } #audit-open .i { width: 18px; height: 18px; flex: none; }
+/* The rows above the account line up with it: their icons under the faces, their words under the names. */
+#sidebar :is(#audit-open, .install) { gap: 12px; font-weight: 450; } #sidebar :is(#audit-open, .install) .i { margin: 0 9px; }
 #audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
 #audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
 #audit-list { list-style: none; margin: 0; padding: 0; } #audit-list > li { padding: 12px 0; border-top: 1px solid var(--line); }
@@ -608,7 +610,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #me-form input { display: block; }
 #me-save { height: 48px; }
 #me-form > p { grid-column: 1 / -1; }
-#me-prefs { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+#me-prefs, #me-out { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 #me-prefs h3 { margin: 0 0 10px; font-size: 14px; font-weight: 550; }
 .pref-box { border: 1px solid var(--line); border-radius: var(--r); }
 .pref { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 14px; cursor: pointer; }
@@ -619,12 +621,13 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #sound::before { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 99px; background: #fff; transition: transform .15s ease; }
 #sound:checked { border-color: var(--accent); background: var(--accent); }
 #sound:checked::before { transform: translateX(20px); }
-#sound:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
 @media (forced-colors: active) {
   #sound { border-color: ButtonText; background: Canvas; } #sound::before { background: ButtonText; }
   #sound:checked { border-color: Highlight; background: Highlight; } #sound:checked::before { background: HighlightText; }
 }
-#signout { margin-top: 28px; }
+#signout { background: var(--paper); border-color: var(--edge); }
+@media (hover: hover) { #signout:hover { background: var(--mist); } } /* a phone would keep it after the press */
+#me-sheet :is(button, #sound):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* ---- a narrow conversation: on a phone, or with a file beside it ---- */
 @container channel (max-width: 639px) {

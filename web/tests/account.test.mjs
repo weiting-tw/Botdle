@@ -102,7 +102,11 @@ $("me").click(); // as in Safari, a press does not focus the button by itself
 check("pressing the row opens the window", $("me-sheet").open && $("me-title").textContent === "帳號與設定", $("me-title").textContent);
 check("the row has the focus before the window is opened, so that it is given back", focused.join() === "me-sheet,me", JSON.stringify(focused));
 const body = $("me-sheet").querySelector(".sheet-body");
-check("in this order: your name, preferences, sign out", [...body.children].map((n) => n.id).join() === "me-form,me-prefs,signout", [...body.children].map((n) => n.id).join());
+const zones = [...body.children].map((n) => `${n.localName}#${n.id}`).join();
+check("three zones, in this order: your name, preferences, sign out", zones === "form#me-form,section#me-prefs,div#me-out", zones);
+check("the last zone holds only sign out", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "button#signout", $("me-out").innerHTML);
+const help = () => $("me-form").querySelector(".help")?.textContent;
+check("under your name, who sees it", help() === "其他人與 bot 會看到（舊訊息也會更新）。留空則顯示「成員」。", help());
 check("only the name is in the form", [...$("me-form").querySelectorAll("input, select, textarea")].map((n) => n.id).join() === "me-input" && [...$("me-form").querySelectorAll("button")].map((n) => n.id).join() === "me-save" && $("me-input").value === "weiting", $("me-form").innerHTML);
 const sound = $("sound"), pick = () => $("me-prefs").querySelector("select[data-lang]");
 check("preferences has the language and the sound switch", $("me-prefs").contains(sound) && sound.type === "checkbox" && sound.getAttribute("role") === "switch" && !!pick() && $("me-prefs").getAttribute("aria-labelledby") === "me-prefs-title" && $("me-prefs-title").textContent.includes("偏好設定"), $("me-prefs").innerHTML);
@@ -117,19 +121,22 @@ $("me-form").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: tr
 const inChinese = $("me-msg").textContent;
 change(pick(), "en"); await wait(50);
 check("picking a language changes the page at once", $("me-title").textContent === "Account and settings" && d.documentElement.lang === "en", `${$("me-title").textContent} ${d.documentElement.lang}`);
+check("and so is who sees your name", help() === "Other people and bots see it (old messages update too). Leave it empty to show “Member”.", help());
 check("and it is kept on this device", stored("botdle.lang") === "en" && pick().value === "en");
 check("the window stays open, with what was typed", $("me-sheet").open && $("me-input").value === "Boss", $("me-input").value);
 check("an error that is shown changes language too", /[\u3000-\u9fff]/.test(inChinese) && $("me-msg").textContent && !/[\u3000-\u9fff]/.test($("me-msg").textContent), `${inChinese} -> ${$("me-msg").textContent}`);
 
 // --- the sound
+const muted = () => [$("me-mute").getAttribute("aria-label"), $("me-mute").getAttribute("title")];
+const says = (words) => muted().every((x) => x === words);
 const ring = async () => { later += 10000; const before = started; w.dispatchEvent(new w.Event("botdle:message")); await wait(5); return started - before; };
 check("the switch is on, and a new message makes a sound", sound.checked && (await ring()) === 1);
 later += 10000; let before = started;
 sound.click(); await wait(5);
 check("switched off: stored, without a sound", !sound.checked && stored("botdle.sound") === "off" && started === before, stored("botdle.sound"));
-check("the row says that sound is off", !$("me-mute").hidden && $("me-mute").getAttribute("aria-label") === "Sound is off", $("me-mute").getAttribute("aria-label"));
+check("the row says that sound is off", !$("me-mute").hidden && says("New message sound is off"), muted().join(" | "));
 change(pick(), "zh-Hant");
-check("in the language of the page", $("me-mute").getAttribute("aria-label") === "提示音已關閉", $("me-mute").getAttribute("aria-label"));
+check("in the language of the page", says("新訊息提示音已關閉"), muted().join(" | "));
 check("a new message then makes no sound", (await ring()) === 0);
 later += 10000; before = started;
 sound.click(); await wait(5);
@@ -161,7 +168,7 @@ two.w.localStorage.setItem("botdle.lang", "en");
 await import(path.join(two.at, "i18n.js"));
 await import(path.join(two.at, "sound.js"));
 const on2 = two.w.document.getElementById("sound"), mark = two.w.document.getElementById("me-mute");
-check("loaded with sound off: the switch is off and the mark shows", !on2.checked && !mark.hidden && mark.getAttribute("aria-label") === "Sound is off", `${on2.checked} ${mark.hidden}`);
+check("loaded with sound off: the switch is off and the mark shows", !on2.checked && !mark.hidden && mark.getAttribute("aria-label") === "New message sound is off" && mark.getAttribute("title") === "New message sound is off", `${on2.checked} ${mark.hidden}`);
 on2.click();
 check("and the switch turns it on", on2.checked && mark.hidden && two.w.localStorage.getItem("botdle.sound") === null);
 

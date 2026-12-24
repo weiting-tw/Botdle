@@ -53,6 +53,7 @@ const T = {
     last_poll_at: new Date().toISOString(), last_heartbeat_at: new Date().toISOString(), observed_poll_interval_seconds: 3600 })),
   channel_members: [1, 2].map((i) => ({ id: `cm${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1" })),
   messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "me" }],
 };
 for (let i = 0; i < 12; i++) T.messages.push(msg(i % 2 ? "a1" : ME, `old ${i}`));
 T.messages.push(msg("a1", "in dev", { channel_id: "ch2" }));
@@ -218,7 +219,7 @@ later = 5500; ring(); check("a later one: again", started === 2, started);
 const button = d.getElementById("sound"), mark = d.getElementById("me-mute"), shown = () => `${button.checked} ${mark.hidden}`;
 check("the switch says that it is on", button.checked && mark.hidden && button.closest("label").textContent.includes("新訊息提示音"), shown());
 button.click(); later += 5500; ring();
-check("switched off: it says so and stays quiet", !button.checked && !mark.hidden && mark.classList.contains("i-mute") && mark.getAttribute("aria-label") === "提示音已關閉" && started === 2, shown());
+check("switched off: it says so and stays quiet", !button.checked && !mark.hidden && mark.classList.contains("i-mute") && mark.getAttribute("aria-label") === "新訊息提示音已關閉" && mark.getAttribute("title") === "新訊息提示音已關閉" && started === 2, shown());
 check("and is remembered on this device", localStorage.getItem("botdle.sound") === "off");
 button.click();
 check("switched on: you hear it at once", button.checked && mark.hidden && started === 3 && localStorage.getItem("botdle.sound") === null, started);
