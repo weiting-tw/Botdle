@@ -14,6 +14,8 @@
 --     ran out, the first program may have the event all the same, its ACK lost.
 --   * nobody registered since. A program that read the cursor from the saved
 --     state registers before its first poll.
+-- And the message's number has to be past the cursor: one that comes late, after a
+-- newer one, doesn't move the cursor of the program that gets it.
 -- In every other case the lease holds as before: after a start or restart until
 -- the next message, after a message that had to wait for its lease, `listen` (each one is a new program), and cursor 0, which is
 -- what MCP bots always send.
@@ -49,13 +51,13 @@ begin
                             and p.handed_at > coalesce(c.registered_at, ''-infinity''));'),
       (3, 'public.hub_poll(text, bigint, integer, boolean)'::regprocedure,
        'select d.id from public.delivery_events d',
-       'select d.id, coalesce(sole and d.handed_cursor = cur, false) as unreceived, d.handed_at as before from public.delivery_events d'),
+       'select d.id, coalesce(sole and d.event_seq > cur and d.handed_cursor = cur, false) as unreceived, d.handed_at as before from public.delivery_events d'),
       (4, 'public.hub_poll(text, bigint, integer, boolean)'::regprocedure,
        'and (d.leased_until is null or d.leased_until < now())
       and (d.next_attempt_at is null or d.next_attempt_at <= now())',
        'and ((d.leased_until is null or d.leased_until < now())
            and (d.next_attempt_at is null or d.next_attempt_at <= now())
-           or sole and d.handed_cursor = cur and d.attempt between 1 and 3
+           or sole and d.event_seq > cur and d.handed_cursor = cur and d.attempt between 1 and 3
               and d.handed_at <= now() - interval ''3 seconds'')'),
       (5, 'public.hub_poll(text, bigint, integer, boolean)'::regprocedure,
        'set attempt = d.attempt + 1,',

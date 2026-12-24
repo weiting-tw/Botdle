@@ -232,6 +232,20 @@ begin
     failures := failures || pg_temp.miss(way || ' 7 after 4 s', pg_temp.poll(way, tok, p.cur), '');
     perform pg_temp.age(conn, '58 seconds');
     failures := failures || pg_temp.miss(way || ' 7 after 62 s', pg_temp.poll(way, tok, p.cur), 'B:2');
+
+    -- 8. B is lost, C arrives and moves the cursor past B. B then comes late: the
+    -- cursor stays where it is, so asking from there again says nothing about B.
+    p := pg_temp.prime(way, tok, conn);
+    c_msg := pg_temp.say('C');
+    failures := failures || pg_temp.miss(way || ' 8 setup', p.got || ' ' || pg_temp.poll(way, tok, p.cur), 'A0:1 A:1 B:1 C:1');
+    perform pg_temp.ack(way, tok, c_msg);
+    next_cur := (pg_temp.ev(c_msg)).event_seq;
+    perform pg_temp.age(conn, '62 seconds');
+    failures := failures || pg_temp.miss(way || ' 8 B late', pg_temp.poll(way, tok, next_cur), 'B:2');
+    perform pg_temp.age(conn, '4 seconds');
+    failures := failures || pg_temp.miss(way || ' 8 after 4 s', pg_temp.poll(way, tok, next_cur), '');
+    perform pg_temp.age(conn, '62 seconds');
+    failures := failures || pg_temp.miss(way || ' 8 after its lease', pg_temp.poll(way, tok, next_cur), 'B:3');
   end loop;
 
   checks := cardinality(failures);

@@ -410,7 +410,8 @@ One exception to the lease, for an answer that got lost on the way: a poll with
 the same `cursor` as the one that got an event, 3 s or more later, gets it again
 (attempt + 1). That holds only when no program registered since the event with
 that number was handed out, that event didn't have to wait for its own lease, and
-for the first 3 deliveries; never with cursor 0.
+for the first 3 deliveries; never with cursor 0. Nor for an event with a number
+up to `cursor`, which came late: getting it doesn't move the cursor.
 If you write a connector: ACK, then keep `next_cursor`, then poll, and never
 poll with the old cursor while you still hold an event you haven't ACKed.
 
