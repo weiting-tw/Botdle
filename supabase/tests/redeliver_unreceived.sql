@@ -132,7 +132,8 @@ begin
     perform pg_temp.age(conn, '4 seconds');
     failures := failures || pg_temp.miss(way || ' 2 after 4 s', pg_temp.poll(way, tok, next_cur), 'C:2');
 
-    -- Nor does one that had to wait for its lease: D, lost at C's cursor.
+    -- One that had to wait for its lease does: C went to another program (cursor
+    -- 0), and the first may have it too. So D, at C's cursor, may be in work.
     perform pg_temp.age(conn, '80 seconds');
     failures := failures || pg_temp.miss(way || ' 2 lease ended', pg_temp.poll(way, tok, 0), 'C:3');
     perform pg_temp.ack(way, tok, c_msg);
@@ -140,7 +141,14 @@ begin
     d_msg := pg_temp.say('D');
     failures := failures || pg_temp.miss(way || ' 2 D', pg_temp.poll(way, tok, next_cur), 'D:1');
     perform pg_temp.age(conn, '4 seconds');
-    failures := failures || pg_temp.miss(way || ' 2 D after 4 s', pg_temp.poll(way, tok, next_cur), 'D:2');
+    failures := failures || pg_temp.miss(way || ' 2 D after 4 s', pg_temp.poll(way, tok, next_cur), '');
+    -- The next message, handed out once, brings the trust back.
+    perform pg_temp.ack(way, tok, d_msg);
+    next_cur := (pg_temp.ev(d_msg)).event_seq;
+    c_msg := pg_temp.say('E');
+    failures := failures || pg_temp.miss(way || ' 2 E', pg_temp.poll(way, tok, next_cur), 'E:1');
+    perform pg_temp.age(conn, '4 seconds');
+    failures := failures || pg_temp.miss(way || ' 2 E after 4 s', pg_temp.poll(way, tok, next_cur), 'E:2');
 
     -- A bot that has not registered since registered_at is there is trusted.
     p := pg_temp.prime(way, tok, conn, false);
