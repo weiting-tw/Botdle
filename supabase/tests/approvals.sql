@@ -138,6 +138,10 @@ begin
     pg_temp.as_user(u, format('update public.approvals set status = ''approved'' where id = %L returning status', a->>'approval_id')), '42501');
   perform pg_temp.want('signed-in people cannot call the function itself',
     pg_temp.as_user(u, format('select public.hub_decide_approval(%L, %L, ''approved'', null)::text', u, a->>'approval_id')), '42501');
+  perform pg_temp.want('nor may they, or anyone without a sign-in, run any of the four', (
+    select count(*)::text from pg_proc f, unnest(array['anon', 'authenticated']) r
+     where f.pronamespace = 'public'::regnamespace and has_function_privilege(r, f.oid, 'execute')
+       and f.proname in ('hub_request_approval', 'hub_approval', 'hub_cancel_approval', 'hub_decide_approval')), '0');
   perform pg_temp.want('after all that it is still open', pg_temp.status(a), 'pending');
 
   -- 3. A decision and its event ----------------------------------------------

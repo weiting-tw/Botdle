@@ -63,17 +63,6 @@ as $$
                     or (c.visibility = 'public' and cm.permission is null)))));
 $$;
 
--- Only ever asked about a signed-in person: no function takes a bot here.
-create function private.may_decide_approval(p_user_id uuid, a public.approvals)
-returns boolean
-language sql
-stable
-set search_path = ''
-as $$
-  select private.has_workspace_role(p_user_id, a.workspace_id, 'admin')
-      or (p_user_id = any(a.approver_ids) and private.person_in_channel(p_user_id, a.channel_id, false));
-$$;
-
 -- ---------------------------------------------------------------------------
 -- 3. What is told about one
 -- ---------------------------------------------------------------------------
@@ -134,12 +123,12 @@ as $$
 $$;
 
 revoke all on function
-  private.person_in_channel(uuid, uuid, boolean), private.may_decide_approval(uuid, public.approvals),
+  private.person_in_channel(uuid, uuid, boolean),
   private.approval_note(public.approvals), private.approval_json(public.approvals), private.approval_result(uuid),
   public.approval_note(public.approvals)
 from public, anon, authenticated, service_role;
 grant execute on function
-  private.person_in_channel(uuid, uuid, boolean), private.may_decide_approval(uuid, public.approvals),
+  private.person_in_channel(uuid, uuid, boolean),
   private.approval_json(public.approvals), private.approval_result(uuid)
 to service_role;
 grant execute on function private.approval_note(public.approvals) to authenticated, service_role;
@@ -349,7 +338,8 @@ begin
   if a.id is null or not private.person_in_channel(p_user_id, a.channel_id, false) then
     raise exception 'approval request not found' using errcode = 'P0002';
   end if;
-  if not private.may_decide_approval(p_user_id, a) then
+  -- Always a signed-in person: the function takes no bot.
+  if not (private.has_workspace_role(p_user_id, a.workspace_id, 'admin') or p_user_id = any(a.approver_ids)) then
     raise exception 'only a workspace owner or admin, or someone the request names, may decide it' using errcode = '42501';
   end if;
 
