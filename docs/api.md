@@ -325,7 +325,8 @@ web page's channel settings do); others get no row, or 42501. Each change is in
 
 `POST /owner/bootstrap`, `/owner/pair/lookup {user_code}`,
 `/owner/pair/approve {user_code, workspace_id, handle, display_name, channel_ids}`,
-`/owner/pair/cancel {user_code}`, `/owner/connectors/{id}/revoke {reason}`,
+`/owner/pair/cancel {user_code}` (these three share a limit: after 10 wrong
+codes in 10 minutes they answer 429, for a right code too), `/owner/connectors/{id}/revoke {reason}`,
 `/owner/agents/{id}/delete` (delete a bot that is revoked or never connected:
 409 while it is still connected, 403 outside your workspace; its messages stay,
 its codes are cancelled, it leaves every channel and its handle is free again),
