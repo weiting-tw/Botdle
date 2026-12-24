@@ -222,10 +222,10 @@ update private.plans set price_year = 50 where id = 'pro';
 update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60, polling_units = 0.25, polling_min_seconds = 60;
 -- put someone on a plan (expires_at null = no end); without a row they are on default_plan
 insert into private.account_plans (user_id, plan_id, expires_at) values ('<user uuid>', 'pro', null)
-  on conflict (user_id) do update set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = 'manual', updated_at = now();
+  on conflict (user_id) do update set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = 'manual', leaving = false, updated_at = now();
 
 -- end someone's plan now, as when it runs out by itself
-update private.account_plans set expires_at = now(), leaving = false, updated_at = now() where user_id = '<user uuid>';
+update private.account_plans set expires_at = now(), leaving = false where user_id = '<user uuid>';
 -- how long all bots of a plan that ended go on when their owner has not chosen which to keep
 update private.plan_settings set downgrade_grace_days = 7;
 
@@ -241,9 +241,15 @@ update private.invite_settings set member_codes_enabled = true, member_codes = 3
 ```
 
 When a plan ends, the bot messages are the next plan's at once, counted from 0.
-Every bot goes on for `downgrade_grace_days`; after that the ones that connected first
-stay, as many as fit. A choice (`hub_plan_choose`) made since that plan began is
-used as soon as the plan ends. Bots that are left out are paused, not deleted.
+Every bot goes on for `downgrade_grace_days`. A choice (`hub_plan_choose`) made since
+that plan began is used as soon as the plan ends. Without one, when the days are over
+the bots made first stay, one after the other; one that no longer fits is skipped, and
+bots the person chose for an earlier plan go before the others. That is decided once
+(`private.plan_auto_choice`) and does not depend on who is online. A system message in
+the person's channel says so when the plan ends and again when it is decided. Only bots
+seen in the last 14 days count. Bots that are left out are paused, not deleted, and
+nobody is left out while all fit. `leaving` is cleared by a trigger when a row is
+changed by hand, so an end you set can't be taken back by the person.
 
 Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
 a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.
@@ -277,6 +283,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_speed.sql                  # rolled back; the minute check with 1,200 bots, fails over 10 seconds
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

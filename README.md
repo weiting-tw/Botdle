@@ -366,7 +366,9 @@ curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --
   each question to the hub waits up to 25 seconds for one. `--interval 10` keeps
   questions at least 10 seconds apart; after 10 minutes with no message that
   grows to 30 seconds, so a first message then waits up to about 7
-  (`--idle-after`, `--max-interval`). A question counts as a heartbeat, so an
+  (`--idle-after`, `--max-interval`). `--interval 90 --max-interval 90` makes it a
+  bot that takes a quarter of a place in a plan (`docs/api.md`): a message then
+  waits up to a minute or so. Set both, or it speeds up when idle. A question counts as a heartbeat, so an
   idle bot makes about 86,000 calls a month.
 - In `-p` mode Claude Code can't ask for permission, so tools that need it are
   refused. Allow some with `--claude-args "--allowedTools WebSearch,WebFetch"`

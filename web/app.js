@@ -420,8 +420,10 @@ function renderPlan() {
 // What the person has to know in time: more bots than their plan will have room
 // for (2 weeks ahead), or the end of the introductory price they pay (30 days).
 function planNote(p) {
-  const { from, made } = p.choice, own = p.plans.find((x) => x.id === p.plan);
-  if (!made && tooMany(p) && !(from && daysTo(from) > 14)) return t(from ? "plan.note.choose.from" : "plan.note.choose", { n: roomFor(p), date: from && planDay(from) });
+  const { from, made, auto_from: auto } = p.choice, own = p.plans.find((x) => x.id === p.plan);
+  if (!made && tooMany(p) && !(from && daysTo(from) > 14)) {
+    return [t(from ? "plan.note.choose.from" : "plan.note.choose", { n: roomFor(p), date: from && planDay(from) }), auto && t("plan.note.auto", { date: planDay(auto) })].filter(Boolean).join("");
+  }
   if (p.source === "manual" && !p.expires_at && own && introOn(own) && own.intro_until && daysTo(own.intro_until) <= 30) {
     return t("plan.note.price", { name: own.name, date: planDay(own.intro_until), price: money(own, own.intro_price_month), regular: money(own, own.price_month), free: freeName(p) });
   }
@@ -433,7 +435,7 @@ function renderPlanSheet() {
   const p = planNow();
   if (!p) { $("plan-body").replaceChildren(); closeSheet("plan-sheet"); return; }
   if (!$("plan-sheet").open) return;
-  const own = p.plans.find((x) => x.id === p.plan), { bots, units, from, made } = p.choice;
+  const own = p.plans.find((x) => x.id === p.plan), { bots, units, from, made, auto_from: auto } = p.choice;
   const box = [el("div", {}, el("b", {}, t("plan.mine", { name: planName(p.plan) })),
     p.expires_at ? el("div", {}, t("plan.ends", { date: planDay(p.expires_at), free: freeName(p) })) : null,
     el("div", { class: "muted small" }, t("plan.used", { n: p.bot_messages.used, limit: own?.bot_messages_per_month })))];
@@ -448,7 +450,7 @@ function renderPlanSheet() {
     };
     count();
     box.push(el("fieldset", {}, el("legend", {}, t("plan.keep.title")),
-      el("p", { class: "help" }, t(from ? "plan.keep.from" : "plan.keep.now", { n: roomFor(p), date: from && planDay(from) })),
+      el("p", { class: "help" }, t(from ? "plan.keep.from" : "plan.keep.now", { n: roomFor(p), date: from && planDay(from) }), auto ? t("plan.keep.auto", { date: planDay(auto) }) : null),
       el("div", { class: "picks" }, bots.map((b) => el("label", {}, el("input", { type: "checkbox", value: b.agent_id, checked: keep.has(b.agent_id),
         onchange: (e) => { if (e.target.checked) keep.add(b.agent_id); else keep.delete(b.agent_id); count(); } }),
       el("span", {}, `${b.display_name} @${b.handle}`, Number(b.units) !== 1 ? el("small", { class: "muted" }, ` ${t("plan.keep.takes", { n: Number(b.units) })}`) : null)))),
@@ -1145,12 +1147,13 @@ const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind 
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
 const NOTICE = { bot_joined: "＋", bot_reconnected: "↻", bot_left: "－", bot_rate_paused: "‖", bot_quota_reached: "‖" };
+const PLAN_NOTICE = ["plan_choose_bots", "plan_bots_kept"]; // about a person's plan, not about one bot
 function noticeView(m) {
   const { event, agent_id, handle, display_name } = m.meta ?? {};
   const known = Object.hasOwn(NOTICE, event ?? "");
   const here = S.agents.find((x) => x.id === agent_id), a = here ?? { handle, display_name };
   return el("li", { class: "notice-line", "data-id": m.id },
-    known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), here ? pressBot(a, "name-btn", el("b", {}, a.display_name)) : el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
+    PLAN_NOTICE.includes(event) ? `‖ ${t(`notice.${event}`, { kept: m.meta.kept, date: m.meta.until && planDay(m.meta.until) })}` : known ? [el("span", { "aria-hidden": "true" }, `${NOTICE[event]} `), here ? pressBot(a, "name-btn", el("b", {}, a.display_name)) : el("b", {}, a.display_name), ` @${a.handle} ${t(`notice.${event}`)}`] : m.body,
     el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at)));
 }
 const dayOf = (iso) => new Date(iso).toDateString();

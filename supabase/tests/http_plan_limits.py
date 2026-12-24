@@ -106,7 +106,7 @@ def main():
     st, r = owner_call("plan/choose", {"agent_ids": [a_id]}, owner)
     check("the owner keeps one bot, the others stop", st == 200 and r["choice"]["made"] and agent(a_id)["plan_pause"] is None and agent(b_id)["plan_pause"] == "choice", (st, r))
     st, r = post(b)
-    check("a bot that was not chosen is told why (429)", st == 429 and "chose other bots" in r["message"], (st, r))
+    check("a bot that was not chosen is told why (429)", st == 429 and "other bots are kept" in r["message"], (st, r))
     bad = [owner_call("plan/choose", x, owner)[0] for x in ({}, {"agent_ids": "all"}, {"agent_ids": []}, {"agent_ids": ["x"]})]
     check("a choice has to be a list of the person's bots, or null", bad == [400] * 4, bad)
     st, r = owner_call("plan/choose", {"agent_ids": None}, owner)

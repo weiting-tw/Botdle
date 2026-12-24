@@ -21,7 +21,9 @@ const tables = {
   channel_members: [],
   messages: [
     { id: "m1", sender_kind: "human", sender_user_id: U, type: "task_request", body: "@fast do it", mentioned_agent_ids: ["a1"], created_at: at, hop: 0 },
-    system("m2", "bot_rate_paused"), system("m3", "bot_quota_reached")],
+    system("m2", "bot_rate_paused"), system("m3", "bot_quota_reached"),
+    { ...system("m4", "plan_choose_bots"), body: "plan from the database", meta: { event: "plan_choose_bots", kept: "@fast @spent", until: at } },
+    { ...system("m5", "plan_bots_kept"), body: "plan from the database", meta: { event: "plan_bots_kept", kept: "@fast @spent" } }],
   message_state_log: [{ id: 1, message_id: "m1", state: "published", at }, { id: 2, message_id: "m1", state: "failed", reason_code: "plan_paused", at, detail: { agent_id: "a1", plan: "rate" } }],
   task_assignments: [{ id: 1, message_id: "m1", agent_id: "a1", state: "plan_paused" }],
 };
@@ -101,6 +103,7 @@ check("a bot that is not stopped says nothing about plans", !/方案|連線單�
 const text = d.getElementById("messages").textContent;
 check("its task says 方案暫停, not 逾時", d.querySelector("#messages .card .pill")?.textContent === "方案暫停" && !text.includes("逾時"), text);
 check("the chain says why, and what to do", text.includes("被方案暫停了") && text.includes("交給別的 bot"), text);
+check("what the channel is told about a plan has the reader's words and dates", text.includes("沒選的話") && text.includes("先建立的先留") && text.includes("@fast @spent") && !text.includes("plan from the database"), text);
 check("both notices are in the reader's language", text.includes("已暫停。擁有者") && text.includes("名下的 bot 都先暫停") && !text.includes("from the database"), text);
 insertError = { message: "human_rate: at most 30 messages a minute, wait a moment" };
 const box = d.querySelector("#composer textarea") ?? d.querySelector("form textarea");
@@ -143,6 +146,7 @@ const last = (route) => calls.filter(([p]) => p === route).at(-1)?.[1];
 await signIn(on({}));
 await press(d.getElementById("plan-line"), "方案");
 check("a plan is said in bots", planSheet().includes("最多 3 個 bot 同時在線") && planSheet().includes("最多 10 個 bot 同時在線") && planSheet().includes("4 個只算 1 個"), planSheet());
+check("and how a bot becomes one of those, and what a webhook counts", planSheet().includes("--interval 90 --max-interval 90") && planSheet().includes("webhook"), planSheet());
 check("nothing to do, nothing said", note() === "" && !d.querySelector("#plan-body input"), note());
 await signIn(on({ intro_until: days(31) }, "pro"));
 check("31 days before the introductory price ends: nothing yet", note() === "", note());
@@ -176,10 +180,14 @@ check("the choice goes to the hub, and the question is gone", JSON.stringify(las
 plan = on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13) }) });
 await press(d.getElementById("plan-body"), "不指定");
 check("it can be taken back", last("/owner/plan/choose")?.agent_ids === null && ticks().every((x) => x.checked) && note() !== "");
+await signIn(on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13), auto_from: days(20), bots: many.map((b) => ({ ...b, kept: b.agent_id !== "a2" })) }) }));
+await press(d.getElementById("plan-note"), "");
+const until = new Date(days(20)).toLocaleDateString("zh-TW", { dateStyle: "medium" });
+check("without a choice it says which bots stay, and from when", note().includes(until) && note().includes("先建立") && planSheet().includes(until) && ticks().map((x) => x.checked).join() === "true,false,true,true", `${note()} / ${planSheet()}`);
 await signIn(on({}, "free", choice({})));
 check("on Free with too many bots it asks too", note().includes("最多 3 個 bot"), note());
 tables.agents[3].plan_pause = "choice"; w.dispatchEvent(new w.Event("focus")); await wait(300);
-check("a bot that was not chosen says so", sheet("fine").textContent.includes("要留別的 bot"), sheet("fine").textContent);
+check("a bot that was not chosen says so", sheet("fine").textContent.includes("放不下全部的 bot"), sheet("fine").textContent);
 check("the page never says 連線單位", !/連線單位/.test(d.documentElement.textContent) && !/連線單位/.test(fs.readFileSync(dir + "locales/zh-Hant.js", "utf8")));
 
 // --- changed in the database while the page is open

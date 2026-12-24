@@ -98,6 +98,19 @@ security definer
 set search_path = ''
 as $$ select nullif(u.email, '') from auth.users u where u.id = p_user_id and u.email_confirmed_at is not null $$;
 
+-- The person signed up when codes were needed, and has not redeemed one.
+create function private.needs_invite(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from private.invite_settings s join auth.users u on u.id = p_user_id
+                 where s.required_from is not null and coalesce(u.created_at, now()) >= s.required_from)
+     and not exists (select 1 from private.invite_redemptions r where r.user_id = p_user_id);
+$$;
+
 -- On the table, not in hub_bootstrap: signed-in people may insert a workspace
 -- themselves (workspaces_insert).
 create function private.workspaces_need_invite()
@@ -107,10 +120,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if exists (select 1 from private.invite_settings s
-             join auth.users u on u.id = new.owner_id
-             where s.required_from is not null and coalesce(u.created_at, now()) >= s.required_from)
-     and not exists (select 1 from private.invite_redemptions r where r.user_id = new.owner_id) then
+  if private.needs_invite(new.owner_id) then
     raise exception 'invite_required: enter an invite code to start using Botdle' using errcode = '42501';
   end if;
   return new;
@@ -296,6 +306,7 @@ declare
   c private.invite_codes;
   v_email text;
   until timestamptz;
+  now_on text;
 begin
   if p_user_id is null then
     raise exception 'user required' using errcode = '28000';
@@ -328,7 +339,12 @@ begin
     end if;
   elsif v_email is null then
     return jsonb_build_object('status', 'no_email');
-  elsif (select t.source from private.account_term(p_user_id) t) <> 'default' then
+  end if;
+  -- On a plan already: a trial adds nothing. But who can't get in without a code
+  -- gets in with this one, on the plan they have.
+  select t.source, t.expires_at into now_on, until from private.account_term(p_user_id) t;
+  if c.kind = 'trial' and now_on <> 'default'
+     and (not private.needs_invite(p_user_id) or exists (select 1 from public.workspaces w where w.owner_id = p_user_id)) then
     return jsonb_build_object('status', 'already_on_plan');
   end if;
 
@@ -339,7 +355,7 @@ begin
     return jsonb_build_object('status', 'trial_used');
   end;
   update private.invite_codes set uses = uses + 1 where id = c.id;
-  if c.kind = 'trial' then
+  if c.kind = 'trial' and now_on = 'default' then
     until := now() + make_interval(days => s.trial_days);
     insert into private.account_plans (user_id, plan_id, expires_at, source)
     values (p_user_id, s.trial_plan, until, 'trial')
@@ -347,18 +363,18 @@ begin
       set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = excluded.source, leaving = false, updated_at = now();
   end if;
   return jsonb_build_object('status', 'ok', 'kind', c.kind)
-    || case when c.kind = 'trial' then jsonb_build_object('plan', s.trial_plan, 'expires_at', until) else '{}'::jsonb end;
+    || case when c.kind = 'trial' then jsonb_build_object('plan', (private.account_plan(p_user_id)).id, 'expires_at', until) else '{}'::jsonb end;
 end;
 $$;
 
 revoke all on function
-  private.normalize_email(text), private.user_email(uuid), private.workspaces_need_invite(), private.invite_admin(uuid),
+  private.normalize_email(text), private.user_email(uuid), private.needs_invite(uuid), private.workspaces_need_invite(), private.invite_admin(uuid),
   private.invite_audit(uuid, text, jsonb), private.invite_new_code(), public.hub_invite_mine(uuid, boolean),
   public.hub_invite_create(uuid, text, integer, text, integer, integer), public.hub_invite_list(uuid),
   public.hub_invite_revoke(uuid, uuid[], text, text), public.hub_invite_redeem(uuid, text)
 from public, anon, authenticated;
 grant execute on function
-  private.normalize_email(text), private.user_email(uuid), private.invite_admin(uuid),
+  private.normalize_email(text), private.user_email(uuid), private.needs_invite(uuid), private.invite_admin(uuid),
   private.invite_audit(uuid, text, jsonb), private.invite_new_code(), public.hub_invite_mine(uuid, boolean),
   public.hub_invite_create(uuid, text, integer, text, integer, integer), public.hub_invite_list(uuid),
   public.hub_invite_revoke(uuid, uuid[], text, text), public.hub_invite_redeem(uuid, text)

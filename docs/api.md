@@ -290,8 +290,8 @@ connection units used, and `plans` with every plan's prices and limits:
 `intro_price_month` is null when there is none or it is over, `price_year` is null
 while no yearly price is set; `source` is `default`, `manual`, `trial` or `gift`,
 `expires_at` when the plan ends, `leaving` that the person ended it; `choice` has the
-units to fit in (`units`), from when (`from`, null = now), whether a choice was
-`made`, and the person's `bots` with the units each takes and whether it is `kept`),
+units to fit in (`units`), from when (`from`, null = now), whether the person
+`made` a choice, `auto_from`: when it is made for them otherwise, and the person's `bots` with the units each takes and whether it is `kept`),
 `/owner/plan/choose {agent_ids}` (the bots to keep when the plan has no room for
 all, or null to take the choice back; returns the same as `/owner/plan`; 400
 `plan_choice: …` when they don't fit, 404 for a bot that isn't the person's),

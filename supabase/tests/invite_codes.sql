@@ -180,6 +180,23 @@ begin
   checks := checks + 1;
   if got <> 'already_on_plan' then failures := failures || format('a trial code is kept for after the gift (%s)', got); end if;
 
+  -- But who signed up when codes were needed can't get in without one.
+  p := pg_temp.person('in-between@example.test', now() - interval '1 hour');
+  update private.invite_settings set required_from = now() - interval '2 hours';
+  update private.plan_settings set charging_from = now();
+  got := pg_temp.redeem(p, c);
+  got := got || (select '/' || source || '/' || (expires_at = now() + interval '90 days') from private.account_term(p));
+  checks := checks + 1;
+  if got <> 'ok/gift/true' or pg_temp.outcome(format('select public.hub_bootstrap(%L)', p)) <> 'ok' or pg_temp.redeem(p, pg_temp.code(boss, 'trial')) <> 'already_on_plan' then
+    failures := failures || format('it lets them in, and the gift stays (%s)', got); end if;
+  update private.plan_settings set charging_from = null;
+  p := pg_temp.person('invited-by-hand@example.test');
+  insert into private.account_plans (user_id, plan_id) values (p, 'pro');
+  got := pg_temp.redeem(p, pg_temp.code(boss, 'trial'));
+  got := got || (select '/' || source || '/' || (expires_at is null) from private.account_term(p));
+  checks := checks + 1;
+  if got <> 'ok/manual/true' then failures := failures || format('a trial code takes no better plan away (%s)', got); end if;
+
   -- 8. Codes that everyone may give away -------------------------------------------------------------
   p := pg_temp.person('giver@example.test');
   checks := checks + 1;

@@ -270,7 +270,84 @@ begin
   if pg_temp.choose(u, array[ids[1], ids[2], ids[4], ids[5]]) <> 'ok' or pg_temp.choose(u, array[ids[1], ids[2], ids[3], ids[4]]) not like '22023%' then
     failures := failures || 'what a bot takes counts, not how many there are'::text; end if;
 
-  -- 6. Out of reach ---------------------------------------------------------------------------------
+  -- 6. No choice made, a choice from before, and room again --------------------------------------------
+  -- t5 was made first, t1 last; t1 connected first.
+  update private.connection_seats set realtime = true, realtime_at = now() where user_id = u;
+  update public.agents a set created_at = now() - t.n * interval '1 day' from unnest(ids) with ordinality t(i, n) where a.id = t.i;
+  delete from public.agents where id = x.id;
+  delete from private.plan_choices where user_id = u; delete from private.plan_told where user_id = u;   -- now() stands still
+  insert into private.account_plans (user_id, plan_id, expires_at, source) values (u, 'pro', now() + interval '1 day', 'trial');
+  r := pg_temp.st(u)->'choice';
+  checks := checks + 1;
+  if (r->>'made')::boolean or (r->>'auto_from')::timestamptz is distinct from now() + interval '8 days'
+     or (select string_agg(e->>'handle', ',' order by e->>'handle') from jsonb_array_elements(r->'bots') e where (e->>'kept')::boolean) is distinct from 't3,t4,t5' then
+    failures := failures || format('the page says which ones stay without a choice, and from when (%s)', r); end if;
+  perform pg_temp.later(u, '1 day');
+  perform private.plan_sweep(); perform private.plan_sweep();
+  checks := checks + 1;
+  if (select count(*) from public.messages m where m.channel_id = gen and m.meta->>'event' = 'plan_choose_bots' and m.meta->>'kept' = '@t5 @t4 @t3' and (m.meta->>'until')::timestamptz = now() + interval '7 days') <> 1
+     or pg_temp.blocks(ids) <> 'ok/ok/ok/ok/ok' then failures := failures || 'when the plan ends the channel is told, once'::text; end if;
+  perform pg_temp.later(u, '7 days');
+  -- Two of those that stay are away just then: that changes nothing.
+  perform pg_temp.back(b[4].conn, '10 minutes'); perform pg_temp.back(b[5].conn, '10 minutes');
+  perform private.plan_sweep(); perform private.plan_sweep();
+  checks := checks + 1;
+  if pg_temp.blocks(ids) <> 'choice/choice/ok/ok/ok' or pg_temp.poll(b[5].tok) <> 'ok' or pg_temp.poll(b[1].tok) not like '55000%' or (pg_temp.st(u)->'choice'->>'made')::boolean then
+    failures := failures || format('after 7 days the bots made first stay, whoever is online (%s)', pg_temp.blocks(ids)); end if;
+  checks := checks + 1;
+  if (select count(*) from public.messages m where m.channel_id = gen and m.meta->>'event' = 'plan_bots_kept' and m.meta->>'kept' = '@t5 @t4 @t3') <> 1 then
+    failures := failures || 'and the channel is told which'::text; end if;
+  got := pg_temp.choose(u, array[ids[1], ids[2], ids[5]]);
+  checks := checks + 1;
+  if got <> 'ok' or pg_temp.blocks(ids) <> 'ok/ok/choice/choice/ok' or not (pg_temp.st(u)->'choice'->>'made')::boolean then failures := failures || format('the person can still choose others (%s, %s)', got, pg_temp.blocks(ids)); end if;
+  -- That choice is over when another plan has begun since: 7 days again, and then it goes first.
+  update private.plan_choices set chosen_at = now() - interval '30 days' where user_id = u;
+  update private.account_plans set expires_at = now() - interval '1 minute', updated_at = now() - interval '14 days' where user_id = u;
+  checks := checks + 1;
+  if pg_temp.blocks(ids) <> 'ok/ok/ok/ok/ok' or (pg_temp.st(u)->'choice'->>'made')::boolean then failures := failures || format('a choice from before the plan does not take the 7 days away (%s)', pg_temp.blocks(ids)); end if;
+  perform pg_temp.later(u, '7 days'); perform private.plan_sweep();
+  checks := checks + 1;
+  if pg_temp.blocks(ids) <> 'ok/ok/choice/choice/ok' or not (select auto and chosen_at = now() from private.plan_choices where user_id = u) then failures := failures || format('without a new one the bots chosen before stay (%s)', pg_temp.blocks(ids)); end if;
+  delete from private.account_plans where user_id = u;
+  -- A place that becomes free is used.
+  got := pg_temp.choose(u, array[ids[1], ids[2], ids[3]]);
+  update public.connectors set status = 'revoked', revoked_at = now() where id = b[5].conn;
+  perform public.hub_delete_agent(u, ids[5]);
+  got := got || pg_temp.blocks(ids[1:4]);
+  update public.connectors set status = 'revoked', revoked_at = now() where id = b[1].conn;
+  perform public.hub_delete_agent(u, ids[1]);
+  checks := checks + 1;
+  if got <> 'okok/ok/ok/choice' or pg_temp.blocks(ids[2:4]) <> 'ok/ok/ok' or pg_temp.poll(b[4].tok) <> 'ok' then
+    failures := failures || format('once all that are left fit, nobody is left out (%s, %s)', got, pg_temp.blocks(ids[2:4])); end if;
+  -- Bots that are not in use take no place.
+  x := pg_temp.bot(u, gen, 'never');
+  x := pg_temp.bot(u, gen, 'gone'); set local session_replication_role = replica;
+  update public.connectors set last_heartbeat_at = now() - interval '15 days' where id = x.conn;
+  set local session_replication_role = origin;
+  r := pg_temp.st(u)->'choice'->'bots';
+  checks := checks + 1;
+  if (select string_agg(e->>'handle', ',' order by e->>'handle') from jsonb_array_elements(r) e) is distinct from 't2,t3,t4' then
+    failures := failures || format('a bot that never connected or was away for 14 days is not on the list (%s)', r); end if;
+
+  -- 7. An end that somebody else gives a plan -------------------------------------------------------------
+  insert into private.account_plans (user_id, plan_id) values (u, 'pro');
+  update private.plan_settings set charging_from = now();
+  got := pg_temp.outcome(format('select public.hub_plan_leave(%L, true)', u));
+  -- As in supabase/README.md, with leaving forgotten.
+  insert into private.account_plans (user_id, plan_id, expires_at) values (u, 'pro', now() + interval '30 days')
+  on conflict (user_id) do update set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = 'manual', updated_at = now();
+  got := got || pg_temp.outcome(format('select public.hub_plan_leave(%L, false)', u));
+  checks := checks + 1;
+  if got not like 'ok55000 plan_limit%' or (select expires_at from private.account_plans where user_id = u) is distinct from now() + interval '30 days' then
+    failures := failures || format('who once left cannot make it endless (%s)', got); end if;
+  update private.account_plans set expires_at = null where user_id = u;
+  update private.plan_settings set enforce = false;
+  checks := checks + 1;
+  if pg_temp.outcome(format('select public.hub_plan_leave(%L, true)', u)) not like '55000 plan_limit%' then failures := failures || 'with the limits off a plan is not changed'::text; end if;
+  update private.plan_settings set enforce = true, charging_from = null;
+  delete from private.account_plans where user_id = u;
+
+  -- 8. Out of reach ---------------------------------------------------------------------------------
   set local role service_role;
   got := concat_ws('/', pg_temp.outcome(format('select public.hub_plan_status(%L)', u)), pg_temp.outcome(format('select public.hub_plan_choose(%L, null)', u)), left(pg_temp.outcome(format('select public.hub_plan_leave(%L, true)', u)), 16));
   reset role;

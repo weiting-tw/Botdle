@@ -22,14 +22,15 @@
 --   Time       private.account_term: which plan a person is on today. When a plan
 --              ends the messages are the next plan's at once, the units only
 --              after downgrade_grace_days, or once the person chose which bots
---              to keep (private.plan_choices).
+--              to keep (private.plan_choices). Who has not chosen by then keeps the
+--              bots made first (private.plan_auto_choice).
 --   Control    revoking, deleting, pausing, disconnecting and status reports write
 --              no bot message and take no seat, so no limit can stop them.
 --
 -- A bot stopped by its plan (private.plan_block):
 --   rate         it sent more than its hourly number; stays until someone resumes it
 --   quota        its account's messages for the month are used up
---   choice       its owner chose other bots to keep on this plan
+--   choice       there is no room for all of its owner's bots, and it is not one of those kept
 --   connections  no unit left for it, and it is not connected
 -- It is not woken, can't be given a task, and its open tasks become plan_paused
 -- instead of timing out. What it was already handed it may still answer, once per
@@ -93,15 +94,41 @@ create table private.account_plans (
   updated_at timestamptz not null default now()
 );
 
--- Which bots a person does without where their plan has units units or fewer.
--- Those that are left out are kept, not the chosen ones: a bot made later is
--- no part of the choice.
+-- Which bots a person does without where their plan has units units or fewer and
+-- there is no room for all. The table has those that are left out, not the chosen
+-- ones: a bot made later is no part of the choice.
 create table private.plan_choices (
   user_id uuid primary key references auth.users (id) on delete cascade,
   left_out uuid[] not null,
   units numeric(8, 2) not null,
+  -- Made by private.plan_auto_choice, not by the person.
+  auto boolean not null default false,
   chosen_at timestamptz not null default now()
 );
+
+-- The end of a plan that a person was told about in their channel.
+create table private.plan_told (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  ended_at timestamptz not null
+);
+
+-- leaving says that the person set the end. Whoever changes the row in another
+-- way than hub_plan_leave gives it an end of their own, which the person must not
+-- be able to take back.
+create function private.account_plans_leaving()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.leaving := false;
+  return new;
+end;
+$$;
+create trigger account_plans_leaving
+  before update on private.account_plans
+  for each row when (old.leaving and new.leaving)
+  execute function private.account_plans_leaving();
 
 -- Bot messages per account, month (UTC) and plan: what was sent on Pro does not
 -- use up the month on Free. A counter, so that deleting a
@@ -127,7 +154,7 @@ create table private.connection_seats (
 create index connection_seats_user_idx on private.connection_seats (user_id);
 
 revoke all on private.plans, private.plan_settings, private.account_plans,
-  private.bot_message_usage, private.connection_seats, private.plan_choices from public, anon, authenticated;
+  private.bot_message_usage, private.connection_seats, private.plan_choices, private.plan_told from public, anon, authenticated;
 
 -- For the web page. 'quota' and 'connections' are brought up to date every
 -- minute; what counts is private.plan_block.
@@ -170,8 +197,8 @@ $$;
 -- default. ended_*: the one that ended last. The gift is worked out, not stored,
 -- so moving charging_from moves it too.
 create function private.account_term(p_user_id uuid)
-returns table (plan_id text, expires_at timestamptz, source text, leaving boolean,
-               ended_since timestamptz, ended_units numeric, grace_until timestamptz)
+returns table (plan_id text, expires_at timestamptz, source text, leaving boolean, since timestamptz,
+               ended_since timestamptz, ended_units numeric, ended_at timestamptz, grace_until timestamptz)
 language sql
 stable
 security definer
@@ -187,8 +214,8 @@ as $$
        where s.charging_from <= now() and u.created_at < s.charging_from) t
     join private.plans p on p.id = t.plan_id
   )
-  select coalesce(a.plan_id, s.default_plan), a.expires_at, coalesce(a.source, 'default'), coalesce(a.leaving, false),
-         e.since, e.connection_units, e.expires_at + make_interval(days => s.downgrade_grace_days)
+  select coalesce(a.plan_id, s.default_plan), a.expires_at, coalesce(a.source, 'default'), coalesce(a.leaving, false), a.since,
+         e.since, e.connection_units, e.expires_at, e.expires_at + make_interval(days => s.downgrade_grace_days)
   from private.plan_settings s
   left join lateral (select * from terms t where t.expires_at is null or t.expires_at > now()
                      order by t.connection_units desc, t.expires_at desc nulls first limit 1) a on true
@@ -203,8 +230,8 @@ security definer
 set search_path = ''
 as $$ select p.* from private.account_term(p_user_id) t join private.plans p on p.id = t.plan_id $$;
 
--- Until when the bots of a plan that ended go on, or null: a choice made since
--- that plan began is used right away.
+-- Until when the bots of a plan that ended go on, or null: a choice the person
+-- made since that plan began is used right away.
 create function private.grace_until(p_user_id uuid)
 returns timestamptz
 language sql
@@ -242,36 +269,65 @@ as $$
   select coalesce(p_plan.intro_until, (select s.charging_from + make_interval(months => p_plan.intro_months) from private.plan_settings s));
 $$;
 
--- Its owner chose other bots, and the plan has no more room than it had then.
-create function private.left_out(p_agent_id uuid)
-returns boolean
+-- Everything below goes by person: what counts for all of a person's bots is
+-- looked up once, not again for each bot. `rows 5` says that a person has few of
+-- them: otherwise Postgres expects 1,000 and reads every connection and
+-- subscription there is for each person (supabase/tests/plan_speed.sql).
+create function private.person_bots(p_user_id uuid)
+returns setof public.agents
 language sql
 stable
+rows 5
 security definer
 set search_path = ''
 as $$
-  select exists (select 1 from private.plan_choices c
-                 where p_agent_id = any (c.left_out) and c.user_id = private.agent_owner(p_agent_id)
-                   and private.unit_limit(c.user_id) <= c.units);
+  select a.* from public.agents a where a.created_by = p_user_id
+  union all
+  select a.* from public.workspaces w join public.agents a on a.workspace_id = w.id
+  where w.owner_id = p_user_id and a.created_by is null;
 $$;
 
--- What a bot takes when it is online, whether it is or not: 0 without a connection.
-create function private.bot_units(p_agent_id uuid)
-returns numeric
+-- A person's bots that take a place, in every workspace, and how much of it when
+-- they are online, whether they are or not. Not a bot that never connected or
+-- was not seen for 14 days, unless it is waiting for a place.
+create function private.bots_with_units(p_user_id uuid)
+returns table (agent_id uuid, handle text, display_name text, units numeric, created_at timestamptz)
+language sql
+stable
+rows 5
+security definer
+set search_path = ''
+as $$
+  select a.id, a.handle, a.display_name, sum(case
+      when h.hooked then ps.realtime_units
+      when not coalesce(s.realtime, coalesce(c.observed_poll_interval_seconds, 0) < ps.polling_min_seconds) then ps.polling_units
+      else ps.realtime_units end), a.created_at
+  from private.person_bots(p_user_id) a
+  join public.connectors c on c.workspace_id = a.workspace_id and c.agent_id = a.id and c.status <> 'revoked'
+  cross join private.plan_settings ps
+  cross join lateral (select exists (select 1 from private.mcp_subscriptions m where m.connector_id = c.id and m.expires_at > now()) as hooked) h
+  left join private.connection_seats s on s.connector_id = c.id
+  where a.deleted_at is null
+    and not exists (select 1 from private.hosted_connectors x where x.connector_id = c.id)
+    and (h.hooked or c.last_heartbeat_at > now() - interval '14 days'
+         or (c.last_heartbeat_at is not null and a.plan_pause = 'connections')
+         or a.id = any (coalesce((select ch.left_out from private.plan_choices ch where ch.user_id = p_user_id), '{}')))
+  group by a.id, a.handle, a.display_name, a.created_at;
+$$;
+
+-- The bots a person does without now: none while there is room for all, or when
+-- the plan has more room than it had when they chose.
+create function private.left_out(p_user_id uuid)
+returns uuid[]
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(sum(case
-      when exists (select 1 from private.mcp_subscriptions m where m.connector_id = c.id and m.expires_at > now()) then ps.realtime_units
-      when not coalesce(s.realtime, coalesce(c.observed_poll_interval_seconds, 0) < ps.polling_min_seconds) then ps.polling_units
-      else ps.realtime_units end), 0)
-  from public.connectors c
-  cross join private.plan_settings ps
-  left join private.connection_seats s on s.connector_id = c.id
-  where c.agent_id = p_agent_id and c.status <> 'revoked'
-    and not exists (select 1 from private.hosted_connectors h where h.connector_id = c.id);
+  select coalesce((
+    select c.left_out from private.plan_choices c cross join lateral (select private.unit_limit(p_user_id) as units) l
+    where c.user_id = p_user_id and l.units <= c.units
+      and (select sum(b.units) from private.bots_with_units(p_user_id) b) > l.units), '{}');
 $$;
 
 -- The month a bot message counts for.
@@ -304,86 +360,83 @@ create function private.live_seats(p_user_id uuid)
 returns table (connector_id uuid, agent_id uuid, realtime boolean, units numeric, admitted_at timestamptz)
 language sql
 stable
+rows 5
 security definer
 set search_path = ''
 as $$
-  with hooked as (
-    select distinct c.id
-    from private.mcp_subscriptions m
-    join public.connectors c on c.id = m.connector_id and c.status <> 'revoked'
-    join public.agents a on a.id = c.agent_id
-    join public.workspaces w on w.id = a.workspace_id
-    where m.expires_at > now() and coalesce(a.created_by, w.owner_id) = p_user_id and not private.left_out(a.id)
+  with mine as materialized (
+    select c.id, c.agent_id, c.status, c.observed_poll_interval_seconds,
+           exists (select 1 from private.mcp_subscriptions m where m.connector_id = c.id and m.expires_at > now()) as hooked
+    from private.person_bots(p_user_id) a
+    join public.connectors c on c.workspace_id = a.workspace_id and c.agent_id = a.id and c.status <> 'revoked'
+    -- In a select of its own it runs once, not for each bot.
+    where not a.id = any ((select private.left_out(p_user_id))::uuid[])
   )
-  select c.id, c.agent_id, true, ps.realtime_units, case when s.realtime then s.admitted_at else 'infinity' end
-  from hooked h
-  join public.connectors c on c.id = h.id
+  select c.id, c.agent_id, c.hooked or s.realtime,
+         case when c.hooked or s.realtime then ps.realtime_units else ps.polling_units end,
+         case when c.hooked and s.realtime is not true then 'infinity' else s.admitted_at end
+  from mine c
   left join private.connection_seats s on s.connector_id = c.id
   cross join private.plan_settings ps
-  union all
-  select c.id, c.agent_id, s.realtime,
-         case when s.realtime then ps.realtime_units else ps.polling_units end, s.admitted_at
-  from private.connection_seats s
-  join public.connectors c on c.id = s.connector_id and c.status not in ('revoked', 'offline')
-  cross join private.plan_settings ps
-  where s.user_id = p_user_id and not exists (select 1 from hooked h where h.id = c.id) and not private.left_out(c.agent_id)
+  where c.hooked or (c.status <> 'offline'
     and s.last_seen_at > now() - case when s.realtime then interval '5 minutes'
-      else least(greatest(make_interval(secs => 2 * coalesce(c.observed_poll_interval_seconds, 0)), interval '1 hour'), interval '2 days') end;
+      else least(greatest(make_interval(secs => 2 * coalesce(c.observed_poll_interval_seconds, 0)), interval '1 hour'), interval '2 days') end);
 $$;
 
--- Why the bot's plan keeps it from working, or null.
-create function private.plan_block(p_agent_id uuid)
-returns text
+-- Why each of a person's bots is kept from working by the plan, or null.
+create function private.plan_blocks(p_user_id uuid)
+returns table (agent_id uuid, block text)
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
 declare
-  a public.agents;
-  v_owner uuid;
-  plan private.plans;
-  used numeric;
-  units numeric;
+  spent boolean;
+  room numeric;
+  gone uuid[];
 begin
   if not private.plan_enforced() then
-    return null;
+    return;
   end if;
-  select * into a from public.agents where id = p_agent_id;
-  if a.plan_pause = 'rate' then
-    return 'rate';
-  end if;
-  v_owner := private.agent_owner(p_agent_id);
-  plan := private.account_plan(v_owner);
-  if private.bot_messages_used(v_owner) >= plan.bot_messages_per_month then
-    return 'quota';
-  end if;
-  if private.left_out(p_agent_id) then
-    return 'choice';
-  end if;
-  units := private.unit_limit(v_owner);
-
-  -- Only a bot that has a connection of its own can lack units for it.
-  if not exists (select 1 from public.connectors c
-                 where c.agent_id = p_agent_id and c.status <> 'revoked'
-                   and not exists (select 1 from private.hosted_connectors h where h.connector_id = c.id)) then
-    return null;
-  end if;
-  if exists (select 1 from (
-               select l.agent_id, sum(l.units) over (order by l.admitted_at, l.connector_id) as upto
-               from private.live_seats(v_owner) l) q
-             where q.agent_id = p_agent_id and q.upto <= units) then
-    return null;
-  end if;
-  select coalesce(sum(l.units), 0) into used from private.live_seats(v_owner) l where l.agent_id <> p_agent_id;
-  if used + (select case when exists (select 1 from private.mcp_subscriptions m join public.connectors c on c.id = m.connector_id
-                                      where c.agent_id = p_agent_id and c.status <> 'revoked' and m.expires_at > now())
-                         then s.realtime_units else s.polling_units end
-             from private.plan_settings s) <= units then
-    return null;
-  end if;
-  return 'connections';
+  spent := private.bot_messages_used(p_user_id) >= (private.account_plan(p_user_id)).bot_messages_per_month;
+  room := private.unit_limit(p_user_id);
+  gone := private.left_out(p_user_id);
+  return query
+  with seats as materialized (
+    select l.agent_id, l.units, sum(l.units) over (order by l.admitted_at, l.connector_id) as upto
+    from private.live_seats(p_user_id) l
+  ), held as (
+    select x.agent_id, sum(x.units) as units, min(x.upto) as upto from seats x group by x.agent_id
+  ), own as (
+    -- Only a bot that has a connection of its own can lack units for it.
+    select a.id, a.plan_pause, bool_or(c.id is not null) as connects,
+           bool_or(exists (select 1 from private.mcp_subscriptions m where m.connector_id = c.id and m.expires_at > now())) as hooked
+    from private.person_bots(p_user_id) a
+    left join public.connectors c on c.workspace_id = a.workspace_id and c.agent_id = a.id and c.status <> 'revoked'
+      and not exists (select 1 from private.hosted_connectors x where x.connector_id = c.id)
+    group by a.id, a.plan_pause
+  )
+  select o.id, case
+      when o.plan_pause = 'rate' then 'rate'
+      when spent then 'quota'
+      when o.id = any (gone) then 'choice'
+      when not o.connects or h.upto <= room then null
+      when (select coalesce(sum(x.units), 0) from seats x where x.agent_id <> o.id)
+           + case when o.hooked then ps.realtime_units else ps.polling_units end <= room then null
+      else 'connections' end
+  from own o left join held h on h.agent_id = o.id cross join private.plan_settings ps;
 end;
+$$;
+
+create function private.plan_block(p_agent_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select b.block from private.plan_blocks(private.agent_owner(p_agent_id)) b where b.agent_id = p_agent_id and private.plan_enforced();
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -500,7 +553,7 @@ begin
   returning u.messages into used;
 
   select a.plan_pause into paused from public.agents a where a.id = new.sender_agent_id;
-  chosen_out := private.left_out(new.sender_agent_id);
+  chosen_out := new.sender_agent_id = any (private.left_out(v_owner));
   if (paused = 'rate' or chosen_out or used > (private.account_plan(v_owner)).bot_messages_per_month)
      -- The first answer to something it was handed is let through, and counted.
      and not exists (
@@ -514,7 +567,7 @@ begin
         using errcode = '54000';
     end if;
     if chosen_out then
-      raise exception 'plan_limit: this bot is paused, its owner chose other bots to keep on their plan' using errcode = '54000';
+      raise exception 'plan_limit: this bot is paused, its owner''s plan has no room for it and other bots are kept' using errcode = '54000';
     end if;
     raise exception 'plan_limit: the bot messages of its owner''s plan are used up for this month' using errcode = '54000';
   end if;
@@ -606,8 +659,8 @@ begin
   end if;
   v_owner := private.agent_owner(new.agent_id);
   perform pg_advisory_xact_lock(hashtext('botdle.seats.' || v_owner::text));
-  if private.left_out(new.agent_id) then
-    raise exception 'plan_limit: this bot is paused, its owner chose other bots to keep on their plan' using errcode = '55000';
+  if new.agent_id = any (private.left_out(v_owner)) then
+    raise exception 'plan_limit: this bot is paused, its owner''s plan has no room for it and other bots are kept' using errcode = '55000';
   end if;
   plan := private.account_plan(v_owner);
   units := private.unit_limit(v_owner);
@@ -675,6 +728,99 @@ create trigger task_assignments_plan
   for each row when (new.state = 'open')
   execute function private.task_assignments_plan();
 
+-- What is left out when the person does not choose: the bots made first stay, one
+-- after the other, and one that no longer fits is skipped. What they chose for an
+-- earlier plan goes before that.
+create function private.auto_left_out(p_user_id uuid)
+returns uuid[]
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  room numeric := (select f.units from private.plan_to_fit(p_user_id) f);
+  before uuid[] := coalesce((select c.left_out from private.plan_choices c where c.user_id = p_user_id), '{}');
+  gone uuid[] := '{}';
+  b record;
+begin
+  for b in select x.agent_id, x.units from private.bots_with_units(p_user_id) x
+            order by x.agent_id = any (before), x.created_at, x.agent_id loop
+    if b.units <= room then
+      room := room - b.units;
+    else
+      gone := gone || b.agent_id;
+    end if;
+  end loop;
+  return gone;
+end;
+$$;
+
+-- A line about a person's plan, in the channel of their own workspace where they
+-- wrote last, or its oldest one. It names only that workspace's bots: the others
+-- there need not know of any elsewhere. A system message wakes nobody.
+create function private.plan_tell(p_user_id uuid, p_event text, p_gone uuid[], p_until timestamptz)
+returns void
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  insert into public.messages (workspace_id, channel_id, sender_kind, type, body, meta)
+  select ch.workspace_id, ch.id, 'system', 'status',
+         case p_event
+           when 'plan_choose_bots' then '方案結束了，新的方案放不下全部的 bot。擁有者可以在「方案」選要留哪些。沒選的話，'
+             || to_char(p_until at time zone 'Asia/Taipei', 'YYYY-MM-DD') || ' 起先建立的先留，這裡會留下：' || k.kept
+           else '方案放不下全部的 bot，擁有者沒有選，所以先建立的先留，這裡留下：' || k.kept || '。其他的先暫停，擁有者可以在「方案」改' end,
+         jsonb_strip_nulls(jsonb_build_object('event', p_event, 'owner_id', p_user_id, 'kept', k.kept, 'until', p_until))
+    from public.workspaces w join public.channels ch on ch.workspace_id = w.id
+   cross join lateral (
+     select coalesce(string_agg('@' || b.handle, ' ' order by b.created_at, b.agent_id), '-') as kept
+       from private.bots_with_units(p_user_id) b join public.agents a on a.id = b.agent_id
+      where a.workspace_id = w.id and not b.agent_id = any (p_gone)) k
+   where w.owner_id = p_user_id
+   order by (select max(m.created_at) from public.messages m
+              where m.channel_id = ch.id and m.sender_kind = 'human' and m.sender_user_id = p_user_id) desc nulls last, ch.created_at, ch.id
+   limit 1;
+$$;
+
+-- After a plan ended with more bots than the next one has room for: tells its
+-- person once, and chooses for them when the days to do it are over.
+create function private.plan_auto_choice(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  term record;
+  gone uuid[];
+begin
+  select t.*, p.connection_units as units into term
+    from private.account_term(p_user_id) t join private.plans p on p.id = t.plan_id;
+  if term.ended_at is null or term.ended_units <= term.units
+     or exists (select 1 from private.plan_choices c where c.user_id = p_user_id and c.chosen_at >= term.ended_since)
+     or (term.grace_until > now() and exists (select 1 from private.plan_told x where x.user_id = p_user_id and x.ended_at = term.ended_at))
+     or (select coalesce(sum(b.units), 0) from private.bots_with_units(p_user_id) b) <= term.units then
+    return;
+  end if;
+  gone := private.auto_left_out(p_user_id);
+  if term.grace_until > now() then
+    insert into private.plan_told (user_id, ended_at) values (p_user_id, term.ended_at)
+    on conflict (user_id) do update set ended_at = excluded.ended_at;
+    perform private.plan_tell(p_user_id, 'plan_choose_bots', gone, term.grace_until);
+    return;
+  end if;
+  -- The person may choose at this very moment: theirs stays.
+  insert into private.plan_choices as c (user_id, left_out, units, auto) values (p_user_id, gone, term.units, true)
+  on conflict (user_id) do update set left_out = excluded.left_out, units = excluded.units, auto = true, chosen_at = now()
+    where c.chosen_at < term.ended_since;
+  if found then
+    perform private.plan_tell(p_user_id, 'plan_bots_kept', gone, null);
+  end if;
+end;
+$$;
+
 -- Every minute for everyone, from hub_task_sweep, before it looks for overdue
 -- tasks; for one person's bots when they choose.
 create function private.plan_sweep(p_owner uuid default null)
@@ -684,19 +830,26 @@ security definer
 set search_path = ''
 as $$
 declare
+  o record;
   a record;
 begin
   if not private.plan_enforced() then
     return;
   end if;
-  for a in select g.id, g.plan_pause, private.plan_block(g.id) as block
-             from public.agents g where g.archived_at is null and (p_owner is null or private.agent_owner(g.id) = p_owner)
-            order by g.id loop
-    if a.block is not null then
-      perform private.plan_pause_agent(a.id, a.block);
-    elsif a.plan_pause is not null then
-      update public.agents set plan_pause = null, plan_paused_at = null where id = a.id;
-    end if;
+  for o in select distinct coalesce(g.created_by, w.owner_id) as id
+             from public.agents g join public.workspaces w on w.id = g.workspace_id
+            where g.archived_at is null and (p_owner is null or coalesce(g.created_by, w.owner_id) = p_owner)
+            order by 1 loop
+    perform private.plan_auto_choice(o.id);
+    for a in select g.id, b.block from private.plan_blocks(o.id) b join public.agents g on g.id = b.agent_id
+              where g.archived_at is null and (b.block is not null or g.plan_pause is not null)
+              order by g.id loop
+      if a.block is not null then
+        perform private.plan_pause_agent(a.id, a.block);
+      else
+        update public.agents set plan_pause = null, plan_paused_at = null where id = a.id;
+      end if;
+    end loop;
   end loop;
 end;
 $$;
@@ -824,19 +977,6 @@ as $$
   join private.plans p on p.id = case when t.expires_at is null then t.plan_id else s.default_plan end;
 $$;
 
--- A person's bots that take units, in every workspace.
-create function private.bots_with_units(p_user_id uuid)
-returns table (agent_id uuid, handle text, display_name text, units numeric)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select a.id, a.handle, a.display_name, private.bot_units(a.id)
-  from public.agents a join public.workspaces w on w.id = a.workspace_id
-  where a.deleted_at is null and coalesce(a.created_by, w.owner_id) = p_user_id and private.bot_units(a.id) > 0;
-$$;
-
 -- Which bots to keep where there is no room for all; null takes the choice back.
 create function public.hub_plan_choose(p_user_id uuid, p_agent_ids uuid[])
 returns jsonb
@@ -867,7 +1007,7 @@ begin
     end if;
     insert into private.plan_choices (user_id, left_out, units)
     values (p_user_id, array(select b.agent_id from private.bots_with_units(p_user_id) b where not b.agent_id = any (p_agent_ids)), fit)
-    on conflict (user_id) do update set left_out = excluded.left_out, units = excluded.units, chosen_at = now();
+    on conflict (user_id) do update set left_out = excluded.left_out, units = excluded.units, auto = false, chosen_at = now();
   end if;
   perform private.plan_sweep(p_user_id);
   return public.hub_plan_status(p_user_id);
@@ -884,6 +1024,9 @@ as $$
 declare
   ap private.account_plans;
 begin
+  if not private.plan_enforced() then
+    raise exception 'plan_limit: the limits are off, there is no plan to leave' using errcode = '55000';
+  end if;
   select * into ap from private.account_plans where user_id = p_user_id and source = 'manual' for update;
   if ap.user_id is null or (case when p_leave then ap.expires_at is not null else not ap.leaving or ap.expires_at <= now() end)
      or ap.plan_id = (select s.default_plan from private.plan_settings s) then
@@ -909,6 +1052,9 @@ declare
   fit record;
   s private.plan_settings;
   choice private.plan_choices;
+  made boolean;
+  auto_from timestamptz;
+  gone uuid[];
 begin
   if not private.plan_enforced() then
     return jsonb_build_object('enforced', false);
@@ -919,13 +1065,21 @@ begin
   select * into fit from private.plan_to_fit(p_user_id);
   -- A choice made for a smaller plan than the one to fit in says nothing here.
   select * into choice from private.plan_choices c where c.user_id = p_user_id and c.units >= fit.units;
+  -- Nor does one from before the plan that ends or ended.
+  made := choice.user_id is not null and not choice.auto
+    and choice.chosen_at >= coalesce(case when term.expires_at is not null then term.since else term.ended_since end, '-infinity');
+  -- When it is chosen for the person, unless they do it.
+  if not made then
+    auto_from := coalesce(term.expires_at + make_interval(days => s.downgrade_grace_days), private.grace_until(p_user_id));
+  end if;
+  gone := case when auto_from is not null then private.auto_left_out(p_user_id) else coalesce(choice.left_out, '{}') end;
   return jsonb_build_object('enforced', true, 'plan', plan.id,
     'source', term.source, 'expires_at', term.expires_at, 'leaving', term.leaving,
     -- So many bots that look in now and then take the place of one that is always connected.
     'light_per_bot', floor(s.realtime_units / s.polling_units),
-    'choice', jsonb_build_object('plan', fit.plan_id, 'units', fit.units, 'from', fit.starts, 'made', choice.user_id is not null,
+    'choice', jsonb_build_object('plan', fit.plan_id, 'units', fit.units, 'from', fit.starts, 'made', made, 'auto_from', auto_from,
       'bots', (select coalesce(jsonb_agg(jsonb_build_object('agent_id', b.agent_id, 'handle', b.handle, 'display_name', b.display_name,
-                 'units', b.units, 'kept', choice.user_id is null or not b.agent_id = any (choice.left_out)) order by b.handle, b.agent_id), '[]'::jsonb)
+                 'units', b.units, 'kept', not b.agent_id = any (gone)) order by b.handle, b.agent_id), '[]'::jsonb)
                from private.bots_with_units(p_user_id) b)),
     'plans', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'currency', p.currency,
         'price_month', p.price_month, 'price_year', p.price_year,
@@ -948,7 +1102,8 @@ revoke all on function
   private.plan_pause_agent(uuid, text), private.plan_notice(uuid, uuid, text), private.messages_plan_check(),
   private.messages_usage(), private.connectors_take_seat(), private.task_assignments_plan(), private.plan_sweep(uuid),
   private.account_term(uuid), private.grace_until(uuid), private.unit_limit(uuid), private.intro_ends(private.plans, uuid),
-  private.left_out(uuid), private.bot_units(uuid), private.plan_to_fit(uuid), private.bots_with_units(uuid),
+  private.left_out(uuid), private.person_bots(uuid), private.plan_blocks(uuid), private.auto_left_out(uuid),
+  private.plan_auto_choice(uuid), private.plan_tell(uuid, text, uuid[], timestamptz), private.account_plans_leaving(), private.plan_to_fit(uuid), private.bots_with_units(uuid),
   public.hub_plan_choose(uuid, uuid[]), public.hub_plan_leave(uuid, boolean),
   private.plan_settings_on(), private.plan_settings_changed(), private.usage_month(timestamptz),
   public.hub_resume_agent(uuid, uuid), public.hub_plan_status(uuid)
@@ -960,6 +1115,6 @@ grant select, insert, update on private.account_plans to service_role;
 grant execute on function
   private.plan_enforced(), private.account_plan(uuid), private.bot_messages_used(uuid), private.live_seats(uuid),
   private.account_term(uuid), private.unit_limit(uuid), private.intro_ends(private.plans, uuid), private.plan_to_fit(uuid),
-  private.bots_with_units(uuid), public.hub_plan_choose(uuid, uuid[]), public.hub_plan_leave(uuid, boolean),
+  private.bots_with_units(uuid), private.auto_left_out(uuid), private.grace_until(uuid), public.hub_plan_choose(uuid, uuid[]), public.hub_plan_leave(uuid, boolean),
   private.plan_block(uuid), private.plan_sweep(uuid), private.usage_month(timestamptz), public.hub_resume_agent(uuid, uuid), public.hub_plan_status(uuid)
 to service_role;
