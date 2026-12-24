@@ -225,8 +225,10 @@ begin
   checks := checks + 1;
   if pg_temp.post(a.tok, gen) <> 'ok' then failures := failures || 'a bigger plan has room'::text; end if;
   update private.account_plans set expires_at = now() where user_id = u;
+  update private.bot_message_usage set messages = 6 where user_id = u;
   checks := checks + 1;
   if pg_temp.post(a.tok, gen) not like '54000 plan_limit%' then failures := failures || 'a plan that ended is over'::text; end if;
+  delete from private.account_plans where user_id = u;   -- its bots would go on for a week, see account_terms.sql
 
   -- The month is UTC's, wherever the database or its owner is.
   set local timezone = 'Asia/Taipei';

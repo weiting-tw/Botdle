@@ -195,6 +195,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-ink-2); font-size: 14px; }
 #side-scroll .side-add { height: 44px; color: #aab4ff; border-radius: 10px; }
 #plan-line { flex: none; padding: 8px 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
+#plan-line button { min-height: 44px; margin: -8px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; }
 #side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
 #me { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #scrim { display: none; }
@@ -215,6 +216,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channel-faces .face { --s: 26px; margin-left: -6px; box-shadow: 0 0 0 2px var(--paper); }
 #channel-faces .face::before, #channel-faces .dot { display: none; }
 #channel-faces .more { display: none; }
+#plan-note { flex: none; padding: 8px 20px; font-size: 14px; background: var(--warn-soft); }
+#plan-body fieldset { margin: 16px 0; } #plan-body fieldset .help { margin: 6px 0 10px; }
+#plan-body .plan { padding: 12px 0; border-top: 1px solid var(--line); }
 #live-note { flex: none; padding: 8px 20px; font-size: 13px; color: var(--warn); background: var(--warn-soft); }
 #old-note, #update-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; padding: 0 20px; font-size: 14px; color: var(--muted); background: var(--mist); }
 #messages { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) 24px; overscroll-behavior: contain; }

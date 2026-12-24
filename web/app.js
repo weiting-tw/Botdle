@@ -112,6 +112,7 @@ function ask(title, text, yes, danger = true) {
 const ERRORS = [
   [/^human_rate/, "err.humanrate"],
   [/^plan_limit/, "err.plan"],
+  [/^plan_choice/, "err.planchoice"],
   [/^invite_required/, "invite.needed"],
   [/^invite_rate_limited/, "err.invite.wait"],
   [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
@@ -383,21 +384,96 @@ function renderBots() {
   renderBotSheet();
 }
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
-const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", connections: "plan.pause.connections" };
+const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
 // The person's plan and what plans cost; nothing while limits are off.
 const money = (plan, n) => `${plan.currency === "USD" ? "US$" : `${plan.currency} `}${n}`;
+const planNow = () => S.plan?.enforced ? S.plan : null;
+const planName = (id) => S.plan.plans.find((x) => x.id === id)?.name ?? id;
+const planDay = (at) => date(at, { dateStyle: "medium" });
+const daysTo = (at) => (new Date(at) - Date.now()) / 86400000;
+// The hub leaves out an introductory price that is over; this page may have been open longer.
+const introOn = (x) => x.intro_price_month != null && !(x.intro_until && daysTo(x.intro_until) <= 0);
+const planPrice = (x) => el("div", {}, introOn(x) ? t("plan.price.intro", { name: x.name, price: money(x, x.intro_price_month), regular: money(x, x.price_month) })
+  : t("plan.price", { name: x.name, price: money(x, x.price_month) }),
+x.price_year != null ? t("plan.price.year", { price: money(x, x.price_year) }) : null);
+const unitsOf = (bots) => bots.reduce((n, b) => n + Number(b.units), 0);
+const tooMany = (p) => unitsOf(p.choice.bots) > p.choice.units;
+const roomFor = (p) => p.plans.find((x) => x.id === p.choice.plan)?.bots ?? p.choice.units;
 function renderPlan() {
-  const p = S.plan?.enforced ? S.plan : null, box = $("plan-line");
-  box.hidden = !p;
-  box.replaceChildren(...(p ? [el("div", {}, t("plan.mine", { name: p.plans.find((x) => x.id === p.plan)?.name ?? p.plan })),
-    ...p.plans.filter((x) => x.price_month > 0).map((x) => {
-      // The hub leaves out an introductory price that is over; this page may have been open longer.
-      const intro = x.intro_price_month != null && !(x.intro_until && new Date(x.intro_until) <= new Date());
-      return el("div", {}, intro ? t("plan.price.intro", { name: x.name, price: money(x, x.intro_price_month), regular: money(x, x.price_month) })
-        : t("plan.price", { name: x.name, price: money(x, x.price_month) }),
-      x.price_year != null ? t("plan.price.year", { price: money(x, x.price_year) }) : null);
-    })] : []));
+  const p = planNow();
+  // The page's clock comes here every few seconds: leave what is the same, someone may be on its button.
+  const put = (id, ...kids) => {
+    const box = $(id), next = el("div", {}, ...kids);
+    box.hidden = !kids.length;
+    if (box.textContent !== next.textContent) box.replaceChildren(...next.childNodes);
+  };
+  put("plan-line", ...(p ? [el("button", { type: "button", "aria-haspopup": "dialog", onclick: openPlan },
+    t(p.expires_at ? "plan.mine.until" : "plan.mine", { name: planName(p.plan), date: p.expires_at && planDay(p.expires_at) })),
+  ...p.plans.filter((x) => x.price_month > 0).map(planPrice)] : []));
+  const note = p && planNote(p);
+  put("plan-note", ...(note ? [note, " ", el("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", onclick: openPlan }, t("plan.open"))] : []));
+}
+// What the person has to know in time: more bots than their plan will have room
+// for (2 weeks ahead), or the end of the introductory price they pay (30 days).
+function planNote(p) {
+  const { from, made } = p.choice, own = p.plans.find((x) => x.id === p.plan);
+  if (!made && tooMany(p) && !(from && daysTo(from) > 14)) return t(from ? "plan.note.choose.from" : "plan.note.choose", { n: roomFor(p), date: from && planDay(from) });
+  if (p.source === "manual" && !p.expires_at && own && introOn(own) && own.intro_until && daysTo(own.intro_until) <= 30) {
+    return t("plan.note.price", { name: own.name, date: planDay(own.intro_until), price: money(own, own.intro_price_month), regular: money(own, own.price_month), free: freeName(p) });
+  }
+  return null;
+}
+const freeName = (p) => p.plans.find((x) => x.price_month === 0)?.name ?? "";
+function openPlan() { S.planKeep = null; openSheet("plan-sheet"); renderPlanSheet(); loadPlan(); }
+function renderPlanSheet() {
+  const p = planNow();
+  if (!p) { $("plan-body").replaceChildren(); closeSheet("plan-sheet"); return; }
+  if (!$("plan-sheet").open) return;
+  const own = p.plans.find((x) => x.id === p.plan), { bots, units, from, made } = p.choice;
+  const box = [el("div", {}, el("b", {}, t("plan.mine", { name: planName(p.plan) })),
+    p.expires_at ? el("div", {}, t("plan.ends", { date: planDay(p.expires_at), free: freeName(p) })) : null,
+    el("div", { class: "muted small" }, t("plan.used", { n: p.bot_messages.used, limit: own?.bot_messages_per_month })))];
+  if (tooMany(p)) {
+    const keep = S.planKeep ??= new Set(bots.filter((b) => b.kept).map((b) => b.agent_id));
+    const sum = el("p", { class: "help", role: "status" });
+    const save = el("button", { type: "button", class: "primary", onclick: () => changePlan("choose", { agent_ids: bots.filter((b) => keep.has(b.agent_id)).map((b) => b.agent_id) }) }, t("plan.keep"));
+    const count = () => {
+      const n = unitsOf(bots.filter((b) => keep.has(b.agent_id)));
+      sum.textContent = t("plan.keep.sum", { n, limit: units });
+      save.disabled = !n || n > units;
+    };
+    count();
+    box.push(el("fieldset", {}, el("legend", {}, t("plan.keep.title")),
+      el("p", { class: "help" }, t(from ? "plan.keep.from" : "plan.keep.now", { n: roomFor(p), date: from && planDay(from) })),
+      el("div", { class: "picks" }, bots.map((b) => el("label", {}, el("input", { type: "checkbox", value: b.agent_id, checked: keep.has(b.agent_id),
+        onchange: (e) => { if (e.target.checked) keep.add(b.agent_id); else keep.delete(b.agent_id); count(); } }),
+      el("span", {}, `${b.display_name} @${b.handle}`, Number(b.units) !== 1 ? el("small", { class: "muted" }, ` ${t("plan.keep.takes", { n: Number(b.units) })}`) : null)))),
+      sum, el("div", { class: "row" }, made ? el("button", { type: "button", onclick: () => changePlan("choose", { agent_ids: null }) }, t("plan.keep.undo")) : null, save)));
+  }
+  box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
+    el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })))),
+  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
+  if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
+    box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
+      p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
+  }
+  $("plan-body").replaceChildren(...box);
+}
+// While the introductory price runs it can be taken back until its end; after that it is at once.
+async function leavePlan(p, own) {
+  const free = freeName(p);
+  if (!(introOn(own) && own.intro_until) && !await ask(t("plan.leave.ask", { free }), t("plan.leave.text", { name: own.name }), t("plan.leave", { free }))) return;
+  changePlan("leave", { leave: true });
+}
+async function changePlan(what, body) {
+  const { id } = S.session.user;
+  try {
+    const plan = await hub(`/owner/plan/${what}`, body);
+    if (S.session?.user.id !== id) return;
+    Object.assign(S, { plan, planKeep: null, planAt: Date.now() });
+    renderPlan(); renderPlanSheet(); refreshSoon(true);
+  } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
 // At sign-in, when the reader comes back, and every 5 minutes: nothing tells the page of a change.
 async function loadPlan() {
@@ -405,7 +481,7 @@ async function loadPlan() {
   S.planAt = Date.now();
   let plan;
   try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
-  if (S.session?.user.id === id) { S.plan = plan; renderPlan(); }
+  if (S.session?.user.id === id) { S.plan = plan; renderPlan(); renderPlanSheet(); }
 }
 function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
 // Everything about one bot: how it is, what to do about it, and managing it.
@@ -432,7 +508,8 @@ function renderBotSheet() {
     el("div", {}, el("b", {}, `@${a.handle}`)),
     bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null))];
   if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
-    a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null));
+    a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
+    a.plan_pause === "choice" && (a.created_by ?? S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
@@ -1430,7 +1507,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderPlan(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -2231,8 +2308,8 @@ async function signedIn(session) {
 function signedOut() {
   S.session = null;
   if (S.realtime) sb.removeChannel(S.realtime);
-  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null }); // sig: the next person's bots are not news
-  renderPlan();
+  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null }); // sig: the next person's bots are not news
+  renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();

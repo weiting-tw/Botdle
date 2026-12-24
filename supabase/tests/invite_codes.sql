@@ -34,7 +34,7 @@ declare
 begin
   -- 1. Off --------------------------------------------------------------------
   checks := checks + 1;
-  if exists (select 1 from private.invite_settings where required_from is not null or admin_workspace_id is not null
+  if exists (select 1 from private.invite_settings where required_from is not null or admin_user_id is not null or member_codes_enabled or member_codes <> 3
                or valid_days <> 30 or trial_days <> 14 or trial_plan <> 'pro') then
     failures := failures || 'off, with the draft numbers'::text; end if;
   p := pg_temp.person('free-for-all@example.test');
@@ -46,15 +46,15 @@ begin
     failures := failures || 'off: nobody makes codes'::text; end if;
 
   insert into public.workspace_members (workspace_id, user_id, role) values (ws, adm, 'admin'), (ws, mem, 'member');
-  update private.invite_settings set required_from = now() - interval '1 hour', admin_workspace_id = ws, attempts_per_10_minutes = 1000;
+  update private.invite_settings set required_from = now() - interval '1 hour', admin_user_id = boss, attempts_per_10_minutes = 1000;
 
   -- 2. Who manages codes --------------------------------------------------------
   checks := checks + 1;
   got := concat_ws('/', left(pg_temp.outcome(format('select pg_temp.code(%L, ''free'')', boss)), 5), left(pg_temp.outcome(format('select pg_temp.code(%L, ''free'')', adm)), 5),
     left(pg_temp.outcome(format('select pg_temp.code(%L, ''free'')', mem)), 5), left(pg_temp.outcome(format('select pg_temp.code(%L, ''trial'')', p)), 5),
     left(pg_temp.outcome(format('select public.hub_invite_list(%L)', p)), 5), left(pg_temp.outcome(format('select public.hub_invite_revoke(%L, null, ''x'', ''y'')', p)), 5));
-  if got <> 'ok/ok/42501/42501/42501/42501' then
-    failures := failures || format('owner and admin of the managing workspace, not a member, not the owner of another one (%s)', got); end if;
+  if got <> 'ok/42501/42501/42501/42501/42501' then
+    failures := failures || format('the one person who is named, not the admins or members of their workspace, not an owner of another (%s)', got); end if;
 
   -- 3. Needing a code -------------------------------------------------------------
   p := pg_temp.person('new@example.test');
@@ -141,13 +141,13 @@ begin
   r := public.hub_invite_create(boss, 'trial', 3, 'leaked', 50, null);
   c := r->'codes'->0->>'code'; c2 := pg_temp.code(boss, 'trial', 1, 'fine');
   checks := checks + 1;
-  if pg_temp.outcome(format('select public.hub_invite_revoke(%L, null, ''leaked'', '' '')', adm)) not like '22023%'
-     or pg_temp.outcome(format('select public.hub_invite_revoke(%L, null, null, ''why'')', adm)) not like '22023%' then
+  if pg_temp.outcome(format('select public.hub_invite_revoke(%L, null, ''leaked'', '' '')', boss)) not like '22023%'
+     or pg_temp.outcome(format('select public.hub_invite_revoke(%L, null, null, ''why'')', boss)) not like '22023%' then
     failures := failures || 'taking back needs a reason, and which'::text; end if;
-  r := public.hub_invite_revoke(adm, null, 'leaked', 'posted on a forum');
+  r := public.hub_invite_revoke(boss, null, 'leaked', 'posted on a forum');
   checks := checks + 1;
-  if (r->>'revoked')::int <> 3 or (select count(*) from private.invite_codes where label = 'leaked' and revoked_by = adm and revoke_reason = 'posted on a forum' and revoked_at is not null) <> 3
-     or not exists (select 1 from public.audit_log where workspace_id = ws and action = 'invite.revoked' and actor_user_id = adm and detail->>'reason' = 'posted on a forum') then
+  if (r->>'revoked')::int <> 3 or (select count(*) from private.invite_codes where label = 'leaked' and revoked_by = boss and revoke_reason = 'posted on a forum' and revoked_at is not null) <> 3
+     or not exists (select 1 from public.audit_log where workspace_id = ws and action = 'invite.revoked' and actor_user_id = boss and detail->>'reason' = 'posted on a forum') then
     failures := failures || 'all at once, with who and why'::text; end if;
   checks := checks + 1;
   p := pg_temp.person('late@example.test');
@@ -157,7 +157,7 @@ begin
 
   perform pg_temp.code(boss, 'trial', 1, repeat('long ', 18));
   checks := checks + 1;
-  if (public.hub_invite_revoke(adm, null, repeat('long ', 18), 'x')->>'revoked')::int <> 1 then failures := failures || 'a label over 80 characters takes back its codes too'::text; end if;
+  if (public.hub_invite_revoke(boss, null, repeat('long ', 18), 'x')->>'revoked')::int <> 1 then failures := failures || 'a label over 80 characters takes back its codes too'::text; end if;
 
   -- 7. Guessing ----------------------------------------------------------------------------
   update private.invite_settings set attempts_per_10_minutes = 5;
@@ -171,21 +171,59 @@ begin
   checks := checks + 1;
   if pg_temp.redeem(p, pg_temp.code(boss, 'free')) <> 'ok' then failures := failures || 'after 10 minutes it goes on'::text; end if;
 
-  -- 8. Out of reach ---------------------------------------------------------------------------
+  -- A gift is a plan too: a trial code is not used up on it.
+  p := pg_temp.person('here-before@example.test', now() - interval '1 year');
+  update private.plan_settings set charging_from = now() - interval '1 day';
+  c := pg_temp.code(boss, 'trial');
+  got := pg_temp.redeem(p, c);
+  update private.plan_settings set charging_from = null;
+  checks := checks + 1;
+  if got <> 'already_on_plan' then failures := failures || format('a trial code is kept for after the gift (%s)', got); end if;
+
+  -- 8. Codes that everyone may give away -------------------------------------------------------------
+  p := pg_temp.person('giver@example.test');
+  checks := checks + 1;
+  if pg_temp.redeem(p, pg_temp.code(boss, 'free')) <> 'ok' or pg_temp.outcome(format('select public.hub_bootstrap(%L)', p)) <> 'ok'
+     or public.hub_invite_mine(p, false) <> '{"enabled": false}' or pg_temp.outcome(format('select public.hub_invite_mine(%L, true)', p)) not like '42501%' then
+    failures := failures || 'off: nobody has codes of their own'::text; end if;
+  update private.invite_settings set member_codes_enabled = true;
+  q := pg_temp.person('uninvited@example.test');
+  checks := checks + 1;
+  if pg_temp.outcome(format('select public.hub_invite_mine(%L, true)', q)) not like '42501%' then failures := failures || 'someone who still needs a code can''t make one'::text; end if;
+  r := public.hub_invite_mine(p, true); c := r->>'code';
+  perform public.hub_invite_mine(p, true) from generate_series(1, 2);
+  got := pg_temp.outcome(format('select public.hub_invite_mine(%L, true)', p));
+  checks := checks + 1;
+  if (r->>'left')::int <> 2 or got not like '54000 invite_none_left%' or (public.hub_invite_mine(p, false)->>'left')::int <> 0
+     or exists (select 1 from private.invite_codes where created_by = p and (kind <> 'free' or max_uses <> 1 or expires_at <> now() + interval '30 days')) then
+    failures := failures || format('three free codes each, and no more (%s, %s)', r - 'code', got); end if;
+  got := pg_temp.redeem(q, c);
+  checks := checks + 1;
+  if got <> 'ok' or pg_temp.outcome(format('select public.hub_bootstrap(%L)', q)) <> 'ok' or exists (select 1 from private.account_plans where user_id = q) then
+    failures := failures || format('one lets a person in, on Free without an end (%s)', got); end if;
+  update private.invite_codes set expires_at = now() where created_by = p;
+  checks := checks + 1;
+  if (public.hub_invite_mine(p, false)->>'left')::int <> 2 then failures := failures || 'a code nobody used in time comes back, a used one does not'::text; end if;
+  checks := checks + 1;
+  if pg_temp.outcome(format('select pg_temp.code(%L, ''trial'')', p)) not like '42501%' or pg_temp.outcome(format('select public.hub_invite_list(%L)', p)) not like '42501%' then
+    failures := failures || 'and no trials, and no list'::text; end if;
+
+  -- 9. Out of reach ---------------------------------------------------------------------------
   perform set_config('request.jwt.claims', jsonb_build_object('sub', boss, 'role', 'authenticated')::text, true);
   set local role authenticated;
   got := concat_ws('/', left(pg_temp.outcome('select * from private.invite_codes'), 5), left(pg_temp.outcome('select * from private.invite_redemptions'), 5),
-    left(pg_temp.outcome('update private.invite_settings set required_from = null'), 5), left(pg_temp.outcome(format('select public.hub_invite_redeem(%L, ''x'')', boss)), 5));
+    left(pg_temp.outcome('update private.invite_settings set required_from = null'), 5), left(pg_temp.outcome(format('select public.hub_invite_redeem(%L, ''x'')', boss)), 5),
+    left(pg_temp.outcome(format('update private.invite_settings set admin_user_id = %L', boss)), 5), left(pg_temp.outcome(format('select public.hub_invite_mine(%L, true)', boss)), 5));
   reset role;
   checks := checks + 1;
-  if got <> '42501/42501/42501/42501' then failures := failures || format('a signed-in person reaches none of it directly (%s)', got); end if;
+  if got <> '42501/42501/42501/42501/42501/42501' then failures := failures || format('a signed-in person reaches none of it directly (%s)', got); end if;
   -- The hub functions run as service_role, not as the owner of the database.
   set local role service_role;
   got := concat_ws('/', pg_temp.outcome(format('select public.hub_invite_create(%L, ''free'', 1, ''svc'', 1, null)', boss)), pg_temp.outcome(format('select public.hub_invite_list(%L)', boss)),
-    pg_temp.outcome(format('select public.hub_invite_revoke(%L, null, ''svc'', ''x'')', boss)), pg_temp.outcome(format('select public.hub_invite_redeem(%L, ''x'')', old)));
+    pg_temp.outcome(format('select public.hub_invite_revoke(%L, null, ''svc'', ''x'')', boss)), pg_temp.outcome(format('select public.hub_invite_redeem(%L, ''x'')', old)), pg_temp.outcome(format('select public.hub_invite_mine(%L, true)', old)));
   reset role;
   checks := checks + 1;
-  if got <> 'ok/ok/ok/ok' then failures := failures || format('service_role can run them (%s)', got); end if;
+  if got <> 'ok/ok/ok/ok/ok' then failures := failures || format('service_role can run them (%s)', got); end if;
 
   if cardinality(failures) > 0 then
     raise exception 'invite_codes: % of % checks FAILED: %', cardinality(failures), checks, array_to_string(failures, ' | ');

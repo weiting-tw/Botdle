@@ -2,10 +2,10 @@
 --   required_from      people who signed up at or after this time need a code
 --                      before they get a workspace; null = nobody does. Accounts
 --                      from before it never need one.
---   admin_workspace_id whose owner and admins manage the codes; null = nobody can.
---                      Everyone is the owner of their own workspace, so the usual
---                      check has to be against this one workspace, or anybody
---                      could hand themselves trials.
+--   admin_user_id      the one person who manages the codes; null = nobody can.
+--                      A person, not a role: everyone is the owner of their own
+--                      workspace, and could hand themselves trials.
+--   member_codes_enabled  every account may make member_codes free codes too.
 --
 -- Codes: free (one use) lets a person in; trial (max_uses) also puts their
 -- account on a plan for some days. Only a hash is kept. Taking codes back does
@@ -17,7 +17,9 @@
 create table private.invite_settings (
   only_row boolean primary key default true check (only_row),
   required_from timestamptz,
-  admin_workspace_id uuid references public.workspaces (id) on delete set null,
+  admin_user_id uuid references auth.users (id) on delete set null,
+  member_codes_enabled boolean not null default false,
+  member_codes integer not null default 3 check (member_codes >= 0),
   valid_days integer not null default 30 check (valid_days between 1 and 365),
   trial_plan text not null default 'pro' references private.plans (id),
   trial_days integer not null default 14 check (trial_days between 1 and 365),
@@ -37,6 +39,8 @@ create table private.invite_codes (
   uses integer not null default 0 check (uses between 0 and max_uses),
   expires_at timestamptz not null,
   created_by uuid references auth.users (id) on delete set null,
+  -- One of a person's own codes (hub_invite_mine).
+  by_member boolean not null default false,
   created_at timestamptz not null default now(),
   revoked_at timestamptz,
   revoked_by uuid references auth.users (id) on delete set null,
@@ -70,7 +74,6 @@ revoke all on private.invite_settings, private.invite_codes, private.invite_rede
 grant select on private.invite_settings to service_role;
 grant select, insert, update on private.invite_codes, private.invite_redemptions to service_role;
 grant select, insert, delete on private.invite_attempts to service_role;
-grant select, insert, update on private.account_plans to service_role;
 
 -- One person's addresses at Gmail: dots and +tags don't matter there, and
 -- googlemail.com is the same mailbox. Other providers have other rules, so any
@@ -121,20 +124,35 @@ create trigger workspaces_need_invite
 -- Managing codes
 -- ---------------------------------------------------------------------------
 create function private.invite_admin(p_user_id uuid)
-returns uuid
+returns void
 language plpgsql
+stable
 set search_path = ''
 as $$
-declare
-  ws uuid := (select s.admin_workspace_id from private.invite_settings s);
 begin
-  if ws is null then
-    raise exception 'invite codes are not set up' using errcode = '42501';
+  if not exists (select 1 from private.invite_settings s where s.admin_user_id = p_user_id) then
+    raise exception 'only the person who manages invite codes can do this' using errcode = '42501';
   end if;
-  perform private.hub_require_admin(p_user_id, ws);
-  return ws;
 end;
 $$;
+
+-- In the log of the person's own workspace; the codes say who and when too.
+create function private.invite_audit(p_user_id uuid, p_action text, p_detail jsonb)
+returns void
+language sql
+set search_path = ''
+as $$
+  select private.hub_audit(w.id, 'human', p_user_id, null, null, p_action, 'invite', null, p_detail)
+  from public.workspaces w where w.owner_id = p_user_id order by w.created_at limit 1;
+$$;
+
+-- 24 characters out of 28: over 110 bits.
+create function private.invite_new_code()
+returns text
+language sql
+volatile
+set search_path = ''
+as $$ select private.hub_user_code() || '-' || private.hub_user_code() || '-' || private.hub_user_code() $$;
 
 -- The codes themselves are shown in this answer only.
 create function public.hub_invite_create(
@@ -145,7 +163,6 @@ language plpgsql
 set search_path = ''
 as $$
 declare
-  ws uuid := private.invite_admin(p_user_id);
   s private.invite_settings;
   n integer := coalesce(p_count, 1);
   uses integer := coalesce(p_max_uses, 1);
@@ -154,6 +171,7 @@ declare
   codes jsonb := '[]'::jsonb;
   c private.invite_codes;
 begin
+  perform private.invite_admin(p_user_id);
   select * into s from private.invite_settings;
   days := coalesce(p_valid_days, s.valid_days);
   if p_kind is null or p_kind not in ('free', 'trial') then
@@ -168,15 +186,14 @@ begin
     raise exception 'valid_days is out of range' using errcode = '22023';
   end if;
   for i in 1..n loop
-    -- 24 characters out of 28: over 110 bits.
-    code := private.hub_user_code() || '-' || private.hub_user_code() || '-' || private.hub_user_code();
+    code := private.invite_new_code();
     insert into private.invite_codes (code_hash, code_prefix, kind, label, max_uses, expires_at, created_by)
     values (private.hub_sha256(private.hub_norm_code(code)), left(code, 4), p_kind, left(coalesce(trim(p_label), ''), 80),
             uses, now() + make_interval(days => days), p_user_id)
     returning * into c;
     codes := codes || jsonb_build_object('id', c.id, 'code', code);
   end loop;
-  perform private.hub_audit(ws, 'human', p_user_id, null, null, 'invite.created', 'invite', null,
+  perform private.invite_audit(p_user_id, 'invite.created',
     jsonb_build_object('kind', p_kind, 'count', n, 'label', c.label, 'max_uses', uses));
   return jsonb_build_object('kind', p_kind, 'label', c.label, 'max_uses', uses, 'expires_at', c.expires_at, 'codes', codes);
 end;
@@ -202,11 +219,11 @@ language plpgsql
 set search_path = ''
 as $$
 declare
-  ws uuid := private.invite_admin(p_user_id);
   v_reason text := left(nullif(trim(p_reason), ''), 500);
   v_label text := nullif(left(trim(p_label), 80), ''); -- as it was kept
   done jsonb;
 begin
+  perform private.invite_admin(p_user_id);
   if v_reason is null then
     raise exception 'say why (reason)' using errcode = '22023';
   end if;
@@ -220,9 +237,47 @@ begin
     returning c.id
   )
   select coalesce(jsonb_agg(t.id), '[]'::jsonb) into done from t;
-  perform private.hub_audit(ws, 'human', p_user_id, null, null, 'invite.revoked', 'invite', null,
+  perform private.invite_audit(p_user_id, 'invite.revoked',
     jsonb_build_object('ids', done, 'label', v_label, 'reason', v_reason));
   return jsonb_build_object('revoked', jsonb_array_length(done), 'ids', done);
+end;
+$$;
+
+-- A person's own free codes, while member_codes_enabled: how many are left, and
+-- with p_create one more. A code that nobody used in time comes back. Only for
+-- someone who is in already, or a person without a code could make their own.
+create function public.hub_invite_mine(p_user_id uuid, p_create boolean)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  s private.invite_settings;
+  n integer;
+  code text;
+  until timestamptz;
+begin
+  select * into s from private.invite_settings;
+  if not s.member_codes_enabled and not p_create then
+    return jsonb_build_object('enabled', false);
+  end if;
+  if not s.member_codes_enabled or not exists (select 1 from public.workspaces w where w.owner_id = p_user_id) then
+    raise exception 'you have no invite codes to give away' using errcode = '42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('botdle.invite.' || p_user_id::text));
+  select s.member_codes - count(*) into n from private.invite_codes c
+   where c.created_by = p_user_id and c.by_member and (c.uses > 0 or c.revoked_at is not null or c.expires_at > now());
+  if p_create then
+    if n <= 0 then
+      raise exception 'invite_none_left: you gave away all your invite codes' using errcode = '54000';
+    end if;
+    code := private.invite_new_code();
+    until := now() + make_interval(days => s.valid_days);
+    insert into private.invite_codes (code_hash, code_prefix, kind, max_uses, expires_at, created_by, by_member)
+    values (private.hub_sha256(private.hub_norm_code(code)), left(code, 4), 'free', 1, until, p_user_id, true);
+    n := n - 1;
+  end if;
+  return jsonb_strip_nulls(jsonb_build_object('enabled', true, 'left', greatest(n, 0), 'code', code, 'expires_at', until));
 end;
 $$;
 
@@ -273,8 +328,7 @@ begin
     end if;
   elsif v_email is null then
     return jsonb_build_object('status', 'no_email');
-  elsif exists (select 1 from private.account_plans p
-                where p.user_id = p_user_id and (p.expires_at is null or p.expires_at > now())) then
+  elsif (select t.source from private.account_term(p_user_id) t) <> 'default' then
     return jsonb_build_object('status', 'already_on_plan');
   end if;
 
@@ -290,7 +344,7 @@ begin
     insert into private.account_plans (user_id, plan_id, expires_at, source)
     values (p_user_id, s.trial_plan, until, 'trial')
     on conflict (user_id) do update
-      set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = excluded.source, updated_at = now();
+      set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = excluded.source, leaving = false, updated_at = now();
   end if;
   return jsonb_build_object('status', 'ok', 'kind', c.kind)
     || case when c.kind = 'trial' then jsonb_build_object('plan', s.trial_plan, 'expires_at', until) else '{}'::jsonb end;
@@ -299,11 +353,13 @@ $$;
 
 revoke all on function
   private.normalize_email(text), private.user_email(uuid), private.workspaces_need_invite(), private.invite_admin(uuid),
+  private.invite_audit(uuid, text, jsonb), private.invite_new_code(), public.hub_invite_mine(uuid, boolean),
   public.hub_invite_create(uuid, text, integer, text, integer, integer), public.hub_invite_list(uuid),
   public.hub_invite_revoke(uuid, uuid[], text, text), public.hub_invite_redeem(uuid, text)
 from public, anon, authenticated;
 grant execute on function
   private.normalize_email(text), private.user_email(uuid), private.invite_admin(uuid),
+  private.invite_audit(uuid, text, jsonb), private.invite_new_code(), public.hub_invite_mine(uuid, boolean),
   public.hub_invite_create(uuid, text, integer, text, integer, integer), public.hub_invite_list(uuid),
   public.hub_invite_revoke(uuid, uuid[], text, text), public.hub_invite_redeem(uuid, text)
 to service_role;

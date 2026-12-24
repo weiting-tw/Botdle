@@ -79,6 +79,7 @@
       <button id="search-open" type="button" aria-haspopup="dialog" data-i18n-label="search.title"><span class="i i-search" aria-hidden="true"></span><span data-i18n="search.title"></span><kbd id="search-shortcut"></kbd></button>
       <button id="channel-gear" type="button" aria-haspopup="dialog"><span id="channel-faces" aria-hidden="true"></span><span class="i i-tune" aria-hidden="true"></span><span class="sr" data-i18n="channel.settings"></span></button>
     </div>
+    <div id="plan-note" role="status" hidden></div>
     <div id="live-note" role="status" data-i18n="live.lost" hidden></div>
     <div id="update-note" role="status" hidden><span data-i18n="update.note"></span><button id="update-now" type="button" class="link-btn" data-i18n="update.now"></button></div>
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
@@ -244,6 +245,12 @@
 <dialog id="bot-sheet" class="sheet" aria-labelledby="bot-title">
   <div class="sheet-head"><h2 id="bot-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div id="bot-body" class="sheet-body"></div>
+</dialog>
+
+<!-- 方案，和要留哪些 bot -->
+<dialog id="plan-sheet" class="sheet" aria-labelledby="plan-title">
+  <div class="sheet-head"><h2 id="plan-title" data-i18n="plan.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div id="plan-body" class="sheet-body"></div>
 </dialog>
 
 <!-- 頻道設定 -->

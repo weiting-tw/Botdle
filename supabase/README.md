@@ -37,8 +37,8 @@ project's migration history.
 | `20261223170000_read_without_reply` | `hub_report_status` takes `read`: a bot ends a message (not a task) without posting; a reply or `read` after a processing time-out ends the event as replied. Apply it before deploying the `mcp` function, whose `mark_read` tool needs it |
 | `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
 | `20261224000000_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
-| `20261224010000_plans_and_limits` | Plans, connection units and limits, **off** until `private.plan_settings.enforce`: bot messages per owner and month, each bot's hourly number (pauses that bot only), people's messages per minute, units per connection by measured poll gap; reason and task state `plan_paused`. Edits `private.messages_dispatch`, `hub_reassign_task` and `hub_task_sweep` in place. See "Plans and invite codes" |
-| `20261224010100_invite_codes` | Invite codes, **off** until `private.invite_settings.required_from`: a trigger on `workspaces` asks new people for one; `hub_invite_create`, `_list`, `_revoke`, `_redeem` |
+| `20261224010000_plans_and_limits` | Plans, connection units and limits, **off** until `private.plan_settings.enforce`: what a person's plan is today (an end, a gift, an introductory price, which bots to keep), bot messages per owner and month, each bot's hourly number (pauses that bot only), people's messages per minute, units per connection by measured poll gap; reason and task state `plan_paused`. Edits `private.messages_dispatch`, `hub_reassign_task` and `hub_task_sweep` in place. See "Plans and invite codes" |
+| `20261224010100_invite_codes` | Invite codes, **off** until `private.invite_settings.required_from`: a trigger on `workspaces` asks new people for one; `hub_invite_create`, `_list`, `_revoke`, `_redeem`, and `_mine` for codes people give away (off) |
 
 ## Tables
 
@@ -204,8 +204,14 @@ owner; nothing has to be deployed again. No signed-in person can read or write t
 ```sql
 -- prices, units and messages of a plan; a new plan is a new row
 update private.plans set price_month = 5, connection_units = 10, bot_messages_per_month = 30000 where id = 'pro';
--- the introductory price: its end (null = until it is changed), or none at all; the page then shows price_month
-update private.plans set intro_price_month = 3, intro_until = '2027-04-01 00:00+08' where id = 'pro';
+-- the day charging starts; null (the default) = not yet, and nobody is affected.
+-- From that day: who signed up before it is on gift_plan for gift_days, and the
+-- introductory price lasts intro_months. It charges nobody by itself.
+update private.plan_settings set charging_from = '2027-04-01 00:00+08';
+update private.plan_settings set gift_plan = 'pro', gift_days = 90;
+update private.plans set intro_price_month = 3, intro_months = 6 where id = 'pro';
+-- another end for the introductory price than those months, or no such price; the page then shows price_month
+update private.plans set intro_until = '2027-12-01 00:00+08' where id = 'pro';
 update private.plans set intro_price_month = null, intro_until = null where id = 'pro';
 -- a yearly price; null (the default) = not offered
 update private.plans set price_year = 50 where id = 'pro';
@@ -215,14 +221,26 @@ update private.plan_settings set human_messages_per_minute = 30, bot_messages_pe
 insert into private.account_plans (user_id, plan_id, expires_at) values ('<user uuid>', 'pro', null)
   on conflict (user_id) do update set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = 'manual', updated_at = now();
 
+-- end someone's plan now, as when it runs out by itself
+update private.account_plans set expires_at = now(), leaving = false, updated_at = now() where user_id = '<user uuid>';
+-- how long all bots of a plan that ended go on when their owner has not chosen which to keep
+update private.plan_settings set downgrade_grace_days = 7;
+
 -- limits on; false again frees every paused bot at once. Counting starts at that moment,
 -- for the month and for each bot's hour.
 update private.plan_settings set enforce = true;
 
--- who manages codes (the owner and admins of this workspace), then codes needed from now on
-update private.invite_settings set admin_workspace_id = '<workspace uuid>';
+-- who manages codes (one person; a role in a workspace gives nobody this), then codes needed from now on
+update private.invite_settings set admin_user_id = '<user uuid>';
 update private.invite_settings set required_from = now();   -- null = off
+-- everyone who is in may give away this many free codes; off by default
+update private.invite_settings set member_codes_enabled = true, member_codes = 3;
 ```
+
+When a plan ends, the bot messages are the next plan's at once, counted from 0.
+Every bot goes on for `downgrade_grace_days`; after that the ones that connected first
+stay, as many as fit. A choice (`hub_plan_choose`) made since that plan began is
+used as soon as the plan ends. Bots that are left out are paused, not deleted.
 
 Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
 a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.
@@ -254,6 +272,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

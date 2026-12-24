@@ -1,0 +1,293 @@
+-- Checks for what happens to an account over time: the day charging starts, the
+-- introductory price, the gift to people from the test period, and going back to
+-- Free with more bots than it has room for. Same setup as plan_limits.sql: a
+-- scratch database, run as its owner, everything rolled back.
+begin;
+
+create function pg_temp.outcome(p_sql text) returns text language plpgsql as $$
+begin
+  execute p_sql;
+  return 'ok';
+exception when others then
+  return sqlstate || ' ' || sqlerrm;
+end;
+$$;
+create function pg_temp.say(p_ch uuid, p_user uuid, p_body text, p_type text default 'text') returns uuid language sql as $$
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body)
+  select c.workspace_id, c.id, 'human', p_user, p_type::public.message_type, p_body from public.channels c where c.id = p_ch returning id;
+$$;
+create function pg_temp.post(p_tok text, p_ch uuid, p_n int default 1) returns text language plpgsql as $$
+declare got text := 'ok';
+begin
+  for i in 1..p_n loop
+    got := pg_temp.outcome(format('select public.hub_send_message(%L, %L, ''x'', null, null, ''text'')', p_tok, p_ch));
+    exit when got <> 'ok';
+  end loop;
+  return got;
+end;
+$$;
+create function pg_temp.poll(p_tok text) returns text language sql as $$
+  select pg_temp.outcome(format('select public.hub_poll(%L, 0, 20, true)', p_tok));
+$$;
+create function pg_temp.used(p_user uuid) returns int language sql as $$
+  select coalesce(sum(messages), 0)::int from private.bot_message_usage where user_id = p_user;
+$$;
+create function pg_temp.pause(p_agent uuid) returns text language sql as $$ select plan_pause from public.agents where id = p_agent; $$;
+create function pg_temp.task_state(p_msg uuid, p_agent uuid) returns text language sql as $$
+  select state from public.task_assignments where message_id = p_msg and agent_id = p_agent;
+$$;
+create function pg_temp.ev(p_msg uuid, p_agent uuid) returns bigint language sql as $$
+  select id from public.delivery_events where message_id = p_msg and agent_id = p_agent;
+$$;
+create function pg_temp.why(p_msg uuid, p_agent uuid) returns text language sql as $$
+  select string_agg(distinct reason_code::text, ',') from public.message_state_log
+  where message_id = p_msg and (detail->>'agent_id')::uuid = p_agent and reason_code is not null;
+$$;
+-- now() stands still in here: move everything a connection did into the past.
+create function pg_temp.back(p_conn uuid, p_by interval) returns void language plpgsql as $$
+begin
+  set local session_replication_role = replica;
+  update public.connectors set last_poll_at = last_poll_at - p_by, last_heartbeat_at = last_heartbeat_at - p_by where id = p_conn;
+  update private.connection_seats set admitted_at = admitted_at - p_by, last_seen_at = last_seen_at - p_by, realtime_at = realtime_at - p_by
+   where connector_id = p_conn;
+  set local session_replication_role = origin;
+end;
+$$;
+-- Two polls p_gap apart.
+create function pg_temp.twice(p_tok text, p_conn uuid, p_gap interval) returns text language plpgsql as $$
+declare got text := pg_temp.poll(p_tok);
+begin
+  if got <> 'ok' then return got; end if;
+  perform pg_temp.back(p_conn, p_gap);
+  return pg_temp.poll(p_tok);
+end;
+$$;
+create function pg_temp.pro(p_user uuid) returns jsonb language sql as $$
+  select p from jsonb_array_elements(public.hub_plan_status(p_user)->'plans') p where p->>'id' = 'pro';
+$$;
+create function pg_temp.units(p_user uuid) returns numeric language sql as $$
+  select coalesce(sum(units), 0) from private.live_seats(p_user);
+$$;
+-- A webhook subscription that p_conn's platform made.
+create function pg_temp.hook(p_conn uuid, p_id text) returns void language sql as $$
+  insert into private.mcp_subscriptions (id, connector_id, name, arguments, url, secret_id, verified_at, expires_at)
+  values (p_id, p_conn, 'mention.created', '{}', 'https://example.test', gen_random_uuid(), now(), now() + interval '1 hour');
+$$;
+create table pg_temp.bots (h text primary key, id uuid, conn uuid, tok text);
+create function pg_temp.bot(p_user uuid, p_ch uuid, p_h text) returns pg_temp.bots language plpgsql as $$
+declare r jsonb; b pg_temp.bots;
+begin
+  r := public.hub_pair_token(public.hub_connect_create(p_user, (select workspace_id from public.channels where id = p_ch), p_h, null, array[p_ch], '[]')->>'connect_code');
+  insert into pg_temp.bots values (p_h, (r->'agent'->>'id')::uuid, (r->>'connector_id')::uuid, r->>'token')
+  on conflict (h) do update set id = excluded.id, conn = excluded.conn, tok = excluded.tok returning * into b;
+  return b;
+end;
+$$;
+
+create function pg_temp.st(p_user uuid) returns jsonb language sql as $$ select public.hub_plan_status(p_user) $$;
+create function pg_temp.choose(p_user uuid, p_ids uuid[]) returns text language sql as $$
+  select pg_temp.outcome(format('select public.hub_plan_choose(%L, %L)', p_user, p_ids));
+$$;
+create function pg_temp.blocks(p_ids uuid[]) returns text language sql as $$
+  select string_agg(coalesce(private.plan_block(i), 'ok'), '/' order by n) from unnest(p_ids) with ordinality t(i, n);
+$$;
+-- Every plan date of the user moves p_by into the past.
+create function pg_temp.later(p_user uuid, p_by interval) returns void language sql as $$
+  update private.account_plans set expires_at = expires_at - p_by, updated_at = updated_at - p_by where user_id = p_user;
+  update private.plan_choices set chosen_at = chosen_at - p_by where user_id = p_user;
+$$;
+
+do $test$
+declare
+  u uuid := gen_random_uuid();   -- here since the test period
+  v uuid := gen_random_uuid();   -- signs up after charging starts
+  ws uuid; gen uuid; ws2 uuid; gen2 uuid;
+  b pg_temp.bots[]; x pg_temp.bots; ids uuid[]; msg uuid; got text; r jsonb; day0 timestamptz;
+  checks int := 0; failures text[] := '{}';
+begin
+  insert into auth.users (id, email, aud, role, created_at) values
+    (u, 'terms-u@example.test', 'authenticated', 'authenticated', now() - interval '1 year'),
+    (v, 'terms-v@example.test', 'authenticated', 'authenticated', now());
+  ws := (public.hub_bootstrap(u)->'workspace'->>'id')::uuid; ws2 := (public.hub_bootstrap(v)->'workspace'->>'id')::uuid;
+  select id into gen from public.channels where workspace_id = ws and name = 'general';
+  select id into gen2 from public.channels where workspace_id = ws2 and name = 'general';
+
+  -- 1. Not charging yet --------------------------------------------------------------
+  checks := checks + 1;
+  if (select (charging_from, gift_plan, gift_days, downgrade_grace_days) from private.plan_settings) is distinct from (null::timestamptz, 'pro'::text, 90, 7)
+     or (select intro_months from private.plans where id = 'pro') is distinct from 6 then
+    failures := failures || 'charging has not started; 90 days of Pro, 6 months, 7 days'::text; end if;
+  update private.plan_settings set enforce = true;
+  update private.plan_settings set enforced_at = now() - interval '2 hours', bot_messages_per_hour = 1000, human_messages_per_minute = 1000;
+  checks := checks + 1;
+  if pg_temp.st(u)->>'plan' <> 'free' or pg_temp.pro(u)->>'intro_price_month' <> '3.00' or pg_temp.pro(u)->'intro_until' <> 'null' then
+    failures := failures || 'until it starts nobody gets a gift, and the introductory price has no end'::text; end if;
+  update private.plan_settings set charging_from = now() + interval '1 day';
+  checks := checks + 1;
+  if pg_temp.st(u)->>'plan' <> 'free' or (pg_temp.pro(u)->>'intro_until')::timestamptz is distinct from now() + interval '1 day' + interval '6 months' then
+    failures := failures || 'with a day set, the price has an end; the gift waits for the day'::text; end if;
+
+  -- 2. The gift ------------------------------------------------------------------------
+  update private.plan_settings set charging_from = now();
+  checks := checks + 1;
+  r := pg_temp.st(u);
+  if r->>'plan' <> 'pro' or r->>'source' <> 'gift' or (r->>'expires_at')::timestamptz <> now() + interval '90 days' then
+    failures := failures || format('from the day it starts, 90 days of Pro for who was there (%s)', r - 'plans'); end if;
+  checks := checks + 1;
+  if pg_temp.st(v)->>'plan' <> 'free' or pg_temp.st(v)->'expires_at' <> 'null' then failures := failures || 'not for who signs up on that day or later'::text; end if;
+  update private.plan_settings set charging_from = now() - interval '90 days' + interval '1 second';
+  checks := checks + 1;
+  if pg_temp.st(u)->>'plan' <> 'pro' then failures := failures || 'the gift lasts 90 days'::text; end if;
+  update private.plan_settings set charging_from = now() - interval '90 days';
+  checks := checks + 1;
+  if pg_temp.st(u)->>'plan' <> 'free' then failures := failures || 'then it is Free'::text; end if;
+  -- A plan of their own that is better or longer goes first; a worse one takes nothing away.
+  update private.plan_settings set charging_from = now();
+  insert into private.account_plans (user_id, plan_id, expires_at, source) values (u, 'pro', now() + interval '5 days', 'trial');
+  checks := checks + 1;
+  if (pg_temp.st(u)->>'expires_at')::timestamptz <> now() + interval '90 days' then failures := failures || 'a shorter trial does not shorten the gift'::text; end if;
+  update private.account_plans set plan_id = 'free', expires_at = null, source = 'manual' where user_id = u;
+  checks := checks + 1;
+  if pg_temp.st(u)->>'plan' <> 'pro' then failures := failures || 'nor does a Free row'::text; end if;
+  update private.account_plans set plan_id = 'pro' where user_id = u;
+  checks := checks + 1;
+  if pg_temp.st(u)->'expires_at' <> 'null' or pg_temp.st(u)->>'source' <> 'manual' then failures := failures || 'who pays stays on Pro'::text; end if;
+
+  -- 3. The introductory price, and leaving ---------------------------------------------------
+  day0 := now() - interval '6 months' + interval '10 days';
+  update private.plan_settings set charging_from = day0;
+  checks := checks + 1;
+  if (pg_temp.pro(u)->>'intro_until')::timestamptz <> day0 + interval '6 months' or pg_temp.pro(u)->>'intro_price_month' <> '3.00' then
+    failures := failures || 'the introductory price is for 6 months'::text; end if;
+  got := pg_temp.outcome(format('select public.hub_plan_leave(%L, true)', u));
+  checks := checks + 1;
+  r := pg_temp.st(u);
+  if got <> 'ok' or r->>'plan' <> 'pro' or not (r->>'leaving')::boolean or (r->>'expires_at')::timestamptz <> day0 + interval '6 months' then
+    failures := failures || format('a person can go back to Free when it ends, and keeps Pro until then (%s, %s)', got, r - 'plans'); end if;
+  got := pg_temp.outcome(format('select public.hub_plan_leave(%L, false)', u));
+  checks := checks + 1;
+  if got <> 'ok' or pg_temp.st(u)->'expires_at' <> 'null' or (pg_temp.st(u)->>'leaving')::boolean then failures := failures || format('and change their mind (%s)', got); end if;
+  update private.plan_settings set charging_from = now() - interval '6 months';
+  checks := checks + 1;
+  if pg_temp.pro(u)->'intro_price_month' <> 'null' or pg_temp.st(u)->>'plan' <> 'pro' then failures := failures || 'after 6 months it is the regular price, on the same plan'::text; end if;
+  update private.plans set intro_until = now() + interval '1 year' where id = 'pro';
+  checks := checks + 1;
+  if (pg_temp.pro(u)->>'intro_until')::timestamptz <> now() + interval '1 year' then failures := failures || 'an end that is set by hand goes first'::text; end if;
+  update private.plans set intro_until = null where id = 'pro';
+  -- Nobody can make a plan longer that somebody else gave an end.
+  update private.account_plans set expires_at = now() + interval '1 day' where user_id = u;
+  got := pg_temp.outcome(format('select public.hub_plan_leave(%L, false)', u));
+  checks := checks + 1;
+  if got not like '55000 plan_limit%' or pg_temp.st(u)->'expires_at' = 'null' then failures := failures || format('an end from the owner of Botdle stays (%s)', got); end if;
+  update private.account_plans set source = 'trial' where user_id = u;
+  checks := checks + 1;
+  if pg_temp.outcome(format('select public.hub_plan_leave(%L, true)', u)) not like '55000 plan_limit%' or pg_temp.outcome(format('select public.hub_plan_leave(%L, true)', v)) not like '55000 plan_limit%' then
+    failures := failures || 'a trial and Free have nothing to leave'::text; end if;
+
+  -- 4. Back on Free with 5 bots ------------------------------------------------------------------
+  update private.plan_settings set charging_from = null;
+  for i in 1..5 loop
+    x := pg_temp.bot(u, gen, 't' || i); b[i] := x; ids[i] := x.id;
+    perform pg_temp.twice(x.tok, x.conn, '25 s');
+    perform pg_temp.back(x.conn, make_interval(secs => 60 - 10 * i));   -- t1 came first
+    perform pg_temp.poll(x.tok);
+  end loop;
+  perform pg_temp.post(b[1].tok, gen, 3);
+  update private.plans set bot_messages_per_month = 2 where id = 'free';
+  checks := checks + 1;
+  if pg_temp.units(u) <> 5 or pg_temp.blocks(ids) <> 'ok/ok/ok/ok/ok' then failures := failures || format('set up: five always-on bots on a trial (%s, %s)', pg_temp.units(u), pg_temp.blocks(ids)); end if;
+  r := pg_temp.st(u)->'choice';
+  checks := checks + 1;
+  if r->>'plan' <> 'free' or (r->>'units')::numeric <> 3 or (r->>'from')::timestamptz <> now() + interval '1 day' or (r->>'made')::boolean or jsonb_array_length(r->'bots') <> 5 then
+    failures := failures || format('the page can ask in time which ones to keep (%s)', r); end if;
+  perform pg_temp.later(u, '1 day');
+  perform public.hub_task_sweep();
+  checks := checks + 1;
+  if pg_temp.st(u)->>'plan' <> 'free' or pg_temp.blocks(ids) <> 'ok/ok/ok/ok/ok' or pg_temp.poll(b[5].tok) <> 'ok' or (pg_temp.st(u)->'choice'->>'from')::timestamptz <> now() + interval '7 days' then
+    failures := failures || format('the trial is over: for 7 days no bot is cut off (%s)', pg_temp.blocks(ids)); end if;
+  checks := checks + 1;
+  if (pg_temp.st(u)->'bot_messages'->>'used')::int <> 0 or (pg_temp.st(u)->'bot_messages'->>'limit')::int <> 2 or pg_temp.post(b[1].tok, gen) <> 'ok' then
+    failures := failures || 'its messages are Free''s at once, and what Pro sent this month does not use them up'::text; end if;
+  update private.plans set bot_messages_per_month = 1000 where id = 'free';
+  perform pg_temp.later(u, '6 days 23 hours');
+  checks := checks + 1;
+  if pg_temp.blocks(ids) <> 'ok/ok/ok/ok/ok' then failures := failures || 'nor on the last day'::text; end if;
+  perform pg_temp.later(u, '1 hour');
+  checks := checks + 1;
+  if pg_temp.blocks(ids) <> 'ok/ok/ok/connections/connections' or pg_temp.poll(b[5].tok) not like '55000%' or pg_temp.st(u)->'choice'->'from' <> 'null' then
+    failures := failures || format('after them, with no choice made, the first ones stay (%s)', pg_temp.blocks(ids)); end if;
+
+  -- 5. Choosing --------------------------------------------------------------------------------------
+  checks := checks + 1;
+  got := concat_ws(' ; ', pg_temp.choose(u, ids), pg_temp.choose(u, '{}'), pg_temp.choose(v, array[ids[1]]), pg_temp.choose(u, array[ids[1], gen_random_uuid()]));
+  if got not like '22023%; 22023%; P0002%; P0002%' then failures := failures || format('not more than fit, not none, not other people''s (%s)', got); end if;
+  msg := pg_temp.say(gen, u, '@t1 @t4 go', 'task_request');
+  got := pg_temp.choose(u, array[ids[1], ids[4], ids[5], ids[1]]);
+  checks := checks + 1;
+  if got <> 'ok' or pg_temp.blocks(ids) <> 'ok/choice/choice/ok/ok' then failures := failures || format('the chosen three stay, the others stop (%s, %s)', got, pg_temp.blocks(ids)); end if;
+  checks := checks + 1;
+  if pg_temp.pause(ids[2]) is distinct from 'choice' or pg_temp.pause(ids[4]) is not null then failures := failures || 'the page sees it at once'::text; end if;
+  checks := checks + 1;
+  got := concat_ws(' ; ', pg_temp.poll(b[4].tok), pg_temp.poll(b[5].tok), pg_temp.poll(b[2].tok), pg_temp.post(b[3].tok, gen));
+  if got not like 'ok ; ok ; 55000 plan_limit%; 54000 plan_limit%' or pg_temp.units(u) <> 3 then failures := failures || format('the others can neither connect nor post (%s, %s)', got, pg_temp.units(u)); end if;
+  msg := pg_temp.say(gen, u, '@t2 @t4 go', 'task_request');
+  checks := checks + 1;
+  if pg_temp.task_state(msg, ids[2]) <> 'plan_paused' or pg_temp.task_state(msg, ids[4]) <> 'open' then failures := failures || 'nor get a task'::text; end if;
+  r := pg_temp.st(u)->'choice';
+  checks := checks + 1;
+  if not (r->>'made')::boolean or (select string_agg(e->>'handle', ',' order by e->>'handle') from jsonb_array_elements(r->'bots') e where (e->>'kept')::boolean) <> 't1,t4,t5' then
+    failures := failures || format('the page shows what was chosen (%s)', r); end if;
+  got := pg_temp.choose(u, array[ids[2], ids[3]]);
+  x := pg_temp.bot(u, gen, 'fresh');
+  checks := checks + 1;
+  if got <> 'ok' or pg_temp.blocks(ids || x.id) <> 'choice/ok/ok/choice/choice/ok' or pg_temp.pause(ids[2]) is not null or pg_temp.poll(x.tok) <> 'ok' then
+    failures := failures || format('it can be changed, and a bot made later may use what is free (%s, %s)', got, pg_temp.blocks(ids || x.id)); end if;
+  -- A bigger plan has room for all; back on Free the choice still holds.
+  update private.account_plans set source = 'manual', expires_at = null, updated_at = now() where user_id = u;
+  checks := checks + 1;
+  if pg_temp.blocks(ids) <> 'ok/ok/ok/ok/ok' or pg_temp.poll(b[1].tok) <> 'ok' then failures := failures || format('on Pro nobody is left out (%s)', pg_temp.blocks(ids)); end if;
+  delete from private.account_plans where user_id = u;
+  checks := checks + 1;
+  if pg_temp.blocks(ids) <> 'choice/ok/ok/choice/choice' then failures := failures || format('without it the choice holds (%s)', pg_temp.blocks(ids)); end if;
+  got := pg_temp.choose(u, null);
+  checks := checks + 1;
+  if got <> 'ok' or (pg_temp.st(u)->'choice'->>'made')::boolean or pg_temp.blocks(ids) like '%choice%' then failures := failures || format('it can be taken back (%s)', got); end if;
+
+  -- Chosen before the plan ends: no need to wait 7 days.
+  insert into private.account_plans (user_id, plan_id, expires_at, source) values (u, 'pro', now() + interval '1 day', 'trial');
+  got := pg_temp.choose(u, array[ids[1], ids[2], ids[3]]);
+  checks := checks + 1;
+  if got <> 'ok' or pg_temp.blocks(ids) <> 'ok/ok/ok/ok/ok' then failures := failures || format('a choice made early changes nothing yet (%s, %s)', got, pg_temp.blocks(ids)); end if;
+  perform pg_temp.later(u, '1 day');
+  checks := checks + 1;
+  if pg_temp.blocks(ids) <> 'ok/ok/ok/choice/choice' then failures := failures || format('and holds from the day the plan ends (%s)', pg_temp.blocks(ids)); end if;
+
+  -- Two that look in now and then are half a place.
+  got := pg_temp.choose(u, null);
+  delete from private.account_plans where user_id = u;
+  update private.connection_seats set realtime = false, realtime_at = null where connector_id in (b[4].conn, b[5].conn);
+  checks := checks + 1;
+  if pg_temp.choose(u, array[ids[1], ids[2], ids[4], ids[5]]) <> 'ok' or pg_temp.choose(u, array[ids[1], ids[2], ids[3], ids[4]]) not like '22023%' then
+    failures := failures || 'what a bot takes counts, not how many there are'::text; end if;
+
+  -- 6. Out of reach ---------------------------------------------------------------------------------
+  set local role service_role;
+  got := concat_ws('/', pg_temp.outcome(format('select public.hub_plan_status(%L)', u)), pg_temp.outcome(format('select public.hub_plan_choose(%L, null)', u)), left(pg_temp.outcome(format('select public.hub_plan_leave(%L, true)', u)), 16));
+  reset role;
+  checks := checks + 1;
+  if got <> 'ok/ok/55000 plan_limit' then failures := failures || format('service_role can run them (%s)', got); end if;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', u, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  got := concat_ws('/', left(pg_temp.outcome('select * from private.plan_choices'), 5), left(pg_temp.outcome('update private.plan_settings set charging_from = now()'), 5),
+    left(pg_temp.outcome(format('select public.hub_plan_choose(%L, null)', v)), 5), left(pg_temp.outcome(format('select public.hub_plan_leave(%L, true)', v)), 5));
+  reset role;
+  checks := checks + 1;
+  if got <> '42501/42501/42501/42501' then failures := failures || format('a signed-in person reaches none of it directly (%s)', got); end if;
+
+  if cardinality(failures) > 0 then
+    raise exception 'account_terms: % of % checks FAILED: %', cardinality(failures), checks, array_to_string(failures, ' | ');
+  end if;
+  raise notice 'account_terms: all % checks passed', checks;
+end;
+$test$;
+rollback;

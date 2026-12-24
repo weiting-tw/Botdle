@@ -47,7 +47,7 @@ globalThis.fetch = async (url, opts) => {
   const no = (status, message) => new Response(JSON.stringify({ message }), { status });
   if (p === "/owner/bootstrap") return invited ? Response.json({ workspace: { id: WS, name: "Mine", owner_id: U } }) : no(403, "invite_required: enter an invite code to start using Botdle");
   if (p === "/owner/invites/redeem") { if (refuse) return no(409, refuse); invited = true; return Response.json({ status: "ok" }); }
-  if (p === "/owner/plan") return plan ? Response.json(plan) : no(404, "not found");
+  if (p.startsWith("/owner/plan")) return plan ? Response.json(plan) : no(404, "not found");
   return Response.json({});
 };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
@@ -96,7 +96,7 @@ const resume = (b) => [...b.querySelectorAll("button")].find((x) => x.textConten
 check("a bot that sent too much says so and can be resumed", sheet("fast").textContent.includes("發太多訊息") && !!resume(sheet("fast")));
 resume(sheet("fast"))?.click(); await wait();
 check("the button calls the hub for that bot", calls.some(([p]) => p === "/owner/agents/a1/resume"));
-check("the others say why, and have no button", sheet("spent").textContent.includes("額度用完") && !resume(sheet("spent")) && sheet("nounit").textContent.includes("連線單位") && !resume(sheet("nounit")));
+check("the others say why, and have no button", sheet("spent").textContent.includes("額度用完") && !resume(sheet("spent")) && sheet("nounit").textContent.includes("已經滿了") && !resume(sheet("nounit")));
 check("a bot that is not stopped says nothing about plans", !/方案|連線單位|額度/.test(sheet("fine").textContent));
 const text = d.getElementById("messages").textContent;
 check("its task says 方案暫停, not 逾時", d.querySelector("#messages .card .pill")?.textContent === "方案暫停" && !text.includes("逾時"), text);
@@ -112,7 +112,10 @@ const signIn = async (p) => { plan = p; authCb("SIGNED_OUT", null); authCb("SIGN
 const line = () => { const x = d.getElementById("plan-line"); return !x || x.hidden ? "" : x.textContent; };
 const free = { id: "free", name: "Free", currency: "USD", price_month: 0, price_year: null, intro_price_month: null, intro_until: null };
 const pro = { id: "pro", name: "Pro", currency: "USD", price_month: 5, price_year: null, intro_price_month: 3, intro_until: null };
-const on = (x, mine = "free") => ({ enforced: true, plan: mine, plans: [free, { ...pro, ...x }] });
+const mine = (id, units, kept = true) => ({ agent_id: id, handle: id, display_name: id, units, kept });
+const on = (x, now = "free", more = {}) => ({ enforced: true, plan: now, source: now === "pro" ? "manual" : "default", expires_at: null, leaving: false, light_per_bot: 4,
+  plans: [{ ...free, bots: 3, bot_messages_per_month: 3000 }, { ...pro, bots: 10, bot_messages_per_month: 30000, ...x }],
+  bot_messages: { used: 12 }, connection_units: { used: 2.25 }, choice: { plan: now, units: now === "pro" ? 10 : 3, from: null, made: false, bots: [mine("a1", 1)] }, ...more });
 check("while limits are off no price is shown", line() === "", line());
 await signIn(null);
 check("nor when the hub does not know the route yet", !d.getElementById("app").hidden && line() === "", line());
@@ -131,6 +134,54 @@ await signIn(on({ intro_price_month: null, price_year: 50 }));
 check("a yearly price shows once it is set", line().includes("US$5／月") && line().includes("US$50／年"), line());
 await signIn(on({ intro_price_month: 2.5, currency: "TWD" }));
 check("other amounts and currencies", line().includes("TWD 2.5／月"), line());
+// --- what the plan means, the end of a price, and which bots to keep
+const days = (n) => new Date(Date.now() + n * 86400000).toISOString();
+const note = () => d.getElementById("plan-note")?.hidden === false ? d.getElementById("plan-note").textContent : "";
+const press = async (box, words) => { [...(box?.querySelectorAll("button") ?? [])].find((x) => x.textContent.includes(words))?.click(); await wait(); };
+const planSheet = () => d.getElementById("plan-body")?.textContent ?? "";
+const last = (route) => calls.filter(([p]) => p === route).at(-1)?.[1];
+await signIn(on({}));
+await press(d.getElementById("plan-line"), "方案");
+check("a plan is said in bots", planSheet().includes("最多 3 個 bot 同時在線") && planSheet().includes("最多 10 個 bot 同時在線") && planSheet().includes("4 個只算 1 個"), planSheet());
+check("nothing to do, nothing said", note() === "" && !d.querySelector("#plan-body input"), note());
+await signIn(on({ intro_until: days(31) }, "pro"));
+check("31 days before the introductory price ends: nothing yet", note() === "", note());
+await signIn(on({ intro_until: days(29) }, "pro"));
+check("within 30 days who pays it is told, with the price that follows", note().includes("US$3") && note().includes("US$5") && note().includes("Free"), note());
+await press(d.getElementById("plan-note"), "");
+plan = on({ intro_until: days(29) }, "pro", { leaving: true, expires_at: days(29) });
+await press(d.getElementById("plan-body"), "改回 Free");
+check("and can go back to Free from there", last("/owner/plan/leave")?.leave === true && note() === "" && planSheet().includes("會改回 Free"), planSheet());
+plan = on({ intro_until: days(29) }, "pro");
+await press(d.getElementById("plan-body"), "繼續用 Pro");
+check("or stay after all", last("/owner/plan/leave")?.leave === false && note() !== "");
+await signIn(on({ intro_until: days(5) }, "pro", { source: "gift", expires_at: days(60) }));
+check("who does not pay is not told of prices, but sees until when it is Pro", note() === "" && /目前方案：Pro.*到/.test(line()), `${note()} / ${line()}`);
+const many = [mine("a1", 1), mine("a2", 1), mine("a3", 1), mine("a4", 0.25)];
+const choice = (x) => ({ choice: { plan: "free", units: 3, from: null, made: false, bots: many, ...x } });
+await signIn(on({}, "pro", { source: "trial", expires_at: days(20), ...choice({ from: days(20) }) }));
+check("20 days before a plan ends: nothing yet", note() === "", note());
+await signIn(on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13) }) }));
+check("two weeks before, with more bots than fit, the reader is asked", note().includes("最多 3 個 bot") && note().includes("在那之前"), note());
+await press(d.getElementById("plan-note"), "");
+const ticks = () => [...d.querySelectorAll("#plan-body input[type=checkbox]")], keep = () => [...d.querySelectorAll("#plan-body button")].find((x) => x.textContent.includes("就留這些"));
+check("every bot is there, and what one takes that looks in now and then", ticks().length === 4 && planSheet().includes("算 0.25 個"), planSheet());
+const tick = (i, yes) => { const x = ticks()[i]; if (!x) return; x.checked = yes; x.dispatchEvent(new w.Event("change", { bubbles: true })); };
+[0, 1, 2, 3].forEach((i) => tick(i, true));
+const full = keep()?.disabled; tick(1, false);
+check("more than fit can't be kept", full === true && keep()?.disabled === false && planSheet().includes("2.25／3"), planSheet());
+plan = on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13), made: true, bots: many.map((b) => ({ ...b, kept: b.agent_id !== "a2" })) }) });
+await press(d.getElementById("plan-body"), "就留這些");
+check("the choice goes to the hub, and the question is gone", JSON.stringify(last("/owner/plan/choose")?.agent_ids) === '["a1","a3","a4"]' && note() === "" && ticks()[1]?.checked === false, JSON.stringify(last("/owner/plan/choose")));
+plan = on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13) }) });
+await press(d.getElementById("plan-body"), "不指定");
+check("it can be taken back", last("/owner/plan/choose")?.agent_ids === null && ticks().every((x) => x.checked) && note() !== "");
+await signIn(on({}, "free", choice({})));
+check("on Free with too many bots it asks too", note().includes("最多 3 個 bot"), note());
+tables.agents[3].plan_pause = "choice"; w.dispatchEvent(new w.Event("focus")); await wait(300);
+check("a bot that was not chosen says so", sheet("fine").textContent.includes("要留別的 bot"), sheet("fine").textContent);
+check("the page never says 連線單位", !/連線單位/.test(d.documentElement.textContent) && !/連線單位/.test(fs.readFileSync(dir + "locales/zh-Hant.js", "utf8")));
+
 // --- changed in the database while the page is open
 const back = async () => { w.dispatchEvent(new w.Event("focus")); await wait(); };
 await signIn(on({}));

@@ -233,7 +233,16 @@ number; workspace owner or admin; returns `{agent_id, resumed}`),
 `/owner/plan` (`{enforced: false}`, or the person's plan with bot messages and
 connection units used, and `plans` with every plan's prices and limits:
 `intro_price_month` is null when there is none or it is over, `price_year` is null
-while no yearly price is set). Access tokens issued to OAuth
+while no yearly price is set; `source` is `default`, `manual`, `trial` or `gift`,
+`expires_at` when the plan ends, `leaving` that the person ended it; `choice` has the
+units to fit in (`units`), from when (`from`, null = now), whether a choice was
+`made`, and the person's `bots` with the units each takes and whether it is `kept`),
+`/owner/plan/choose {agent_ids}` (the bots to keep when the plan has no room for
+all, or null to take the choice back; returns the same as `/owner/plan`; 400
+`plan_choice: …` when they don't fit, 404 for a bot that isn't the person's),
+`/owner/plan/leave {leave}` (`true`: back to the default plan when the introductory
+price ends, or at once when there is no such end; `false`: stay after all; returns
+the same as `/owner/plan`; 409 when there is nothing to change). Access tokens issued to OAuth
 clients (they carry `client_id`) are refused on owner routes.
 
 Members: `/owner/members/{user_id}/role {workspace_id, role}` (`role` is `admin`
@@ -265,8 +274,11 @@ until they redeem a code.
 | `/owner/invites/list` | every code's first characters, uses, dates, and who took it back and why |
 | `/owner/invites/revoke {ids \| label, reason}` | takes back the given codes, or all with that label. Trials that already started go on |
 
-The last three are for the owner and admins of the one workspace named in
-`admin_workspace_id`; without it nobody can use them.
+| `/owner/invites/mine` | `{enabled: false}`, or `{enabled: true, left}`: the free codes the person can still give away |
+| `/owner/invites/mine/create` | makes one of them: `{enabled, left, code, expires_at}`. 403 while it is off or before the person is in, 429 `invite_none_left` |
+
+`create`, `list` and `revoke` are for the one person named in `admin_user_id`;
+without it nobody can use them. `mine` is off until `member_codes_enabled`.
 
 ## Remote MCP (`/functions/v1/mcp`)
 

@@ -28,9 +28,13 @@
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/agents/:id/resume  let a bot go on that was paused for sending too much
 //     POST /api/owner/plan               plan, bot messages and connection units used ({enforced: false} while limits are off)
+//     POST /api/owner/plan/choose        {agent_ids: [bot ids to keep] | null}  null takes the choice back
+//     POST /api/owner/plan/leave         {leave}                back to the default plan when the introductory price ends, or stay
 //     POST /api/owner/invites/redeem     {code}
-//     POST /api/owner/invites/create     {kind: free|trial, count?, label?, max_uses?, valid_days?}  owner or admin of the managing workspace
+//     POST /api/owner/invites/create     {kind: free|trial, count?, label?, max_uses?, valid_days?}  only the person in invite_settings.admin_user_id
 //     POST /api/owner/invites/list
+//     POST /api/owner/invites/mine       how many codes the person can still give away ({enabled: false} while that is off)
+//     POST /api/owner/invites/mine/create   makes one of them
 //     POST /api/owner/invites/revoke     {ids | label, reason}
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
@@ -496,6 +500,20 @@ async function route(req: Request): Promise<Response> {
     }
     if (path === "/owner/plan") {
       return json(await rpc("hub_plan_status", { p_user_id: uid }));
+    }
+    if (path === "/owner/plan/choose") {
+      const ids = b.agent_ids;
+      if (ids !== null && !(Array.isArray(ids) && ids.every((x) => /^[0-9a-f-]{36}$/.test(String(x))))) {
+        throw new HttpError(400, "bad_request", "agent_ids must be a list of bot ids, or null");
+      }
+      return json(await rpc("hub_plan_choose", { p_user_id: uid, p_agent_ids: ids }));
+    }
+    if (path === "/owner/plan/leave") {
+      if (typeof b.leave !== "boolean") throw new HttpError(400, "bad_request", "leave must be true or false");
+      return json(await rpc("hub_plan_leave", { p_user_id: uid, p_leave: b.leave }));
+    }
+    if (path === "/owner/invites/mine" || path === "/owner/invites/mine/create") {
+      return json(await rpc("hub_invite_mine", { p_user_id: uid, p_create: path.endsWith("/create") }));
     }
     if (path === "/owner/invites/redeem") {
       const res = await rpc("hub_invite_redeem", { p_user_id: uid, p_code: String(b.code ?? "").slice(0, 200) });

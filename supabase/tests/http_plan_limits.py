@@ -102,10 +102,22 @@ def main():
     check("MCP says why too", st == 200 and r["result"].get("isError") and "plan_limit" in r["result"]["content"][0]["text"], (st, r))
     sql("update private.plan_settings set polling_units = 0.25")
 
+    # --- which bots to keep
+    st, r = owner_call("plan/choose", {"agent_ids": [a_id]}, owner)
+    check("the owner keeps one bot, the others stop", st == 200 and r["choice"]["made"] and agent(a_id)["plan_pause"] is None and agent(b_id)["plan_pause"] == "choice", (st, r))
+    st, r = post(b)
+    check("a bot that was not chosen is told why (429)", st == 429 and "chose other bots" in r["message"], (st, r))
+    bad = [owner_call("plan/choose", x, owner)[0] for x in ({}, {"agent_ids": "all"}, {"agent_ids": []}, {"agent_ids": ["x"]})]
+    check("a choice has to be a list of the person's bots, or null", bad == [400] * 4, bad)
+    st, r = owner_call("plan/choose", {"agent_ids": None}, owner)
+    check("and can be taken back", st == 200 and not r["choice"]["made"] and agent(b_id)["plan_pause"] != "choice", (st, r))
+    st, r = owner_call("plan/leave", {"leave": True}, owner)
+    check("on Free there is no plan to leave (409)", st == 409, (st, r))
+
     # --- invite codes
     st, r = owner_call("invites/create", {"kind": "trial"}, owner)
     check("nobody makes codes until it is set up (403)", st == 403, (st, r))
-    sql(f"update private.invite_settings set required_from = now(), admin_workspace_id = '{ws}'")
+    sql(f"update private.invite_settings set required_from = now(), admin_user_id = '{owner_id}'")
     new, new_id = person("new")
     st, r = owner_call("bootstrap", {}, new)
     check("a new person needs a code (403)", st == 403 and r["message"].startswith("invite_required"), (st, r))
@@ -127,6 +139,10 @@ def main():
     st, r = owner_call("invites/list", {}, owner)
     check("the list shows who and why, not the code", st == 200 and {c["revoke_reason"] for c in r["codes"] if c["label"] == "press"} == {"leaked"}
           and "code_hash" not in r["codes"][0], (st, r))
+    sql("update private.invite_settings set member_codes_enabled = true")
+    st, r = owner_call("invites/mine/create", {}, new)
+    check("switched on, people have codes to give away", st == 200 and r["left"] == 2 and owner_call("invites/mine", {}, new)[1] == {"enabled": True, "left": 2}, (st, r))
+    check("not before they are in themselves (403)", owner_call("invites/mine/create", {}, guess)[0] == 403)
     check("a bot's token manages nothing (401)", owner_call("invites/list", {}, b)[0] == 401)
 
     failed = [n for n, ok in results if not ok]
@@ -135,7 +151,7 @@ def main():
 
 
 OFF = """update private.plan_settings set enforce = false, bot_messages_per_hour = 60, human_messages_per_minute = 30, polling_units = 0.25;
-update private.invite_settings set required_from = null, admin_workspace_id = null"""
+update private.invite_settings set required_from = null, admin_user_id = null, member_codes_enabled = false"""
 
 if __name__ == "__main__":
     try:
