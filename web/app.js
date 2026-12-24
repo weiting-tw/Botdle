@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=54";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=57";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -411,7 +411,7 @@ function renderBots() {
   if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
   for (const a of folded ? [] : S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);
-    const update = S.connectors.some((c) => c.agent_id === a.id && c.status !== "revoked" && outdated(c));
+    const update = S.connectors.some((c) => c.agent_id === a.id && c.status !== "revoked" && updateState(c)?.todo);
     const pending = main ? waitingFor(main) : 0;
     ul.append(el("li", { class: "bot", onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
@@ -424,7 +424,7 @@ function renderBots() {
   renderBotSheet();
   renderBotCard();
 }
-function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); }
+function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); loadSeats(id); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
   if ($("bot-body").contains(document.activeElement) && document.activeElement.matches("input.duty")) return; // typing
@@ -455,10 +455,9 @@ function renderBotSheet() {
     mine || owner || person(S.session.user.id)?.role === "admin" ? el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")) : null)];
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
-  const old = live.find(outdated);
-  if (old) box.push(el("div", { class: "fix update" },
-    el("div", {}, parts("bot.new.text", { version: latestVersion.join(".") })),
-    cmdRow(updateCmd())));
+  const states = live.map((c) => [c, updateState(c)]).filter(([, u]) => u);
+  const stale = states.find(([, u]) => u.todo) ?? states[0];
+  if (stale) box.push(updateBox(a, ...stale, mine || owner || person(S.session.user.id)?.role === "admin"));
   if (mine || a.duty) box.push(el("div", { class: "section" }, el("h3", {}, t("duty.title")),
     mine ? dutyInput(a, a.duty, t("duty.hint"), `/owner/agents/${a.id}/duty`) : dutyText(a.duty), el("p", { class: "help" }, t(mine ? "duty.help" : "duty.note"))));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
@@ -673,19 +672,165 @@ function renderChannelGuard() {
 const CONNECTOR_SRC = "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py";
 const updateCmd = () => `curl -fsSL ${SITE}install.sh | sh`;
 let latestVersion = null;
+// The signed file that connectors update themselves from. main may be ahead of it.
+const RELEASE_URL = "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed";
+let publishedVersion = null, publishedAsked = false;
 const versionOf = (s) => /botdle-py\/(\d+)\.(\d+)\.(\d+)/.exec(s ?? "")?.slice(1).map(Number);
-async function loadLatestVersion() {
+async function readVersion(url) {
   try {
-    const r = await fetch(CONNECTOR_SRC);
-    if (r.ok) latestVersion = versionOf(/^VERSION = .*$/m.exec(await r.text())?.[0]);
-    if (latestVersion && S.workspace) renderBots();
-  } catch { /* offline or blocked */ }
+    const r = await fetch(url);
+    return r.ok ? versionOf(/^VERSION = .*$/m.exec(await r.text())?.[0]) : null;
+  } catch { return null; } // offline or blocked
 }
-function outdated(c) {
+async function loadLatestVersion() {
+  latestVersion = await readVersion(CONNECTOR_SRC);
+  if (latestVersion && S.workspace) renderBots();
+}
+// Only read when a connector reports how it updates.
+async function loadPublishedVersion() {
+  if (publishedAsked || !S.connectors.some((c) => { const u = updateCaps(c); return u.auto === "self" || u.failed || u.manual; })) return;
+  publishedAsked = true;
+  publishedVersion = await readVersion(RELEASE_URL);
+  if (publishedVersion && S.workspace) renderBots();
+}
+function older(c, than) {
   const v = versionOf(c.version);
-  if (!v || !latestVersion || !isProgram(c)) return false;
-  const i = v.findIndex((n, k) => n !== latestVersion[k]);
-  return i >= 0 && v[i] < latestVersion[i];
+  if (!v || !than) return false;
+  const i = v.findIndex((n, k) => n !== than[k]);
+  return i >= 0 && v[i] < than[i];
+}
+// What a connector says about updating. The bot writes these, so only the exact
+// forms count and everything else is ignored.
+function updateCaps(c) {
+  const u = { os: "other", command: false, auto: null, failed: null, manual: null };
+  for (const cap of Array.isArray(c.capabilities) ? c.capabilities : []) {
+    if (typeof cap !== "string") continue;
+    let m;
+    if ((m = /^os:(macos|linux|windows|other)$/.exec(cap))) u.os = m[1];
+    else if (cap === "update_command") u.command = true;
+    else if ((m = /^auto_update(:git)?$/.exec(cap))) u.auto = m[1] ? "git" : "self";
+    else if ((m = /^update_failed:(\d+\.\d+\.\d+)?:(start|crash|signature|download|write)$/.exec(cap))) u.failed = { version: m[1] ?? "", code: m[2] };
+    else if ((m = /^update_manual:(off|tool|clone|elsewhere|platform|connect)$/.exec(cap))) u.manual = m[1];
+  }
+  return u;
+}
+// Where a connector stands, or null when there is nothing to update. todo: a
+// person has to do something, as the connector won't by itself.
+function updateState(c) {
+  if (!isProgram(c)) return null;
+  const u = updateCaps(c);
+  const published = u.failed || (!u.manual && u.auto === "self");
+  const to = published ? publishedVersion : latestVersion;
+  // A failed update is told even when the release can't be read.
+  if (!older(c, to) && !(u.failed && !publishedVersion)) return null;
+  const code = u.failed?.code ?? u.manual;
+  return { ...u, code, todo: !!(u.failed || u.manual || !u.auto), version: to?.join(".") ?? u.failed.version };
+}
+
+// ---- getting a connector updated ----
+// First it updates itself, then someone asks it in a channel, and after that its
+// owner does it on that computer.
+const ASK_WAIT = 10 * 60000; // then asking has not worked
+const HANDLE = /^[a-z0-9][a-z0-9_-]*$/; // only such a handle goes into a command
+const NO_SLASH = ["off", "tool", "elsewhere", "clone", "platform", "connect"]; // /update can't do it then
+const askedHere = new Map(), asking = new Set();
+function askedFor(a, version) {
+  let x;
+  try { x = JSON.parse(localStorage.getItem(`botdle.update.${a.id}`)); } catch { /* storage may be blocked */ }
+  x ??= askedHere.get(a.id);
+  return x?.version === version && Number.isFinite(x.at) ? x : null;
+}
+// The channels the bot is in, for where to ask it.
+async function loadSeats(id) {
+  try {
+    const rows = await sb.from("channel_members").select("channel_id,agent_id").eq("workspace_id", S.workspace.id).eq("agent_id", id).then(must);
+    S.seats = { id, channels: new Set(rows.map((r) => r.channel_id)) };
+  } catch (e) { console.error(e); S.seats = { id, channels: new Set() }; }
+  renderBotSheet();
+}
+// The open channel if the bot is in it, or the first one it is in.
+function channelToAsk(a) {
+  if (S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId)) return S.channels.find((c) => c.id === S.channelId);
+  return S.channels.find((c) => S.seats.channels.has(c.id));
+}
+// A connector that knows /update does it itself; an older one hands the request
+// to its agent, which may say no.
+const takesSlash = (u) => u.command && !NO_SLASH.includes(u.code);
+function askText(a, u) {
+  if (takesSlash(u)) return `@${a.handle} /update`;
+  const how = u.code === "clone" ? "clone" : u.code === "platform" ? "windows" : "install";
+  return t(`upd.request.${how}`, { handle: a.handle, version: u.version, cmd: updateCmd() });
+}
+async function askUpdate(a, u, ch) {
+  if (asking.has(a.id)) return;
+  asking.add(a.id); renderBotSheet();
+  try {
+    must(await sb.from("messages").insert({
+      workspace_id: S.workspace.id, channel_id: ch.id, sender_kind: "human",
+      sender_user_id: S.session.user.id, body: askText(a, u), idempotency_key: crypto.randomUUID(),
+    }));
+    const x = { version: u.version, at: Date.now(), channel: ch.id, slash: takesSlash(u) };
+    askedHere.set(a.id, x);
+    try { localStorage.setItem(`botdle.update.${a.id}`, JSON.stringify(x)); } catch { /* kept until the page closes */ }
+    toast(t("upd.sent", { channel: ch.name }));
+    refreshSoon();
+  } catch (err) { toast(t("send.failed", { why: friendly(err) })); }
+  asking.delete(a.id); renderBotSheet();
+}
+// What to run on that computer.
+function byHand(a, c, u) {
+  const help = (key, params) => el("p", { class: "help" }, parts(key, params));
+  const named = HANDLE.test(a.handle);
+  const os = ["macos", "linux", "windows"].includes(u.os) ? u.os : "other";
+  const out = [help(c.paired_at ? "upd.machine" : "upd.machine.nodate",
+    { date: c.paired_at && date(c.paired_at, { year: "numeric", month: "numeric", day: "numeric" }), handle: a.handle, what: t(`upd.os.${os}`) })];
+  if (u.code === "start" || u.code === "crash") { // install.sh would put in the very version that fails
+    out.push(help("upd.retry"), cmdRow("~/.local/bin/botdle auto-update retry"));
+    const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
+    if (log) out.push(help("upd.log"), cmdRow(log));
+  } else if (u.code === "off") {
+    out.push(help("upd.on"), cmdRow("~/.local/bin/botdle auto-update on"), help("upd.once"), cmdRow(updateCmd()));
+  } else if (u.code === "clone") {
+    out.push(help("upd.clone"), cmdRow("git pull --ff-only"));
+  } else if (u.code === "elsewhere") {
+    out.push(help("upd.elsewhere"), cmdRow("python3 botdle.py update"));
+  } else if (u.code === "platform") {
+    out.push(help("upd.windows"), el("a", { href: CONNECTOR_SRC, target: "_blank", rel: "noopener" }, "botdle.py"));
+  } else {
+    out.push(help("upd.run"), cmdRow(updateCmd()));
+    if (u.code === "connect") out.push(help("upd.restart"));
+  }
+  return out;
+}
+function updateBox(a, c, u, may) {
+  const v = u.version ? ` ${u.version}` : "";
+  const box = el("div", { class: "fix update" }, el("div", {}, parts(u.todo ? "upd.new" : "upd.auto", { v })));
+  if (u.todo) box.append(el("div", {}, t(`upd.why.${u.code ?? "old"}`, { v: u.failed?.version ? ` ${u.failed.version}` : v })));
+  const seats = S.seats?.id === a.id; // read yet?
+  const ch = seats && health(c).online ? channelToAsk(a) : null;
+  const asked = askedFor(a, u.version);
+  const ignored = !!asked && Date.now() - asked.at >= ASK_WAIT;
+  const where = asked && (S.channels.find((x) => x.id === asked.channel)?.name ?? "?");
+  if (asked) box.append(el("p", { class: "help" }, t("upd.asked", { channel: where, time: time(asked.at) })));
+  // Asking can be tried again once the wait is over. A request that an agent may
+  // turn down doesn't get the main button a second time.
+  const again = ch && may && (!asked || ignored) && HANDLE.test(a.handle) && (u.todo || (u.auto === "self" && u.command))
+    ? el("div", { class: "ask" },
+      el("button", { type: "button", class: `${asked && !takesSlash(u) ? "small-btn" : "primary"} ask-update`, disabled: asking.has(a.id), onclick: () => askUpdate(a, u, ch) },
+        t(asked ? "upd.again" : u.todo ? "upd.ask" : "upd.now")),
+      el("span", { class: "help" }, t("upd.where", { channel: ch.name })))
+    : null;
+  if (again && !asked) box.append(again);
+  // With no way to ask it, doing it yourself is what is left.
+  const only = u.todo && seats && !ch && !asked;
+  if (ignored || only) {
+    box.append(el("div", { class: "self" }, el("p", {}, ignored ? t(asked.slash ? "upd.failed" : "upd.ignored", { channel: where }) : t("upd.only")), byHand(a, c, u)));
+  } else {
+    box.append(el("details", { class: "self", open: !!$("bot-body").querySelector("details.self[open]") },
+      el("summary", {}, t("upd.self")), el("div", { class: "self" }, byHand(a, c, u))));
+  }
+  if (again && asked) box.append(again); // below doing it yourself, which comes first by then
+  return box;
 }
 function renderHostedButton() {
   const live = S.connectors.find((c) => isHosted(c) && c.status !== "revoked");
@@ -1848,6 +1993,7 @@ function setConnectors(connectors) {
   const started = new Set(S.connectors.filter(hasStarted).map((c) => c.id));
   const fresh = S.sig ? connectors.filter((c) => c.status !== "revoked" && hasStarted(c) && !started.has(c.id)) : [];
   S.connectors = connectors;
+  loadPublishedVersion();
   const names = [...new Set(fresh.map((c) => S.agents.find((a) => a.id === c.agent_id)?.handle))]
     .filter((h) => h && !($("add-sheet").open && h === S.connect?.handle)); // the add sheet already says it for its bot
   if (names.length) toast(t("add.online", { who: names.map((h) => `@${h}`).join(t("list.comma")) }));
@@ -1951,7 +2097,7 @@ function redraw() {
   // A bot that has gone quiet leaves the row of dots without anything new to read.
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
-  const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
+  const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
   const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.about]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
@@ -2610,7 +2756,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=54").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=57").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
