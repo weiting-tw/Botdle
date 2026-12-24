@@ -225,7 +225,7 @@ def main():
     c.busy.clear()
     check("no heartbeat of its own while it polls; one when polls are far apart, it works, or it just stopped working",
           (quiet, late, busy, c.heartbeat_due()) == (False, True, True, True), str((quiet, late, busy)))
-    check("idle bots ask every 30 s by default", c.max_interval == 30)
+    check("idle bots ask every 60 s by default", c.max_interval == 60)
 
     # -- tools Claude Code was refused ------------------------------------------------------
     os.environ["FAKE_CLAUDE_DENIED"] = "WebSearch"

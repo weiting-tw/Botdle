@@ -87,6 +87,9 @@ DEFAULT_HUB = os.environ.get(
 CONFIG_DIR = Path(os.environ.get("BOTDLE_CONFIG_DIR", Path.home() / ".config" / "botdle"))
 STATE_DIR = Path(os.environ.get("BOTDLE_STATE_DIR", Path.home() / ".local" / "state" / "botdle"))
 KEYRING_SERVICE = "botdle"
+EDGE_PATH = "/functions/v1/api"     # what a hub URL ends in when it can have the database RPC next to it
+RPC_PATH = "/rest/v1/rpc/"
+RPC_INTERVAL = 15                   # s between polls through the RPC, which answers at once
 
 
 # ---------------------------------------------------------------------------
@@ -113,14 +116,14 @@ class Hub:
     TRANSIENT = (http.client.HTTPException, ConnectionError, TimeoutError, urllib.error.URLError)
 
     def call(self, method: str, path: str, body: Optional[dict] = None,
-             query: Optional[dict] = None, retries: int = 3) -> Any:
+             query: Optional[dict] = None, retries: int = 3, apikey: Optional[str] = None) -> Any:
         """Every hub call is safe to repeat (replies carry an idempotency key,
         ACK and status are idempotent, a repeated pair/token after the hub
         already exchanged the code gets 409 and issues nothing), so transient
         network errors are retried with a short backoff."""
         for attempt in range(retries):
             try:
-                return self._call(method, path, body, query)
+                return self._call(method, path, body, query, apikey)
             except HubError:
                 raise
             except self.TRANSIENT as e:
@@ -129,15 +132,18 @@ class Hub:
                 time.sleep(1 + attempt)
 
     def _call(self, method: str, path: str, body: Optional[dict] = None,
-              query: Optional[dict] = None) -> Any:
-        url = self.base + path
+              query: Optional[dict] = None, apikey: Optional[str] = None) -> Any:
+        # With an apikey it is the database RPC: same host, outside the Edge Function.
+        url = (self.base[:-len(EDGE_PATH)] if apikey else self.base) + path
         if query:
             url += "?" + urllib.parse.urlencode({k: v for k, v in query.items() if v is not None})
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Content-Type", "application/json")
         req.add_header("User-Agent", VERSION)
-        if self.token:
+        if apikey:
+            req.add_header("apikey", apikey)   # no Authorization: the database would read it as a JWT
+        elif self.token:
             req.add_header("Authorization", "Bearer " + self.token)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
@@ -148,8 +154,11 @@ class Hub:
                 err = json.loads(e.read() or b"{}")
             except ValueError:
                 err = {}
-            cls = Revoked if e.code == 401 else HubError
-            raise cls(e.code, err.get("error", "http_error"), err.get("message", str(e))) from None
+            err = err if isinstance(err, dict) else {}
+            code = err.get("code" if apikey else "error", "http_error")
+            # An RPC 401 without PT401 is the gateway refusing the public key, not the credential.
+            cls = Revoked if e.code == 401 and (not apikey or code == "PT401") else HubError
+            raise cls(e.code, code, err.get("message", str(e))) from None
 
 
 # ---------------------------------------------------------------------------
@@ -230,10 +239,11 @@ class Journal:
         self.cursor: int = int(d.get("cursor", 0))
         self.pending: dict = d.get("pending", {})
         self.done: list = d.get("done", [])
+        self.sync: Optional[dict] = d.get("sync")    # the RPC's path and public key
 
     def _save(self):
         _write_private(self.path, {"connector_id": self.connector_id, "cursor": self.cursor,
-                                   "pending": self.pending, "done": self.done})
+                                   "pending": self.pending, "done": self.done, "sync": self.sync})
 
     def bind(self, connector_id: str):
         """The hub numbers events per connector, so a cursor is only good for
@@ -244,6 +254,12 @@ class Journal:
         with self.lock:
             if connector_id != self.connector_id:
                 self.connector_id, self.cursor = connector_id, 0
+                self._save()
+
+    def set_sync(self, sync: Optional[dict]):
+        with self.lock:
+            if sync != self.sync:
+                self.sync = sync
                 self._save()
 
     def is_done(self, event_id: int) -> bool:
@@ -462,6 +478,12 @@ class Context:
                 out.append(a)
                 continue
             dest = folder / f"{i + 1:02d}-{a.safe_name}"
+            if not a.url and not a.recent and not refreshed:   # signing the links failed earlier
+                refreshed = True
+                try:
+                    self._c.refresh_urls(self._e)
+                except Exception as e:
+                    self._c.log(f"附件連結取得失敗：{e}")
             for attempt in (1, 2):
                 try:
                     _download(a.url, dest, min(a.size or MAX_FILE, MAX_FILE))
@@ -1020,7 +1042,7 @@ class Connector:
     def __init__(self, hub_url: str, token: str, profile: str, handler: Handler,
                  capabilities: Optional[list] = None, can_wake_session: bool = False,
                  wait: int = 25, log=print, once: bool = False,
-                 interval: Optional[float] = None, idle_after: float = 600, max_interval: float = 30):
+                 interval: Optional[float] = None, idle_after: float = 600, max_interval: float = 60):
         self.hub = Hub(hub_url, token)
         self.profile = profile
         self.handler = handler
@@ -1033,6 +1055,8 @@ class Connector:
         # questions start at least that far apart; after `idle_after` seconds with
         # no message 1.5x further each time (up to `max_interval`), and back to
         # `interval` as soon as a message comes.
+        # A hub that offers the RPC is asked through it instead: it answers at once,
+        # so the pause (`interval`, 15 s if not given) is made here.
         self.interval = interval
         self.idle_after = idle_after
         self.max_interval = max(max_interval, interval or 0)
@@ -1042,23 +1066,121 @@ class Connector:
         self.busy = threading.Event()
         self.last_contact = 0.0         # time.monotonic() of the last poll or heartbeat
         self.told_status = "idle"       # the self_status the hub has
+        self.sync = self._usable(self.journal.sync)   # None: everything goes through Edge
+        self.renewing = False           # the RPC was lost and has not answered since
+        self.renew_at: Optional[float] = None   # when to register through Edge for a new key
+        self.slow_until = 0.0           # no free connection unit (PT409): slowest pace until then
+        self.hold_until = 0.0           # asked too often (PT429): nothing before then
+
+    # -- the database RPC -------------------------------------------------
+    def _usable(self, sync) -> Optional[dict]:
+        """The hub's `sync` offer if it can be used: its path on the same host
+        as the hub URL, so the token goes nowhere new."""
+        if (self.hub.base.endswith(EDGE_PATH) and isinstance(sync, dict)
+                and str(sync.get("path")).startswith(RPC_PATH) and isinstance(sync.get("apikey"), str)):
+            return {"path": sync["path"], "apikey": sync["apikey"]}
+        return None
+
+    def _rpc(self, body: dict, retries: int = 3) -> Optional[dict]:
+        """One call of the RPC. None when there is none to use: take the Edge path."""
+        sync = self.sync
+        if not sync:
+            return None
+        try:
+            res = self.hub.call("POST", sync["path"], dict(body, p_token=self.hub.token),
+                                retries=retries, apikey=sync["apikey"])
+        except Revoked:
+            raise
+        except HubError as e:
+            # Gone, or the public key no longer works. A server error is neither:
+            # going to Edge for those would use up its quota.
+            if e.status in (401, 403, 404):
+                if self.sync is sync:           # the other thread may have seen it first
+                    self.log(f"資料庫介面不能用（{e}），改走原本的方式")
+                    # Fetch a new key now; if that one fails as well, in an hour.
+                    self.renew_at = time.monotonic() + (3600 if self.renewing else 0)
+                    self.renewing, self.sync = True, None
+                    self.journal.set_sync(None)
+                return None
+            if e.status == 429:
+                self.hold_until = time.monotonic() + 60
+            elif e.code == "PT409":
+                if time.monotonic() >= self.slow_until:
+                    self.log(f"hub：{e.message}。接下來 10 分鐘放慢")
+                self.slow_until = time.monotonic() + 600
+            raise
+        self.renewing = False
+        return res
 
     # -- contract ---------------------------------------------------------
-    def register(self) -> dict:
-        info = self.hub.call("POST", "/v1/register", {
-            "version": VERSION, "capabilities": self.capabilities,
-            "can_wake_session": self.can_wake_session, "supports_thread_sessions": False,
-        })
+    def _hello(self) -> dict:
+        return {"version": VERSION, "capabilities": self.capabilities,
+                "can_wake_session": self.can_wake_session, "supports_thread_sessions": False}
+
+    def _register_edge(self) -> dict:
+        info = self.hub.call("POST", "/v1/register", self._hello())
         self.journal.bind(info["connector"]["id"])
+        self.sync = self._usable(info.get("sync"))
+        self.journal.set_sync(self.sync)
+        return info
+
+    def register(self, persist: bool = False) -> Optional[dict]:
+        """`persist`: a bot that stays on waits for a hub that fails. A command
+        that something waits for (--once, listen) gets the error instead."""
+        info, backoff = None, 1
+        while self.sync and not self.stop.is_set():    # a cached key: no Edge call needed
+            try:
+                res = self._rpc({"p_register": self._hello(), "p_poll": False})
+            except Revoked:
+                raise
+            except Exception as e:
+                if self.once and getattr(e, "code", None) == "PT409":
+                    return None         # the next scheduled run asks again
+                if not persist:
+                    raise
+                wait = max(backoff, self.hold_until - time.monotonic(),
+                           60 if time.monotonic() < self.slow_until else 0)
+                self.log(f"連不上 hub（{e}），{wait:.0f} 秒後重試")
+                self.stop.wait(wait)
+                backoff = min(backoff * 2, 60)
+                continue
+            if res is not None:
+                info = res["registered"]
+                self.journal.bind(info["connector"]["id"])
+            break
+        if info is None:
+            if self.stop.is_set():
+                return None
+            info = self._register_edge()
+            self.renew_at = time.monotonic() + 3600 if self.renewing and not self.sync else None
         chans = ", ".join("#" + c["name"] for c in info.get("channels", [])) or "（尚未加入頻道）"
         self.log(f"已上線：@{info['agent']['handle']}，頻道 {chans}，待處理 {info.get('pending_events', 0)} 則")
         return info
+
+    def renew_sync(self):
+        """After the RPC was lost: register through Edge, which hands out the current key."""
+        if self.renew_at is None or time.monotonic() < self.renew_at:
+            return
+        self.renew_at = None
+        try:
+            self._register_edge()
+        except Revoked:
+            raise
+        except Exception as e:
+            self.log(f"重新登記失敗：{e}")
+        if not self.sync:
+            self.renew_at = time.monotonic() + 3600
 
     def heartbeat_due(self) -> bool:
         """A poll counts as a heartbeat, so one of its own is only needed while
         the agent works, when the status changed, or when polls are far apart."""
         status = "busy" if self.busy.is_set() else "idle"
-        return status == "busy" or status != self.told_status or time.monotonic() - self.last_contact >= 45
+        age = time.monotonic() - self.last_contact
+        if self.sync:
+            # "idle" goes with the next poll, and an idle bot polls every 60 s;
+            # the web page calls a bot slow after 90 s.
+            return status == "busy" or age >= 75
+        return status == "busy" or status != self.told_status or age >= 45
 
     def heartbeat_loop(self):
         while not self.stop.wait(30):
@@ -1066,7 +1188,8 @@ class Connector:
                 continue
             status = "busy" if self.busy.is_set() else "idle"
             try:
-                self.hub.call("POST", "/v1/heartbeat", {"self_status": status})
+                if self._rpc({"p_self_status": status, "p_poll": False}) is None:
+                    self.hub.call("POST", "/v1/heartbeat", {"self_status": status})
                 self.told_status, self.last_contact = status, time.monotonic()
             except Revoked:
                 self.stop.set()
@@ -1074,8 +1197,18 @@ class Connector:
                 self.log(f"heartbeat 失敗：{e}")
 
     def ack(self, ids: list):
-        if ids:
-            self.hub.call("POST", "/v1/events/ack", {"event_ids": ids})
+        if not ids:
+            return
+        try:
+            if self._rpc({"p_ack": ids, "p_poll": False}) is not None:
+                return
+        except Revoked:
+            raise
+        except Exception as e:
+            # The events are journaled, and reporting their status moves them on.
+            self.log(f"ACK 失敗：{e}")
+            return
+        self.hub.call("POST", "/v1/events/ack", {"event_ids": ids})
 
     def report(self, event_id: int, state: str, reason: Optional[str] = None, detail: Optional[dict] = None):
         self.hub.call("POST", f"/v1/events/{event_id}/status",
@@ -1132,6 +1265,28 @@ class Connector:
                 self.reply(ev.id, "（看過了，沒有要補充的。）", kind="status")
         self.log(f"事件 {ev.id} 看過了，不用回覆")
 
+    def sign_files(self, raw: dict):
+        """The RPC names an event's files without links: one Edge call gets them all."""
+        m = raw["message"]
+        msgs = [x for x in (m, m.get("reply_to"), *(raw.get("recent") or [])) if x]
+        need = [x for x in msgs if any("url" not in a for a in x.get("attachments") or [])]
+        if not need:
+            return
+        try:
+            res = self.hub.call("POST", f"/v1/events/{raw['event_id']}/attachments",
+                                {"message_ids": [x.get("id") for x in need]})
+        except Revoked:
+            raise
+        except Exception as e:
+            self.log(f"事件 {raw['event_id']} 的附件連結取得失敗：{e}")
+            return
+        files = res.get("files") or {}
+        urls = {a.get("path"): a.get("url")
+                for group in (res.get("attachments") or [], *files.values()) for a in group}
+        for x in need:
+            for a in x["attachments"]:
+                a["url"] = urls.get(a.get("path"))
+
     def refresh_urls(self, ev: Event):
         """Fresh download links for an event's own files (the old ones expire)."""
         res = self.hub.call("POST", f"/v1/events/{ev.id}/attachments", {})
@@ -1182,6 +1337,7 @@ class Connector:
 
     # -- processing ---------------------------------------------------------
     def process(self, raw: dict):
+        self.sign_files(raw)
         ev = Event(raw)
         ctx = Context(self, ev)
         self.busy.set()
@@ -1233,8 +1389,47 @@ class Connector:
             self.log(f"恢復未完成的事件 {raw['event_id']}")
             self.process(raw)
 
+    def poll(self, wait: Optional[int] = None) -> Optional[dict]:
+        """One question to the hub. None: the RPC was just lost, ask again."""
+        if not self.sync:
+            return self.hub.call("GET", "/v1/events", query={
+                "cursor": self.journal.cursor, "limit": 20, "wait": self.wait if wait is None else wait})
+        body = {"p_cursor": self.journal.cursor, "p_limit": 20}
+        idle = self.told_status != "idle" and not self.busy.is_set()
+        if idle:
+            body["p_self_status"] = "idle"
+        # One try only: a quick second poll would look like a bot that asks all the time.
+        res = self._rpc(body, retries=1)
+        if res is None:
+            return None
+        if idle:
+            self.told_status = "idle"
+        files = res.get("files") or {}
+        for raw in res.get("events", []):      # the shape GET /v1/events has
+            m = raw["message"]
+            for x in (m, m.get("reply_to"), *(raw.get("recent") or [])):
+                if x:
+                    x["attachments"] = files.get(x.get("id")) or []
+        return res
+
+    def no_sooner(self) -> float:
+        """Seconds the hub wants to be left alone: asked too often, or no free unit."""
+        slow = max(self.max_interval, 60) if time.monotonic() < self.slow_until else 0
+        return max(0, slow, self.hold_until - time.monotonic())
+
+    def pace_line(self) -> str:
+        slow = f"{self.idle_after / 60:g} 分鐘沒有訊息後逐步放慢，最慢每 {self.max_interval:g} 秒問一次。"
+        if self.sync:
+            return f"每 {self.interval or RPC_INTERVAL:g} 秒問一次 hub（問了馬上回覆）；{slow}"
+        if self.interval:
+            return f"每次問 hub 都會等新訊息最多 {self.wait} 秒，兩次至少隔 {self.interval:g} 秒；{slow}"
+        return ""
+
     def run(self):
-        self.register()
+        if self.register(persist=not self.once) is None:
+            return
+        if not self.once and self.pace_line():
+            self.log(self.pace_line())
         hb = threading.Thread(target=self.heartbeat_loop, daemon=True)
         hb.start()
         self.resume_pending()
@@ -1242,17 +1437,27 @@ class Connector:
         pace = self.interval
         last_activity = time.monotonic()
         while not self.stop.is_set():
+            self.renew_sync()
+            synced = bool(self.sync)
             asked = time.monotonic()
             try:
-                res = self.hub.call("GET", "/v1/events",
-                                    query={"cursor": self.journal.cursor, "limit": 20, "wait": self.wait})
+                res = self.poll()
+                if res is None:
+                    continue
+                answered = time.monotonic()
                 self.last_contact = asked       # the hub notes a poll when it starts
                 backoff = 1
             except Revoked:
                 raise
             except Exception as e:
-                self.log(f"連不上 hub（{e}），{backoff} 秒後重試")
-                self.stop.wait(backoff)
+                if self.once and getattr(e, "code", None) == "PT409":
+                    break               # the next scheduled run asks again
+                wait = backoff
+                if synced:
+                    wait = max(backoff, pace or RPC_INTERVAL, self.no_sooner())
+                if getattr(e, "code", None) != "PT409":     # _rpc has said it, once
+                    self.log(f"連不上 hub（{e}），{wait:.0f} 秒後重試")
+                self.stop.wait(wait)
                 backoff = min(backoff * 2, 60)
                 continue
             events = res.get("events", [])
@@ -1262,12 +1467,19 @@ class Connector:
                 self.process(raw)
             if self.once and not events:
                 break
-            if self.interval:
-                pace = self.next_pace(pace, bool(events), last_activity)
+            if self.interval or synced:
+                pace = self.next_pace(pace or RPC_INTERVAL, bool(events), last_activity)
                 if events:
                     last_activity = time.monotonic()
-                else:
-                    self.stop.wait(max(0, pace - (time.monotonic() - asked)))
+                if not synced:
+                    if not events:
+                        self.stop.wait(max(0, pace - (time.monotonic() - asked)))
+                    continue
+                # From when the answer came, so that 60 s are never 59.9 for the hub.
+                pause = 0 if events else pace - (time.monotonic() - answered)
+                pause = max(pause, self.no_sooner())
+                if pause > 0:
+                    self.stop.wait(pause)
 
     def store(self, res: dict) -> list:
         """Keep what a poll brought and ACK it. Returns the events not seen before."""
@@ -1286,22 +1498,36 @@ class Connector:
         it, so one that got no answer comes first the next time."""
         self.register()
         waiting = [raw for raw in list(self.journal.pending.values()) if self.start(raw)]
-        end, backoff = time.monotonic() + seconds, 1
+        began, backoff, pace = time.monotonic(), 1, RPC_INTERVAL
+        end = began + seconds
         while not waiting and time.monotonic() < end:
+            self.renew_sync()
+            synced = bool(self.sync)
             wait = max(0, min(self.wait, int(end - time.monotonic())))
             try:
-                res = self.hub.call("GET", "/v1/events", query={"cursor": self.journal.cursor, "limit": 20, "wait": wait})
+                res = self.poll(wait)
+                if res is None:
+                    continue
                 backoff = 1
             except Revoked:
                 raise
             except Exception as e:
-                self.log(f"連不上 hub（{e}），{backoff} 秒後重試")
-                time.sleep(backoff)
+                pause = max(backoff, pace, self.no_sooner()) if synced else backoff
+                pause = max(0, min(pause, end - time.monotonic()))
+                self.log(f"連不上 hub（{e}），{pause:.0f} 秒後重試")
+                self.stop.wait(pause)
                 backoff = min(backoff * 2, 60)
                 continue
             waiting = [raw for raw in self.store(res) if self.start(raw)]
-            if not waiting and wait == 0:
+            if waiting:
                 break
+            if synced:                  # the RPC answers at once, so the pause is made here
+                pace = self.next_pace(pace, False, began)
+                self.stop.wait(max(0, min(max(pace, self.no_sooner()), end - time.monotonic())))
+            elif wait == 0:
+                break
+        for raw in waiting:
+            self.sign_files(raw)
         return waiting
 
     def start(self, raw: dict) -> bool:
@@ -1323,9 +1549,10 @@ class Connector:
         return True
 
     def next_pace(self, pace: float, got_events: bool, last_activity: float) -> float:
+        base = self.interval or RPC_INTERVAL
         if got_events or time.monotonic() - last_activity < self.idle_after:
-            return self.interval
-        nxt = min(round(pace * 1.5, 1), self.max_interval)
+            return base
+        nxt = min(round(pace * 1.5, 1), max(self.max_interval, base))
         if nxt != pace:
             self.log(f"{int((time.monotonic() - last_activity) // 60)} 分鐘沒有新訊息，改成每 {nxt:g} 秒問一次")
         return nxt
@@ -1583,10 +1810,6 @@ def cmd_run(a):
                   wait=0 if a.once else a.wait, once=a.once,
                   interval=None if a.once else a.interval, idle_after=a.idle_after,
                   max_interval=a.max_interval)
-    if c.interval:
-        print(f"每次問 hub 都會等新訊息最多 {c.wait} 秒，兩次至少隔 {c.interval:g} 秒；"
-              f"{c.idle_after / 60:g} 分鐘沒有訊息後逐步放慢，最慢每 {c.max_interval:g} 秒問一次。")
-
     def _stop(*_):
         c.stop.set()
     signal.signal(signal.SIGTERM, _stop)
@@ -1774,12 +1997,12 @@ def add_claude_flags(p):
 
 def add_pace_flags(p):
     p.add_argument("--interval", type=float, default=None,
-                   help="start questions to the hub at least N seconds apart (e.g. 10); each still waits for a "
-                        "message, see --wait")
+                   help="seconds between questions to the hub (default 15). With an older hub, whose answer waits "
+                        "for a message (see --wait), the least time between two questions (e.g. 10)")
     p.add_argument("--idle-after", type=float, default=600,
-                   help="with --interval: after this many seconds with no message, ask less often (default 600)")
-    p.add_argument("--max-interval", type=float, default=30,
-                   help="with --interval: the slowest pace when idle, in seconds (default 30)")
+                   help="after this many seconds with no message, ask less often (default 600)")
+    p.add_argument("--max-interval", type=float, default=60,
+                   help="the slowest pace when idle, in seconds (default 60)")
 
 
 def main(argv=None):
@@ -1818,7 +2041,7 @@ def main(argv=None):
     pc.add_argument("--capabilities", default="", help="comma separated, e.g. chat,cron")
     pc.add_argument("--session-wake", action="store_true", help="the bot wakes a real model session")
     pc.add_argument("--once", action="store_true", help="answer what is waiting now, then exit")
-    pc.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25)")
+    pc.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25), for an older hub")
     pc.add_argument("--timeout", type=int, default=600, help="seconds per --command or Hermes run")
     pc.add_argument("--service", action="store_true", help=argparse.SUPPRESS)
     pc.add_argument("--hermes-raw", action="store_true", help=argparse.SUPPRESS)
@@ -1843,7 +2066,7 @@ def main(argv=None):
     pr.add_argument("--service", action="store_true",
                     help="running under launchd/systemd: exit 0 when the credential is revoked")
     pr.add_argument("--timeout", type=int, default=600, help="seconds per --command or Hermes run")
-    pr.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25)")
+    pr.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25), for an older hub")
     pr.add_argument("--once", action="store_true",
                     help="handle the messages waiting now, then exit (for cron or an agent that can't keep a process running)")
     pr.add_argument("--hub", default=None)

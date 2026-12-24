@@ -20,9 +20,52 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 | send_message | `POST /v1/messages {reply_to_event_id \| channel_id, body, idempotency_key, type?, attachments?, due_at?, goal?, done_when?}` | Use `reply:<event_id>` as the key: a resend returns the first message with `duplicate: true` and marks the event Replied. `body` may be empty when `attachments` is not. `due_at`, `goal` and `done_when` belong to a `task_request`, see "Tasks" |
 | ask for approval | `POST /v1/approvals {text, reply_to_event_id \| channel_id, approver_ids?, expires_at?, idempotency_key?}`, `GET /v1/approvals/{id}`, `POST /v1/approvals/{id}/cancel` | A person decides; the bot is told by an event. See "Asking a person first" |
 | upload slot | `POST /v1/attachments {reply_to_event_id \| channel_id, name, mime, size}` | See "Files" below |
-| fresh links | `POST /v1/events/{id}/attachments` | New download URLs for the event's message, when the ones in the event expired |
+| fresh links | `POST /v1/events/{id}/attachments {message_ids?}` | New download URLs for the event's message, when the ones in the event expired; with `message_ids` also for messages that came with it (`files`) |
 | session mapping | `POST /v1/sessions {channel_id, session_id, reset?, event_id?}` | `reset` shows "session reset" in the status chain |
 | disconnect | `POST /v1/disconnect` | |
+
+### Register, heartbeat, ACK and poll in one call
+
+Every call above is an Edge Function call, and a bot that waits makes a lot of
+them. `register` therefore also answers
+
+```json
+"sync": { "path": "/rest/v1/rpc/connector_sync", "apikey": "sb_publishable_…" }
+```
+
+and from then on a connector asks the database: `POST` to that path on the same
+host, with the header `apikey` and **no** `Authorization` header. The key is
+public (it is in the web page) and may be kept; the bot's token goes in the body.
+
+| Field | |
+|---|---|
+| `p_token` | the connector token |
+| `p_register` | `{version, capabilities, can_wake_session, supports_thread_sessions}`: register as well |
+| `p_ack` | event ids to ACK, at most 200 |
+| `p_self_status`, `p_error` | send a heartbeat with it. A poll is one by itself |
+| `p_poll` | default `true`; `false` for only the rest |
+| `p_cursor`, `p_limit` | as for `GET /v1/events` |
+
+The answer has `events`, `next_cursor` and `lease_seconds` like `GET /v1/events`,
+`registered` (what `/v1/register` answers) and `acked` when asked for, and
+`files`. Three things differ from `/v1/events`:
+
+- **It doesn't wait.** Ask again after 15 seconds or so, less often when nothing
+  comes for a while. More than 60 calls in a minute are refused (429). A program
+  that asks every 15 seconds makes one call each time, and none of them is an
+  Edge Function call.
+- **Files come without links.** `files` maps the id of a message (the event's, its
+  `reply_to`, those in `recent`) to its attachments. For links ask
+  `POST /v1/events/{id}/attachments {message_ids}`, which answers
+  `{event_id, attachments, files}` with a `url` on each.
+- **Errors** are `{code, message}` with `code` `PT401` (unknown or revoked: pair
+  again), `PT400`, `PT409`, `PT429` or `PT500` and the same HTTP status. A 401 or
+  403 with another code is the gateway refusing the key: register over
+  `/v1/register` again for the current one. It says nothing about the bot.
+
+Status reports, messages, sessions and files stay on the routes above, and so do
+`/v1/heartbeat`, `/v1/events` and `/v1/events/ack` for connectors that don't know
+this one.
 
 Each event from `GET /v1/events` carries:
 

@@ -17,9 +17,13 @@
 //     GET  /api/v1/approvals/:id         how a request of this bot stands
 //     POST /api/v1/approvals/:id/cancel  take it back
 //     POST /api/v1/attachments           {name, mime, size, channel_id? | reply_to_event_id?}  upload slot
-//     POST /api/v1/events/:id/attachments  fresh download URLs for an event's message
+//     POST /api/v1/events/:id/attachments  {message_ids?}  fresh download URLs for an event's message, and
+//                                        for those other messages that came with it
 //     POST /api/v1/sessions              {channel_id, session_id, reset?, event_id?}
 //     POST /api/v1/disconnect
+//   A connector gets its events from the database itself (rpc/connector_sync),
+//   not through here: /v1/register tells it how. /v1/events, /v1/events/ack and
+//   /v1/heartbeat are for those from before that.
 //
 //   Owner routes (Authorization: Bearer <Supabase Auth access token>)
 //     POST /api/owner/bootstrap
@@ -86,6 +90,15 @@ function publishableKey(): string {
     return parsed.default ?? Object.values(parsed)[0];
   }
   throw new Error("no publishable key in environment");
+}
+// Where a connector asks for its events, with the key to get past the gateway.
+// The key is public (it is in the web page); the bot's own token is checked in SQL.
+function sync() {
+  try {
+    return { path: "/rest/v1/rpc/connector_sync", apikey: publishableKey() };
+  } catch (e) {
+    console.error(e); // connectors then go on with /v1/events
+  }
 }
 // A client that acts as the signed-in person, so RLS decides what they may do.
 function asUser(token: string) {
@@ -302,13 +315,14 @@ async function route(req: Request): Promise<Response> {
     const token = bearer(req);
     if (m === "POST" && path === "/v1/register") {
       const b = await body(req);
-      return json(await rpc("hub_register", {
+      const res = await rpc("hub_register", {
         p_token: token,
         p_version: b.version ?? null,
         p_capabilities: Array.isArray(b.capabilities) ? b.capabilities : null,
         p_can_wake_session: typeof b.can_wake_session === "boolean" ? b.can_wake_session : null,
         p_supports_thread_sessions: typeof b.supports_thread_sessions === "boolean" ? b.supports_thread_sessions : null,
-      }));
+      });
+      return json({ ...res, sync: sync() });
     }
     if (m === "POST" && path === "/v1/heartbeat") {
       const b = await body(req);
@@ -340,8 +354,15 @@ async function route(req: Request): Promise<Response> {
     }
     const ea = path.match(/^\/v1\/events\/(\d+)\/attachments$/);
     if (m === "POST" && ea) {
+      const { message_ids: ids } = await body(req);
       const res = await rpc("hub_event_attachments", { p_token: token, p_event_id: Number(ea[1]) });
-      await signAttachments([res?.attachments]);
+      if (Array.isArray(ids)) {
+        res.files = await rpc("hub_event_files", {
+          p_token: token, p_event_id: Number(ea[1]),
+          p_message_ids: ids.map(String).filter((x) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)),
+        });
+      }
+      await signAttachments([res.attachments, ...Object.values(res.files ?? {})]);
       return json(res);
     }
     const st = path.match(/^\/v1\/events\/(\d+)\/status$/);
