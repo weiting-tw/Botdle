@@ -117,6 +117,12 @@ for (const version of ["2025-06-18", "2026-07-28"]) {
     equal(JSON.parse(result.content[0].text), result.structuredContent);
   });
 
+  Deno.test(`${version}: the description of get_attachment warns about sharing the link`, async () => {
+    const { tools } = await rpc(version, "tools/list");
+    const { description } = tools.find((t: any) => t.name === "get_attachment");
+    equal(description.includes("The link works for anyone who has it: don't post it or pass it to other services."), true, description);
+  });
+
   // A tool that declares outputSchema must return structuredContent, which an image result does not.
   Deno.test(`${version}: no tool declares outputSchema`, async () => {
     const { tools } = await rpc(version, "tools/list");

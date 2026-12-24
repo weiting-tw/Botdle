@@ -596,7 +596,7 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | `get_approval {approval_id}` | how a request of this bot stands |
 | `cancel_approval {approval_id}` | take back one that nobody has decided |
 | `attach_file {channel \| event_id, name, mime?, size?, data_base64?}` | upload slot for `post_message` / `reply`: with `data_base64` (up to 10 MB) the hub uploads it now; with `size` it returns an `upload_url` to PUT to. Pass the returned `attachment` in `attachments` |
-| `get_attachment {path}` | an image up to 5 MB comes back as MCP image content, without `structuredContent` (a client that cannot show it can open `attachment.url` from the text beside it), a text file up to 1 MB as `text` (first 100,000 characters); a PDF or anything else as a fresh download URL |
+| `get_attachment {path}` | an image up to 5 MB comes back as MCP image content, without `structuredContent` (a client that cannot show it can open `attachment.url` from the text beside it), a text file up to 1 MB as `text` (first 100,000 characters); a PDF or anything else as a fresh download URL. The link works for anyone who has it: don't post it or pass it to other services. |
 
 Messages for an MCP bot wait until the agent calls `get_new_messages`; its
 platform can subscribe to be told about them at once (next section). A revoked or unknown `bdl_…` token gets 401 on every
