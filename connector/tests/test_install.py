@@ -178,7 +178,10 @@ def update_tests(shell):
     (stub / "sh").symlink_to(shutil.which(shell))
     src = (ROOT / "connector" / "botdle.py").read_text()
     new = re.search(r'^VERSION = "botdle-py/(.*)"$', src, re.M).group(1)
-    old_src = src.replace(f"botdle-py/{new}", "botdle-py/0.0.1")
+    # An old connector has no release key: its `botdle update` runs install.sh.
+    old_src, n = re.subn(r"^RELEASE_KEYS = \(.*?\)$", "RELEASE_KEYS = ()",
+                         src.replace(f"botdle-py/{new}", "botdle-py/0.0.1"), flags=re.M | re.S)
+    assert n == 1
     prog, log = dot / "botdle.py", tmp / "calls.log"
     keep = {cfg / "zz-test.json": '{"token": "bdl_secret"}', dot / "run-zz-test.sh": "#!/bin/sh\n# my flags\n",
             agents / "dev.botdle.zz-test.plist": "p1", agents / "dev.botdle.zz-stopped.plist": "p2",

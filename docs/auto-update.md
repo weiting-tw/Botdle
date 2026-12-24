@@ -10,7 +10,7 @@
 
 簽章不對時，回覆不會給安裝指令：請先不要手動更新，跟發佈的人確認。
 
-發佈檔在 `connector-release` 分支（`botdle.py.signed`）。合併進 `main` 不等於發佈。
+發佈檔在 `connector-release` 分支（`botdle.py.signed`）。合併進 `main` 不等於發佈。還沒發佈過任何一版時，bot 當作沒有新版：不回報問題、不在頻道發訊息，照平常的間隔再看；`/update` 和 `botdle update` 會說還沒有發佈過。這台電腦抓到過發佈檔、後來才不見的，算抓不到發佈檔。
 
 第一次檢查在啟動後 5–60 分鐘，之後每 3–9 小時。同一台的多個 bot 共用一把鎖，其他 bot 晚 1–10 分鐘隨機跟上。
 
@@ -42,7 +42,7 @@
 | openssl | 版本差異大，簽章格式要自己處理 |
 | Python `cryptography` | 違反連線程式「單一檔案、不裝套件」 |
 
-安全金鑰（`sk-ecdsa`）簽章的驗章實測：OpenSSH 8.2p1（Ubuntu 20.04）、8.4p1（Debian 11）、9.6p1（Ubuntu 24.04）、10.3p1（macOS 內建、Alpine 3.24）、10.6p2（Alpine edge），正確的檔通過、改過的檔被拒。用的是 `connector/tests/sk_sign.py` 模擬的簽章，不是實體金鑰簽的。
+安全金鑰（`sk-ecdsa`）簽章的驗章實測：OpenSSH 8.2p1（Ubuntu 20.04）、8.4p1（Debian 11）、9.6p1（Ubuntu 24.04）、10.3p1（macOS 內建、Alpine 3.24）、10.6p2（Alpine edge），正確的檔通過、改過的檔被拒。用的是 `connector/tests/sk_sign.py` 模擬的簽章，不是實體金鑰簽的。備用的 `ecdsa-sha2-nistp384` 在同樣這些版本也是正確的通過、改過的被拒。
 
 | 私鑰放哪裡 | 取捨 |
 |---|---|
@@ -90,8 +90,9 @@
                    "sk-ecdsa-sha2-nistp256@openssh.com AAAA…")
    # 備用是這台 Mac 的 Secretive
    RELEASE_KEYS = ("sk-ecdsa-sha2-nistp256@openssh.com AAAA…",
-                   "ecdsa-sha2-nistp256 AAAA…")
+                   "ecdsa-sha2-nistp384 AAAA…")
    ```
+   Secretive 的金鑰是 `nistp256` 或 `nistp384` 都可以。只放型別和 base64，不要放後面的註解（可能有電腦名稱）。
 6. 發佈（第一次要輸入版本號）。公鑰合併後就接著發佈，不要放著。
 7. 每台電腦手動更新一次，拿到帶公鑰的版本，之後才會自動更新。
 

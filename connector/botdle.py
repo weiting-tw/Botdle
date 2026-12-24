@@ -1754,7 +1754,11 @@ class Connector:
 # is installed: nothing a hub or a message says is used, except that a person's
 # "/update" makes the check happen now.
 RELEASE_URL = "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed"
-RELEASE_KEYS = ()                   # "keytype base64" each; two while a key is being replaced. None: no updates
+# "keytype base64" each, nothing after it; any of them may sign. None: no updates.
+RELEASE_KEYS = (
+    "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBPbHp9EAxfHyiX0vxCFPqoQH/ocYrvA62ZS/IhqRwCfCCNcNYK8y777MXFPRtsV/iHk4LU1a6y9m7cMC04Z0RFQAAAASc3NoOmJvdGRsZS1yZWxlYXNl",
+    "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBI9YcXe+9o8TJnA3+zi9gGL+nA/NqYwjVEnwkiwCptrHlVYWvlKnPGZaVPABIPJKSfbJY3Ff0Cj55PcGvHcfooGw67XOmNGflv2jUQfNZLHHjXRcG/DAZG9/3QGX2ODKew==",
+)
 SSH_KEYGEN = "/usr/bin/ssh-keygen"  # tried before the one in PATH
 FIRST_CHECK = (300, 3600)           # s from the first start to the first check, at random
 CHECK_EVERY = (3 * 3600, 9 * 3600)  # s between checks
@@ -1974,6 +1978,8 @@ class AutoUpdate:
                     return "這台電腦正在更新連線程式，完成後會自動換上新版。"
                 st = _shared()
                 code, version, program = self.fetch(st, now=True)
+                if code == "none":
+                    return f"還沒有發佈過可以更新的版本，目前的 {MINE} 照常使用。"
                 if code != "ok":
                     return (f"沒有更新：{PROBLEMS[code]}。目前的 {MINE} 照常使用"
                             + ("。請先不要手動更新，並跟發佈連線程式的人確認。" if code == "signature" else
@@ -1998,7 +2004,8 @@ class AutoUpdate:
     # -- finding and installing a version ---------------------------------
     def fetch(self, st: dict, now: bool = False) -> tuple:
         """("ok", version, program) with a good signature, ("same", "", b"") when
-        the release is one that was dealt with, or the problem's code. Lock held."""
+        the release is one that was dealt with, ("none", "", b"") when nothing
+        has been published yet, or the problem's code. Lock held."""
         # Ask for the whole file again while its version is still to be installed.
         done = _number(st["latest"]) <= _number(MINE) or st["latest"] in st["failed"]
         code, version, program, etag = "same", "", b"", ""
@@ -2011,7 +2018,10 @@ class AutoUpdate:
             code = "timeout"
             self.c.log(f"自動更新：{PROBLEMS[code]}，之後再試")
         except (OSError, http.client.HTTPException, ValueError) as e:
-            if getattr(e, "code", None) != 304:
+            status = getattr(e, "code", None)
+            if status == 404 and not st["latest"]:      # one that was there before is missed
+                code = "none"
+            elif status != 304:
                 code = "download"
                 self.c.log(f"自動更新：抓不到發佈檔（{e}）")
         # One that a person asked for is told to them, and doesn't count.
@@ -2787,6 +2797,9 @@ def update_signed() -> int:
                 return 1
             st = _shared()
             code, version, program = u.fetch(st, now=True)
+            if code == "none":
+                print("沒有更新：還沒有發佈過可以更新的版本。原本的程式沒有動，bot 照常使用。")
+                return 0
             if code != "ok":
                 print(f"沒有更新：{PROBLEMS[code]}。原本的程式沒有動。" + {
                     "signature": "請先不要用別的方式更新，並跟發佈連線程式的人確認。",

@@ -216,8 +216,7 @@ example after you move it to another machine.
 
 A bot started with `run` can update itself from a signed release, and a person
 can ask it to with `@handle /update` in a channel. This starts once a release
-key is in `botdle.py` and a release has been published. By hand, on the bot's
-machine:
+has been published. By hand, on the bot's machine:
 
 ```bash
 ~/.local/bin/botdle update
@@ -619,7 +618,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
-| `web/vendor/`, `web/supabase.js` | Supabase JS and PDF.js, kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
+| `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, which no page loads yet), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
 | `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
@@ -670,8 +669,8 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
-python3 connector/tests/test_release.py                   # 55 checks, offline (signing and publishing a release)
-python3 connector/tests/test_auto_update.py               # 348 checks, offline (signed releases, self-update, going back)
+python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
+python3 connector/tests/test_auto_update.py               # 365 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)

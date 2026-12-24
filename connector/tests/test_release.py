@@ -320,6 +320,33 @@ Path(args[-1] + ".sig").write_bytes(sk_sign.sign(Path(args[args.index("-f") + 1]
           len(used) == 2 and all(c.startswith("-Y sign ") for c in used), used)
     git("config", "--unset", "botdle.signkeygen")
 
+    # The backup: a P-384 key, as Secretive makes, held by an agent. No other ssh-keygen is needed.
+    for name in ("p384", "p384-other"):
+        run("ssh-keygen", "-q", "-t", "ecdsa", "-b", "384", "-N", "", "-C", name, "-f", str(keys / name))
+    backup = " ".join((keys / "p384.pub").read_text().split()[:2])
+    pair = (sk_public, backup)
+    publish_main(source("0.21.0", release_keys=pair), "Trust a P-384 key")
+    r, out = release(sign_key=pem, BOTDLE_SIGN_KEYGEN=str(signer))
+    check("the release that adds the P-384 key is signed with the security key",
+          r.returncode == 0 and verified(released(), source("0.21.0", release_keys=pair), sk_public), out)
+    publish_main(source("0.22.0", release_keys=pair), "Sign with the backup")
+    refused("another P-384 key", "驗章沒有通過", sign_key=keys / "p384-other")
+    sock = Path(tempfile.mkdtemp(dir="/tmp")) / "a"
+    agent = subprocess.Popen(["ssh-agent", "-D", "-a", str(sock)], env=env, stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            if run("ssh-add", "-q", str(keys / "p384"), SSH_AUTH_SOCK=str(sock)).returncode == 0:
+                break
+            subprocess.run(["sleep", "0.05"])
+        (keys / "p384").unlink()
+        r, out = release(sign_key=keys / "p384.pub", BOTDLE_SIGN_AGENT=str(sock))
+    finally:
+        agent.kill()
+        shutil.rmtree(sock.parent)
+    body = source("0.22.0", release_keys=pair)
+    check("the P-384 key signs through its agent", r.returncode == 0 and verified(released(), body, backup), out)
+    check("and a changed file doesn't pass", not verified(released() + b"#", body + "#", backup))
+
     found = re.findall(r"\$\w+(?=[^\x00-\x7f])", RELEASE.read_text(), re.A)
     check("no $NAME touches a non-ASCII character (macOS sh reads it as part of the name)", not found, found)
     failed = [n for n, ok in results if not ok]

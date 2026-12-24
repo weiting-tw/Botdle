@@ -55,9 +55,9 @@ def swap(src, old, new):
     return src.replace(old, new)
 
 
-def key(name):
+def key(name, *kind):
     f = TMP / name
-    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", str(f)], check=True)
+    subprocess.run(["ssh-keygen", "-q", "-t", *(kind or ("ed25519",)), "-N", "", "-C", "test", "-f", str(f)], check=True)
     return f, " ".join(f.with_suffix(".pub").read_text().split()[:2])
 
 
@@ -80,7 +80,7 @@ class Release:
             def do_GET(self):
                 outer.hits += 1
                 etag = '"' + hashlib.sha256(outer.body).hexdigest()[:16] + '"'
-                code = 404 if outer.missing else 304 if self.headers.get("If-None-Match") == etag else 200
+                code = outer.missing if outer.missing else 304 if self.headers.get("If-None-Match") == etag else 200
                 outer.answers.append(code)
                 self.send_response(code)
                 self.send_header("ETag", etag)
@@ -176,7 +176,8 @@ class Machine:
     def build(self, version, *edits):
         src = swap(SOURCE, f'VERSION = "botdle-py/{NOW}"', f'VERSION = "botdle-py/{version}"')
         src = re.sub(r'^RELEASE_URL = .*$', f'RELEASE_URL = "{self.release.url}"', src, flags=re.M)
-        src = re.sub(r'^RELEASE_KEYS = .*$', f"RELEASE_KEYS = {tuple(self.keys)!r}", src, flags=re.M)
+        src, n = re.subn(r"^RELEASE_KEYS = \(.*?\)$", lambda _: f"RELEASE_KEYS = {tuple(self.keys)!r}", src, flags=re.M | re.S)
+        assert n == 1
         src = swap(src, 'SSH_KEYGEN = "/usr/bin/ssh-keygen"', f'SSH_KEYGEN = "{self.ssh}"')
         src = swap(src, 'startswith("https://")', 'startswith("http://")')
         for k, v in self.consts.items():
@@ -284,6 +285,8 @@ GOOD, KEY = key("good")
 OTHER, _ = key("other")
 SK = TMP / "sk.pem"
 SK_KEY = sk_sign.new_key(SK)
+P384, P384_KEY = key("p384", "ecdsa", "-b", "384")
+P384_OTHER, _ = key("p384-other", "ecdsa", "-b", "384")
 BROKEN = ("def main(argv=None):\n", "def main(argv=None):\n    sys.exit(5)\n")
 RUN = "    def run(self):\n        if self.register("
 RAISES = (RUN, RUN.replace("        if", "        if not self.trial:\n            raise KeyError('boom')\n        if", 1))
@@ -395,14 +398,45 @@ def cut_download(m, ok):
 
 @scenario()
 def two_failed_downloads_are_not_reported(m, ok):
-    m.release.missing = True
+    m.release.missing = 503
     m.start()
     until(lambda: m.release.hits >= 2)
     m.release.missing, m.release.body = False, sign(m.build(NOW), GOOD)
     until(lambda: 200 in m.release.answers)
     time.sleep(0.5)
     sent = [b["capabilities"][-1] for _, path, b in m.hubs["one"].edge_calls if path == "/v1/register"]
-    ok("two misses, then a good one: no report", set(sent) == {"auto_update"} and m.release.answers.count(404) == 2, (sent, m.release.answers))
+    ok("two misses, then a good one: no report", set(sent) == {"auto_update"} and m.release.answers.count(503) == 2, (sent, m.release.answers))
+
+
+@scenario()
+def nothing_published_yet(m, ok):
+    """With a key in the connector and no release file: as if there is no new version."""
+    hub, before = m.hubs["one"], m.prog.read_bytes()
+    m.release.missing = 404
+    p = m.start()
+    ok("it is asked for at the usual pace", until(lambda: m.release.hits >= 5) and set(m.release.answers) == {404}, m.release.answers)
+    ok("nothing in the log and no message", "自動更新" not in m.log() and not hub.messages, hub.messages)
+    sent = [b["capabilities"][-1] for _, path, b in hub.edge_calls if path == "/v1/register"]
+    ok("the hub is told of no problem, once", sent == ["auto_update"] and not m.state()["problem"] and not m.state()["download_fails"], (sent, m.state()))
+    r = m.ask("/update")
+    ok("/update says so, with no command", len(r) == 1 and "還沒有發佈" in r[0] and NOW in r[0] and "`" not in r[0], r)
+    r = m.cmd("update")
+    ok("`botdle update` too, and changes nothing", r.returncode == 0 and "還沒有發佈" in r.stdout and "curl" not in r.stdout + r.stderr
+       and m.prog.read_bytes() == before and not m.state()["by_hand"], r.stdout + r.stderr)
+    ok("the bot goes on", p.poll() is None and len(m.ask("@echo still here")) == 1)
+    m.release.missing, m.release.body = False, sign(m.build(NEW), GOOD)
+    ok("the first release is installed", until(lambda: m.on(p, NEW)))
+    m.release.missing = 404
+    ok("a release that is gone again is a failed download", until(lambda: hub.caps()[-1] == "update_failed::download"), hub.caps())
+
+
+@scenario(consts=dict(FAST, CHECK_EVERY="(900, 900)"))
+def nothing_published_is_not_asked_for_again_at_once(m, ok):
+    m.release.missing = 404
+    m.start()
+    until(lambda: m.release.hits)
+    time.sleep(3)
+    ok("one request until the next check", m.release.hits == 1, m.release.hits)
 
 
 @scenario()
@@ -747,7 +781,7 @@ def update_message(m, ok):
     r = m.ask("/update")
     ok("a bad signature is said, with no command: the version stays, ask who publishes it", len(r) == 1 and "簽章不對" in r[0]
        and "先不要手動更新" in r[0] and NOW in r[0] and "確認" in r[0] and "`" not in r[0] and "install" not in r[0], r)
-    m.release.missing = True
+    m.release.missing = 503
     r = m.ask("/update")
     ok("so is a failed download, with no command: it tries again by itself", len(r) == 1 and "抓不到" in r[0] and NOW in r[0]
        and "自動再試" in r[0] and "GitHub" in r[0] and "`" not in r[0] and "install" not in r[0], r)
@@ -1181,7 +1215,7 @@ def failure_behind_another_problem(m, ok):
     ok("then a bad signature", until(lambda: hub.caps()[-1] == "update_failed::signature"), hub.caps())
     m.release.body = bad
     ok("and after it the failed version again", until(lambda: hub.caps()[-1] != "update_failed::signature") and hub.caps()[-1] == start, hub.caps())
-    m.release.missing = True
+    m.release.missing = 503
     ok("then a failed download", until(lambda: hub.caps()[-1] == "update_failed::download"), hub.caps())
     m.release.missing = False
     ok("and the failed version again", until(lambda: hub.caps()[-1] != "update_failed::download") and hub.caps()[-1] == start, hub.caps())
@@ -1204,7 +1238,7 @@ def private_lock_file(m, ok):
 
 @scenario(consts=LATER)
 def update_message_many_times(m, ok):
-    m.release.missing = True
+    m.release.missing = 503
     m.start()
     until(lambda: m.hubs["one"].caps())
     r = [m.ask("/update") for _ in range(4)]
@@ -1513,8 +1547,8 @@ def update_command_that_installs_nothing(m, ok):
            and not (m.dir / "botdle.py.old").exists() and not m.state().get("installed"), (r.returncode, r.stdout + r.stderr))
     refuses("a bad signature: ask who publishes it, no command", sign(m.build(NEW), OTHER), "簽章不對", "確認")
     refuses("a program that doesn't run", sign(m.build(NEW, BROKEN), GOOD), "不能執行")
-    m.release.missing = True
-    refuses("no release file: look at the connection", good, "抓不到", "連")
+    m.release.missing = 503
+    refuses("a release file that can't be read: look at the connection", good, "抓不到", "連")
     m.release.missing = False
     with open(m.dir / ".auto-update.lock", "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -1580,6 +1614,17 @@ def security_key(m, ok):
     ok("a signature by the security key is accepted", until(lambda: m.on(p, NEW)) and m.prog.read_bytes() == data)
 
 
+@scenario(keys=[SK_KEY, P384_KEY])
+def backup_key(m, ok):
+    data = m.build(NEW)
+    p = refused(m, ok, sign(data, P384) + b"# more\n")
+    hits, m.release.body = m.release.hits, sign(data, P384_OTHER)
+    ok("another key of the same type is refused", until(lambda: m.release.hits >= hits + 3) and m.version() == NOW
+       and m.hubs["one"].caps()[-1] == "update_failed::signature", m.hubs["one"].caps())
+    m.release.body = sign(data, P384)
+    ok("a signature by the P-384 key is accepted", until(lambda: m.on(p, NEW)) and m.prog.read_bytes() == data)
+
+
 def either_key(m, ok, keys):
     """RELEASE_KEYS as while a key is being replaced: both sign."""
     m.keys = keys
@@ -1625,6 +1670,13 @@ def main():
     r = subprocess.run([sys.executable, "-B", "-c", code, str(HERE.parent)], capture_output=True, text=True)
     check("the release is fetched by https only, redirects included", r.stdout.split() == ["refused"] * 2, r.stdout + r.stderr)
     check("the release URL is https", 'RELEASE_URL = "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed"' in SOURCE)
+    r = subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import botdle; print(*botdle.RELEASE_KEYS, sep='\\n')",
+                        str(HERE.parent)], capture_output=True, text=True)
+    (TMP / "published").write_text(r.stdout)
+    prints = subprocess.run(["ssh-keygen", "-l", "-f", str(TMP / "published")], capture_output=True, text=True).stdout
+    check("the release keys are the two that were checked, with nothing after them",
+          re.findall(r"SHA256:\S+", prints) == ["SHA256:SLMgiUvPJ0clmJkjVaa36PIjF1BsfHsmJVLZFY0JDyU", "SHA256:0sqWvkCFVTjThkV1QzVScoKwL4chO/+LdAqo8qPjwzE"]
+          and all(len(k.split(" ")) == 2 for k in r.stdout.splitlines()), prints + r.stderr)
     want = sys.argv[1:]
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda s: s[1](), [s for s in SCENARIOS if not want or any(w in s[0] + "$" for w in want)]))
