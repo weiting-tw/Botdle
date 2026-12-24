@@ -142,10 +142,11 @@ begin
   exception when insufficient_privilege then ok := true; end;
   if not ok then failures := failures || 'bob granted an agent channel access'::text; end if;
 
-  checks := checks + 1;
-  update public.approvals set status = 'approved' where id = appr_id;
-  get diagnostics n = row_count;
-  if n <> 0 then failures := failures || 'bob approved an approval'::text; end if;
+  checks := checks + 1; ok := false;   -- no UPDATE grant: hub_decide_approval decides
+  begin
+    update public.approvals set status = 'approved' where id = appr_id;
+  exception when insufficient_privilege then ok := true; end;
+  if not ok then failures := failures || 'bob approved an approval'::text; end if;
 
   checks := checks + 1; ok := false;   -- no UPDATE grant: roles change through hub_set_member_role
   begin
@@ -222,20 +223,11 @@ begin
   if n <> 3 then failures := failures || format('alice channels=%s want 3 (owner sees all)', n); end if;
   checks := checks + 1; select count(*) into n from public.audit_log;
   if n <> 1 then failures := failures || format('alice audit_log=%s want 1', n); end if;
-  checks := checks + 1;
-  update public.approvals set status = 'approved' where id = appr_id;
-  get diagnostics n = row_count;
-  if n <> 1 then failures := failures || 'alice could not approve'::text; end if;
-  checks := checks + 1;
-  select count(*) into n from public.approvals where id = appr_id and decided_by = alice and decided_at is not null;
-  if n <> 1 then failures := failures || 'approval not stamped with decider'::text; end if;
-  checks := checks + 1; ok := false;
+  checks := checks + 1; ok := false;   -- not even the owner, past the audit log
   begin
-    update public.approvals set status = 'rejected' where id = appr_id;
-    get diagnostics n = row_count;
-    ok := (n = 0);
+    update public.approvals set status = 'approved' where id = appr_id;
   exception when insufficient_privilege then ok := true; end;
-  if not ok then failures := failures || 'decided approval changed again'::text; end if;
+  if not ok then failures := failures || 'alice approved in the table'::text; end if;
   checks := checks + 1; ok := false;
   begin
     update public.messages set body = 'edited' where id = msg_human;

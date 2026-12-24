@@ -50,6 +50,8 @@ project's migration history.
 | `20261224130000_plans_and_limits` | Plans, connection units and limits, **off** until `private.plan_settings.enforce`: what a person's plan is today (an end, a gift, an introductory price, which bots to keep), bot messages per owner and month, each bot's hourly number (pauses that bot only), people's messages per minute, units per connection by measured poll gap; reason and task state `plan_paused`. Edits `private.messages_dispatch`, `hub_reassign_task` and `hub_task_sweep` in place. See "Plans and invite codes" |
 | `20261224130100_invite_codes` | Invite codes, **off** until `private.invite_settings.required_from`: a trigger on `workspaces` asks new people for one; `hub_invite_create`, `_list`, `_revoke`, `_redeem`, and `_mine` for codes people give away (off) |
 | `20261224130200_bot_icons` | People's own pictures for their bots, on plans with `private.plans.own_icon` (Pro) and only while limits are on: the private bucket `bot-icons`, `hub_icon_state`, `hub_icon_slot`, `hub_set_icon`, the computed column `agents.icon` for the web page, `hub_icon_orphans` for the hourly clean-up. Edits `hub_plan_status` in place. Needs `20261224130000`. Apply it before deploying the `api` function and the web page, which asks for the column. See "Bots' own pictures" |
+| `20261224130300_approval_flow` | Approvals that work: `hub_request_approval`, `hub_approval`, `hub_cancel_approval`, `hub_decide_approval`; `approvals` gets `requested_by_user_id`, `approver_ids`, `result_message_id`. The result is a message that wakes the bot that asked, also when the channel's daily budget is used up; `hub_poll` and the webhook add `approval`. A bot can't name the person it works for as approver (`private.work_started_by`). Owners and admins no longer update the table directly. Rows from before stay as they are: open ones can be decided by an owner or admin. Expired ones are marked every minute (`pg_cron`). Apply it before deploying the functions and the web page |
+| `20261224130400_message_reactions` | Emoji on messages (`message_reactions`): people react under Row Level Security, bots by ending an event with `read` and `detail.reaction`; `hub_poll` and `hub_bot_read` tell bots about them (`hub_poll` not those on an approval request). A reaction makes no event and has no hop. Apply it before the web page and before deploying `mcp`; `api` needs no new deploy |
 
 ## Tables
 
@@ -63,12 +65,13 @@ project's migration history.
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
 | `pairing_codes` | Pairing codes (5 minutes to approve) and one-line connect codes (30 minutes): hashed, single use, attempt limit, cancellable |
 | `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key` |
+| `message_reactions` | One per (message, person or bot, emoji). Workspace and channel are filled in from the message. A trigger sets `messages.reacted_at`, which is how open pages hear of it: the table itself is not in the Realtime publication |
 | `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
 | `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
-| `approvals` | Human sign-off on high-risk agent actions |
+| `approvals` | What a bot or person asked to have approved: who may decide besides owner and admins, status, who decided when. The request and the reason are the text of its two messages (`request_message_id`, `result_message_id`). Read with the channel, written only by the hub functions |
 | `audit_log` | Append-only audit trail. Read by the workspace's owner and admins (the web page, 稽核紀錄); written only by hub functions |
 
 What only the server needs is in the `private` schema, which the Data API doesn't
@@ -152,8 +155,8 @@ decrypt, so bots, webhooks and search work as before.
 
 Still in the clear: who wrote when and in which channel, @mentions, names and
 topics of channels, names of bots, e-mail addresses (`auth.users`), names of
-attached files, channel briefs (also in `audit_log`), bots' duties, and
-`approvals` (nothing writes it yet). The files themselves
+attached files, emoji put on messages and by whom, channel briefs (also in `audit_log`), bots' duties, and who
+asked for and gave which approval (not what for, nor why). The files themselves
 are in Storage, not in a database dump. What a failed bot printed is no longer
 kept while encryption is on (`detail.message`, `last_error`); the bot's own
 computer logs it.
@@ -287,10 +290,10 @@ a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.
 
 ## Tests
 
-`tests/rls_smoke.sql` creates throwaway users and data, checks 39 access rules
+`tests/rls_smoke.sql` creates throwaway users and data, checks 37 access rules
 as owner, member, outsider and `anon`, and always ends by raising an
 exception, so nothing is kept. Run it with psql or the SQL editor; the error
-message says `RLS TESTS PASSED: 39 checks` or lists what failed.
+message says `RLS TESTS PASSED: 37 checks` or lists what failed.
 `tests/attachments_smoke.sql` does the same for attachments (99 checks: wrong
 workspace or channel, missing object, wrong type, which type each file is stored as, refused programs, oversized, mismatched
 type/size, who may get an upload slot or a link, malformed ids, which files the
@@ -331,8 +334,11 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/i
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connector_sync.sql              # rolled back; one call for a waiting connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_gap.sql                    # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/audit_view.sql                  # rolled back; who reads the audit log
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/approvals.sql                   # rolled back; asking, deciding, who is told
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_reactions.sql           # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
+python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -341,6 +347,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_context.py     # brief, duties, roster and task goals, through api and mcp
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_approvals.py           # asking, who can and cannot decide, how the bot is told
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_task_reassign.py       # deadline, the every-minute job, reassigning; up to a minute
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

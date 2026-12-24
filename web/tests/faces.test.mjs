@@ -10,7 +10,7 @@ const check = (name, ok, got = "") => { n++; if (!ok) { bad++; console.log("FAIL
 const w = new JSDOM("<!doctype html><html><head></head><body><p id=\"a\"></p></body></html>", { url: "http://localhost/", pretendToBeVisual: true }).window, d = w.document;
 let less = false; const moved = [];
 Object.assign(globalThis, { window: w, document: d, innerWidth: 800, innerHeight: 600, matchMedia: () => ({ get matches() { return less; } }) });
-w.HTMLElement.prototype.animate = function (f) { moved.push([this, f]); return {}; };
+w.Element.prototype.animate = function (f) { moved.push([this, f]); return {}; };
 const F = await import(dir + "faces.js");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
