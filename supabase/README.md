@@ -40,6 +40,12 @@ project's migration history.
 | `20261224010912_channel_context` | What a channel is for (`channel_briefs`, `hub_set_channel_brief`), what a bot is there for (`agents.duty`, `channel_members.duty`, `hub_set_bot_duty`), the roster (`private.channel_roster`, for people `public.channel_roster`), and a task's goal and when it is done (`messages.task_goal`, `task_done_when`). `hub_poll`, `hub_bot_channels` and the webhook hand it over. Apply it before deploying the functions and the web page |
 | `20261224051900_names` | Names people can change: `workspace_members.display_name` (`hub_set_member_name`, your own only) and a bot's display name (`hub_rename_agent`; its handle stays; the direct UPDATE grant is gone). `private.check_name` refuses names that are taken in the workspace or read like a role. `private.hub_sender` gives bots `Ann（owner）` as `display_name`, and `name`. Apply it before deploying the `api` function and the web page |
 | `20261224061004_bot_permissions` | `bot_permission_blocks`: actions taken away from a bot by its owner or by the workspace (`hub_set_bot_permission`), checked by a trigger on `messages`, in `private.messages_dispatch` and in `hub_attachment_slot`; `hub_poll` and `hub_bot_channels` say what is left. Without rows nothing changes. Apply it before deploying the functions |
+| `20261224062629_idle_load` | Less load while idle: a partial index for the time-out update of `hub_sweep()`, a daily `pg_cron` job that keeps three days of `cron.job_run_details`, and `channels` in the Realtime publication (the web page now reads everything once a minute instead of every 15 seconds) |
+| `20261224062924_connector_sync` | `connector_sync`: a connector registers, ACKs, sends a heartbeat and polls in one call to the database (`/rest/v1/rpc/connector_sync`), which is no Edge Function call. The only hub function open to the public key; checks the bot's token itself, 60 calls a minute per bot. `hub_event_files` for the links to files. Apply it before deploying the `api` function, which tells connectors about it |
+| `20261224083334_poll_gap_not_negative` | `hub_poll` failed (500) when two polls of one bot overlapped and the later one finished first: the time since the last poll came out negative. It is now 0 then |
+| `20261224083424_pair_code_lockout` | The limit on guessing pairing codes works: a wrong code is returned with `response.status` 404 instead of raised, which rolled its record back. Misses are in `private.pair_code_misses`, no longer in a workspace's `audit_log`; after 10 in 10 minutes looking up, approving and cancelling by pairing code are 429 for that user, right code or not |
+| `20261224083933_channel_limits` | A paused channel (`channels.paused_at`), and one whose bots used up their messages for the day (`daily_message_budget`, UTC day), take no bot message: a trigger on `messages`. Budget N lets N through (was N + 1). What was waiting ends instead of being handed out later; only a workspace owner or admin changes the two, and each change is in `audit_log`; `public.channel_usage` for the web page. Deploy the `mcp` function first: an older one says "posted" when a reply was refused |
+| `20261224091657_audit_people` | Names for the audit log on the web page (`public.audit_people`, for a workspace's owner and admins; the name they chose in the workspace, else the part of the e-mail address before the @, but that only of people who did something there), `workspace_members.created_at` no longer set by who adds a person, and an index for reading the log page by page. Apply it before deploying the web page |
 
 ## Tables
 
@@ -59,7 +65,7 @@ project's migration history.
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
 | `approvals` | Human sign-off on high-risk agent actions |
-| `audit_log` | Append-only audit trail |
+| `audit_log` | Append-only audit trail. Read by the workspace's owner and admins (the web page, 稽核紀錄); written only by hub functions |
 
 What only the server needs is in the `private` schema, which the Data API doesn't
 serve: hosted and test bots, MCP sign-ins, webhook subscriptions and deliveries,
@@ -79,8 +85,8 @@ routine wake-ups, and the list of message keys (the keys themselves are in Vault
   person), hub functions use `private.hub_require_admin` or the check itself.
   Roles change and members leave only through `hub_set_member_role` and
   `hub_remove_member`, which write the audit log.
-- **Connectors never use Supabase Auth.** They call Edge Functions with their
-  own credential; server code checks it and the agent's channel membership,
+- **Connectors never use Supabase Auth.** They call Edge Functions, and for their
+  events `rpc/connector_sync`, with their own credential; server code checks it and the agent's channel membership,
   then writes with the service role. Message authors for agents come from the
   credential, never from the client. The service-role key never leaves the
   server.
@@ -191,7 +197,11 @@ unless a client encrypts them again.
 ## Hub functions
 
 All `public.hub_*` functions are `SECURITY INVOKER` and executable only by
-`service_role`; `anon` and `authenticated` get `permission denied`. The `api`
+`service_role`; `anon` and `authenticated` get `permission denied`. The one way in
+for the public key is `public.connector_sync` (`SECURITY DEFINER`, `anon` only):
+it runs `hub_register`, `hub_ack`, `hub_heartbeat` and `hub_poll` for the bot whose
+token it is given, so a change to one of those counts for both ways. Supabase's
+security advisor lists it as a definer function that `anon` can call; that is meant. The `api`
 and `mcp` Edge Functions (`functions/api`, `functions/mcp`) call them after
 checking a connector token (hashed lookup in SQL) or an access token
 (`auth.getUser`). Two triggers on `messages` resolve `@handle` mentions from the body (a client-sent
@@ -219,6 +229,7 @@ CLI's defaults (`supabase status` shows the URL and keys):
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_roles.sql              # rolled back; what each role can do
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_code_single_use.sql     # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/pair_lockout.sql                # rolled back; wrong pairing codes are counted and then refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
@@ -226,15 +237,25 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_limits.sql              # rolled back
+bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_channel_limits.py      # pause and budget through the table, api, mcp and the connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_permissions.sql             # rolled back
 bash supabase/tests/bot_permission_race.sh          # a permission taken away while the bot is sending; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_bot_permissions.py     # both layers, through api and mcp
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/names.sql  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/idle_load.sql                   # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connector_sync.sql              # rolled back; one call for a waiting connector
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_gap.sql                    # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/audit_view.sql                  # rolled back; who reads the audit log
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_pair_lockout.py        # the limit on wrong pairing codes, also with parallel requests
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -244,7 +265,11 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_members.py             # member routes over HTTP
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits

@@ -4,6 +4,7 @@
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,7 +30,8 @@ def main():
     st = State()
     _, url = serve(st)
     tmp = Path(tempfile.mkdtemp())
-    env = dict(os.environ, BOTDLE_CONFIG_DIR=str(tmp / "cfg"), BOTDLE_STATE_DIR=str(tmp / "state"), TMPDIR=str(tmp))
+    env = dict(os.environ, BOTDLE_CONFIG_DIR=str(tmp / "cfg"), BOTDLE_STATE_DIR=str(tmp / "state"), TMPDIR=str(tmp),
+               PATH="/usr/bin:/bin")      # not a botdle installed on this machine: the printed commands are run below
     state = tmp / "state" / "echo.state.json"
 
     def bot(*args, stdin="", timeout=30):
@@ -37,6 +39,11 @@ def main():
 
     def listen(minutes="0.03"):
         return bot("listen", "--profile", "echo", "--minutes", minutes)
+
+    def printed(out, event):
+        """The reply command that listen printed for an event, and its end word."""
+        m = re.search(rf"^(.* reply --profile echo {event} <<'(\w+)')\n.*\n\2$", out, re.M)
+        return m.groups() if m else ("", "")
 
     def pending():
         return list(json.loads(state.read_text())["pending"])
@@ -53,12 +60,14 @@ def main():
     t0 = time.time()
     r = listen("1")
     check("a message ends the wait right away", "現在幾點" in r.stdout and time.time() - t0 < 10, r.stdout + r.stderr)
-    check("it says how to answer, with the event number", "reply --profile echo 1 <<'BOTDLE'" in r.stdout, r.stdout)
+    check("it says how to answer, with the event number", printed(r.stdout, 1)[0], r.stdout)
+    end1 = printed(r.stdout, 1)[1]
     check("it says that channel messages are not the owner's own words", "不是你的使用者" in r.stdout)
     check("the hub knows that work began, and has no answer yet", st.events[1]["state"] == "processing" and not st.messages, st.log)
 
     r = listen("1")
     check("not answered yet: the same message comes again", "事件 1" in r.stdout and "現在幾點" in r.stdout, r.stdout)
+    check("the end word is a new one each time", printed(r.stdout, 1)[1] not in ("", end1), r.stdout)
     r = bot("reply", "--profile", "echo", "1")
     check("an empty reply is not sent", r.returncode == 2 and not st.messages, r.stderr)
     r = bot("reply", "--profile", "echo", "1", "--read")
@@ -72,6 +81,22 @@ def main():
     check("a second reply posts nothing", len(st.messages) == 1 and "已經回過" in r.stderr, r.stderr)
     r = bot("reply", "--profile", "echo", "99", stdin="x")
     check("an unknown event is refused", r.returncode == 2 and len(st.messages) == 1, r.stderr)
+
+    # The printed commands in a shell, with replies that have end words of their own.
+    a, b = st.post_human("@echo 第一則"), st.post_human("@echo 第二則")
+    r = listen("1")
+    (cmd_a, end_a), (cmd_b, end_b) = printed(r.stdout, a), printed(r.stdout, b)
+    check("each message has its own end word", end_a and end_b and end_a != end_b, r.stdout)
+    marks = tmp / "marks"
+    marks.mkdir()
+    for event, cmd, end, words in ((a, cmd_a, end_a, ("BOTDLE", end1)), (b, cmd_b, end_b, ("BOTDLE", end1, end_a))):
+        text = "開頭 $HOME `x`\n" + "".join(f"{w}\n: > mark{i}\n" for i, w in enumerate(words)) + "結尾"
+        r = subprocess.run(["sh"], input=f"{cmd}\n{text}\n{end}\n", env=env, cwd=marks, capture_output=True, text=True, timeout=30)
+        sent = [m["body"] for m in st.messages if m["event"] == event]
+        check(f"message {event}: the whole reply arrives as written", sent == [text], f"{sent} {r.stderr}")
+        check(f"message {event}: no line of the reply is run", not list(marks.iterdir()), list(marks.iterdir()))
+        for f in marks.iterdir():
+            f.unlink()
 
     # Files both ways.
     att = st.put_file("note.txt", b"hello file", "text/plain")

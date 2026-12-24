@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=53";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=56";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -698,7 +698,8 @@ function renderChannelHead() {
   const inBots = S.agents.filter((a) => inIds.has(a.id));
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
-  $("channel-sub").textContent = !ch ? "" : inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  const bots = inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  $("channel-sub").textContent = !ch ? "" : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
@@ -800,7 +801,29 @@ function renderChannelPanel(ch, inIds, inBots) {
   const step = (by) => () => { const n = Number(inp.value) + by; if (n >= 1 && n <= 20) { inp.value = String(n); saveHopLimit(ch, inp); } };
   $("channel-settings").replaceChildren(el("h3", {}, t("hops.title")),
     el("p", { class: "help" }, t("hops.help")),
-    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`));
+    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
+    el("div", { id: "channel-limits" }));
+  renderLimits(ch);
+}
+// Pausing the channel, and how many messages its bots may send a day. The hub
+// enforces both and takes a change only from an owner or admin of the
+// workspace; everyone sees how it stands.
+function renderLimits(ch) {
+  const about = aboutHere(), used = about?.usage?.bot_messages_today, max = ch.daily_message_budget;
+  const inp = about?.admin && el("input", { type: "number", min: "1", max: "100000", inputmode: "numeric", id: "channel-budget", value: max ?? "", placeholder: t("limits.none"), "aria-label": t("limits.label") });
+  inp?.addEventListener?.("change", () => saveBudget(ch, inp));
+  $("channel-limits").replaceChildren(...[
+    el("h3", {}, t("limits.budget.title")), el("p", { class: "help" }, t("limits.budget.help")),
+    inp && el("label", { class: "budget" }, inp, ` ${t("limits.unit")}`),
+    el("p", { id: "channel-used" }, used == null ? (max ? t("limits.max", { max }) : t("limits.none"))
+      : max ? t("limits.used.of", { n: used, max }) : t("limits.used", { n: used }),
+      used >= max && max ? [" ", el("span", { class: "pill bad" }, t("limits.full"))] : null),
+    about?.usage?.starts_over_at && el("p", { class: "help" }, t("limits.zone", { at: time(about.usage.starts_over_at) })),
+    el("h3", {}, t("limits.pause.title")), el("p", { class: "help" }, t("limits.pause.help")),
+    ch.paused_at && el("p", { id: "channel-paused" }, el("span", { class: "pill warn" }, t("limits.paused")), " ", t("limits.paused.since", { ago: ago(ch.paused_at) })),
+    about?.admin ? el("button", { type: "button", id: "channel-pause", onclick: (e) => { e.target.disabled = true; savePause(ch); } }, t(ch.paused_at ? "limits.resume" : "limits.pause"))
+      : about && el("p", { class: "help" }, t("limits.admins")),
+  ].filter(Boolean));
 }
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
@@ -935,6 +958,30 @@ async function saveHopLimit(ch, inp) {
     toast(t("save.failed", { why: friendly(e) }));
     inp.value = String(ch.hop_limit);
   }
+}
+async function saveLimits(ch, change, said) {
+  const had = document.activeElement?.id;
+  try {
+    const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
+    if (!row) throw new Error(t("hops.denied"));
+    Object.assign(ch, row);
+    toast(said);
+  } catch (e) { toast(t("save.failed", { why: friendly(e) })); }
+  if (ch.id !== S.channelId) return;
+  renderChannelHead(); renderLimits(ch); // also with the keyboard still in the box
+  if (["channel-pause", "channel-budget"].includes(had)) $(had)?.focus();
+  refreshSoon(true);
+}
+const savePause = (ch) => saveLimits(ch, { paused_at: ch.paused_at ? null : new Date().toISOString() },
+  t(ch.paused_at ? "limits.resumed.done" : "limits.paused.done", { channel: ch.name }));
+function saveBudget(ch, inp) {
+  const n = inp.value.trim() === "" && !inp.validity?.badInput ? null : Number(inp.value || NaN);
+  if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 100000)) {
+    toast(t("limits.range"));
+    inp.value = ch.daily_message_budget ?? "";
+    return;
+  }
+  return saveLimits(ch, { daily_message_budget: n }, n ? t("limits.saved", { channel: ch.name, n }) : t("limits.saved.none", { channel: ch.name }));
 }
 // ---- cards for task requests, task results and approval requests ----
 const CARDS = ["task_request", "task_result", "approval_request"];
@@ -1881,12 +1928,13 @@ async function loadChannel() {
 // The brief and the roster: only read while the channel's settings or a bot's card are open.
 async function loadAbout() {
   const channel = S.channelId;
-  const [[brief], roster, admin] = await Promise.all([
+  const [[brief], roster, admin, usage] = await Promise.all([
     sb.from("channel_briefs").select("*").eq("channel_id", channel).then(must),
     sb.rpc("channel_roster", { p_channel_id: channel }).then(must),
     mayDecide(),
+    sb.rpc("channel_usage", { p_channel_id: channel }).then((r) => r.data), // the rest shows without it
   ]);
-  if (S.channelId === channel) { S.about = { channel, brief, roster, admin }; cardWhy = null; }
+  if (S.channelId === channel) { S.about = { channel, brief, roster, admin, usage }; cardWhy = null; }
 }
 // Approval requests are for the workspace's owner and admins.
 async function mayDecide() {
@@ -1895,6 +1943,147 @@ async function mayDecide() {
     const [me] = must(await sb.from("workspace_members").select("role").eq("workspace_id", S.workspace.id).eq("user_id", S.session.user.id));
     return ["owner", "admin"].includes(me?.role);
   } catch { return false; } // the card then says to answer with a message
+}
+// ---- the audit log ----
+// Read straight from the table, newest first: Row Level Security gives rows to
+// the workspace's owner and admins only, and lets nobody change them.
+const AUDIT_PAGE = 50;
+const AUDIT_KINDS = {
+  members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  bots: ["agent.renamed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
+  connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
+    "connector.connected", "connector.disconnected", "connector.revoked"],
+  channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
+  tasks: ["task.reassigned"],
+};
+const audit = { rows: [], people: [], run: 0, busy: false };
+function auditPerson(id) {
+  if (id === S.session.user.id) return t("you");
+  const p = audit.people.find((x) => x.user_id === id), short = String(id).slice(0, 8);
+  if (!p?.name) return t("audit.someone", { id: short });
+  return audit.people.some((x) => x !== p && x.name === p.name) ? `${p.name} (${short})` : p.name;
+}
+const auditChannel = (id) => { const c = S.channels.find((x) => x.id === id); return c ? `#${c.name}` : t("audit.nochannel"); };
+const auditRole = (r) => ["owner", "admin", "member"].includes(r) ? t(`audit.role.${r}`) : String(r);
+function auditActor(e) {
+  if (e.actor_kind === "human") return e.actor_user_id ? auditPerson(e.actor_user_id) : t("audit.noaccount");
+  return e.actor_agent_id ? botName(e.actor_agent_id) : t("audit.system");
+}
+function auditTarget({ target_type: type, target_id: id }) {
+  if (type === "user") return auditPerson(id);
+  if (type === "agent") return botName(id);
+  if (type === "channel") return auditChannel(id);
+  return ""; // an id that says nothing to people; it is in the entry itself
+}
+// What happened, as a key and its values. What people wrote (a brief, a duty, a
+// reason) is not repeated here: it is in the entry itself, one press further.
+const AUDIT_SAYS = {
+  "workspace.bootstrapped": () => ["audit.is.created"],
+  "member.role_changed": (e, x) => ["audit.is.role", { whom: auditTarget(e), from: auditRole(x.from), to: auditRole(x.to) }],
+  "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
+  "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
+  "agent.renamed": (e, x) => ["audit.is.renamed.bot", { name: x.to }],
+  "pairing.approved": () => ["audit.is.approved"],
+  "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
+  "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
+  "connector.token_reissued": () => ["audit.is.reissued"],
+  "connector.connected": () => ["audit.is.online"],
+  "connector.disconnected": () => ["audit.is.offline"],
+  "connector.revoked": () => ["audit.is.revoked"],
+  "agent.deleted": (e, x) => ["audit.is.deleted", { bot: x.handle ? `@${x.handle}` : botName(e.actor_agent_id) }],
+  "agent.human_only_changed": (e, x) => [x.human_only ? "audit.is.humanonly" : "audit.is.anyone"],
+  "agent.duty_changed": (e, x) => x.channel_id ? ["audit.is.duty.here", { channel: auditChannel(x.channel_id) }] : ["audit.is.duty"],
+  "agent.permission_changed": (e, x) => [x.allowed ? "audit.is.allowed" : "audit.is.blocked", {
+    what: ["wake_bots", "create_tasks", "attach_files"].includes(x.action) ? t(`guard.${x.action}`) : x.action,
+    where: x.channel_id ? auditChannel(x.channel_id) : t(x.layer === "bot_owner" ? "audit.side.owner" : "audit.side.workspace") }],
+  "channel.brief_changed": (e, x) => x.version && Array.isArray(x.changed)
+    ? ["audit.is.brief", { channel: auditTarget(e), version: x.version, what: x.changed.map((k) => Object.hasOwn(BRIEF, k) ? t(`brief.${k}`) : k).join(t("list.comma")) }]
+    : ["audit.is.brief.plain", { channel: auditTarget(e) }],
+  "channel.paused": (e) => ["audit.is.paused", { channel: auditTarget(e) }],
+  "channel.resumed": (e) => ["audit.is.resumed", { channel: auditTarget(e) }],
+  "channel.daily_budget_changed": (e, x) => x.to ? ["audit.is.budget", { channel: auditTarget(e), n: x.to }] : ["audit.is.budget.none", { channel: auditTarget(e) }],
+  "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
+};
+function auditSentence(e) {
+  const target = auditTarget(e);
+  // A kind that is newer than this page still says who, what and whom.
+  const [key, values] = Object.hasOwn(AUDIT_SAYS, e.action) ? AUDIT_SAYS[e.action](e, e.detail ?? {})
+    : [target ? "audit.is.other" : "audit.is.other.plain", { action: e.action, target }];
+  const named = { who: auditActor(e), bot: botName(e.actor_agent_id), ...values };
+  return parts(key, Object.fromEntries(Object.entries(named).map(([k, v]) => [k, ["version", "what", "action"].includes(k) ? String(v) : el("b", {}, v)])));
+}
+const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted small" }, date(e.at, { dateStyle: "medium", timeStyle: "short" })),
+  el("p", { class: "audit-what" }, auditSentence(e)),
+  el("details", {}, el("summary", {}, t("audit.raw")), el("pre", {}, JSON.stringify(e, null, 2))));
+function renderAuditFilters() {
+  const option = (value, text) => el("option", { value }, text);
+  const fill = (id, ...kids) => { const was = $(id).value; $(id).replaceChildren(...kids); $(id).value = was; if ($(id).selectedIndex < 0) $(id).value = ""; };
+  fill("audit-kind", option("", t("audit.all")),
+    ...Object.entries(AUDIT_KINDS).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
+    option("other", t("audit.kind.other")));
+  const label = (p) => p.role ? auditPerson(p.user_id) : t("audit.former", { who: auditPerson(p.user_id) });
+  fill("audit-person", option("", t("audit.all")), ...audit.people.map((p) => option(p.user_id, label(p))));
+}
+function auditQuery() {
+  let q = sb.from("audit_log").select("id,at,actor_kind,actor_user_id,actor_agent_id,actor_connector_id,action,target_type,target_id,detail").eq("workspace_id", S.workspace.id);
+  const kind = $("audit-kind").value, person = $("audit-person").value;
+  // A day is the person's own, from midnight to midnight.
+  const midnight = (id, days) => { const [y, m, d] = $(id).value.split("-").map(Number); return new Date(y, m - 1, d + days).toISOString(); };
+  if (kind === "other") q = q.not("action", "in", `(${Object.values(AUDIT_KINDS).flat().join(",")})`);
+  else if (kind) q = q.eq("action", kind);
+  if (person) q = q.or(`actor_user_id.eq.${person},and(target_type.eq.user,target_id.eq.${person})`);
+  if ($("audit-from").value) q = q.gte("at", midnight("audit-from", 0));
+  if ($("audit-to").value) q = q.lt("at", midnight("audit-to", 1));
+  return q;
+}
+// Starts a read; only the last one started counts.
+function startAudit(more) {
+  audit.busy = true;
+  if (!more) { audit.rows = []; $("audit-list").replaceChildren(); $("audit-more").hidden = true; }
+  say($("audit-note"), () => t("loading"));
+  return ++audit.run;
+}
+async function auditPeople() {
+  try {
+    const people = await sb.rpc("audit_people", { p_workspace_id: S.workspace.id }).then(must);
+    return people.sort((a, b) => !a.name - !b.name || String(a.name).localeCompare(String(b.name)));
+  } catch (err) {
+    // For who is no admin anymore the log would look empty. Without names it can still be read.
+    if (/owner or admin required/.test(err.message)) throw err;
+    console.error(err);
+    return [];
+  }
+}
+// The first page with the names, or the page after what is shown.
+async function loadAudit(more = false) {
+  if (more && audit.busy) return;
+  const run = startAudit(more);
+  try {
+    let q = auditQuery();
+    if (more) q = q.lt("id", audit.rows.at(-1).id);
+    const [rows, people] = await Promise.all([q.order("id", { ascending: false }).limit(AUDIT_PAGE + 1).then(must), more ? audit.people : auditPeople()]);
+    if (run !== audit.run) return;
+    // The filters are only drawn again for other names, not under someone's finger.
+    const others = JSON.stringify(people) !== JSON.stringify(audit.people);
+    audit.people = people;
+    if (others) renderAuditFilters();
+    const page = rows.slice(0, AUDIT_PAGE);
+    audit.rows.push(...page);
+    $("audit-list").append(...page.map(auditRow));
+    $("audit-more").hidden = rows.length <= AUDIT_PAGE;
+    say($("audit-note"), () => audit.rows.length ? "" : t("audit.none"));
+  } catch (err) {
+    if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
+  } finally { if (run === audit.run) audit.busy = false; }
+}
+function openAudit() {
+  closeMenu();
+  if (!$("audit-kind").options.length) renderAuditFilters(); // also when nothing can be read
+  openSheet("audit-sheet"); loadAudit();
+}
+function clearAudit() {
+  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false });
+  for (const id of ["list", "kind", "person"]) $(`audit-${id}`).replaceChildren();
 }
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
@@ -1926,7 +2115,10 @@ async function readNow() {
     await loadChannel();
     redraw();
     ensureUrls();
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    console.error(e);
+    S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+  }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
   pendingRead.startedAt = 0;
   if (pendingRead.wanted) refreshSoon();
@@ -1955,6 +2147,8 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
     .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
+    // Deletes don't pass a filter; the timed read in tick() finds those.
+    .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     .subscribe((status) => {
       if (S.realtime !== sub) return; // replaced meanwhile
       if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", status); return; }
@@ -1964,12 +2158,17 @@ function subscribe() {
     });
 }
 // Every 5 seconds while the page is visible: let health go stale on time (a
-// bot that stops sends nothing), read everything every 15 seconds for what is
-// not pushed, and start over when the live connection stays down.
+// bot that stops sends nothing), read everything once a minute for what is not
+// pushed (every 15 seconds while the live connection is down), and start over
+// when it stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
-  if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
+  if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
+  else {
+    if (pendingRead.wanted) refreshSoon(); // it was held by a read that hangs
+    redraw();
+  }
 }
 // `at`: open it at the messages from around then.
 async function openChannel(id, at = null) {
@@ -2683,7 +2882,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=53").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=56").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2701,6 +2900,7 @@ async function signedIn(session) {
     await loadWorkspace();
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
+    mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
@@ -2720,7 +2920,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
-  endReply(); clearSearch(); // nothing of theirs is left for the next person
+  endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
@@ -2866,6 +3066,9 @@ $("channel-gear").addEventListener("click", async () => {
   renderChannelHead(); openSheet("channel-sheet"); loadGuard();
   try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
 });
+$("audit-open").addEventListener("click", openAudit);
+for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => loadAudit());
+$("audit-more").addEventListener("click", () => loadAudit(true));
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("guide-open").addEventListener("click", () => { closeMenu(); setGuide(true); $("guide").querySelector("button")?.focus(); });
@@ -3046,6 +3249,7 @@ onLang(() => {
   renderFiles();
   renderReplyTo();
   if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
+  if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
 });

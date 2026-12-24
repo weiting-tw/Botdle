@@ -514,10 +514,20 @@ label.duty-line { display: grid; gap: 6px; }
 #channel-guard { display: grid; gap: 10px; margin-top: 16px; padding: 16px 0; border-top: 1px solid var(--line); } #channel-guard:empty { display: none; }
 #channel-guard h3 { margin: 0; font-size: 15px; } #channel-guard summary { padding: 6px 0; } #channel-guard .guards { padding: 6px 0 6px 18px; }
 #channel-settings { display: grid; gap: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
+#channel-limits { display: grid; gap: 6px; } #channel-limits h3 { margin-top: 16px; } #channel-limits p { margin: 0; } #channel-limits button { justify-self: start; }
+.budget { display: flex; align-items: center; gap: 8px; } .budget input { width: 8em; }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper button { width: 48px; padding: 0; font-size: 20px; }
 .stepper input { width: 4.4em; text-align: center; -moz-appearance: textfield; appearance: textfield; }
 .stepper input::-webkit-inner-spin-button { display: none; }
+#audit-open { flex: none; display: flex; align-items: center; gap: 8px; justify-self: start; min-height: 44px; margin: 4px 10px 0; padding: 0 10px; } #audit-open[hidden] { display: none; }
+#sidebar #audit-open { color: var(--on-ink-2); } #audit-open .i { width: 18px; height: 18px; flex: none; }
+#audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
+#audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+#audit-list { list-style: none; margin: 0; padding: 0; } #audit-list > li { padding: 12px 0; border-top: 1px solid var(--line); }
+.audit-what { margin: 2px 0 0; overflow-wrap: anywhere; } #audit-list summary { padding: 4px 0; font-size: 13px; color: var(--muted); }
+#audit-list pre { margin: 4px 0 0; padding: 12px; border-radius: 12px; background: var(--mist); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#audit-note { margin: 12px 0; } #audit-note:empty { display: none; }
 .small-sheet .sheet-body { padding-top: 24px; } .small-sheet h2 { font-size: 20px; line-height: 1.35; }
 
 /* ---- one file: over everything, or beside the conversation ---- */
