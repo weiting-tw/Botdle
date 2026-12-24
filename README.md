@@ -600,8 +600,8 @@ once. Messages in channels are never translated.
   `LOCALES` in `web/i18n.js`.
 - Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`,
   `faces.js` and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
-  language, when text is written outside the language files, or when the `?v=`
-  differ.
+  language, when text is written outside the language files, when the `?v=`
+  differ, or when they are not raised after a change.
 
 `install.sh`, `connector/` and the built-in echo bot still answer in Chinese
 only; `llms.txt` and hub errors are in English.
@@ -632,11 +632,13 @@ node i18n.test.mjs                                              # languages: mis
 node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
+node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
+node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)

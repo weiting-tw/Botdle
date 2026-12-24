@@ -133,12 +133,22 @@ export function drawing({ head = 0, top = "nub", ears = "none", eyes = 0, mouth 
     + (mouth === "none" ? "" : `<g class="fa-mouth fa-on-${face[1]}" transform="translate(50 ${h.eye + (plate === "visor" ? 29 : plate === "none" ? 26 : 23)})">${path("fa-line thin", m.s)}${path("fa-fill", m.f)}</g>`) + "</g>";
 }
 
-// The element. colour: 0 to 7. look: the parts, when they should not come from the handle.
-export function drawFace(handle, colour, { cls = "", look = looks(handle) } = {}) {
+const kept = new Map(); // handle -> its <svg>: a long channel shows the same few bots again and again
+function picture(handle) {
+  let svg = kept.get(handle);
+  if (!svg) {
+    const box = document.createElement("span");
+    box.innerHTML = `<svg viewBox="0 0 100 100">${drawing(looks(handle))}</svg>`;
+    kept.set(handle, svg = box.firstChild);
+  }
+  return svg.cloneNode(true);
+}
+// The element. colour: 0 to 7.
+export function drawFace(handle, colour, { cls = "" } = {}) {
   const f = document.createElement("span");
   f.className = `face drawn f${colour}${cls}${moods.get(handle) > Date.now() ? " glad" : ""}`;
   f.dataset.bot = handle ?? ""; f.setAttribute("aria-hidden", "true");
-  f.innerHTML = `<svg viewBox="0 0 100 100">${drawing(look)}</svg>`;
+  f.append(picture(handle));
   return f;
 }
 // The faces that stand in a page from the start: <span class="face f1" data-look="head top ears eyes mouth plate">.
