@@ -63,8 +63,10 @@ if (scene === "first") { T.channels = [T.channels[1]]; for (const k of ["agents"
 // First steps: hello|written|sent|added|naming|waiting|idle|mcp|ready|asked|done|again, and try: a pretend backend that answers.
 const G = /^g-(\w+)$/.exec(scene)?.[1] ?? (scene === "try" ? "try" : null);
 if (G) {
+  const n2 = ["mcp", "slow", "ready", "asked", "done", "again"].includes(G);
   if (G !== "try") for (const f of ["getItem", "setItem"]) { const was = Storage.prototype[f]; Storage.prototype[f] = function (k, ...x) { return was.call(this, /^botdle\.(guide|connect)/.test(k) ? `${k}@${scene}` : k, ...x); }; }
   try { for (const k of Object.keys(localStorage)) if (k.startsWith("botdle.guide.") && k.endsWith("@" + scene)) localStorage.removeItem(k); sessionStorage.removeItem("botdle.connect@" + scene); } catch {}
+  if (n2) try { localStorage.setItem("botdle.guide." + U, "on hello"); } catch {}
   const echo = T.agents[4], ek = T.connectors[4], n = ["hello", "written", "sent", "try"].includes(G) ? 0 : ["added", "waiting", "naming", "idle", "code"].includes(G) ? 1 : 2, me = L("你", "You");
   const own = (x) => { T.agents.push(agent("a9", "orca", "Orca", { created_by: U })); if (x) T.connectors.push(conn("k9", "a9", { paired_at: iso(60), ...x })); T.channel_members.push({ id: "m9", kind: "agent", agent_id: "a9", channel_id: "c-general", workspace_id: WS }); };
   T.channels = [T.channels[1]]; T.agents = [echo]; T.connectors = [ek]; T.channel_members = [{ id: "m5", kind: "agent", agent_id: "a5", channel_id: "c-general", workspace_id: WS }];

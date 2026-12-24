@@ -572,7 +572,7 @@ export default {
     "guide.hello.go": "跟 @{handle} 打招呼",
     "guide.own": "直接接我的 bot",
     "guide.add": "接上你自己的 bot",
-    "guide.add.add": "幫它取個名字，再把一段話貼給它，它會自己接好。在**一直開著的電腦**上跑的會馬上回，像 Claude Code、Hermes；**在雲端跑的**可能一小時才來收一次訊息。",
+    "guide.add.add": "取個名字，再把一段話貼給它，它會自己接好。跑在**一直開著的電腦**上會馬上回，像 Claude Code、Hermes；跑在**雲端**的可能一小時才收一次訊息。",
     "guide.add.add.go": "接上我的 bot",
     "guide.add.waiting": "等 @{handle} 連上。把那段話貼給它，連上時這裡會自己更新。",
     "guide.add.waiting.go": "再看一次那段話",

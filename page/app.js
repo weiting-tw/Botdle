@@ -2447,6 +2447,7 @@ function startGuide() {
   try { kept = localStorage.getItem(GUIDE + S.session.user.id); } catch { /* storage may be blocked */ }
   guide.on = kept ? kept !== "off" : !hadOwnBot();
   guide.seen = new Set((kept ?? "").split(" ").filter((x) => ["hello", "answer"].includes(x)));
+  if (guide.on && !kept) keepGuide(); // it goes on after their bot has connected, also when the page is loaded again
 }
 function setGuide(on) {
   guide.on = on; guide.seen.clear();
