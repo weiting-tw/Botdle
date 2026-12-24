@@ -214,19 +214,30 @@ example after you move it to another machine.
 
 ## Updating the connector
 
-On the bot's machine:
+A bot started with `run` can update itself from a signed release, and a person
+can ask it to with `@handle /update` in a channel. This starts once a release
+has been published. By hand, on the bot's machine:
+
+```bash
+~/.local/bin/botdle update
+```
+
+With a release key in the installed connector, this installs the signed release
+after checking the signature. No service is restarted: each running bot switches
+to it when idle, after finishing the reply it is on, even if it was run by a bot
+while answering. A connector without a key does what the install line does:
 
 ```bash
 curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh
 ```
 
-From version 0.4.0, `botdle update` does the same. It replaces `botdle.py`,
-restarts the background services on that machine and prints the old and new
-version. The bot stays connected: credentials and `~/.botdle/run-<handle>.sh`
-are not touched, and you don't need a new code, 撤銷 or 刪除. The web page
-shows 「有新版」 on a bot in the list when its connector is older than the one on
-`main`. A git clone is updated with `git pull` instead (the Mac's Hermes
-service does that itself, see below).
+That line, for a first install and every rerun, takes `botdle.py` from `main`
+without a signature check and restarts the background services. The bot stays
+connected. The web page shows 「有新版」 on a bot that is behind what it updates
+from: the published release, or `main` for install.sh, git and a fresh
+download. Which setups update by
+themselves, how releases are signed and published (`sh connector/release.sh`)
+and how to turn it off: [docs/auto-update.md](docs/auto-update.md) (繁體中文).
 
 ## Connect an MCP agent (no install)
 
@@ -401,7 +412,9 @@ curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --
   `~/.botdle/claude/<handle>`.
 - The connector asks the hub's database for new messages and is answered at
   once: every 10 seconds with `--interval 10` (15 without it), and right away
-  again after an answer. After 10 minutes with no message the pause grows to 60
+  again after an answer. For 5 minutes after a message or an answer it asks
+  every 3 seconds, then slows down to that pace again (not with an `--interval`
+  of 60 or more). After 10 minutes with no message the pause grows to 60
   seconds, so a first message then waits up to a minute (`--idle-after`,
   `--max-interval`). A question counts as a heartbeat.
 - A bot that asks at most once a minute takes a quarter of a place in a plan
@@ -446,7 +459,7 @@ above; don't pick an end word yourself.
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
 command ends can use it. A message that got no reply is printed again the next
-time. It asks at the same pace as above, 15 seconds and later up to 60, and so
+time. It asks at the same pace as above, 3 seconds after a message, then 15 and later up to 60, and so
 makes no Edge Function call while it waits. The limits (two hours per background command, a machine that is paused
 when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/tools-reference> and
@@ -605,6 +618,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
+| `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
+| `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, which no page loads yet), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
@@ -613,6 +628,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
+| `connector/release.sh` | Signs `botdle.py` on `main` and publishes it to the `connector-release` branch |
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
@@ -646,7 +662,7 @@ See `supabase/README.md` for the data model and access rules, and
 python3 connector/tests/test_connector.py                 # 27 checks, offline (also binding again)
 python3 connector/tests/test_hermes.py                    # 27 checks, offline (fake hermes)
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
-python3 connector/tests/test_sync.py                      # 50 checks, offline (messages through the database RPC, pace)
+python3 connector/tests/test_sync.py                      # 66 checks, offline (messages through the database RPC, pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_reactions.py                 # 32 checks, offline (emoji in place of a reply)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
@@ -655,12 +671,15 @@ python3 connector/tests/test_approvals.py                 # 24 checks, offline (
 python3 connector/tests/test_permissions.py               # 18 checks, offline (what the bot may do, as the hub says)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
-python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
+python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
+python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
+python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
-npm install playwright && npx playwright install && node browser.mjs   # 127 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
+npm install playwright && npx playwright install && node browser.mjs   # 130 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
+node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)

@@ -103,7 +103,7 @@ any function whose current text no migration has in full, and `check` asks for i
 | `message_reactions` | One per (message, person or bot, emoji). Workspace and channel are filled in from the message. A trigger sets `messages.reacted_at`, which is how open pages hear of it: the table itself is not in the Realtime publication |
 | `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
 | `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
-| `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
+| `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter; handed out again after 3 s when the one program with that cursor asks again |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
 | `approvals` | What a bot or person asked to have approved: who may decide besides owner and admins, status, who decided when. The request and the reason are the text of its two messages (`request_message_id`, `result_message_id`). Read with the channel, written only by the hub functions |

@@ -85,6 +85,25 @@ const click = (handle) => options().find((o) => o.dataset.handle === handle).cli
 const chip = (handle) => [...$("mention-chips").querySelectorAll("button")].find((b) => b.textContent.includes(`@${handle}`)).click();
 const go = async (name) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await wait(400); };
 
+// ---- the row of chips (jsdom has no layout: the row's width is given here) ----
+const row = $("mention-chips"), first = row.querySelector("button");
+let at = 0;
+Object.defineProperty(row, "scrollLeft", { configurable: true, get: () => at, set: (v) => (at = Math.max(0, Math.min(100, v))) });
+const wheel = (init) => { const e = new w.WheelEvent("wheel", { cancelable: true, ...init }); row.dispatchEvent(e); return e.defaultPrevented; };
+check("a wheel that goes down moves the row", wheel({ deltaY: 60 }) && at === 60, at);
+check("one that counts lines too", wheel({ deltaY: -1, deltaMode: 1 }) && at === 20, at);
+check("sideways and zooming are the browser's", !wheel({ deltaX: 30, deltaY: 5 }) && !wheel({ deltaY: 30, ctrlKey: true }) && at === 20, at);
+check("at the end it is left alone", wheel({ deltaY: 500 }) && !wheel({ deltaY: 60 }) && at === 100, at);
+const edge = (v) => { at = v; row.dispatchEvent(new w.Event("scroll")); return row.classList.contains("before"); };
+check("the left edge says there is more there, but not at the start", edge(100) && !edge(0));
+let seen = 0, keyboard = false;
+first.scrollIntoView = () => seen++; first.matches = () => keyboard;
+const focusIn = () => first.dispatchEvent(new w.Event("focusin", { bubbles: true }));
+focusIn();
+check("a press does not move the chip", seen === 0);
+keyboard = true; focusIn();
+check("the keyboard brings it into view", seen === 1);
+
 // ---- opening ----
 check("closed at first", list.hidden);
 type("@");
