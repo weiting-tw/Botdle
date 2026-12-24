@@ -1,0 +1,99 @@
+// The words on the page, in the language of the person looking at it.
+//
+// Every text lives in locales/<language>.js under a key; this file picks the
+// language and puts the text in place:
+//   t("key", { n: 3 })     a string
+//   parts("key", { x })    the same as nodes, for **bold**, `code` and nodes as values
+//   say(node, () => t(…))  text set by code that must follow a later change of language
+//   data-i18n="key"        in HTML: the element's text (also -label, -title, -placeholder)
+//
+// To add a language: copy locales/en.js, translate it, and list it in LOCALES.
+// web/tests/i18n.test.mjs says which keys are missing.
+// When a file here or in locales/ changes, raise ?v= everywhere (the test checks it).
+import zhHant from "./locales/zh-Hant.js?v=54";
+import en from "./locales/en.js?v=54";
+
+export const LOCALES = { "zh-Hant": zhHant, en };
+const FALLBACK = "en"; // for a device in any other language
+const STORE = "botdle.lang"; // what the person picked, on this device
+const known = (code) => (code && Object.hasOwn(LOCALES, code) ? code : "");
+
+function stored() {
+  try { return localStorage.getItem(STORE); } catch { return null; } // storage may be blocked
+}
+// The first of the device's languages that the page speaks.
+export function deviceLang(wanted = navigator.languages ?? [navigator.language]) {
+  for (const tag of wanted) {
+    const code = Object.keys(LOCALES).find((c) => LOCALES[c].matches.test(tag ?? ""));
+    if (code) return code;
+  }
+  return FALLBACK;
+}
+// "" follows the device. ?lang=en in the address wins, for links and pictures.
+let choice = known(new URL(location.href).searchParams.get("lang")) || known(stored());
+export let lang = choice || deviceLang();
+
+// ---- text ----
+function raw(key, params) {
+  const s = LOCALES[lang].text[key] ?? LOCALES[FALLBACK].text[key] ?? key;
+  // { one, other }: which form the number n takes in this language.
+  return typeof s === "string" ? s : s[new Intl.PluralRules(lang).select(params.n)] ?? s.other;
+}
+export function t(key, params = {}) {
+  return raw(key, params).replace(/\{(\w+)\}/g, (all, k) => params[k] ?? all);
+}
+export function parts(key, params = {}) {
+  const fill = (s) => s.split(/\{(\w+)\}/).map((p, i) => (i % 2 ? params[p] ?? "" : p)).filter((p) => p !== "");
+  const wrap = (tag, s) => { const n = document.createElement(tag); n.append(...fill(s)); return n; };
+  return raw(key, params).split(/(\*\*.+?\*\*|`[^`]+`)/).flatMap((s) =>
+    s.startsWith("**") ? wrap("b", s.slice(2, -2)) : s.startsWith("`") ? wrap("code", s.slice(1, -1)) : fill(s));
+}
+// All texts whose key starts with `prefix`, for the sandboxed preview frames.
+export const textFor = (prefix) => Object.fromEntries(Object.keys(LOCALES[FALLBACK].text)
+  .filter((k) => k.startsWith(prefix)).map((k) => [k.slice(prefix.length), t(k)]));
+
+// ---- times and lists ----
+const dates = () => LOCALES[lang].dates(navigator.languages ?? []);
+export const time = (at, seconds = false) => new Date(at).toLocaleTimeString(dates(),
+  { hour: LOCALES[lang].hour, minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
+export const date = (at, options) => new Date(at).toLocaleString(dates(), options);
+
+// ---- the page ----
+const said = new Map(); // node -> the function that words it
+export function say(node, words) {
+  said.set(node, words);
+  node.replaceChildren(...[words()].flat());
+}
+const listeners = [];
+export const onLang = (f) => listeners.push(f);
+
+function draw() {
+  document.documentElement.lang = lang;
+  for (const n of document.querySelectorAll("[data-i18n]")) n.replaceChildren(...parts(n.getAttribute("data-i18n")));
+  for (const [data, attr] of [["data-i18n-label", "aria-label"], ["data-i18n-title", "title"], ["data-i18n-placeholder", "placeholder"]]) {
+    for (const n of document.querySelectorAll(`[${data}]`)) n.setAttribute(attr, t(n.getAttribute(data)));
+  }
+  for (const [n, words] of said) {
+    if (n.isConnected) n.replaceChildren(...[words()].flat()); else said.delete(n);
+  }
+  for (const s of document.querySelectorAll("[data-lang]")) {
+    s.replaceChildren(...["", ...Object.keys(LOCALES)].map((code) => {
+      const o = document.createElement("option");
+      o.value = code;
+      o.append(code ? LOCALES[code].name : t("lang.auto"));
+      return o;
+    }));
+    s.value = choice;
+  }
+}
+export function setLang(code) {
+  choice = known(code);
+  try { if (choice) localStorage.setItem(STORE, choice); else localStorage.removeItem(STORE); } catch { /* kept until the page closes */ }
+  const url = new URL(location.href);
+  if (url.searchParams.has("lang")) { url.searchParams.delete("lang"); history.replaceState(null, "", url.toString()); }
+  lang = choice || deviceLang();
+  draw();
+  for (const f of listeners) f();
+}
+for (const s of document.querySelectorAll("[data-lang]")) s.addEventListener("change", () => setLang(s.value));
+draw();
