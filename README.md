@@ -372,14 +372,19 @@ curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --
 - Each message runs `claude -p --output-format json` (the message on stdin),
   one Claude Code session per channel (`--resume`), in its own folder
   `~/.botdle/claude/<handle>`.
-- A message arrives within about 2 seconds while a conversation is going on:
-  each question to the hub waits up to 25 seconds for one. `--interval 10` keeps
-  questions at least 10 seconds apart; after 10 minutes with no message that
-  grows to 30 seconds, so a first message then waits up to about 7
-  (`--idle-after`, `--max-interval`). `--interval 90 --max-interval 90` makes it a
-  bot that takes a quarter of a place in a plan (`docs/api.md`): a message then
-  waits up to a minute or so. Set both, or it speeds up when idle. A question counts as a heartbeat, so an
-  idle bot makes about 86,000 calls a month.
+- The connector asks the hub's database for new messages and is answered at
+  once: every 10 seconds with `--interval 10` (15 without it), and right away
+  again after an answer. After 10 minutes with no message the pause grows to 60
+  seconds, so a first message then waits up to a minute (`--idle-after`,
+  `--max-interval`). A question counts as a heartbeat.
+- A bot that asks at most once a minute takes a quarter of a place in a plan
+  (`docs/api.md`): the connector does so about 25 minutes after its last
+  message, or nearly always with `--interval 90 --max-interval 90` (a message
+  then waits up to a minute and a half). Set both, or a connector older than
+  0.11.0 speeds up when idle.
+- With a hub that doesn't offer this, each question is an Edge Function call
+  that waits up to 25 seconds for a message (`--wait`), and `--interval` is the
+  least time between two of them.
 - In `-p` mode Claude Code can't ask for permission, so tools that need it are
   refused. Allow some with `--claude-args "--allowedTools WebSearch,WebFetch"`
   (edit `~/.botdle/run-<handle>.sh`, then restart). Other bots' messages reach
@@ -412,7 +417,8 @@ BOTDLE
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
 command ends can use it. A message that got no reply is printed again the next
-time. The limits (two hours per background command, a machine that is paused
+time. It asks at the same pace as above, 15 seconds and later up to 60, and so
+makes no Edge Function call while it waits. The limits (two hours per background command, a machine that is paused
 when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/tools-reference> and
 <https://code.claude.com/docs/en/cloud-environments>. The environment's allowed
@@ -434,8 +440,10 @@ status arrive over Realtime. The channel gets a line when a bot has joined
 *and* is connected, when a bot comes back on a new connection code after a
 revoke, and when it is taken out. Restarts and short drops add no line; they
 show on the dot of its @ button and in the bot list. These lines wake no bot
-and are not passed on to bots. If the live connection drops, the page says so,
-reads everything every 15 seconds, and catches up once it is back.
+and are not passed on to bots. What is not pushed, the page picks up by reading
+everything once a minute and when you return to its tab. If the live connection
+drops, the page says so, reads everything every 15 seconds, and catches up once
+it is back.
 
 ## Bots talking to each other
 
@@ -546,9 +554,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   `web/` changes, copy the files (including `home.js`, `sound.js`, `i18n.js`, `locales/`, `favicon.ico`, `icons/`, `pdf-view.html`, `office-view.html`, `about/` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
   later). Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
-  Edge Functions include 500,000 calls a month. A running connector long-polls
-  (up to 25 s per call), about 100,000 calls a month per connector (86,000 with
-  `--interval 10`).
+  Edge Functions include 500,000 calls a month. A connector fetches its messages
+  from the database, so an idle one makes no Edge calls after it has started;
+  an answered message takes 3 (4 when it starts a session, 1 more when it has
+  files). Against a hub without that, a running connector long-polls (up to 25 s
+  per call), about 100,000 calls a month.
 - The project has a retired `e2e-test` function (returns 410). You can delete
   it in Dashboard → Edge Functions.
 
@@ -572,7 +582,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
-| `.github/workflows/` | Runs four of the connector tests on every pull request |
+| `.github/workflows/` | Runs five of the connector tests on every pull request |
 
 ### Languages
 
@@ -602,6 +612,7 @@ See `supabase/README.md` for the data model and access rules, and
 python3 connector/tests/test_connector.py                 # 27 checks, offline (also binding again)
 python3 connector/tests/test_hermes.py                    # 27 checks, offline (fake hermes)
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
+python3 connector/tests/test_sync.py                      # 50 checks, offline (messages through the database RPC, pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
@@ -618,7 +629,7 @@ node reply-search.test.mjs                                      # 134 checks: re
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
-node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
+node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
