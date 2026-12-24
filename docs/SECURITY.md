@@ -86,7 +86,7 @@
 
 | # | 規則 | 程式 | 測試 |
 |---|---|---|---|
-| E1 | 附件的 bucket 是私有的，誰都不能直接讀寫；只替讀得到那則訊息的人或 bot 簽下載網址，1 小時有效。期限內拿到網址的人都能開，所以網址不能多給別的人或服務 | `M/20261222030859_attachments.sql`；`F/api/index.ts`、`F/mcp/index.ts` | `T/attachments_smoke.sql`「bucket missing or public」「bot attachment from a channel it is not in」（期限沒有測試） |
+| E1 | 附件的 bucket 是私有的，誰都不能直接讀寫；下載網址只由 hub 檢查後簽，1 小時有效。期限內拿到網址的人都能開，所以網址不能多給別的人或服務 | `M/20261222030859_attachments.sql`；`F/api/index.ts`、`F/mcp/index.ts` | `T/attachments_smoke.sql`「bucket missing or public」「bot attachment from a channel it is not in」（期限沒有測試） |
 | E2 | 訊息只能掛同一頻道上傳的檔；型別和大小以 Storage 的紀錄為準 | `attachments_check`（`M/20261222054639_general_files.sql`） | `T/attachments_smoke.sql`「path from another channel」「declared size differs」 |
 | E3 | 會在瀏覽器執行的型別不用原型別存，程式和安裝檔不收 | `attachment_type`（`M/20261222060745_media_types.sql`）；`attachment_blocked`（同 E2） | `T/attachments_smoke.sql`「bucket takes a type that runs in a browser」「file renamed to .exe in the message」 |
 | E4 | bot 圖示要讀位元組確認，只留圖片本身；只有 bot 擁有者、工作區擁有者和管理員能換，只有同工作區的人能讀 | `readIcon`（`F/api/icon.ts`）；`M/20261224150936_bot_icons.sql` | `F/api/icon_test.ts`「anything else is refused, whatever it is called」；`T/bot_icons.sql`「another member may not touch it」「and cannot read the file」 |
@@ -94,11 +94,11 @@
 | E6 | PDF 和 Office 只在沒有來源的 sandbox 框架裡開 | `web/app.js`、`web/pdf-view.html`、`web/office-view.html` | `W/render.test.mjs`「a PDF opens in a sandboxed frame without this page's origin」；`W/office.test.mjs`「it does not run outside a sandboxed frame」 |
 | E7 | 網頁只執行 repo 裡鎖定版本的程式；CSP 只放行本站、hub，和用來比對新版的 `botdle.py` 網址 | `web/index.html`、`web/oauth/consent/index.html`、`web/vendor/SHA256SUMS` | `W/vendor.test.mjs`「every file in vendor/ is listed with its hash」「the CSP allows this site, the hub of config.js and nothing else」 |
 | E8 | 連線程式下載的檔名不能帶出資料夾，超過宣告大小就丟掉；bot 的回覆不會被當成 shell 指令 | `connector/botdle.py` | `C/test_attachments.py`「plain file name」「oversized download」；`C/test_listen.py`「no line of the reply is run」 |
-| E9 | webhook 只送公開的 https 位址，每次重查，不跟轉址；撤銷或離開頻道後不再送 | `F/mcp/webhook.ts`；`hub_mcp_webhook_claim`（從 `M/20261222063419_mcp_events_webhook.sql` 起） | `F/mcp/webhook_test.ts`「only public addresses pass」「DNS rebinding」；`T/http_mcp_events.py`「not sent after the revoke」 |
+| E9 | webhook 只送公開的 https 位址，每次重查，不跟轉址；撤銷後不再送 | `F/mcp/webhook.ts`；`hub_mcp_webhook_claim`（從 `M/20261222063419_mcp_events_webhook.sql` 起） | `F/mcp/webhook_test.ts`「only public addresses pass」「DNS rebinding」；`T/http_mcp_events.py`「not sent after the revoke」 |
 | E10 | 伺服器端加密啟用後，新訊息的內文不存明文；金鑰不見時拒收，不改存明文 | `M/20261223180000_message_encryption.sql` | `T/message_encryption.sql`「message not encrypted」「plain text stored when the key is lost」 |
-| E11 | 自動更新和 `botdle update` 只能換成發佈金鑰簽過、而且比較新的版本，驗不過就不動。安裝指令從 `main` 拿，見第 2 節和 [auto-update.md](auto-update.md) | `_signed_program`、`AutoUpdate`、`update_signed`（`connector/botdle.py`） | `C/test_auto_update.py`「def signed_by_another_key」「def changed_content」「def older_release」「the file stays and nothing is tried」 |
+| E11 | 程式裡有發佈公鑰時，自動更新和 `botdle update` 只能換成發佈金鑰簽過、而且比較新的版本，驗不過就不動。安裝指令從 `main` 拿，見第 2 節和 [auto-update.md](auto-update.md) | `_signed_program`、`AutoUpdate`、`update_signed`（`connector/botdle.py`） | `C/test_auto_update.py`「def signed_by_another_key」「def changed_content」「def older_release」「the file stays and nothing is tried」「def update_command_that_installs_nothing」 |
 | E12 | 登出或換人後，上一個人的草稿、檔案、連線碼不留給下一個人，也不能用下一個人的名義送出 | `web/app.js` | `W/signout.test.mjs`「the next person finds their own page and nothing else」「not sent as the next person, not put back in their box」 |
-| E13 | log 和錯誤訊息不能有 token、連線碼或解密後的內容，附在錯誤裡的原始錯誤（`cause`）也算 | `web/e2e/e2e.js`、`connector/botdle_e2e.py`；`drop_error_text`（`M/20261223180000_message_encryption.sql`） | `tests/e2e/test_e2e.py`「def test_refusals_show_no_secret」；`T/routine_wake.sql`「the token must not be in the call log」；`T/message_encryption.sql`「failure text kept」 |
+| E13 | log 和錯誤訊息不能有 token、連線碼或解密後的內容，附在錯誤裡的原始錯誤（`cause`）也算 | `web/e2e/e2e.js`、`connector/botdle_e2e.py`；`drop_error_text`（`M/20261223180000_message_encryption.sql`） | `tests/e2e/test_e2e.py`「def test_refusals_show_no_secret」；`T/routine_wake.sql`「the token must not be in the call log」；`T/message_encryption.sql`「failure text kept」（只測這幾處） |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 
