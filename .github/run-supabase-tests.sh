@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every test in supabase/tests/ against a Supabase stack of its own, with all migrations applied from scratch.
 # CI runs this on every pull request (.github/workflows/supabase.yml). Needs Docker, Node, python3, openssl, curl.
-# The stack is the project botdle-dbtests on ports 573xx, built from a copy of supabase/ and removed at the end.
+# The stack is the project botdle-dbtests on ports 253xx, built from a copy of supabase/ and removed at the end.
 # The tests run one at a time: http_plan_limits.py switches limits on for the whole database.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -57,19 +57,20 @@ config="$tmp/supabase/config.toml"
 sed "s/^project_id *=.*/project_id = \"$project\"/" supabase/config.toml >"$config"
 cat >>"$config" <<TOML
 
+# Below the ports Linux gives to outgoing connections (32768 and up), so that none of them is taken.
 [api]
-port = 57321
+port = 25321
 [db]
-port = 57322
-shadow_port = 57320
+port = 25322
+shadow_port = 25320
 [local_smtp]
-port = 57324
+port = 25324
 [studio]
 enabled = false
 [analytics]
 enabled = false
 [edge_runtime]
-inspector_port = 57383
+inspector_port = 25383
 # The tests sign many people up from one address.
 [auth.rate_limit]
 email_sent = 1000
@@ -80,14 +81,14 @@ TOML
 
 # The webhook receiver of http_mcp_events.py runs on this machine; the functions have to be told about it
 # before they start. 172.17.0.1 is this machine as Linux containers see it.
-export RECEIVER_DIR="$tmp/receiver"
+export RECEIVER_DIR="$tmp/receiver" RECEIVER_PORT=25443
 python3 supabase/tests/http_mcp_events.py setup "$RECEIVER_DIR" 172.17.0.1 >"$tmp/supabase/functions/.env"
 
 echo "starting the stack"
 SECONDS=0
 if ! "${cli[@]}" --workdir "$tmp" start -x studio,postgres-meta,imgproxy,logflare,vector,supavisor >"$tmp/start.log" 2>&1; then
   tail -n 60 "$tmp/start.log"
-  echo "::error::the stack did not start (a migration that fails is named above)"
+  echo "::error::the stack did not start; the log above says why, and names a migration that fails"
   exit 1
 fi
 
