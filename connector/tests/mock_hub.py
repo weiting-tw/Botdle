@@ -1,7 +1,9 @@
 """In-memory stand-in for the Botdle hub API, same contract as
 supabase/functions/api (lease, ACK, forward-only states, reply idempotency,
 401 after revoke, attachment slots and signed file URLs). For testing the
-connector offline only."""
+connector offline only. State(sync=True) is a hub that also offers the
+connector_sync RPC (PostgREST errors, events without attachments)."""
+import copy
 import json
 import threading
 import time
@@ -9,6 +11,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
+EDGE = "/functions/v1/api"
+SYNC_PATH = "/rest/v1/rpc/connector_sync"
 GENERAL = {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"}
 RANK = {"dispatched": 1, "delivered": 2, "accepted": 3, "processing": 4, "replied": 5, "failed": 9}
 def key_name(name):
@@ -34,13 +38,23 @@ def stored_type(mime, name):
 
 
 class State:
-    def __init__(self, lease=60, auto_approve=True):
+    def __init__(self, lease=60, auto_approve=True, sync=False):
+        self.sync = sync
+        self.sync_path = SYNC_PATH
+        self.apikey = "sb_publishable_one"
+        self.edge_calls = []    # (method, path without the Edge prefix, body)
+        self.rpc_calls = []     # {"at", "answered", "path", "headers", "body"}
+        self.rpc_error = None   # (status, body) every RPC call gets
+        self.poll_errors = []   # (status, body) for the next polling RPC calls, one each
+        self.rpc_delay = 0      # seconds before an RPC answer
+        self.sign_fails = 0     # how many calls to /v1/events/:id/attachments fail
         self.lock = threading.Lock()
         self.lease = lease
         self.auto_approve = auto_approve
         self.pair_starts = 0
         self.drop_next = set()  # paths whose next response is cut off after the work is done
         self.pairings = {}      # device_code -> dict
+        self.pair_calls = []    # what happens to the next calls of pair/token and pair/cancel: "cut", "error" or None
         self.token = None
         self.revoked = False
         self.conn = 1           # number of the current connector
@@ -51,6 +65,8 @@ class State:
         self.next_id = 1
         self.sessions = {}      # channel_id -> session_id (session mapping)
         self.session_log = []   # (channel_id, session_id, reset, event_id)
+        self.heartbeats = []    # self_status of every POST /v1/heartbeat
+        self.knows_read = True  # False: a hub from before the state "read"
         self.polls = []         # (time, wait) of every GET /v1/events
         self.base = ""          # http://127.0.0.1:port, set by serve()
         self.files = {}         # path -> (bytes, mime) in "Storage"
@@ -67,6 +83,53 @@ class State:
 
     def signed(self, att, fresh=False):
         return dict(att, url=f"{self.base}/files/{att['path']}" + ("?fresh=1" if fresh else ""))
+
+    def take(self, cur):
+        """Lease the events that are due, in the shape of GET /v1/events. Call with the lock held."""
+        now, out = time.time(), []
+        for e in sorted(self.events.values(), key=lambda e: e["seq"]):
+            if self.event(e["id"]) and e["state"] == "dispatched" and e["leased_until"] < now and (e["seq"] > cur or e["attempt"] > 0):
+                e["attempt"] += 1
+                e["leased_until"] = now + self.lease
+                out.append(self.wire(e))
+        return out, max([cur] + [o["seq"] for o in out])
+
+    def wire(self, e):
+        return {"event_id": e["id"], "seq": e["seq"], "attempt": e["attempt"],
+                "channel": e.get("channel", GENERAL),
+                "session_id": self.sessions.get(e.get("channel", GENERAL)["id"]),
+                "message": {"id": f"m{e['id']}", "type": "text", "body": e["body"], "hop": 0,
+                            "attachments": [self.signed(a) for a in e.get("attachments", [])],
+                            "sender": {"kind": "human", "display_name": "owner"}},
+                **copy.deepcopy(e.get("extra", {}))}
+
+    @staticmethod
+    def split_files(event):
+        """Take the attachments off an event's messages, as connector_sync does: {message id: files}."""
+        m, files = event["message"], {}
+        for msg in [m, m.get("reply_to"), *(event.get("recent") or [])]:
+            if msg:
+                atts = msg.pop("attachments", None)
+                if atts:
+                    files[msg["id"]] = [{k: v for k, v in a.items() if k != "url"} for a in atts]
+        return files
+
+    def ack(self, ids):
+        res = []
+        with self.lock:
+            for i in ids:
+                e = self.event(i)
+                if e and e["state"] == "dispatched":
+                    e["state"] = "delivered"
+                    self.log.append((i, "delivered"))
+                    res.append({"event_id": i, "result": "delivered"})
+                else:
+                    res.append({"event_id": i, "result": "already_" + (e["state"] if e else "missing")})
+        return res
+
+    def registered(self):
+        return {"connector": {"id": f"conn-{self.conn}"}, "agent": {"id": "a1", "handle": "echo"},
+                "channels": [{"id": "c0ffee00", "name": "general"}], "pending_events": 0}
 
     def approve_all(self):
         for pc in self.pairings.values():
@@ -129,12 +192,52 @@ def make_handler(st: State):
                 return True
             return False
 
+        def _route(self):
+            u = urlparse(self.path)
+            return u.path[len(EDGE):] if u.path.startswith(EDGE) else u.path
+
+        def _rpc(self, b):
+            call = {"at": time.time(), "answered": None, "path": self.path,
+                    "headers": {k.lower(): v for k, v in self.headers.items()}, "body": b}
+            st.rpc_calls.append(call)
+            code, obj = self._rpc_answer(b)
+            time.sleep(st.rpc_delay)
+            call["answered"] = time.time()
+            self._send(code, obj)
+
+        def _rpc_answer(self, b):
+            def error(status, code, message):
+                return status, {"code": code, "message": message, "details": None, "hint": None}
+            if st.rpc_error:
+                return st.rpc_error
+            if self.headers.get("apikey") != st.apikey:
+                return 401, {"message": "Invalid API key", "hint": "Double check your API key."}
+            if self.headers.get("Authorization"):
+                return error(401, "PGRST301", "JWSError")
+            if st.revoked or b.get("p_token") != st.token:
+                return error(401, "PT401", "invalid or revoked connector token")
+            polling = b.get("p_poll", True)
+            if polling and st.poll_errors:
+                return st.poll_errors.pop(0)
+            out = {}
+            if b.get("p_register"):
+                out["registered"] = st.registered()
+            out["acked"] = st.ack(b.get("p_ack") or [])
+            if polling:
+                with st.lock:
+                    events, nxt = st.take(b.get("p_cursor") or 0)
+                files = {}
+                for e in events:
+                    files.update(st.split_files(e))
+                out.update(events=events, next_cursor=nxt, lease_seconds=st.lease, files=files)
+            return 200, out
+
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
             return json.loads(self.rfile.read(n) or b"{}")
 
         def do_PUT(self):
-            p = urlparse(self.path).path
+            p = self._route()
             if p.startswith("/upload/"):
                 n = int(self.headers.get("Content-Length") or 0)
                 st.files[p[len("/upload/"):]] = (self.rfile.read(n), self.headers.get("Content-Type"))
@@ -154,7 +257,9 @@ def make_handler(st: State):
                 self.end_headers()
                 self.wfile.write(data)
                 return
-            if u.path == "/v1/events":
+            route = self._route()
+            st.edge_calls.append(("GET", route, None))
+            if route == "/v1/events":
                 if not self._auth():
                     return
                 q = parse_qs(u.query)
@@ -165,28 +270,27 @@ def make_handler(st: State):
                 deadline = time.time() + wait
                 while True:
                     with st.lock:
-                        now = time.time()
-                        out = []
-                        for e in sorted(st.events.values(), key=lambda e: e["seq"]):
-                            if st.event(e["id"]) and e["state"] == "dispatched" and e["leased_until"] < now and (e["seq"] > cur or e["attempt"] > 0):
-                                e["attempt"] += 1
-                                e["leased_until"] = now + st.lease
-                                out.append({"event_id": e["id"], "seq": e["seq"], "attempt": e["attempt"],
-                                            "channel": e.get("channel", GENERAL),
-                                            "session_id": st.sessions.get(e.get("channel", GENERAL)["id"]),
-                                            "message": {"id": f"m{e['id']}", "type": "text", "body": e["body"], "hop": 0,
-                                                        "attachments": [st.signed(a) for a in e.get("attachments", [])],
-                                                        "sender": {"kind": "human", "display_name": "owner"}},
-                                            **e.get("extra", {})})
-                        nxt = max([cur] + [o["seq"] for o in out])
+                        out, nxt = st.take(cur)
                     if out or time.time() >= deadline:
                         return self._send(200, {"events": out, "next_cursor": nxt, "lease_seconds": st.lease})
                     time.sleep(0.1)
             self._send(404, {"error": "not_found"})
 
         def do_POST(self):
-            p = urlparse(self.path).path
+            p = self._route()
             b = self._body()
+            if st.sync and urlparse(self.path).path.startswith("/rest/v1/rpc/"):
+                if urlparse(self.path).path != SYNC_PATH:
+                    return self._send(404, {"code": "PGRST202", "message": "no such function"})
+                return self._rpc(b)
+            st.edge_calls.append(("POST", p, b))
+            if p in ("/v1/pair/token", "/v1/pair/cancel") and st.pair_calls:
+                now = st.pair_calls.pop(0)
+                if now == "cut":  # before the hub did anything
+                    self.close_connection = True
+                    return
+                if now == "error":
+                    return self._send(500, {"error": "internal", "message": "broken"})
             if p == "/v1/pair/start":
                 dc = f"bdd_{len(st.pairings)}"
                 st.pair_starts += 1
@@ -218,9 +322,10 @@ def make_handler(st: State):
             if not self._auth():
                 return
             if p == "/v1/register":
-                return self._send(200, {"connector": {"id": f"conn-{st.conn}"}, "agent": {"id": "a1", "handle": "echo"},
-                                        "channels": [{"id": "c0ffee00", "name": "general"}], "pending_events": 0})
+                offer = {"sync": {"path": st.sync_path, "apikey": st.apikey}} if st.sync else {}
+                return self._send(200, dict(st.registered(), **offer))
             if p == "/v1/heartbeat":
+                st.heartbeats.append(b.get("self_status"))
                 return self._send(200, {"ok": True})
             if p == "/v1/disconnect":
                 return self._send(200, {"ok": True})
@@ -230,17 +335,7 @@ def make_handler(st: State):
                     st.session_log.append((b["channel_id"], b["session_id"], bool(b.get("reset")), b.get("event_id")))
                 return self._send(200, {"session_id": b.get("session_id")})
             if p == "/v1/events/ack":
-                res = []
-                with st.lock:
-                    for i in b.get("event_ids", []):
-                        e = st.event(i)
-                        if e and e["state"] == "dispatched":
-                            e["state"] = "delivered"
-                            st.log.append((i, "delivered"))
-                            res.append({"event_id": i, "result": "delivered"})
-                        else:
-                            res.append({"event_id": i, "result": "already_" + (e["state"] if e else "missing")})
-                return self._send(200, {"results": res})
+                return self._send(200, {"results": st.ack(b.get("event_ids", []))})
             if p == "/v1/attachments":
                 mime, size = stored_type(b.get("mime"), b.get("name")), int(b.get("size") or 0)
                 if (b.get("name") or "").lower().endswith((".exe", ".apk")):
@@ -259,13 +354,28 @@ def make_handler(st: State):
                     e = st.event(i)
                     if not e:
                         return self._send(404, {"error": "not_found", "message": "event not found"})
-                    return self._send(200, {"event_id": i, "attachments": [st.signed(a, fresh=True) for a in e["attachments"]]})
+                    if st.sign_fails:
+                        st.sign_fails -= 1
+                        return self._send(500, {"error": "internal", "message": "broken"})
+                    out = {"event_id": i, "attachments": [st.signed(a, fresh=True) for a in e["attachments"]]}
+                    if st.sync:
+                        event = st.wire(e)
+                        files, own = st.split_files(event), event["message"]["id"]
+                        out["attachments"] = [st.signed(a, fresh=True) for a in files.get(own) or []]
+                        out["files"] = {m: [st.signed(a, fresh=True) for a in files[m]]
+                                        for m in b.get("message_ids") or [] if m in files}
+                    return self._send(200, out)
             if p.startswith("/v1/events/") and p.endswith("/status"):
                 i = int(p.split("/")[3])
+                if b["state"] not in ("accepted", "processing", "failed") + (("read",) if st.knows_read else ()):
+                    return self._send(400, {"error": "bad_request", "message": "bad state"})
                 with st.lock:
                     e = st.event(i)
                     if not e:
                         return self._send(404, {"error": "not_found", "message": "event not found"})
+                    if b["state"] == "read":      # ends the event as answered, with no message
+                        st.log.append((i, "read"))
+                        b["state"] = "replied"
                     if RANK[b["state"]] > RANK[e["state"]]:
                         e["state"] = b["state"]
                         st.log.append((i, b["state"]))
@@ -282,7 +392,7 @@ def make_handler(st: State):
                         if a.get("path") not in st.files:
                             return self._send(404, {"error": "not_found", "message": "attachment was not uploaded"})
                     m = {"id": f"r{len(st.messages) + 1}", "key": key, "body": b["body"],
-                         "event": b.get("reply_to_event_id"), "attachments": b.get("attachments") or []}
+                         "event": b.get("reply_to_event_id"), "type": b.get("type") or "text", "attachments": b.get("attachments") or []}
                     st.messages.append(m)
                     e = st.events.get(b.get("reply_to_event_id"))
                     if e and RANK[e["state"]] < RANK["replied"]:
@@ -297,4 +407,4 @@ def serve(st: State):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(st))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     st.base = f"http://127.0.0.1:{srv.server_address[1]}"
-    return srv, st.base
+    return srv, st.base + (EDGE if st.sync else "")

@@ -1,0 +1,185 @@
+// What the next person in the same tab finds after someone signed out, or was
+// signed out: web/app.js with a mocked Supabase client.
+//   cd web/tests && npm install jsdom@25 && node signout.test.mjs
+// The page starts over then, which jsdom can't do. So each page here is a new
+// JSDOM with its own copy of the code, and location.reload() opens the next one,
+// with the storage of the tab and, as some browsers do, with the text that was typed.
+import { JSDOM } from "jsdom";
+import fs from "fs";
+import { fileURLToPath } from "url";
+import path from "path";
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
+const read = (f) => fs.readFileSync(dir + f, "utf8");
+const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
+
+const person = (who) => ({ access_token: who, user: { id: `u-${who}`, email: `${who}@example.com` } });
+const ALICE = person("alice"), BOB = person("bob");
+const rowsOf = (who) => ({
+  channels: [{ id: `ch-${who}`, name: `${who}-plans`, hop_limit: 10 }],
+  agents: [{ id: `a-${who}`, handle: `${who}bot`, display_name: `${who} bot` }],
+  channel_members: [{ id: "m", kind: "agent", agent_id: `a-${who}`, channel_id: `ch-${who}` }],
+  messages: [{ id: `msg-${who}`, channel_id: `ch-${who}`, sender_kind: "human", sender_user_id: `u-${who}`, type: "text", body: `from ${who}`, created_at: new Date().toISOString(), hop: 0, attachments: [] }],
+});
+
+// The files as they are, without import and export, each in its own function.
+const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default", "return")} })()`;
+const i18n = read("i18n.js").replace(/^import zhHant.*$/m, `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, `const en = ${words("en")};`).replace(/^export /gm, "");
+const names = /^import \{([^}]*)\} from "\.\/i18n\.js/m.exec(read("app.js"))[1];
+const faces = read("faces.js").replace(/^export /gm, ""), faceNames = /^import \{([^}]*)\} from "\.\/faces\.js/m.exec(read("app.js"))[1];
+const app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
+  .replace(/^import \{[^}]*\} from "\.\/i18n\.js.*$/m, `const {${names}} = (() => { ${i18n}; return {${names}}; })();`)
+  .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)");
+const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
+
+let leaving = false; // the page is on its way out
+process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
+// One tab: its storage and the page in it now.
+function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
+  const T = { pages: 0, sent: [], hold: null, session };
+  T.open = (address, local, tabOnly, values) => {
+    T.pages++; leaving = false;
+    const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
+    for (const [k, v] of local) w.localStorage.setItem(k, v);
+    for (const [k, v] of tabOnly) w.sessionStorage.setItem(k, v);
+    for (const [id, v] of values) if (d.getElementById(id)) d.getElementById(id).value = v;
+    w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
+    w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; setTimeout(() => this.dispatchEvent(new w.Event("close"))); } };
+    w.Element.prototype.scrollIntoView = () => {};
+    const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
+      reload() {
+        T.stepAtReload = w.history.state; leaving = true;
+        setTimeout(() => { // the browser keeps what is there when the page goes
+          if (T.w !== w) return;
+          T.open(w.location.href, Object.entries(w.localStorage), Object.entries(w.sessionStorage), [...d.querySelectorAll("input:not([type=file]):not([type=checkbox]), textarea")].filter((n) => n.id).map((n) => [n.id, n.value]));
+        }, 20);
+      } };
+    const from = (t) => {
+      const who = T.session?.access_token; let insert = null;
+      const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
+      for (const m of ["select", "order", "limit", "gte", "lte", "gt", "in", "eq"]) q[m] = () => q;
+      q.insert = (x) => { insert = x; return q; };
+      return q;
+    };
+    let tell;
+    const createClient = (_url, _key, options) => {
+      T.options = options;
+      const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
+      return { from, channel, removeChannel() {}, rpc: async () => ({ data: [], error: null }), storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
+        auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
+    };
+    const fetch = async (address, { headers = {}, body } = {}) => {
+      const who = headers.Authorization?.split(" ")[1], p = String(address);
+      if (T.hold && p.includes(T.hold.path)) await T.hold.until;
+      const answer = p.endsWith("/bootstrap") ? { workspace: { id: `ws-${who}`, name: `${who} space`, owner_id: `u-${who}` } }
+        : p.endsWith("/connect") ? { agent: { handle: "alicenew", display_name: "alice new" }, connect_code: "bdd_alice" }
+        : p.endsWith("/lookup") ? { requested_name: `pair of ${JSON.parse(body).user_code}`, capabilities: [] }
+        : p.endsWith("/attachments") ? { path: "p", token: "t", attachment: { name: "alice.png", mime: "image/png", size: 3, path: "p" } } : {};
+      return { ok: !T.hubFails, status: 400, json: async () => answer, text: async () => "" };
+    };
+    const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" },
+      URL: Object.assign(class extends URL {}, { createObjectURL: () => "blob:alice", revokeObjectURL() {} }), fetch, createClient, setInterval: () => 0,
+      console: { ...console, error: (...x) => { if (T.w === w && !leaving) console.error(...x); } } };
+    Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
+    new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
+  };
+  T.open("http://localhost:3000/" + query, Object.entries({ "botdle.lang": "en" }), Object.entries(stored), Object.entries(typed));
+  return T;
+}
+// All of the page, shown or not, that is the first person's.
+const left = (T) => [...[...T.d.querySelectorAll("body *")].filter((n) => !n.children.length && /alice/i.test(n.textContent)).map((n) => n.textContent),
+  ...[...T.d.querySelectorAll("input, textarea")].filter((n) => /alice/i.test(n.value)).map((n) => `${n.id}=${n.value}`),
+  ...[...T.d.querySelectorAll("[src^='blob:']")].map((n) => n.src), ...[...T.d.querySelectorAll("dialog[open]")].map((n) => `open ${n.id}`),
+  ...Object.entries(T.w.sessionStorage).filter((x) => /alice/i.test(x)).map(String)].join(" | ");
+const isBobs = (T) => !T.$("app").hidden && T.$("ws-name").textContent === "bob space" && T.$("messages").textContent.includes("from bob");
+// Alice with something in every place a person can leave something.
+async function busyAlice(options) {
+  const T = tab({ session: ALICE, ...options }); await wait();
+  const { $, w } = T, set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new w.Event("input")); };
+  T.d.querySelector(".reply-btn").click();
+  set("body", "alice's draft");
+  Object.defineProperty($("attach-input"), "files", { configurable: true, value: [new w.File(["abc"], "alice.png", { type: "image/png" })] });
+  $("attach-input").dispatchEvent(new w.Event("change"));
+  $("new-open").click(); set("new-channel-name", "alice-new"); $("new-sheet").close();
+  $("pair-code").value = "ALICE-1"; $("pair-lookup").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  $("add-open").click(); $("pick-code").click(); set("connect-name", "alice new"); $("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  $("email").value = "alice@example.com";
+  await wait();
+  return T;
+}
+
+// ---- every way out ----
+for (const [way, go] of [
+  ["signing out", async (T) => { T.$("signout").click(); await wait(); T.auth("SIGNED_IN", BOB); }],
+  ["signed out in another tab, or the session ran out", async (T) => { T.auth("SIGNED_OUT", null); await wait(); T.auth("SIGNED_IN", BOB); }],
+  ["someone else's session takes its place", async (T) => T.auth("SIGNED_IN", BOB)],
+  ["or comes as a refreshed one", async (T) => T.auth("TOKEN_REFRESHED", BOB)],
+]) {
+  const T = await busyAlice({ stored: { "botdle.pair": "ALICE-1" } });
+  const before = left(T);
+  check(`${way}: there was something to leave`, ["alice's draft", "blob:alice", "alice-new", "bdd_alice", "pair of ALICE-1", "alice@example.com", "botdle.pair"].every((x) => before.includes(x)), before);
+  await go(T); for (let i = 0; i < 50 && !(T.pages > 1 && isBobs(T)); i++) await wait();
+  check(`${way}: the next person finds their own page and nothing else`, isBobs(T) && !left(T), left(T) || T.$("ws-name").textContent);
+  check(`${way}: what was set for this device stays`, T.w.localStorage.getItem("botdle.lang") === "en");
+}
+
+// ---- what must not be lost ----
+{
+  const T = await busyAlice(), before = left(T), page = T.w;
+  T.auth("TOKEN_REFRESHED", ALICE); T.auth("SIGNED_IN", ALICE); await wait();
+  check("the same person's session is refreshed: nothing changes", T.w === page && left(T) === before, left(T));
+  T.failing = true; T.$("signout").click(); await wait();
+  check("signing out fails: nothing changes", T.w === page && left(T) === before && !T.$("app").hidden, left(T));
+}
+{
+  const T = tab({ query: "?pair=BOB-1", stored: { "botdle.user": "u-alice" } }); await wait();
+  T.auth("SIGNED_IN", BOB); await wait();
+  check("a pairing link opened before signing in still works after it", T.$("add-sheet").open && T.$("pair-info").textContent.includes("BOB-1"), T.$("pair-info").textContent);
+}
+
+{
+  const T = await busyAlice(); T.$("signout").click(); await wait();
+  const pages = T.pages, paste = async () => { T.$("login-link").value = "https://x.supabase.co/auth/v1/verify?token=abc"; T.$("login-paste").dispatchEvent(new T.w.Event("submit", { cancelable: true })); await wait(); };
+  T.badLink = true; await paste();
+  check("a pasted sign-in link that was used: it says so, and the page stays", T.pages === pages && /used|expired/.test(T.$("login-paste-msg").textContent), `${T.pages} ${T.$("login-paste-msg").textContent}`);
+  T.badLink = false; await paste();
+  check("one that works signs the next person in, without loading the page again", T.pages === pages && isBobs(T) && !left(T), `${T.pages} ${left(T)}`);
+}
+
+// ---- answers that come late ----
+for (const [when, fails] of [["", false], [", which then fails", true], [", which fails while the page is loading again", true]]) {
+  const T = await busyAlice(); let go;
+  T.hold = { path: "/attachments", until: new Promise((r) => { go = r; }) };
+  T.$("composer").dispatchEvent(new T.w.Event("submit", { cancelable: true })); await wait();
+  T.auth("SIGNED_OUT", null);
+  if (when.includes("again")) { T.hubFails = true; go(); await wait(5); T.hubFails = false; }
+  await wait(); T.auth("SIGNED_IN", BOB); await wait();
+  T.hubFails = fails; go(); await wait(); T.hubFails = false;
+  check(`leaving while a file goes up${when}: not sent as the next person, not put back in their box`, isBobs(T) && !T.sent.length && !left(T), JSON.stringify(T.sent) + left(T));
+}
+
+// ---- a page the browser opens again with the text that was in it ----
+for (const [who, session, last] of [["someone else", BOB, "u-alice"], ["nobody", null, "u-alice"], ["someone else who was here since", BOB, "u-bob"]]) {
+  const T = tab({ session, stored: { "botdle.user": last }, typed: { body: "alice's draft" } }); await wait();
+  check(`opened again by ${who}: the text is gone`, T.$("body").value === "" && T.pages === 1, T.$("body").value);
+}
+
+// ---- the history ----
+{
+  const T = await busyAlice();
+  T.d.querySelector("#attach-list .open").click(); await wait();
+  check("an open file is a step in the history", T.w.history.state?.viewer);
+  T.auth("SIGNED_OUT", null); await wait();
+  check("which is nobody's when the page starts over", T.stepAtReload === null, JSON.stringify(T.stepAtReload));
+}
+{
+  const T = tab({ query: "?lang=en#access_token=alice&type=magiclink" }), steps = T.w.history.length;
+  T.hubFails = true; await T.options?.global?.fetch("/auth/v1/user");
+  check("a sign-in link that could not be checked can be tried again", T.w.location.hash.includes("access_token"));
+  T.hubFails = false; await T.options?.global?.fetch("/auth/v1/user");
+  check("one that worked is taken out of the address, without a new step", T.w.location.href === "http://localhost:3000/?lang=en" && T.w.history.length === steps, T.w.location.href);
+}
+
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);

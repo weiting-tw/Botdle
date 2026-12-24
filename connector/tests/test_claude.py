@@ -148,7 +148,7 @@ def main():
           str(caps))
     check("pair --claude suggests the run line with --interval 10", "--claude --interval 10" in r.stdout, r.stdout[-200:])
     p = subprocess.Popen([sys.executable, "-I", str(BOT), "run", "--profile", "claude-test", "--claude-bin", FAKE,
-                          "--interval", "0.3", "--idle-after", "2", "--max-interval", "1.5", "--service"],
+                          "--interval", "0.3", "--wait", "0", "--idle-after", "2", "--max-interval", "1.5", "--service"],
                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
     def gaps(start=0):
@@ -179,7 +179,7 @@ def main():
     check("second message continued the channel's session",
           len(st.messages) > 1 and st.messages[1]["body"].startswith("claude[2]"),
           st.messages[1]["body"] if len(st.messages) > 1 else "")
-    check("--interval polls without long-poll (wait=0)", st.polls and all(w == 0 for _, w in st.polls))
+    check("--wait 0 with --interval asks without waiting", st.polls and all(w == 0 for _, w in st.polls))
     check("polls every interval at first, slower once idle, back to the interval after a message",
           fast(before) and slowed and back,
           f"before={[round(x, 2) for x in before]} after={[round(x, 2) for x in gaps(n_before)]}")
@@ -189,6 +189,53 @@ def main():
     except subprocess.TimeoutExpired:
         p.kill()
     srv.shutdown()
+
+    # -- the usual line, --claude --interval 10: a message during the wait is answered at once
+    st = State()
+    srv, url = serve(st)
+    env = dict(env, BOTDLE_CONFIG_DIR=f"{tmp}/cfg2", BOTDLE_STATE_DIR=f"{tmp}/state2")
+    subprocess.run([sys.executable, "-I", str(BOT), "pair", "--profile", "c", "--name", "Claude", "--claude", "--hub", url],
+                   env=env, capture_output=True, text=True, timeout=20)
+    p = subprocess.Popen([sys.executable, "-I", str(BOT), "run", "--profile", "c", "--claude-bin", FAKE,
+                          "--interval", "10", "--service"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    until(lambda: st.polls, 10)
+    time.sleep(0.5)                 # it is waiting inside its first question now
+    t0 = time.time()
+    e1 = st.post_human("@claude-test 現在")
+    quick = until(lambda: st.events[e1]["state"] == "replied", 8)
+    took = time.time() - t0
+    again = until(lambda: len(st.polls) >= 2, 5)
+    check("--interval 10: each question waits for a message, and one that comes meanwhile is answered at once",
+          quick and took < 5 and st.polls[0][1] == 25, f"{took:.1f} s, wait={st.polls[0][1]}")
+    check("--interval 10: after an answer it asks again right away, for the next step of a hand-off", again)
+    p.kill()
+    p.wait()
+    srv.shutdown()
+
+    # -- a poll is a heartbeat too ---------------------------------------------------------
+    c = botdle.Connector("http://x", "t", "beat", lambda e, x: None, log=lambda *_: None)
+    c.last_contact = time.monotonic() - 30
+    quiet = c.heartbeat_due()
+    c.last_contact = time.monotonic() - 50
+    late = c.heartbeat_due()
+    c.last_contact = time.monotonic()
+    c.busy.set()
+    busy = c.heartbeat_due()
+    c.told_status = "busy"
+    c.busy.clear()
+    check("no heartbeat of its own while it polls; one when polls are far apart, it works, or it just stopped working",
+          (quiet, late, busy, c.heartbeat_due()) == (False, True, True, True), str((quiet, late, busy)))
+    check("idle bots ask every 60 s by default", c.max_interval == 60)
+
+    # -- tools Claude Code was refused ------------------------------------------------------
+    os.environ["FAKE_CLAUDE_DENIED"] = "WebSearch"
+    out = handler()(event("找景點"), FakeCtx())
+    check("an answer without web search says so, and how to allow it",
+          "沒有開放上網搜尋" in out and "--allowedTools WebSearch,WebFetch" in out, repr(out))
+    os.environ["FAKE_CLAUDE_DENIED"] = "Bash"
+    out = handler()(event("找景點"), FakeCtx())
+    check("other refused tools stay out of the channel", "沒有開放" not in out, repr(out))
+    del os.environ["FAKE_CLAUDE_DENIED"]
 
     # -- connect passes --claude and the pace flags through ----------------------------
     r = subprocess.run([sys.executable, "-I", str(BOT), "connect", "--help"], capture_output=True, text=True)

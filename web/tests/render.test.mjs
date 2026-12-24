@@ -91,6 +91,12 @@ let src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";');
 src = src.replace("setInterval(", "(() => {})(");
+// The words come from the real language files, in Chinese whatever this computer speaks.
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
+fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
+localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
@@ -184,7 +190,8 @@ await new Promise((r) => setTimeout(r, 50));
 check("ticking it calls the owner endpoint for that bot", hubCalls.some(([u, b]) => u.endsWith("/owner/agents/a4/human-only") && b.human_only === true));
 check("and says how many waiting messages failed", d.getElementById("toast").textContent.includes("@orca") && d.getElementById("toast").textContent.includes("2 則"), d.getElementById("toast").textContent);
 workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
-await new Promise((r) => setTimeout(r, 300));
+d.dispatchEvent(new w.Event("visibilitychange")); // read again: the read after the tick may have been before this
+await new Promise((r) => setTimeout(r, 400));
 check("someone who is not the owner sees the label but no setting", row("orca").textContent.includes("只聽真人") && !sheet("orca").querySelector("input.human-only"), row("orca").textContent);
 workspace.owner_id = U;
 check("channel settings are closed until their button is pressed", !d.getElementById("channel-sheet").open);
@@ -308,9 +315,9 @@ await new Promise((r) => setTimeout(r, 400));
 check("download links asked for the message with files", hubCalls.some(([u, b]) => u.endsWith("/owner/attachments/urls") && b.message_ids?.includes("msg5")));
 const last = [...d.querySelectorAll("#messages .msg")].pop();
 const img = last.querySelector(".attachments img");
-check("image shown inline from its signed link, opening full size in a new tab",
-  img && img.getAttribute("src") === signedUrls[P1] && img.alt === "首頁 shot.png" && img.parentElement.tagName === "A"
-  && img.parentElement.target === "_blank" && img.parentElement.rel.includes("noopener"), img && img.outerHTML);
+check("image shown inline from its signed link, as a button that opens it here",
+  img && img.getAttribute("src") === signedUrls[P1] && img.alt === "首頁 shot.png" && img.parentElement.tagName === "BUTTON"
+  && img.parentElement.getAttribute("aria-label") === "放大圖片 首頁 shot.png" && !last.querySelector(".attachments a"), img && img.outerHTML);
 const vid = last.querySelector(".attachments video");
 check("video shown with <video controls>", vid && vid.hasAttribute("controls") && vid.getAttribute("src") === signedUrls[P2], vid && vid.outerHTML);
 check("a link that is not this project's signed Storage URL is not used", !d.querySelector('[href^="javascript"], [src^="javascript"]')
@@ -352,7 +359,8 @@ check("a text-only message carries no attachments field", !("attachments" in ins
 const wait = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 const viewer = d.getElementById("viewer"), vbody = d.getElementById("viewer-body");
 viewer.showModal ??= function () { this.open = true; }; // jsdom has no showModal
-viewer.close ??= function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
+// As in a browser, the event comes a moment after the dialog is closed.
+viewer.close ??= function () { if (!this.open) return; this.open = false; setTimeout(() => this.dispatchEvent(new w.Event("close"))); };
 const F = (n, name) => `ws1/ch1/${String(n).repeat(8)}-1111-1111-1111-111111111111-${name}`;
 const files = [
   { path: F(5, "a.pdf"), name: "合約 #1&2.pdf", mime: "application/pdf", size: 3 << 20 },
@@ -380,7 +388,7 @@ cards[1].querySelector("button").click(); await wait();
 check("HTML is previewed as its source, not run", viewer.open && vbody.querySelector("pre")?.textContent.startsWith("<script>alert(1)") && vbody.textContent.includes("中文")
   && !vbody.querySelector("script, img, iframe"), vbody.innerHTML);
 check("the viewer offers the download", !d.getElementById("viewer-download").hidden && d.getElementById("viewer-download").getAttribute("href").includes("&download=x.html"));
-viewer.close();
+viewer.close(); await wait();
 check("closing the viewer drops the content", !viewer.open && vbody.children.length === 0);
 cards[2].querySelector("button").click(); await wait();
 check("a Big5 text file is readable", vbody.querySelector("pre")?.textContent === "中文", vbody.textContent);
@@ -398,7 +406,9 @@ frame.contentWindow.postMessage = (...a) => handed.push(a);
 { const e = new w.Event("message"); Object.defineProperty(e, "source", { value: w }); Object.defineProperty(e, "data", { value: { botdle: "pdf", type: "ready" } }); w.dispatchEvent(e); }
 check("a message from another window gets no file", handed.length === 0);
 fromFrame(frame, { type: "ready" });
-check("the frame gets the bytes, and only the bytes", handed.length === 1 && Object.keys(handed[0][0]).join() === "bytes"
+const zh = (await import(path.join(tmp, "locales/zh-Hant.js"))).default.text;
+check("the frame gets the bytes and the words to show, nothing else", handed.length === 1 && Object.keys(handed[0][0]).join() === "bytes,lang,text" && handed[0][0].lang === "zh-Hant"
+  && Object.entries(handed[0][0].text).every(([k, v]) => zh[`pdf.${k}`] === v)
   && new TextDecoder().decode(handed[0][0].bytes) === "%PDF-1.7 fake", JSON.stringify(handed));
 fromFrame(frame, { type: "shown" });
 check("the loading note goes once a page is drawn", !vbody.textContent.includes("載入") && vbody.contains(frame));
@@ -408,6 +418,64 @@ frame = vbody.querySelector("iframe");
 fromFrame(frame, { type: "error", code: "password" });
 check("a PDF with a password says to download it", vbody.textContent.includes("有密碼") && !vbody.querySelector("iframe"), vbody.textContent);
 viewer.close();
+
+// --- images open over the chat
+const shots = [{ path: F(2, "a.png"), name: "a.png", mime: "image/png", size: 2048 }, { path: F(3, "n.pdf"), name: "n.pdf", mime: "application/pdf", size: 9 }, { path: F(4, "b.png"), name: "b.png", mime: "image/png", size: 4096 }];
+signedUrls = Object.fromEntries(shots.map((f) => [f.path, `${SIGN}${f.path}?token=one`]));
+stored[signedUrls[shots[1].path]] = stored[signedUrls[shots[1].path].replace("=one", "=two")] = enc.encode("%PDF");
+tables.messages.push({ id: "msg8", sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: shots });
+d.dispatchEvent(new w.Event("visibilitychange"));
+await wait(400);
+const photos = () => [...[...d.querySelectorAll("#messages .msg")].pop().querySelectorAll("button.photo")];
+const big = () => vbody.querySelector(".stage img"), size = () => d.getElementById("viewer-size").textContent;
+const kept = photos()[0];
+photos()[0].click(); await wait();
+check("an image opens in the viewer, on dark, with its name and download", viewer.open && viewer.classList.contains("dark") && big()?.getAttribute("src") === signedUrls[shots[0].path] && big().alt === "a.png"
+  && d.getElementById("viewer-name").textContent === "a.png" && d.getElementById("viewer-download").getAttribute("href").endsWith("&download=a.png"), vbody.innerHTML);
+check("images of one message are a set; other files are not in it", size() === "1 / 2 · 2 KB" && !vbody.querySelector(".turn.back") && vbody.querySelector(".turn.next")?.getAttribute("aria-label") === "下一張", size());
+vbody.querySelector(".turn.next").click(); await wait();
+check("the arrow shows the next image", big()?.alt === "b.png" && size() === "2 / 2 · 4 KB" && !vbody.querySelector(".turn.next"), size());
+{ const e = new w.Event("keydown"); e.key = "ArrowLeft"; viewer.dispatchEvent(e); } await wait();
+check("so do the arrow keys", big()?.alt === "a.png", big()?.alt);
+{ const e = new w.Event("click"); Object.defineProperty(e, "target", { value: vbody.querySelector(".stage") }); vbody.querySelector(".stage").onclick(e); } await wait();
+check("a tap beside the image closes it and takes its history step out", !viewer.open && vbody.children.length === 0 && !w.history.state?.viewer);
+check("the image in the chat is still the same one", photos()[0] === kept && kept.isConnected !== false);
+photos()[0].click(); await wait();
+check("opening adds a history step", w.history.state?.viewer === true);
+w.history.back(); await wait();
+check("the phone's back button closes the image", !viewer.open && !w.history.state?.viewer);
+w.history.forward(); await wait();
+photos()[0].click(); await wait();
+{ const steps = w.history.length; w.history.back(); await wait();
+  check("it also does after the forward button was used", !viewer.open && !w.history.state?.viewer && steps === w.history.length, `${viewer.open} ${JSON.stringify(w.history.state)}`); }
+w.history.pushState({ here: true }, ""); // where the page was: closing must not go back past it
+photos()[0].click(); await wait();
+{ const steps = w.history.length;
+  viewer.close(); photos()[1].click(); await wait();
+  check("an image opened right after closing one is shown", viewer.open && big()?.alt === "b.png" && w.history.state?.viewer === true, vbody.innerHTML);
+  viewer.addEventListener("close", () => photos()[0].click(), { once: true });
+  viewer.close(); await wait();
+  check("so is one opened while the step of the last is taken out", viewer.open && big()?.alt === "a.png" && w.history.state?.viewer === true, vbody.innerHTML);
+  viewer.addEventListener("close", () => { photos()[0].click(); viewer.close(); }, { once: true });
+  viewer.close(); await wait();
+  check("and closing that at once takes out one step, not two", !viewer.open && w.history.state?.here && steps === w.history.length);
+  photos()[0].click(); await wait();
+  w.history.back(); await wait();
+  check("after which the back button still closes it", !viewer.open && !w.history.state?.viewer); }
+photos()[0].click(); await wait();
+signedUrls = Object.fromEntries(shots.map((f) => [f.path, `${SIGN}${f.path}?token=two`]));
+big().dispatchEvent(new w.Event("error")); await wait(100);
+check("an expired link is signed again", big()?.getAttribute("src").endsWith("?token=two"), vbody.innerHTML);
+big().dispatchEvent(new w.Event("error")); await wait();
+check("failing with a new link too says to download it", !big() && vbody.textContent.includes("請下載") && !d.getElementById("viewer-download").hidden, vbody.textContent);
+viewer.close(); await wait();
+{
+  const pdf = [...d.querySelectorAll("#messages .msg")].pop().querySelector(".file-card button");
+  pdf.click(); await wait();
+  check("other files still open on white", viewer.open && !viewer.classList.contains("dark") && !big());
+  w.history.back(); await wait();
+  check("and the back button closes them too", !viewer.open && !w.history.state?.viewer);
+}
 
 uploads.length = 0;
 const picked = [new File(["# hi"], "筆記.md", { type: "" }), new File(["%PDF"], "報告.pdf", { type: "application/pdf" }), new File(["PK"], "a.zip", { type: "application/zip" })];
@@ -479,8 +547,8 @@ const aprPills = ["p-wait", "p-yes", "p-no", "p-late", "p-expired", "p-cancel", 
 check("approval status, overdue counted as expired", aprPills === "待核准,已核准,已拒絕,已過期,已過期,已取消,狀態不明", aprPills);
 check("a decision shows who and the note", card("p-yes").textContent.includes("你在 ") && card("p-no").textContent.includes("成員在 ") && card("p-no").textContent.includes("備註：too much") && card("p-no").textContent.includes("why I ask"), card("p-no").textContent);
 const note = (id) => card(id).querySelector(".card-note")?.textContent ?? "";
-check("only an approval still waiting says that it can't be decided here", note("p-wait") === "現在還不能在這裡核准或拒絕，先用訊息回覆 @echo。" && ["p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].every((id) => !note(id)), note("p-wait"));
-check("approval cards have no buttons", !d.querySelector("#messages .card button"));
+check("only an approval still waiting says that its buttons just write a message", note("p-wait") === "按鈕只會幫你寫好給 @echo 的訊息，要自己送出。這張卡的狀態不會變。" && ["p-yes", "p-no", "p-late", "p-expired", "p-cancel", "p-lost"].every((id) => !note(id)), note("p-wait"));
+check("only that one has buttons", d.querySelectorAll("#messages .card button").length === card("p-wait").querySelectorAll(".card-decide button").length && card("p-wait").querySelectorAll(".card-decide button").length === 2, d.querySelectorAll("#messages .card button").length);
 check("card content is never parsed as HTML", ["x-req", "x-res", "x-apr", "p1"].every((id) => !card(id).querySelector("img, script, a") && card(id).textContent.includes(EVIL)) && !globalThis.__xss
   && route("x-req").includes(EVIL) && card("x-res").querySelector(".card-about").textContent.includes("<img") && card("x-apr").querySelector(".card-action").textContent === EVIL
   && card("x-apr").textContent.includes(`備註：${EVIL}`) && JSON.parse(card("x-apr").querySelector("pre").textContent).note === EVIL, card("x-apr").outerHTML);
@@ -513,6 +581,24 @@ await refresh();
 check("a changed approval is drawn on the next refresh", pills("p-wait") === "已核准", pills("p-wait"));
 }
 
+// --- a message a bot read without answering, and one it answered after the time limit
+{
+const old = [tables.messages, tables.message_state_log];
+const chain = (id, ...steps) => steps.map(([state, ago, x], n) => ({ id: 5000 + ago * 10 + n, message_id: id, connector_id: C1, state, at: iso(ago), detail: {}, ...x }));
+const ask = (id, body) => ({ id, type: "text", sender_kind: "human", sender_user_id: U, body, created_at: iso(3000), hop: 0 });
+const late = { reason_code: "processing_timeout" };
+tables.messages = [ask("e-read", "@echo thanks"), ask("e-late", "@echo long"), ask("e-slow", "@echo longer")];
+tables.message_state_log = [...chain("e-read", ["dispatched", 900], ["accepted", 899], ["replied", 898, { detail: { no_reply: true } }]).map((l, i) => ({ ...l, id: 6000 + i })),
+  ...chain("e-late", ["dispatched", 900], ["accepted", 899], ["timeout", 300, late], ["replied", 200]).map((l, i) => ({ ...l, id: 6010 + i })),
+  ...chain("e-slow", ["dispatched", 900], ["accepted", 899], ["timeout", 300, late]).map((l, i) => ({ ...l, id: 6020 + i }))];
+d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
+const [read, answered, slow] = [...d.querySelectorAll("#messages .msg")].map((m) => m.querySelector(".chain .target"));
+check("read without an answer: a ✓ that says so", read.classList.contains("ok") && read.querySelector(".line").textContent === "✓@echo 看過了，沒有要補充的", read.textContent);
+check("answered after the time limit: a ✓, and the time-out is not the last word", answered.classList.contains("ok") && /已回覆（12 分鐘）/.test(answered.textContent) && !answered.querySelector(".step.fail"), answered.textContent);
+check("past the time limit: it says that it may still be working, not to read a log", slow.classList.contains("fail") && slow.textContent.includes("可能還在做") && !slow.textContent.includes("日誌"), slow.textContent);
+[tables.messages, tables.message_state_log] = old;
+}
+
 // --- marks in text, days, and one face for several messages in a row
 {
 const old = tables.messages;
@@ -529,7 +615,10 @@ check("list lines are drawn as items, with the text around them", [...listed.que
 tables.messages.pop();
 check("nothing in them is read as HTML, and other links stay text", !txt.querySelector("img") && list[2].querySelector(".text").textContent === "javascript:alert(1) ** 不是粗體" && !list[2].querySelector(".text a, .text b"));
 check("each day is named", d.querySelectorAll("#messages .day").length === 2 && [...d.querySelectorAll("#messages .day")].pop().textContent === "今天", [...d.querySelectorAll("#messages .day")].map((n) => n.textContent).join());
-check("the same sender in a row gets one face; your own are marked", list[1].querySelector(".face") && list[2].classList.contains("cont") && !list[2].querySelector(".face") && list[3].classList.contains("me") && !list[3].classList.contains("cont"));
+const css = fs.readFileSync(dir + "style.css", "utf8");
+check("the same sender in a row shows one name; your own are marked", list[1].querySelector(".face") && !list[1].classList.contains("cont") && list[2].classList.contains("cont") && list[3].classList.contains("me") && !list[3].classList.contains("cont"));
+check("beside what is said there is a face to go down with you, and the next one of a run waits behind a cover", list[1].classList.contains("talk") && list[2].classList.contains("talk") && list[2].querySelector(".avatar .face") && !list[3].querySelector(".avatar")
+  && /\.msg\.talk > \.avatar > \* \{ position: sticky;/.test(css) && /\.msg\.cont\.talk:not\(\.me\)::before \{ content: "";/.test(css), list[2].outerHTML);
 tables.messages = old;
 d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
 }
@@ -572,11 +661,12 @@ await fail("a.mov");
 check("a format the browser can't play becomes a card with the reason and a download", !media("a.mov") && of("IMG_1.MOV")?.textContent.includes("播不了") && !!of("IMG_1.MOV").querySelector("a.file-dl"), of("IMG_1.MOV")?.outerHTML);
 await fail("c.heic"); await fail("c.heic");
 check("a picture the browser can't show does too", !media("c.heic") && of("IMG_3.HEIC")?.textContent.includes("顯示不了"));
+const pictureWidth = (part, value) => Object.defineProperty(media(part), "videoWidth", { value, configurable: true }); // jsdom plays nothing
 await show({ path: P(6, "hevc.mp4"), name: "hevc.mp4", mime: "video/mp4", size: 99 });
-media("hevc.mp4").videoWidth = 0; media("hevc.mp4").dispatchEvent(new w.Event("loadedmetadata")); await wait();
+pictureWidth("hevc.mp4", 0); media("hevc.mp4").dispatchEvent(new w.Event("loadedmetadata")); await wait();
 check("a video with sound but no picture is not left as a black box", !media("hevc.mp4") && of("hevc.mp4")?.textContent.includes("播不了"));
 await show({ path: P(7, "ok.mp4"), name: "ok.mp4", mime: "video/mp4", size: 99 });
-await fail("ok.mp4"); media("ok.mp4").videoWidth = 640; media("ok.mp4").dispatchEvent(new w.Event("loadedmetadata")); await fail("ok.mp4");
+await fail("ok.mp4"); pictureWidth("ok.mp4", 640); media("ok.mp4").dispatchEvent(new w.Event("loadedmetadata")); await fail("ok.mp4");
 check("a link that expires again after working doesn't count as a bad format", !!media("ok.mp4"));
 
 check("an old .doc is download only", !of("舊.doc").querySelector("button") && of("舊.doc").textContent.includes("不能預覽"));
@@ -611,6 +701,33 @@ check("a picked file the browser can't show says it can still be sent", vbody.te
 viewer.close();
 pick(new File([new Uint8Array((25 << 20) + 1)], "long.mp3", { type: "audio/mpeg" }));
 check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
+
+// --- another language, picked in the account window while the page is in use
+const picker = d.querySelector("#me-sheet [data-lang]");
+const pickLang = (code) => { picker.value = code; picker.dispatchEvent(new w.Event("change")); };
+check("the picker offers the device's language and every language by its own name", [...picker.children].map((o) => o.textContent).join() === "跟著裝置,繁體中文,English", picker.textContent);
+d.getElementById("body").value = "half a sentence";
+sheet("echo2"); d.getElementById("bot-sheet").open = false; sheet("orca"); d.getElementById("channel-gear").click(); d.getElementById("add-open").click();
+pickLang("en");
+// Everything the page says itself, with the texts for screen readers and tooltips; what people and bots wrote or named is theirs.
+const theirs = new Set(["Echo Bot（內建）", "繁體中文"]);
+for (const list of Object.values(tables)) for (const r of list) for (const k of ["body", "name", "display_name", "action_summary", "decision_note"]) if (r[k]) theirs.add(r[k]);
+for (const m of tables.messages) for (const a of m.attachments ?? []) theirs.add(a.name);
+const ours = (s) => [...theirs].sort((a, b) => b.length - a.length).reduce((x, y) => x.split(y).join(""), s ?? "");
+const leftOver = [];
+const look = (n) => {
+  if (n.classList?.contains("text") || n.localName === "script" || n.localName === "style" || n.classList?.contains("card-about")) return;
+  for (const k of ["title", "aria-label", "placeholder", "alt"]) if (/[\u3000-\u9fff\uff08-\uff5e]/.test(ours(n.getAttribute?.(k)))) leftOver.push(`${k}=${n.getAttribute(k)}`);
+  for (const c of n.childNodes) if (c.childNodes) look(c); else if (/[\u3000-\u9fff\uff08-\uff5e]/.test(ours(c.textContent))) leftOver.push(c.textContent);
+};
+look(d.body);
+check("in English nothing of the page is left in Chinese", !leftOver.length, [...new Set(leftOver)].join(" | "));
+check("English: status, chain, cards and settings", /Online|Offline/.test(d.getElementById("bots").textContent) && d.getElementById("messages").textContent.includes("@echo replied in") && d.getElementById("channel-settings").textContent.includes("Bot-to-bot turns"), d.getElementById("messages").textContent.slice(0, 300));
+check("the page says which language it is in, and the choice is kept", d.documentElement.getAttribute("lang") === "en" || d.documentElement.lang === "en", d.documentElement.lang);
+check("the choice is kept on this device", localStorage.getItem("botdle.lang") === "en");
+check("what was being typed stays", d.getElementById("body").value === "half a sentence");
+pickLang("");
+check("following the device again forgets the choice", localStorage.getItem("botdle.lang") === null);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

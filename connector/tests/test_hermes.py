@@ -100,7 +100,7 @@ def main():
 
     bot_sender = {"kind": "agent", "display_name": "Jobs", "agent_handle": "jobs"}
     h(event("簽到好了嗎", session_id=sid, sender=bot_sender, eid=4), FakeCtx())
-    check("a bot sender is named by its handle", calls()[-1]["argv"][-1].endswith("會附在你的回覆裡。]\n\n@jobs（bot）：簽到好了嗎"))
+    check("a bot sender is named by its handle", calls()[-1]["argv"][-1].endswith("]\n\n@jobs（bot）：簽到好了嗎"))
 
     # -- session lost, compressed ----------------------------------------------------
     ctx4 = FakeCtx()

@@ -1,0 +1,584 @@
+"""Offline tests for connector/botdle.py fetching its messages through the hub's
+connector_sync RPC (tests/mock_hub.py with State(sync=True)): which calls are
+Edge calls, the fallback to them, and the pace.
+
+    python3 connector/tests/test_sync.py
+"""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from mock_hub import GENERAL, State, serve  # noqa: E402
+
+BOT = HERE.parent / "botdle.py"
+FAKE = str(HERE / "fake_claude.py")
+TMP = Path(tempfile.mkdtemp())
+os.environ["BOTDLE_CONFIG_DIR"] = str(TMP / "cfg")
+os.environ["BOTDLE_STATE_DIR"] = str(TMP / "state")
+os.environ["FAKE_CLAUDE_DIR"] = str(TMP / "claude")
+spec = importlib.util.spec_from_file_location("botdle", BOT)
+botdle = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(botdle)
+
+GATEWAY_401 = (401, {"message": "Invalid API key"})
+BROKEN = (500, {"code": "PT500", "message": "broken"})
+LIMIT = (409, {"code": "PT409", "message": "plan_limit: no free connection unit"})
+TOO_MANY = (429, {"code": "PT429", "message": "too many calls"})
+
+
+def until(cond, timeout=10):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def hub(**kw):
+    st = State(**kw)
+    srv, url = serve(st)
+    st.token = "bdl_synctoken"
+    return st, srv, url
+
+
+def state_file(profile):
+    return TMP / "state" / f"{profile}.state.json"
+
+
+class Running:
+    """A connector in a thread of this process."""
+
+    def __init__(self, url, st, profile, handler=botdle.echo_handler, **kw):
+        self.logs, self.error = [], None
+        kw.setdefault("interval", 0.1)
+        self.c = botdle.Connector(url, st.token, profile, handler, log=self.logs.append, **kw)
+
+        def go():
+            try:
+                self.c.run()
+            except Exception as e:
+                self.error = e
+        self.thread = threading.Thread(target=go, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.c.stop.set()
+        self.thread.join(10)
+
+
+class Clock:
+    """botdle's clock, which the pauses of a Sim move on without waiting."""
+
+    def __init__(self):
+        self.skip = 0.0
+
+    def monotonic(self):
+        return time.monotonic() + self.skip
+
+    def time(self):
+        return time.time()
+
+    def sleep(self, s):
+        time.sleep(s)
+
+
+class Sim(threading.Event):
+    """A connector's `stop`: a pause takes no time; `each(sim)` scripts the run."""
+
+    def __init__(self, clock, each):
+        super().__init__()
+        self.clock, self.each, self.waits = clock, each, []
+
+    def wait(self, timeout=None):
+        if timeout == 30:                        # heartbeat_loop
+            return super().wait(timeout)
+        self.waits.append(timeout)
+        self.clock.skip += timeout
+        self.each(self)
+        if len(self.waits) > 500:
+            self.set()
+        return self.is_set()
+
+
+def simulate(url, st, profile, each, **kw):
+    clock, logs = Clock(), []
+    real, botdle.time = botdle.time, clock
+    try:
+        c = botdle.Connector(url, st.token, profile, botdle.echo_handler, log=logs.append, **kw)
+        c.stop = Sim(clock, lambda sim: each(c, sim))
+        guard = threading.Timer(15, c.stop.set)      # a connector that never pauses
+        guard.start()
+        c.run()
+        guard.cancel()
+    finally:
+        botdle.time = real
+    return c, logs
+
+
+def cli(*args, wait=True, **env):
+    cmd = [sys.executable, "-I", str(BOT), *args]
+    env = dict(os.environ, **env)
+    if wait:
+        return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=20)
+    return subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def finish(p, timeout=10):
+    """(exit code, output) of a connector process; kills one that doesn't end."""
+    try:
+        out = p.communicate(timeout=timeout)[0]
+    except subprocess.TimeoutExpired:
+        p.kill()
+        return None, p.communicate()[0]
+    return p.returncode, out
+
+
+def pair(profile, url, st):
+    st.token = None
+    r = cli("pair", "--profile", profile, "--name", "Echo", "--echo", "--hub", url)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def paths(calls):
+    return [p for _, p, _ in calls]
+
+
+def answered(st, *ids):
+    return [sum(m["event"] == i for m in st.messages) for i in ids]
+
+
+def main():
+    results = []
+
+    def check(name, ok, extra=""):
+        results.append((name, ok))
+        print(("PASS " if ok else "FAIL ") + name + (f"  {extra}" if extra and not ok else ""))
+
+    for part in (basics, processes, claude, fallbacks, old_ways, files, pace, limits, listening):
+        try:
+            part(check)
+        except Exception as e:
+            check(f"{part.__name__} ran to the end", False, repr(e))
+    failed = [n for n, ok in results if not ok]
+    print(f"\n{len(results) - len(failed)}/{len(results)} passed")
+    return 1 if failed else 0
+
+
+def basics(check):
+    st, srv, url = hub(sync=True)
+    seen = []
+
+    def handler(ev, ctx):
+        acked = any(ev.id in (c["body"].get("p_ack") or []) for c in st.rpc_calls)
+        seen.append((ev.id, acked, st.events[ev.id]["state"]))
+        return botdle.echo_handler(ev, ctx)
+
+    run = Running(url, st, "basics", handler)
+    until(lambda: len(st.rpc_calls) >= 3)
+    check("an idle bot makes no Edge call after its first register",
+          paths(st.edge_calls) == ["/v1/register"] and len(st.rpc_calls) >= 3, str(paths(st.edge_calls)))
+    e1 = st.post_human("@echo first")
+    ok1 = until(lambda: st.events[e1]["state"] == "replied")
+    n = len(st.edge_calls)
+    e2 = st.post_human("@echo second")
+    ok2 = until(lambda: st.events[e2]["state"] == "replied")
+    time.sleep(0.3)
+    first, second = paths(st.edge_calls[1:n]), paths(st.edge_calls[n:])
+    check("answered through the RPC: Edge only for status, session and reply",
+          ok1 and ok2 and first == [f"/v1/events/{e1}/status"] * 2 + ["/v1/sessions", "/v1/messages"]
+          and second == [f"/v1/events/{e2}/status"] * 2 + ["/v1/messages"], f"{first} {second}")
+    check("the event is ACKed through the RPC before the handler runs",
+          [a for _, a, _ in seen] == [True, True], str(seen))
+    check("ACKs do not poll", all(c["body"].get("p_poll") is False for c in st.rpc_calls if c["body"].get("p_ack")))
+    check("no Authorization header on the RPC; apikey and User-Agent are sent",
+          all("authorization" not in c["headers"] and c["headers"].get("apikey") == st.apikey
+              and c["headers"].get("user-agent") == botdle.VERSION for c in st.rpc_calls))
+    check("the token is never in a URL",
+          not any(st.token in c["path"] for c in st.rpc_calls) and not any(st.token in p for p in paths(st.edge_calls)))
+    polls = [c["body"] for c in st.rpc_calls if c["body"].get("p_poll", True)]
+    check("an idle poll does not send p_self_status", not any(b.get("p_self_status") for b in polls), str(polls[-1]))
+
+    # The bot told the hub it was busy: the next poll says it is idle again.
+    run.c.told_status = "busy"
+    until(lambda: any(c["body"].get("p_self_status") == "idle" for c in st.rpc_calls))
+    k = len(st.rpc_calls)
+    until(lambda: len(st.rpc_calls) >= k + 2)
+    told = [c["body"] for c in st.rpc_calls if c["body"].get("p_self_status")]
+    check("after work, idle is told once, with the next poll",
+          len(told) == 1 and told[0].get("p_poll", True) and not st.heartbeats, str(told))
+
+    run.c.busy.set()
+    check("a busy bot's heartbeat is due", run.c.heartbeat_due())
+    run.c.busy.clear()
+    run.stop()
+    saved = json.loads(state_file("basics").read_text())
+    check("the public key and path are kept in the state file",
+          saved.get("sync") == {"path": st.sync_path, "apikey": st.apikey}, str(saved.get("sync")))
+
+    st.edge_calls.clear()
+    k = len(st.rpc_calls)
+    run = Running(url, st, "basics")
+    until(lambda: len(st.rpc_calls) >= k + 2)
+    run.stop()
+    check("a second start registers through the RPC and makes no Edge call",
+          not st.edge_calls and st.rpc_calls[k]["body"].get("p_register", {}).get("version") == botdle.VERSION
+          and st.rpc_calls[k]["body"].get("p_poll") is False and any("已上線" in x for x in run.logs),
+          str(paths(st.edge_calls)))
+    srv.shutdown()
+
+
+def processes(check):
+    st, srv, url = hub(sync=True)
+    pair("p", url, st)
+    once = ("run", "--profile", "p", "--echo", "--once")
+    cli(*once)
+    st.edge_calls.clear()
+    st.rpc_calls.clear()
+    r = cli(*once)
+    check("--once with nothing waiting: the cached key, no Edge call, exit 0",
+          r.returncode == 0 and not st.edge_calls and len(st.rpc_calls) == 2, f"{paths(st.edge_calls)} {r.stdout[-200:]}")
+    e = st.post_human("@echo waiting")
+    r = cli(*once)
+    check("--once answers what waits, then exits",
+          r.returncode == 0 and answered(st, e) == [1] and "/v1/register" not in paths(st.edge_calls), r.stdout[-300:])
+
+    (TMP / "slowsync.py").write_text("import time\ndef handle(ev, ctx):\n    time.sleep(1.5)\n    return 'slow'\n")
+    run = ["run", "--profile", "p", "--interval", "0.1", "--handler", "slowsync:handle"]
+    p = subprocess.Popen([sys.executable, str(BOT), *run], cwd=TMP, env=dict(os.environ, PYTHONPATH=str(TMP)),
+                         stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    e = st.post_human("@echo cut off")
+    until(lambda: st.events[e]["state"] == "processing")
+    p.kill()
+    p.wait()
+    n = answered(st, e)
+    r = cli(*once)
+    r2 = cli(*once)
+    check("killed mid-message and restarted: answered once, never twice",
+          n == [0] and answered(st, e) == [1] and r.returncode == r2.returncode == 0, str(st.messages[-2:]))
+
+    # A state file from before this version has no key: register through Edge once.
+    sp = state_file("p")
+    old = {k: v for k, v in json.loads(sp.read_text()).items() if k != "sync"}
+    sp.write_text(json.dumps(old))
+    st.edge_calls.clear()
+    r = cli(*once)
+    new = json.loads(sp.read_text())
+    check("an older state file loads and keeps what it knows",
+          r.returncode == 0 and paths(st.edge_calls) == ["/v1/register"] and new["done"] == old["done"]
+          and new["cursor"] == old["cursor"] and new.get("sync"), f"{paths(st.edge_calls)} {r.stderr[-300:]}")
+
+    for extra, code in ((), 3), (("--service",), 0):
+        st.revoked = False
+        k = len(st.rpc_calls)
+        p = cli("run", "--profile", "p", "--echo", "--interval", "0.1", *extra, wait=False)
+        until(lambda: len(st.rpc_calls) >= k + 2)
+        st.edge_calls.clear()
+        st.revoked = True
+        rc, out = finish(p)
+        check(f"revoked (PT401) -> exit {code}" + (" with --service" if extra else ""),
+              rc == code and "/v1/events" not in paths(st.edge_calls), f"rc={rc} {out[-300:]}")
+    srv.shutdown()
+
+
+def claude(check):
+    st, srv, url = hub(sync=True)
+    os.environ["FAKE_CLAUDE_MODE"] = ""
+    handler = botdle.claude_handler(botdle.ClaudeRunner(FAKE, cwd=str(TMP / "work")), log=lambda *_: None)
+    run = Running(url, st, "claude", handler)
+    e1 = st.post_human("@claude 第一句")
+    until(lambda: st.events[e1]["state"] == "replied")
+    n = len(st.edge_calls)
+    e2 = st.post_human("@claude 第二句")
+    until(lambda: st.events[e2]["state"] == "replied")
+    time.sleep(0.3)
+    run.stop()
+    first, second = paths(st.edge_calls[1:n]), paths(st.edge_calls[n:])
+    check("--claude: the same Edge calls (4 for a new session, then 3)", (len(first), len(second)) == (4, 3),
+          f"{first} {second}")
+    srv.shutdown()
+
+
+def fallbacks(check):
+    for name, error in (("a gateway 401", GATEWAY_401), ("a 404", (404, {"code": "PGRST202", "message": "gone"})),
+                        ("a gateway 403", (403, {"message": "forbidden"}))):
+        st, srv, url = hub(sync=True)
+        st.rpc_error = error
+        run = Running(url, st, f"fall{error[0]}", wait=1)
+        e = st.post_human("@echo still there?")
+        ok = until(lambda: st.events[e]["state"] == "replied")
+        time.sleep(0.5)
+        run.stop()
+        n = paths(st.edge_calls).count("/v1/register")
+        check(f"{name}: not revoked, answered the old way", ok and run.error is None and answered(st, e) == [1],
+              f"{run.error!r} {run.logs[-3:]}")
+        check(f"{name}: one new register for a fresh key, then Edge without more tries",
+              n == 2 and len(st.rpc_calls) == 2 and "/v1/events/ack" in paths(st.edge_calls), f"{n} {len(st.rpc_calls)}")
+        srv.shutdown()
+
+    # The public key was rotated while the bot was off: it gets the new one.
+    st, srv, url = hub(sync=True)
+    pair("rot", url, st)
+    once = ("run", "--profile", "rot", "--echo", "--once")
+    cli(*once)
+    st.apikey = "sb_publishable_two"
+    e = st.post_human("@echo after the rotation")
+    r = cli(*once)
+    check("a rotated key: not revoked, the new one is fetched and cached",
+          r.returncode == 0 and answered(st, e) == [1] and "撤銷" not in r.stdout
+          and json.loads(state_file("rot").read_text())["sync"]["apikey"] == st.apikey
+          and st.rpc_calls[-1]["headers"]["apikey"] == st.apikey, r.stdout[-300:])
+    srv.shutdown()
+
+    # After an hour on the Edge path, it tries again.
+    st, srv, url = hub(sync=True)
+    st.rpc_error = (404, {"code": "PGRST202", "message": "gone"})
+    marks = {}
+
+    def each(c, sim):
+        t = sum(sim.waits)
+        if t < 3500:
+            marks["early"] = (paths(st.edge_calls).count("/v1/register"), len(st.rpc_calls))
+            st.rpc_error = None
+        elif t > 3900:
+            sim.set()
+
+    simulate(url, st, "hour", each, interval=100, idle_after=10 ** 6, wait=0)
+    check("RPC gone: Edge for an hour, then back to the RPC",
+          marks.get("early") == (2, 2) and len(st.rpc_calls) > 2 and paths(st.edge_calls).count("/v1/register") == 3,
+          f"{marks} {len(st.rpc_calls)} {paths(st.edge_calls).count('/v1/register')}")
+    srv.shutdown()
+
+    st, srv, url = hub(sync=True)
+    run = Running(url, st, "broken", wait=0)
+    until(lambda: len(st.rpc_calls) >= 2)
+    st.rpc_error = BROKEN
+    k, edge = len(st.rpc_calls), len(st.edge_calls)
+    e = st.post_human("@echo during an outage")
+    until(lambda: len(st.rpc_calls) >= k + 2)
+    check("5xx: no Edge fallback, it waits and asks again",
+          len(st.edge_calls) == edge and len(st.rpc_calls) >= k + 2 and run.error is None,
+          f"{paths(st.edge_calls)} {run.error!r}")
+    st.rpc_error = None
+    check("5xx over: the message is answered", until(lambda: st.events[e]["state"] == "replied"), str(run.logs[-3:]))
+    run.stop()
+    st.edge_calls.clear()
+    st.rpc_error = BROKEN
+    run = Running(url, st, "broken")
+    k = len(st.rpc_calls)
+    until(lambda: len(st.rpc_calls) >= k + 2)
+    st.rpc_error = None
+    ok = until(lambda: any("已上線" in x for x in run.logs))
+    run.stop()
+    check("5xx at start with a cached key: no Edge call, registers when it is over",
+          ok and not st.edge_calls, f"{paths(st.edge_calls)} {run.logs[-3:]}")
+    srv.shutdown()
+
+
+def old_ways(check):
+    def old(name, st, srv, url):
+        run = Running(url, st, name, wait=1, interval=None)
+        e = st.post_human("@echo old way")
+        ok = until(lambda: st.events[e]["state"] == "replied")
+        run.stop()
+        p = paths(st.edge_calls)
+        check(f"{name}: the old way", ok and not st.rpc_calls and "/v1/events" in p and "/v1/events/ack" in p,
+              f"{len(st.rpc_calls)} {p[:6]} {run.error!r}")
+        srv.shutdown()
+
+    old("an older hub", *hub())
+    st, srv, _ = hub(sync=True)
+    old("a hub URL of another shape", st, srv, st.base)
+    for path in ("/auth/v1/token", "https://evil.example/rest/v1/rpc/connector_sync", "@evil.example/x"):
+        st, srv, url = hub(sync=True)
+        st.sync_path = path
+        old(f"a bad sync path ({path[:12]})", st, srv, url)
+
+
+def files(check):
+    st, srv, url = hub(sync=True)
+    own, before, quoted = (st.put_file(n, n.encode() * 3, "text/plain") for n in ("own.txt", "before.txt", "quoted.txt"))
+    who = {"kind": "human", "display_name": "owner"}
+    extra = {"message": {"id": "mx", "type": "text", "body": "@echo files", "hop": 0, "sender": who,
+                         "attachments": [own], "reply_to": {"id": "q1", "body": "q", "sender": who, "attachments": [quoted]}},
+             "recent": [{"id": "r1", "body": "r", "sender": who, "attachments": [before]}]}
+    got = {}
+
+    def handler(ev, ctx):
+        for a in ctx.download_attachments():
+            got[a.name] = Path(a.local_path).read_bytes()
+        got["counts"] = (len(ev.attachments), len(ev.recent_attachments))
+        return "ok"
+
+    run = Running(url, st, "files", handler)
+    e = st.post_human("@echo files", extra=extra)
+    until(lambda: st.events[e]["state"] == "replied")
+    names = ("own.txt", "before.txt", "quoted.txt")
+    check("files of the message, recent and reply_to reach the handler",
+          got.get("counts") == (1, 2) and all(got.get(n) == n.encode() * 3 for n in names), str(got))
+    signs = [b for _, p, b in st.edge_calls if p == f"/v1/events/{e}/attachments"]
+    check("one Edge call signs them all",
+          len(signs) == 1 and sorted(signs[0].get("message_ids", [])) == ["mx", "q1", "r1"], str(signs))
+
+    got.clear()
+    st.sign_fails = 1
+    st.edge_calls.clear()
+    e = st.post_human("@echo files", extra=extra)
+    until(lambda: st.events[e]["state"] == "replied")
+    signs = [b for _, p, b in st.edge_calls if p == f"/v1/events/{e}/attachments"]
+    check("signing failed: it goes on, and asks again for the message's own file",
+          got.get("own.txt") == b"own.txt" * 3 and "before.txt" not in got and len(signs) == 2, f"{got} {signs}")
+
+    st.edge_calls.clear()
+    e = st.post_human("@echo no files")
+    until(lambda: st.events[e]["state"] == "replied")
+    check("an event without files needs no signing call",
+          st.events[e]["state"] == "replied" and not any(p.endswith("/attachments") for p in paths(st.edge_calls)))
+    run.stop()
+    srv.shutdown()
+
+
+def pace(check):
+    st, srv, url = hub(sync=True)
+    seen = {"beats": 0, "msg": None}
+
+    def each(c, sim):
+        seen["beats"] += c.heartbeat_due()          # at the end of a pause, right before the next poll
+        if seen["msg"] is None and [round(x) for x in sim.waits[-3:]] == [60, 60, 60]:
+            seen["msg"], seen["at"] = st.post_human("@echo wake up"), len(sim.waits)
+        elif seen["msg"] and len(sim.waits) >= seen["at"] + 3:
+            sim.set()
+
+    c, logs = simulate(url, st, "pace", each)
+    w = [round(x, 1) for x in c.stop.waits]
+    at = seen.get("at", 0)
+    slow = [x for x in w[:at] if x != 15]
+    check("no --interval: every 15 s until 10 idle minutes, then slower up to 60 s",
+          w[:39] == [15] * 39 and w.count(15) <= 43 and slow[:4] == [22.5, 33.8, 50.7, 60] and set(slow[4:]) == {60}, str(w))
+    check("a message brings it back to 15 s", seen["msg"] and answered(st, seen["msg"]) == [1] and w[at:at + 2] == [15, 15], str(w[at - 3:]))
+    check("an idle bot at the 60 s pace sends no heartbeat of its own",
+          seen["beats"] == 0 and not any(x["body"].get("p_self_status") for x in st.rpc_calls), str(seen["beats"]))
+    check("the startup line names the RPC pace", any("每 15 秒" in x and "60 秒" in x for x in logs), str(logs[:3]))
+    c.last_contact = time.monotonic() - 80
+    check("polls further apart than that do get a heartbeat", c.heartbeat_due())
+    check("idle bots ask every 60 s by default", c.max_interval == 60)
+
+    st.rpc_delay = 0.4
+    k = len(st.rpc_calls)
+    run = Running(url, st, "pace", interval=0.3)
+    until(lambda: len(st.rpc_calls) >= k + 4)
+    run.stop()
+    polls = [x for x in st.rpc_calls[k:] if x["body"].get("p_poll", True) and x["answered"]]
+    gaps = [b["at"] - a["answered"] for a, b in zip(polls, polls[1:])]
+    check("the pause is counted from the answer, not from the question", gaps and min(gaps) >= 0.29, str(gaps))
+
+    st.rpc_delay = 0
+    k = len(st.rpc_calls)
+    st.poll_errors = [BROKEN]
+    run = Running(url, st, "pace", interval=2)
+    until(lambda: len(st.rpc_calls) >= k + 3, 6)
+    run.stop()
+    failed, retry = st.rpc_calls[k + 1], st.rpc_calls[k + 2]
+    check("a failed poll is not retried sooner than the pace", retry["at"] - failed["answered"] >= 1.9,
+          str(retry["at"] - failed["answered"]))
+    srv.shutdown()
+
+
+def limits(check):
+    st, srv, url = hub(sync=True)
+    seen = {}
+    st.poll_errors = [LIMIT] * 3
+
+    def each(c, sim):
+        n = len(sim.waits)
+        if n == 4 and not st.poll_errors:
+            seen["msg"] = st.post_human("@echo while limited")
+        elif n >= 16:
+            sim.set()
+
+    c, logs = simulate(url, st, "limit", each)
+    w = [round(x, 1) for x in c.stop.waits]
+    said = [x for x in logs if "plan_limit" in x]
+    check("PT409: not fatal, at least 60 s for 10 minutes even after answering, then normal",
+          answered(st, seen["msg"]) == [1] and w[:12] == [60] * 12 and w[-1] == 15, str(w))
+    check("PT409: the hub's message is logged once", len(said) == 1, str(said))
+
+    st.poll_errors = [TOO_MANY]
+    c, logs = simulate(url, st, "limit", lambda c, sim: len(sim.waits) >= 3 and sim.set())
+    w = [round(x, 1) for x in c.stop.waits]
+    check("PT429: wait a minute", w == [60, 15, 15], str(w))
+
+    # From a schedule the next run asks again: this one must not stay and pile up.
+    ends = []
+    for field in ("poll_errors", "rpc_error"):      # refused when it asks, and already when it registers
+        setattr(st, field, [LIMIT] if field == "poll_errors" else LIMIT)
+        c, logs = simulate(url, st, "limit", lambda c, sim: sim.set(), once=True)
+        ends.append((list(c.stop.waits), any("plan_limit" in x for x in logs)))
+    check("PT409 with --once: says so and ends", ends == [([], True)] * 2, str(ends))
+    srv.shutdown()
+
+
+def listening(check):
+    """`botdle listen`: the wait of an agent that is one running session."""
+    st, srv, url = hub(sync=True)
+    clock, logs = Clock(), []
+    real, botdle.time = botdle.time, clock
+    try:
+        def make(each):
+            c = botdle.Connector(url, st.token, "listen", botdle.echo_handler, log=logs.append, wait=0)
+            c.stop = Sim(clock, lambda sim: each(c, sim))
+            return c
+        c = make(lambda c, sim: None)
+        c.register()
+        st.edge_calls.clear()
+        got = c.listen(1800)
+        w = [round(x, 1) for x in c.stop.waits]
+        check("listen: 30 quiet minutes are no Edge call, every 15 s and later every 60 s",
+              got == [] and st.edge_calls == [] and w[:40] == [15] * 40 and 60 in w and max(w) == 60 and 1799 < sum(w) < 1802, f"{st.edge_calls} {w}")
+        seen = {}
+
+        def post(c, sim):
+            if len(sim.waits) == 2:
+                seen["id"] = st.post_human("@echo hi", attachments=[st.put_file("note.txt", b"hello", "text/plain")])
+        got = make(post).listen(600)
+        a = got[0]["message"]["attachments"][0] if got else {}
+        check("listen: a message ends the wait, with links to its files",
+              [e["event_id"] for e in got] == [seen["id"]] and str(a.get("url")).startswith("http"), str(got))
+        st.events[seen["id"]]["state"] = "replied"
+        st.poll_errors = [LIMIT, GATEWAY_401]
+        c = make(lambda c, sim: len(sim.waits) == 3 and st.post_human("@echo again"))
+        got = c.listen(600)
+        check("listen: no free unit waits a minute; a refused key goes on through Edge",
+              len(got) == 1 and c.stop.waits[0] >= 60, f"{c.stop.waits} {logs}")
+        st.events[got[0]["event_id"]]["state"] = "replied"
+        st.poll_errors = [BROKEN] * 50
+        c = make(lambda c, sim: None)
+        got = c.listen(20)
+        check("listen: with a hub that fails it still ends on time", got == [] and sum(c.stop.waits) <= 20.1, str(c.stop.waits))
+        # The key is cached, so the first call is the RPC: broken, it ends the
+        # command, which an agent or a schedule waits for.
+        st.rpc_error, ends = BROKEN, []
+        for kw, go in (({"once": True}, lambda c: c.run()), ({}, lambda c: c.listen(600))):
+            c = botdle.Connector(url, st.token, "listen", botdle.echo_handler, log=logs.append, wait=0, **kw)
+            c.stop = Sim(clock, lambda sim: len(sim.waits) >= 5 and sim.set())
+            try:
+                go(c)
+                ends.append("no error")
+            except botdle.HubError as e:
+                ends.append((e.status, c.stop.waits))
+        check("--once and listen: a hub that fails at the start ends them, with its error", ends == [(500, [])] * 2, str(ends))
+    finally:
+        botdle.time = real
+    srv.shutdown()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

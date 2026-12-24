@@ -6,12 +6,12 @@
      else. PDF.js draws to a canvas: scripts and links in the PDF do nothing.
      When the script below changes, update its hash in the CSP
      (web/tests/render.test.mjs checks it and prints the right one). -->
-<html lang="zh-Hant">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-n7CuVnAwtBW6oH6YowuB9ISMxjn0lVudc7VJtcNBUxA=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; worker-src blob:; connect-src https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; style-src 'unsafe-inline'; img-src blob: data:; font-src data:">
-<title>PDF 預覽</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qHBwIcdRIO+zjU+9D1aMROHrUrQsi+YbCTA6DASHBA4=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; worker-src blob:; connect-src https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; style-src 'unsafe-inline'; img-src blob: data:; font-src data:">
+<title>Botdle</title>
 <style>
   body { margin: 0; background: #e5e5ea; font: 14px/1.4 system-ui, sans-serif; }
   #pages { padding: 8px 8px 72px; width: max-content; min-width: 100%; box-sizing: border-box; }
@@ -25,7 +25,7 @@
 </head>
 <body>
 <div id="pages"></div>
-<div id="bar" hidden><button id="out" type="button" aria-label="縮小">−</button><span id="where"></span><button id="in" type="button" aria-label="放大">＋</button></div>
+<div id="bar" hidden><button id="out" type="button">−</button><span id="where"></span><button id="in" type="button">＋</button></div>
 <script>
 (() => {
   // Refuse to run anywhere but in a sandboxed frame.
@@ -35,6 +35,9 @@
   const MAX_PIXELS = 16e6; // phones refuse larger canvases
   const $ = (id) => document.getElementById(id);
   const say = (type, code) => window.parent.postMessage({ botdle: "pdf", type, code }, "*");
+  // The texts, in the language of the page: app.js sends them with the file.
+  let text = {};
+  const t = (key, values = {}) => (text[key] ?? "").replace(/\{(\w+)\}/g, (all, k) => values[k] ?? all);
   const pages = []; // {box, n, task, drawn: the zoom and width it was drawn at}
   let doc = null, zoom = 0, started = false, near = null;
 
@@ -85,7 +88,7 @@
   function where() {
     const mid = window.innerHeight / 2;
     const p = pages.find((x) => x.box.getBoundingClientRect().bottom >= mid) ?? pages[pages.length - 1];
-    $("where").textContent = `${p.n} / ${pages.length} 頁`;
+    $("where").textContent = t("where", { n: p.n, total: pages.length });
   }
   // Resize every page around the spot being read, then draw the visible ones again.
   function layout() {
@@ -139,6 +142,9 @@
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || started || !(e.data?.bytes instanceof ArrayBuffer)) return;
     started = true;
+    text = e.data.text ?? {};
+    document.documentElement.lang = e.data.lang ?? "";
+    for (const id of ["out", "in"]) $(id).setAttribute("aria-label", t(id));
     open(e.data.bytes).catch(fail);
   });
   say("ready");

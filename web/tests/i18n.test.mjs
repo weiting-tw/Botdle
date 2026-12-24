@@ -1,0 +1,111 @@
+// The language files and how the page picks one: web/i18n.js and web/locales/.
+//   cd web/tests && node i18n.test.mjs        (needs nothing installed)
+import fs from "fs";
+import os from "os";
+import { execFileSync } from "child_process";
+import path from "path";
+import { fileURLToPath } from "url";
+const web = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (f) => fs.readFileSync(path.join(web, f), "utf8");
+const results = [];
+const check = (name, ok, extra) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${extra ?? ""}`}`); };
+
+// A copy that Node reads as modules, whatever folder this is in.
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-i18n-"));
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+fs.cpSync(path.join(web, "i18n.js"), path.join(tmp, "i18n.js"));
+fs.cpSync(path.join(web, "locales"), path.join(tmp, "locales"), { recursive: true });
+
+// Just enough of a browser for i18n.js.
+let device = ["ja-JP"], href = "https://example.com/", store = {}, blocked = false, run = 0;
+globalThis.document = { querySelectorAll: () => [], documentElement: {} };
+Object.defineProperty(globalThis, "navigator", { configurable: true, get: () => ({ languages: device, language: device[0] }) });
+Object.defineProperty(globalThis, "location", { configurable: true, get: () => ({ href }) });
+globalThis.history = { replaceState: (a, b, to) => { href = to; } };
+const ok = (f) => { if (blocked) throw new Error("storage is blocked"); return f(); };
+globalThis.localStorage = { getItem: (k) => ok(() => store[k] ?? null), setItem: (k, v) => ok(() => { store[k] = v; }), removeItem: (k) => ok(() => { delete store[k]; }) };
+// The page opened anew.
+const open = (o) => { ({ device = ["ja-JP"], href = "https://example.com/", store = {}, blocked = false } = o); return import(`${path.join(tmp, "i18n.js")}?run=${++run}`); };
+
+// --- every language has every text
+const { LOCALES } = await open({});
+const names = Object.keys(LOCALES), en = LOCALES.en.text, keys = Object.keys(en);
+const listed = names.map((n) => `${n}.js`).sort().join(), there = fs.readdirSync(path.join(web, "locales")).sort().join();
+check("every file in locales/ is listed in i18n.js", listed === there, `${there} / ${listed}`);
+const forms = (v) => typeof v === "string" ? [v] : Object.values(v);
+const holes = (v) => [...new Set(forms(v).flatMap((s) => s.match(/\{\w+\}/g) ?? []))].sort().join();
+const marks = (v) => forms(v).map((s) => `${(s.match(/\*\*/g) ?? []).length}/${(s.match(/`/g) ?? []).length}`)[0];
+for (const n of names) {
+  const text = LOCALES[n].text, mine = Object.keys(text);
+  const missing = keys.filter((k) => !(k in text)), extra = mine.filter((k) => !(k in en));
+  check(`${n}: no key is missing and none is left over`, !missing.length && !extra.length, `missing: ${missing.join(" ")}  extra: ${extra.join(" ")}`);
+  check(`${n}: no key is there twice`, (read(`locales/${n}.js`).match(/^ {4}"[\w.]+":/gm) ?? []).length === mine.length);
+  const blank = mine.filter((k) => forms(text[k]).some((s) => typeof s !== "string" || !s.trim()));
+  check(`${n}: no text is empty`, !blank.length, blank.join(" "));
+  const off = mine.filter((k) => k in en && (holes(text[k]) !== holes(en[k]) || marks(text[k]) !== marks(en[k])));
+  check(`${n}: the same {values}, bold and code as in English`, !off.length, off.join(" "));
+  const needed = new Intl.PluralRules(n).resolvedOptions().pluralCategories;
+  const plural = mine.filter((k) => typeof text[k] !== "string" && (needed.some((c) => !(c in text[k])) || !holes(text[k]).includes("{n}")));
+  check(`${n}: a text that depends on {n} has every form the language needs (${needed.join(", ")})`, !plural.length, plural.join(" "));
+  check(`${n}: has a name, a test for the device's language and a way to write times`, LOCALES[n].name && LOCALES[n].matches.test(n) && LOCALES[n].hour && new Date().toLocaleTimeString(LOCALES[n].dates([])));
+}
+const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+check("the English texts have no Chinese in them", !keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).length, keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).join(" "));
+
+// --- the page uses them
+const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "home.js", "phone.js", ...pages].map(read).join("\n");
+const used = new Set([...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g), ...code.matchAll(/"([a-z][\w]*(?:\.[\w]+)*)"/g)].map((m) => m[1]));
+const inHtml = [...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g)].map((m) => m[1]);
+const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g), ...code.matchAll(/"(home\.\w+\.\w+)"/g)].map((m) => m[1]);
+const unknown = [...inHtml, ...called].filter((k) => !(k in en));
+check("every text the page asks for exists", inHtml.length > 80 && called.length > 100 && !unknown.length, unknown.join(" "));
+// Keys put together in code, by what they start with.
+const built = ["hours", "lang.auto", "step.", "now.", "why.", "card.", "task.", "approval.", "notice.", "kind.", "file.cannot.", "viewer.pdf.", "viewer.office.", "pdf.", "office.", "what.", "pair.", "every.", "guard.", "brief.", "face.", "roster.", "audit.role.", "audit.group.", "audit.kind."];
+const idle = keys.filter((k) => !used.has(k) && !built.some((b) => k.startsWith(b)));
+check("no text is left over that nothing uses", !idle.length, idle.join(" "));
+const frames = ["pdf", "office"].flatMap((f) => { const s = read(`${f}-view.html`); return [...s.matchAll(/\b(?:t|missing)\("([\w.]+)"|why: "([\w.]+)"/g)].map((m) => `${f}.${m[1] ?? m[2]}`); });
+check("every text the preview frames ask for exists", frames.length > 20 && !frames.filter((k) => !(k in en)).length, frames.filter((k) => !(k in en)).join(" "));
+// Text written straight into the page would show in one language only.
+// (Link previews read <meta> without running the page, so there it has to be.)
+const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
+const written = [...pages.map(read), read("app.js"), read("home.js"), read("phone.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
+check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
+const versions = new Set([...["index.html", "oauth/consent/index.html", "about/index.html", "app.js", "home.js", "phone.js", "i18n.js"].map(read).join("\n").matchAll(/(?:style\.css|about\.css|app\.js|home\.js|faces\.js|phone\.js|i18n\.js|locales\/[\w-]+\.js)\?v=(\d+)/g)].map((m) => m[1]));
+check("the page, its texts and its style carry the same ?v=, so a browser never mixes old and new", versions.size === 1, [...versions].join());
+// Compared with where this branch left main; nothing to compare in a copy without git.
+let changed = "", before = "";
+try {
+  const git = (...a) => execFileSync("git", ["-C", web, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const base = git("merge-base", "HEAD", "origin/main");
+  changed = git("diff", "--name-only", "--relative", base, "--", "*.js", "*.css", "locales", ":!tests");
+  before = git("show", `${base}:./index.html`).match(/app\.js\?v=(\d+)/)[1];
+} catch { /* no git or no origin/main */ }
+check("?v= is raised when a script, a style or a text changed", !changed || +[...versions][0] > +before, `still ${before}, changed: ${changed.split("\n").join(" ")}`);
+
+// --- which language
+const lang = async (o) => (await open(o)).lang;
+for (const [d, want] of [[["zh-TW"], "zh-Hant"], [["zh-Hant-HK", "en"], "zh-Hant"], [["zh-CN"], "zh-Hant"], [["en-GB"], "en"], [["ja-JP"], "en"], [["ja-JP", "zh-TW"], "zh-Hant"], [["fr"], "en"], [[], "en"]]) {
+  const got = await lang({ device: d });
+  check(`a device in ${d.join(", ") || "no language"} gets ${want}`, got === want, got);
+}
+check("the choice made here comes before the device", await lang({ device: ["zh-TW"], store: { "botdle.lang": "en" } }) === "en");
+check("a choice this page no longer has is ignored", await lang({ device: ["zh-TW"], store: { "botdle.lang": "xx" } }) === "zh-Hant" && await lang({ device: ["zh-TW"], store: { "botdle.lang": "toString" } }) === "zh-Hant");
+check("?lang= in the address comes first and is not kept", await lang({ device: ["zh-TW"], store: { "botdle.lang": "zh-Hant" }, href: "https://example.com/?lang=en" }) === "en" && store["botdle.lang"] === "zh-Hant");
+check("blocked storage doesn't stop the page", await lang({ device: ["zh-TW"], blocked: true }) === "zh-Hant");
+
+// --- switching, plurals, times
+let m = await open({ device: ["zh-TW"], href: "https://example.com/?lang=en&x=1" });
+let told = 0; m.onLang(() => told++);
+m.setLang("zh-Hant");
+check("picking a language keeps it, tells the page and takes ?lang= out of the address", m.lang === "zh-Hant" && store["botdle.lang"] === "zh-Hant" && told === 1 && href === "https://example.com/?x=1" && document.documentElement.lang === "zh-Hant", href);
+m.setLang("en");
+check("one and many", m.t("ago.hours", { n: 1 }) === "1 hour ago" && m.t("ago.hours", { n: 2 }) === "2 hours ago" && m.t("bot.revoke.done", { n: 0 }).includes("0 unfinished messages"));
+check("a value with { } or $ in it stays as it is", m.t("save.failed", { why: "{n} $& $1" }) === "Not saved: {n} $& $1");
+const noon = new Date(2026, 0, 5, 15, 4, 9);
+device = ["en-US"]; const us = m.time(noon); device = ["en-GB"]; const gb = m.time(noon); device = ["ja-JP"]; const jp = m.time(noon);
+check("English times follow the device's region", /^3:04\sPM$/.test(us) && gb === "15:04" && jp === us, `${us} ${gb} ${jp}`);
+m.setLang("");
+check("following the device again", m.lang === "en" && !("botdle.lang" in store));
+
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);

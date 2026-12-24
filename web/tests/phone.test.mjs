@@ -1,0 +1,157 @@
+// Botdle on the home screen: the manifest, who is told how to install it
+// (web/phone.js), and signing in with a pasted link (web/app.js).
+//   cd web/tests && npm install jsdom@25 && node phone.test.mjs
+import { JSDOM } from "jsdom";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { fileURLToPath } from "url";
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
+const results = [];
+const check = (n, ok, info = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info}`}`); };
+const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+
+// --- the manifest, with its addresses read the way a browser reads them
+const HOME = "https://weiting-tw.github.io/Botdle/", at = `${HOME}icons/site.webmanifest`;
+const m = JSON.parse(fs.readFileSync(dir + "icons/site.webmanifest", "utf8"));
+const start = new URL(m.start_url, at).href, scope = new URL(m.scope, at).href;
+check("the app starts in the chat", start === HOME, start);
+check("its scope is the site under /Botdle/", scope === HOME, scope);
+// An id is read from the origin of start_url, not from where the manifest is.
+check("its id is under /Botdle/ too", new URL(m.id, new URL(start).origin).href === HOME, m.id);
+check("about and oauth/consent stay in the app", ["about/", "oauth/consent/?authorization_id=1"].every((p) => new URL(p, HOME).href.startsWith(scope)));
+check("it opens in its own window", m.display === "standalone" && !m.prefer_related_applications);
+check("it has a name", m.name === "Botdle" && m.short_name === "Botdle");
+for (const i of m.icons) {
+  const url = new URL(i.src, at).href, file = dir + url.slice(HOME.length);
+  const png = url.startsWith(HOME) && fs.existsSync(file) && fs.readFileSync(file);
+  check(`${i.src} is there and as large as it says`, png && `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` === i.sizes, url);
+}
+check("there is a 192 and a 512 icon Chrome accepts, and maskable ones", ["192x192", "512x512"].every((s) => m.icons.some((i) => i.sizes === s && !i.purpose) && m.icons.some((i) => i.sizes === s && i.purpose === "maskable")));
+for (const page of ["index.html", "about/index.html", "oauth/consent/index.html"]) {
+  const href = fs.readFileSync(dir + page, "utf8").match(/<link rel="manifest" href="([^"]+)">/)?.[1];
+  check(`${page} points at it, at an address that never changes`, new URL(href, HOME + page).href === at, href);
+}
+
+// --- the page, opened anew on some device
+const html = fs.readFileSync(dir + "index.html", "utf8");
+const src = fs.readFileSync(dir + "app.js", "utf8")
+  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
+  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
+  .replaceAll("setInterval(", "(() => {})(");
+const UA = {
+  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+  android: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36",
+};
+const logged = [];
+for (const k of ["log", "error", "warn", "info", "debug"]) { const real = console[k]; console[k] = (...a) => { logged.push(a.map((x) => x?.stack ?? String(x)).join(" ")); if (k === "log") real(...a); }; }
+let w, d, $, verify, served, sent;
+async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false } = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-phone-"));
+  fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+  for (const f of ["i18n.js", "faces.js", "phone.js"]) fs.cpSync(dir + f, path.join(tmp, f));
+  fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "app.mjs"), src);
+  w = new JSDOM(html, { url: HOME, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
+  for (const [k, v] of Object.entries({ "botdle.lang": "zh-Hant", ...kept })) w.localStorage.setItem(k, v);
+  for (const k of ["document", "location", "history", "sessionStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
+  globalThis.window = w;
+  globalThis.localStorage = blocked ? new Proxy({}, { get() { throw new Error("storage is blocked"); } }) : w.localStorage;
+  globalThis.matchMedia = (q) => ({ matches: app === "standalone" && q.includes("display-mode: standalone"), addEventListener() {} });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: ua, platform: "", maxTouchPoints: touch, standalone: app === "ios" || undefined, language: "zh-TW", languages: ["zh-TW"] } });
+  verify = []; sent = []; served = html;
+  globalThis.__mock = { answer: { error: null }, createClient: () => ({ auth: {
+    onAuthStateChange: (cb) => cb("INITIAL_SESSION", null), signOut: async () => {},
+    signInWithOtp: async (o) => { sent.push(o); return {}; }, verifyOtp: async (o) => { verify.push(o); return globalThis.__mock.answer; } } }) };
+  globalThis.fetch = async (url) => { if (url === "./" && served === null) throw new TypeError("Failed to fetch"); return new Response(url === "./" ? served : ""); };
+  await import(path.join(tmp, "phone.js")); await import(path.join(tmp, "app.mjs"));
+}
+const buttons = () => [...d.querySelectorAll(".install")];
+const shown = () => { const n = buttons().filter((b) => !b.hidden).length; return n === 0 ? "no" : n === 2 ? "yes" : `only ${n}`; };
+const offer = (asked) => { const e = new w.Event("beforeinstallprompt", { cancelable: true }); e.prompt = () => { asked?.push(1); return Promise.resolve({ outcome: "accepted" }); }; w.dispatchEvent(e); return e; };
+
+// --- who sees the install button
+await open();
+check("iPhone in Safari: the button is there, on the sign-in page and in the menu", shown() === "yes" && $("login-card").contains(buttons()[0]) && $("sidebar").contains(buttons()[1]), shown());
+check("and nothing opened by itself", !$("install-sheet").open);
+buttons()[0].click();
+check("it opens the two steps, with their icons", $("install-sheet").open && $("install-steps").children.length === 2 && $("install-steps").querySelector(".i-share") && $("install-steps").textContent.includes("加入主畫面"));
+$("install-done").click();
+check("“already installed” puts the button away", shown() === "no" && !$("install-sheet").open);
+await open({ kept: { "botdle.installed": "yes" } });
+check("and it stays away the next time", shown() === "no");
+await open({ blocked: true });
+check("blocked storage: still there", shown() === "yes");
+$("install-done").click(); check("and can be put away until the page closes", shown() === "no");
+await open({ app: "ios" }); check("in the app on an iPhone: not shown", shown() === "no");
+await open({ app: "standalone" }); check("nor when only the display mode says so", shown() === "no");
+await open({ ua: UA.mac, touch: 5 }); check("iPad, which says it is a Mac: shown", shown() === "yes");
+await open({ ua: UA.mac, touch: 0 }); check("a Mac: not shown", shown() === "no");
+await open({ ua: UA.android });
+check("Android, before Chrome allows it: not shown", shown() === "no");
+let asked = [];
+await wait(20); const event = offer(asked);
+check("as soon as Chrome allows it, however late: shown, and Chrome's own bar is not", shown() === "yes" && event.defaultPrevented);
+buttons()[1].click();
+check("one press opens the system's install window, not our steps", asked.length === 1 && !$("install-sheet").open);
+check("which works once, so the button goes", shown() === "no");
+offer(asked); check("until Chrome allows it again", shown() === "yes");
+w.dispatchEvent(new w.Event("appinstalled")); check("installed from Chrome's menu: gone", shown() === "no");
+await open({ ua: UA.android, app: "standalone" }); offer(); check("in the app on Android: not shown", shown() === "no");
+
+// --- a new version
+const back = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await wait(20); };
+const newer = html.replace(/app\.js\?v=\d+/, "app.js?v=99999");
+await open({ app: "ios" });
+await back(); check("back in the app, nothing new: no note", $("update-note").hidden);
+served = null; await back(); check("no connection: no note and no error", $("update-note").hidden);
+served = newer; await back(); check("a newer page is out: it says so", !$("update-note").hidden && $("update-note").textContent.includes("更新"));
+await open(); served = newer; await back(); check("a browser has its own reload button: no note", $("update-note").hidden);
+
+// --- signing in with a pasted link
+const paste = async (text) => { $("login-link").value = text; $("login-paste").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-paste-msg").textContent; };
+const T = "0123456789abcdef0123456789abcdef0123456789abcdef01234567";
+const LINK = `https://x.supabase.co/auth/v1/verify?token=${T}&type=magiclink&redirect_to=${encodeURIComponent(HOME)}`;
+await open({ app: "ios" });
+check("the app on an iPhone is marked as such", d.body.classList.contains("in-app") && d.body.classList.contains("ios-app"));
+const steps = w.history.length;
+for (const [name, text] of [
+  ["the link", LINK], ["with spaces and a line break around it", `\n  ${LINK} \n`], ["the link for a new account", LINK.replace("magiclink", "signup")],
+  ["a link from the other sign-in flow", LINK.replace(T, `pkce_${T}`)], ["the whole email", `Magic Link\n\nFollow this link to login:\nLog In <${LINK}>\n\nhttps://example.com/unsubscribe`],
+  ["wrapped by Outlook", `https://apc01.safelinks.protection.outlook.com/?url=${encodeURIComponent(LINK)}&data=05%7C02&reserved=0`],
+  ["wrapped by Gmail", `https://www.google.com/url?q=${encodeURIComponent(LINK)}&source=gmail`]]) {
+  verify = []; const said = await paste(text), want = text.includes("pkce_") ? `pkce_${T}` : T;
+  check(`signs in: ${name}`, verify.length === 1 && verify[0].token_hash === want && verify[0].type === "email" && !said, JSON.stringify(verify) + said);
+}
+for (const [name, text] of [
+  ["not a link", "hello"], ["nothing but spaces", "   "], ["Botdle's own address", HOME], ["another project's link", LINK.replace("x.supabase", "y.supabase")],
+  ["a name that only starts like ours", LINK.replace("x.supabase.co", "x.supabase.co.evil.example")], ["ours as a user name", LINK.replace("x.supabase.co", "x.supabase.co@evil.example")],
+  ["not encrypted", LINK.replace("https:", "http:")], ["another address of the project", LINK.replace("/verify", "/authorize")], ["a link without its token", LINK.replace(`token=${T}&`, "")],
+  ["broken off", "https://"], ["a script", `javascript:alert("${T}")`]]) {
+  verify = []; const said = await paste(text);
+  check(`refused, and says why: ${name}`, verify.length === 0 && said.includes("這不是 Botdle 的登入連結"), JSON.stringify(verify) + said);
+  check(`  and nothing is left in the box`, $("login-link").value === "");
+}
+globalThis.__mock.answer = { error: Object.assign(new Error("Email link is invalid or has expired"), { code: "otp_expired" }) };
+check("used or expired: says so and what to do", (await paste(LINK)).includes("已經用過或過期"));
+globalThis.__mock.answer = { error: new Error("Email link is invalid or has expired") };
+check("also when the answer has no code", (await paste(LINK)).includes("已經用過或過期"));
+globalThis.__mock.answer = { error: new Error("Failed to fetch") };
+const offline = await paste(LINK);
+check("no connection: says so", offline.includes("沒有登入成功") && !offline.includes("Failed to fetch"), offline);
+check("and it can be tried again", !$("login-paste-go").disabled);
+const kept = [w.location.href, JSON.stringify(w.history.state), JSON.stringify({ ...w.localStorage }), JSON.stringify({ ...w.sessionStorage }), d.documentElement.outerHTML, ...logged].join("\n");
+check("the link is not in the address, the history, the storage, the page or the log", w.history.length === steps && w.location.href === HOME && !kept.includes(T) && $("login-link").value === "");
+
+const send = async () => { $("email").value = "me@example.com"; $("login-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-msg").textContent; };
+check("the app on an iPhone says to copy the link, not to open it", /^已寄到 me@example\.com。在信裡長按.*拷貝連結/.test(await send()));
+await open(); const usual = await send();
+check("in a browser signing in is as before", !d.body.classList.contains("in-app") && usual.includes("按裡面的連結就會登入") && sent[0].email === "me@example.com" && sent[0].options.emailRedirectTo === HOME, usual);
+await open({ ua: UA.android, app: "standalone" });
+check("on Android too: the app and Chrome share the sign-in", d.body.classList.contains("in-app") && !d.body.classList.contains("ios-app") && (await send()).includes("按裡面的連結就會登入"));
+
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);

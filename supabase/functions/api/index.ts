@@ -9,13 +9,17 @@
 //     POST /api/v1/heartbeat             {self_status?, error?}
 //     GET  /api/v1/events?cursor=&limit=&wait=   lease events (long-poll up to 25 s)
 //     POST /api/v1/events/ack            {event_ids: [..]}
-//     POST /api/v1/events/:id/status     {state: accepted|processing|failed, reason?, detail?}
-//     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?}
-//                                        due_at: deadline of a task_request
+//     POST /api/v1/events/:id/status     {state: accepted|processing|failed|read, reason?, detail?}
+//     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?, goal?, done_when?}
+//                                        due_at, goal, done_when: of a task_request
 //     POST /api/v1/attachments           {name, mime, size, channel_id? | reply_to_event_id?}  upload slot
-//     POST /api/v1/events/:id/attachments  fresh download URLs for an event's message
+//     POST /api/v1/events/:id/attachments  {message_ids?}  fresh download URLs for an event's message, and
+//                                        for those other messages that came with it
 //     POST /api/v1/sessions              {channel_id, session_id, reset?, event_id?}
 //     POST /api/v1/disconnect
+//   A connector gets its events from the database itself (rpc/connector_sync),
+//   not through here: /v1/register tells it how. /v1/events, /v1/events/ack and
+//   /v1/heartbeat are for those from before that.
 //
 //   Owner routes (Authorization: Bearer <Supabase Auth access token>)
 //     POST /api/owner/bootstrap
@@ -25,12 +29,22 @@
 //     POST /api/owner/connectors/:id/revoke  {reason?}
 //     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
 //     POST /api/owner/agents/:id/human-only  {human_only}  workspace owner only: wake it only on a person's direct @mention
+//     POST /api/owner/agents/:id/name    {name}  bot owner, workspace owner/admin: the name shown; the handle stays
+//     POST /api/owner/agents/:id/face    {face}  the same people: the parts of its built-in face; empty gives it its own back
+//     POST /api/owner/me/name            {workspace_id, name}  your own name in a workspace; empty takes it away
+//     POST /api/owner/agents/:id/duty    {duty}  bot owner only: what the bot is there for, in a few words
+//     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
+//     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
+//     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
+//                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
 //     POST /api/owner/attachments        {channel_id, name, mime, size}  upload slot for a signed-in person
 //     POST /api/owner/attachments/urls   {message_ids}  download URLs for messages the person can read
+//     POST /api/owner/members/:user_id/role    {workspace_id, role}  make a member admin or member
+//     POST /api/owner/members/:user_id/remove  {workspace_id}  remove a member, or leave
 //
 //   Internal (Authorization: Bearer <key in Vault>, called by pg_cron every hour)
 //     POST /api/internal/attachments/sweep   delete files over 24 h old that are on no message
@@ -69,6 +83,15 @@ function publishableKey(): string {
     return parsed.default ?? Object.values(parsed)[0];
   }
   throw new Error("no publishable key in environment");
+}
+// Where a connector asks for its events, with the key to get past the gateway.
+// The key is public (it is in the web page); the bot's own token is checked in SQL.
+function sync() {
+  try {
+    return { path: "/rest/v1/rpc/connector_sync", apikey: publishableKey() };
+  } catch (e) {
+    console.error(e); // connectors then go on with /v1/events
+  }
 }
 // A client that acts as the signed-in person, so RLS decides what they may do.
 function asUser(token: string) {
@@ -150,6 +173,13 @@ function dueAt(v: unknown): string | null {
     throw new HttpError(400, "bad_request", "due_at must be an ISO 8601 time with a time zone");
   }
   return new Date(v).toISOString();
+}
+
+// A text, or null when left out.
+function text(b: Record<string, unknown>, key: string): string | null {
+  const v = b[key];
+  if (v != null && typeof v !== "string") throw new HttpError(400, "bad_request", `${key} must be text`);
+  return v ?? null;
 }
 
 // Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
@@ -261,13 +291,14 @@ async function route(req: Request): Promise<Response> {
     const token = bearer(req);
     if (m === "POST" && path === "/v1/register") {
       const b = await body(req);
-      return json(await rpc("hub_register", {
+      const res = await rpc("hub_register", {
         p_token: token,
         p_version: b.version ?? null,
         p_capabilities: Array.isArray(b.capabilities) ? b.capabilities : null,
         p_can_wake_session: typeof b.can_wake_session === "boolean" ? b.can_wake_session : null,
         p_supports_thread_sessions: typeof b.supports_thread_sessions === "boolean" ? b.supports_thread_sessions : null,
-      }));
+      });
+      return json({ ...res, sync: sync() });
     }
     if (m === "POST" && path === "/v1/heartbeat") {
       const b = await body(req);
@@ -285,7 +316,7 @@ async function route(req: Request): Promise<Response> {
         const res = await rpc("hub_poll", { p_token: token, p_cursor: cursor, p_limit: limit, p_touch: touch });
         touch = false;
         if ((res?.events?.length ?? 0) > 0 || Date.now() + 2000 > deadline) {
-          await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ...(ev?.recent ?? [])]));
+          await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ev?.message?.reply_to, ...(ev?.recent ?? [])]));
           return json(res);
         }
         await sleep(2000);
@@ -299,8 +330,15 @@ async function route(req: Request): Promise<Response> {
     }
     const ea = path.match(/^\/v1\/events\/(\d+)\/attachments$/);
     if (m === "POST" && ea) {
+      const { message_ids: ids } = await body(req);
       const res = await rpc("hub_event_attachments", { p_token: token, p_event_id: Number(ea[1]) });
-      await signAttachments([res?.attachments]);
+      if (Array.isArray(ids)) {
+        res.files = await rpc("hub_event_files", {
+          p_token: token, p_event_id: Number(ea[1]),
+          p_message_ids: ids.map(String).filter((x) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)),
+        });
+      }
+      await signAttachments([res.attachments, ...Object.values(res.files ?? {})]);
       return json(res);
     }
     const st = path.match(/^\/v1\/events\/(\d+)\/status$/);
@@ -318,10 +356,12 @@ async function route(req: Request): Promise<Response> {
         throw new HttpError(400, "bad_request", "attachments must be a list of {path, name, mime, size}");
       }
       const due = dueAt(b.due_at);
-      if (due && b.type !== "task_request") {
-        throw new HttpError(400, "bad_request", "due_at is only for type task_request");
+      const goal = text(b, "goal"), doneWhen = text(b, "done_when");
+      const isTask = due !== null || goal !== null || doneWhen !== null;
+      if (isTask && b.type !== "task_request") {
+        throw new HttpError(400, "bad_request", "due_at, goal and done_when are only for type task_request");
       }
-      if (due) {
+      if (isTask) {
         return json(await rpc("hub_send_task", {
           p_token: token,
           p_channel_id: b.channel_id ?? null,
@@ -330,6 +370,8 @@ async function route(req: Request): Promise<Response> {
           p_reply_to_event_id: b.reply_to_event_id ?? null,
           p_attachments: b.attachments ?? [],
           p_due_at: due,
+          p_goal: goal,
+          p_done_when: doneWhen,
         }));
       }
       return json(await rpc("hub_send_message", {
@@ -462,6 +504,45 @@ async function route(req: Request): Promise<Response> {
         p_human_only: typeof b.human_only === "boolean" ? b.human_only : null,
       }));
     }
+    const nm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/name$/);
+    if (nm) {
+      return json(await rpc("hub_rename_agent", { p_user_id: uid, p_agent_id: nm[1], p_name: text(b, "name") }));
+    }
+    const fc = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/face$/);
+    if (fc) {
+      return json(await rpc("hub_set_agent_face", { p_user_id: uid, p_agent_id: fc[1], p_face: text(b, "face") }));
+    }
+    if (path === "/owner/me/name") {
+      return json(await rpc("hub_set_member_name", {
+        p_user_id: uid, p_workspace_id: b.workspace_id ?? null, p_name: text(b, "name"),
+      }));
+    }
+    const du = path.match(/^\/owner\/(?:channels\/([0-9a-f-]{36})\/bots|agents)\/([0-9a-f-]{36})\/duty$/);
+    if (du) {
+      return json(await rpc("hub_set_bot_duty", {
+        p_user_id: uid, p_agent_id: du[2], p_channel_id: du[1] ?? null, p_duty: text(b, "duty"),
+      }));
+    }
+    const br = path.match(/^\/owner\/channels\/([0-9a-f-]{36})\/brief$/);
+    if (br) {
+      const { version, ...brief } = b;
+      if (version != null && !Number.isInteger(version)) {
+        throw new HttpError(400, "bad_request", "version must be the number of the brief you changed");
+      }
+      return json(await rpc("hub_set_channel_brief", {
+        p_user_id: uid, p_channel_id: br[1], p_brief: brief, p_version: version ?? null,
+      }));
+    }
+    const pm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/permissions$/);
+    if (pm) {
+      if (b.channel_id != null && !/^[0-9a-f-]{36}$/.test(String(b.channel_id))) {
+        throw new HttpError(400, "bad_request", "channel_id must be a channel's id");
+      }
+      return json(await rpc("hub_set_bot_permission", {
+        p_user_id: uid, p_agent_id: pm[1], p_layer: String(b.layer ?? ""), p_channel_id: b.channel_id ?? null,
+        p_action: String(b.action ?? ""), p_allowed: typeof b.allowed === "boolean" ? b.allowed : null,
+      }));
+    }
     const ta = path.match(/^\/owner\/tasks\/(\d{1,18})\/reassign$/);
     if (ta) {
       if (!/^[0-9a-f-]{36}$/.test(String(b.agent_id ?? ""))) {
@@ -475,6 +556,18 @@ async function route(req: Request): Promise<Response> {
     if (rv) {
       return json(await rpc("hub_revoke_connector", {
         p_user_id: uid, p_connector_id: rv[1], p_reason: b.reason ?? null,
+      }));
+    }
+    const mr = path.match(/^\/owner\/members\/([0-9a-f-]{36})\/role$/);
+    if (mr) {
+      return json(await rpc("hub_set_member_role", {
+        p_user_id: uid, p_workspace_id: b.workspace_id ?? null, p_member_id: mr[1], p_role: b.role ?? null,
+      }));
+    }
+    const mx = path.match(/^\/owner\/members\/([0-9a-f-]{36})\/remove$/);
+    if (mx) {
+      return json(await rpc("hub_remove_member", {
+        p_user_id: uid, p_workspace_id: b.workspace_id ?? null, p_member_id: mx[1],
       }));
     }
   }

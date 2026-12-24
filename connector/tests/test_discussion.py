@@ -3,7 +3,9 @@
     python3 connector/tests/test_discussion.py
 """
 import importlib.util
+import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -26,12 +28,12 @@ BOTS = [{"handle": "echo", "display_name": "Echo", "you": False, "online": True}
         {"handle": "jobs", "display_name": "Jobs", "you": False, "online": False}]
 
 
-def ev(text, hop=0, sender=None, recent=None, bots=BOTS, hop_limit=5, session_id=None):
+def ev(text, hop=0, sender=None, recent=None, bots=BOTS, hop_limit=5, session_id=None, reply_to=None):
     ch = dict(GENERAL, bots=bots, hop_limit=hop_limit)
     return botdle.Event({"event_id": 1, "attempt": 1, "channel": ch, "session_id": session_id,
                          "you": {"handle": "hermes", "display_name": "Hermes"},
                          "recent": recent or [],
-                         "message": {"id": "m1", "body": text, "hop": hop,
+                         "message": {"id": "m1", "body": text, "hop": hop, "reply_to": reply_to,
                                      "sender": sender or {"kind": "human", "display_name": "owner"}}})
 
 
@@ -71,8 +73,21 @@ def main():
 
     old = botdle.Event({"event_id": 1, "attempt": 1, "channel": GENERAL, "session_id": None,
                         "message": {"id": "m1", "body": "hi", "hop": 0, "sender": {"kind": "human"}}})
-    check("older hub without context still works", old.bots == [] and old.recent == [] and old.hop_limit == 5
+    check("older hub without context still works", old.reply_to is None and old.bots == [] and old.recent == [] and old.hop_limit == 5
           and botdle.channel_context(old, True) == "")
+
+    # --- a person replied to a message (hub 2026-12-23+)
+    plan = {"id": "m0", "body": "週五上線\n先問 @jobs", "truncated": True, "sender": {"kind": "agent", "agent_handle": "hermes"},
+            "attachments": [{"path": "w/c/plan.png", "name": "plan.png", "mime": "image/png", "size": 9}]}
+    ctx = botdle.channel_context(ev("@hermes 為什麼？", bots=[BOTS[1]], reply_to=plan), first_turn=False)
+    check("a reply shows the message it answers, with @ neutralised",
+          "這則訊息是回覆" in ctx and "@hermes（bot）：週五上線 先問 ＠jobs…" in ctx, ctx)
+    check("and names that message's files", "plan.png" in ctx, ctx)
+    e = ev("@hermes 為什麼？", reply_to=plan)
+    check("the files of the message it answers can be downloaded", [a.name for a in e.recent_attachments] == ["plan.png"]
+          and e.recent_attachments[0].sender.get("agent_handle") == "hermes")
+    e = ev("@hermes 為什麼？", reply_to=plan, recent=[dict(plan)])
+    check("but not twice when it is among the missed messages too", len(e.recent_attachments) == 1, e.recent_attachments)
 
     # --- Hermes prompt
     p = botdle.hermes_prompt(ev("@hermes 跟 jobs 討論午餐"), first_turn=True)
@@ -135,6 +150,65 @@ def main():
           and not (Path(tmp) / "cfg" / "drop.json").exists() and st2.token == "bdl_mocktoken",
           r.stdout[-300:] + r.stderr[-300:])
     srv2.shutdown()
+
+    # Losing the connection does not waste the code. Each hub call tries three times by itself.
+    st3 = State(auto_approve=True)
+    srv3, url3 = serve(st3)
+    st3.pair_calls = ["cut"] * 4
+    r = run_bot(env, "pair", "--profile", "n1", "--name", "N", "--hub", url3)
+    check("pair goes on waiting when the connection drops, with the same code",
+          r.returncode == 0 and r.stdout.count("連線中斷") == 1 and st3.pair_starts == 1 and (Path(tmp) / "cfg" / "n1.json").exists(),
+          r.stdout[-300:] + r.stderr[-300:])
+    waiting = Path(tmp) / "cfg" / "n2.pending.json"
+
+    def leave(left):  # a code from before, approved meanwhile
+        st3.pairings["bdd_left"] = {"status": "approved"}
+        waiting.write_text(json.dumps({"hub": url3, "device_code": "bdd_left", "user_code": "BCDF-GHJK", "name": "N",
+                                       "capabilities": [], "interval": 0.2, "expires_at": time.time() + left}))
+
+    for how in (("--finish",), ("--name", "N")):
+        leave(200)
+        st3.pair_calls = ["cut"] * 3
+        r = run_bot(env, "pair", "--profile", "n2", *how, "--hub", url3)
+        check(f"pair {how[0]} without a connection says so and keeps the code (exit 1)",
+              r.returncode == 1 and "連不上 hub" in r.stdout and "Traceback" not in r.stderr and waiting.exists(), r.stdout[-200:] + r.stderr[-300:])
+    r = run_bot(env, "pair", "--profile", "n2", "--finish", "--hub", url3)
+    check("the next try gets the credential with it", r.returncode == 0 and (Path(tmp) / "cfg" / "n2.json").exists(), r.stdout[-300:])
+    leave(-28)
+    st3.pairings["bdd_left"]["status"] = "pending"
+    st3.pair_calls = [None] + ["cut"] * 3
+    r = run_bot(env, "pair", "--profile", "n2", "--name", "N", "--hub", url3)
+    check("time runs out while there is no connection: the code is kept, it may be approved (exit 1)",
+          r.returncode == 1 and "配對碼還留著" in r.stdout and waiting.exists(), r.stdout[-300:] + r.stderr[-300:])
+    leave(-29)
+    st3.pairings["bdd_left"]["status"] = "pending"
+    r = run_bot(env, "pair", "--profile", "n2", "--name", "N", "--hub", url3)
+    check("time runs out with a connection: expired, the code is gone (exit 2)",
+          r.returncode == 2 and "已過期" in r.stdout and not waiting.exists(), r.stdout[-300:] + r.stderr[-300:])
+    for status in ("expired", "cancelled"):
+        leave(200)
+        st3.pairings["bdd_left"]["status"] = status
+        r = run_bot(env, "pair", "--profile", "n2", "--finish", "--hub", url3)
+        check(f"a code that is {status} is not tried again (exit 2)", r.returncode == 2 and not waiting.exists(), r.stdout[-200:])
+    leave(200)
+    st3.pairings["bdd_left"]["status"] = "pending"
+    st3.pair_calls = [None, "error", "cut"]
+    r = run_bot(env, "pair", "--profile", "n2", "--name", "N", "--hub", url3)
+    check("an error the hub answers with is shown, not waited out",
+          r.returncode == 1 and "500 internal" in r.stderr and st3.pair_calls == ["cut"], r.stdout[-200:] + r.stderr[-300:])
+    leave(200)
+    st3.pairings["bdd_left"]["status"] = "pending"
+    st3.pair_calls = []
+    p = subprocess.Popen([sys.executable, "-I", "-u", str(BOT), "pair", "--profile", "n2", "--name", "N", "--hub", url3],
+                         env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         # a shell that runs the tests in the background has Ctrl+C turned off
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
+    p.stdout.readline(); time.sleep(1.5)
+    srv3.shutdown(); srv3.server_close()
+    p.send_signal(signal.SIGINT)
+    out, err = p.communicate(timeout=60)
+    check("Ctrl+C without a connection: cancelled, no traceback (exit 130)",
+          p.returncode == 130 and "已取消配對" in out and "Traceback" not in err and not waiting.exists(), out[-200:] + err[-300:])
 
     # run --once: handle what is waiting, then exit without going offline
     e1 = st.post_human("@echo first")
