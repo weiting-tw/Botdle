@@ -70,7 +70,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { background: var(--accent-press); }
 button.danger { color: var(--bad); }
 button.primary.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
-button:disabled { opacity: .55; cursor: default; }
+button:disabled, button.ask-update[aria-disabled="true"] { opacity: .55; cursor: default; }
 button.wide { width: 100%; min-height: 50px; font-size: 16px; }
 .icon-btn { display: grid; place-items: center; width: 44px; padding: 0; border: 0; background: none; flex: none; }
 .link-btn { border: 0; background: none; color: var(--accent); padding: 0 4px; }
@@ -580,6 +580,10 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .face .piece { position: absolute; left: 50%; top: 50%; width: calc(var(--s) * .13); height: calc(var(--s) * .13); margin: calc(var(--s) * -.065); border-radius: 28%; background: var(--c); pointer-events: none; }
 .status-box button.wide { margin-top: 10px; }
 .fix { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); font-size: 14px; }
+.fix.update > *, .self > * { margin: 0; min-width: 0; }
+.fix .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.self { display: grid; gap: 10px; }
+details.self { display: block; } details.self > .self { margin-top: 10px; }
 /* A command and its copy button, side by side. */
 .cmd { display: flex; align-items: stretch; gap: 8px; }
 .cmd code { flex: 1; min-width: 0; padding: 9px 12px; background: var(--paper); border-radius: 10px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
