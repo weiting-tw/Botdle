@@ -3260,10 +3260,12 @@ const outFailed = (out) => el("div", { class: "out-failed" }, el("p", {}, t("sen
 // A phone can leave a request hanging. Sending it again does no harm, so it is not waited for forever.
 const within = (ms, request) => Promise.race([request, new Promise((_, no) => { setTimeout(() => no(new Error("Failed to fetch")), ms); })]);
 const waits = (out) => S.session?.user.id === out.me && S.outbox.includes(out); // not signed out meanwhile, nor shown by a read
-let line = Promise.resolve(); // one after the other, so they arrive in the order they were sent
+// A file gets a minute, and longer the bigger it is: 100 KB a second is a slow phone.
+const uploadTime = (f) => 60000 + f.size / 100;
+const queues = new Map(); // by channel: one after the other, so they arrive in the order they were sent
 function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
-  line = line.then(() => carry(out)).catch(console.error);
+  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
 }
 async function carry(out) {
   if (!waits(out)) return;
@@ -3274,11 +3276,11 @@ async function carry(out) {
     while (out.uploaded.length < n) {
       const f = out.files[out.uploaded.length];
       out.doing = { i: out.uploaded.length + 1, n }; renderMessages();
-      const slot = await hub("/owner/attachments", { channel_id: out.channel_id, name: f.name, mime: f.type, size: f.size });
+      const slot = await within(30000, hub("/owner/attachments", { channel_id: out.channel_id, name: f.name, mime: f.type, size: f.size }));
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
-      const { error } = await sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime });
+      const { error } = await within(uploadTime(f), sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }));
       if (error) throw error;
       if (!waits(out)) return;
       out.uploaded.push(slot.attachment);

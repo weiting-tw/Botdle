@@ -24,7 +24,7 @@ const T = {
   messages: [{ id: "first", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: "hi", created_at: new Date(Date.now() - 60000).toISOString(), hop: 1, reply_to_id: null, attachments: [], meta: {}, idempotency_key: null }],
 };
 const inserts = [], slots = [];
-let uploadError = null, offline = false;
+let uploadError = null, offline = false, stuckUpload = false, stuckSlot = false;
 // How the next message goes. store: does it reach the database; answer: what the page is told, and when.
 let next = [];
 const lost = () => new Error("Failed to fetch"); // supabase-js gives no code when there was no answer
@@ -48,10 +48,11 @@ let authCb; const heard = {};
 globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
   channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {},
-  storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: uploadError }) }) },
+  storage: { from: () => ({ uploadToSignedUrl: async () => { if (stuckUpload) await new Promise(() => {}); return { error: uploadError }; } }) },
 }) };
 globalThis.fetch = async (url, { body }) => {
   if (!url.endsWith("/attachments")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) };
+  if (stuckSlot) await new Promise(() => {});
   const f = JSON.parse(body); slots.push(f.name);
   return { ok: true, json: async () => ({ path: `p${slots.length}`, token: "t", attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } }) };
 };
@@ -60,7 +61,7 @@ for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("within(30000,", "within(700,").replace("setInterval(", "(() => {})("));
+  .replaceAll("within(30000,", "within(700,").replace("60000 + f.size", "700 + f.size").replace("setInterval(", "(() => {})("));
 localStorage.setItem("botdle.lang", "zh-Hant");
 await import(path.join(tmp, "app.mjs"));
 const ME = { access_token: "jwt", user: { id: U, email: "me@example.com" } };
@@ -73,7 +74,7 @@ const click = (name) => [...w.document.querySelectorAll("#channels button")].fin
 const go = async (name) => { click(name); await wait(); };
 const type = (text) => { $("body").value = text; $("body").dispatchEvent(new Event("input", { bubbles: true })); };
 const submit = async () => { $("composer").dispatchEvent(new Event("submit", { cancelable: true })); await wait(); };
-const pick = (name) => { Object.defineProperty($("attach-input"), "files", { configurable: true, value: [new File(["abc"], name, { type: "application/pdf" })] }); $("attach-input").dispatchEvent(new Event("change")); };
+const pick = (name, size = 3) => { Object.defineProperty($("attach-input"), "files", { configurable: true, value: [new File(["a".repeat(size)], name, { type: "application/pdf" })] }); $("attach-input").dispatchEvent(new Event("change")); };
 const files = () => [...w.document.querySelectorAll("#attach-list .tile")].map((n) => n.title).join();
 const box = () => JSON.stringify([$("body").value, files(), $("reply-to").textContent]);
 
@@ -184,6 +185,25 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   await setLang("zh-Hant"); await wait();
   await press("在 general 送", "重送"); await go("dev"); await go("general"); await wait(300);
   check("sent while another channel was open: there on return, once", real("在 general 送"), show("在 general 送"));
+}
+// ---- an upload that hangs ----
+{
+  stuckUpload = true; pick("stuck.pdf"); await say("上傳卡住"); await say("同頻道的下一則");
+  await go("dev"); await say("別的頻道照送"); await wait(200);
+  check("an upload that hangs holds up no other channel", real("別的頻道照送"), show("別的頻道照送"));
+  await go("general");
+  check("the next one in its own channel waits its turn", one("上傳卡住")?.textContent.includes("上傳") && !keys("同頻道的下一則").length, show("同頻道的下一則"));
+  await wait(700);
+  check("after a while it is not sent, with a way to send it again, and the next one goes", one("上傳卡住")?.classList.contains("failed") && one("上傳卡住").textContent.includes("重送") && real("同頻道的下一則"), `${show("上傳卡住")} / ${show("同頻道的下一則")}`);
+  pick("big.pdf", 60000); await say("大檔"); await wait(840);
+  check("a big file gets longer", !one("大檔")?.classList.contains("failed"), show("大檔"));
+  await wait(700);
+  check("but not for ever", one("大檔")?.classList.contains("failed"), show("大檔"));
+  stuckUpload = false; await press("上傳卡住", "重送"); await press("大檔", "重送"); await wait(400);
+  check("sent again, both arrive once with their file", real("上傳卡住") && real("大檔") && inserts.at(-1).attachments.length === 1, `${show("上傳卡住")} / ${show("大檔")}`);
+  stuckSlot = true; pick("slot.pdf"); await say("位置卡住"); await wait(900); stuckSlot = false;
+  check("nor is the place for a file waited for without end", one("位置卡住")?.classList.contains("failed"), show("位置卡住"));
+  await press("位置卡住", "重送"); await wait(300);
 }
 check("nothing was written twice", new Set(T.messages.map((m) => m.idempotency_key)).size === T.messages.length);
 // ---- signing out ----
