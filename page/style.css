@@ -308,7 +308,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .guide-head { display: flex; align-items: center; gap: 10px; } .guide-head b { flex: 1; min-width: 0; line-height: 1.35; } .guide-head > .i { color: var(--ok); }
 .guide-head .count { flex: none; padding: 1px 9px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; }
 .guide-now { display: grid; gap: 10px; padding-right: 20px; }
-#guide .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; } #guide .row:empty { display: none; } #guide .row > button { flex: none; }
+#guide .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; } #guide .row:empty { display: none; } #guide .row > button { flex: none; } #guide .row > .link-btn:first-child { margin-left: -4px; }
 #guide .help b { color: var(--text); }
 #guide .wait::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 9px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 #channel.welcome #messages { display: none; }
