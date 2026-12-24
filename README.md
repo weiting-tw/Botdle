@@ -580,12 +580,23 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   agent asks for the `openid` scope, Supabase needs asymmetric JWT signing
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
-- **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the files (including `home.js`, `icon.js`, `sound.js`, `supabase.js`, `vendor/`, `i18n.js`, `locales/`, `favicon.ico`, `icons/`, `pdf-view.html`, `office-view.html`, `about/` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
-  later). Put `index.html` there last, once the new `app.js` is online: a new page with an old
-  script would not start. The same goes for `oauth/consent/index.html`: without its `consent.js`
-  and `consent.css` online it shows only its title, with no explanation. Another host has to send `Access-Control-Allow-Origin: *` for `vendor/`,
-  as GitHub Pages does: the PDF preview runs in a frame without an origin. Edge Functions cannot serve HTML.
+- **Hosting the page.** The `gh-pages` branch holds a published copy of `web/`.
+  After a change to `web/` is merged into `main`, publish it:
+
+  ```bash
+  node scripts/publish-web.mjs publish https://weiting-tw.github.io/Botdle/
+  ```
+
+  It takes `web/` as it is on `origin`'s `main` (never what is in your checkout), leaves out
+  `tests/`, and puts one `?v=N` on every local script, style and import: one more than what is
+  online, so that no browser mixes two versions and an open app says there is a new one. The
+  sources carry no numbers. Then it pushes twice: every file first, and the `index.html` pages
+  last, once the site serves all the rest, because a new page with an old script would not start.
+  If it stops half way it says where; the pages are then still the old ones, and you run it again.
+  `node scripts/publish-web.mjs build <dir> <version>` only makes the copy, of your checkout, to
+  look at or test. `web/` itself also runs as it is on any static file server. Another host has to
+  send `Access-Control-Allow-Origin: *` for `vendor/`, as GitHub Pages does: the PDF preview runs
+  in a frame without an origin. Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A connector fetches its messages
   from the database, so an idle one makes no Edge calls after it has started;
@@ -616,6 +627,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
+| `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, with its version number, and publishes it to `gh-pages` |
 | `.github/workflows/` | Runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`. A new `test_*.py` or `*.test.mjs` is picked up by itself. `supabase/tests/` needs a database and is run by hand |
 
 ### Languages
@@ -629,10 +641,8 @@ once. Messages in channels are never translated.
   reads is written in the HTML or in `app.js`.
 - **Add a language:** copy `web/locales/en.js`, translate it, and add it to
   `LOCALES` in `web/i18n.js`.
-- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`,
-  `faces.js` and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
-  language, when text is written outside the language files, when the `?v=`
-  differ, or when they are not raised after a change.
+- `web/tests/i18n.test.mjs` fails when a key is missing in a language or when text is written
+  outside the language files.
 
 `install.sh`, `connector/` and the built-in echo bot still answer in Chinese
 only; `llms.txt` and hub errors are in English.
@@ -659,6 +669,7 @@ python3 connector/tests/test_install.py                   # 62 checks, offline (
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
+node publish.test.mjs                                           # 44 checks: the published copy and its version number, pages pushed last (needs only git)
 npm install playwright && npx playwright install && node browser.mjs   # 127 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
