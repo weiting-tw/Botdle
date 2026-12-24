@@ -148,6 +148,19 @@ class Worker:
     def load(self, saved):
         self.channel = e2e.Channel.load(self.me, saved)
 
+    def not_unpacked(self, calls):
+        """What each call raises when `me` is all that create_identity() returned, with the private keys in it."""
+        self.me = e2e.create_identity(self.me.contact["id"], "person")
+        found = []
+        for op, args in calls:
+            try:
+                getattr(self, op)(**args)
+                found.append(None)
+            except Exception as e:
+                keeps = any(x is self.me for x in vars(e).values()) or getattr(e, "obj", None) is self.me
+                found.append([type(e).__name__, str(e), keeps])
+        return found
+
     def together(self, calls):
         """Runs every call in its own thread, all released at the same moment."""
         results, gate = [None] * len(calls), threading.Barrier(len(calls))

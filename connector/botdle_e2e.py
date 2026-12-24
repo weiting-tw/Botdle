@@ -394,6 +394,12 @@ class Identity:
         _fail("unwrap_failed")
 
 
+def _check_identity(identity: Any) -> None:
+    """Whoever forgets to unpack create_identity() would get an AttributeError that holds the private keys."""
+    if not isinstance(identity, Identity):
+        raise TypeError("this is not an Identity")
+
+
 def create_identity(id: str, kind: str, device: Optional[str] = None) -> tuple[Identity, dict]:
     """(identity, secret). `secret` holds the private keys: store or back it up, then drop it."""
     secret = {name: _secret_pair(ec.generate_private_key(ec.SECP256R1())) for name in ("enc", "sig")}
@@ -502,6 +508,7 @@ def _parse_backup_body(data: bytes, user: str) -> dict:
 # ---------------------------------------------------------------------------
 def seal_state(identity: Identity, state: dict) -> dict:
     """`state` is {"version", "pins": {ref: fingerprint}, "channels": [{"channel", "epoch", "grant"}]}."""
+    _check_identity(identity)
     state = _fields(state, ("version", "pins", "channels"))
     _check_state_version(state["version"])
     _check_pins(state["pins"])
@@ -521,6 +528,7 @@ def seal_state(identity: Identity, state: dict) -> dict:
 
 def open_state(identity: Identity, blob: dict, known_version: int = 0) -> dict:
     """The state as given to seal_state. `known_version` is the newest one this device has seen."""
+    _check_identity(identity)
     _need(type(known_version) is int)
     _check_version(blob)
     blob = _fields(blob, ("v", "sealed", "s"))
@@ -816,6 +824,7 @@ class Channel:
     """
 
     def __init__(self, identity: Identity, anchor: dict, pins: Optional[dict], seen: Optional[list]):
+        _check_identity(identity)
         self._lock = threading.RLock()
         self._me = identity
         self._anchor = _check_anchor(anchor)    # the only grant that is accepted as the first one
@@ -841,6 +850,7 @@ class Channel:
     @classmethod
     def create(cls, identity: Identity, channel: str, roster: list, pins: Optional[dict]) -> "Channel":
         """A new channel. Its first grant is `pending` until accept() gets it back."""
+        _check_identity(identity)
         _check_id(channel)
         pins = {} if pins is None else pins
         _check_pins(pins)
@@ -1206,6 +1216,7 @@ class Channel:
     @classmethod
     def load(cls, identity: Identity, saved: dict) -> "Channel":
         """The channel save() described. Raises if the chain, a wrap or a key does not fit."""
+        _check_identity(identity)
         _check_version(saved)
         saved = _fields(saved, SAVED_FIELDS)
         _need(isinstance(saved["epochs"], list) and type(saved["latest"]) is int)

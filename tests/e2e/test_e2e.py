@@ -511,6 +511,15 @@ class Rules(Receiver):
         quiet("history, other key", "accept_history", delivery=grant.to(bob.ref, w=None),
               history=self.alice.history(grant, bob.contact, key=needles["enc"]))
 
+    def test_wrong_identity_is_not_kept_in_the_error(self):
+        """AttributeError holds the object that was asked, and here that has the private keys in it. Python only."""
+        pair, alice = self.manager(), self.alice
+        _, w = pair.workers
+        calls = [("seal_state", {"state": {"version": 1, "pins": {}, "channels": []}}), ("open_state", {"blob": alice.state_blob(self.STATE)}),
+                 ("create", {"channel": CHANNEL, "roster": self.roster, "pins": self.pins}), ("join", {"code": self.g[1].code, "pins": {}}),
+                 ("load", {"saved": w.save()})]
+        self.assertEqual(w.not_unpacked(calls=calls), [["TypeError", "this is not an Identity", False]] * len(calls))
+
     def test_every_backup_is_new(self):
         for w in Pair(self, self.bob).workers:
             one, two = [w.create_backup(id=self.bob.id, secret=self.bob.secret) for _ in range(2)]

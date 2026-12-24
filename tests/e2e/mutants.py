@@ -906,6 +906,11 @@ PY = [
     ("test_refusals_show_no_secret", '        refused = e.code\n', '        _fail("recovery_failed" if e.code == "bad_key" else e.code)\n'),
     ("test_only_own_signature_makes_a_state", '    except InvalidSignature:\n        pass\n', '    except InvalidSignature:\n        _fail("bad_signature")\n'),
     ("test_channel_code_refusals", '    except E2EError:\n        raw = b""', '    except E2EError:\n        _fail("bad_channel_code")'),
+    ("test_wrong_identity_is_not_kept_in_the_error", '        _check_identity(identity)\n        self._lock = threading.RLock()\n        self._me = identity\n', '        self._lock = threading.RLock()\n        self._me = identity\n'),
+    ("test_wrong_identity_is_not_kept_in_the_error", 'until accept() gets it back."""\n        _check_identity(identity)\n', 'until accept() gets it back."""\n'),
+    ("test_wrong_identity_is_not_kept_in_the_error", 'Raises if the chain, a wrap or a key does not fit."""\n        _check_identity(identity)\n', 'Raises if the chain, a wrap or a key does not fit."""\n'),
+    ("test_wrong_identity_is_not_kept_in_the_error", '    _check_identity(identity)\n    state = _fields(', '    state = _fields('),
+    ("test_wrong_identity_is_not_kept_in_the_error", '    _check_identity(identity)\n    _need(type(known', '    _need(type(known'),
 ]
 
 STORE = [
