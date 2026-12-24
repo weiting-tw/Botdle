@@ -189,10 +189,10 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
 // ---- an upload that hangs ----
 {
   stuckUpload = true; pick("stuck.pdf"); await say("上傳卡住"); await say("同頻道的下一則");
+  check("the next one in its own channel waits its turn", one("上傳卡住")?.textContent.includes("上傳") && !keys("同頻道的下一則").length, show("同頻道的下一則"));
   await go("dev"); await say("別的頻道照送"); await wait(200);
   check("an upload that hangs holds up no other channel", real("別的頻道照送"), show("別的頻道照送"));
   await go("general");
-  check("the next one in its own channel waits its turn", one("上傳卡住")?.textContent.includes("上傳") && !keys("同頻道的下一則").length, show("同頻道的下一則"));
   await wait(700);
   check("after a while it is not sent, with a way to send it again, and the next one goes", one("上傳卡住")?.classList.contains("failed") && one("上傳卡住").textContent.includes("重送") && real("同頻道的下一則"), `${show("上傳卡住")} / ${show("同頻道的下一則")}`);
   pick("big.pdf", 60000); await say("大檔"); await wait(840);
