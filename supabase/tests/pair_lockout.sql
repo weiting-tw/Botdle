@@ -45,8 +45,10 @@ language sql as $$
 $$;
 
 create function pg_temp.misses(u uuid) returns bigint
-language sql as $$
-  select count(*) from public.audit_log where actor_user_id = u and action = 'pairing.code_miss';
+language plpgsql as $$
+begin
+  return (select count(*) from private.pair_code_misses where user_id = u);
+end;
 $$;
 
 create function pg_temp.old_misses(u uuid, n integer, age interval) returns void
@@ -86,11 +88,13 @@ begin
   canc := 'select public.hub_pair_cancel(%1$L, %2$L, null)';
 
   -- 1. Every wrong lookup is answered "not found" and is still on record
-  --    after the request ends.
+  --    after the request ends, so the next one is refused.
   for i in 1..10 loop
     r := pg_temp.call(format(look, u, wrong));
     assert r.code = 'P0002', format('wrong lookup %s: %s', i, r);
   end loop;
+  r := pg_temp.call(format(look, u, wrong));
+  assert r.code = '54000', 'the 11th wrong code must be refused, got ' || r::text;
   n := pg_temp.misses(u);
   assert n = 10, '10 wrong codes must leave 10 rows, got ' || n;
 
@@ -114,14 +118,14 @@ begin
   assert public.hub_pair_token(r.body->>'connect_code')->>'status' = 'ok', 'and its code works';
 
   -- 4. A machine cancelling with its device code is neither counted nor blocked.
-  n := (select count(*) from public.audit_log where action = 'pairing.code_miss');
+  n := (select count(*) from private.pair_code_misses);
   for i in 1..11 loop
     r := pg_temp.call('select public.hub_pair_cancel(null, null, ''bdd_nope'')');
     assert r.body = '{"cancelled": false}', 'unknown device code: ' || r::text;
   end loop;
   r := pg_temp.call(format('select public.hub_pair_cancel(null, null, %L)', ps->>'device_code'));
   assert r.body = '{"cancelled": true}' and (pg_temp.row_of(ps)).status = 'cancelled', 'cancel by device code: ' || r::text;
-  assert n = (select count(*) from public.audit_log where action = 'pairing.code_miss'), 'device codes are not counted';
+  assert n = (select count(*) from private.pair_code_misses), 'device codes are not counted';
 
   -- 5. Someone else is not affected by u's lockout. The exact answers, one row
   --    per miss, and one budget over the three calls.
@@ -175,14 +179,16 @@ begin
   r := pg_temp.call(format(look, nine, ps->>'user_code'));
   assert r.raised and r.code = '54000' and r.message = too_many, 'after the tenth miss: ' || r::text;
 
-  -- 8. Deleting the workspace that holds the audit rows does not start the
-  --    count again, before or after making a new one.
+  -- 8. Admins of the user's workspaces are not told, and deleting a workspace
+  --    does not start the count again, before or after making a new one.
+  assert not exists (select 1 from public.audit_log where action = 'pairing.code_miss'),
+    'a wrong code is in no workspace''s audit log';
   perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
   set local role authenticated;
   delete from public.workspaces where owner_id = u;
   reset role;
   perform set_config('request.jwt.claims', '', true);
-  assert pg_temp.misses(u) = 0, 'the audit rows went with the workspace';
+  assert not exists (select 1 from public.workspaces where owner_id = u), 'the workspace is gone';
   r := pg_temp.call(format(look, u, ps->>'user_code'));
   assert r.raised and r.code = '54000', 'after deleting the workspace: ' || r::text;
   perform public.hub_bootstrap(u);

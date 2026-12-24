@@ -110,10 +110,10 @@ class User:
         for _ in range(10):
             self.miss()
 
-    def check_misses_kept(self, label):
-        st, rows = self.rest(f"audit_log?action=eq.pairing.code_miss&actor_user_id=eq.{self.id}&select=id")
-        n = len(rows) if st == 200 else None
-        check(f"{label}: audit_log keeps exactly 10 misses", n == 10, (st, n if st == 200 else rows))
+    def check_not_in_audit_log(self, label):
+        st, rows = self.rest("audit_log?select=action")
+        check(f"{label}: the workspace's audit log is readable and has no wrong codes",
+              st == 200 and rows and all(r["action"] != "pairing.code_miss" for r in rows), (st, rows))
 
 
 def wrong_code_shape():
@@ -142,7 +142,7 @@ def lockout():
     check("the code is still live for another user", st == 200, (st, raw))
     st, r = token_of(device)
     check("the connector still waits for approval", st == 200 and r == {"status": "authorization_pending"}, (st, r))
-    u.check_misses_kept("after the lockout")
+    u.check_not_in_audit_log("after the lockout")
 
 
 def shared_budget():
@@ -154,7 +154,6 @@ def shared_budget():
     for action in ("lookup", "approve", "cancel"):
         st, r = u.miss(action)
         check(f"shared budget spent: {action} is 429", st == 429 and r == LOCKED, (st, r))
-    u.check_misses_kept("mixed routes")
 
 
 def parallel():
@@ -174,7 +173,6 @@ def parallel():
     got = sorted(s for s, _ in out)
     check(f"{n} parallel wrong codes over the three routes: all but 10 are 429",
           len(got) == n and got.count(429) == n - 10 and set(got) <= {200, 404, 429}, got)
-    u.check_misses_kept("parallel")
 
 
 def new_workspace():

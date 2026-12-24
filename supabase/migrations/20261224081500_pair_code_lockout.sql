@@ -13,9 +13,10 @@
 -- by the `code` in that body, and needs no change. The refusal itself still
 -- raises: it has nothing to keep.
 
--- The misses that count. Not audit_log: its rows go with their workspace, and
--- an owner can delete theirs and get a new one, which would start the count
--- again. A user's older rows are deleted with their next miss.
+-- One row per wrong code. Not in audit_log: a wrong code belongs to no
+-- workspace, so admins of one the user is in should not see it, and those rows
+-- go with their workspace, so deleting it would start the count again. A
+-- user's older rows are deleted with their next miss.
 create table private.pair_code_misses (
   user_id uuid not null references auth.users (id) on delete cascade,
   at timestamptz not null default now()
@@ -55,26 +56,15 @@ begin
 end;
 $$;
 
--- Keeps one miss: counted, and in the audit log of the workspace the user
--- joined first. The caller must return, not raise, or it is rolled back.
+-- Keeps one miss. The caller must return, not raise, or it is rolled back.
 create function private.hub_pair_miss(p_user_id uuid)
 returns void
-language plpgsql
+language sql
 volatile
 set search_path = ''
 as $$
-declare
-  ws_id uuid;
-begin
   delete from private.pair_code_misses where user_id = p_user_id and at <= now() - interval '10 minutes';
   insert into private.pair_code_misses (user_id) values (p_user_id);
-  select m.workspace_id into ws_id from public.workspace_members m
-   where m.user_id = p_user_id order by m.created_at limit 1;
-  if ws_id is not null then
-    perform private.hub_audit(ws_id, 'human', p_user_id, null, null,
-      'pairing.code_miss', null, null, '{}'::jsonb);
-  end if;
-end;
 $$;
 
 revoke all on function
