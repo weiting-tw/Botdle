@@ -1,4 +1,4 @@
--- Checks for 20261224121500_bot_faces.sql: who can put a bot's face together, which
+-- Checks for 20261224120040_bot_faces.sql: who can put a bot's face together, which
 -- texts are refused, and what everyone reads afterwards.
 -- Runs in one transaction that is rolled back. Every check prints PASS or FAIL;
 -- the last line is "FACES PASSED: n checks", or psql exits non-zero.
