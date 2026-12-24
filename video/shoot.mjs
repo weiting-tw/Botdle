@@ -12,7 +12,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { SHOTS } from "./shots.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const out = resolve(process.argv[2] ?? "stills");
@@ -31,15 +30,21 @@ await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1560, height: 760 }, locale: "zh-TW" });
-  const ready = (title) => page.waitForFunction((t) => document.title === t, title, { timeout: 120000 });
-  await page.goto(`${base}stage.html#0`);
-  for (const [i, { name }] of SHOTS.entries()) {
-    await page.evaluate((n) => { location.hash = n; }, i);
-    await ready(`ready ${i} ${name}`);
-    await page.screenshot({ path: join(out, `${name}.png`) });
+  const ready = (title) => page.waitForFunction((t) => document.title.startsWith(t), title, { timeout: 120000 });
+  let taken = 0;
+  for (const part of ["shots", "strips"]) {
+    await page.goto(`${base}stage.html?part=${part}#0`);
+    for (let i = 0, count = 1; i < count; i++) {
+      if (i) await page.evaluate((n) => { location.hash = n; }, i);
+      await ready(`ready ${i} `);
+      const [, , name, , all] = (await page.title()).split(" ");
+      count = Number(all); taken++;
+      await page.screenshot({ path: join(out, `${name}.png`) });
+      if (i === count - 1) await page.evaluate((n) => { location.hash = n; }, count);
+    }
+    await ready("metrics");
+    await writeFile(join(out, part === "shots" ? "metrics.json" : "strips.json"), await page.locator("#metrics").textContent());
   }
-  await page.evaluate((n) => { location.hash = n; }, SHOTS.length);
-  await writeFile(join(out, "metrics.json"), await page.locator("#metrics").textContent());
 
   await page.setViewportSize({ width: 1080, height: 960 });
   for (let i = 0, count = 1; i < count; i++) {
@@ -48,7 +53,7 @@ try {
     count = Number((await page.title()).split(" of ")[1]);
     await page.screenshot({ path: join(out, `card${i}.png`) });
   }
-  console.log(`${SHOTS.length} stills in ${out}`);
+  console.log(`${taken} pictures in ${out}`);
 } finally {
   await browser.close();
   server.close();

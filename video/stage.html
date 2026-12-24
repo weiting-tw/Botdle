@@ -72,7 +72,7 @@ async function act(f, [what, sel, text]) {
 const box = (n) => { if (!n) return null; const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 10) / 10); };
 function layer() {
   const all = document.createElement("div");
-  all.className = "still"; all.ariaHidden = "true";
+  all.className = "still"; all.setAttribute("aria-hidden", "true");
   document.body.append(all);
   return all;
 }
@@ -111,8 +111,9 @@ async function watch(strip) {
   const f = frame(layer(), W, H, "");
   await load(f, strip);
   const w = f.contentWindow, d = f.contentDocument, looks = [], moves = [];
-  let start = null, n = 0;
-  const now = () => { const t = performance.now(); start ??= t; return t - start; };
+  let start = null, n = 0, turn = null;
+  // What happens in one go has one time.
+  const now = () => { if (turn === null) { turn = performance.now(); setTimeout(() => { turn = null; }); } start ??= turn; return turn - start; };
   const look = () => looks.push({ at: now(), scroll: d.querySelector("#messages").scrollTop, html: slim(d, d.querySelector(strip.of)) });
   if (strip.go) {
     const animate = w.Element.prototype.animate;

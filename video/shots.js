@@ -56,9 +56,9 @@ const news = [{ name: "scout", on: "plan", data: 2, id: "m2" }, { name: "coder",
 const wake = { on: "joined", data: 7, do: [...asked, ["set", { joined: true }]], go: ["refresh"], of: "#connect-status .face" };
 const roll = { on: "rolled", data: 7, do: dressing, go: ["press", ".dress-any"], from: 0 };
 export const STRIPS = [
-  { ...wake, name: "wake-1", from: 0, ms: 300, fps: 30, pad: [132, 60, 40, 60] },
+  { ...wake, name: "wake-1", from: 0, ms: 300, fps: 30, pad: [132, 150, 40, 60] },
   { ...wake, name: "wake-2", from: 300, ms: 700, fps: 30, pad: [44, 42, 44, 42] },
-  { ...roll, name: "roll-face", of: ".dress-stage .face", ms: 1340, fps: 30, pad: [20, 26, 20, 8] },
+  { ...roll, name: "roll-face", of: ".dress-stage .face", ms: 1340, fps: 30, pad: [20, 36, 20, 8] },
   { ...roll, name: "roll-die", of: ".die", ms: 540, fps: 30, pad: [10, 14, 10, 8] },
   ...news.map((n) => ({ name: `hop-${n.name}`, on: n.on, data: n.data, do: [["set", { data: n.data + 1 }]], go: ["refresh"], of: `#messages li[data-id="${n.id}"] .avatar .face`,
     from: 330, ms: 900, fps: 30, hold: 2200, pad: [6, 12, 4, 4] })),
