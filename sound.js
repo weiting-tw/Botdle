@@ -4,12 +4,14 @@
 //
 // The sound is calculated here, so there is no file to load and nobody else's
 // recording in it: two short wooden notes going up, E5 and then B5.
-const NOTES = [[659.26, 0, 0.75], [987.77, 0.08, 1]]; // pitch in Hz, when in seconds, how strong
-const LENGTH = 0.3, PEAK = 0.11; // seconds; the loudest sample, where 1 is as loud as it gets (-19 dB)
+const MESSAGE = { notes: [[659.26, 0, 0.75], [987.77, 0.08, 1]], length: 0.3 }; // notes: pitch in Hz, when in seconds, how strong
+// A bot connected for the first time: the same two and one more on top, E6.
+export const JOINED = { notes: [[659.26, 0, 0.7], [987.77, 0.08, 0.85], [1318.51, 0.16, 1]], length: 0.45 };
+const PEAK = 0.11; // the loudest sample, where 1 is as loud as it gets (-19 dB)
 const PARTS = [[1, 1, 0.06], [2, 0.18, 0.035], [4, 0.12, 0.014]]; // times the pitch, how strong, how fast it dies away
-export function notes(rate) {
-  const out = new Float32Array(Math.round(rate * LENGTH));
-  for (const [pitch, at, level] of NOTES) {
+export function notes(rate, tune = MESSAGE) {
+  const out = new Float32Array(Math.round(rate * tune.length));
+  for (const [pitch, at, level] of tune.notes) {
     let turn = 0;
     for (let i = Math.round(at * rate); i < out.length; i++) {
       const s = i / rate - at;
@@ -25,9 +27,10 @@ export function notes(rate) {
 // ---- playing ----
 const OFF = "botdle.sound"; // "off" when it was switched off, on this device
 const AGAIN = 5000; // ms: messages closer together than this make one sound, as when bots talk to each other
+const RISE = 170; // ms: when a bot that wakes up opens its eyes
 let on = true;
 try { on = localStorage.getItem(OFF) !== "off"; } catch { /* storage may be blocked */ }
-let audio = null, tune = null, played = -Infinity;
+let audio = null, tunes = null, played = -Infinity;
 // Browsers allow sound only after the page was pressed or typed in, and a phone
 // can stop it again after a call. So every press makes sure that it is ready.
 function ready() {
@@ -36,27 +39,31 @@ function ready() {
     if (!audio) {
       if (navigator.audioSession) navigator.audioSession.type = "ambient"; // iPhone: don't stop the music
       audio = new AudioContext();
-      const samples = notes(audio.sampleRate);
-      tune = audio.createBuffer(1, samples.length, audio.sampleRate);
-      tune.getChannelData(0).set(samples);
+      const load = (tune) => {
+        const samples = notes(audio.sampleRate, tune), b = audio.createBuffer(1, samples.length, audio.sampleRate);
+        b.getChannelData(0).set(samples);
+        return b;
+      };
+      tunes = { message: load(MESSAGE), joined: load(JOINED) };
     }
     if (audio.state !== "running") audio.resume().catch(() => {});
   } catch { audio = null; } // no sound in this browser
 }
-function start() {
+function start(what) {
   const s = audio.createBufferSource();
-  s.buffer = tune; s.connect(audio.destination); s.start();
+  s.buffer = tunes[what]; s.connect(audio.destination); s.start();
 }
-function play() {
+function play(what = "message") {
   const now = performance.now();
-  if (!on || !audio || now - played < AGAIN) return;
+  if (!on || !audio || (what === "message" && now - played < AGAIN)) return;
   played = now;
-  if (audio.state === "running") start();
-  // Not later than the message it is for.
-  else audio.resume().then(() => { if (on && performance.now() - now < 500) start(); }, () => {});
+  if (audio.state === "running") start(what);
+  // Not later than what it is for.
+  else audio.resume().then(() => { if (on && performance.now() - now < 500) start(what); }, () => {});
 }
 for (const press of ["click", "touchend", "keydown"]) window.addEventListener(press, ready, { capture: true, passive: true });
-window.addEventListener("botdle:message", play);
+window.addEventListener("botdle:message", () => play());
+window.addEventListener("botdle:joined", () => setTimeout(play, RISE, "joined"));
 
 // ---- the switch ----
 const button = document.getElementById("sound");
