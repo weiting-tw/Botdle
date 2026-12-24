@@ -171,14 +171,18 @@ as $$
 $$;
 
 -- What waits for the bot from someone else ends, as in hub_set_human_only. An
--- answer to the bot's own question does not.
+-- answer to the bot's own question does not. In plpgsql, because the reason code
+-- that is new above can't be used yet, and SQL would be checked at once.
 create function private.bot_audience_end(p_agent_id uuid, p_component text)
 returns integer
-language sql
+language plpgsql
 volatile
 security definer
 set search_path = ''
 as $$
+declare
+  n integer;
+begin
   with t as (
     update public.delivery_events d
        set state = 'failed', last_error_code = 'bot_audience',
@@ -193,12 +197,14 @@ as $$
   ), l as (
     insert into public.message_state_log
       (workspace_id, channel_id, message_id, delivery_event_id, connector_id, state, component, attempt, reason_code, detail)
-    select workspace_id, channel_id, message_id, id, connector_id, 'failed', p_component, attempt, 'bot_audience',
+    select workspace_id, channel_id, message_id, id, connector_id, 'failed', p_component::public.lifecycle_component, attempt, 'bot_audience',
            jsonb_build_object('agent_id', agent_id, 'owner_id', private.bot_owner(agent_id))
     from t
     returning 1
   )
-  select count(*)::int from l;
+  select count(*) into n from l;
+  return n;
+end;
 $$;
 
 create function public.hub_set_bot_audience(p_user_id uuid, p_agent_id uuid, p_audience text)
@@ -213,7 +219,7 @@ begin
   if p_audience is null or p_audience not in ('owner', 'members') then
     raise exception 'audience must be owner or members' using errcode = '22023';
   end if;
-  select * into a from public.agents where id = p_agent_id and deleted_at is null for update;
+  select * into a from public.agents where id = p_agent_id and deleted_at is null for no key update; -- messages_dispatch waits for it, a bot's answer doesn't
   if a.id is null or not private.has_workspace_role(p_user_id, a.workspace_id, 'member') then
     raise exception 'bot not found' using errcode = 'P0002';
   end if;
