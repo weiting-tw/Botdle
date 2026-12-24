@@ -29,9 +29,13 @@
 //     POST /api/owner/connectors/:id/revoke  {reason?}
 //     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
 //     POST /api/owner/agents/:id/human-only  {human_only}  workspace owner only: wake it only on a person's direct @mention
+//     POST /api/owner/agents/:id/name    {name}  bot owner, workspace owner/admin: the name shown; the handle stays
+//     POST /api/owner/me/name            {workspace_id, name}  your own name in a workspace; empty takes it away
 //     POST /api/owner/agents/:id/duty    {duty}  bot owner only: what the bot is there for, in a few words
 //     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
 //     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
+//     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
+//                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/approvals          {channel_id, text, approver_ids?, expires_at?, idempotency_key?}  a person asks
 //     POST /api/owner/approvals/:id      how a request stands
@@ -519,6 +523,15 @@ async function route(req: Request): Promise<Response> {
         p_human_only: typeof b.human_only === "boolean" ? b.human_only : null,
       }));
     }
+    const nm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/name$/);
+    if (nm) {
+      return json(await rpc("hub_rename_agent", { p_user_id: uid, p_agent_id: nm[1], p_name: text(b, "name") }));
+    }
+    if (path === "/owner/me/name") {
+      return json(await rpc("hub_set_member_name", {
+        p_user_id: uid, p_workspace_id: b.workspace_id ?? null, p_name: text(b, "name"),
+      }));
+    }
     const du = path.match(/^\/owner\/(?:channels\/([0-9a-f-]{36})\/bots|agents)\/([0-9a-f-]{36})\/duty$/);
     if (du) {
       return json(await rpc("hub_set_bot_duty", {
@@ -533,6 +546,16 @@ async function route(req: Request): Promise<Response> {
       }
       return json(await rpc("hub_set_channel_brief", {
         p_user_id: uid, p_channel_id: br[1], p_brief: brief, p_version: version ?? null,
+      }));
+    }
+    const pm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/permissions$/);
+    if (pm) {
+      if (b.channel_id != null && !/^[0-9a-f-]{36}$/.test(String(b.channel_id))) {
+        throw new HttpError(400, "bad_request", "channel_id must be a channel's id");
+      }
+      return json(await rpc("hub_set_bot_permission", {
+        p_user_id: uid, p_agent_id: pm[1], p_layer: String(b.layer ?? ""), p_channel_id: b.channel_id ?? null,
+        p_action: String(b.action ?? ""), p_allowed: typeof b.allowed === "boolean" ? b.allowed : null,
       }));
     }
     const ta = path.match(/^\/owner\/tasks\/(\d{1,18})\/reassign$/);

@@ -34,6 +34,7 @@ Handler contract (the hook where Hermes or another agent plugs in):
         #     anything else <= 25 MB; the hub refuses programs and installers)
         # ctx.request_approval("exactly what to do")  ask a person first; the decision comes as an event of its own
         # ctx.finish_task(event_id, "result")  answer an earlier task whose event returned None to wait for that
+        # event.may("wake_bots")  what people let this bot do here (also "create_tasks", "attach_files"); the hub checks
         # ctx.task("editor", "write ...", goal=None, done_when=None)  give another bot a task, sent after the reply as a task card
         return "reply text"   # or None for no reply (files attached with ctx.attach still go)
 
@@ -281,6 +282,7 @@ ATTACH_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"
                 ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg",
                 ".wav": "audio/wav", ".flac": "audio/flac", ".pdf": "application/pdf"}
 MAX_FILE = 50 * 1024 * 1024     # the largest file the hub takes, of any type
+MAX_TEXT = 32000                # characters in a message
 
 
 def guess_mime(*names: str) -> str:
@@ -372,7 +374,12 @@ class Event:
     def can_wake_bots(self) -> bool:
         """Whether an @mention in this bot's reply will still wake another bot.
         The reply gets hop = this message's hop + 1; the hub stops at hop_limit."""
-        return self.hop + 1 < self.hop_limit
+        return self.hop + 1 < self.hop_limit and self.may("wake_bots")
+
+    def may(self, action: str) -> bool:
+        """Whether people let this bot do it here: wake_bots, create_tasks or
+        attach_files. Only to know beforehand; the hub checks (hub 2026-12-24+)."""
+        return (self.you.get("permissions") or {}).get(action, True)
 
     def __repr__(self):
         return f"Event({self.id}, #{self.channel.get('name')}, {self.text[:40]!r})"
@@ -495,12 +502,14 @@ Handler = Callable[[Event, Context], Optional[str]]
 
 
 def refusal(message: str) -> str:
-    """The hub's reason for not taking a file, in the words of the reply note."""
+    """The hub's reason for not taking a file or a task, in the words of the reply note."""
     m = re.search(r"over the (\d+) MB limit", message)
     if m:
         return f"超過 {m.group(1)} MB"
     if "programs and installers" in message:
         return "不能傳程式或安裝檔"
+    if message.startswith("bot_permission:"):
+        return "這個 bot 在這裡不能" + ("交任務給其他 bot" if "give tasks" in message else "傳檔案")
     return message
 
 
@@ -603,6 +612,8 @@ def channel_context(event: Event, first_turn: bool) -> str:
             lines.append("[要請其他 bot 接著做、幫忙或一起討論，就在回覆裡 @它的名字，它會馬上被叫醒。"
                          "對方不用再做事就別 @，道謝或說收到也不用，"
                          f"bot 之間最多來回 {event.hop_limit} 輪。]")
+        elif not event.may("wake_bots"):
+            lines.append("[這個 bot 在這裡不能叫醒其他 bot（由人設定，平台會擋），回覆裡的 @ 不會叫醒它們。需要別的 bot 接手，就請頻道裡的人來 @。]")
         else:
             lines.append("[已到 bot 來回的輪數上限，這次回覆裡的 @ 不會再叫醒其他 bot，請直接收尾。]")
     if event.approval:
@@ -773,13 +784,16 @@ def reply_guide(event: "Event", outbox: Optional[str]) -> str:
              "[這裡不是終端機。短的表格（10 列、5 欄以內，例如一天的行程）直接寫在回覆裡，"
              "用下面這種 Markdown 表格，不要用空白對齊，也不要包在 ``` 裡：]\n"
              "| 時間 | 行程 |\n|---|---|\n| 09:30 | 要做的事 |"]
-    if outbox:
+    if outbox and not event.may("attach_files"):
+        lines.append("[這個 bot 在這裡不能傳檔案（由人設定，平台會擋），內容請直接寫在回覆裡。]")
+    elif outbox:
         lines.append("[更長的表格、長的內容，或對方要檔案時，寫成下面這種區塊，會變成附件（"
                      + "、".join(e[1:] for e in TEXT_FILES[:6]) + " 等文字檔，不需要任何工具）：]\n"
                      "```file:檔名.csv\n檔案內容\n```\n"
                      "[檔案內容裡本來就有 ``` 的話，外層改用四個 `。]\n"
                      f"[要傳檔案給對方而它不是文字檔，就在這一輪存進 {outbox} ，會附在你的回覆裡。]")
-        if event.other_bots and event.can_wake_bots:
+    if outbox:
+        if event.other_bots and event.can_wake_bots and event.may("create_tasks"):
             lines.append("[要把一件有成果的事交給另一個 bot，就寫下面這種區塊，頻道裡會多一張任務卡，"
                          "看得到它做完沒有。區塊裡寫清楚要什麼，同一件事不用再 @ 它：]\n"
                          "```task:它的名字\n" + ("目標：一句話\n完成條件：怎樣算做完\n" if event.hub_takes_goals else "") + "要做的事\n```")
@@ -803,9 +817,9 @@ def task_fields(body: str) -> tuple:
 
 def take_blocks(text: str, event: "Event", ctx: "Context") -> str:
     """Move the file and task blocks of a reply into ctx; returns the rest.
-    A block that can't be used (not a text file, no such bot, at the hop limit)
+    A block that can't be used (not a text file, no such bot, at the hop limit, not allowed)
     stays in the text, so nothing the agent wrote is lost."""
-    bots = {b["handle"].lower() for b in event.other_bots} if event.can_wake_bots else set()
+    bots = {b["handle"].lower() for b in event.other_bots} if event.can_wake_bots and event.may("create_tasks") else set()
 
     def take(m) -> str:
         arg, body = m["arg"].strip(), m["body"]
@@ -816,7 +830,7 @@ def take_blocks(text: str, event: "Event", ctx: "Context") -> str:
             ctx.task(handle, *(task_fields(body) if event.hub_takes_goals else (body,)))
             return ""
         name = Attachment({"name": arg}).safe_name
-        if not name.lower().endswith(TEXT_FILES) or not body.strip():
+        if not name.lower().endswith(TEXT_FILES) or not body.strip() or not event.may("attach_files"):
             return m[0]
         try:
             # "x": never over a file the agent wrote itself, nor through a link.
@@ -1077,7 +1091,10 @@ class Connector:
 
     def send_tasks(self, event_id: int, tasks: list):
         """Tasks for other bots, after the reply so that they can read it. Each
-        is a reply to the same event, so the hub counts its rounds as well."""
+        is a reply to the same event, so the hub counts its rounds as well.
+        The reply may say that they were handed over: what the hub refuses is
+        said in the channel, with the text, so that nobody waits for it."""
+        refused = []
         for i, (handle, text, *fields) in enumerate(tasks):
             try:
                 self.hub.call("POST", "/v1/messages", {
@@ -1088,6 +1105,19 @@ class Connector:
                 if e.status == 401:
                     raise
                 self.log(f"事件 {event_id}：交給 @{handle} 的任務沒有送出：{e}")
+                goals = "".join(f"{label}：{f[key]}\n" for f in fields
+                                for key, label in (("goal", "目標"), ("done_when", "完成條件")) if key in f)
+                refused.append(f"沒有交給 ＠{handle}（{refusal(e.message)}）：\n{goals}{text}")
+        if refused:
+            note = no_mentions("（更正：有任務沒有送出。）\n\n" + "\n\n".join(refused))
+            try:
+                self.hub.call("POST", "/v1/messages", {
+                    "reply_to_event_id": event_id, "idempotency_key": f"refused:{event_id}",
+                    "body": note if len(note) <= MAX_TEXT else note[:MAX_TEXT - 1] + "…"})
+            except HubError as e:
+                if e.status == 401:
+                    raise
+                self.log(f"事件 {event_id}：沒送出的任務也沒能在頻道說明：{e}")
 
     def close_unanswered(self, ev: Event, said_so: bool):
         """The bot read the message and doesn't answer. Told nothing, the hub
