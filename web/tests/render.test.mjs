@@ -171,7 +171,7 @@ check("connected bots say to revoke before deleting", sheet("echo").textContent.
 delBtn("never-on").click();
 const asked = d.getElementById("ask-title").textContent + d.getElementById("ask-text").textContent;
 await answer(false);
-check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("訊息會留著") && asked.includes("不能復原") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
+check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("連線碼馬上作廢") && asked.includes("不能復原") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
 delBtn("never-on").click();
 await answer();
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));

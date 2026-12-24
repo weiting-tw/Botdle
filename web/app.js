@@ -634,7 +634,8 @@ function renderBotSheet() {
     a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
     a.plan_pause === "choice" && (person(a.created_by) ? a.created_by : S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
-  if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
+  if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null,
+    neverCame(a) ? el("div", {}, el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete"))) : null));
   const old = live.find(outdated);
   if (old) box.push(el("div", { class: "fix update" },
     el("div", {}, parts("bot.new.text", { version: latestVersion.join(".") })),
@@ -657,7 +658,7 @@ function renderBotSheet() {
   } else { // revoked or never connected: it can be deleted
     manage.append(el("div", { class: "conn" },
       el("span", { class: "muted small" }, t(revokedCount ? "bot.revoked.all" : "bot.never")),
-      el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete"))),
+      revokedCount ? el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete")) : null), // else it is at the top
     el("p", { class: "help" }, t("bot.delete.help")));
   }
   $("bot-body").replaceChildren(...box, manage);
@@ -3427,11 +3428,14 @@ async function resumeBot(a) {
   } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
 
+const neverCame = (a) => !S.connectors.some((c) => c.agent_id === a.id);
+// The hub takes back the connect codes of a bot that is deleted.
 async function deleteBot(a) {
-  if (!await ask(t("bot.delete.ask", { handle: a.handle }), t("bot.delete.text", { handle: a.handle }), t("bot.delete.yes"))) return;
+  if (!await ask(t("bot.delete.ask", { handle: a.handle }), t(neverCame(a) ? "bot.delete.never" : "bot.delete.text", { handle: a.handle }), t("bot.delete.yes"))) return;
   try {
     const r = await hub(`/owner/agents/${a.id}/delete`, {});
     closeSheet("bot-sheet");
+    if (S.connect?.handle === a.handle) connectDone(); // its code is no good any more
     toast(t("bot.delete.done", { handle: r.handle ?? a.handle }));
     refreshSoon(true);
   } catch (err) { toast(t("bot.delete.failed", { why: friendly(err) })); }
@@ -3553,6 +3557,7 @@ function renderConnectStatus() {
   const c = S.connect, box = $("connect-status");
   if (!c) { box.replaceChildren(); $("connect-howto").hidden = false; $("connect-again").hidden = false; addStep(1); return; }
   const agent = S.agents.find((a) => a.handle === c.handle);
+  $("connect-cancel").hidden = !agent || !neverCame(agent); // one that was here before is not taken away
   // A code for an existing bot joins its connector: watch for that connector
   // checking in after the code was made instead of for a new one.
   const since = (t) => t && new Date(t).getTime() >= c.madeAt - 60 * 1000;
@@ -4032,6 +4037,7 @@ $("connect-form").addEventListener("submit", createConnect);
 $("connect-again").addEventListener("click", connectAgain);
 $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidden) connectDone(); else closeSheet("add-sheet"); });
 $("connect-other").addEventListener("click", forgetConnect);
+$("connect-cancel").addEventListener("click", () => { const a = S.agents.find((x) => x.handle === S.connect?.handle); if (a) deleteBot(a); });
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", async () => {
   renderChannelHead(); openSheet("channel-sheet"); loadGuard();
