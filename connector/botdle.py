@@ -57,12 +57,14 @@ never goes on the command line.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import http.client
 import importlib
 import json
 import mimetypes
 import os
+import random
 import re
 import shlex
 import shutil
@@ -274,7 +276,7 @@ def forget_profile(profile: str) -> None:
         except Exception:
             pass
     for p in (CONFIG_DIR / f"{profile}.json", CONFIG_DIR / f"{profile}.pending.json",
-              STATE_DIR / f"{profile}.state.json"):
+              STATE_DIR / f"{profile}.state.json", STATE_DIR / f"{profile}.start.json"):
         if p.exists():
             p.unlink()
 
@@ -635,6 +637,12 @@ def sender_label(sender: dict) -> str:
     if sender.get("kind") == "agent" and sender.get("agent_handle"):
         return f"@{sender['agent_handle']}（bot）"
     return sender.get("display_name") or sender.get("kind") or "someone"
+
+
+def cut(text: str) -> str:
+    """At most what the hub takes in one message."""
+    end = "（太長，後面省略）"
+    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT - len(end)] + end
 
 
 def no_mentions(text: str) -> str:
@@ -1205,7 +1213,12 @@ class Connector:
         self.stop = threading.Event()
         self.busy = threading.Event()
         self.last_contact = 0.0         # time.monotonic() of the last poll or heartbeat
-        self.told_status = "idle"       # the self_status the hub has
+        self.told_status: Optional[str] = "idle"        # the self_status the hub has
+        self.told_capabilities: Optional[list] = None   # and the capabilities
+        self.handle: Optional[str] = None               # this bot's, from the hub
+        self.beat = threading.Lock()    # held during a heartbeat, and by a trial run of an update
+        self.updates: Optional["AutoUpdate"] = None     # set by cmd_run
+        self.trial: Optional[str] = None                # a trial run: where to write its proof
         self.sync = self._usable(self.journal.sync)   # None: everything goes through Edge
         self.renewing = False           # the RPC was lost and has not answered since
         self.renew_at: Optional[float] = None   # when to register through Edge for a new key
@@ -1257,11 +1270,15 @@ class Connector:
 
     # -- contract ---------------------------------------------------------
     def _hello(self) -> dict:
-        return {"version": VERSION, "capabilities": self.capabilities,
+        system = {"darwin": "macos", "win32": "windows", "linux": "linux"}.get(sys.platform, "other")
+        more = self.updates.capabilities() if self.updates else []
+        return {"version": VERSION, "capabilities": [*self.capabilities, f"os:{system}", *more],
                 "can_wake_session": self.can_wake_session, "supports_thread_sessions": False}
 
     def _register_edge(self) -> dict:
-        info = self.hub.call("POST", "/v1/register", self._hello())
+        hello = self._hello()
+        info = self.hub.call("POST", "/v1/register", hello)
+        self.told_capabilities = hello["capabilities"]
         self.journal.bind(info["connector"]["id"])
         self.sync = self._usable(info.get("sync"))
         self.journal.set_sync(self.sync)
@@ -1273,7 +1290,8 @@ class Connector:
         info, backoff = None, 1
         while self.sync and not self.stop.is_set():    # a cached key: no Edge call needed
             try:
-                res = self._rpc({"p_register": self._hello(), "p_poll": False})
+                hello = self._hello()
+                res = self._rpc({"p_register": hello, "p_poll": False})
             except Revoked:
                 raise
             except Exception as e:
@@ -1289,6 +1307,7 @@ class Connector:
                 continue
             if res is not None:
                 info = res["registered"]
+                self.told_capabilities = hello["capabilities"]
                 self.journal.bind(info["connector"]["id"])
             break
         if info is None:
@@ -1296,6 +1315,7 @@ class Connector:
                 return None
             info = self._register_edge()
             self.renew_at = time.monotonic() + 3600 if self.renewing and not self.sync else None
+        self.handle = info["agent"]["handle"]
         chans = ", ".join("#" + c["name"] for c in info.get("channels", [])) or "（尚未加入頻道）"
         self.log(f"已上線：@{info['agent']['handle']}，頻道 {chans}，待處理 {info.get('pending_events', 0)} 則")
         return info
@@ -1331,9 +1351,10 @@ class Connector:
                 continue
             status = "busy" if self.busy.is_set() else "idle"
             try:
-                if self._rpc({"p_self_status": status, "p_poll": False}) is None:
-                    self.hub.call("POST", "/v1/heartbeat", {"self_status": status})
-                self.told_status, self.last_contact = status, time.monotonic()
+                with self.beat:
+                    if self._rpc({"p_self_status": status, "p_poll": False}) is None:
+                        self.hub.call("POST", "/v1/heartbeat", {"self_status": status})
+                    self.told_status, self.last_contact = status, time.monotonic()
             except Revoked:
                 self.stop.set()
             except Exception as e:  # network hiccup: the next poll also counts as a heartbeat
@@ -1358,7 +1379,7 @@ class Connector:
                       {"state": state, "reason": reason, "detail": detail or {}})
 
     def reply(self, event_id: int, text: str, attachments: Optional[list] = None, kind: str = "text") -> dict:
-        body = {"reply_to_event_id": event_id, "body": text, "idempotency_key": f"reply:{event_id}"}
+        body = {"reply_to_event_id": event_id, "body": cut(text), "idempotency_key": f"reply:{event_id}"}
         if kind != "text":
             body["type"] = kind
         if attachments:
@@ -1389,7 +1410,7 @@ class Connector:
             try:
                 self.hub.call("POST", "/v1/messages", {
                     "reply_to_event_id": event_id, "idempotency_key": f"refused:{event_id}",
-                    "body": note if len(note) <= MAX_TEXT else note[:MAX_TEXT - 1] + "…"})
+                    "body": cut(note)})
             except HubError as e:
                 if e.status == 401:
                     raise
@@ -1498,7 +1519,8 @@ class Connector:
             self.report(ev.id, "accepted")
             self.report(ev.id, "processing")
             try:
-                text = self.handler(ev, ctx)
+                asked = self.updates and self.updates.asked(ev)
+                text = self.updates.answer() if asked else self.handler(ev, ctx)
             except HandlerFailure as f:
                 self.report(ev.id, "failed", f.reason, {"message": f.message[:500]})
                 self.log(f"事件 {ev.id} 失敗：{f.reason} {f.message[:200]}")
@@ -1525,6 +1547,27 @@ class Connector:
             ctx.cleanup()
             self.busy.clear()
 
+    def take(self, raw: dict):
+        """process() for a bot that goes on: when the hub refuses this one
+        message (the bot was taken out of the channel meanwhile, the event is
+        gone), only this message is dropped, and reported as failed. An answer
+        without the hub's own error code is not about the message, 401 is
+        Revoked, and 409 is a state of the hub that passes."""
+        try:
+            self.process(raw)
+        except HubError as e:
+            if e.status not in (400, 403, 404) or e.code == "http_error":
+                raise
+            self.log(f"放棄事件 {raw['event_id']}：hub 不收（{e}）")
+            self.journal.finish(raw["event_id"])
+            try:
+                self.report(raw["event_id"], "failed", "permission_denied" if e.status == 403 else "other",
+                            {"message": str(e)[:500]})
+            except Revoked:
+                raise
+            except Exception as x:
+                self.log(f"事件 {raw['event_id']}：也沒能回報失敗（{x}）")
+
     def resume_pending(self):
         """Events ACKed before a crash but not finished: run them again. The
         reply idempotency key makes a second run post nothing new. An event of
@@ -1540,7 +1583,7 @@ class Connector:
                 self.journal.finish(raw["event_id"])
                 continue
             self.log(f"恢復未完成的事件 {raw['event_id']}")
-            self.process(raw)
+            self.take(raw)
 
     def poll(self, wait: Optional[int] = None) -> Optional[dict]:
         """One question to the hub. None: the RPC was just lost, ask again."""
@@ -1619,7 +1662,13 @@ class Connector:
             for raw in self.store(res):
                 if self.stop.is_set():
                     break
-                self.process(raw)
+                self.take(raw)
+            # Not only a poll that brings nothing: messages may keep coming.
+            if self.trial and not self.stop.is_set():
+                Path(self.trial).write_text(VERSION)
+                break
+            if not events and self.updates:
+                self.updates.idle()
             if self.once and not events:
                 break
             if self.interval or synced:
@@ -1725,6 +1774,620 @@ class Connector:
         if nxt != pace:
             self.log(f"{int((time.monotonic() - last_activity) // 60)} 分鐘沒有新訊息，改成每 {nxt:g} 秒問一次")
         return nxt
+
+
+# ---------------------------------------------------------------------------
+# Automatic update
+# ---------------------------------------------------------------------------
+# A bot started with `run` fetches the signed release now and then, checks the
+# signature, tries the new file as itself, puts it in place and goes on as the
+# new version in the same process. Only RELEASE_URL and RELEASE_KEYS decide what
+# is installed: nothing a hub or a message says is used, except that a person's
+# "/update" makes the check happen now.
+RELEASE_URL = "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed"
+# "keytype base64" each, nothing after it; any of them may sign. None: no updates.
+RELEASE_KEYS = (
+    "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBPbHp9EAxfHyiX0vxCFPqoQH/ocYrvA62ZS/IhqRwCfCCNcNYK8y777MXFPRtsV/iHk4LU1a6y9m7cMC04Z0RFQAAAASc3NoOmJvdGRsZS1yZWxlYXNl",
+    "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBI9YcXe+9o8TJnA3+zi9gGL+nA/NqYwjVEnwkiwCptrHlVYWvlKnPGZaVPABIPJKSfbJY3Ff0Cj55PcGvHcfooGw67XOmNGflv2jUQfNZLHHjXRcG/DAZG9/3QGX2ODKew==",
+)
+SSH_KEYGEN = "/usr/bin/ssh-keygen"  # tried before the one in PATH
+FIRST_CHECK = (300, 3600)           # s from the first start to the first check, at random
+CHECK_EVERY = (3 * 3600, 9 * 3600)  # s between checks
+FOLLOW_AFTER = (60, 600)            # s until a bot takes the version another bot here installed
+ASK_EVERY = 600                     # s until a person can have a failed version tried again
+TRIAL_TIME = 180                    # s for a trial run, not counting the time it answers messages
+TRIAL_MAX = 1800                    # s for all of it
+TRIAL_AWAY = 75                     # exit code of one that ended because of the hub, not the version
+SAME_ANSWER = 60                    # s in which another "/update" gets the same answer
+PROVEN_AFTER = 600                  # s a new version has to last
+MAX_RELEASE = 5 * 1024 * 1024
+SIGNATURE_END = b"-----END SSH SIGNATURE-----\n"
+MINE = VERSION.split("/")[1]
+
+# These files are shared by all bots that run this copy of the program.
+PROGRAM = Path(__file__).resolve()
+PREVIOUS = PROGRAM.with_name("botdle.py.old")
+SHARED = PROGRAM.with_name(".auto-update.json")
+
+MANUAL = {"platform": "Windows 上不能自動更新", "clone": "這份程式在 git clone 裡，要用 git 更新",
+          "elsewhere": "這份程式不是安裝指令裝的", "connect": "這個 bot 是用 connect 直接啟動的，要改用 run 啟動才會自動更新",
+          "off": "自動更新是關的", "tool": "這台電腦沒有可以驗章的 ssh-keygen（需要 OpenSSH 8.2 以上）"}
+PROBLEMS = {"start": "試跑沒有成功，所以沒有換上", "crash": "換上後起不來，已經退回上一版", "signature": "發佈檔的簽章不對",
+            "download": "抓不到發佈檔", "write": "程式檔案寫不進去",
+            "timeout": "驗章逾時"}      # only said, never reported: it passes
+INSTALL_LINE = "curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh"      # where no signature can be checked
+UPDATE_LINE = "~/.local/bin/botdle update"
+
+
+def _number(version) -> tuple:
+    """"1.2.3" as numbers to compare; () for anything else, which is older than all."""
+    ok = isinstance(version, str) and re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,6}){2}", version)
+    return tuple(map(int, version.split("."))) if ok else ()
+
+
+def _version_in(program: bytes) -> str:
+    found = re.findall(rb'^VERSION = "botdle-py/([0-9.]+)"$', program, re.M)
+    return found[0].decode() if len(found) == 1 and _number(found[0].decode()) else ""
+
+
+def _in_clone() -> bool:
+    return PROGRAM.parent.name == "connector" and (PROGRAM.parent.parent / ".git").exists()
+
+
+def _shared() -> dict:
+    """What the bots here know about updates. A missing or broken file is empty."""
+    try:
+        d = json.loads(SHARED.read_text())
+    except (OSError, ValueError):
+        d = {}
+    # by_hand: the file that `botdle update` last wants the running bots to go on as.
+    empty = {"off": False, "next_check": 0.0, "asked": 0.0, "etag": "", "latest": "", "download_fails": 0,
+             "problem": {}, "failed": {}, "installed": {}, "by_hand": {}}
+    d = d if isinstance(d, dict) else {}
+    return {k: d[k] if isinstance(d.get(k), (int, float) if isinstance(v, float) else type(v)) else v
+            for k, v in empty.items()}
+
+
+def _current(problem: dict) -> bool:
+    """Whether it still matters: not a problem of the version this is, or of an older one."""
+    version = problem.get("version")
+    return str(problem.get("code")) in PROBLEMS and (version == "" or _number(version) > _number(MINE))
+
+
+@contextlib.contextmanager
+def _update_lock(wait: float = 0):
+    """Held for a whole update and for every write to the shared files. Yields
+    whether this process got it. Other users of the computer can't open the file."""
+    import fcntl        # not on Windows, where nothing gets here
+    with open(os.open(PROGRAM.with_name(".auto-update.lock"), os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+        os.fchmod(f.fileno(), 0o600)
+        end, got = time.monotonic() + wait, False
+        while not got:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                got = True
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    break
+                time.sleep(0.2)
+        yield got
+
+
+def _new_file(data: bytes, mode: int) -> Path:
+    """A complete file next to the program, to run or to move into place."""
+    fd, name = tempfile.mkstemp(prefix=".botdle-", suffix=".py", dir=PROGRAM.parent)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.chmod(name, mode)
+        os.fsync(f.fileno())
+    return Path(name)
+
+
+def _https_only(url: str) -> None:
+    if not url.startswith("https://"):
+        raise urllib.error.URLError("不是 https 的網址")
+
+
+class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _https_only(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _download_release(etag: str) -> tuple:
+    """(bytes, ETag) of the release. HTTPError 304 when it still has `etag`."""
+    _https_only(RELEASE_URL)
+    req = urllib.request.Request(RELEASE_URL, headers={"User-Agent": VERSION, **({"If-None-Match": etag} if etag else {})})
+    with urllib.request.build_opener(_HttpsRedirects()).open(req, timeout=30) as r:
+        raw, size = r.read(MAX_RELEASE + 1), r.headers.get("Content-Length")
+        if len(raw) > MAX_RELEASE or size and int(size) != len(raw):
+            raise ValueError("檔案太大或不完整")
+        return raw, r.headers.get("ETag") or ""
+
+
+def _find_ssh_keygen() -> Optional[str]:
+    """An ssh-keygen that can check signatures; older ones don't know the option -Y."""
+    for exe in (SSH_KEYGEN, shutil.which("ssh-keygen")):
+        try:
+            p = subprocess.run([exe, "-Y", "verify"], stdin=subprocess.DEVNULL, capture_output=True, timeout=30) if exe else None
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if p and not re.search(rb"(unknown|illegal|invalid|unrecognized) option", p.stderr):
+            return exe
+    return None
+
+
+def _signed_program(raw: bytes, ssh_keygen: str) -> Optional[bytes]:
+    """The program in a release file, if one of RELEASE_KEYS signed exactly these bytes."""
+    sig, end, program = raw.partition(SIGNATURE_END)
+    with tempfile.TemporaryDirectory(prefix="botdle-") as d:        # mode 700
+        Path(d, "sig").write_bytes(sig + end)
+        Path(d, "allowed").write_text("".join(f'botdle-release namespaces="botdle-connector" {k}\n' for k in RELEASE_KEYS))
+        p = subprocess.run([ssh_keygen, "-Y", "verify", "-f", f"{d}/allowed", "-I", "botdle-release", "-n", "botdle-connector",
+                            "-s", f"{d}/sig"], input=program, capture_output=True, timeout=60)
+    return program if p.returncode == 0 else None
+
+
+class AutoUpdate:
+    """The updates of one running bot. Everything happens in the thread that
+    polls, while there is no message to answer."""
+
+    def __init__(self, c: Connector, by_connect: bool = False):
+        self.c, self.by_connect = c, by_connect
+        # hermes-service.sh updates its clone from main by itself.
+        self.git = os.environ.get("XPC_SERVICE_NAME") == "app.botdle.hermes"
+        self.on = bool(RELEASE_KEYS) and not self.git
+        self.ssh_keygen = _find_ssh_keygen() if self.on else None
+        self.problem: dict = {}         # one that could not be written to SHARED
+        self.told_none = False          # logged that nothing has been published yet
+        self.quiet_until = 0.0          # time.monotonic(); after an error of the update itself
+        self.follow_at: Optional[float] = None
+        self.by_hand: dict = {}         # the last one in SHARED that this bot has seen
+        self.wanted: Optional[tuple] = None     # (version, program) a person asked for
+        self.said: Optional[tuple] = None       # (time.monotonic(), answer) of the last "/update"
+        self.trying = ""
+        self.starts = STATE_DIR / f"{c.profile}.start.json"
+        self.guard: Optional[dict] = None       # the content of `starts` while this version is unproven
+        self.began = time.monotonic()
+
+    # -- what the hub is told ---------------------------------------------
+    def manual(self, st: dict) -> str:
+        """Why this bot can't update itself, or ""."""
+        folder = PROGRAM.parent
+        if sys.platform == "win32":
+            return "platform"
+        if _in_clone():
+            return "clone"
+        if (folder != (Path.home() / ".botdle").resolve() and not list(folder.glob("run-*.sh"))
+                or Path(sys.argv[0]).resolve() != PROGRAM):
+            return "elsewhere"
+        return "connect" if self.by_connect else "off" if st["off"] else "" if self.ssh_keygen else "tool"
+
+    def capabilities(self) -> list:
+        if not self.on:
+            return ["auto_update:git"] if self.git else []
+        st = _shared()
+        why, p = self.manual(st), self.problem or st["problem"]
+        if why:
+            return ["update_command", f"update_manual:{why}"]
+        if _current(p):
+            return ["update_command", f"update_failed:{p['version']}:{p['code']}"]
+        return ["update_command", "auto_update"]
+
+    # -- a person's "/update" ---------------------------------------------
+    def asked(self, ev: Event) -> bool:
+        me = re.escape(ev.you.get("handle") or self.c.handle or "")
+        text = re.sub(rf"^@{me}\s+", "", ev.text.strip(), flags=re.IGNORECASE)
+        return self.on and text == "/update" and ev.type != "task_request" and ev.sender.get("kind") == "human"
+
+    def answer(self) -> str:
+        """The reply. It names no path: everybody in the channel reads it."""
+        why = self.manual(_shared())
+        if why == "platform":
+            return f"沒有更新：{MANUAL[why]}。請主人在執行這個 bot 的電腦上重新下載 botdle.py，取代舊的，再重新啟動 bot。"
+        if why == "connect":
+            return (f"沒有更新：{MANUAL[why]}。請主人停掉它，再用 `python3 botdle.py run --profile {self.c.profile}` "
+                    "加上原本的選項啟動，不用重新配對。")
+        if why:
+            where, command = {"off": ("", UPDATE_LINE), "clone": ("", "git pull --ff-only"),
+                              "elsewhere": ("、放 botdle.py 的資料夾裡", "python3 botdle.py update")}.get(why, ("", INSTALL_LINE))
+            return (f"沒有更新：{MANUAL[why]}。請主人在執行這個 bot 的電腦上{where}執行：\n`{command}`"
+                    + {"off": "\n要打開自動更新：\n`~/.local/bin/botdle auto-update on`",
+                       "elsewhere": "\n用 connect 啟動的 bot 要停掉，改用 run 啟動才會換上。"}.get(why, ""))
+        if not self.said or time.monotonic() - self.said[0] >= SAME_ANSWER:
+            self.said = (time.monotonic(), self.look())
+        return self.said[1]
+
+    def look(self) -> str:
+        """Check now, for answer(). The update itself waits until this message is
+        finished: a trial run would take it up again."""
+        def owner(why: str, command: str = UPDATE_LINE) -> str:
+            return f"沒有更新：{why}。請主人在執行這個 bot 的電腦上執行：\n`{command}`"
+        try:
+            with _update_lock() as got:
+                if not got:
+                    return "這台電腦正在更新連線程式，完成後會自動換上新版。"
+                st = _shared()
+                code, version, program = self.fetch(st, now=True)
+                if code == "none":
+                    return f"還沒有發佈過可以更新的版本，目前的 {MINE} 照常使用。"
+                if code != "ok":
+                    return (f"沒有更新：{PROBLEMS[code]}。目前的 {MINE} 照常使用"
+                            + ("。請先不要手動更新，並跟發佈連線程式的人確認。" if code == "signature" else
+                               "，之後會自動再試。" + ("請主人看看執行這個 bot 的電腦能不能連到 GitHub。" if code == "download" else "")))
+                if _number(version) <= _number(MINE):
+                    return f"已是最新版（{MINE}）。"
+                here = PROGRAM.read_bytes()
+                if program != here and _number(version) <= _number(_version_in(here)):
+                    return owner(f"電腦上的程式已經是 {_version_in(here)}，但這個 bot 還沒換上")
+                failed = PROBLEMS.get(str(st["failed"].get(version)))
+                if failed and 0 <= time.time() - st["asked"] < ASK_EVERY:
+                    return owner(f"{version} {failed}，10 分鐘內已經再試過一次", "~/.local/bin/botdle auto-update retry")
+                if failed:
+                    st["asked"] = time.time()
+                    _write_private(SHARED, st)
+                self.wanted = (version, program)
+                return f"有 {version}，簽章沒問題，現在更新並重新啟動，綁定不變。" + (f"（上次{failed}，再試一次）" if failed else "")
+        except OSError as e:
+            self.unwritable(e)
+            return owner(PROBLEMS["write"])
+
+    # -- finding and installing a version ---------------------------------
+    def fetch(self, st: dict, now: bool = False) -> tuple:
+        """("ok", version, program) with a good signature, ("same", "", b"") when
+        the release is one that was dealt with, ("none", "", b"") when nothing
+        has been published yet, or the problem's code. Lock held."""
+        # Ask for the whole file again while its version is still to be installed.
+        done = _number(st["latest"]) <= _number(MINE) or st["latest"] in st["failed"]
+        code, version, program, etag = "same", "", b"", ""
+        try:
+            raw, etag = _download_release(st["etag"] if done and not now else "")
+            program = _signed_program(raw, self.ssh_keygen) or b""
+            version = _version_in(program)
+            code = "ok" if version else "signature"
+        except subprocess.TimeoutExpired:
+            code = "timeout"
+            self.c.log(f"自動更新：{PROBLEMS[code]}，之後再試")
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            status = getattr(e, "code", None)
+            if status == 404 and not st["latest"]:      # one that was there before is missed
+                if not (now or self.told_none):
+                    self.told_none = True
+                    self.c.log("自動更新：還沒有發佈過可以更新的版本，之後再看")
+                return "none", "", b""      # says nothing about an earlier problem
+            if status != 304:
+                code = "download"
+                self.c.log(f"自動更新：抓不到發佈檔（{e}）")
+        # One that a person asked for is told to them, and doesn't count.
+        st["download_fails"] = st["download_fails"] + (not now) if code == "download" else 0
+        if code == "ok":
+            st["latest"], st["etag"] = version, etag
+        if code == "signature":
+            self.c.log("自動更新：發佈檔的簽章或版本不對，不安裝")
+            st["problem"] = {"version": "", "code": code}
+        elif st["download_fails"] >= 3:
+            st["problem"] = {"version": "", "code": "download"}
+        elif code not in ("download", "timeout") and st["problem"].get("code") in ("signature", "download", "write"):
+            failed = st["failed"].get(st["latest"])
+            st["problem"] = {"version": st["latest"], "code": failed} if failed else {}
+        _write_private(SHARED, st)
+        return code, version, program
+
+    def idle(self):
+        """Called after every poll that brought nothing."""
+        c = self.c
+        if self.guard and (c.once or time.monotonic() - self.began > PROVEN_AFTER):
+            _write_private(self.starts, dict(self.guard, ok=True))
+            self.guard = None
+        if not self.on:
+            return
+        why = self.manual(_shared())
+        if why:
+            self.wanted = self.said = None
+        # `botdle update` also reaches a bot that doesn't update itself, if it can start again as PROGRAM.
+        if why in ("", "off", "elsewhere", "tool") and not self.by_connect and Path(sys.argv[0]).resolve() == PROGRAM:
+            try:
+                self.step(auto=not why)
+            except Revoked:
+                raise
+            except OSError as e:
+                self.unwritable(e)
+            except Exception as e:      # the bot is worth more than its update
+                c.log(f"自動更新發生錯誤：{e!r}")
+                self.quiet_until = time.monotonic() + random.uniform(*CHECK_EVERY)
+        if c.stop.is_set():
+            return
+        if c._hello()["capabilities"] != c.told_capabilities:
+            try:
+                c.register()
+            except Revoked:
+                raise
+            except Exception as e:
+                c.log(f"重新登記失敗：{e}")
+                return
+        if c.journal.pending:           # left by a trial run
+            c.resume_pending()
+
+    def step(self, auto: bool = True):
+        """Not `auto`: only what `botdle update` asked for."""
+        st, now = _shared(), time.time()
+        # Another bot here went back from the version this one runs.
+        if (MINE in st["failed"] and (auto or st["by_hand"].get("version") == MINE) and not self.c.once
+                and _version_in(PROGRAM.read_bytes()) not in ("", MINE)):
+            self.c.log(f"自動更新：{MINE} 在這台電腦上出過問題，換回電腦上的那一版")
+            self.ended()                # it ran well here
+            self.restart()
+        other = (st["by_hand"] or st["installed"]).get("version")
+        if _number(other) <= _number(MINE) or other in st["failed"] or self.c.once or not (auto or st["by_hand"]):
+            self.follow_at = None       # with --once the next run is the new version anyway
+        elif st["by_hand"] and st["by_hand"] != self.by_hand:       # the owner has just run it: now
+            self.by_hand, self.follow_at, self.quiet_until = st["by_hand"], time.monotonic(), 0.0
+        elif self.follow_at is None:
+            self.follow_at = time.monotonic() + random.uniform(*FOLLOW_AFTER)
+        follow = self.follow_at is not None and time.monotonic() >= self.follow_at
+        if not (self.wanted or time.monotonic() >= self.quiet_until and (follow or auto and self.due(st, now))):
+            return
+        with _update_lock() as got:
+            if not got:                 # another bot here is at it
+                return
+            st, self.problem = _shared(), {}
+            here = PROGRAM.read_bytes()
+            if self.wanted:
+                (version, program), self.wanted, self.said = self.wanted, None, None
+                if program == here or _number(version) > _number(_version_in(here)):
+                    self.install(st, version, program)
+            elif follow:
+                self.follow_at = None
+                # Not a file that somebody put there since.
+                known = st["by_hand"] or st["installed"]
+                if (known.get("version"), known.get("sha256")) == (other, hashlib.sha256(here).hexdigest()):
+                    self.c.log(f"自動更新：這台電腦的程式已換成 {other}，這個 bot 也要換")
+                    self.install(st, other, here)
+            elif auto and self.due(st, now):    # asked again: another bot may have checked meanwhile
+                first = self.due(st, now) == "first"
+                st["next_check"] = now + random.uniform(*(FIRST_CHECK if first else CHECK_EVERY))
+                _write_private(SHARED, st)
+                if first:
+                    return
+                code, version, program = self.fetch(st)
+                if (code == "ok" and version not in st["failed"] and _number(version) > _number(MINE)
+                        and (program == here or _number(version) > _number(_version_in(here)))):
+                    self.install(st, version, program)
+
+    @staticmethod
+    def due(st: dict, now: float) -> str:
+        if not 0 < st["next_check"] <= now + max(*FIRST_CHECK, *CHECK_EVERY):
+            return "first"              # never planned, or by a clock that was wrong
+        return "check" if now >= st["next_check"] else ""
+
+    def install(self, st: dict, version: str, program: bytes):
+        """Try a version as this bot and go on as it. Lock held; `program` is
+        checked, or the file that is there already."""
+        self.trying = version
+        for left in PROGRAM.parent.glob(".botdle-*.py"):
+            left.unlink()
+        here, mode = PROGRAM.read_bytes(), stat.S_IMODE(PROGRAM.stat().st_mode)
+        new = None if program == here else _new_file(program, mode)
+        try:
+            self.c.log(f"自動更新：{MINE} → {version}，開始試跑")
+            works = self.trial(new or PROGRAM, version)
+            if works is None:
+                return
+            if not works:
+                self.c.log(f"自動更新：{version} {PROBLEMS['start']}")
+                # Only a file that an update put there is taken back.
+                ours = st["installed"] == {"version": version, "sha256": hashlib.sha256(here).hexdigest()}
+                if new or not ours or not PREVIOUS.exists():
+                    st.update(failed={**st["failed"], version: "start"}, problem={"version": version, "code": "start"})
+                    _write_private(SHARED, st)
+                else:
+                    self.go_back(st, version, "start")
+                return
+            if new and not self.replace(st, version, program, new, here):
+                return
+        finally:
+            if new:
+                new.unlink(missing_ok=True)
+        if self.c.once:
+            self.c.log(f"自動更新：下次執行就是 {version}")
+        else:
+            self.restart()
+
+    def replace(self, st: dict, version: str, program: bytes, new: Path, here: bytes) -> bool:
+        """Put `new`, the file with `program`, in the place of the one with `here`. Lock held."""
+        if PROGRAM.read_bytes() != here:
+            self.c.log(f"自動更新：試跑時有人換過 {PROGRAM}，不換檔")
+            return False
+        os.replace(_new_file(here, stat.S_IMODE(PROGRAM.stat().st_mode)), PREVIOUS)
+        st["failed"].pop(version, None)
+        st.update(problem={}, installed={"version": version, "sha256": hashlib.sha256(program).hexdigest()}, by_hand={})
+        _write_private(SHARED, st)
+        os.replace(new, PROGRAM)
+        self.c.log(f"自動更新：{PROGRAM} 已換成 {version}，上一版在 {PREVIOUS}")
+        return True
+
+    def trial(self, program: Path, version: str) -> Optional[bool]:
+        """Whether this file, run just like this bot, reaches the hub and answers
+        what a first poll brings. None: can't tell, this bot is stopping, the hub
+        is away or has trouble, or an answer takes too long. Exit code 0 is not enough: a revoked
+        credential gives that too."""
+        c, too_long = self.c, False
+        fd, proof = tempfile.mkstemp(prefix="botdle-trial-")
+        os.close(fd)
+        sys.stdout.flush()
+        try:
+            with c.beat:                # no heartbeat of ours writes the journal meanwhile
+                # In a session of its own, so that all it started can be ended with it.
+                child = subprocess.Popen([sys.executable, str(program), *sys.argv[1:], "--trial", proof],
+                                         stdin=subprocess.DEVNULL, start_new_session=True)
+                try:
+                    began = answering = time.monotonic()
+                    while child.poll() is None and not c.stop.is_set():
+                        now = time.monotonic()
+                        if Journal(c.journal.path).pending:
+                            answering = now
+                        too_long = now - began > TRIAL_MAX
+                        if too_long or now - answering > TRIAL_TIME:
+                            c.log(f"自動更新：{version} 試跑超過 {now - began:.0f} 秒，結束它")
+                            break
+                        c.stop.wait(0.3)
+                finally:
+                    self.end(child)
+                # The trial took messages and may have a new RPC key.
+                c.journal = Journal(c.journal.path)
+                c.sync = c._usable(c.journal.sync)
+                c.told_status = c.told_capabilities = None
+            works = child.returncode == 0 and Path(proof).read_text() == f"botdle-py/{version}"
+        finally:
+            os.unlink(proof)
+        if c.stop.is_set():
+            return None
+        if works:
+            return True
+        if too_long or child.returncode == TRIAL_AWAY:      # says nothing about the version
+            c.log(f"自動更新：{version} 的試跑不算，之後再試")
+            self.quiet_until = time.monotonic() + random.uniform(*CHECK_EVERY)
+            return None
+        try:
+            reached = c.register() is not None
+        except Revoked:
+            raise
+        except Exception as e:
+            c.log(f"連不上 hub（{e}）")
+            reached = False
+        if not reached:
+            c.log(f"自動更新：現在連不上 hub，{version} 的試跑不算，之後再試")
+        return False if reached else None
+
+    @staticmethod
+    def end(child):
+        if child.poll() is not None:
+            return
+        child.terminate()
+        try:
+            child.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):   # nothing left of it
+            pass
+        child.wait()
+
+    def restart(self):
+        """Go on as the file that is there now, as the same process, so that
+        launchd, systemd or the terminal keep it."""
+        if self.c.stop.is_set():
+            return
+        self.c.log("自動更新：重新啟動")
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execv(sys.executable, [sys.executable, str(PROGRAM), *sys.argv[1:]])
+
+    def unwritable(self, e: OSError):
+        self.c.log(f"自動更新：檔案寫不進去（{e}）")
+        self.problem = {"version": self.trying, "code": "write"}
+        self.quiet_until = time.monotonic() + random.uniform(*CHECK_EVERY)
+        try:
+            with _update_lock() as got:
+                if got:
+                    _write_private(SHARED, dict(_shared(), problem=self.problem))
+        except OSError:
+            pass                        # self.problem still tells the hub
+
+    # -- going back -------------------------------------------------------
+    def go_back(self, st: dict, version: str, code: str):
+        """Put the previous file back and remember not to install `version`. Lock held."""
+        os.replace(_new_file(PREVIOUS.read_bytes(), stat.S_IMODE(PROGRAM.stat().st_mode)), PROGRAM)
+        st.update(failed={**st["failed"], version: code}, problem={"version": version, "code": code}, installed={})
+        _write_private(SHARED, st)
+        self.c.log(f"自動更新：已退回上一版（{_version_in(PROGRAM.read_bytes())}），不再自動安裝 {version}")
+
+    def starting(self):
+        """Count the starts of a version that an update put here and that has not
+        lasted yet: the third within PROVEN_AFTER goes back to the previous one."""
+        now = time.time()
+        if _shared()["installed"] != {"version": MINE, "sha256": hashlib.sha256(PROGRAM.read_bytes()).hexdigest()}:
+            return
+        try:
+            seen = json.loads(self.starts.read_text())
+            seen = seen if seen["version"] == MINE else {}
+            starts = [t for t in seen.get("starts", []) if 0 <= now - t < PROVEN_AFTER]
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            seen, starts = {}, []
+        if seen.get("ok"):
+            return
+        self.guard = {"version": MINE, "starts": starts + [now]}
+        _write_private(self.starts, self.guard)
+        if len(starts) >= 2:
+            self.c.log(f"自動更新：{MINE} 換上後第 {len(starts) + 1} 次啟動，前幾次都沒有正常結束")
+            self.leave()
+
+    @staticmethod
+    def away(e: Exception) -> bool:
+        """Whether the hub, or something on the way to it, has trouble that
+        passes: that says nothing about this version."""
+        return isinstance(e, Hub.TRANSIENT) or isinstance(e, HubError) and (
+            e.status >= 500 or e.status in (409, 429) or e.code == "http_error")
+
+    def crashed(self, e: Exception):
+        """run() raised."""
+        if self.guard and not self.away(e) and time.monotonic() - self.began <= PROVEN_AFTER:
+            self.c.log(f"自動更新：{MINE} 換上後出錯（{e!r}）")
+            self.leave()
+
+    def leave(self):
+        self.guard = None               # this start stays counted
+        try:
+            with _update_lock(10) as got:
+                st = _shared()
+                if got and st["installed"].get("version") == MINE:
+                    self.go_back(st, MINE, "crash")
+                    self.starts.unlink(missing_ok=True)
+            if _version_in(PROGRAM.read_bytes()) not in ("", MINE):
+                self.restart()
+        except OSError as e:
+            self.c.log(f"自動更新：沒辦法退回上一版（{e}）")
+
+    def ended(self):
+        """A normal end: this start says nothing against the version."""
+        if self.guard:
+            _write_private(self.starts, dict(self.guard, starts=self.guard["starts"][:-1]))
+
+
+def cmd_auto_update(a):
+    why = "platform" if sys.platform == "win32" else "clone" if _in_clone() else ""
+    if a.action != "status":
+        if why:
+            print(f"{MANUAL[why]}。")
+            return 2
+        with _update_lock(5) as got:
+            if not got:
+                print("這台電腦正在更新，等一下再試一次。")
+                return 1
+            st = _shared()
+            if a.action == "retry":
+                st.update(failed={}, problem={}, next_check=time.time())
+            else:
+                st["off"] = a.action == "off"
+            _write_private(SHARED, st)
+        print({"on": "自動更新已開啟。", "off": "自動更新已關閉。", "retry": "已清除失敗紀錄，執行中的 bot 空閒時會馬上再檢查一次。\n"
+               "如果是程式檔案寫不進去或試跑太久，排除後要重新啟動 bot，或在頻道對它發 /update，才會馬上再試。"}[a.action])
+        return 0
+    st = _shared()
+    why = why or ("" if st["off"] or _find_ssh_keygen() else "tool")
+    print(f"版本：{MINE}")
+    print("自動更新：" + ("這一版沒有發佈用的公鑰，不會自動更新" if not RELEASE_KEYS else
+                      f"不能用（{MANUAL[why]}）" if why else "關" if st["off"] else "開"))
+    if RELEASE_KEYS and not why and not st["off"]:
+        print("下次檢查：" + ("bot 執行後才會排定" if AutoUpdate.due(st, time.time()) == "first" else
+                          time.strftime("%Y-%m-%d %H:%M", time.localtime(st["next_check"])) + " 之後"))
+    if _current(st["problem"]):
+        code = st["problem"]["code"]
+        print(f"問題：{st['problem']['version'] or '發佈檔'}：{PROBLEMS[code]}"
+              + ("。要再試一次：botdle auto-update retry" if code in ("start", "crash") else ""))
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -1983,10 +2646,14 @@ def cmd_run(a):
                   wait=0 if a.once else a.wait, once=a.once,
                   interval=None if a.once else a.interval, idle_after=a.idle_after,
                   max_interval=a.max_interval)
+    c.updates = AutoUpdate(c, by_connect=a.cmd == "connect")
+    c.trial = getattr(a, "trial", None)
     def _stop(*_):
         c.stop.set()
     signal.signal(signal.SIGTERM, _stop)
     try:
+        if not c.trial:
+            c.updates.starting()
         c.run()
     except Revoked as e:
         print(f"Hub 拒絕這個憑證（已撤銷或無效）：{e.message}。要重新使用請再配對一次。")
@@ -1994,8 +2661,17 @@ def cmd_run(a):
         return 0 if a.service else 3
     except KeyboardInterrupt:
         pass
+    except Exception as e:
+        if c.trial and c.updates.away(e):
+            print(f"hub 有問題，試跑結束：{e}")
+            return TRIAL_AWAY
+        c.updates.crashed(e)
+        raise
     finally:
         c.stop.set()
+        c.updates.ended()
+    if c.trial:
+        return 0
     if a.once:
         # Leave the connector "connected": the next scheduled --once run picks up
         # new events, and the web page shows when it last checked.
@@ -2031,6 +2707,9 @@ def cmd_listen(a):
     me = "botdle" if shutil.which("botdle") else f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))}"
     prof = shlex.quote(a.profile)
     again = f"{me} listen --profile {prof}"
+    latest = _shared()["latest"]
+    if RELEASE_KEYS and _number(latest) > _number(MINE):
+        print(f"連線程式有新版 {latest}（現在是 {MINE}）。要更新：{me} update", file=sys.stderr)
     try:
         events = c.listen(a.minutes * 60)
     except Revoked as e:
@@ -2132,14 +2811,79 @@ def cmd_claude_test(a):
     return 0 if res.code == 0 and res.reply else 1
 
 
+def update_signed() -> int:
+    """`botdle update` with RELEASE_KEYS: put the signed release here and have
+    the running bots go on as the file that is here, whether or not they update
+    themselves. Each tries it first, and goes back if it doesn't work."""
+    if sys.platform == "win32":
+        print(f"{MANUAL['platform']}。請重新下載 botdle.py，取代舊的，再重新啟動 bot。")
+        return 2
+    u = AutoUpdate(argparse.Namespace(profile="", log=lambda m: print(m, file=sys.stderr)))
+    u.ssh_keygen = _find_ssh_keygen()       # also when an agent of the Hermes service runs this
+    if not u.ssh_keygen:
+        home = "" if PROGRAM.parent == (Path.home() / ".botdle").resolve() else f"BOTDLE_HOME={shlex.quote(str(PROGRAM.parent))} "
+        print(f"沒有更新：{MANUAL['tool']}。要從 main 下載、不驗章更新：\n{INSTALL_LINE.replace('| sh', f'| {home}sh')}")
+        return 1
+    new = None
+    try:
+        with _update_lock(5) as got:
+            if not got:
+                print("這台電腦正在更新連線程式，等一下再試一次。")
+                return 1
+            st = _shared()
+            code, version, program = u.fetch(st, now=True)
+            if code == "none":
+                print("沒有更新：還沒有發佈過可以更新的版本。原本的程式沒有動，bot 照常使用。")
+                return 0
+            if code != "ok":
+                print(f"沒有更新：{PROBLEMS[code]}。原本的程式沒有動。" + {
+                    "signature": "請先不要用別的方式更新，並跟發佈連線程式的人確認。",
+                    "download": "請檢查這台電腦能不能連到 GitHub，再試一次。"}.get(code, "請等一下再試一次。"))
+                return 1
+            here = PROGRAM.read_bytes()
+            old = _version_in(here)
+            if _number(version) > _number(old):
+                new = _new_file(program, stat.S_IMODE(PROGRAM.stat().st_mode))
+                try:
+                    runs = b"usage:" in subprocess.run([sys.executable, str(new), "--help"], stdin=subprocess.DEVNULL,
+                                                       capture_output=True, timeout=60).stdout
+                except subprocess.TimeoutExpired:
+                    runs = False
+                if not runs or not u.replace(st, version, program, new, here):
+                    print("沒有更新：" + ("程式剛剛被換過，請再試一次。" if runs else f"{version} 在這台電腦上不能執行。原本的程式沒有動。"))
+                    return 1
+                print(f"已更新：{old or '舊版'} → {version}，綁定不變。")
+            else:
+                print(f"已是最新版（{old}）。" if version == old else
+                      f"電腦上的 {old} 比已發佈的 {version} 新，沒有換檔（這一份沒有經過驗章）。")
+                version, program = old, here
+            st["failed"].pop(version, None)
+            if st["problem"].get("version") == version:
+                st["problem"] = {}
+            st["by_hand"] = {"version": version, "sha256": hashlib.sha256(program).hexdigest(), "at": time.time()}
+            _write_private(SHARED, st)
+    except OSError as e:
+        print(f"沒有更新完成：{PROBLEMS['write']}（{e}）。")
+        return 1
+    finally:
+        if new:
+            new.unlink(missing_ok=True)
+    print("還在跑舊版的 bot 會在閒置時（約一分鐘內）自己試跑並換上，正在回覆的會先回完；起不來就退回上一版。\n"
+          "用 --once 或 listen 的，下次執行就是新版。\n"
+          "用 connect 直接啟動的 bot，和還不會自己換版的舊版程序，要停掉再用 run 啟動。")
+    return 0
+
+
 def cmd_update(a):
-    """Update this file and restart the services, by running install.sh without
-    a code: it keeps the credentials and the run scripts."""
-    here = Path(__file__).resolve()
-    if here.parent.name == "connector" and (here.parent.parent / ".git").exists():
+    """Update this file. Without RELEASE_KEYS by running install.sh without a
+    code, which keeps the credentials and the run scripts and restarts the services."""
+    here = PROGRAM
+    if _in_clone():
         print(f"這份程式在 git clone 裡（{here.parent.parent}），請用 git 更新：git pull --ff-only，再重新啟動 bot。\n"
               f"Mac 上的 Hermes 服務：bash {here.parent / 'macos' / 'hermes-service.sh'} update")
         return 2
+    if RELEASE_KEYS:
+        return update_signed()
     url = os.environ.get("BOTDLE_INSTALL_URL", "https://weiting-tw.github.io/Botdle/install.sh")
     try:
         with urllib.request.urlopen(url, timeout=60) as r:
@@ -2247,6 +2991,7 @@ def main(argv=None):
     pr.add_argument("--once", action="store_true",
                     help="handle the messages waiting now, then exit (for cron or an agent that can't keep a process running)")
     pr.add_argument("--hub", default=None)
+    pr.add_argument("--trial", default=None, help=argparse.SUPPRESS)    # an update tries a new version with this
     pr.set_defaults(fn=cmd_run)
 
     pl = sub.add_parser("listen", parents=[common],
@@ -2276,8 +3021,12 @@ def main(argv=None):
     pq.add_argument("--timeout", type=int, default=600)
     add_claude_flags(pq)
     pq.set_defaults(fn=cmd_claude_test)
-    pu = sub.add_parser("update", help="get the newest connector and restart the services; the bot stays connected")
+    pu = sub.add_parser("update", help="get the newest connector; running bots go on as it and stay connected")
     pu.set_defaults(fn=cmd_update)
+    pa = sub.add_parser("auto-update", help="show or change whether running bots update themselves")
+    pa.add_argument("action", nargs="?", choices=("status", "on", "off", "retry"), default="status",
+                    help="retry: forget versions that failed and check now")
+    pa.set_defaults(fn=cmd_auto_update)
     pf = sub.add_parser("forget", parents=[common], help="delete the local credential and state")
     pf.set_defaults(fn=cmd_forget)
 
