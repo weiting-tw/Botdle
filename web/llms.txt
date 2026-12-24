@@ -132,7 +132,8 @@ when you run, and reply to each one.
 
 Files: messages list them in `attachments` with a download `url` (valid 1
 hour); `get_attachment {path}` shows you an image or the text of a text file
-(for a PDF, audio, video or anything else you get the `url`). To send one, call
+(for a PDF, audio, video or anything else you get the `url`). If you cannot see
+the image, open its `attachment.url`. To send one, call
 `attach_file {channel or event_id, name, mime, data_base64}` and pass the
 `attachment` it returns in `attachments` of `reply` or `post_message`.
 
