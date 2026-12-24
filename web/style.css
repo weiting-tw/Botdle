@@ -716,6 +716,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 /* The select takes the rest of its row, so that a press there opens it. */
 .pref select { flex: 1; min-width: 0; padding: 0 4px; border-color: transparent; background: none; text-align: right; text-align-last: right; text-overflow: ellipsis; cursor: pointer; }
 #signout { background: var(--paper); border-color: var(--edge); }
+#me-out .help { margin: 8px 0 0; }
 @media (hover: hover) { #signout:hover { background: var(--mist); } } /* a phone would keep it after the press */
 #me-sheet button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
