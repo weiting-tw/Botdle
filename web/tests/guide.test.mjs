@@ -77,7 +77,9 @@ check("the first is to say hello to the built-in bot", $("guide").querySelector(
 await press("跟 @echo 打招呼");
 check("its button writes the words and leaves sending to the person", $("body").value.startsWith("@echo") && T.messages.length === 1);
 check("and says how to send them", text().includes("按右下角的 ↑ 送出"), text());
-await send();
+$("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
+check("at once, before the message is back, it says so", text().includes("等 @echo 回你"), text());
+await wait(300);
 check("once sent it waits for the answer, above the messages", text().includes("等 @echo 回你") && !page() && $("guide").querySelector(".wait"), text());
 T.messages.push(msg("a1", "echo: hi")); await again();
 check("the answer leads to the second step", text().startsWith("2/3接上你自己的 bot"), text());
