@@ -2,7 +2,7 @@
 <style>html,body{margin:0;height:auto;background:#fff;overflow:visible}#g{position:absolute;inset:0 auto auto 0;display:grid;grid-template-columns:repeat(3,470px);grid-auto-rows:80px}.c{overflow:hidden;width:470px;height:80px}.c>ul{margin:0;padding:5px 5px;list-style:none;transform-origin:0 0;width:358px}iframe{position:absolute;left:0;top:1200px;border:0}</style><div id="g"></div>
 <script>
 // The row of dots, 40 ms apart: ?s=typing2&from=0&n=36
-const q=new URLSearchParams(location.search),from=+q.get("from"),f=document.createElement("iframe");f.width=390;f.height=760;f.src=`page/index.html?scene=${q.get("s")}&lang=zh-Hant`;document.body.append(f);
+const q=new URLSearchParams(location.search),from=+q.get("from"),f=document.createElement("iframe");f.width=390;f.height=760;f.src=`page/index.html?scene=${q.get("s")}&lang=zh-Hant`;f.setAttribute('aria-hidden','true');g.setAttribute('aria-hidden','true');document.body.append(f);
 (async()=>{let r;for(let n=0;n<80&&!(r=f.contentDocument?.documentElement.dataset.ready&&f.contentDocument.querySelector(".typing"));n++)await new Promise(k=>setTimeout(k,150));
 for(let i=0;i<36;i++){const c=document.createElement("div"),u=document.createElement("ul");c.className="c";u.style.transform="scale(1.28)";u.innerHTML=r.outerHTML;c.append(u);g.append(c);for(const a of u.getAnimations({subtree:true})){a.pause();a.currentTime=a.animationName==="come"?(q.get("come")?i*40+from:1e4):from+i*40}}
 document.title="ready"})();
