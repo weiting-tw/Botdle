@@ -605,6 +605,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
+| `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge (繁體中文, draft) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, which no page loads yet), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |

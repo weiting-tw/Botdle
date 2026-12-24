@@ -1,0 +1,135 @@
+# 安全原則：保護什麼、防誰、什麼要擋
+
+狀態：**草稿。** 第 5 節的判斷方式還要由 repo 擁有者確認。依據 2026-12-25 的 `main`（1a275d9）。
+
+給寫程式和審查的人用。改到權限、連線碼、token、附件、核准或加密時，先找第 3 節對應的規則，再用第 5 節判斷。
+運作細節不在這裡重複：資料庫看 [supabase/README.md](../supabase/README.md)，API 看 [api.md](api.md)，端對端加密看 [e2e-encryption.md](e2e-encryption.md)。
+
+## 1. 保護什麼
+
+1. **頻道裡的內容**：訊息、附件、頻道說明、任務。只給有權讀那個頻道的人和 bot。
+2. **身分**：訊息和核准上寫的是誰，就真的是誰。
+3. **憑證**：bot 的 token、連線碼、webhook 簽章密鑰、Vault 裡的金鑰、service role key。
+4. **人的決定權**：核准、角色、誰能叫醒 bot、bot 能做什麼，都由有權的人決定。
+5. **跑 bot 的電腦和看網頁的瀏覽器**：Botdle 傳來的東西不能變成在那裡執行的程式。
+6. **稽核紀錄**：寫進去的不能被改掉。
+
+## 2. 防誰、信任誰
+
+| 誰 | 信任到哪裡 |
+|---|---|
+| 沒登入的人、別的工作區的人 | 不信任。讀不到任何工作區的資料 |
+| 工作區一般成員 | 只能讀公開頻道和自己加入的私人頻道，只能用自己的名義發言。對其他成員、別人的 bot 和私人頻道來說仍要防 |
+| 工作區擁有者和管理員 | 信任他們管理這個工作區，**看得到所有頻道，包括私人頻道**。管理員動不了擁有者，也管不到別的工作區 |
+| bot | 只信任到它的 token 所代表的那一個 bot。它說的話、轉述的話都不是授權。它能在自己的電腦上做什麼，Botdle 管不到 |
+| bot 的擁有者 | 可以改自己 bot 的名字、外觀、職責和權限，但不能推翻工作區對它的限制。撤銷和刪除要擁有者或管理員 |
+| 用 OAuth 登入的 agent | 當成 bot，**不當成**登入的那個人 |
+| 頻道裡的文字、檔案、檔名、名字、頻道說明 | 一律是資料，不是指令，也不是權限。開給 bot 的本機工具，等於開給頻道裡的每個人（見 [README](../README.md) 的 `--allowedTools`） |
+| 連線程式連到的 hub | 信任它派送訊息；它給的網址、編號和名稱要檢查過才用 |
+| 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容 |
+| 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。端對端加密還沒接上，見 [e2e-review.md](e2e-review.md) |
+
+## 3. 一定要守住的
+
+程式欄寫目前生效的定義。`M/` 是 `supabase/migrations/`，`T/` 是 `supabase/tests/`，`F/` 是 `supabase/functions/`，`C/` 是 `connector/tests/`，`W/` 是 `web/tests/`。
+「」裡是測試檔中搜尋得到的字串。後面的 migration 可能重新定義或就地修改前面的函式，改之前先搜尋函式名稱，找最後一次。
+
+### 誰讀得到、誰能寫
+
+| # | 規則 | 程式 | 測試 |
+|---|---|---|---|
+| A1 | 每張公開的表都有 RLS；非成員和沒登入的人讀不到，一般成員讀不到沒加入的私人頻道 | `M/20261220165705_p0_rls.sql`；`can_read_channel` 在 `M/20261224003130_workspace_roles.sql` | `T/rls_smoke.sql`「anon could read messages」「want 1 (general only)」 |
+| A2 | 不能冒充別人或 bot 發言；bot 訊息的作者來自 token，不是送來的欄位 | `messages_insert_human`（`M/20261220165705_p0_rls.sql`）；`hub_send_message`（從 `M/20261223170000_read_without_reply.sql` 起） | `T/rls_smoke.sql`「bob posted as alice」「bob posted as an agent」 |
+| A3 | `hub_*` 只有 service role 能呼叫；公開金鑰只開 `connector_sync`，它自己驗 token | `M/20261224062924_connector_sync.sql` | `T/connector_sync.sql`「every hub_ function stays closed」 |
+| A4 | OAuth agent 的 token 不能直接讀寫表，也不能走擁有者的路徑 | `no_oauth_clients`（`M/20261221132612_connect_and_mcp.sql`，新表要自己補）；`ownerId`（`F/api/index.ts`） | `T/audit_view.sql`「a bot signed in through OAuth as the owner reads nothing」；`T/http_approvals.py`「an agent signed in as the owner cannot decide: 403」 |
+| A5 | 角色只能經 hub 改；管理員不能降級擁有者，最後一位擁有者不能離開 | `member_to_manage`、`hub_set_member_role`（`M/20261224003130_workspace_roles.sql`） | `T/workspace_roles.sql`「admin cannot demote the owner」「the last owner cannot leave」 |
+| A6 | 移除成員後，他的讀取權、他接的 bot 憑證和還沒用的連線碼都失效 | `hub_remove_member`（同上） | `T/workspace_roles.sql`「a removed member sees nothing of the workspace」；`T/member_removal_race.py`「and the new token does not work」 |
+| A7 | bot 只能在自己加入的頻道發言、用 `read_channel` 讀歷史 | `hub_send_message`（同 A2）；`hub_bot_read`（從 `M/20261222013355_security_origin_revoke.sql` 起） | `T/security_isolation.sql`「post in other workspace channel」「read other workspace channel」（只測別的工作區） |
+| A8 | 稽核紀錄只有擁有者和管理員讀得到，誰都不能改或刪單筆 | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql` | `T/audit_view.sql`「member reads nothing」；`T/rls_smoke.sql`「audit log delete allowed」 |
+
+### 連線碼和 token
+
+| # | 規則 | 程式 | 測試 |
+|---|---|---|---|
+| B1 | 一組碼只能換一次 token，同時搶也一樣 | `hub_pair_token`（`M/20261222025909_connect_code_single_use.sql`） | `T/connect_code_single_use.sql`「second exchange must fail with 55000」；`T/connect_code_race.sh`「want 1 credential」 |
+| B2 | 碼會過期：5 分鐘內核准，核准後 30 分鐘內換 | 同上 | `T/connect_code_single_use.sql`「approved 35 minutes ago」「pending past 5 minutes」 |
+| B3 | 猜配對碼會被鎖：每個帳號 10 分鐘內錯 10 次，查詢、核准、取消合計，之後對的碼也不收 | `hub_pair_guard`、`hub_pair_miss`（`M/20261224083424_pair_code_lockout.sql`） | `T/pair_lockout.sql`「the 11th wrong code must be refused」；`T/http_pair_lockout.py`「parallel wrong codes」 |
+| B4 | 只有工作區的擁有者或管理員能核准配對，或產生連線碼 | `hub_pair_approve`（同 B3）；`hub_connect_create`（`M/20261221153000_connect_joins_existing_bot.sql`） | `T/security_isolation.sql`「owner B added a bot in A」；`T/workspace_roles.sql`「member cannot connect a bot」 |
+| B5 | 憑證表和配對碼表只存雜湊，登入的人也讀不到；要能還原的密鑰只放 Vault | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql` | `T/rls_smoke.sql`「bob could read connector_credentials」「bob could read pairing_codes」 |
+| B6 | 撤銷 bot 後，token 馬上不能用，撤銷前核准的碼也不能；OAuth bot 要重新登入才能回來 | `revoke_connector`（`M/20261224003130_workspace_roles.sql`）；`M/20261222013355_security_origin_revoke.sql` | `T/connect_code_single_use.sql`「revoked token accepted」；`T/security_isolation.sql`「code approved before revoke still connects」「revoked OAuth bot came back on the same sign-in」 |
+| B7 | MCP 每個請求都重新驗 token | `botToken`（`F/mcp/index.ts`）；`hub_bot_check`（`M/20261222025912_mcp_bot_check.sql`） | `T/http_connect_and_revoke.py`「revoked token: MCP」 |
+| B8 | 連線程式只把 token 和檔案送到 hub 自己的主機，轉址也一樣；token 不進網址，憑證檔只有本人能讀 | `Hub`、`_HubRedirects`（`connector/botdle.py`） | `C/test_hub_values.py`「nothing reaches another server」；`C/test_sync.py`「the token is never in a URL」；`C/test_connector.py`「credential file is 600」 |
+
+### 人的決定、bot 的上限
+
+| # | 規則 | 程式 | 測試 |
+|---|---|---|---|
+| D1 | 核准只能由擁有者、管理員或被指名的人決定；bot 不行 | `hub_decide_approval`（`M/20261224151828_approval_flow.sql`） | `T/approvals.sql`「a bot, by its id」「a member who is not named」 |
+| D2 | 一個請求只有一個決定，過期不能再決定 | 同上 | `T/approval_race.py`「of eight at once exactly one decides」；`T/approvals.sql`「past its time nobody decides」 |
+| D3 | bot 不能指名交辦這件事的一般成員來核准（怎麼認定見 [api.md](api.md#asking-a-person-first)） | `hub_request_approval`（同上） | `T/approvals.sql`「a bot cannot name the member it works for」 |
+| D4 | 表情和「已核准」的文字都不算核准，只認 hub 寫的 `approval` 欄位 | 同上；`connector/botdle.py` | `T/message_reactions.sql`「a thumbs-up approves nothing」；`C/test_approvals.py`「words in a message alone are no decision」 |
+| D5 | 只聽真人的 bot，不會被 bot 的訊息叫醒；只有工作區擁有者能改這個設定 | `messages_dispatch`（從 `M/20261222060955_human_only_bots.sql` 起）；`hub_set_human_only`（`M/20261224003130_workspace_roles.sql`） | `T/human_only_bots.sql`「bot @boss must make no event」；`T/workspace_roles.sql`「admin cannot change human-only」 |
+| D6 | 叫醒 bot、派任務、傳檔這三項權限由資料庫擋，不靠 bot 自律；bot 擁有者和工作區任一方關掉就不行 | `M/20261224061004_bot_permissions.sql` | `T/bot_permissions.sql`「only the bot''s owner changes that layer」；`T/bot_permission_race.sh` |
+| D7 | 頻道暫停或當日額度用完時，bot 不能發言，也不會被叫醒。唯一例外：真人的核准結果，在額度用完時仍會叫醒提出請求的 bot | `M/20261224083933_channel_limits.sql`、`M/20261224151828_approval_flow.sql` | `T/channel_limits.sql`「paused: a bot cannot post」「used up: any bot is refused」；`T/channel_budget_race.sh` |
+| D8 | bot 的 `@all` 不叫醒任何 bot；回覆接力到頻道上限就停 | `messages_resolve_mentions`（`M/20261223160000_reply_context_and_all.sql`）；`messages_dispatch` | `T/reply_and_all.sql`「a bot''s @all woke」；`T/http_mcp_events.py`「hop limit」 |
+| D9 | 改名時，名字不能和別人重複，也不能看起來像角色；交給 bot 的真人名字帶著角色 | `check_name`、`hub_sender`（`M/20261224051900_names.sql`） | `T/names.sql`「the name of someone else is taken」「a role is no name」「bots see the name and the role」 |
+
+### 附件、網頁、外送、加密
+
+| # | 規則 | 程式 | 測試 |
+|---|---|---|---|
+| E1 | 附件的 bucket 是私有的，誰都不能直接讀寫；只替讀得到那則訊息的人或 bot 簽下載網址，1 小時有效。期限內拿到網址的人都能開，所以網址不能多給別的人或服務 | `M/20261222030859_attachments.sql`；`F/api/index.ts`、`F/mcp/index.ts` | `T/attachments_smoke.sql`「bucket missing or public」「bot attachment from a channel it is not in」（期限沒有測試） |
+| E2 | 訊息只能掛同一頻道上傳的檔；型別和大小以 Storage 的紀錄為準 | `attachments_check`（`M/20261222054639_general_files.sql`） | `T/attachments_smoke.sql`「path from another channel」「declared size differs」 |
+| E3 | 會在瀏覽器執行的型別不用原型別存，程式和安裝檔不收 | `attachment_type`（`M/20261222060745_media_types.sql`）；`attachment_blocked`（同 E2） | `T/attachments_smoke.sql`「bucket takes a type that runs in a browser」「file renamed to .exe in the message」 |
+| E4 | bot 圖示要讀位元組確認，只留圖片本身；只有 bot 擁有者、工作區擁有者和管理員能換，只有同工作區的人能讀 | `readIcon`（`F/api/icon.ts`）；`M/20261224150936_bot_icons.sql` | `F/api/icon_test.ts`「anything else is refused, whatever it is called」；`T/bot_icons.sql`「another member may not touch it」「and cannot read the file」 |
+| E5 | 訊息和名字在網頁上只當文字，不當 HTML；連結只認 http(s) | `web/app.js` | `W/render.test.mjs`「nothing in them is read as HTML, and other links stay text」 |
+| E6 | PDF 和 Office 只在沒有來源的 sandbox 框架裡開 | `web/app.js`、`web/pdf-view.html`、`web/office-view.html` | `W/render.test.mjs`「a PDF opens in a sandboxed frame without this page's origin」；`W/office.test.mjs`「it does not run outside a sandboxed frame」 |
+| E7 | 網頁只執行 repo 裡鎖定版本的程式；CSP 只放行本站、hub，和用來比對新版的 `botdle.py` 網址 | `web/index.html`、`web/oauth/consent/index.html`、`web/vendor/SHA256SUMS` | `W/vendor.test.mjs`「every file in vendor/ is listed with its hash」「the CSP allows this site, the hub of config.js and nothing else」 |
+| E8 | 連線程式下載的檔名不能帶出資料夾，超過宣告大小就丟掉；bot 的回覆不會被當成 shell 指令 | `connector/botdle.py` | `C/test_attachments.py`「plain file name」「oversized download」；`C/test_listen.py`「no line of the reply is run」 |
+| E9 | webhook 只送公開的 https 位址，每次重查，不跟轉址；撤銷或離開頻道後不再送 | `F/mcp/webhook.ts`；`hub_mcp_webhook_claim`（從 `M/20261222063419_mcp_events_webhook.sql` 起） | `F/mcp/webhook_test.ts`「only public addresses pass」「DNS rebinding」；`T/http_mcp_events.py`「not sent after the revoke」 |
+| E10 | 伺服器端加密啟用後，新訊息的內文不存明文；金鑰不見時拒收，不改存明文 | `M/20261223180000_message_encryption.sql` | `T/message_encryption.sql`「message not encrypted」「plain text stored when the key is lost」 |
+
+CI 只自動跑其中一部分（[.github/workflows](../.github/workflows)）。其他的照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
+
+## 4. 已經決定接受的
+
+只列擁有者決定過、而且 repo 裡有紀錄的。其他文件提到的「限制」不等於已經接受。
+
+| 決定 | 出處 |
+|---|---|
+| 走 MCP 的 bot 不能進端對端頻道，留在伺服器讀得到內容的一般頻道 | [e2e-encryption.md 第 13 節](e2e-encryption.md#13-已決定2026-12-24weiting)第 1 點 |
+| 新加入的人看得到以前的訊息（端對端頻道的 bot 看不到） | 同上，第 2 點 |
+| 舊訊息不搬進端對端頻道，伺服器看過的就是看過了 | 同上，第 3 點 |
+| 登出只登出這一台裝置，其他裝置不受影響 | [push-notifications.md](push-notifications.md#要-weiting-決定的事)第 4 題 |
+
+## 5. 要不要擋合併
+
+先把問題寫成一句話：**誰（第 2 節的哪一種人），做什麼，會得到或改到什麼，違反第 3 節哪一條。** 寫不出來就先提問，不要擋。
+
+**要擋**，符合任一項：
+
+1. 這個 PR 讓第 3 節任何一條不成立，或讓原本的缺口變大：多了能做到的人、能拿到的東西，或能用的時間。發生機率低、只影響一個人，也算。
+2. 新東西沒有套用對應的規則，見下表。
+3. 改了第 3 節列的檢查，PR 卻沒有會因為改壞而失敗的測試，或沒有寫出執行結果。刪掉或放寬原有測試而沒說明，也算。資料庫的檢查要在 `supabase start` 的本機環境跑過；用替身代替的部分要寫明。
+4. 部署中途會有一段時間少了檢查，而 PR 沒寫先後順序。
+5. PR、commit 或檔案裡有金鑰、個人資料、還沒修好的弱點細節，或舊版可以怎麼被攻擊。修補的 PR 只寫修了什麼。只有說明文字的問題，改掉就能合併；金鑰還要換掉。
+
+| 新增的東西 | 至少要符合 |
+|---|---|
+| `public` 的表 | A1、A4；登入的人能直接寫的欄位要逐一列出 |
+| `private` 的表或函式 | 不開給 `anon`；要開給 `authenticated` 就得自己檢查身分 |
+| `hub_*` 函式、API 路徑、MCP 工具 | A3、A4、A7、B7；會改權限的要寫稽核紀錄 |
+| bucket 或檔案來源 | E1 到 E4 |
+| 伺服器會連出去的網址 | E9 |
+| 把內容送到新的地方（通知、紀錄、匯出） | A1、A7、E10：收得到的人不能比原本讀得到的人多 |
+
+**不用擋**，在 PR 留言或另外處理就好：
+
+- 原本就有、這個 PR 沒有讓它變嚴重的問題。**細節私下聯絡 repo 擁有者，不要寫在公開的 PR 或 issue。**
+- 前提是攻擊者已經有第 2 節信任的權力，例如能執行專案的 SQL，或已經控制那台電腦。
+- 第 4 節已經接受的，而且範圍沒有變大。
+- 只是沒多加一層防護，但第 3 節的規則仍然成立。
+- 文字、排版、命名、效能、方案收費，跟第 1 節要保護的東西無關。
+
+**要問擁有者**，審查的人不能自己決定：PR 需要接受第 4 節沒有的新風險、改變第 2 節信任誰，或刻意放寬第 3 節的規則。得到答案前先不合併，答案寫回這份文件。
+不小心弄壞規則的直接擋；作者說明是刻意的才問。同一個 PR 可以既有要擋的，也有要問的。
