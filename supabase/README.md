@@ -73,20 +73,26 @@ guard that stops if the function was changed after you wrote it. Don't use
 `pg_get_functiondef` with `replace` any more; old migrations stay as they are.
 
 `create or replace` keeps the owner and the grants. `security definer` and `search_path`
-are in the file: keep them. To change arguments or the return type, write `drop`,
-`create`, `revoke` and `grant` in the migration yourself, then run `write`.
+are in the file: keep them. `migration` refuses a file that lost one of them, or whose
+first line (name, arguments, defaults) changed. For that, or for another return type,
+write `drop`, `create`, `revoke` and `grant` in the migration yourself, apply it, then run
+`write`.
 
-After merging `main`:
+When `check` fails, or after merging `main`, find out where the database got the
+difference (`migration` shows it too, on stderr):
 
-- A conflict in a function file: resolve it in the file.
-- `main` changed the same function: delete the generated part from your migration (keep
-  its name last), `supabase db reset`, then run `migration` again.
-- A migration that edits text directly came in: `supabase db reset`, run `write`, and
-  commit the files. `write` overwrites them, so commit your own edits first.
+- You edited the file and have no migration for it yet: run `migration`.
+- A migration edited the function's text directly, and nobody recorded it: run `write` and
+  commit the files. This comes first: a `migration` from a file without that change would
+  take the change out again. If you edited the same function, delete the generated part
+  from your own migration and commit your edit, then `supabase db reset`, `write`, put your
+  edit back into the file and run `migration`.
+- `main` changed the same function, in its file too: resolve any conflict in the file,
+  delete the generated part from your migration, `supabase db reset`, run `migration`
+  again. Your migration's name still has to sort last.
 
-CI runs `check` when migrations or function files change. If it fails, decide which side
-is right: the file (`migration`) or the database (`write`). `write` also adds a file for
-any function whose current text no migration has in full, and `check` asks for it.
+CI runs `check` when migrations or function files change. It asks for a file for every
+function whose current body no migration has in full.
 
 ## Tables
 

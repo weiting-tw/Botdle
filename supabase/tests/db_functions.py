@@ -3,11 +3,13 @@
   1. the repository as it is passes `check`
   2. a full text with a wrong character fails, naming the function and both ways out
   3. a missing full text fails, `write` brings it back as it was
-  4. edit a full text, `migration`, apply: `check` passes, privileges stay
-  5. that migration on a function somebody changed in between: refused
+  4. edit two full texts, `migration`, apply: `check` passes, privileges stay
+  5. that migration on a function whose body or header changed in between: refused
   6. a migration that edits functions by replacing text: `check` names them, `write` records them
   7. migrations and database out of step: told to `supabase db reset`
-  8. the other refusals: nothing differs, wrong header, overload, function gone
+  8. the other refusals: nothing differs, changed or lost header, no semicolon,
+     overload, function gone
+  9. a function without a body text (begin atomic) is one that `check` covers
 
 It works on a temporary copy of supabase/. Nothing is committed to the database:
 the tool's psql is a wrapper that runs "begin; the migrations being tried; the
@@ -79,7 +81,7 @@ def main():
             assert old in text, (name, old)
             path.write_text(text.replace(old, new, 1))
 
-        poll = "public.hub_poll"
+        poll, dispatch, scratch = "public.hub_poll", "private.messages_dispatch", "public.db_functions_scratch"
         fresh()
         r = tool("check")
         check("1. the repository passes check", r.returncode == 0, r.all)
@@ -99,38 +101,49 @@ def main():
 
         fresh()
         edit(poll, "greatest(0, ", "greatest(1, ")
+        edit(dispatch, "  select * into ch", "  -- edited\n  select * into ch")
         r = tool("migration")
         sql = r.stdout
-        check("4. migration prints the whole function", r.returncode == 0 and (files / f"{poll}.sql").read_text() in sql
-              and "pg_get_functiondef" not in sql and "replace(" not in sql.replace("CREATE OR REPLACE", "") and poll in r.stderr, r.all)
+        check("4. migration prints both whole functions", r.returncode == 0
+              and all((files / f"{n}.sql").read_text() in sql and n in r.stderr for n in (poll, dispatch))
+              and "pg_get_functiondef" not in sql and "replace(" not in sql.replace("CREATE OR REPLACE", ""), r.all)
+        lines = r.stderr.splitlines()
+        check("... and shows on stderr what changes", "+  -- edited" in lines
+              and all(any(x.startswith(sign) and word in x for x in lines)
+                      for sign, word in (("-", "greatest(0, "), ("+", "greatest(1, "))), r.stderr)
         (migrations / "29990101000000_edit.sql").write_text(sql)
         applied = sql + version("29990101000000")
         r = tool("check", applied)
         check("... applied, check passes", r.returncode == 0, r.all)
-        rights = """select json_build_object('acl', proacl::text, 'owner', proowner, 'definer', prosecdef, 'config', proconfig,
+        rights = """select json_agg(json_build_object('acl', proacl::text, 'owner', proowner, 'definer', prosecdef, 'config', proconfig,
               'can', (select json_agg(has_function_privilege(who, p.oid, 'execute') order by n)
                       from unnest(array['anon', 'authenticated', 'service_role']) with ordinality as r (who, n)),
-              'body', md5(prosrc))
-            from pg_proc p where p.oid = 'public.hub_poll'::regproc;"""
+              'body', md5(prosrc)) order by proname)
+            from pg_proc p where p.oid in ('public.hub_poll'::regproc, 'private.messages_dispatch'::regproc);"""
         old, new = psql(rights), psql(sql + rights)
         assert old.returncode == 0 == new.returncode, old.stderr + new.stderr
-        old, new = json.loads(old.stdout), json.loads(new.stdout.strip().splitlines()[-1])
-        check("... the function changed", old.pop("body") != new.pop("body"))
-        check("... owner, grants and settings did not", old == new, (old, new))
-        check("... only service_role may execute it", new["can"] == [False, False, True], new["can"])
+        old, new = (json.loads(x.stdout[x.stdout.index('[{"acl"'):]) for x in (old, new))  # hub_poll, messages_dispatch
+        check("... both functions changed", all(a.pop("body") != b.pop("body") for a, b in zip(old, new, strict=True)))
+        check("... owners, grants and settings did not", old == new, (old, new))
+        check("... only service_role may execute hub_poll", new[0]["can"] == [False, False, True], new[0]["can"])
+        check("... messages_dispatch is still security definer", new[1]["definer"] is True, new[1])
 
-        other = """do $$ begin
-              execute replace(pg_get_functiondef('public.hub_poll'::regproc), 'greatest(0, ', 'greatest(2, ');
-            end $$;\n"""
-        r = psql(other + sql)
-        check("5. changed by somebody else in between: refused",
-              r.returncode != 0 and poll in r.stderr and "generate it again" in r.stderr, r.stderr)
+        signature = "public.hub_poll(text, bigint, integer, boolean)"
+        for what, other in (
+                ("body", "do $$ begin execute replace(pg_get_functiondef('public.hub_poll'::regproc), "
+                         "'greatest(0, ', 'greatest(2, '); end $$;\n"),
+                ("volatility", f"alter function {signature} stable;\n"),
+                ("settings", f"alter function {signature} set statement_timeout = '5s';\n")):
+            r = psql(other + sql)
+            check(f"5. {what} changed by somebody else in between: refused", r.returncode != 0
+                  and f"{poll} is not as it was" in r.stderr and "supabase/README.md" in r.stderr, r.stderr)
 
         fresh()
-        replacing = """do $$
+        replacing = """create function public.db_functions_scratch() returns text language sql as $$ select 'before' $$;
+            do $$
             declare e record; def text;
             begin
-              for e in select * from (values ('public.hub_register'::regproc, '''connector.connected''', '''connector.again'''),
+              for e in select * from (values ('public.db_functions_scratch'::regproc, '''before''', '''after'''),
                   ('public.hub_poll'::regproc, 'greatest(0, ', 'greatest(2, ')) as t (fn, was, now_) loop
                 def := pg_get_functiondef(e.fn);
                 assert position(e.was in def) > 0, e.fn;
@@ -142,12 +155,12 @@ def main():
         before = texts()
         r = tool("check", applied)
         check("6. text replaced by a migration: check names both", r.returncode == 1
-              and poll in r.all and "public.hub_register" in r.all, r.all)
+              and poll in r.all and scratch in r.all, r.all)
         r = tool("write", applied)
         after = texts()
         changed = sorted(n for n in before.keys() | after.keys() if before.get(n) != after.get(n))
         check("... write records exactly these two", r.returncode == 0
-              and changed == [f"{poll}.sql", "public.hub_register.sql"], (changed, r.all))
+              and changed == [f"{scratch}.sql", f"{poll}.sql"], (changed, r.all))
         r = tool("check", applied)
         check("... then check passes", r.returncode == 0, r.all)
 
@@ -167,8 +180,18 @@ def main():
             check(f"... {command} with a version that has no file", *refused(command, "29990101000000", version("29990101000000")))
 
         check("8. nothing differs: no migration", *refused("migration", "already have applied"))
-        edit(poll, "public.hub_poll(", "public.hub_other(")
-        check("... a full text of something else", *refused("migration", "must start with"))
+        for what, name, old, new, word in (
+                ("of something else", poll, "public.hub_poll(", "public.hub_other(", "first line"),
+                ("with changed parameters", poll, "p_touch boolean)", "p_touch boolean DEFAULT true)", "first line"),
+                ("without SECURITY DEFINER", dispatch, " SECURITY DEFINER\n", "", "lost SECURITY DEFINER"),
+                ("without SET search_path", poll, " SET search_path TO ''\n", "", "lost SET search_path"),
+                ("without the last semicolon", poll, "$function$;\n", "$function$\n", "must end with")):
+            fresh()
+            edit(name, old, new)
+            # The same words in the body do not stand in for the header's.
+            edit(name, "declare\n", "declare\n  -- SECURITY DEFINER SET search_path TO ''\n")
+            r = tool("migration")
+            check(f"... a full text {what}", r.returncode != 0 and word in r.all and not r.stdout, r.all)
         fresh()
         overload = "create function public.hub_poll() returns int language sql as 'select 1';\n"
         for command in ("check", "write", "migration"):
@@ -177,6 +200,12 @@ def main():
         for command in ("check", "write", "migration"):
             check(f"... {command} with a function that is gone", *refused(command, "delete", gone))
         check("... write deleted nothing", (files / f"{poll}.sql").exists())
+
+        fresh()
+        atomic = "create function public.db_functions_atomic() returns int language sql begin atomic select 1; end;\n"
+        r = tool("check", atomic)
+        check("9. a function without a body text is covered",
+              r.returncode == 1 and "public.db_functions_atomic: no file" in r.all, r.all)
 
     print(f"\n{sum(results)}/{len(results)} passed")
     return 0 if all(results) else 1

@@ -23,12 +23,14 @@ FILES = SUPABASE / "db-functions"
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 WRITE = "python3 supabase/db_functions.py write"
 MIGRATION = "python3 supabase/db_functions.py migration >> supabase/migrations/<new file>.sql"
+# What a migration must find unchanged: the body and what the header says about running it.
+STAMP = "md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text))"
 # The empty search_path makes pg_get_functiondef and regprocedure spell out every schema.
-QUERY = """set search_path = '';
+QUERY = f"""set search_path = '';
 select json_build_object(
   'applied', (select json_agg(version) from supabase_migrations.schema_migrations),
   'functions', (select json_agg(json_build_object('name', n.nspname || '.' || p.proname, 'signature', p.oid::regprocedure::text,
-                  'definition', pg_get_functiondef(p.oid), 'body', p.prosrc, 'md5', md5(p.prosrc)))
+                  'definition', pg_get_functiondef(p.oid), 'body', p.prosrc, 'stamp', {STAMP}))
                 from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
                 where n.nspname in ('public', 'private') and p.prokind = 'f' and l.lanname in ('sql', 'plpgsql')
                   and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')));
@@ -36,8 +38,8 @@ select json_build_object(
 GUARD = """-- From supabase/db-functions/{name}.sql
 do $guard$
 begin
-  if (select md5(prosrc) from pg_proc where oid = '{signature}'::regprocedure) is distinct from '{md5}' then
-    raise exception '{name} was changed after this migration was written: generate it again';
+  if (select {stamp_sql} from pg_proc where oid = '{signature}'::regprocedure) is distinct from '{stamp}' then
+    raise exception '{name} is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
 $guard$;
@@ -65,7 +67,7 @@ def load(command):
     texts = {p.stem: p.read_bytes().decode() for p in sorted(FILES.glob("*.sql"))}
     source = [p.read_bytes().decode() for p in migrations]
     functions = db["functions"] or []
-    wanted = set(texts) | {f["name"] for f in functions if not any(f["body"] in s for s in source)}
+    wanted = set(texts) | {f["name"] for f in functions if not f["body"] or not any(f["body"] in s for s in source)}
     count = Counter(f["name"] for f in functions)
     overloaded = sorted(n for n in wanted if count[n] > 1)
     if overloaded:
@@ -77,6 +79,27 @@ def load(command):
     for f in found.values():
         f["text"] = f["definition"].rstrip("\n") + ";\n"
     return {n: found[n] for n in sorted(wanted)}, texts
+
+
+def diff(old, new, old_label, new_label):
+    return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end\n" for line in
+                   difflib.unified_diff(old.splitlines(True), new.splitlines(True), old_label, new_label))
+
+
+def refusal(text, definition):
+    """Why `text` must not be applied over `definition` by `create or replace`, or None."""
+    if text.split("\n")[0] != definition.split("\n")[0]:
+        return ("its first line differs from the database's. To change the name, parameters or defaults, write drop, create, "
+                "revoke and grant in the migration yourself (see supabase/README.md), or you get a second function "
+                "that everyone may execute.")
+    old, new = definition.split("\nAS ")[0], text.split("\nAS ")[0]
+    if "SECURITY DEFINER" in old and "SECURITY DEFINER" not in new:
+        return "it lost SECURITY DEFINER from its header."
+    lost = [x for x in old.split("\n") if x.startswith(" SET search_path") and x not in new.split("\n")]
+    if lost:
+        return f"it lost {lost[0].strip()} from its header."
+    if not text.endswith("$function$;\n"):
+        return "it must end with '$function$;' and a newline."
 
 
 def write(functions, texts):
@@ -97,9 +120,7 @@ def check(functions, texts):
             print(f"{name}: no file in supabase/db-functions. Run: {WRITE}")
         elif texts[name] != f["text"]:
             print(f"{name}: the file and the database differ")
-            sys.stdout.writelines(line if line.endswith("\n") else line + "\n\\ No newline at end\n" for line in
-                                  difflib.unified_diff(texts[name].splitlines(True), f["text"].splitlines(True),
-                                                       f"db-functions/{name}.sql", "database"))
+            sys.stdout.write(diff(texts[name], f["text"], f"db-functions/{name}.sql", "database"))
             print(f"If the file is right (you edited it and have no migration yet): {MIGRATION}\n"
                   f"If the database is right (a migration changed the function): {WRITE}")
         else:
@@ -115,11 +136,14 @@ def migration(functions, texts):
     if not differ:
         sys.exit("No full text differs from the database. The database may already have applied this migration.")
     for name in differ:
-        if not texts[name].startswith(f"CREATE OR REPLACE FUNCTION {name}("):
-            sys.exit(f"db-functions/{name}.sql must start with 'CREATE OR REPLACE FUNCTION {name}('")
+        why = refusal(texts[name], functions[name]["definition"])
+        if why:
+            sys.exit(f"db-functions/{name}.sql: {why}")
     for name in differ:
         f = functions[name]
-        print(GUARD.format(name=name, signature=f["signature"].replace("'", "''"), md5=f["md5"]) + texts[name])
+        guard = GUARD.format(name=name, signature=f["signature"].replace("'", "''"), stamp_sql=STAMP, stamp=f["stamp"])
+        print(guard + texts[name])
+        sys.stderr.write(diff(f["text"], texts[name], "database", f"db-functions/{name}.sql"))
     print("Migration for: " + ", ".join(differ), file=sys.stderr)
 
 
