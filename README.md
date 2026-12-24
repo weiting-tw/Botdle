@@ -659,7 +659,7 @@ node guide.test.mjs                                            # 40 checks: the 
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
-node account.test.mjs                                          # 30 checks: the account row and its window: name, language, sign out
+node account.test.mjs                                          # 38 checks: the account row and its window: name, language, sign out
 node icon.test.mjs                                             # 39 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)

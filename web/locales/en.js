@@ -242,6 +242,8 @@ export default {
     "sound.on": "New message sound: on",
     "sound.off": "New message sound: off",
     "side.signout": "Sign out",
+    "signout.help": "Signs out this device only. Your other devices stay signed in.",
+    "signout.failed": "Not signed out: {why}",
     "side.nobots": "No bots yet. Connect your first one.",
     "menu.open": "Open menu",
     "menu.close": "Close menu",

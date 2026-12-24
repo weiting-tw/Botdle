@@ -48,10 +48,10 @@ function from(t) {
   for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in", "eq"]) q[m] = () => q;
   return q;
 }
-let authCb, signedOut = 0;
+let authCb, signedOut = 0, signOutWith, signOutAnswer = async () => ({ error: null });
 globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }), removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { signedOut++; return { error: null }; } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); } },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
 }) };
 globalThis.fetch = async (url) => (url.endsWith("/owner/me/name")
@@ -94,7 +94,7 @@ check("the row has the focus before the window is opened, so that it is given ba
 const body = $("me-sheet").querySelector(".sheet-body");
 const zones = [...body.children].map((n) => `${n.localName}#${n.id}`).join();
 check("three zones, in this order: your name, preferences, sign out", zones === "form#me-form,section#me-prefs,div#me-out", zones);
-check("the last zone holds only sign out", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "button#signout", $("me-out").innerHTML);
+check("the last zone holds sign out, and says that it is for this device only", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "button#signout,p#" && $("me-out").querySelector(".help").textContent === "只登出這台裝置，其他裝置會維持登入。", $("me-out").innerHTML);
 const help = () => $("me-form").querySelector(".help")?.textContent;
 check("under your name, who sees it", help() === "其他人與 bot 會看到（舊訊息也會更新）。留空則顯示「成員」。", help());
 check("only the name is in the form", [...$("me-form").querySelectorAll("input, select, textarea")].map((n) => n.id).join() === "me-input" && [...$("me-form").querySelectorAll("button")].map((n) => n.id).join() === "me-save" && $("me-input").value === "weiting", $("me-form").innerHTML);
@@ -126,6 +126,18 @@ check("and back again, the loudspeaker's title too", $("sound").title === "新�
 // --- signing out, and the search panel
 $("signout").click(); await wait(50);
 check("sign out in the window signs out", signedOut === 1, signedOut);
+check("this device only, not the person's others", signOutWith?.scope === "local", JSON.stringify(signOutWith));
+for (const [how, answer] of [["answers with an error", async () => ({ error: new Error("Failed to fetch") })], ["throws", async () => { throw new Error("Failed to fetch"); }]]) {
+  let go; const before = signedOut;
+  $("toast").hidden = true; $("toast").textContent = "";
+  signOutAnswer = () => new Promise((r) => { go = r; }).then(answer);
+  $("signout").click(); $("signout").click(); await wait(50);
+  check(`signing out ${how}: one press at a time`, $("signout").disabled && signedOut === before + 1, signedOut);
+  go(); await wait(50);
+  check(`signing out ${how}: it says so`, !$("toast").hidden && $("toast").textContent === "登出失敗：連不到伺服器，檢查網路後再試一次", $("toast").textContent);
+  check(`signing out ${how}: still signed in, and it can be pressed again`, !$("app").hidden && $("login").hidden && $("me-sheet").open && !$("signout").hidden && !$("signout").disabled);
+}
+signOutAnswer = async () => ({ error: null }); signedOut = 1; $("toast").hidden = true;
 $("me-sheet").querySelector(".sheet-close").click();
 const find = async (words) => { $("search-open").click(); typeIn($("search-text"), words); await wait(450); };
 await find("sign out");
@@ -138,8 +150,11 @@ $("hit-f-lang-en")?.click(); await wait(50);
 check("and runs it", d.documentElement.lang === "en" && stored("botdle.lang") === "en" && !$("search-sheet").open, d.documentElement.lang);
 
 // --- signed out: nothing of the row is left
-$("me").click();
-authCb("SIGNED_OUT", null); await wait(50);
+// supabase-js does this when the session was already refused: it ends it, and still answers with an error.
+$("me").click(); $("toast").hidden = true;
+signOutAnswer = async () => { authCb("SIGNED_OUT", null); return { error: new Error("Invalid Refresh Token") }; };
+$("signout").click(); await wait(50);
+check("an error after the session has ended is not called a failure", $("toast").hidden, $("toast").textContent);
 check("signed out: the window closes and the row is emptied", !$("me-sheet").open && !$("login").hidden && !$("me-face").textContent && !$("me-name").textContent && !$("me-mail").textContent, $("me").textContent);
 
 fs.rmSync(tmp, { recursive: true, force: true });

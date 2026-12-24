@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=68";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=68";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=69";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=69";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -695,7 +695,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=68"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=69"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -3439,7 +3439,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=68").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=69").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -3603,7 +3603,19 @@ $("login-paste").addEventListener("submit", async (e) => {
   btn.disabled = false;
   if (error) say(msg, () => /expired/i.test(`${error.code} ${error.message}`) ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
 });
-$("signout").addEventListener("click", () => sb.auth.signOut());
+$("signout").addEventListener("click", async () => {
+  $("signout").disabled = true;
+  try {
+    // Only here: without a scope every device of this person is signed out.
+    const { error } = await sb.auth.signOut({ scope: "local" });
+    if (error) throw error;
+  } catch (err) {
+    // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
+    if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
+  }
+  $("signout").disabled = false;
+  if ($("me-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
+});
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files], !touch); e.target.value = ""; });
 // A finger has no drag, and focusing the box would bring up its keyboard.

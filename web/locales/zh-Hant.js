@@ -242,6 +242,8 @@ export default {
     "sound.on": "新訊息音效：開",
     "sound.off": "新訊息音效：關",
     "side.signout": "登出",
+    "signout.help": "只登出這台裝置，其他裝置會維持登入。",
+    "signout.failed": "登出失敗：{why}",
     "side.nobots": "還沒有 bot，接一個進來吧。",
     "menu.open": "打開選單",
     "menu.close": "關閉選單",
