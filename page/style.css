@@ -321,7 +321,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .typing { --face: 32px; display: flex; align-items: center; gap: 12px; }
 .typing-faces { flex: none; display: flex; }
 .typing-faces .face { --s: var(--face); animation: breathe 2.4s ease-in-out infinite; }
-.typing-faces .face + .face { margin-left: -9px; box-shadow: 0 0 0 2px var(--paper); animation-delay: -.8s; }
+.typing-faces .face + .face { margin-left: -6px; box-shadow: 0 0 0 2px var(--paper); animation-delay: -.8s; }
 .typing .dots { position: relative; flex: none; display: flex; align-items: center; gap: 5px; height: 42px; padding: 0 16px; border-radius: 14px 20px 20px 14px; background: #f1f2f6; }
 .typing .dots::before { content: ""; position: absolute; left: -8px; top: 50%; margin-top: -8px; border: solid transparent; border-width: 8px 9px 8px 0; border-right-color: #f1f2f6; }
 .typing .dots i { width: 8px; height: 8px; border-radius: 99px; background: var(--muted); animation: typing 1.2s ease-in-out infinite; }

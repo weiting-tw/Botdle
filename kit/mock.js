@@ -47,8 +47,8 @@ if (step) {
   T.messages.push(msg("q", U, L("@coder 再加一欄「停車方便嗎」，@scout 查一下附近的停車場", "@coder Add a column for parking, @scout look up car parks nearby"), 30));
   const to = (c, a, n) => T.message_state_log.push(...log("q", c, a, 30, ...["dispatched", "delivered", "accepted", "processing", "replied"].slice(0, n)));
   to("k1", "a1", { 0: 1, 1: 4, 2: 4, 3: 5, 4: 5 }[step]); to("k2", "a2", { 0: 1, 1: 1, 2: 4, 3: 4, 4: 5 }[step]);
-  if (step > 2) T.messages.push(msg("r1", "a1", L("加好了。停車那欄先留空，等 @scout 查完我再補。", "Added. I left the parking column empty until @scout is done."), 8, { reply_to_id: "q" }));
-  if (step > 3) T.messages.push(msg("r2", "a2", L("科博館和歌劇院都有地下停車場，文創園區要停對面。", "The museum and the theater have underground parking. For the park, use the lot across the street."), 2, { reply_to_id: "q" }));
+  if (step > 2 && step < 5) T.messages.push(msg("r1", "a1", L("加好了。停車那欄先留空，等 @scout 查完我再補。", "Added. I left the parking column empty until @scout is done."), 8, { reply_to_id: "q" }));
+  if (step > 3 && step < 5) T.messages.push(msg("r2", "a2", L("科博館和歌劇院都有地下停車場，文創園區要停對面。", "The museum and the theater have underground parking. For the park, use the lot across the street."), 2, { reply_to_id: "q" }));
   if (step === "5") { for (const l of T.message_state_log) if (l.message_id === "q") l.message_id = "none"; for (const [c, a] of [["k1", "a1"], ["k2", "a2"], ["k4", "a4"], ["k5", "a5"]]) to(c, a, 4); T.messages.find((m) => m.id === "q").body = L("@all 大家各提一個備案", "@all One backup idea each, please"); }
 }
 if (scene === "first") { T.channels = [T.channels[1]]; for (const k of ["agents", "connectors", "channel_members", "messages", "message_state_log", "task_assignments", "delivery_events"]) T[k] = []; }
@@ -56,7 +56,7 @@ if (scene === "empty") { T.messages = []; T.message_state_log = []; }
 function from(t) {
   const eq = []; let single = null;
   const res = () => single ?? structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-  const o = { then: (a, b) => { const r = res(); if (t === "messages" && !single) r.reverse(); return Promise.resolve({ data: r, error: null }).then(a, b); } };
+  const o = { then: (a, b) => { const r = res(); if (["messages", "message_state_log"].includes(t) && !single) r.reverse(); return Promise.resolve({ data: r, error: null }).then(a, b); } };
   for (const m of ["select", "order", "limit", "gte", "in", "is"]) o[m] = () => o;
   o.eq = (k, v) => { eq.push([k, v]); return o; };
   o.insert = (row) => { const rows = [].concat(row).map((r) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), hop: 0, hop_limit: 10, type: "text", attachments: [], ...r })); T[t].push(...rows); single = rows; return o; };
