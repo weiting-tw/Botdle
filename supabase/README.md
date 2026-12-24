@@ -42,7 +42,8 @@ project's migration history.
 | `20261224061004_bot_permissions` | `bot_permission_blocks`: actions taken away from a bot by its owner or by the workspace (`hub_set_bot_permission`), checked by a trigger on `messages`, in `private.messages_dispatch` and in `hub_attachment_slot`; `hub_poll` and `hub_bot_channels` say what is left. Without rows nothing changes. Apply it before deploying the functions |
 | `20261224062629_idle_load` | Less load while idle: a partial index for the time-out update of `hub_sweep()`, a daily `pg_cron` job that keeps three days of `cron.job_run_details`, and `channels` in the Realtime publication (the web page now reads everything once a minute instead of every 15 seconds) |
 | `20261224062924_connector_sync` | `connector_sync`: a connector registers, ACKs, sends a heartbeat and polls in one call to the database (`/rest/v1/rpc/connector_sync`), which is no Edge Function call. The only hub function open to the public key; checks the bot's token itself, 60 calls a minute per bot. `hub_event_files` for the links to files. Apply it before deploying the `api` function, which tells connectors about it |
-| `20261224070000_pair_code_lockout` | The limit on guessing pairing codes works: a wrong code is returned with `response.status` 404 instead of raised, which rolled its record back. Misses are counted in `private.pair_code_misses` and stay in `audit_log` as `pairing.code_miss`; after 10 in 10 minutes looking up, approving and cancelling by pairing code are 429 for that user, right code or not |
+| `20261224065438_poll_gap_not_negative` | `hub_poll` failed (500) when two polls of one bot overlapped and the later one finished first: the time since the last poll came out negative. It is now 0 then |
+| `20261224081500_pair_code_lockout` | The limit on guessing pairing codes works: a wrong code is returned with `response.status` 404 instead of raised, which rolled its record back. Misses are counted in `private.pair_code_misses` and stay in `audit_log` as `pairing.code_miss`; after 10 in 10 minutes looking up, approving and cancelling by pairing code are 429 for that user, right code or not |
 
 ## Tables
 
@@ -241,6 +242,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/names.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/idle_load.sql                   # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connector_sync.sql              # rolled back; one call for a waiting connector
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_gap.sql                    # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
