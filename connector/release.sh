@@ -13,6 +13,9 @@
 # file, or a .pub file whose private key is in an ssh-agent (Secretive); name
 # that agent's socket in BOTDLE_SIGN_AGENT or `git config botdle.signagent`.
 # Remote: BOTDLE_RELEASE_REMOTE (origin). See docs/auto-update.md.
+#
+# Before signing it lists what changed since the last release from this clone
+# (`git config botdle.lastrelease`); without that, it asks for the version number.
 set -eu
 
 REMOTE="${BOTDLE_RELEASE_REMOTE:-origin}"
@@ -37,7 +40,7 @@ trap 'exit 1' HUP INT TERM
 # helper ACTION FILE...: reads botdle.py without running it.
 helper() {
   python3 -I - "$@" <<'PY'
-import ast, re, sys
+import ast, re, sys, unicodedata
 
 END = b"-----END SSH SIGNATURE-----\n"
 
@@ -49,17 +52,20 @@ def constants(path):
     for node in tree.body:
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
             name = node.targets[0].id
-            if name in ("VERSION", "RELEASE_KEYS"):
+            if name == "RELEASE_KEYS":
                 found[name] = ast.literal_eval(node.value)
     return found
 
 
 def version(path):
-    text = constants(path).get("VERSION", "")
-    m = re.fullmatch(r"botdle-py/(\d+(?:\.\d+)*)", text)
-    if not m:
-        sys.exit(f"讀不到 VERSION：{text!r}")
-    return text, tuple(int(x) for x in m.group(1).split("."))
+    # The same reading as _version_in() in botdle.py: the bots refuse anything else.
+    with open(path, "rb") as f:
+        found = re.findall(rb'^VERSION = "botdle-py/([0-9.]+)"$', f.read(), re.M)
+    if len(found) != 1 or not re.fullmatch(rb"[0-9]{1,6}(\.[0-9]{1,6}){2}", found[0]):
+        sys.exit('VERSION 格式不對：botdle.py 要剛好有一行 VERSION = "botdle-py/N.N.N"'
+                 '（每段 1 到 6 位數，後面不能有註解）')
+    number = found[0].decode()
+    return f"botdle-py/{number}", tuple(int(x) for x in number.split("."))
 
 
 action, args = sys.argv[1], sys.argv[2:]
@@ -73,6 +79,10 @@ elif action == "allowed":
         sys.exit(1)
     for key in keys:
         print(f'botdle-release namespaces="botdle-connector" {key}')
+elif action == "printable":     # drops what a terminal would obey, or what turns, hides or breaks the text
+    with open(args[0], encoding="utf-8", errors="replace") as f:
+        text = "".join(c for c in f.read() if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp"))
+    sys.stdout.buffer.write(text.encode())
 elif action == "split":     # SIGNED SIGNATURE BODY
     with open(args[0], "rb") as f:
         data = f.read()
@@ -96,7 +106,7 @@ helper allowed "$TMP/botdle.py" > "$TMP/allowed" \
   || die "main 上的 botdle.py 沒有公鑰（RELEASE_KEYS 是空的），先照 docs/auto-update.md 設定"
 VER="$(helper version "$TMP/botdle.py")" || die "版本號讀不出來"
 
-OLD=""; SINCE=""
+OLD=""
 HEADS="$(git ls-remote "$REMOTE" "refs/heads/$BRANCH")" || die "連不上 $REMOTE"
 if [ -n "$HEADS" ]; then
   git fetch -q "$REMOTE" "$BRANCH" || die "抓不到 $BRANCH 分支"
@@ -105,25 +115,31 @@ if [ -n "$HEADS" ]; then
   helper split "$TMP/old.signed" "$TMP/old.sig" "$TMP/old.py" || die "看不懂目前發佈的檔"
   helper newer "$TMP/botdle.py" "$TMP/old.py" \
     || die "$VER 沒有比已發佈的 $(helper version "$TMP/old.py") 新，先把 VERSION 調高"
-  SINCE="$(git log -1 --format=%B "$OLD" | sed -n 's/^Source: //p')"
 fi
 
 say "版本：$VER"
 say "commit：$MAIN"
-if [ -n "$SINCE" ] && git cat-file -e "$SINCE^{commit}" 2>/dev/null; then
+# The list starts from what was last released from this clone, as recorded here:
+# nothing the remote says decides what gets shown before signing.
+SINCE="$(git config --local botdle.lastrelease || true)"
+if [ -n "$SINCE" ] && git merge-base --is-ancestor "$SINCE" "$MAIN" 2>/dev/null; then
   say "上次發佈之後改到 connector/botdle.py 的 commit："
-  git --no-pager log --no-decorate --format='  %h %s' "$SINCE..$MAIN" -- connector/botdle.py
-  git --no-pager diff --stat "$SINCE" "$MAIN" -- connector/botdle.py
+  { git log --no-decorate --format='  %h %s' "$SINCE..$MAIN" -- connector/botdle.py \
+      && git diff --no-color --stat "$SINCE" "$MAIN" -- connector/botdle.py; } > "$TMP/changes" \
+    || die "列不出改動清單"
+  helper printable "$TMP/changes"
 else
-  say "找不到上次發佈用的 commit，沒有改動清單。"
+  say "沒有改動清單：這份 clone 沒有記錄上次發佈的 commit，或它不在 main 的歷史裡。"
+  say "確定要發佈目前的 main，請輸入版本號（例如 ${VER#botdle-py/}）："
+  read -r ANSWER || die "讀不到輸入"
+  [ "$ANSWER" = "${VER#botdle-py/}" ] || die "版本號不符"
 fi
 
 KEY="${BOTDLE_SIGN_KEY:-$(git config --path botdle.signkey || true)}"
 [ -n "$KEY" ] || die "沒有簽章金鑰：git config botdle.signkey <金鑰檔>"
 AGENT="${BOTDLE_SIGN_AGENT:-$(git config --path botdle.signagent || true)}"
-[ -z "$AGENT" ] || export SSH_AUTH_SOCK="$AGENT"
 say "簽章中（需要的話請按 Touch ID 或輸入密碼）…"
-ssh-keygen -Y sign -n botdle-connector -f "$KEY" "$TMP/botdle.py" || die "簽章沒有完成"
+env ${AGENT:+"SSH_AUTH_SOCK=$AGENT"} ssh-keygen -Y sign -n botdle-connector -f "$KEY" "$TMP/botdle.py" || die "簽章沒有完成"
 verify "$TMP/botdle.py.sig" "$TMP/botdle.py" \
   || die "驗章沒有通過：這把金鑰不在 main 上 botdle.py 的 RELEASE_KEYS 裡"
 if [ -n "$OLD" ] && [ "$REINSTALL" -eq 0 ]; then
@@ -145,6 +161,7 @@ git cat-file blob "FETCH_HEAD:$FILE" > "$TMP/back.signed" \
   && helper split "$TMP/back.signed" "$TMP/back.sig" "$TMP/back.py" \
   && verify "$TMP/back.sig" "$TMP/back.py" \
   || die "推上去了，但讀回的內容不對，請檢查 $BRANCH 分支"
+git config --local botdle.lastrelease "$MAIN" || say "沒辦法記下這次發佈的 commit，下次要再輸入版本號。"
 if [ "$REINSTALL" -eq 1 ]; then
   say "已發佈 ${VER}。沒有檢查舊金鑰：現有的 bot 可能拒收，請在每台手動重新安裝。"
 else

@@ -54,9 +54,22 @@ bot("theirs", [], { owner: BOSS });
 bot("evil", ["os:macos; rm -rf /", "update_command ", "auto_update:git; rm -rf /", "update_failed:<img src=x onerror=alert(1)>:crash",
   "update_failed:0.10.0:crash\n$(boom)", "update_manual:$(boom)", "<b>update_manual:off</b>", ["auto_update"], 7]);
 bot("Bad;rm", ["os:macos", "update_command", "update_failed:0.10.0:crash"]);
+bot("write", NEW("update_failed:0.10.0:write"));
+bot("winnow", ["os:windows"]);
+bot("dl404", NEW("update_failed::download"), { version: "0.11.0" });
+bot("behind404", NEW("update_failed::download"));
+bot("sigsame", NEW("update_failed:0.11.0:signature"), { version: "0.11.0" });
+const second = (handle, version) => connectors.push({ ...connectors.at(-1), id: `k2-${handle}`, status: "connected", version: `botdle-py/${version}` });
+bot("multi", ["os:macos"], { offline: true }); second("multi", "0.11.0");
+bot("multi2", ["os:macos", "update_manual:clone"], { offline: true }); second("multi2", "0.9.0"); connectors.at(-1).capabilities = [];
+bot("frozen", NEW("update_failed::write"), { channels: ["ch9"] });
+bot("thawed", NEW("update_failed::write"), { channels: ["ch9", "ch1"] });
+bot("planned", NEW("update_failed::write")); agents.at(-1).plan_pause = "quota";
+bot("autooff", NEW("auto_update"), { offline: true });
+for (const h of ["slow", "quick", "unread", "keys"]) bot(h, NEW("update_failed::write"));
 
 const T = {
-  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "lab", workspace_id: WS, hop_limit: 10 }, { id: "ch3", name: "ops", workspace_id: WS, hop_limit: 10 }],
+  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "lab", workspace_id: WS, hop_limit: 10 }, { id: "ch3", name: "ops", workspace_id: WS, hop_limit: 10 }, { id: "ch9", name: "frozen", workspace_id: WS, hop_limit: 10, paused_at: "2026-01-01T00:00:00Z" }],
   agents, connectors, channel_members: members, messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }, { workspace_id: WS, user_id: BOSS, role: "owner" }],
   agent_permission_blocks: [],
@@ -67,14 +80,16 @@ function from(t) {
   const eq = [];
   const q = { then: (ok, no) => {
     const rows = structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    return Promise.resolve({ data: rows, error: null }).then(ok, no);
+    const slow = t === "channel_members" && globalThis.__slow?.(Object.fromEntries(eq));
+    if (slow === "fail") return Promise.resolve({ data: null, error: { message: "Failed to fetch" } }).then(ok, no);
+    return (slow ? wait(slow) : Promise.resolve()).then(() => ({ data: rows, error: null })).then(ok, no);
   } };
   for (const m of ["select", "order", "limit", "gte", "in"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   q.insert = async (row) => { if (insertError) return { error: { message: insertError } }; inserts.push([t, row]); return { error: null }; };
   return q;
 }
-let authCb, sub;
+let authCb, sub, releaseGone = NO_RELEASE;
 globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }),
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
@@ -84,7 +99,7 @@ globalThis.__mock = { createClient: () => ({
 globalThis.fetch = async (url) => {
   fetched.push(url);
   if (url === MAIN) return new Response('VERSION = "botdle-py/0.11.0"\n');
-  if (url === RELEASE) return NO_RELEASE ? new Response("no", { status: 404 })
+  if (url === RELEASE) return releaseGone ? new Response("no", { status: 404 })
     : new Response('-----BEGIN SSH SIGNATURE-----\nabc\n-----END SSH SIGNATURE-----\n#!/usr/bin/env python3\nVERSION = "botdle-py/0.10.0"\n');
   if (url.endsWith("/owner/bootstrap")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
   return { ok: true, json: async () => ({}) };
@@ -127,6 +142,16 @@ if (NO_RELEASE) {
   check("release unreadable: nothing is claimed about a bot that updates itself", !pill("auto") && !block(), text());
   await open("old");
   check("and an old connector is still compared with main", pill("old") && text().includes("有新版 0.11.0"), text());
+  await open("dl404");
+  check("a failed download with no version: nothing for a connector already at main", !pill("dl404") && !block(), text());
+  await open("behind404");
+  check("and still shown for one behind main, without claiming main's number", pill("behind404") && text().includes("有新版") && !text().includes("有新版 0"), text());
+  const reads = () => fetched.filter((u) => u === RELEASE).length, reread = async () => { sub.status("SUBSCRIBED"); await wait(400); };
+  releaseGone = false; await reread();
+  check("an unreadable release is not fetched again at every reading", reads() === 1, reads());
+  ahead = 11 * 60000; await reread(); await reread();
+  await open("crash");
+  check("but once more after ten minutes", reads() === 2 && text().includes("有新版 0.10.0"), `${reads()} ${text()}`);
   console.log(`${results.filter(Boolean).length}/${results.length} passed (no release)`);
   process.exit(results.every(Boolean) ? 0 : 1);
 }
@@ -155,26 +180,34 @@ check("off: turn it on, or update by hand", codes().join("|") === `~/.local/bin/
 await open("clone");
 check("clone: git pull", codes().join("|") === "git pull --ff-only", codes().join("|"));
 await open("connect");
-check("connect: the usual line, then restart", codes().join("|") === CURL && text().includes("重新啟動 bot"), text());
+check("connect: the usual line, then stop it and start it with run, keeping its options", codes().join("|") === `${CURL}|~/.local/bin/botdle run --profile connect`
+  && text().includes("停掉它") && text().includes("--command") && text().includes("--handler") && !text().includes("重新啟動 bot"), codes().join("|") + text());
+check("connect: the first line only updates the program, it restarts nothing", text().includes("執行這行更新程式，不用新的連線碼") && !text().includes("更新並重新啟動"), text());
 await open("elsewhere");
 check("elsewhere: update where the file is", codes().join("|") === "python3 botdle.py update" && text().includes("~/.botdle"), codes().join("|"));
 await open("win");
 check("Windows: download the file again, no shell line", !codes().length && text().includes("botdle.py") && !text().includes("curl"), text());
 
 const sent = async (h) => { const n = inserts.length; await open(h); askBtn()?.click(); await wait(80); return inserts.length === n + 1 ? inserts.at(-1) : null; };
-await open("sig");
+await open("write");
 check("the button says which channel", askBtn()?.textContent === "在頻道請它更新" && text().includes("#general"), text());
-let m = await sent("sig");
-check("a connector that takes /update gets just that, in this channel", m?.[0] === "messages" && m[1].body === "@sig /update" && m[1].channel_id === "ch1"
+let m = await sent("write");
+check("a connector that takes /update gets just that, in this channel", m?.[0] === "messages" && m[1].body === "@write /update" && m[1].channel_id === "ch1"
   && m[1].workspace_id === WS && m[1].sender_kind === "human" && m[1].sender_user_id === ME && !!m[1].idempotency_key, JSON.stringify(m));
 check("then the button is replaced by when and where it was asked, and a toast says so", !askBtn() && /已在 #general 請它更新（.*\d/.test(text()) && $("toast").textContent.includes("#general"), text());
 m = await sent("old");
 check("an old connector gets a request for its agent, in its first channel", m?.[1].channel_id === "ch2" && m[1].body.startsWith("@old ") && m[1].body.includes("0.11.0")
   && m[1].body.includes(CURL) && m[1].body.includes("綁定") && m[1].body.includes("主人") && m[1].body.includes("原因") && !m[1].body.includes("/update"), JSON.stringify(m));
-for (const h of ["off", "tool", "elsewhere", "connect"]) {
+for (const h of ["off", "tool", "connect"]) {
   m = await sent(h);
   check(`${h}: /update would not work, so a request is sent`, m && !m[1].body.includes("/update") && m[1].body.includes(CURL), JSON.stringify(m));
 }
+m = await sent("elsewhere");
+check("elsewhere: the request is to update where the file is", m && m[1].body.includes("python3 botdle.py update") && !m[1].body.includes("curl") && !m[1].body.includes("/update"), JSON.stringify(m));
+await open("winnow");
+check("an old connector on Windows: explained as Windows, no shell line", !codes().length && text().includes("Windows 沒有自動更新") && text().includes("botdle.py") && !text().includes("curl"), text() + codes());
+m = await sent("winnow");
+check("and its request has no shell line", m && !m[1].body.includes("curl") && m[1].body.includes("botdle.py"), JSON.stringify(m));
 m = await sent("clone");
 check("clone: the request is to git pull", m && m[1].body.includes("git pull --ff-only") && !m[1].body.includes("install.sh"), JSON.stringify(m));
 m = await sent("win");
@@ -196,7 +229,7 @@ check("opened, it stays open when the page draws again", folded() && mine().open
 T.agents[0].display_name = "auto"; sub.status("SUBSCRIBED"); await wait(400);
 await open("old");
 check("which machine it is", text().includes("接上 @old 的那台電腦") && text().includes("3/5"), text());
-await open("sig");
+await open("write");
 check("which machine, by its system", text().includes("那台 Mac"), text());
 check("asked but not yet ten minutes: still folded, and no second press", folded() && !text().includes("還沒更新") && !askBtn(), text());
 ahead = 11 * 60000;
@@ -207,7 +240,7 @@ const failedThere = () => text().includes("它還沒更新成功，原因看它�
 check("ten minutes later it says so by itself: after /update, the reason is in its reply", !folded() && failedThere() && codes().includes(CURL), text());
 check("and /update can be pressed again", askBtn()?.textContent === "再請它更新一次" && askBtn().classList.contains("primary"), askBtn()?.outerHTML);
 let n = inserts.length; askBtn()?.click(); await wait(80);
-check("which sends /update again and starts the ten minutes over", inserts.length === n + 1 && inserts.at(-1)[1].body === "@sig /update" && !askBtn() && folded() && !text().includes("還沒更新"), text());
+check("which sends /update again and starts the ten minutes over", inserts.length === n + 1 && inserts.at(-1)[1].body === "@write /update" && !askBtn() && folded() && !text().includes("還沒更新"), text());
 await open("auto");
 check("a bot that updates itself is told the same after /update", failedThere() && askBtn()?.textContent === "再請它更新一次", text());
 await open("old");
@@ -223,11 +256,82 @@ check("offline: straight to doing it yourself", !askBtn() && !folded() && codes(
 await open("lonely");
 check("in no channel: straight to doing it yourself", !askBtn() && !folded() && codes().includes(CURL), text());
 await open("theirs");
-check("someone else's bot: no button for a member", !askBtn() && text().includes("有新版") && folded(), text());
+check("someone else's bot: a member is told to ask its owner, with no command", !askBtn() && text().includes("有新版") && text().includes("請它的主人更新")
+  && !codes().length && !mine() && !text().includes("它的電腦上"), text());
 T.workspace_members[0].role = "admin"; globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400);
 await open("theirs");
 check("an admin gets it", !!askBtn(), text());
 T.workspace_members[0].role = "member"; sub.status("SUBSCRIBED"); await wait(400);
+
+// --- a bad signature: nothing to install, nothing to ask
+await open("sig");
+check("a bad signature: no command, no button, keep using this one and ask the publisher", pill("sig") && !codes().length && !askBtn() && !mine()
+  && text().includes("照常使用") && text().includes("先不要手動更新") && text().includes("發佈連線程式的人") && !text().includes("curl"), text());
+
+await open("sigsame");
+check("a bad signature shows also with nothing newer anywhere, in the list too", pill("sigsame") && text().includes("先不要手動更新"), row("sigsame").textContent + text());
+check("and names no version, which can't be trusted", !/有新版 ?\d/.test(text()) && text().includes("有新版"), text());
+
+// --- a download that failed
+await open("behind404");
+check("a failed download: no install line, it works as before and tries again", !codes().length && text().includes("照常使用") && text().includes("自動再試") && text().includes("連到 GitHub"), text());
+check("and /update may still be asked for, to check again", !!askBtn(), text());
+
+// --- several connections of one bot
+await open("multi");
+check("the live connection counts, not an older offline one", !pill("multi") && !block(), row("multi").textContent + text());
+await open("multi2");
+check("and its state is the one shown", text().includes("舊版") && !text().includes("git clone"), text());
+
+// --- no button where the message would not arrive
+await open("frozen");
+check("only in a paused channel: no button", !askBtn() && !folded() && codes().length > 0, text());
+await open("thawed");
+check("a paused channel is passed over", !!askBtn() && text().includes("#general") && !text().includes("#frozen"), text());
+await open("planned");
+check("paused by the plan: straight to doing it yourself", !askBtn() && !!mine() && !folded() && codes().length > 0, text());
+
+// --- offline, but it updates itself
+await open("autooff");
+check("offline: it updates itself once it is back", text().includes("重新上線後") && !text().includes("幾小時內"), text());
+
+// --- the log command is for background services
+await open("start");
+check("the log help says where a foreground run shows it", text().includes("前景執行") && text().includes("終端機"), text());
+await open("tool");
+check("the usual reason for no tool is an old ssh-keygen", text().includes("OpenSSH 8.2"), text());
+
+// --- slow and failed reads of where the bot is
+globalThis.__slow = (q) => q.agent_id === "a-slow" ? 200 : q.agent_id ? 20 : 0;
+$("bot-sheet").open = false; row("slow").click(); $("bot-sheet").open = false; row("quick").click(); await wait(350);
+check("a late answer for another bot does not take over", !!askBtn(), text());
+globalThis.__slow = (q) => q.agent_id ? "fail" : 0;
+await open("unread");
+check("a failed read is not taken for being in no channel", !askBtn() && folded() && !text().includes("請到它的電腦上更新"), text());
+await open("down");
+check("offline needs no read of the channels: its computer it is, also when that read fails", !askBtn() && !folded() && text().includes("請到它的電腦上更新"), text());
+globalThis.__slow = null;
+
+// --- the keyboard stays in the sheet
+const at = () => d.activeElement;
+const inBlock = () => !!block()?.contains(at());
+await open("thawed"); askBtn().focus(); askBtn().click(); 
+check("while it is being sent the keyboard stays on the button", inBlock() && at() === askBtn(), at().outerHTML.slice(0, 80));
+await wait(80);
+check("sent: the keyboard is on the line saying so", inBlock() && at().textContent.includes("請它更新（") && at().getAttribute("tabindex") === "-1", at().outerHTML.slice(0, 80));
+await open("keys"); insertError = "boom"; askBtn().focus(); askBtn().click(); await wait(80);
+check("refused: back on the button", inBlock() && at() === askBtn(), at().tagName);
+insertError = null;
+block()?.querySelector("summary")?.focus(); T.agents[0].display_name = "auto3"; sub.status("SUBSCRIBED"); await wait(400);
+check("a redraw leaves it on the fold's title", inBlock() && at().tagName === "SUMMARY", at().tagName);
+askBtn().focus(); T.agents[0].display_name = "auto"; sub.status("SUBSCRIBED"); await wait(400);
+check("and on the button", inBlock() && at() === askBtn(), at().tagName);
+
+// --- asked on another day
+localStorage.setItem("botdle.update.a-crash", JSON.stringify({ version: "0.10.0", at: Date.now() - 3 * 86400000, channel: "ch1", slash: true }));
+await open("crash");
+const then = new Date(Date.now() - 3 * 86400000);
+check("asked on another day: the date is there", text().includes(`${then.getMonth() + 1}/${then.getDate()}`), text());
 
 // --- what a bot reports is not trusted
 await open("evil");

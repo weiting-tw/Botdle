@@ -30,7 +30,7 @@ NOW = re.search(r'^VERSION = "botdle-py/(.*)"$', SOURCE, re.M).group(1)
 NEW, NEWER, OLD = "9.0.0", "9.1.0", "0.0.1"
 OS_CAP = {"darwin": "os:macos", "linux": "os:linux"}[sys.platform]
 TMP = Path(tempfile.mkdtemp(prefix="botdle-auto-update-"))
-FAST = {"FIRST_CHECK": "(0.1, 0.2)", "CHECK_EVERY": "(1, 1.5)", "FOLLOW_AFTER": "(0.5, 1)", "TRIAL_TIME": "8", "TRIAL_MAX": "30"}
+FAST = {"FIRST_CHECK": "(0.1, 0.2)", "CHECK_EVERY": "(1, 1.5)", "FOLLOW_AFTER": "(0.5, 1)", "TRIAL_TIME": "20", "TRIAL_MAX": "30"}
 LATER = dict(FAST, FIRST_CHECK="(900, 900)")       # no check of its own during the test
 results = []
 
@@ -98,6 +98,7 @@ class HubState(State):
         self.token = "bdl_mocktoken"
         self.down, self.down_for, self.extra_fields, self.seen = False, "", {}, []
         self.on_register = None     # called with the version that registers
+        self.refused = {}           # event id -> (status, body) for every reply to it
         make = make_handler(self)
         st = self
 
@@ -106,6 +107,18 @@ class HubState(State):
                 if code == 200 and st.extra_fields:
                     obj = dict(obj, **st.extra_fields)
                 super()._send(code, obj)
+
+            def _body(self):
+                self.sent = super()._body()
+                return self.sent
+
+            def _auth(self):
+                answer = st.refused.get(self.sent.get("reply_to_event_id")) if self.command == "POST" else None
+                if self.command == "POST" and len(self.sent.get("body") or "") > 32000:
+                    answer = (500, {"error": "internal_error", "message": "internal error"})     # as the hub does
+                if answer:
+                    self._send(*answer)
+                return not answer and super()._auth()
 
             def _down(self):
                 who = (self.headers.get("User-Agent") or "").split("/")[-1]
@@ -192,7 +205,12 @@ class Machine:
         return json.loads(self.shared.read_text()) if self.shared.exists() else {}
 
     def set_state(self, **kw):
-        self.shared.write_text(json.dumps({**self.state(), **kw}))
+        """Under the bots' own lock and in one step, so that neither side loses what the other wrote."""
+        with open(self.dir / ".auto-update.lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            new = self.shared.with_suffix(".test")
+            new.write_text(json.dumps({**self.state(), **kw}))
+            os.replace(new, self.shared)
 
     def on(self, p, version, bot="one"):
         """Whether process p itself now runs that version."""
@@ -207,6 +225,15 @@ class Machine:
 
     def trials(self, version, bot="one"):
         return len(re.findall(rf"PID \d+ botdle-py/{re.escape(version)} trial", self.log(bot)))
+
+    def pending(self, bot="one"):
+        return json.loads((self.home / "state" / f"{bot}.state.json").read_text())["pending"]
+
+    def script(self, seconds):
+        """Arguments of a bot whose answers take that long."""
+        f = self.home / "slow.py"
+        f.write_text(f"import sys, time\ntime.sleep({seconds})\nprint('slow ' + sys.stdin.read())\n")
+        return "--command", f"{sys.executable} {f}"
 
     def close(self):
         for p in self.procs:
@@ -246,6 +273,9 @@ def scenario(**setup):
     return add
 
 
+FORBIDDEN = (403, {"error": "forbidden", "message": "agent is not allowed to post in this channel"})
+NOT_NOW = (409, {"error": "conflict", "message": "message key x is missing or is not the right one"})
+GONE = (404, {"error": "not_found", "message": "event not found"})
 GOOD, KEY = key("good")
 OTHER, _ = key("other")
 BROKEN = ("def main(argv=None):\n", "def main(argv=None):\n    sys.exit(5)\n")
@@ -452,14 +482,16 @@ def network_error_after_the_update(m, ok):
 def normal_stops_after_the_update(m, ok):
     m.release.body = sign(m.build(NEW), GOOD)
     p = m.start()
-    until(lambda: m.on(p, NEW))
+
+    def online():       # this start of the bot, not an earlier one
+        return "已上線" in m.log().partition(f"PID {p.pid} botdle-py/{NEW} bot")[2]
+    until(online)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGTERM, signal.SIGTERM):
-        until(lambda: m.log().count("已上線") and m.hubs["one"].seen[-1][1] == "/v1/events")
         time.sleep(0.3)
         p.send_signal(sig)
         p.wait(10)
         p = m.start()
-        until(lambda: m.on(p, NEW))
+        until(online)
     ok("are not counted as crashes", m.version() == NEW and not m.state()["failed"], m.state())
     m.cmd("forget", "--profile", "one")
     ok("forget removes the start count too", not (m.home / "state" / "one.start.json").exists())
@@ -473,7 +505,7 @@ def survives_long_enough(m, ok):
     ok("marks the version as good", until(lambda: rec.exists() and json.loads(rec.read_text()).get("ok") is True))
 
 
-@scenario()
+@scenario(consts=dict(FAST, TRIAL_TIME="8"))
 def hub_away_during_the_trial(m, ok):
     hub, before = m.hubs["one"], m.prog.read_bytes()
     m.release.body = sign(m.build(NEW), GOOD)
@@ -487,7 +519,7 @@ def hub_away_during_the_trial(m, ok):
     ok("and updates when it is back", until(lambda: m.on(p, NEW), 60))
 
 
-@scenario()
+@scenario(consts=dict(FAST, TRIAL_TIME="8"))
 def message_during_the_trial(m, ok):
     hub, events = m.hubs["one"], []
     slow = m.home / "slow.py"
@@ -561,7 +593,7 @@ def stop_during_the_trial(m, ok):
     ok("and is not a failure of the version", not m.state()["failed"] and m.version() == NOW, m.state())
 
 
-@scenario()
+@scenario(consts=dict(FAST, TRIAL_TIME="8"))
 def trial_that_hangs(m, ok):
     hang = (RUN, RUN.replace("        if", "        time.sleep(60)\n        if", 1))
     m.release.body = sign(m.build(NEW, hang), GOOD)
@@ -617,7 +649,7 @@ def lock_held_by_another(m, ok):
     ok("then it is this bot's turn", until(lambda: m.on(p, NEW)))
 
 
-@scenario(bots=("one", "two"))
+@scenario(bots=("one", "two"), consts=dict(FAST, CHECK_EVERY="(900, 900)"))      # the second one follows, it does not check
 def second_bot_cannot_run_it(m, ok):
     picky = ("    prof = load_profile(a.profile)\n    caps_saved",
              "    prof = load_profile(a.profile)\n    if a.profile == 'two':\n        raise SystemExit(4)\n    caps_saved")
@@ -695,7 +727,7 @@ def hub_names_an_update(m, ok):
     evil.srv.shutdown()
 
 
-@scenario(consts=LATER)
+@scenario(consts=dict(LATER, SAME_ANSWER="0"))
 def update_message(m, ok):
     hub = m.hubs["one"]
     m.release.body = sign(m.build(NOW), GOOD)
@@ -705,10 +737,12 @@ def update_message(m, ok):
     ok("up to date", len(r) == 1 and "已是最新版" in r[0] and NOW in r[0], r)
     m.release.body = sign(m.build(NEW), OTHER)
     r = m.ask("/update")
-    ok("a bad signature is said, with the owner's command", len(r) == 1 and "簽章" in r[0] and "install.sh | sh" in r[0], r)
+    ok("a bad signature is said, with no command: the version stays, ask who publishes it", len(r) == 1 and "簽章不對" in r[0]
+       and "先不要手動更新" in r[0] and NOW in r[0] and "確認" in r[0] and "`" not in r[0] and "install" not in r[0], r)
     m.release.missing = True
     r = m.ask("/update")
-    ok("so is a failed download", len(r) == 1 and "抓不到" in r[0] and "install.sh | sh" in r[0], r)
+    ok("so is a failed download, with no command: it tries again by itself", len(r) == 1 and "抓不到" in r[0] and NOW in r[0]
+       and "自動再試" in r[0] and "GitHub" in r[0] and "`" not in r[0] and "install" not in r[0], r)
     m.release.missing, m.release.body = False, sign(m.build(NEW), GOOD)
     hits = m.release.hits
     text = "@echo /update"
@@ -806,6 +840,9 @@ def git_clone(m, ok):
 @scenario(folder="somewhere")
 def elsewhere(m, ok):
     by_hand(m, ok, "elsewhere")
+    r = m.ask("/update")
+    ok("/update names the command that updates this file, without its path", len(r) == 1 and "`python3 botdle.py update`" in r[0]
+       and "資料夾" in r[0] and "install.sh" not in r[0] and str(m.home) not in r[0], r)
     (m.dir / "run-one.sh").write_text("")
     ok("with a run script it is a managed install", until(lambda: m.version() == NEW))
 
@@ -833,6 +870,8 @@ def started_by_connect(m, ok):
     until(lambda: hub.caps())
     time.sleep(1.5)
     ok("no update", hub.caps()[-1] == "update_manual:connect" and m.release.hits == 0, hub.caps())
+    r = m.ask("/update")
+    ok("/update says to start it with run", len(r) == 1 and "botdle.py run --profile" in r[0] and "install.sh" not in r[0], r)
 
 
 @scenario()
@@ -879,14 +918,342 @@ def folder_is_read_only(m, ok):
         m.dir.chmod(0o755)
 
 
+@scenario(keys=[])
+def refused_messages(m, ok):
+    """The hub refuses the replies to one message: only that message is dropped."""
+    hub = m.hubs["one"]
+    p = m.start()
+    for what, answer in (("403", FORBIDDEN), ("404", GONE), ("400", (400, {"error": "bad_request", "message": "bad message type"}))):
+        e = hub.post_human("@echo refused")
+        hub.refused[e] = answer
+        ok(f"{what}: later messages are answered in the same process", len(m.ask("@echo later", timeout=20)) == 1 and p.poll() is None)
+        ok(f"{what}: it is logged and finished", f"事件 {e}" in m.log() and not hub.replies(e) and until(lambda: not m.pending(), 5))
+    e = hub.post_human("@echo refused for now")
+    for what, answer in (("a 403 that is not the hub's", (403, {"nothing": "of the hub's"})), ("a 409", NOT_NOW)):
+        hub.refused[e] = answer
+        until(lambda: p.poll() is not None, 10)
+        ok(f"{what} still ends the bot and the message is kept", p.poll() not in (None, 0) and str(e) in m.pending(), p.poll())
+        p = m.start()
+    p.wait(10)
+    hub.refused[e] = FORBIDDEN
+    p = m.start()
+    ok("one left by an earlier start is dropped too", len(m.ask("@echo later", timeout=20)) == 1 and p.poll() is None)
+    hub.revoked = True
+    until(lambda: p.poll() is not None, 10)
+    ok("a revoked credential still ends the bot", p.poll() == 3, p.poll())
+
+
+@scenario()
+def refused_message_and_the_update(m, ok):
+    hub, events = m.hubs["one"], []
+
+    def on_register(who):
+        if who == NEW and not events:
+            events.append(hub.post_human("@echo during the trial"))
+            hub.refused[events[0]] = FORBIDDEN
+    hub.on_register = on_register
+    m.release.body = sign(m.build(NEW), GOOD)
+    p = m.start()
+    ok("one during the trial is not a failure of the version", until(lambda: m.on(p, NEW)) and m.trials(NEW) == 1, m.state())
+    e = hub.post_human("@echo after the update")
+    hub.refused[e] = FORBIDDEN
+    ok("nor is one after it", len(m.ask("@echo later")) == 1 and m.on(p, NEW) and not m.state()["failed"], m.state())
+
+
+def trouble_at_the_hub(m, ok, answer):
+    """While the trial answers a message: it is no failure, and the message is answered later."""
+    hub, events = m.hubs["one"], []
+
+    def on_register(who):
+        if who == NEW and not events:
+            events.append(hub.post_human("@echo during"))
+            hub.refused[events[0]] = answer
+        elif who == NOW:
+            hub.refused.clear()
+    hub.on_register = on_register
+    m.release.body = sign(m.build(NEW), GOOD)
+    p = m.start()
+    ok("the trial doesn't count", until(lambda: "試跑不算" in m.log()) and not m.state()["failed"], m.state())
+    ok("the message is answered once", until(lambda: hub.replies(events[0])) and len(hub.replies(events[0])) == 1)
+    ok("and a later trial installs the version", until(lambda: m.on(p, NEW)) and m.trials(NEW) == 2 and not m.state()["failed"], m.state())
+
+
+@scenario()
+def server_error_during_the_trial(m, ok):
+    trouble_at_the_hub(m, ok, (500, {"error": "internal_error", "message": "internal error"}))
+
+
+@scenario()
+def proxy_404_during_the_trial(m, ok):
+    trouble_at_the_hub(m, ok, (404, {}))
+
+
+@scenario()
+def conflict_during_the_trial(m, ok):
+    trouble_at_the_hub(m, ok, NOT_NOW)
+
+
+@scenario()
+def proxy_403_after_the_update(m, ok):
+    hub = m.hubs["one"]
+    m.release.body = sign(m.build(NEW), GOOD)
+    p = m.start()
+    until(lambda: m.on(p, NEW))
+    e = hub.post_human("@echo after the update")
+    hub.refused[e] = (403, {})
+    for _ in range(3):
+        until(lambda: p.poll() is not None, 10)
+        p = m.start()
+    p.wait(10)
+    ok("is not counted against the version", m.version() == NEW and not m.state()["failed"], m.state())
+    hub.refused.clear()
+    p = m.start()
+    ok("which answers the message when it can", until(lambda: hub.replies(e)) and m.on(p, NEW))
+
+
+@scenario(keys=[])
+def very_long_reply(m, ok):
+    f = m.home / "long.py"
+    f.write_text("print('長' * 33000)\n")
+    p = m.start("one", "--command", f"{sys.executable} {f}")
+    r = m.ask("@echo x", timeout=20)
+    ok("is cut to what the hub takes", len(r) == 1 and len(r[0]) == 32000 and r[0].endswith("長…") and p.poll() is None, [len(x) for x in r])
+
+
+@scenario()
+def messages_keep_coming_during_the_trial(m, ok):
+    hub, end = m.hubs["one"], threading.Event()
+
+    def keep_asking():
+        while not end.wait(0.15):
+            hub.post_human("@echo again")
+
+    def on_register(who):
+        if who == NEW and not end.is_set() and not asking.is_alive():
+            hub.post_human("@echo first")
+            asking.start()
+    hub.on_register = on_register
+    asking = threading.Thread(target=keep_asking, daemon=True)
+    m.release.body = sign(m.build(NEW), GOOD)
+    p = m.start("one", *m.script(0.4))
+    ok("the version is installed", until(lambda: m.on(p, NEW), 40) and m.trials(NEW) == 1 and not m.state()["failed"], m.state())
+    end.set()
+
+
+@scenario()
+def trial_that_is_told_to_stop(m, ok):
+    stops = ("    def process(self, raw: dict):\n", "    def process(self, raw: dict):\n        self.stop.set()\n")
+    hub, events = m.hubs["one"], []
+    hub.on_register = lambda who: events.append(hub.post_human("@echo x")) if who == NEW and not events else None
+    m.release.body = sign(m.build(NEW, stops), GOOD)
+    m.start()
+    ok("proves nothing", until(lambda: m.state().get("failed") == {NEW: "start"}) and m.version() == NOW, m.state())
+
+
+LONG = dict(FAST, CHECK_EVERY="(900, 900)", TRIAL_TIME="8", TRIAL_MAX="12")
+
+
+def long_answer(m, ok):
+    hub, events = m.hubs["one"], []
+    hub.on_register = lambda who: events.append(hub.post_human("@echo x")) if who == NEW and not events else None
+    p = m.start("one", *m.script(20))
+    ok("the trial ends at the limit, and that is no failure of the version", until(lambda: "試跑超過" in m.log())
+       and until(lambda: events and hub.replies(events[0]), 70) and not m.state().get("failed") and not m.state().get("problem")
+       and p.poll() is None, m.state())
+    time.sleep(3)
+    ok("the message has one reply, and the next trial waits", len(hub.replies(events[0])) == 1 and m.trials(NEW) == 1
+       and not m.on(p, NEW) and not m.pending())
+    return p
+
+
+@scenario(consts=LONG)
+def trial_with_a_long_answer(m, ok):
+    m.release.body = sign(m.build(NEW), GOOD)
+    p = long_answer(m, ok)
+    ok("the file stays", m.version() == NOW)
+    m.set_state(next_check=time.time())
+    time.sleep(2)
+    ok("for the usual time between checks", m.trials(NEW) == 1)
+    m.ask("/update", timeout=5)
+    ok("a person can have it at once", until(lambda: m.on(p, NEW)))
+
+
+@scenario(consts=dict(LONG, FIRST_CHECK="(900, 900)"))
+def following_with_a_long_answer(m, ok):
+    program = m.build(NEW)
+    m.set_state(next_check=time.time() + 800, installed={"version": NEW, "sha256": hashlib.sha256(program).hexdigest()})
+    threading.Thread(target=lambda: until(lambda: "已上線" in m.log()) and m.prog.write_bytes(program), daemon=True).start()
+    long_answer(m, ok)
+
+
+@scenario()
+def message_that_ends_after_the_trial_time(m, ok):
+    """A trial that has just finished a long message gets the time to end."""
+    end = "            self.send_tasks(ev.id, ctx.tasks)\n            self.journal.finish(ev.id)\n"
+    late = (end, end + "            time.sleep(2)\n")
+    hub, events = m.hubs["one"], []
+    hub.on_register = lambda who: events.append(hub.post_human("@echo x")) if who == NEW and not events else None
+    m.consts = dict(FAST, TRIAL_TIME="8")
+    m.prog.write_bytes(m.build(NOW))
+    m.release.body = sign(m.build(NEW, late), GOOD)
+    p = m.start("one", *m.script(9))
+    ok("is installed", until(lambda: m.on(p, NEW)) and m.trials(NEW) == 1 and not m.state()["failed"], m.state())
+
+
+@scenario()
+def release_put_there_by_hand(m, ok):
+    m.release.body = sign(m.build(NOW), GOOD)
+    p = m.start()
+    until(lambda: m.release.hits)
+    m.prog.write_bytes(m.build(NEW))
+    m.release.body = sign(m.build(NEW), GOOD)
+    ok("the running bot goes on as it", until(lambda: m.on(p, NEW)) and m.trials(NEW) == 1)
+
+
+@scenario()
+def newer_file_put_there_by_hand(m, ok):
+    m.release.body = sign(m.build(NOW), GOOD)
+    p = m.start()
+    until(lambda: m.release.hits)
+    m.prog.write_bytes(m.build(NEWER))
+    m.release.body = sign(m.build(NEW), GOOD)
+    hits = m.release.hits
+    until(lambda: m.release.hits >= hits + 3)
+    ok("is not replaced by an older release", m.version() == NEWER and m.trials(NEW) == 0 and p.poll() is None)
+    r = m.ask("/update")
+    ok("not by /update either", len(r) == 1 and NEWER in r[0] and m.version() == NEWER and m.trials(NEW) == 0, r)
+
+
+@scenario(bots=("one", "two"))
+def broken_file_put_there_by_hand(m, ok):
+    mine = m.build(NEW, BROKEN)
+    m.release.body = sign(mine, GOOD)
+    m.consts = LATER
+    for bot, old in (("one", None), ("two", m.build(OLD))):
+        m.prog.write_bytes(m.build(NOW))
+        m.set_state(failed={}, problem={}, installed={})
+        if old:
+            (m.dir / "botdle.py.old").write_bytes(old)
+        p = m.start(bot)
+        until(lambda: "已上線" in m.log(bot))
+        m.prog.write_bytes(mine)
+        m.ask("/update", bot)
+        what = "with an old backup" if old else "without a backup"
+        ok(f"{what}: it stays, and is reported as start", until(lambda: m.state().get("failed") == {NEW: "start"})
+           and m.prog.read_bytes() == mine and p.poll() is None
+           and until(lambda: m.hubs[bot].caps()[-1] == f"update_failed:{NEW}:start"), (m.state(), m.hubs[bot].caps()))
+
+
+@scenario()
+def failure_behind_another_problem(m, ok):
+    hub = m.hubs["one"]
+    bad = sign(m.build(NEW, BROKEN), GOOD)
+    m.release.body = bad
+    m.start()
+    start = f"update_failed:{NEW}:start"
+    ok("the failed version is reported", until(lambda: (hub.caps() or [""])[-1] == start), hub.caps())
+    m.release.body = sign(m.build(NEW), OTHER)
+    ok("then a bad signature", until(lambda: hub.caps()[-1] == "update_failed::signature"), hub.caps())
+    m.release.body = bad
+    ok("and after it the failed version again", until(lambda: hub.caps()[-1] != "update_failed::signature") and hub.caps()[-1] == start, hub.caps())
+    m.release.missing = True
+    ok("then a failed download", until(lambda: hub.caps()[-1] == "update_failed::download"), hub.caps())
+    m.release.missing = False
+    ok("and the failed version again", until(lambda: hub.caps()[-1] != "update_failed::download") and hub.caps()[-1] == start, hub.caps())
+
+
+@scenario()
+def private_lock_file(m, ok):
+    lock = m.dir / ".auto-update.lock"
+    m.release.body = sign(m.build(NOW), GOOD)
+    os_mask = "import os, sys; os.umask(0); sys.argv.pop(0); os.execv(sys.executable, [sys.executable, *sys.argv])"
+
+    def off():
+        return subprocess.run([sys.executable, "-c", os_mask, str(m.prog), "auto-update", "off"], env=m.env, capture_output=True, timeout=20)
+    off()
+    ok("only this user can open a new one", lock.stat().st_mode & 0o777 == 0o600, oct(lock.stat().st_mode))
+    lock.chmod(0o644)
+    off()
+    ok("nor one that was there", lock.stat().st_mode & 0o777 == 0o600, oct(lock.stat().st_mode))
+
+
+@scenario(consts=LATER)
+def update_message_many_times(m, ok):
+    m.release.missing = True
+    m.start()
+    until(lambda: m.hubs["one"].caps())
+    r = [m.ask("/update") for _ in range(4)]
+    ok("one download answers them all", m.release.hits == 1 and len(r[0]) == 1 and "抓不到" in r[0][0] and r == [r[0]] * 4, r)
+    ok("and is no lasting problem", m.hubs["one"].caps()[-1] == "auto_update" and m.state()["download_fails"] == 0, m.state())
+
+
+@scenario(consts=LATER)
+def outdated_problem_in_the_status(m, ok):
+    m.set_state(problem={"version": NOW, "code": "crash"})
+    r = m.cmd("auto-update")
+    ok("a problem of the version it has is not shown", r.returncode == 0 and "問題" not in r.stdout, r.stdout)
+    m.set_state(problem={"version": "", "code": "signature"})
+    ok("one of the release file is", "問題" in m.cmd("auto-update").stdout)
+    r = m.cmd("auto-update", "retry")
+    ok("retry says what an unwritable file needs", "重新啟動 bot" in r.stdout and "/update" in r.stdout, r.stdout)
+
+
+@scenario()
+def no_heartbeat_during_the_trial(m, ok):
+    hub = m.hubs["one"]
+    m.prog.write_bytes(m.build(NOW, ("while not self.stop.wait(30):", "while not self.stop.wait(0.05):"),
+                               ("            if not self.heartbeat_due():\n", "            if False:\n")))
+    slow = (RUN, RUN.replace("        if", "        time.sleep(3 if self.trial else 0)\n        if", 1))
+    m.release.body = sign(m.build(NEW, slow), GOOD)
+    seen = []
+
+    def beats():
+        return hub.seen.count((NOW, "/v1/heartbeat"))
+    hub.on_register = lambda who: seen.append(beats()) if who == NEW else None
+    m.start()
+    until(lambda: m.trials(NEW))
+    time.sleep(0.5)
+    n = beats()
+    ok("of the running bot", until(lambda: seen) and n > 0 and seen[0] == n, (n, seen))
+
+
+@scenario(consts=dict(FAST, CHECK_EVERY="(900, 900)"))
+def unwritable_folder_is_left_alone(m, ok):
+    m.release.body = sign(m.build(NEW), GOOD)
+    m.dir.chmod(0o555)
+    try:
+        p = m.start()
+        until(lambda: "檔案寫不進去" in m.log())
+        n = len(m.hubs["one"].seen)
+        until(lambda: len(m.hubs["one"].seen) > n + 8)
+        ok("until the next check", m.log().count("檔案寫不進去") == 1 and p.poll() is None)
+        m.dir.chmod(0o755)
+        m.ask("/update")
+        ok("a person can have it at once", until(lambda: m.on(p, NEW)))
+    finally:
+        m.dir.chmod(0o755)
+
+
+@scenario(consts=LATER)
+def failed_version_that_works_now(m, ok):
+    m.release.body = sign(m.build(NEW), GOOD)
+    m.set_state(failed={NEW: "crash"}, problem={"version": NEW, "code": "crash"})
+    p = m.start()
+    until(lambda: m.hubs["one"].caps())
+    m.ask("/update")
+    ok("is no longer marked as failed", until(lambda: m.on(p, NEW)) and not m.state()["failed"] and not m.state()["problem"], m.state())
+
+
 @scenario()
 def on_windows(m, ok):
     """Without fcntl the module still loads and says that updates are by hand."""
     code = ("import sys; sys.modules['fcntl'] = None; sys.path.insert(0, sys.argv[1]); import botdle; "
             "c = botdle.Connector('http://h', 't', 'one', botdle.echo_handler, capabilities=['echo']); "
-            "c.updates = botdle.AutoUpdate(c); sys.platform = 'win32'; print(c._hello()['capabilities']); c.updates.idle()")
+            "c.updates = botdle.AutoUpdate(c); sys.platform = 'win32'; print(c._hello()['capabilities']); c.updates.idle(); "
+            "print(c.updates.answer())")
     r = subprocess.run([sys.executable, "-c", code, str(m.dir)], env=m.env, capture_output=True, text=True)
     ok("reported as platform", "['echo', 'os:windows', 'update_command', 'update_manual:platform']" in r.stdout, r.stdout + r.stderr)
+    ok("/update says to download the file again", "重新下載 botdle.py" in r.stdout and "curl" not in r.stdout and "| sh" not in r.stdout, r.stdout + r.stderr)
 
 
 def main():

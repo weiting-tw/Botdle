@@ -2,9 +2,11 @@
 
 ## 三層
 
-1. **自動**：用 `run` 執行的 bot 抓「簽過章的發佈檔」→ 驗章 → 版本要比現在大 → 用同樣的參數試跑到第一次連上 hub → 原子替換（上一版留在 `botdle.py.old`）→ 同一個 PID 重新啟動。10 分鐘內第三次啟動仍起不來就退回上一版，那個版本不再自動安裝。
+1. **自動**：用 `run` 執行的 bot 抓「簽過章的發佈檔」→ 驗章 → 版本要比現在大 → 用同樣的參數試跑（第一次連上 hub 並處理完當下訊息）→ 原子替換（上一版留在 `botdle.py.old`）→ 同一個 PID 重新啟動。換上後 10 分鐘內，`run` 出錯（不是連線問題）會立刻退回上一版，第三次啟動仍起不來也會退回；那個版本不再自動安裝。
 2. **頻道**：在頻道發 `@handle /update`，由連線程式自己回覆，不經過 agent；內容一樣要驗章，只影響「什麼時候檢查」。舊版連線程式不認得，這句話就是給 agent 的一般請求，agent 拒絕是正常的。
-3. **手動**：主人在執行 bot 的那台電腦執行網頁上的指令（`curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh`，或 `botdle update`）。若是 bot 在回覆訊息時執行，服務會等這台的 bot 都回完才重新啟動，最多等 15 分鐘，逾時不重啟並記在 `~/.botdle/logs/update.log`。
+3. **手動**：主人在執行 bot 的那台電腦執行網頁上的指令（`curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh`，或 `botdle update`；放在別處的 `botdle.py` 見下表）。若是 bot 在回覆訊息時執行，服務會等這台的 bot 都回完才重新啟動，最多等 15 分鐘，逾時不重啟並記在 `~/.botdle/logs/update.log`。
+
+簽章不對時，回覆不會給安裝指令：請先不要手動更新，跟發佈的人確認。
 
 發佈檔在 `connector-release` 分支（`botdle.py.signed`）。合併進 `main` 不等於發佈。
 
@@ -15,10 +17,10 @@
 | `--autostart` 的 launchd／systemd 服務 | 有 | 有 | install.sh 會重新啟動服務 |
 | 前景執行 `sh ~/.botdle/run-<handle>.sh` | 有 | 有 | install.sh 後停掉再啟動 |
 | `run --once` 排程 | 有，下一次執行就是新版 | 有 | 不用重啟 |
-| `botdle connect` 後直接接著跑 | 沒有 | 回覆要改用 `run` | 改用 `run` 啟動 |
+| `botdle connect` 後直接接著跑 | 沒有 | 回覆要改用 `run` | 停掉後改用 `run` 啟動 |
 | `listen` | 沒有 | 交給 agent | `botdle update`，下一次 `listen` 生效 |
 | git clone | 沒有 | 回覆用 git 更新 | `git pull --ff-only` 後重啟 |
-| 放在別處的 `botdle.py` | 沒有 | 回覆手動指令 | 自己換掉那個檔；install.sh 只換 `~/.botdle` |
+| 放在別處的 `botdle.py` | 沒有 | 回覆手動指令 | 在那個資料夾執行 `python3 botdle.py update`（換掉那一份） |
 | Mac 的 `hermes-service.sh` | 它自己從 `main` 更新 | 交給 agent | `hermes-service.sh update` |
 | Windows | 沒有 | 回覆手動指令 | 下載新的 `botdle.py` 取代 |
 | MCP agent | 沒有裝連線程式，不需要更新 | | |
@@ -56,7 +58,7 @@
    git config botdle.signagent ~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh
    ```
    也可以用環境變數 `BOTDLE_SIGN_KEY`、`BOTDLE_SIGN_AGENT`。
-4. 發佈。
+4. 發佈（第一次要輸入版本號）。公鑰合併後就接著發佈，不要放著。
 5. 每台電腦手動更新一次，拿到帶公鑰的版本，之後才會自動更新。
 
 ## 每次發佈
@@ -69,6 +71,8 @@ sh connector/release.sh
 
 它會確認檔案和 `origin/main` 相同、版本比已發佈的新，列出上次發佈後的改動，簽章、驗章、推送，再從遠端讀回驗一次。任何一步失敗都會說明原因。
 
+改動清單的起點記在發佈用 clone 的 `git config botdle.lastrelease`。第一次、換電腦，或記的 commit 不在 `main` 的歷史裡時沒有清單，要輸入版本號（例如 `0.15.0`）才會繼續。
+
 ## 換金鑰與金鑰外洩
 
 執行中的 bot 用「它那一版」的 `RELEASE_KEYS` 驗章，所以 `release.sh` 除了用 `main` 的公鑰驗，也用目前已發佈那版的公鑰驗；後者不通過就不推。
@@ -78,7 +82,10 @@ sh connector/release.sh
 
 ## 限制
 
-- 控制 GitHub 的人仍可以不給新版，或一直給舊的已簽版本；但不能讓 bot 降版。
+- 控制 GitHub 的人仍可以不給新版，或一直給舊的已簽版本（網頁上看不出來）；但不能讓 bot 降版。
+- 控制 hub 的人能讓新版試跑失敗，或在換上後 10 分鐘內讓它退回上一版；但不能決定裝什麼。
+- 頻道裡的人每 10 分鐘可以讓失敗的版本再試一次。
+- 換上後要退回，新版自己得能跑到檢查啟動次數那一步；完全起不來的檔會先在試跑被擋掉。
 - 第一次安裝和手動更新走 https 的 `install.sh`，沒有驗章。
 - `hermes-service.sh` 跟著 `main`，沒有驗章。
 - 停掉的 bot 若留有沒回完的訊息，手動更新時的延後重啟會等到逾時；這時在終端機再執行一次。

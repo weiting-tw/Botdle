@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=69";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=69";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=74";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=74";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -454,7 +454,7 @@ function renderBots() {
   if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
   for (const a of folded ? [] : S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);
-    const update = S.connectors.some((c) => c.agent_id === a.id && c.status !== "revoked" && updateState(c)?.todo);
+    const update = botUpdate(a)?.[1].todo;
     const pending = main ? waitingFor(main) : 0;
     ul.append(el("li", { class: "bot", onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
@@ -609,8 +609,7 @@ function renderBotSheet() {
     a.plan_pause === "choice" && (person(a.created_by) ? a.created_by : S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
-  const states = live.map((c) => [c, updateState(c)]).filter(([, u]) => u);
-  const stale = states.find(([, u]) => u.todo) ?? states[0];
+  const stale = botUpdate(a);
   if (stale) box.push(updateBox(a, ...stale, mine || owner || person(S.session.user.id)?.role === "admin"));
   if (mine || a.duty) box.push(el("div", { class: "section" }, el("h3", {}, t("duty.title")),
     mine ? dutyInput(a, a.duty, t("duty.hint"), `/owner/agents/${a.id}/duty`) : dutyText(a.duty), el("p", { class: "help" }, t(mine ? "duty.help" : "duty.note"))));
@@ -633,7 +632,15 @@ function renderBotSheet() {
       el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete"))),
     el("p", { class: "help" }, t("bot.delete.help")));
   }
+  // The keyboard stays in the update box, though all of it is drawn anew. What
+  // it was on may be gone, such as the button once the bot has been asked.
+  const stops = () => [...$("bot-body").querySelectorAll(".fix.update :is(button, summary, a, [tabindex])")];
+  const at = stops().indexOf(document.activeElement), kind = document.activeElement?.dataset.upd;
   $("bot-body").replaceChildren(...box, manage);
+  if (at < 0) return;
+  const now = stops(), to = (k) => now.find((n) => n.dataset.upd === k);
+  // preventScroll: a redraw must not pull the sheet back to this box.
+  (kind ? to(kind) ?? to("asked") ?? now[0] : now[at] ?? now.at(-1))?.focus({ preventScroll: true });
 }
 // The name people see. The @handle stays, so old mentions and connections keep working.
 function renameBot(a) {
@@ -694,7 +701,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=69"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=74"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -969,7 +976,8 @@ const updateCmd = () => `curl -fsSL ${SITE}install.sh | sh`;
 let latestVersion = null;
 // The signed file that connectors update themselves from. main may be ahead of it.
 const RELEASE_URL = "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed";
-let publishedVersion = null, publishedAsked = false;
+let publishedVersion = null, publishedAskedAt = 0;
+const RELEASE_RETRY = 10 * 60000; // after it could not be read
 const versionOf = (s) => /botdle-py\/(\d+)\.(\d+)\.(\d+)/.exec(s ?? "")?.slice(1).map(Number);
 async function readVersion(url) {
   try {
@@ -983,8 +991,8 @@ async function loadLatestVersion() {
 }
 // Only read when a connector reports how it updates.
 async function loadPublishedVersion() {
-  if (publishedAsked || !S.connectors.some((c) => { const u = updateCaps(c); return u.auto === "self" || u.failed || u.manual; })) return;
-  publishedAsked = true;
+  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.auto === "self" || u.failed || u.manual; })) return;
+  publishedAskedAt = Date.now();
   publishedVersion = await readVersion(RELEASE_URL);
   if (publishedVersion && S.workspace) renderBots();
 }
@@ -1014,12 +1022,27 @@ function updateCaps(c) {
 function updateState(c) {
   if (!isProgram(c)) return null;
   const u = updateCaps(c);
+  // Windows has no automatic updates, also for a connector too old to say so.
+  if (!u.failed && !u.manual && !u.auto && u.os === "windows") u.manual = "platform";
+  // A bad signature is told whatever any version says, and names none.
+  if (u.failed?.code === "signature") return { ...u, code: "signature", todo: true, version: "" };
   const published = u.failed || (!u.manual && u.auto === "self");
-  const to = published ? publishedVersion : latestVersion;
+  // With the release unreadable and no failed version to name, main tells
+  // whether there is anything newer at all.
+  const to = published ? publishedVersion ?? (u.failed && !u.failed.version ? latestVersion : null) : latestVersion;
   // A failed update is told even when the release can't be read.
-  if (!older(c, to) && !(u.failed && !publishedVersion)) return null;
+  if (!older(c, to) && !(u.failed && !to)) return null;
   const code = u.failed?.code ?? u.manual;
-  return { ...u, code, todo: !!(u.failed || u.manual || !u.auto), version: to?.join(".") ?? u.failed.version };
+  const version = published && !publishedVersion ? u.failed.version : to.join(".");
+  return { ...u, code, todo: !!(u.failed || u.manual || !u.auto), version };
+}
+// The connector whose update a bot shows, with where it stands, or null. The
+// connection that stands for the bot counts before any older one.
+function botUpdate(a) {
+  const main = liveConnector(a.id);
+  const list = main && isProgram(main) ? [main] : S.connectors.filter((c) => c.agent_id === a.id && c.status !== "revoked");
+  const states = list.map((c) => [c, updateState(c)]).filter(([, u]) => u);
+  return states.find(([, u]) => u.todo) ?? states[0] ?? null;
 }
 
 // ---- getting a connector updated ----
@@ -1039,21 +1062,24 @@ function askedFor(a, version) {
 async function loadSeats(id) {
   try {
     const rows = await sb.from("channel_members").select("channel_id,agent_id").eq("workspace_id", S.workspace.id).eq("agent_id", id).then(must);
+    if (S.botId !== id) return; // another bot was opened meanwhile
     S.seats = { id, channels: new Set(rows.map((r) => r.channel_id)) };
-  } catch (e) { console.error(e); S.seats = { id, channels: new Set() }; }
+  } catch (e) { console.error(e); return; } // not known, which is not the same as in none
   renderBotSheet();
 }
-// The open channel if the bot is in it, or the first one it is in.
+// The open channel if the bot is in it, or the first one it is in. A paused
+// channel delivers nothing.
 function channelToAsk(a) {
-  if (S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId)) return S.channels.find((c) => c.id === S.channelId);
-  return S.channels.find((c) => S.seats.channels.has(c.id));
+  const open = S.channels.filter((c) => !c.paused_at);
+  return (S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId) && open.find((c) => c.id === S.channelId))
+    || open.find((c) => S.seats.channels.has(c.id));
 }
 // A connector that knows /update does it itself; an older one hands the request
 // to its agent, which may say no.
 const takesSlash = (u) => u.command && !NO_SLASH.includes(u.code);
 function askText(a, u) {
   if (takesSlash(u)) return `@${a.handle} /update`;
-  const how = u.code === "clone" ? "clone" : u.code === "platform" ? "windows" : "install";
+  const how = { clone: "clone", platform: "windows", elsewhere: "elsewhere" }[u.code] ?? "install";
   return t(`upd.request.${how}`, { handle: a.handle, version: u.version, cmd: updateCmd() });
 }
 async function askUpdate(a, u, ch) {
@@ -1083,6 +1109,8 @@ function byHand(a, c, u) {
     out.push(help("upd.retry"), cmdRow("~/.local/bin/botdle auto-update retry"));
     const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
     if (log) out.push(help("upd.log"), cmdRow(log));
+  } else if (u.code === "download") { // nothing to install: it tries again by itself
+    out.push(help("upd.network"));
   } else if (u.code === "off") {
     out.push(help("upd.on"), cmdRow("~/.local/bin/botdle auto-update on"), help("upd.once"), cmdRow(updateCmd()));
   } else if (u.code === "clone") {
@@ -1092,37 +1120,51 @@ function byHand(a, c, u) {
   } else if (u.code === "platform") {
     out.push(help("upd.windows"), el("a", { href: CONNECTOR_SRC, target: "_blank", rel: "noopener" }, "botdle.py"));
   } else {
-    out.push(help("upd.run"), cmdRow(updateCmd()));
-    if (u.code === "connect") out.push(help("upd.restart"));
+    out.push(help(u.code === "connect" ? "upd.run.connect" : "upd.run"), cmdRow(updateCmd()));
+    // Its connect code is used up, so it can't be started the way it was.
+    if (u.code === "connect") out.push(help("upd.restart"), ...(named ? [cmdRow(`~/.local/bin/${runCmd(a.handle)}`)] : []));
   }
   return out;
 }
 function updateBox(a, c, u, may) {
   const v = u.version ? ` ${u.version}` : "";
-  const box = el("div", { class: "fix update" }, el("div", {}, parts(u.todo ? "upd.new" : "upd.auto", { v })));
+  const online = health(c).online;
+  const box = el("div", { class: "fix update" }, el("div", {}, parts(u.todo ? "upd.new" : online ? "upd.auto" : "upd.auto.offline", { v })));
   if (u.todo) box.append(el("div", {}, t(`upd.why.${u.code ?? "old"}`, { v: u.failed?.version ? ` ${u.failed.version}` : v })));
+  // With a bad release there is nothing to install and nothing to ask for.
+  if (u.code === "signature") return box;
   const seats = S.seats?.id === a.id; // read yet?
-  const ch = seats && health(c).online ? channelToAsk(a) : null;
+  const stopped = !!a.plan_pause; // a message would not reach it
+  const ch = seats && online && !stopped ? channelToAsk(a) : null;
   const asked = askedFor(a, u.version);
   const ignored = !!asked && Date.now() - asked.at >= ASK_WAIT;
   const where = asked && (S.channels.find((x) => x.id === asked.channel)?.name ?? "?");
-  if (asked) box.append(el("p", { class: "help" }, t("upd.asked", { channel: where, time: time(asked.at) })));
+  if (asked) {
+    const when = dayOf(asked.at) === dayOf(Date.now()) ? time(asked.at) : `${date(asked.at, { month: "numeric", day: "numeric" })} ${time(asked.at)}`;
+    box.append(el("p", { class: "help", tabindex: "-1", "data-upd": "asked" }, t("upd.asked", { channel: where, time: when })));
+  }
+  // Someone else's computer: its owner is the one to ask.
+  if (!may) {
+    if (u.todo) box.append(el("p", { class: "help" }, t("upd.owner")));
+    return box;
+  }
   // Asking can be tried again once the wait is over. A request that an agent may
   // turn down doesn't get the main button a second time.
-  const again = ch && may && (!asked || ignored) && HANDLE.test(a.handle) && (u.todo || (u.auto === "self" && u.command))
+  const again = ch && (!asked || ignored) && HANDLE.test(a.handle) && (u.todo || (u.auto === "self" && u.command))
     ? el("div", { class: "ask" },
-      el("button", { type: "button", class: `${asked && !takesSlash(u) ? "small-btn" : "primary"} ask-update`, disabled: asking.has(a.id), onclick: () => askUpdate(a, u, ch) },
+      // Not `disabled`, which would drop the keyboard; askUpdate ignores a second press.
+      el("button", { type: "button", class: `${asked && !takesSlash(u) ? "small-btn" : "primary"} ask-update`, "data-upd": "ask", "aria-disabled": asking.has(a.id) && "true", onclick: () => askUpdate(a, u, ch) },
         t(asked ? "upd.again" : u.todo ? "upd.ask" : "upd.now")),
       el("span", { class: "help" }, t("upd.where", { channel: ch.name })))
     : null;
   if (again && !asked) box.append(again);
   // With no way to ask it, doing it yourself is what is left.
-  const only = u.todo && seats && !ch && !asked;
+  const only = u.todo && (stopped || !online || (seats && !ch)) && !asked;
   if (ignored || only) {
-    box.append(el("div", { class: "self" }, el("p", {}, ignored ? t(asked.slash ? "upd.failed" : "upd.ignored", { channel: where }) : t("upd.only")), byHand(a, c, u)));
+    box.append(el("div", { class: "self" }, ignored ? el("p", {}, t(asked.slash ? "upd.failed" : "upd.ignored", { channel: where })) : u.code === "download" ? null : el("p", {}, t("upd.only")), byHand(a, c, u)));
   } else {
     box.append(el("details", { class: "self", open: !!$("bot-body").querySelector("details.self[open]") },
-      el("summary", {}, t("upd.self")), el("div", { class: "self" }, byHand(a, c, u))));
+      el("summary", { "data-upd": "self" }, t("upd.self")), el("div", { class: "self" }, byHand(a, c, u))));
   }
   if (again && asked) box.append(again); // below doing it yourself, which comes first by then
   return box;
@@ -3585,7 +3627,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=69").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=74").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).

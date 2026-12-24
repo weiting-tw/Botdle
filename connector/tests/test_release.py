@@ -33,9 +33,9 @@ def main():
                GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
                GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
 
-    def run(*cmd, cwd=work, **extra):
+    def run(*cmd, cwd=work, answer="", **extra):
         return subprocess.run(cmd, cwd=cwd, env=dict(env, **extra), capture_output=True, text=True, errors="replace",
-                              stdin=subprocess.DEVNULL, timeout=60)
+                              input=answer, timeout=60)
 
     def git(*args, cwd=work):
         r = run("git", *args, cwd=cwd)
@@ -74,10 +74,10 @@ def main():
                             "-n", "botdle-connector", "-s", str(tmp / "sig")], input=content, capture_output=True)
         return r.returncode == 0 and content == body.encode()
 
-    def release(*args, sign_key=key, **extra):
+    def release(*args, sign_key=key, answer="", **extra):
         if sign_key:
             extra["BOTDLE_SIGN_KEY"] = str(sign_key)
-        r = run("sh", str(work / "connector" / "release.sh"), *args, **extra)
+        r = run("sh", str(work / "connector" / "release.sh"), *args, answer=answer, **extra)
         return r, r.stdout + r.stderr
 
     def refused(name, words, *args, **kw):
@@ -95,11 +95,18 @@ def main():
     git("commit", "-qm", "Add the connector")
     git("push", "-q", "origin", "main")
 
-    refused("no signing key set", "botdle.signkey", sign_key=None)
-    refused("a key that RELEASE_KEYS doesn't list", "驗章沒有通過", sign_key=other)
+    def baseline():
+        return run("git", "config", "--local", "botdle.lastrelease").stdout.strip()
+
+    refused("no signing key set", "botdle.signkey", sign_key=None, answer="0.9.0\n")
+    refused("a key that RELEASE_KEYS doesn't list", "驗章沒有通過", sign_key=other, answer="0.9.0\n")
+    refused("no list of changes and nothing typed", "讀不到輸入")
+    refused("no list of changes and another number typed", "版本號不符", answer="0.9.1\n")
 
     head = git("rev-parse", "HEAD")
-    r, out = release()
+    r, out = release(answer="0.9.0\n")
+    check("the first release says there is no list of changes", "沒有改動清單" in out, out)
+    check("it records the released commit in git config", baseline() == head, baseline())
     check("the first release publishes the signed file on connector-release",
           r.returncode == 0 and verified(released(), source("0.9.0")) and "botdle-py/0.9.0" in out and head in out, out)
     check("the release branch holds that one file",
@@ -131,6 +138,7 @@ def main():
     hook.write_text("#!/bin/sh\nexit 1\n")
     hook.chmod(0o755)
     refused("a push the remote rejects", "推送失敗")
+    check("a release that failed leaves the recorded commit as it was", baseline() == head, baseline())
     hook.unlink()
 
     r, out = release()
@@ -140,6 +148,34 @@ def main():
     check("it lists what changed in botdle.py since the last release",
           "Say hello to the channel" in out and "Change without a new version" in out
           and "Add the connector" not in out and "1 file changed" in out, out)
+
+    # What the list starts from is kept here, not taken from the release branch.
+    run("git", "config", "--unset", "botdle.lastrelease")
+    publish_main(source("0.10.1"), "On a new computer")
+    refused("on a computer that recorded nothing", "沒有改動清單")
+    git("config", "botdle.lastrelease", git("commit-tree", "HEAD^{tree}", "-m", "elsewhere"))
+    refused("a recorded commit that main doesn't come from", "沒有改動清單")
+    r, out = release(answer="0.10.1\n")
+    check("typing the version number publishes without the list",
+          r.returncode == 0 and verified(released(), source("0.10.1")) and baseline() == git("rev-parse", "HEAD"), out)
+
+    publish_main(source("0.10.2"), "改了中文標題 \x1b]0;title\x07\x1b[2K\x9b31m\x7f end"
+                 " a\u202eb\u2066c\u200bd\u2028e\u2029f\ufeffg")
+    r, out = release()
+    check("commit titles are printed without terminal control characters, Chinese kept",
+          r.returncode == 0 and "改了中文標題" in out and "end" in out
+          and not re.search("[\x00-\x08\x0b-\x1f\x7f-\x9f]", out), repr(out))
+    check("and without characters that turn, hide or break the text", "end abcdefg\n" in out, repr(out))
+
+    line = 'VERSION = "botdle-py/0.10.3"'
+    for name, body in (
+            ("a comment after VERSION", source("0.10.3").replace(line, line + "  # next")),
+            ("a VERSION of two numbers", source("0.11")),
+            ("a VERSION part of seven digits", source("0.10.1000000")),
+            ("VERSION in single quotes", source("0.10.3").replace(line, "VERSION = 'botdle-py/0.10.3'")),
+            ("two VERSION lines", source("0.10.3") + line + "\n")):
+        publish_main(body, name)
+        refused(name, "VERSION 格式", answer="0.10.3\n")
 
     publish_main(source("0.11.0", release_keys=()), "Drop the keys")
     refused("no public key in botdle.py", "RELEASE_KEYS 是空的")
@@ -165,9 +201,16 @@ def main():
               r.returncode == 0 and verified(released(), source("0.12.0")), out)
         publish_main(source("0.13.0"), "Again")
         git("config", "botdle.signagent", str(tmp / "nowhere"))
-        r, out = release(sign_key=None, BOTDLE_SIGN_AGENT=str(sock))
+        # A local push hands its environment to the hook of the remote.
+        seen = tmp / "push-sock"
+        hook = bare / "hooks" / "pre-receive"
+        hook.write_text(f'#!/bin/sh\nprintf %s "$SSH_AUTH_SOCK" > "{seen}"\n')
+        hook.chmod(0o755)
+        r, out = release(sign_key=None, BOTDLE_SIGN_AGENT=str(sock), SSH_AUTH_SOCK="/tmp/push-agent")
+        hook.unlink()
         check("BOTDLE_SIGN_AGENT comes before git config",
               r.returncode == 0 and verified(released(), source("0.13.0")), out)
+        check("git push keeps its own ssh-agent", seen.read_text() == "/tmp/push-agent", seen.read_text())
         git("config", "--unset", "botdle.signkey")
         git("config", "--unset", "botdle.signagent")
     finally:
@@ -201,6 +244,7 @@ def main():
     hook.write_text(f"#!/bin/sh\ngit update-ref refs/heads/connector-release {first}\n")
     hook.chmod(0o755)
     r, out = release()
+    check("a release that doesn't read back isn't recorded", baseline() != git("rev-parse", "HEAD"), baseline())
     check("it reads the release back and reports when the remote differs",
           r.returncode != 0 and "讀回" in out and "已發佈" not in out, out)
 

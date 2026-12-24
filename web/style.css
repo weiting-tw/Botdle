@@ -68,7 +68,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { background: var(--accent-press); }
 button.danger { color: var(--bad); }
 button.primary.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
-button:disabled { opacity: .55; cursor: default; }
+button:disabled, button.ask-update[aria-disabled="true"] { opacity: .55; cursor: default; }
 button.wide { width: 100%; min-height: 50px; font-size: 16px; }
 .icon-btn { display: grid; place-items: center; width: 44px; padding: 0; border: 0; background: none; flex: none; }
 .link-btn { border: 0; background: none; color: var(--accent); padding: 0 4px; }

@@ -79,7 +79,7 @@ from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.14.0"
+VERSION = "botdle-py/0.15.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -577,6 +577,11 @@ def sender_label(sender: dict) -> str:
     if sender.get("kind") == "agent" and sender.get("agent_handle"):
         return f"@{sender['agent_handle']}（bot）"
     return sender.get("display_name") or sender.get("kind") or "someone"
+
+
+def cut(text: str) -> str:
+    """At most what the hub takes in one message."""
+    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT - 1] + "…"
 
 
 def no_mentions(text: str) -> str:
@@ -1255,7 +1260,7 @@ class Connector:
                       {"state": state, "reason": reason, "detail": detail or {}})
 
     def reply(self, event_id: int, text: str, attachments: Optional[list] = None, kind: str = "text") -> dict:
-        body = {"reply_to_event_id": event_id, "body": text, "idempotency_key": f"reply:{event_id}"}
+        body = {"reply_to_event_id": event_id, "body": cut(text), "idempotency_key": f"reply:{event_id}"}
         if kind != "text":
             body["type"] = kind
         if attachments:
@@ -1286,7 +1291,7 @@ class Connector:
             try:
                 self.hub.call("POST", "/v1/messages", {
                     "reply_to_event_id": event_id, "idempotency_key": f"refused:{event_id}",
-                    "body": note if len(note) <= MAX_TEXT else note[:MAX_TEXT - 1] + "…"})
+                    "body": cut(note)})
             except HubError as e:
                 if e.status == 401:
                     raise
@@ -1422,6 +1427,20 @@ class Connector:
             ctx.cleanup()
             self.busy.clear()
 
+    def take(self, raw: dict):
+        """process() for a bot that goes on: when the hub refuses this one
+        message (the bot was taken out of the channel meanwhile, the event is
+        gone), only this message is dropped. An answer without the hub's own
+        error code is not about the message, 401 is Revoked, and 409 is a state
+        of the hub that passes."""
+        try:
+            self.process(raw)
+        except HubError as e:
+            if e.status not in (400, 403, 404) or e.code == "http_error":
+                raise
+            self.log(f"放棄事件 {raw['event_id']}：hub 不收（{e}）")
+            self.journal.finish(raw["event_id"])
+
     def resume_pending(self):
         """Events ACKed before a crash but not finished: run them again. The
         reply idempotency key makes a second run post nothing new. An event of
@@ -1437,7 +1456,7 @@ class Connector:
                 self.journal.finish(raw["event_id"])
                 continue
             self.log(f"恢復未完成的事件 {raw['event_id']}")
-            self.process(raw)
+            self.take(raw)
 
     def poll(self, wait: Optional[int] = None) -> Optional[dict]:
         """One question to the hub. None: the RPC was just lost, ask again."""
@@ -1514,8 +1533,9 @@ class Connector:
             for raw in self.store(res):
                 if self.stop.is_set():
                     break
-                self.process(raw)
-            if not events and self.trial:
+                self.take(raw)
+            # Not only a poll that brings nothing: messages may keep coming.
+            if self.trial and not self.stop.is_set():
                 Path(self.trial).write_text(VERSION)
                 break
             if not events and self.updates:
@@ -1632,8 +1652,10 @@ FIRST_CHECK = (300, 3600)           # s from the first start to the first check,
 CHECK_EVERY = (3 * 3600, 9 * 3600)  # s between checks
 FOLLOW_AFTER = (60, 600)            # s until a bot takes the version another bot here installed
 ASK_EVERY = 600                     # s until a person can have a failed version tried again
-TRIAL_TIME = 180                    # s for a trial run
-TRIAL_MAX = 1800                    # s for one that is answering a message
+TRIAL_TIME = 180                    # s for a trial run, not counting the time it answers messages
+TRIAL_MAX = 1800                    # s for all of it
+TRIAL_AWAY = 75                     # exit code of one that ended because of the hub, not the version
+SAME_ANSWER = 60                    # s in which another "/update" gets the same answer
 PROVEN_AFTER = 600                  # s a new version has to last
 MAX_RELEASE = 5 * 1024 * 1024
 SIGNATURE_END = b"-----END SSH SIGNATURE-----\n"
@@ -1680,12 +1702,19 @@ def _shared() -> dict:
             for k, v in empty.items()}
 
 
+def _current(problem: dict) -> bool:
+    """Whether it still matters: not a problem of the version this is, or of an older one."""
+    version = problem.get("version")
+    return str(problem.get("code")) in PROBLEMS and (version == "" or _number(version) > _number(MINE))
+
+
 @contextlib.contextmanager
 def _update_lock(wait: float = 0):
     """Held for a whole update and for every write to the shared files. Yields
-    whether this process got it."""
+    whether this process got it. Other users of the computer can't open the file."""
     import fcntl        # not on Windows, where nothing gets here
-    with open(PROGRAM.with_name(".auto-update.lock"), "a") as f:
+    with open(os.open(PROGRAM.with_name(".auto-update.lock"), os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+        os.fchmod(f.fileno(), 0o600)
         end, got = time.monotonic() + wait, False
         while not got:
             try:
@@ -1768,6 +1797,7 @@ class AutoUpdate:
         self.quiet_until = 0.0          # time.monotonic(); after an error of the update itself
         self.follow_at: Optional[float] = None
         self.wanted: Optional[tuple] = None     # (version, program) a person asked for
+        self.said: Optional[tuple] = None       # (time.monotonic(), answer) of the last "/update"
         self.trying = ""
         self.starts = STATE_DIR / f"{c.profile}.start.json"
         self.guard: Optional[dict] = None       # the content of `starts` while this version is unproven
@@ -1791,11 +1821,10 @@ class AutoUpdate:
             return ["auto_update:git"] if self.git else []
         st = _shared()
         why, p = self.manual(st), self.problem or st["problem"]
-        version, code = p.get("version"), str(p.get("code"))
         if why:
             return ["update_command", f"update_manual:{why}"]
-        if code in PROBLEMS and (version == "" or _number(version) > _number(MINE)):
-            return ["update_command", f"update_failed:{version}:{code}"]
+        if _current(p):
+            return ["update_command", f"update_failed:{p['version']}:{p['code']}"]
         return ["update_command", "auto_update"]
 
     # -- a person's "/update" ---------------------------------------------
@@ -1805,13 +1834,26 @@ class AutoUpdate:
         return self.on and text == "/update" and ev.type != "task_request" and ev.sender.get("kind") == "human"
 
     def answer(self) -> str:
-        """The reply. The update itself waits until this message is finished:
-        a trial run would take it up again."""
+        """The reply. It names no path: everybody in the channel reads it."""
+        why = self.manual(_shared())
+        if why == "platform":
+            return f"沒有更新：{MANUAL[why]}。請主人在執行這個 bot 的電腦上重新下載 botdle.py，取代舊的，再重新啟動 bot。"
+        if why == "connect":
+            return (f"沒有更新：{MANUAL[why]}。請主人停掉它，再用 `python3 botdle.py run --profile {self.c.profile}` "
+                    "加上原本的選項啟動，不用重新配對。")
+        if why:
+            where, command = {"off": ("", "~/.local/bin/botdle auto-update on"), "clone": ("", "git pull --ff-only"),
+                              "elsewhere": ("、放 botdle.py 的資料夾裡", "python3 botdle.py update")}.get(why, ("", INSTALL_LINE))
+            return f"沒有更新：{MANUAL[why]}。請主人在執行這個 bot 的電腦上{where}執行：\n`{command}`"
+        if not self.said or time.monotonic() - self.said[0] >= SAME_ANSWER:
+            self.said = (time.monotonic(), self.look())
+        return self.said[1]
+
+    def look(self) -> str:
+        """Check now, for answer(). The update itself waits until this message is
+        finished: a trial run would take it up again."""
         def owner(why: str, command: str = INSTALL_LINE) -> str:
             return f"沒有更新：{why}。請主人在執行這個 bot 的電腦上執行：\n`{command}`"
-        why = self.manual(_shared())
-        if why:
-            return owner(MANUAL[why], *{"off": ["~/.local/bin/botdle auto-update on"], "clone": ["git pull --ff-only"]}.get(why, []))
         try:
             with _update_lock() as got:
                 if not got:
@@ -1819,7 +1861,9 @@ class AutoUpdate:
                 st = _shared()
                 code, version, program = self.fetch(st, now=True)
                 if code != "ok":
-                    return owner(PROBLEMS[code])
+                    return (f"沒有更新：{PROBLEMS[code]}。目前的 {MINE} 照常使用"
+                            + ("。請先不要手動更新，並跟發佈連線程式的人確認。" if code == "signature" else
+                               "，之後會自動再試。請主人看看執行這個 bot 的電腦能不能連到 GitHub。"))
                 if _number(version) <= _number(MINE):
                     return f"已是最新版（{MINE}）。"
                 here = PROGRAM.read_bytes()
@@ -1853,7 +1897,8 @@ class AutoUpdate:
             if getattr(e, "code", None) != 304:
                 code = "download"
                 self.c.log(f"自動更新：抓不到發佈檔（{e}）")
-        st["download_fails"] = st["download_fails"] + 1 if code == "download" else 0
+        # One that a person asked for is told to them, and doesn't count.
+        st["download_fails"] = st["download_fails"] + (not now) if code == "download" else 0
         if code == "ok":
             st["latest"], st["etag"] = version, etag
         if code == "signature":
@@ -1862,22 +1907,21 @@ class AutoUpdate:
         elif st["download_fails"] >= 3:
             st["problem"] = {"version": "", "code": "download"}
         elif code != "download" and st["problem"].get("code") in ("signature", "download", "write"):
-            st["problem"] = {}
+            failed = st["failed"].get(st["latest"])
+            st["problem"] = {"version": st["latest"], "code": failed} if failed else {}
         _write_private(SHARED, st)
         return code, version, program
 
     def idle(self):
         """Called after every poll that brought nothing."""
         c = self.c
-        if c.journal.pending:           # left by a trial run while the hub was away
-            c.resume_pending()
         if self.guard and (c.once or time.monotonic() - self.began > PROVEN_AFTER):
             _write_private(self.starts, dict(self.guard, ok=True))
             self.guard = None
         if not self.on:
             return
         if self.manual(_shared()):
-            self.wanted = None
+            self.wanted = self.said = None
         else:
             try:
                 self.step()
@@ -1898,7 +1942,7 @@ class AutoUpdate:
             except Exception as e:
                 c.log(f"重新登記失敗：{e}")
                 return
-        if c.journal.pending:
+        if c.journal.pending:           # left by a trial run
             c.resume_pending()
 
     def step(self):
@@ -1921,7 +1965,7 @@ class AutoUpdate:
             st, self.problem = _shared(), {}
             here = PROGRAM.read_bytes()
             if self.wanted:
-                (version, program), self.wanted = self.wanted, None
+                (version, program), self.wanted, self.said = self.wanted, None, None
                 if program == here or _number(version) > _number(_version_in(here)):
                     self.install(st, version, program)
             elif follow:
@@ -1937,8 +1981,8 @@ class AutoUpdate:
                 if first:
                     return
                 code, version, program = self.fetch(st)
-                if (code == "ok" and version not in st["failed"]
-                        and _number(version) > max(_number(MINE), _number(_version_in(here)))):
+                if (code == "ok" and version not in st["failed"] and _number(version) > _number(MINE)
+                        and (program == here or _number(version) > _number(_version_in(here)))):
                     self.install(st, version, program)
 
     @staticmethod
@@ -1962,7 +2006,9 @@ class AutoUpdate:
                 return
             if not works:
                 self.c.log(f"自動更新：{version} {PROBLEMS['start']}")
-                if new:
+                # Only a file that an update put there is taken back.
+                ours = st["installed"] == {"version": version, "sha256": hashlib.sha256(here).hexdigest()}
+                if new or not ours or not PREVIOUS.exists():
                     st.update(failed={**st["failed"], version: "start"}, problem={"version": version, "code": "start"})
                     _write_private(SHARED, st)
                 else:
@@ -1987,10 +2033,11 @@ class AutoUpdate:
             self.restart()
 
     def trial(self, program: Path, version: str) -> Optional[bool]:
-        """Whether this file, run just like this bot, reaches the hub and finds
-        nothing left to do. None: can't tell, this bot is stopping or the hub is
-        away. Exit code 0 is not enough: a revoked credential gives that too."""
-        c = self.c
+        """Whether this file, run just like this bot, reaches the hub and answers
+        what a first poll brings. None: can't tell, this bot is stopping, the hub
+        is away or has trouble, or an answer takes too long. Exit code 0 is not enough: a revoked
+        credential gives that too."""
+        c, too_long = self.c, False
         fd, proof = tempfile.mkstemp(prefix="botdle-trial-")
         os.close(fd)
         sys.stdout.flush()
@@ -2000,11 +2047,14 @@ class AutoUpdate:
                 child = subprocess.Popen([sys.executable, str(program), *sys.argv[1:], "--trial", proof],
                                          stdin=subprocess.DEVNULL, start_new_session=True)
                 try:
-                    began = time.monotonic()
+                    began = answering = time.monotonic()
                     while child.poll() is None and not c.stop.is_set():
-                        age = time.monotonic() - began
-                        if age > TRIAL_MAX or age > TRIAL_TIME and not Journal(c.journal.path).pending:
-                            c.log(f"自動更新：{version} 試跑超過 {age:.0f} 秒，結束它")
+                        now = time.monotonic()
+                        if Journal(c.journal.path).pending:
+                            answering = now
+                        too_long = now - began > TRIAL_MAX
+                        if too_long or now - answering > TRIAL_TIME:
+                            c.log(f"自動更新：{version} 試跑超過 {now - began:.0f} 秒，結束它")
                             break
                         c.stop.wait(0.3)
                 finally:
@@ -2020,6 +2070,10 @@ class AutoUpdate:
             return None
         if works:
             return True
+        if too_long or child.returncode == TRIAL_AWAY:      # says nothing about the version
+            c.log(f"自動更新：{version} 的試跑不算，之後再試")
+            self.quiet_until = time.monotonic() + random.uniform(*CHECK_EVERY)
+            return None
         try:
             reached = c.register() is not None
         except Revoked:
@@ -2095,10 +2149,16 @@ class AutoUpdate:
             self.c.log(f"自動更新：{MINE} 換上後第 {len(starts) + 1} 次啟動，前幾次都沒有正常結束")
             self.leave()
 
+    @staticmethod
+    def away(e: Exception) -> bool:
+        """Whether the hub, or something on the way to it, has trouble that
+        passes: that says nothing about this version."""
+        return isinstance(e, Hub.TRANSIENT) or isinstance(e, HubError) and (
+            e.status >= 500 or e.status in (409, 429) or e.code == "http_error")
+
     def crashed(self, e: Exception):
-        """run() raised. A hub that is away says nothing about this version."""
-        away = isinstance(e, Hub.TRANSIENT) or isinstance(e, HubError) and (e.status >= 500 or e.status == 429)
-        if self.guard and not away and time.monotonic() - self.began <= PROVEN_AFTER:
+        """run() raised."""
+        if self.guard and not self.away(e) and time.monotonic() - self.began <= PROVEN_AFTER:
             self.c.log(f"自動更新：{MINE} 換上後出錯（{e!r}）")
             self.leave()
 
@@ -2137,7 +2197,8 @@ def cmd_auto_update(a):
             else:
                 st["off"] = a.action == "off"
             _write_private(SHARED, st)
-        print({"on": "自動更新已開啟。", "off": "自動更新已關閉。", "retry": "已清除失敗紀錄，執行中的 bot 空閒時會馬上再檢查一次。"}[a.action])
+        print({"on": "自動更新已開啟。", "off": "自動更新已關閉。", "retry": "已清除失敗紀錄，執行中的 bot 空閒時會馬上再檢查一次。\n"
+               "如果是程式檔案寫不進去或試跑太久，排除後要重新啟動 bot，或在頻道對它發 /update，才會馬上再試。"}[a.action])
         return 0
     st = _shared()
     why = why or ("" if st["off"] or _find_ssh_keygen() else "tool")
@@ -2147,9 +2208,9 @@ def cmd_auto_update(a):
     if RELEASE_KEYS and not why and not st["off"]:
         print("下次檢查：" + ("bot 執行後才會排定" if AutoUpdate.due(st, time.time()) == "first" else
                           time.strftime("%Y-%m-%d %H:%M", time.localtime(st["next_check"])) + " 之後"))
-    code = str(st["problem"].get("code"))
-    if code in PROBLEMS:
-        print(f"問題：{st['problem'].get('version') or '發佈檔'}：{PROBLEMS[code]}"
+    if _current(st["problem"]):
+        code = st["problem"]["code"]
+        print(f"問題：{st['problem']['version'] or '發佈檔'}：{PROBLEMS[code]}"
               + ("。要再試一次：botdle auto-update retry" if code in ("start", "crash") else ""))
     return 0
 
@@ -2426,6 +2487,9 @@ def cmd_run(a):
     except KeyboardInterrupt:
         pass
     except Exception as e:
+        if c.trial and c.updates.away(e):
+            print(f"hub 有問題，試跑結束：{e}")
+            return TRIAL_AWAY
         c.updates.crashed(e)
         raise
     finally:
