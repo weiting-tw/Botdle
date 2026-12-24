@@ -96,13 +96,13 @@ def last_common(a, b):
     return both[-1] if both else None
 
 
-FACE_H = 44    # a bot's face beside its message, CSS pixels
+FACE_UP, FACE_H = 10, 44    # a bot's face beside its message, with what stands on its head, CSS pixels
 
 
 def moved_faces(a, b):
     """Faces at another height of their message than before: they stay in view as it leaves."""
     was = {i: (y, *face) for i, y, _, *face in a["items"]}
-    return [(was[i][1], face[0]) for i, y, _, *face in b["items"]
+    return [(was[i][1] - FACE_UP, face[0] - FACE_UP) for i, y, _, *face in b["items"]
             if face and len(was.get(i, ())) > 1 and abs((face[0] - y) - (was[i][1] - was[i][0])) > 1]
 
 

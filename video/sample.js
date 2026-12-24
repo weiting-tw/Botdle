@@ -24,6 +24,8 @@ const done = said("m5", "a3", 120, "週六早上先去科博館，下午到國�
 // The bot that is connected in the video: there once "/owner/connect" was called,
 // and online from shot.joined on.
 let nova = null;
+// The first steps for someone new are over: they would push the conversation down.
+try { localStorage.setItem(`botdle.guide.${U}`, "off"); } catch { /* then the page shows them */ }
 // What the tables hold now: shot.data can change while the page is open.
 function tables() {
   const step = shot.data;
