@@ -97,8 +97,11 @@ still("so it doesn't wake up yet");
 await change("k1", { last_poll_at: now(), last_heartbeat_at: now() });
 check("it runs: the sheet says so", box.classList.contains("ok") && f() && !f().classList.contains("asleep"));
 check("it jumps, opens both eyes and gets its colour", moves.some((m) => m.node === f() && m.frames.some((x) => x.translate)) && eyes().length === 2 && moves.some((m) => m.node === f() && m.frames[0]["--c"] === "#a5a6ad" && m.frames.at(-1)["--c"] === "#0a7a80"));
-check("all from the same moment, and over within 1.7 seconds", moves.every((m) => !m.options.delay && m.options.duration <= 1700 && m.frames[0].offset === 0 && m.frames.at(-1).offset === 1), Math.max(...moves.map((m) => m.options.duration)));
+check("all from the same moment, and over within 1.3 seconds", moves.every((m) => !m.options.delay && m.options.duration <= 1300 && m.frames[0].offset === 0 && m.frames.at(-1).offset === 1), Math.max(...moves.map((m) => m.options.duration)));
 check("the first one of your own: coloured pieces", pieces().length > 0, pieces().length);
+check("without them it takes a second at most", moves.every((m) => m.node.classList.contains("piece") || m.options.duration <= 1000));
+const go = moves.find((m) => m.node.tagName === "BUTTON");
+check("the button is in place after half a second", go && go.options.duration <= 550, go?.options.duration);
 check("one sound", sounds === 1, sounds);
 check("the note at the top doesn't say it a second time", toast.hidden);
 const was = f(); fresh();
@@ -134,10 +137,17 @@ less = true; fresh(); await add("four"); fresh(); T.connectors.push(conn("k4", "
 check("less motion asked for: it is simply awake", box.classList.contains("ok") && !f().classList.contains("asleep") && !moves.length && !box.querySelector(".ring, .piece"), moves.length);
 check("the sound is not motion: it stays", sounds === 1, sounds);
 
+// --- several at once
+less = false; await shut(); T.connectors = T.connectors.slice(0, 1); await push(); fresh();
+for (const h of ["five", "six"]) { T.agents.push({ id: `a-${h}`, handle: h, display_name: h, workspace_id: WS }); T.connectors.push(conn(`k-${h}`, `a-${h}`)); }
+await push();
+const throwing = new Set(pieces().map((m) => m.node.parentNode));
+check("two first bots at the same time: both wake up, one of them with pieces", toast.querySelectorAll(".face").length === 2 && eyes().length === 4 && throwing.size === 1 && sounds === 1, `${eyes().length} ${throwing.size} ${sounds}`);
+
 // --- the sound
 const { notes, JOINED } = await import(path.join(tmp, "sound.js"));
 const out = notes(48000, JOINED), peak = out.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
-check("as quiet as a message, and under two thirds of a second", Math.abs(peak - 0.11) < 0.001 && out.length / 48000 <= 0.66, `${peak} ${out.length / 48000}`);
+check("as quiet as a message, and under half a second", Math.abs(peak - 0.11) < 0.001 && out.length / 48000 <= 0.45, `${peak} ${out.length / 48000}`);
 check("no click at either end", Math.abs(out[0]) < 1e-4 && Math.abs(out.at(-1)) < 1e-6);
 
 fs.rmSync(tmp, { recursive: true, force: true });

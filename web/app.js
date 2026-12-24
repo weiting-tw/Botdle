@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=53";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=54";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -1302,50 +1302,50 @@ function moveIn(ol, last, was) {
 // handful of coloured pieces. Once for each bot: not when it connects again, nor
 // when the page is loaded. While nobody looks (the phone shows the app where the
 // text is being pasted) it waits until the page is back.
-const newcomers = new Map(); // agent id -> is it here for the first time; until it was shown
-const LAND = 560; // ms: when it is back on the ground
+const newcomers = new Map(); // agent id -> { first, party }: is it here for the first time, and the first of your own; until it was shown
+const LAND = 440, PIECES = 9; // ms: when it is back on the ground
 const GREY = "#a5a6ad"; // .face.asleep
 // steps: [ms, style], all from the same moment, so the parts stay together.
-const act = (n, steps, options = {}) => n.animate(steps.map(([ms, style]) => ({ ...style, offset: ms / steps.at(-1)[0] })), { duration: steps.at(-1)[0], fill: "backwards", ...options });
-// from: where its sleeping face was on the screen. rest: what is said beside it, one after the other.
+const act = (n, steps, easing) => n.animate(steps.map(([ms, style]) => ({ ...style, offset: ms / steps.at(-1)[0] })), { duration: steps.at(-1)[0], fill: "backwards", easing });
+// from: where its sleeping face was on the screen. rest: what is said beside it, one
+// after the other; a button among it works from the start. All of it within a second.
 function wake(f, { from, rest = [], party }) {
   if (calm() || !f.animate) return;
   const is = f.getBoundingClientRect(), size = is.width, up = size / 6, small = from?.width ? from.width / size : 1;
   const there = from?.width ? `${from.left + from.width / 2 - is.left - size / 2}px ${from.bottom - is.bottom}px` : "0 0";
-  const sized = (x, y) => `${small * x} ${small * y}`;
-  act(f, [[0, { translate: there, scale: sized(1, 1), transformOrigin: "50% 100%", easing: "ease-in-out" }], [140, { translate: there, scale: sized(1.1, .84), transformOrigin: "50% 100%", easing: OUT }],
-    [380, { translate: `0 ${-up}px`, scale: ".95 1.07", transformOrigin: "50% 100%", easing: "ease-in" }], [LAND, { translate: "0 0", scale: "1.1 .88", transformOrigin: "50% 100%", easing: "ease-out" }],
-    [LAND + 180, { translate: "0 0", scale: "1 1", transformOrigin: "50% 100%" }]]);
+  const sized = (x, y) => `${small * x} ${small * y}`, foot = { transformOrigin: "50% 100%" };
+  act(f, [[0, { ...foot, translate: there, scale: sized(1, 1), easing: "ease-in-out" }], [100, { ...foot, translate: there, scale: sized(1.1, .84), easing: OUT }],
+    [300, { ...foot, translate: `0 ${-up}px`, scale: ".95 1.07", easing: "ease-in" }], [LAND, { ...foot, translate: "0 0", scale: "1.1 .88", easing: "ease-out" }],
+    [LAND + 150, { ...foot, translate: "0 0", scale: "1 1" }]]);
   const own = getComputedStyle(f).getPropertyValue("--c").trim();
-  if (own) act(f, [[0, { "--c": GREY }], [140, { "--c": GREY }], [360, { "--c": own }]]);
+  if (own) act(f, [[0, { "--c": GREY }], [100, { "--c": GREY }], [280, { "--c": own }]]);
   // Awake, and one blink when it is all over.
-  for (const eye of f.querySelectorAll("i")) act(eye, [[0, { scale: "1.2 .22" }], [220, { scale: "1.2 .22" }], [340, { scale: "1 1.12" }], [440, { scale: "1 1" }], [1040, { scale: "1 1" }], [1110, { scale: "1.1 .1" }], [1200, { scale: "1 1" }]]);
+  for (const eye of f.querySelectorAll("i")) act(eye, [[0, { scale: "1.2 .22" }], [170, { scale: "1.2 .22" }], [270, { scale: "1 1.12" }], [350, { scale: "1 1" }], [840, { scale: "1 1" }], [900, { scale: "1.1 .1" }], [980, { scale: "1 1" }]]);
   const dot = f.querySelector(".dot");
-  if (dot) act(dot, [[0, { scale: "0" }], [LAND, { scale: "0" }], [LAND + 120, { scale: "1.35" }], [LAND + 240, { scale: "1" }]]);
-  const extra = (cls, steps, easing) => { const n = el("span", { class: cls }); f.append(n); act(n, steps, { easing }).onfinish = () => n.remove(); };
-  extra("ring", [[0, { opacity: 0, scale: "1" }], [LAND - 20, { opacity: 0, scale: "1", easing: "step-end" }], [LAND, { opacity: .7, scale: "1", easing: OUT }], [LAND + 600, { opacity: 0, scale: "2" }]]);
-  if (party) for (let i = 0; i < 16; i++) {
-    const angle = (-170 + i * 160 / 15) * Math.PI / 180, far = size * (i % 2 ? 1.05 : 1.45), x = Math.cos(angle) * far, y = Math.sin(angle) * far * .8, turn = (i % 3 - 1) * 200 + 60;
-    const edge = { translate: `${x * .55}px ${y * .55}px`, scale: ".4", rotate: "0deg" }; // out from behind the face
-    extra(`piece f${i % 8}`, [[0, { opacity: 0, ...edge }], [LAND - 20, { opacity: 0, ...edge, easing: "step-end" }], [LAND, { opacity: 1, ...edge, easing: OUT }],
-      [LAND + 420, { opacity: 1, translate: `${x}px ${y}px`, scale: "1", rotate: `${turn * .7}deg`, easing: "ease-in" }], [LAND + 1040, { opacity: 0, translate: `${x * 1.12}px ${y + size * .6}px`, scale: ".9", rotate: `${turn}deg` }]]);
+  if (dot) act(dot, [[0, { scale: "0" }], [LAND, { scale: "0" }], [LAND + 100, { scale: "1.35" }], [LAND + 200, { scale: "1" }]]);
+  const extra = (cls, steps) => { const n = el("span", { class: cls }); f.append(n); act(n, steps).onfinish = () => n.remove(); };
+  extra("ring", [[0, { opacity: 0, scale: "1" }], [LAND - 20, { opacity: 0, scale: "1", easing: "step-end" }], [LAND, { opacity: .7, scale: "1", easing: OUT }], [LAND + 500, { opacity: 0, scale: "1.8" }]]);
+  // Close around its head, so that they never cover what is said below.
+  if (party) for (let i = 0; i < PIECES; i++) {
+    const angle = (-165 + i * 150 / (PIECES - 1)) * Math.PI / 180, far = size * (i % 2 ? .8 : 1.02), x = Math.cos(angle) * far, y = Math.sin(angle) * far * .9, turn = (i % 3 - 1) * 160 + 50;
+    const edge = { translate: `${x * .6}px ${y * .6}px`, scale: ".4", rotate: "0deg" }; // out from behind the face
+    extra(`piece f${i % 8}`, [[0, { opacity: 0, ...edge }], [LAND - 20, { opacity: 0, ...edge, easing: "step-end" }], [LAND, { opacity: 1, ...edge, easing: "cubic-bezier(.2, .7, .4, 1)" }],
+      [LAND + 340, { opacity: 1, translate: `${x}px ${y}px`, scale: "1", rotate: `${turn * .6}deg`, easing: "cubic-bezier(.4, 0, .8, .6)" }], [LAND + 840, { opacity: 0, translate: `${x * 1.1}px ${y + size * .4}px`, scale: ".9", rotate: `${turn}deg` }]]);
   }
-  rest.forEach((n, i) => act(n, [[0, { opacity: 0, translate: "0 10px" }], [420 + i * 70, { opacity: 0, translate: "0 10px", easing: OUT }], [680 + i * 70, { opacity: 1, translate: "0 0" }]]));
+  rest.forEach((n, i) => act(n, [[0, { opacity: 0, translate: "0 10px" }], [260 + i * 50, { opacity: 0, translate: "0 10px", easing: OUT }], [430 + i * 50, { opacity: 1, translate: "0 0" }]]));
 }
 function greetNew() {
   if (!newcomers.size || document.hidden) return;
-  const here = [...newcomers].map(([id, first]) => ({ bot: S.agents.find((a) => a.id === id), first })).filter((x) => x.bot);
+  const here = [...newcomers].map(([id, how]) => ({ bot: S.agents.find((a) => a.id === id), ...how })).filter((x) => x.bot);
   newcomers.clear();
-  const own = new Set(S.connectors.filter((c) => hasStarted(c) && !isHosted(c)).map((c) => c.agent_id));
-  const party = here.some((x) => x.first && own.has(x.bot.id)) && own.size === 1;
   const box = $("connect-status"), inSheet = (x) => $("add-sheet").open && !$("add-code").hidden && x.bot.handle === S.connect?.handle; // the sheet says it for its bot
   const said = here.find(inSheet), others = here.filter((x) => !inSheet(x));
-  if (said?.first && box.classList.contains("ok")) wake(box.querySelector(".face"), { from: renderConnectStatus.was, rest: [...box.children].slice(1), party });
+  if (said?.first && box.classList.contains("ok")) wake(box.querySelector(".face"), { from: renderConnectStatus.was, rest: [...box.children].slice(1), party: said.party });
   if (others.length) {
-    const faces = others.filter((x) => x.first).slice(0, 3).map((x) => face(x.bot.handle, botHealth(x.bot)));
-    toast(t("add.online", { who: others.map((x) => `@${x.bot.handle}`).join(t("list.comma")) }), faces.length ? 5000 : 3500);
-    $("toast").prepend(...faces);
-    for (const f of faces) wake(f, { party });
+    const woken = others.filter((x) => x.first).slice(0, 3).map((x) => ({ f: face(x.bot.handle, botHealth(x.bot)), party: x.party }));
+    toast(t("add.online", { who: others.map((x) => `@${x.bot.handle}`).join(t("list.comma")) }), woken.length ? 5000 : 3500);
+    $("toast").prepend(...woken.map((x) => x.f));
+    for (const { f, party } of woken) wake(f, { party });
   }
   if (here.some((x) => x.first)) window.dispatchEvent(new Event("botdle:joined"));
 }
@@ -1855,7 +1855,14 @@ function setConnectors(connectors) {
   const fresh = S.sig ? connectors.filter((c) => c.status !== "revoked" && hasStarted(c) && !started.has(c.id)) : [];
   S.connectors = connectors;
   // A bot that was here before only has a new connection: it doesn't wake up again.
-  for (const c of fresh) if (!newcomers.get(c.agent_id)) newcomers.set(c.agent_id, !before.some((x) => x.agent_id === c.agent_id));
+  // Of several that come at once, one is the first of your own.
+  let none = !before.some((c) => !isHosted(c));
+  for (const c of fresh) {
+    if (newcomers.get(c.agent_id)?.first) continue;
+    const party = none && !isHosted(c);
+    if (party) none = false;
+    newcomers.set(c.agent_id, { first: !before.some((x) => x.agent_id === c.agent_id), party });
+  }
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
 async function loadWorkspace() {
@@ -2625,7 +2632,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=53").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=54").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
