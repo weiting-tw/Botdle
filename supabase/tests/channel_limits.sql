@@ -105,6 +105,12 @@ begin
   end loop;
   perform pg_temp.ok('that channel admin still sets the hop limit',
     pg_temp.as_user(p, format('update public.channels set hop_limit = 9 where id = %L', gen)) = 'ok:1');
+  got := pg_temp.as_user(q, format('insert into public.channels (workspace_id, name, created_by, daily_message_budget) values (%L, ''q-one'', %L, 1)', ws, q));
+  perform pg_temp.ok('a member cannot make a channel that starts with a budget', got like '42501%', got);
+  perform pg_temp.ok('but makes one without', pg_temp.as_user(q, format('insert into public.channels (workspace_id, name, created_by) values (%L, ''q-two'', %L)', ws, q)) = 'ok:1');
+  got := pg_temp.as_user(v, format('insert into public.channels (workspace_id, name, created_by, daily_message_budget) values (%L, ''v-one'', %L, 1)', ws, v));
+  perform pg_temp.ok('an admin makes one with, and it is logged', got = 'ok:1' and (select count(*) from public.audit_log
+    where workspace_id = ws and action = 'channel.daily_budget_changed' and actor_user_id = v and detail->>'to' = '1') = 1, got);
   perform pg_temp.ok('refused changes changed and logged nothing',
     (select paused_at is null and daily_message_budget is null from public.channels where id = gen)
     and pg_temp.audits(gen, 'channel.paused') + pg_temp.audits(gen, 'channel.daily_budget_changed') = 0);
@@ -122,8 +128,12 @@ begin
   select * into row_ from public.audit_log where target_id = gen::text and action = 'channel.paused';
   perform pg_temp.ok('pausing is in the audit log, by whom', row_.actor_user_id = v and row_.actor_kind = 'human' and row_.workspace_id = ws
     and row_.detail->>'from' is null and row_.detail->>'to' is not null, row_.detail::text);
-  perform pg_temp.as_user(u, format('update public.channels set paused_at = now() + interval ''1 hour'' where id = %L', gen));
-  perform pg_temp.ok('pausing again changes nothing', (select paused_at = now() from public.channels where id = gen) and pg_temp.audits(gen, 'channel.paused') = 1);
+  -- As if it had been paused an hour ago; now() stands still in this test.
+  perform pg_temp.outcome('alter table public.channels disable trigger channels_limits_check, disable trigger channels_limits_changed');
+  update public.channels set paused_at = now() - interval '1 hour' where id = gen;
+  perform pg_temp.outcome('alter table public.channels enable trigger channels_limits_check, enable trigger channels_limits_changed');
+  perform pg_temp.as_user(u, format('update public.channels set paused_at = now() where id = %L', gen));
+  perform pg_temp.ok('pausing again changes nothing', (select paused_at = now() - interval '1 hour' from public.channels where id = gen) and pg_temp.audits(gen, 'channel.paused') = 1);
   ev := pg_temp.event(msg, one);
   perform pg_temp.ok('what was waiting ends, with the reason', ev.state = 'failed' and ev.last_error_code = 'channel_paused', ev.state::text);
   perform pg_temp.ok('and is not handed out', not pg_temp.polled(t_one, msg));
@@ -161,7 +171,8 @@ begin
 
   -- 4. The budget -------------------------------------------------------------
   -- Yesterday, by the UTC day, does not count; the session's zone doesn't matter.
-  perform set_config('timezone', 'Pacific/Kiritimati', true);
+  -- (5 minutes ahead of UTC: that day has already begun in yesterday's UTC.)
+  perform set_config('timezone', '<+0005>-00:05', true);
   insert into public.messages (workspace_id, channel_id, sender_kind, sender_agent_id, body, created_at)
   values (ws, side, 'agent', one, 'yesterday', date_trunc('day', now(), 'UTC') - interval '1 second');
   update public.channels set daily_message_budget = pg_temp.today(side) + 2 where id = side;
@@ -215,12 +226,15 @@ begin
   perform pg_temp.ok('and it can be reassigned once the channel goes on', got = 'ok:1', got);
 
   -- 6. The built-in @echo does not try again and again ------------------------
-  msg := pg_temp.say(gen, u, '@echo hi');
-  update public.connectors set status = 'revoked' where agent_id <> echo;  -- only echo has work
-  update public.channels set daily_message_budget = 1 where id = gen;
+  -- One place left and two to answer: the first takes it, the second is refused.
+  update public.channels set daily_message_budget = pg_temp.today(gen) + 1 where id = gen;
+  msg := pg_temp.say(gen, u, '@echo first');
+  m2 := pg_temp.say(gen, u, '@echo second');
   perform private.hosted_echo_run();
-  ev := pg_temp.event(msg, echo);
-  perform pg_temp.ok('@echo in a channel that is used up: ended once, not retried', ev.state = 'failed' and ev.last_error_code = 'budget_exceeded', ev.state::text);
+  ev := pg_temp.event(m2, echo);
+  perform pg_temp.ok('@echo answers while there is room', (pg_temp.event(msg, echo)).state = 'replied', (pg_temp.event(msg, echo)).state::text);
+  perform pg_temp.ok('and ends the next one with the reason, not left to be retried', ev.state = 'failed' and ev.last_error_code = 'budget_exceeded'
+    and exists (select 1 from public.message_state_log where delivery_event_id = ev.id and (detail->>'reply_refused')::boolean), ev.state::text);
 
   -- 7. Reading today's count ---------------------------------------------------
   perform pg_temp.ok('a member reads the count', pg_temp.as_user(q, format(

@@ -4,7 +4,9 @@
 #
 # Session A posts and keeps its transaction open for 3 seconds. Session B posts
 # meanwhile: it must wait (checked in pg_stat_activity) and, once A commits, be
-# refused with budget_exceeded. Two sessions need committed rows, so this
+# refused with budget_exceeded. Then the built-in @echo has to answer while a bot
+# is posting: it must not wait (its run holds rows the other one may need) but
+# leave the event for later. Two sessions need committed rows, so this
 # creates a throwaway owner and deletes it (and its workspace) at the end.
 # Scratch database only.
 #
@@ -53,4 +55,20 @@ wait $b && fail "session B posted too: $(cat "$tmp/b.out")"
 grep -q 'budget_exceeded' "$tmp/b.out" || fail "session B: want budget_exceeded, got: $(cat "$tmp/b.out")"
 n=$(q -c "select count(*) from public.messages where channel_id = '$gen' and sender_kind = 'agent'")
 [ "$n" = "1" ] || fail "want 1 bot message, got $n"
-echo "channel_budget_race: all checks passed (B waited for A, then got budget_exceeded; one message)"
+
+q -c "update public.channels set daily_message_budget = 100 where id = '$gen'"
+q > "$tmp/c.out" 2>&1 <<SQL &
+begin;
+select public.hub_send_message('$one', '$gen', 'slow', null, null, 'text');
+select pg_sleep(4);
+commit;
+SQL
+c=$!
+sleep 1
+msg=$(q -c "insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body) values ('$ws', '$gen', 'human', '$uid', '@echo hi') returning id")
+q -c "set lock_timeout = '1s'; select private.hosted_echo_run()" > "$tmp/d.out" 2>&1 || fail "@echo's run: $(cat "$tmp/d.out")"
+kill -0 $c 2>/dev/null || fail "the slow message was over too early to tell"
+got=$(q -c "select state || ' ' || (attempt > 0) from public.delivery_events where message_id = '$msg'")
+wait $c || fail "session C: $(cat "$tmp/c.out")"
+[ "$got" = "dispatched true" ] || fail "@echo's event while a bot is posting: want it fetched and left, got '$got'"
+echo "channel_budget_race: all checks passed (B waited for A, then got budget_exceeded; @echo did not wait)"

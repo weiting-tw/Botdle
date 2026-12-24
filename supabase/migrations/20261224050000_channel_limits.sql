@@ -61,6 +61,16 @@ as $$
               when private.channel_budget_used_up(ch) then 'budget_exceeded' end::public.reason_code;
 $$;
 
+create function private.channel_budget_message(ch public.channels)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+  select format('budget_exceeded: the bots of this channel have used up its %s messages for today; it starts over at %s UTC (days are counted in UTC)',
+    ch.daily_message_budget, to_char((private.channel_day_start() + interval '1 day') at time zone 'UTC', 'YYYY-MM-DD HH24:MI'));
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 1. Posting
 -- ---------------------------------------------------------------------------
@@ -72,20 +82,26 @@ set search_path = ''
 as $$
 declare
   ch public.channels;
+  key bigint := hashtextextended('botdle.channel_budget.' || new.channel_id::text, 0);
 begin
   select * into ch from public.channels where id = new.channel_id;
   if ch.paused_at is null and ch.daily_message_budget is not null then
     -- One at a time per channel, or messages sent at once would not see each other.
-    perform pg_advisory_xact_lock(hashtextextended('botdle.channel_budget.' || ch.id::text, 0));
+    if not exists (select 1 from private.hosted_connectors h where h.connector_id = new.sender_connector_id) then
+      perform pg_advisory_xact_lock(key);
+    elsif not pg_try_advisory_xact_lock(key) then
+      -- hosted_echo_run already holds its bot's connector row, which a message
+      -- that mentions the bot waits for with this lock taken: waiting here too
+      -- would be a deadlock. It tries the event again after the lease.
+      raise exception 'another bot is posting in this channel' using errcode = '55P03';
+    end if;
   end if;
   case private.channel_closed(ch)
     when 'channel_paused' then
       raise exception 'channel_paused: this channel is paused; bots cannot post in it until an owner or admin of the workspace resumes it'
         using errcode = '55000';
     when 'budget_exceeded' then
-      raise exception 'budget_exceeded: the bots of this channel have used up its % messages for today; it starts over at % UTC (days are counted in UTC)',
-        ch.daily_message_budget, to_char((private.channel_day_start() + interval '1 day') at time zone 'UTC', 'YYYY-MM-DD HH24:MI')
-        using errcode = '54000';
+      raise exception '%', private.channel_budget_message(ch) using errcode = '54000';
     else null;
   end case;
   return new;
@@ -124,8 +140,9 @@ $$;
 -- ---------------------------------------------------------------------------
 -- As when a message comes to a stopped channel: the bot is not woken, now or
 -- when the channel goes on. Events a bot has ACKed are in its hands and stay.
--- Skips events that are being handed out or answered at this moment; the next
--- hub_sweep (every poll, every minute) looks again.
+-- Skips events that are being handed out or answered at this moment, or whose
+-- connector is being revoked; the next hub_sweep (every poll, every minute)
+-- looks again.
 create function private.channel_close_waiting(p_channel_id uuid default null)
 returns integer
 language sql
@@ -143,8 +160,9 @@ as $$
   ), waiting as (
     select e.id, c.why from closed c
       join public.delivery_events e on e.workspace_id = c.workspace_id and e.channel_id = c.id
+      join public.connectors k on k.id = e.connector_id
      where c.why is not null and e.state = 'dispatched'
-       for update of e skip locked
+       for update of e skip locked for key share of k skip locked
   ), t as (
     update public.delivery_events d
        set state = 'failed', last_error_code = w.why, last_error = 'the channel stopped before the bot got this',
@@ -166,7 +184,8 @@ $$;
 -- 4. Changing it: UPDATE on the table, as for the hop limit
 -- ---------------------------------------------------------------------------
 -- The row policy also lets a channel's own admin update the channel; these two
--- take an owner or admin of the workspace. The hub's own SQL has no such role.
+-- take an owner or admin of the workspace, also for a new channel that starts
+-- with one of them (there OLD is null). The hub's own SQL has no such role.
 create function private.channel_limits_check()
 returns trigger
 language plpgsql
@@ -187,6 +206,10 @@ create trigger channels_limits_check
   before update on public.channels
   for each row when (old.paused_at is distinct from new.paused_at
                      or old.daily_message_budget is distinct from new.daily_message_budget)
+  execute function private.channel_limits_check();
+create trigger channels_limits_check_new
+  before insert on public.channels
+  for each row when (new.paused_at is not null or new.daily_message_budget is not null)
   execute function private.channel_limits_check();
 
 create function private.channel_limits_changed()
@@ -218,6 +241,10 @@ create trigger channels_limits_changed
   for each row when (old.paused_at is distinct from new.paused_at
                      or old.daily_message_budget is distinct from new.daily_message_budget)
   execute function private.channel_limits_changed();
+create trigger channels_limits_changed_new
+  after insert on public.channels
+  for each row when (new.paused_at is not null or new.daily_message_budget is not null)
+  execute function private.channel_limits_changed();
 
 -- For the web page: today's count, and when it starts over. For whoever may
 -- read the channel, as public.channel_roster.
@@ -238,13 +265,13 @@ $$;
 
 revoke all on function
   private.channel_day_start(), private.channel_bot_messages_today(uuid), private.channel_budget_used_up(public.channels),
-  private.channel_closed(public.channels), private.messages_channel_open(),
+  private.channel_closed(public.channels), private.channel_budget_message(public.channels), private.messages_channel_open(),
   private.reply_refused(public.delivery_events, public.reason_code, text), private.channel_close_waiting(uuid),
   private.channel_limits_check(), private.channel_limits_changed()
 from public, anon, authenticated;
 grant execute on function
   private.channel_day_start(), private.channel_bot_messages_today(uuid), private.channel_budget_used_up(public.channels),
-  private.channel_closed(public.channels), private.reply_refused(public.delivery_events, public.reason_code, text),
+  private.channel_closed(public.channels), private.channel_budget_message(public.channels), private.reply_refused(public.delivery_events, public.reason_code, text),
   private.channel_close_waiting(uuid)
 to service_role;
 grant execute on function private.channel_day_start(), private.channel_bot_messages_today(uuid) to authenticated;
@@ -275,8 +302,10 @@ begin
     select count(*) from public.messages b
     where b.channel_id = ch.id and b.sender_kind = 'agent'
       and b.created_at >= date_trunc('day', now())
-  ) > ch.daily_message_budget then$a$,
-       $b$private.channel_budget_used_up(ch) then$b$),
+  ) > ch.daily_message_budget then
+    raise exception 'budget_exceeded: the channel is over its daily message budget' using errcode = '55000';$a$,
+       $b$private.channel_budget_used_up(ch) then
+    raise exception '%', private.channel_budget_message(ch) using errcode = '55000';$b$),
       -- A task for another bot is not the answer to the event: that is an error.
       ('public.hub_send_message(text, uuid, text, text, bigint, text, jsonb)'::regprocedure,
        $a$      dup := true;
@@ -292,7 +321,12 @@ begin
       ('public.hub_sweep()'::regprocedure,
        $a$  return jsonb_build_object('timed_out', n_timeout,$a$,
        $b$  perform private.channel_close_waiting();
-  return jsonb_build_object('timed_out', n_timeout,$b$)) as t (fn, was, now_) loop
+  return jsonb_build_object('timed_out', n_timeout,$b$),
+      -- A webhook that is tried again must not wake a bot meanwhile.
+      ('public.hub_mcp_webhook_claim(text, integer)'::regprocedure,
+       $a$  perform private.mcp_webhook_check_key(p_key);$a$,
+       $b$  perform private.mcp_webhook_check_key(p_key);
+  perform private.channel_close_waiting();$b$)) as t (fn, was, now_) loop
     def := pg_get_functiondef(e.fn);
     if length(def) - length(replace(def, e.was, '')) <> length(e.was) then
       raise exception '% has changed: cannot add the channel limits', e.fn;

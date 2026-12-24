@@ -71,7 +71,9 @@ def main():
     # Who may change it.
     st, r = limits(member, paused_at="2026-01-01T00:00:00Z")
     check("a member's change reaches no row", st == 200 and r == [], (st, r))
-    rest("POST", "channel_members", {"workspace_id": ws, "channel_id": gen, "kind": "human", "user_id": member_id, "permission": "admin"}, owner)
+    st, r = rest("POST", "channel_members", {"workspace_id": ws, "channel_id": gen, "kind": "human", "user_id": member_id,
+                                             "permission": "admin", "added_by": owner_id}, owner)
+    assert st == 201, (st, r)
     st, r = limits(member, daily_message_budget=3)
     check("nor may an admin of only the channel", st == 403 and "owner or admin" in r["message"], (st, r))
 
