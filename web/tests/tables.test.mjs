@@ -80,10 +80,10 @@ fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
-const began = Date.now();
+const began = process.threadCpuUsage(); // not the clock: on a busy computer that also counts the time others had
 authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(600);
-const took = Date.now() - began;
+const { user, system } = process.threadCpuUsage(began), took = Math.round((user + system) / 1000);
 
 const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
@@ -122,7 +122,7 @@ check("a list stays a list", text("list").querySelectorAll(".item").length === 3
 // ---- around it ----
 const quote = w.document.querySelector('#messages [data-id="mine"] .quote')?.textContent ?? "";
 check("a quote of it reads as words", quote.includes("時間 活動 備註 09:30 看展") && !/[|]|---/.test(quote), quote);
-check("very long messages don't hold the page up", took < 4000 && !!text("h4"), `${took} ms`);
+check("very long messages don't hold the page up", took < 4000 && !!text("h4"), `${took} ms of CPU time`);
 check("nor do thousands of rows that are nearly empty", text("h5").querySelectorAll("td").length < 40000, text("h5").querySelectorAll("td").length);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

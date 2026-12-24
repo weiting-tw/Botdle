@@ -391,7 +391,7 @@ if (!touchy) {
     check("a computer has no paste button", button && button.hidden, button?.outerHTML ?? "no #paste-btn");
     check("iframes let a file drag through", /pointer-events:\s*none/.test(cssRule(/body\.file-drag\s+iframe/)));
     check("a toast can have several lines", /white-space:\s*pre-line/.test(cssRule(/#toast/)));
-    const versions = new Set(["index.html", "app.js", "i18n.js", "home.js", "phone.js", "about/index.html", "oauth/consent/index.html"].flatMap((f) => [...read(f).matchAll(/\.(?:js|css)\?v=(\d+)/g)].map((m) => +m[1])));
+    const versions = new Set(["index.html", "app.js", "i18n.js", "home.js", "phone.js", "about/index.html", "oauth/consent/index.html", "oauth/consent/consent.js"].flatMap((f) => [...read(f).matchAll(/\.(?:js|css)\?v=(\d+)/g)].map((m) => +m[1])));
     check("every file carries one ?v=, raised from 54", versions.size === 1 && [...versions][0] > 54, [...versions].join());
     const zh = $("attach-btn").title;
     check("the paperclip's title says pasting and dragging work, with the limits (zh)", /貼上/.test(zh) && /拖/.test(zh) && ["10 MB", "50 MB", "25 MB"].every((s) => zh.includes(s)), zh);
@@ -541,6 +541,8 @@ if (!touchy) {
       await paste({ files: [doc("d.pdf")] });
       await drop($("messages"), { files: [doc("e.pdf")] });
       fail(); await wait(300);
+      check("a failed send leaves the box alone, its files show in the conversation", list() === "c.pdf|d.pdf|e.pdf" && $("messages").querySelector(".out-failed")?.parentElement.textContent.includes("b.pdf"), list());
+      [...document.querySelectorAll("#messages .out-failed button")].at(-1).click(); await wait(200);
       check("files attached during a send that fails are kept, after the failed ones", away === "" && list() === "a.pdf|b.pdf|c.pdf|d.pdf|e.pdf" && $("body").value === "here", `${away} / ${list()}`);
     } finally { upload = null; }
   });
@@ -550,6 +552,7 @@ if (!touchy) {
   const write = (v) => { $("body").value = v; $("body").dispatchEvent(new w.Event("input", { bubbles: true })); };
   const takeAll = async () => { for (let x; (x = document.querySelector("#attach-list .x"));) x.click(); write(""); $("toast").hidden = true; await wait(); };
   const replying = () => !$("reply-to").hidden;
+  const takeBack = async () => { [...document.querySelectorAll("#messages .out-failed button")].at(-1)?.click(); await wait(200); }; // "back to the box"
   const box = () => `box=${JSON.stringify($("body").value)} files=${list()} reply=${replying()}`;
   const num = (n, text) => new RegExp(`(?<!\\d)${n}(?!\\d)`).test(text);
   // Press send; the upload, or the message itself, fails when the test says.
@@ -577,7 +580,9 @@ if (!touchy) {
       write("from A");
       await pick(doc("a.pdf"));
       const fail = await sendHeld(where);
+      write("meanwhile"); await pick(doc("m.pdf"));
       await go("other");
+      check(`${where}: what was typed in #general stays there`, $("body").value === "" && !names().length && !replying(), box());
       write("in B"); await pick(doc("b.pdf"));
       $("toast").hidden = true;
       await fail();
@@ -589,13 +594,15 @@ if (!touchy) {
       $("send-btn").click(); await wait(300);
       const m = inserted[0];
       check(`${where}: sending in #other sends only its own things there`, inserted.length === 1 && m.channel_id === "ch2" && m.body === "in B" && !m.reply_to_id && m.attachments?.map((a) => a.name).join() === "b.pdf" && slots.every((x) => x.channel_id === "ch2" && x.name === "b.pdf"), JSON.stringify(inserted));
-      write("meanwhile"); await pick(doc("m.pdf"));
-      await go("general");
-      check(`${where}: opening #general puts text, files and reply back, before what is there`, $("body").value === "from A\nmeanwhile" && list() === "a.pdf|m.pdf" && replying(), box());
+      write("left in B");
+      await go("general"); await takeBack();
+      check(`${where}: back in #general the box takes text, files and reply back, before what is there`, $("body").value === "from A\nmeanwhile" && list() === "a.pdf|m.pdf" && replying(), box());
       inserted.length = 0;
       $("send-btn").click(); await wait(300);
       check(`${where}: what came back is sent from #general as the reply it was`, inserted[0]?.channel_id === "ch1" && inserted[0].reply_to_id === "first" && inserted[0].attachments?.length === 2, JSON.stringify(inserted));
-      await takeAll(); await go("other"); await takeAll(); await go("general");
+      await takeAll(); await go("other");
+      check(`${where}: what was left in #other is still there`, $("body").value === "left in B", box());
+      await takeAll(); await go("general");
       check(`${where}: it comes back once only`, $("body").value === "" && !names().length && !replying(), box());
     });
 
@@ -605,8 +612,8 @@ if (!touchy) {
       await pick(doc("a.pdf"));
       const fail = await sendHeld(where);
       await go("other"); await go("general");
-      await fail();
-      check(`${where} fails after coming back to #general: restored there`, $("body").value === "from A" && list() === "a.pdf" && replying() && toasted().includes("送出失敗"), `${box()} ${toasted()}`);
+      await fail(); await takeBack();
+      check(`${where} fails after coming back to #general: restored there`, $("body").value === "from A" && list() === "a.pdf" && replying() && toasted().includes("沒送出"), `${box()} ${toasted()}`);
       await go("other");
       check(`${where}: the reply stays in #general`, !replying(), box());
     });
@@ -619,13 +626,15 @@ if (!touchy) {
     let fail = await sendHeld("upload");
     await go("other"); await fail();
     check("the toast for another channel (en) names #general and says it was not sent", toasted().includes("#general") && /not sent/i.test(toasted()) && !/[\u3400-\u9fff]/.test(toasted()), toasted());
-    await go("general"); await takeAll();
+    await go("general"); await takeBack(); await takeAll();
     await pick(...Array.from({ length: 10 }, (_, i) => doc(`f${i}.pdf`)));
     fail = await sendHeld("upload");
     await pick(...Array.from({ length: 4 }, (_, i) => doc(`g${i}.pdf`)));
     await fail();
+    check("a failure is said (en)", /not sent/i.test(toasted()), toasted());
+    await takeBack();
     const t1 = toasted();
-    check("too many after a failure (en): not sent, 14 files, up to 10, take out 4", /not sent/i.test(t1) && num(14, t1) && num(10, t1) && /take out 4(?!\d)/i.test(t1), t1);
+    check("too many after taking it back (en): 14 files, up to 10, take out 4", num(14, t1) && num(10, t1) && /take out 4(?!\d)/i.test(t1), t1);
     await setLang("zh-Hant");
   });
 
@@ -634,14 +643,15 @@ if (!touchy) {
       write("ten");
       await pick(...Array.from({ length: 10 }, (_, i) => doc(`f${i}.pdf`)));
       const fail = await sendHeld("upload");
-      if (back !== "at once") { await go("other"); await fail(); }
       await pick(...Array.from({ length: 4 }, (_, i) => doc(`g${i}.pdf`)));
+      if (back !== "at once") { await go("other"); await fail(); }
       $("toast").hidden = true;
       if (back === "at once") await fail(); else await go("general");
+      await takeBack();
       const all = [...Array.from({ length: 10 }, (_, i) => `f${i}.pdf`), ...Array.from({ length: 4 }, (_, i) => `g${i}.pdf`)].join("|");
       check(`${back}: all 14 files are there`, list() === all && $("body").value === "ten", box());
       const t1 = toasted();
-      check(`${back}: the toast says there are 14, at most 10, take out 4`, num(14, t1) && num(10, t1) && /移除 4(?!\d)/.test(t1) && (back !== "at once" || t1.includes("送出失敗")), t1);
+      check(`${back}: the toast says there are 14, at most 10, take out 4`, num(14, t1) && num(10, t1) && /移除 4(?!\d)/.test(t1), t1);
       $("toast").hidden = true; slots.length = 0; inserted.length = 0;
       $("send-btn").click(); await wait(300);
       check(`${back}: send with 14 uploads and inserts nothing, keeps text and files, says so`, !slots.length && !inserted.length && list() === all && $("body").value === "ten" && num(14, toasted()) && /移除 4(?!\d)/.test(toasted()), `${slots.length} ${inserted.length} ${toasted()}`);
@@ -660,7 +670,7 @@ if (!touchy) {
       await pick(doc("a.pdf"));
       const fail = await sendHeld("upload");
       write(then);
-      await fail();
+      await fail(); await takeBack();
       check(what, $("body").value === want, JSON.stringify($("body").value));
     });
   }
@@ -684,7 +694,7 @@ if (!touchy) {
         await replyTo("later question");
         const started = $("body").value;
         write(`${started}meanwhile`);
-        await fail();
+        await fail(); await takeBack();
         check(`${what}: the new reply's @bot goes with it, the text typed meanwhile stays`, started === "@coder " && $("body").value === `${sent}\nmeanwhile`, `started=${JSON.stringify(started)} box=${JSON.stringify($("body").value)}`);
         check(`${what}: ${own ? "its own reply target is back" : "there is no reply target"}`, own ? replying() && $("reply-to").textContent.includes("@scout") && !$("reply-to").textContent.includes("@coder") : !replying(), $("reply-to").textContent || "no reply");
         inserted.length = 0;
@@ -908,10 +918,10 @@ if (!touchy) {
   await group("preview frames", async () => {
     await press(document.querySelector('[data-file$="doc.pdf"]')); await wait(100);
     const src = $("viewer-body").querySelector("iframe")?.getAttribute("src");
-    check("the PDF frame is asked for as ?v=3", src === "pdf-view.html?v=3", src);
+    check("the PDF frame is asked for as ?v=4", src === "pdf-view.html?v=4", src);
     check("so is the Office frame", /office-view\.html\?v=3/.test(read("app.js")));
     for (const name of ["pdf-view.html", "office-view.html"]) {
-      const page = new JSDOM(read(name).replace(/<script>[\s\S]*<\/script>/, ""), { virtualConsole: new VirtualConsole() }).window;
+      const page = new JSDOM(read(name).replace(/<script>[\s\S]*<\/script>/, ""), { url: `https://example.com/${name}`, virtualConsole: new VirtualConsole() }).window;
       const frame = { origin: "null", parent: { postMessage() {} }, document: page.document, addEventListener: page.addEventListener.bind(page), devicePixelRatio: 1, innerHeight: 600 };
       new Function("window", "document", "addEventListener", read(name).match(/<script>([\s\S]*)<\/script>/)[1])(frame, page.document, frame.addEventListener);
       for (const type of ["dragover", "drop"]) {

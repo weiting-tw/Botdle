@@ -15,9 +15,13 @@
 # --autostart  keep it running and start it at login (macOS launchd or Linux
 #              systemd --user). Without it, the bot runs only when you start it.
 #
-# To update later, run it without a code (or `botdle update`): it replaces
-# botdle.py and restarts the background services. The credentials and the
-# run-<handle>.sh files stay as they are, so no new connect code is needed.
+# To update later, run it without a code: it replaces botdle.py and restarts
+# the background services. The credentials and the run-<handle>.sh files stay
+# as they are, so no new connect code is needed. `botdle update` does the same
+# only while the program has no release key; with one it installs the signed
+# release instead.
+# Run by a bot while it answers a message, it restarts the services once every
+# bot on the machine has finished.
 #
 # What it does: downloads one file (botdle.py, Python 3.9+, no packages) to
 # ~/.botdle, adds a `botdle` command in ~/.local/bin, exchanges the one-time
@@ -62,6 +66,56 @@ has_bot() {
   done
   return 1
 }
+has_service() {
+  for f in "$HOME"/Library/LaunchAgents/dev.botdle.*.plist "$HOME"/.config/systemd/user/botdle-*.service \
+           "$HOME"/Library/LaunchAgents/app.botdle.hermes.update.plist; do
+    [ ! -f "$f" ] || return 0
+  done
+  return 1
+}
+# Leave a process behind that runs $1 --when-idle. It has to outlive the service
+# that started this script: launchd ends its process group, systemd its cgroup.
+restart_later() {
+  mkdir -p "$HOME/.botdle/logs"
+  if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --collect --quiet \
+       --setenv=HOME="$HOME" --setenv=PATH="$PATH" --setenv=PY="$PY" \
+       --setenv=BOTDLE_STATE_DIR="${BOTDLE_STATE_DIR:-$HOME/.local/state/botdle}" \
+       sh "$1" --when-idle >/dev/null 2>&1; then
+    return 0
+  fi
+  PY="$PY" "$PY" -I -c 'import subprocess, sys
+null = subprocess.DEVNULL
+subprocess.Popen(sys.argv[1:], stdin=null, stdout=null, stderr=null, start_new_session=True)' sh "$1" --when-idle
+}
+
+mkdir -p "$DIR" "$BIN"
+NEW="$DIR/botdle.py.new"
+bad() { rm -f "$NEW"; die "$*"; }
+curl -fsSL "$SRC" -o "$NEW" || bad "下載 botdle.py 失敗（${SRC}），原本的程式沒有動"
+# A file cut short can still run without an error, so look for the help text.
+"$PY" "$NEW" --help 2>/dev/null | grep -q "usage:" || bad "下載的 botdle.py 不能執行，原本的程式沒有動"
+OLDV="$(version_of "$DIR/botdle.py")"; NEWV="$(version_of "$NEW")"
+mv "$NEW" "$DIR/botdle.py"
+if [ -z "$CODE" ] && has_bot; then UPDATE=1; else UPDATE=0; fi
+if [ "$UPDATE" -eq 0 ] || [ ! -f "$BIN/botdle" ]; then
+cat > "$BIN/botdle" <<W
+#!/bin/sh
+exec $(q "$PY") $(q "$DIR/botdle.py") "\$@"
+W
+chmod 755 "$BIN/botdle"
+say "已安裝 botdle 指令：$BIN/botdle"
+case ":$PATH:" in *":$BIN:"*) ;; *) say "（$BIN 不在 PATH 裡，也可以直接用 $PY $DIR/botdle.py）" ;; esac
+fi
+
+if [ "$UPDATE" -eq 1 ]; then
+  say "已更新，綁定不變：${OLDV:-舊版} → ${NEWV}（不用新的連線碼）"
+  say "更新的是 $DIR/botdle.py。用別處的 botdle.py 啟動的 bot 不會跟著更新。"
+  LIB="$DIR/restart-services.sh"
+  # Replaced in one step: an earlier run may still be waiting and reading it.
+  cat > "$LIB.new" <<'RESTART'
+# Written by install.sh, which uses it to restart the Botdle services here.
+say() { printf '%s\n' "$*"; }
+q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # quote for sh
 # Restart every Botdle service on this machine so it runs the new file.
 restart_services() {
   FOUND=0; FAILED=0; GUI="gui/$(id -u)"
@@ -96,32 +150,37 @@ restart_services() {
   return "$FAILED"
 }
 
-mkdir -p "$DIR" "$BIN"
-NEW="$DIR/botdle.py.new"
-bad() { rm -f "$NEW"; die "$*"; }
-curl -fsSL "$SRC" -o "$NEW" || bad "下載 botdle.py 失敗（${SRC}），原本的程式沒有動"
-# A file cut short can still run without an error, so look for the help text.
-"$PY" "$NEW" --help 2>/dev/null | grep -q "usage:" || bad "下載的 botdle.py 不能執行，原本的程式沒有動"
-OLDV="$(version_of "$DIR/botdle.py")"; NEWV="$(version_of "$NEW")"
-mv "$NEW" "$DIR/botdle.py"
-if [ -z "$CODE" ] && has_bot; then UPDATE=1; else UPDATE=0; fi
-if [ "$UPDATE" -eq 0 ] || [ ! -f "$BIN/botdle" ]; then
-cat > "$BIN/botdle" <<W
-#!/bin/sh
-exec $(q "$PY") $(q "$DIR/botdle.py") "\$@"
-W
-chmod 755 "$BIN/botdle"
-say "已安裝 botdle 指令：$BIN/botdle"
-case ":$PATH:" in *":$BIN:"*) ;; *) say "（$BIN 不在 PATH 裡，也可以直接用 $PY $DIR/botdle.py）" ;; esac
+# Nothing unfinished in any bot's journal.
+all_idle() {
+  "$PY" -I - "${BOTDLE_STATE_DIR:-$HOME/.local/state/botdle}" <<'PY'
+import glob, json, os, sys
+for f in glob.glob(os.path.join(glob.escape(sys.argv[1]), "*.state.json")):
+    if json.load(open(f)).get("pending"):
+        sys.exit(1)
+PY
+}
+# Ask every 5 s, for at most 15 minutes. Twice in a row, so that a message that
+# arrives right after a reply is seen.
+if [ "${1:-}" = --when-idle ]; then
+  exec >>"$HOME/.botdle/logs/update.log" 2>&1
+  say "$(date '+%Y-%m-%d %H:%M:%S') 等這台的 bot 回完訊息後重新啟動服務"
+  WAITS=0; IDLE=0
+  while [ "$WAITS" -lt 180 ]; do
+    if all_idle 2>/dev/null; then IDLE=$((IDLE + 1)); else IDLE=0; fi
+    if [ "$IDLE" -ge 2 ]; then restart_services; exit; fi
+    WAITS=$((WAITS + 1))
+    sleep 5
+  done
+  say "等了 15 分鐘還有沒回完的訊息，所以沒有重新啟動。請在這台機器的終端機再執行一次更新。"
 fi
-
-if [ "$UPDATE" -eq 1 ]; then
-  say "已更新，綁定不變：${OLDV:-舊版} → ${NEWV}（不用新的連線碼）"
-  say "更新的是 $DIR/botdle.py。用別處的 botdle.py 啟動的 bot 不會跟著更新。"
-  # Run by a bot while it answers a message: a restart would cut that answer
+RESTART
+  mv "$LIB.new" "$LIB"
+  . "$LIB"
+  # Run by a bot while it answers a message: a restart now would cut that answer
   # off, and the hub would hand it the same message again.
-  if [ -n "${BOTDLE_EVENT_ID:-}" ]; then
-    say "這是在 bot 回覆訊息的途中執行的，所以沒有重新啟動服務。請在這台機器的終端機再執行一次，新版才會生效。"
+  if [ -n "${BOTDLE_EVENT_ID:-}" ] && has_service; then
+    restart_later "$LIB" || die "程式已經是新版，但沒辦法安排重新啟動。請在這台機器的終端機再執行一次"
+    say "回完這則訊息後會自動重新啟動服務（等這台的 bot 都回完；超過 15 分鐘就不重啟）。紀錄：$HOME/.botdle/logs/update.log"
     exit 0
   fi
   restart_services || die "程式已經是新版，但有服務沒有重新啟動，請照上面的指令處理"
