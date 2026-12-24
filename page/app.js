@@ -1253,7 +1253,7 @@ function wake(f, { from, rest = [], party }) {
   extra("ring", [[0, { opacity: 0, scale: "1" }], [LAND - 20, { opacity: 0, scale: "1", easing: "step-end" }], [LAND, { opacity: .7, scale: "1", easing: OUT }], [LAND + 600, { opacity: 0, scale: "2" }]]);
   if (party) for (let i = 0; i < 16; i++) {
     const angle = (-170 + i * 160 / 15) * Math.PI / 180, far = size * (i % 2 ? 1.05 : 1.45), x = Math.cos(angle) * far, y = Math.sin(angle) * far * .8, turn = (i % 3 - 1) * 200 + 60;
-    const edge = { translate: `${x * .4}px ${y * .4}px`, scale: ".4", rotate: "0deg" }; // out from behind the face
+    const edge = { translate: `${x * .55}px ${y * .55}px`, scale: ".4", rotate: "0deg" }; // out from behind the face
     extra(`piece f${i % 8}`, [[0, { opacity: 0, ...edge }], [LAND - 20, { opacity: 0, ...edge, easing: "step-end" }], [LAND, { opacity: 1, ...edge, easing: OUT }],
       [LAND + 420, { opacity: 1, translate: `${x}px ${y}px`, scale: "1", rotate: `${turn * .7}deg`, easing: "ease-in" }], [LAND + 1040, { opacity: 0, translate: `${x * 1.12}px ${y + size * .6}px`, scale: ".9", rotate: `${turn}deg` }]]);
   }
