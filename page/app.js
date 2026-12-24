@@ -454,6 +454,8 @@ function renderBotCard() {
   if (body.querySelector("form")) return; // someone is writing
   const m = S.members.find((x) => x.agent_id === a.id && x.channel_id === ch.id), about = aboutHere(), r = about?.roster.find((x) => x.agent_id === a.id);
   const h = botHealth(a), duty = m?.duty || a.duty, canWrite = m && about?.admin;
+  // The pill above says that it takes people only, and that it is offline: then "answers when mentioned" would mislead.
+  const lines = r ? rosterLines({ ...r, human_only: false }).filter((x) => h.online || x !== t("roster.at_once")) : [];
   $("bot-card-title").textContent = a.display_name;
   body.replaceChildren(
     el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
@@ -464,7 +466,7 @@ function renderBotCard() {
       duty ? el("p", { class: "help" }, t(m?.duty ? "botcard.by.channel" : "botcard.by.owner")) : m && about && !canWrite ? el("p", { class: "help" }, t("botcard.none.who")) : null,
       canWrite ? el("button", { type: "button", class: "small-btn", onclick: () => writeDuty(a, m, ch) }, t(duty ? "botcard.edit" : "botcard.write")) : null),
     ...(m ? [el("div", { class: "section" }, el("h3", {}, t("botcard.now")),
-      r && !cardWhy ? el("ul", { class: "facts" }, rosterLines({ ...r, human_only: false }).map((x) => el("li", {}, x)))
+      r && !cardWhy ? el("ul", { class: "facts" }, lines.map((x) => el("li", {}, x)))
         : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: cardWhy }) : t("loading")))]
       : [el("p", { class: "help" }, t("botcard.away", { channel: ch.name }))]),
     el("div", { class: "row" }, el("button", { type: "button", onclick: () => { closeSheet("bot-card"); openBot(a.id); } }, t("botcard.manage")),
