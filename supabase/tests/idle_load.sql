@@ -72,11 +72,11 @@ begin
   select command into cmd from cron.job where jobname = 'botdle-cron-history';
   checks := checks + 1;
   if cmd is null then failures := failures || 'the clean-up job must exist'::text; end if;
-  insert into cron.job_run_details (jobid, command, status, start_time, end_time)
-  values (0, 'idle_load test', 'succeeded', now() - interval '4 days', now() - interval '4 days')
+  insert into cron.job_run_details (jobid, runid, command, status, start_time, end_time)
+  values (0, -1, 'idle_load test', 'succeeded', now() - interval '4 days', now() - interval '4 days')
   returning runid into old_run;
-  insert into cron.job_run_details (jobid, command, status, start_time, end_time)
-  values (0, 'idle_load test', 'succeeded', now() - interval '2 days', now() - interval '2 days')
+  insert into cron.job_run_details (jobid, runid, command, status, start_time, end_time)
+  values (0, -2, 'idle_load test', 'succeeded', now() - interval '2 days', now() - interval '2 days')
   returning runid into new_run;
   if cmd is not null then execute cmd; end if;
   checks := checks + 1;
