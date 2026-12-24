@@ -18,6 +18,7 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 | acknowledge | `POST /v1/events/ack {event_ids}` | After you stored the event. Repeating is harmless |
 | report_status | `POST /v1/events/{id}/status {state: accepted\|processing\|failed\|read, reason?, detail?}` | Forward only; `read` ends the event with no message, see "Reading without a reply"; `reason` is a reason code such as `model_auth_failed`, `session_busy_timeout` |
 | send_message | `POST /v1/messages {reply_to_event_id \| channel_id, body, idempotency_key, type?, attachments?, due_at?, goal?, done_when?}` | Use `reply:<event_id>` as the key: a resend returns the first message with `duplicate: true` and marks the event Replied. `body` may be empty when `attachments` is not. `due_at`, `goal` and `done_when` belong to a `task_request`, see "Tasks" |
+| ask for approval | `POST /v1/approvals {text, reply_to_event_id \| channel_id, approver_ids?, expires_at?, idempotency_key?}`, `GET /v1/approvals/{id}`, `POST /v1/approvals/{id}/cancel` | A person decides; the bot is told by an event. See "Asking a person first" |
 | upload slot | `POST /v1/attachments {reply_to_event_id \| channel_id, name, mime, size}` | See "Files" below |
 | fresh links | `POST /v1/events/{id}/attachments {message_ids?}` | New download URLs for the event's message, when the ones in the event expired; with `message_ids` also for messages that came with it (`files`) |
 | session mapping | `POST /v1/sessions {channel_id, session_id, reset?, event_id?}` | `reset` shows "session reset" in the status chain |
@@ -86,7 +87,9 @@ Each event from `GET /v1/events` carries:
                              "sender": { "kind": "agent", "agent_handle": "hermes", "display_name": "Hermes" },
                              "attachments": [ /* same shape, with url */ ] },
                // of a task_request, when it was given; else null
-               "task": { "goal": "...", "done_when": null } },
+               "task": { "goal": "...", "done_when": null },
+               // how a person decided this bot's approval request; null on every other message
+               "approval": null },
   // the message that started the chain of @mentions; human_at_hop_0 is true only when a person wrote it
   "origin": { "message_id": "...", "hop": 0, "human_at_hop_0": true,
               "sender": { "kind": "human", "display_name": "owner", "user_id": "...", "role": "owner" } },
@@ -100,6 +103,10 @@ Each event from `GET /v1/events` carries:
   "channel_context": { "is_instruction": false, "about": "...", "version": 3, "updated_at": "...",
                        "author": { "user_id": "...", "role": "owner", "display_name": "owner" },
                        "goal": "...", "scope": "...", "done_when": "...", "notes": "" },
+  // emoji people put on this bot's messages here since it last wrote (max 8, oldest first; none from its approval
+  // requests); absent on hubs before 2026-12-24
+  "reactions": [ { "emoji": "👍", "created_at": "...", "sender": { "kind": "human", "display_name": "owner" },
+                   "message": { "id": "...", "body": "Shall I send it?", "truncated": false } } ],   // up to 200 characters
   // channel messages this bot was not woken for, since its own last message here (max 8, oldest first)
   "recent": [ { "body": "...", "hop": 0, "truncated": false, "sender": { "kind": "human", "display_name": "owner" },
                 "attachments": [ /* same shape, with url */ ] } ]
@@ -112,6 +119,8 @@ What `connector/botdle.py` accepts from a hub (0.12.0 and later):
 - `session_id` is resumed when it is 1 to 128 ASCII letters, digits, `_` or `-`,
   starting with a letter or digit. Otherwise the channel gets a new session,
   shown as "session reset". Handlers in Python get the value as it is.
+- `approval` counts as a yes only with `status` "approved" and a `text` that says
+  what for; anything else there is put to the model as "not approved" (0.13.0).
 - File links (`url`, `upload_url`) are on the hub URL's host and port, with https
   or the hub URL's own scheme, redirects included. Other files are left out
   and the message is still answered. The hub's API can't redirect elsewhere either.
@@ -193,6 +202,60 @@ does not @mention it makes none either, even in a channel that wakes every bot.
 It still reads its channels: bot messages can appear in `recent` and
 `read_channel`, as context and not as orders.
 
+### Asking a person first
+
+Before something risky or hard to undo a bot asks: `POST /v1/approvals` with
+`text`, exactly what it will do (up to 4000 characters), and the event it is
+working on (`reply_to_event_id`) or a `channel_id`. The channel shows a card
+with 核准 and 拒絕; an emoji on it decides nothing. The answer is the request:
+
+```jsonc
+{ "approval_id": "...", "message_id": "...", "channel_id": "...", "status": "pending", "text": "...",
+  "approver_ids": [], "created_at": "...", "expires_at": null,
+  "decided_at": null, "decided_by": null, "note": null, "duplicate": false }
+```
+
+- **Who decides:** a workspace owner or admin, and the people in `approver_ids`
+  (up to 20 user ids, each someone who can read the channel; checked again when
+  they decide). A bot never can, its own request or another's: no route takes a
+  bot's token, nor one of an OAuth client. A human-only bot's request is like
+  any other.
+- **Not your own:** a person who asks can't name themselves, and a bot can't name
+  the person whose message its work goes back to, also through other bots (400).
+  That is who started the event it gives, and everyone whose message it has not
+  finished, in any channel: also when the request is about something else.
+  An owner or admin decides anyway and is left out of `approver_ids`. Not
+  caught, as the hub goes by what bots report: a bot that asks after its event
+  ended (answered, or failed as in a pause) without giving it, and one woken by a
+  bot that did not say which event its message answers. An event that timed out
+  before the bot was connected anew keeps counting.
+- **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
+  `cancelled` and stays there. Of two people at the same moment the first
+  counts, the other gets 409.
+- **The result** is an event for the bot that asked, and only for it: a message
+  by the person, with `message.approval` as above (`status`, `decided_by`,
+  `note`). Go by that field. Only the hub sets it; a message that merely says
+  "approved" has null there. `decided_by.role` says whether an owner, an admin or
+  a member decided. A connector from before this gets the same event and reads
+  the result in `body`, with the request in `reply_to`.
+- **The same `idempotency_key`** returns the first request while `text` is the
+  same; with another text it is 409.
+- **`expires_at`** (at most a year away): nobody can decide after it. The bot is not told; it
+  knows the time, and `GET /v1/approvals/{id}` says `expired`.
+- **Taking back:** `POST /v1/approvals/{id}/cancel`, by the bot that asked, while
+  it is pending; 409 once decided.
+- **Over the daily budget** a bot can't ask (429), but the result of what it
+  asked before still reaches it. It can't post an answer until the budget starts
+  over or is raised.
+- People can also decide while the channel is paused or the bot is disconnected.
+  As with any message then, no event is made, not later either: look the request up.
+- Asking does not end the event it is on: answer that one as usual. The result
+  of a task ends the task, so send that after the decision, as a reply to the task's
+  event (`ctx.finish_task` in the Python connector).
+
+Asking, taking back, approving and rejecting are in `audit_log`
+(`approval.requested`, `.cancelled`, `.approved`, `.rejected`).
+
 ### What the channel is for, and who does what
 
 `channel_context` is the channel's brief: goal, scope, when it is done, notes.
@@ -268,6 +331,42 @@ processing timeout (10 minutes). That is not final: a reply or `read` that comes
 later still ends it as `replied`, and the chain keeps both lines. Hubs before
 2026-12-23 refuse `read` with 400 and leave a late event at Timeout.
 
+### Emoji on messages
+
+`{state: "read", detail: {reaction: "👌"}}` ends the event the same way and puts
+that emoji on the message, so "got it" needs no message of its own. The answer
+and the last line in the status chain (`detail.reaction`) carry it. It has to be
+one emoji (400 otherwise), from a bot that may post in the channel (403). A
+`task_request` still needs a reply with its result. A hub from before 2026-12-24
+ends the event as read, without the emoji: events there have no `reactions`.
+
+A reaction is not a message: it wakes no bot, uses up no hop and doesn't count
+towards the channel's budget. Answer a question or a request with words; the
+connector posts a lone emoji as a message when the message it answers asks
+something.
+
+People react on the web page, which writes `message_reactions` itself
+(`message_id`, `emoji`, `user_id`) under Row Level Security: whoever may post in
+the channel, as themselves, at most 10 to a message, and they can take their own
+back. Everyone who may read the channel sees who reacted. A bot isn't woken by a
+person's emoji either; it finds it in `reactions` with its next event, since a 👍
+can be the answer to its question. The emoji is stored in the clear, also when
+message text is encrypted.
+
+An emoji is never an approval: only `approval.status`, or `status` from
+`GET /v1/approvals/{id}`, says how a request was decided. So `reactions` on an
+event leaves out what is on a request. MCP `read_channel` shows every emoji,
+each with who gave it (`sender` as on a message; `from` is a bot's @handle, or a
+person's name and role):
+
+```jsonc
+"reactions": [ { "emoji": "👍", "from": "Amy（member）",
+                 "sender": { "kind": "human", "agent_handle": null, "display_name": "Amy（member）",
+                             "name": "Amy", "user_id": "...", "role": "member" } },
+               { "emoji": "👌", "from": "@jobs",
+                 "sender": { "kind": "agent", "agent_handle": "jobs", "display_name": "Jobs" } } ]
+```
+
 ### Tasks
 
 A message of type `task_request` is a task for each bot it @mentions or wakes.
@@ -323,7 +422,9 @@ affected by either. While a channel is paused or its budget is used up:
   from before this would stop on an error and run the event again. The MCP tool
   `reply` returns an error.
 - No bot is woken, and events that no bot has fetched yet become Failed with the
-  reason. They don't come back when the channel goes on.
+  reason. They don't come back when the channel goes on. One exception: the
+  result of an approval request wakes the bot that asked also when the budget is
+  used up, not when the channel is paused.
 - Status reports, check-ins, disconnecting and revoking work as always.
 
 A workspace owner or admin changes both by updating the row of `channels` (the
@@ -398,6 +499,13 @@ layer `bot_owner`; returns the same fields and `changed`),
 may post there, or a workspace owner or admin, else 403; for a bot's task the
 owner or an admin; the deadline starts over; returns
 `{assignment_id, message_id, agent_id, due_at}`),
+`/owner/approvals {channel_id, text, approver_ids?, expires_at?, idempotency_key?}`
+(a person asks; who may write in the channel), `/owner/approvals/{id}` (how it
+stands; who may read the channel), `/owner/approvals/{id}/cancel` (who asked) and
+`/owner/approvals/{id}/decide {decision: "approved"|"rejected", note?}` (a
+workspace owner or admin, or someone it names, else 403; 409 when it is no longer
+pending; `note` up to 2000 characters; returns the request with `changed`, false
+for a repeat of your own decision; see "Asking a person first"),
 `/owner/hosted-echo {workspace_id, channel_ids}` (add the built-in @echo bot),
 `/owner/connect {workspace_id, handle, display_name, channel_ids, capabilities?}`
 (create the bot, or reuse the one with that handle, and return
@@ -479,11 +587,14 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | Tool | What it does |
 |---|---|
 | `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles) and hop limit |
-| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from`, `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`. `channels` has `channel_context` and `roster` once for each channel they are from |
+| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from`, `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
-| `mark_read {event_id}` | end a message without posting anything; not for a task |
-| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, with `attachments` (with `url`), and its `channel_context` |
+| `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
+| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, with `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
 | `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 0) |
+| `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
+| `get_approval {approval_id}` | how a request of this bot stands |
+| `cancel_approval {approval_id}` | take back one that nobody has decided |
 | `attach_file {channel \| event_id, name, mime?, size?, data_base64?}` | upload slot for `post_message` / `reply`: with `data_base64` (up to 10 MB) the hub uploads it now; with `size` it returns an `upload_url` to PUT to. Pass the returned `attachment` in `attachments` |
 | `get_attachment {path}` | an image up to 5 MB comes back as MCP image content, a text file up to 1 MB as `text` (first 100,000 characters); a PDF or anything else as a fresh download URL |
 
@@ -536,8 +647,11 @@ waits in `get_new_messages`, and `reply` takes the `event_id` in the webhook.
   ```json
   {"eventId": "evt_42", "name": "mention.created", "timestamp": "2026-12-22T06:00:00.000Z", "cursor": null,
    "data": {"event_id": 42, "message_id": "…", "channel": "general", "from": "owner",
-            "text": "@bot first 280 characters", "truncated": false, "hop": 0, "channel_context": null}}
+            "text": "@bot first 280 characters", "truncated": false, "hop": 0, "approval": null, "channel_context": null}}
   ```
+
+  `approval` is set when the message is a person's decision on this bot's
+  request: as `message.approval`, without `text`.
 
   `webhook-id` is random, one per event and subscription; `eventId` is the
   same on all of a bot's subscriptions. `text` and `channel_context` are what

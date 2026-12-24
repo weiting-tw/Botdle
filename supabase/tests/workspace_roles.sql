@@ -75,9 +75,12 @@ select pg_temp.want('a new member row defaults to member', pg_temp.role_of('ws',
 select pg_temp.rls('member cannot change channel settings', 'member', 'update public.channels set hop_limit = 3 where id = {general}', 'ok:0');
 select pg_temp.rls('admin changes channel settings', 'admin', 'update public.channels set hop_limit = 3 where id = {general}', 'ok:1');
 select pg_temp.rls('owner changes channel settings', 'owner', 'update public.channels set hop_limit = 4 where id = {general}', 'ok:1');
-select pg_temp.rls('member cannot approve', 'member', $$update public.approvals set status = 'approved' where request_message_id = {ask1}$$, 'ok:0');
-select pg_temp.rls('admin approves', 'admin', $$update public.approvals set status = 'approved' where request_message_id = {ask1}$$, 'ok:1');
-select pg_temp.rls('owner approves', 'owner', $$update public.approvals set status = 'approved' where request_message_id = {ask2}$$, 'ok:1');
+-- Deciding goes through the hub, for everyone.
+select pg_temp.rls('nobody approves in the table: ' || who, who, $$update public.approvals set status = 'approved' where request_message_id = {ask1}$$, '42501')
+from unnest(array['member', 'admin', 'owner']) who;
+select pg_temp.hub('member cannot approve', $$select public.hub_decide_approval({member}, (select id from public.approvals where request_message_id = {ask1}), 'approved', null)$$, '42501');
+select pg_temp.hub('admin approves', $$select public.hub_decide_approval({admin}, (select id from public.approvals where request_message_id = {ask1}), 'approved', null)$$, 'ok:1');
+select pg_temp.hub('owner approves', $$select public.hub_decide_approval({owner}, (select id from public.approvals where request_message_id = {ask2}), 'approved', null)$$, 'ok:1');
 select pg_temp.rls('member sees no audit log', 'member', 'select 1 from public.audit_log', 'ok:0');
 select pg_temp.rls('admin sees the audit log', 'admin', $$select 1 from public.audit_log where action = 'workspace.bootstrapped'$$, 'ok:1');
 select pg_temp.rls('owner sees the audit log', 'owner', $$select 1 from public.audit_log where action = 'workspace.bootstrapped'$$, 'ok:1');
@@ -134,7 +137,7 @@ select pg_temp.hub('A admin cannot reach a B member through A', $$select public.
 select pg_temp.hub('A admin cannot connect a bot in B', $$select public.hub_connect_create({admin}, {ws_b}, 'x-bot', null, '{}', '[]')$$, '42501');
 select pg_temp.rls('A admin sees no B rows', 'admin', 'select 1 from public.workspace_members where workspace_id = {ws_b} union all select 1 from public.channels where workspace_id = {ws_b} union all select 1 from public.messages where workspace_id = {ws_b} union all select 1 from public.audit_log where workspace_id = {ws_b} union all select 1 from public.approvals where workspace_id = {ws_b}', 'ok:0');
 select pg_temp.rls('A admin cannot change B channel settings', 'admin', 'update public.channels set hop_limit = 1 where id = {b_general}', 'ok:0');
-select pg_temp.rls('A admin cannot approve in B', 'admin', $$update public.approvals set status = 'approved' where request_message_id = {b_ask}$$, 'ok:0');
+select pg_temp.hub('A admin cannot approve in B', $$select public.hub_decide_approval({admin}, (select id from public.approvals where request_message_id = {b_ask}), 'approved', null)$$, 'P0002');
 select pg_temp.rls('A admin cannot join B', 'admin', $$insert into public.workspace_members (workspace_id, user_id, role) values ({ws_b}, {admin}, 'member')$$, '42501');
 select pg_temp.want('B roles are untouched', pg_temp.role_of('ws_b', 'b_owner') || pg_temp.role_of('ws_b', 'b_admin') || pg_temp.role_of('ws_b', 'b_member'), 'owneradminmember');
 

@@ -21,7 +21,7 @@ const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUppe
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "mine", { created_by: ME, duty: "查資料" }), agent("a2", "jobs", { human_only: true })],
-  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
   channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", duty: null }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1", duty: "排<b>程</b>" }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }],
   channel_briefs: [],

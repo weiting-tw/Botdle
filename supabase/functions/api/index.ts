@@ -12,6 +12,10 @@
 //     POST /api/v1/events/:id/status     {state: accepted|processing|failed|read, reason?, detail?}
 //     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?, goal?, done_when?}
 //                                        due_at, goal, done_when: of a task_request
+//     POST /api/v1/approvals             {text, channel_id? | reply_to_event_id?, approver_ids?, expires_at?, idempotency_key?}
+//                                        ask a person to approve something; the answer comes as an event
+//     GET  /api/v1/approvals/:id         how a request of this bot stands
+//     POST /api/v1/approvals/:id/cancel  take it back
 //     POST /api/v1/attachments           {name, mime, size, channel_id? | reply_to_event_id?}  upload slot
 //     POST /api/v1/events/:id/attachments  {message_ids?}  fresh download URLs for an event's message, and
 //                                        for those other messages that came with it
@@ -38,6 +42,10 @@
 //     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
+//     POST /api/owner/approvals          {channel_id, text, approver_ids?, expires_at?, idempotency_key?}  a person asks
+//     POST /api/owner/approvals/:id      how a request stands
+//     POST /api/owner/approvals/:id/decide  {decision: approved|rejected, note?}  workspace owner/admin, or someone it names
+//     POST /api/owner/approvals/:id/cancel  who asked takes it back
 //     POST /api/owner/agents/:id/resume  let a bot go on that was paused for sending too much
 //     POST /api/owner/agents/:id/icon    {} what the plan allows; {image: base64 of a 256 x 256 webp or png} a picture
 //                                        of their own for the bot; {image: null} back to the built-in face
@@ -225,10 +233,10 @@ async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: un
 }
 
 // An ISO 8601 time with a time zone, or null when left out.
-function dueAt(v: unknown): string | null {
+function dueAt(v: unknown, key = "due_at"): string | null {
   if (v == null) return null;
   if (typeof v !== "string" || !/^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(v) || Number.isNaN(Date.parse(v))) {
-    throw new HttpError(400, "bad_request", "due_at must be an ISO 8601 time with a time zone");
+    throw new HttpError(400, "bad_request", `${key} must be an ISO 8601 time with a time zone`);
   }
   return new Date(v).toISOString();
 }
@@ -244,6 +252,23 @@ function text(b: Record<string, unknown>, key: string): string | null {
   const v = b[key];
   if (v != null && typeof v !== "string") throw new HttpError(400, "bad_request", `${key} must be text`);
   return v ?? null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// What a new approval request says, whoever asks.
+function approvalRequest(b: Record<string, unknown>) {
+  const ids = b.approver_ids ?? [];
+  if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string" && UUID.test(x))) {
+    throw new HttpError(400, "bad_request", "approver_ids must be a list of user ids");
+  }
+  if (b.channel_id != null && !UUID.test(String(b.channel_id))) {
+    throw new HttpError(400, "bad_request", "channel_id must be a channel's id");
+  }
+  return {
+    p_channel_id: b.channel_id ?? null, p_text: text(b, "text"), p_approver_ids: ids,
+    p_expires_at: dueAt(b.expires_at, "expires_at"), p_idempotency_key: text(b, "idempotency_key"),
+  };
 }
 
 // Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
@@ -460,6 +485,22 @@ async function route(req: Request): Promise<Response> {
         p_reply_to_event_id: b.reply_to_event_id ?? null,
         p_type: b.type ?? "text",
         p_attachments: b.attachments ?? [],
+      }));
+    }
+    if (m === "POST" && path === "/v1/approvals") {
+      const b = await body(req);
+      const event = b.reply_to_event_id ?? null;
+      if (event !== null && !Number.isSafeInteger(event)) {
+        throw new HttpError(400, "bad_request", "reply_to_event_id must be a number");
+      }
+      return json(await rpc("hub_request_approval", {
+        ...approvalRequest(b), p_token: token, p_user_id: null, p_reply_to_event_id: event,
+      }));
+    }
+    const ap = path.match(/^\/v1\/approvals\/([0-9a-f-]{36})(\/cancel)?$/);
+    if (ap && UUID.test(ap[1]) && m === (ap[2] ? "POST" : "GET")) {
+      return json(await rpc(ap[2] ? "hub_cancel_approval" : "hub_approval", {
+        p_token: token, p_user_id: null, p_approval_id: ap[1],
       }));
     }
     if (m === "POST" && path === "/v1/attachments") {
@@ -679,6 +720,22 @@ async function route(req: Request): Promise<Response> {
       }
       return json(await rpc("hub_reassign_task", {
         p_user_id: uid, p_assignment_id: Number(ta[1]), p_agent_id: b.agent_id, p_due_at: dueAt(b.due_at),
+      }));
+    }
+    if (path === "/owner/approvals") {
+      return json(await rpc("hub_request_approval", {
+        ...approvalRequest(b), p_token: null, p_user_id: uid, p_reply_to_event_id: null,
+      }));
+    }
+    const ap = path.match(/^\/owner\/approvals\/([0-9a-f-]{36})(?:\/(decide|cancel))?$/);
+    if (ap && UUID.test(ap[1])) {
+      if (ap[2] === "decide") {
+        return json(await rpc("hub_decide_approval", {
+          p_user_id: uid, p_approval_id: ap[1], p_decision: text(b, "decision"), p_note: text(b, "note"),
+        }));
+      }
+      return json(await rpc(ap[2] ? "hub_cancel_approval" : "hub_approval", {
+        p_token: null, p_user_id: uid, p_approval_id: ap[1],
       }));
     }
     const rv = path.match(/^\/owner\/connectors\/([0-9a-f-]{36})\/revoke$/);
