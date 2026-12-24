@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=83";
+import { createClient } from "./supabase.js?v=84";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=83";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=83";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=84";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=84";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -720,7 +720,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=83"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=84"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -2938,13 +2938,25 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     // Deletes don't pass a filter; the timed read in tick() finds those.
     .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
-    .subscribe((status) => {
-      if (S.realtime !== sub) return; // replaced meanwhile
-      if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", status); return; }
-      // Up, for the first time or again: read what happened while it was not.
-      S.downSince = 0;
-      refreshSoon(true);
+    // "SUBSCRIBED" only says that the channel is open. Whether the changes above will
+    // come is said here, a moment later: refused, there is silence.
+    .on("system", {}, ({ extension, status, message }) => {
+      if (extension !== "postgres_changes" || S.realtime !== sub) return;
+      if (status === "error") down(message); else if (S.downSince) up();
     });
+  const down = (why) => { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", why); };
+  // Up, for the first time or again: read what happened while it was not.
+  const up = () => { S.downSince = 0; refreshSoon(true); };
+  // Join as the person who is signed in. The first time supabase-js still holds the key
+  // of the page, with which nobody may read these tables, and after a sleep a token that
+  // has run out; this gets the one of now. Without one it is tried all the same.
+  Promise.resolve().then(() => sb.realtime.setAuth()).catch((e) => console.warn("realtime:", e)).then(() => {
+    if (S.realtime !== sub) return; // replaced meanwhile
+    sub.subscribe((status) => {
+      if (S.realtime !== sub) return;
+      if (status === "SUBSCRIBED") up(); else down(status);
+    });
+  });
 }
 // Every 5 seconds while the page is visible: let health go stale on time (a
 // bot that stops sends nothing), read everything once a minute for what is not
@@ -3790,7 +3802,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=83").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=84").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
