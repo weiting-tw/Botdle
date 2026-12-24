@@ -1,4 +1,4 @@
-// The sound of a new message, and the switch for it in the left side.
+// The sound of a new message, and the switch for it in the account window.
 // app.js says when: it sends the event "botdle:message" for messages from others
 // that come in while someone is here, not for what was already there.
 //
@@ -59,13 +59,13 @@ for (const press of ["click", "touchend", "keydown"]) window.addEventListener(pr
 window.addEventListener("botdle:message", play);
 
 // ---- the switch ----
-const button = document.getElementById("sound");
+const box = document.getElementById("sound"), muted = document.getElementById("me-mute");
 function show() {
-  button.querySelector(".i").className = on ? "i i-sound" : "i i-mute";
-  for (const s of button.querySelectorAll("[data-sound]")) s.hidden = (s.dataset.sound === "on") !== on;
+  box.checked = on;
+  muted.hidden = on;
 }
-button.addEventListener("click", () => {
-  on = !on;
+box.addEventListener("change", () => {
+  on = box.checked;
   try { if (on) localStorage.removeItem(OFF); else localStorage.setItem(OFF, "off"); } catch { /* kept until the page closes */ }
   show();
   if (on) { played = -Infinity; ready(); play(); } // this is what it sounds like

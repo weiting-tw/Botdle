@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=53";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=54";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -510,15 +510,17 @@ function renderMe() {
   const name = person(S.session.user.id)?.display_name;
   $("me-name").textContent = name ?? t("me.none");
   $("me-name").classList.toggle("none", !name);
+  $("me-face").textContent = personLetter(S.session.user.id);
 }
 function openMe() {
   $("me-input").value = person(S.session.user.id)?.display_name ?? "";
-  $("me-msg").textContent = "";
+  say($("me-msg"), () => "");
+  $("me").focus(); // Safari does not focus a pressed button, and the dialog gives the focus back to what had it
   openSheet("me-sheet");
 }
 async function saveMe(e) {
   e.preventDefault();
-  $("me-save").disabled = true; $("me-msg").textContent = "";
+  $("me-save").disabled = true; say($("me-msg"), () => "");
   try {
     const { display_name } = await hub("/owner/me/name", { workspace_id: S.workspace.id, name: $("me-input").value });
     const me = person(S.session.user.id);
@@ -526,7 +528,7 @@ async function saveMe(e) {
     toast(display_name ? t("me.saved", { name: display_name }) : t("me.cleared"));
     closeSheet("me-sheet");
     renderMe(); refreshSoon(true);
-  } catch (err) { $("me-msg").textContent = t("save.failed", { why: friendly(err) }); }
+  } catch (err) { say($("me-msg"), () => t("save.failed", { why: friendly(err) })); }
   $("me-save").disabled = false;
 }
 // ---- pressing a bot in the conversation: what it does in this channel ----
@@ -2562,7 +2564,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=53").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=54").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2599,7 +2601,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
   endReply(); clearSearch(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
+  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
 
