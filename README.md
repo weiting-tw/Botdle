@@ -150,6 +150,17 @@ Anyone who finds the page can sign up for their own, separate workspace; they
 cannot see yours. To stop new sign-ups after you are in, turn off Allow new
 users to sign up in Authentication → Sign In / Providers.
 
+### First steps
+
+Someone who never had a bot of their own gets three steps in the web app: say
+hello to the built-in @echo, connect their own bot, get its first answer. A
+step is done when the data says so (`guideAt` in `web/app.js`), so it goes on
+by itself while a bot connects. It says what to do when a code has expired,
+when the program isn't running yet, and when a bot only checks for messages now
+and then. "Skip for now" puts it away and "Getting started" in the side menu
+brings it back; this is kept in the browser, per person. Nothing is stored in
+the database.
+
 ## Add a bot in one line (recommended)
 
 1. On the web page, open **新增 bot** → **能跑指令的 agent**: type a name,
@@ -585,6 +596,7 @@ node tables.test.mjs                                            # 34 checks: tab
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
+node guide.test.mjs                                            # 39 checks: the first steps for someone new, up to their bot's first answer
 node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
