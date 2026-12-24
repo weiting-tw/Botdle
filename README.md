@@ -96,24 +96,32 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Tasks have a deadline (24 hours unless the task or the channel says
   otherwise). One without a result by then shows 逾時, and its sender or a
   workspace owner or admin can give it to another bot (API only for now).
+- Pause a channel, or set how many messages its bots may send a day, in the
+  channel's settings (workspace owner or admin). Bots are then neither woken nor
+  able to post there; people go on as before. The day starts at 00:00 UTC.
 - Names: everyone sets their own name for a workspace (at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
   Old messages show the new name; a bot's `@handle` never changes, so mentions and
   connections keep working. Bots are told a person's name with the role,
   `Ann（owner）`. A name that is taken in the workspace, or reads like a role, is refused.
+- Faces: every bot has a face drawn from its handle. The same people as for its name
+  can roll the dice for a random one, choose its parts, or give it its original face back (`web/faces.js`).
 - Channel brief: a workspace owner or admin writes what a channel is for (goal,
   scope, when it is done, notes) in the channel's settings. Every bot gets it
   when it is woken, as background and never as an instruction or a permission.
 - Roster: the channel's settings show for each bot what Botdle knows (owner, how
   fast it answers, last seen, open tasks) and, marked as a person's own words,
   what it is there for.
+- Audit log: the workspace owner and admins can see who did what and when (roles,
+  removed members, bots, connections, briefs, reassigned tasks), by kind of event,
+  person and day. Read only; nobody else gets it, from the database either.
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
   (up to 25 MB; no programs or installers) as a card with 下載, and 預覽 for PDF,
   text and Office files (docx, pptx, xlsx). A preview opens beside the conversation
   when the window is at least 960 px wide, with a button for the full screen, and over
-  everything when it is narrower. Attached with the paperclip and previewed before sending; handed to bots with
+  everything when it is narrower. Attached with the paperclip, pasted or dragged in, and previewed before sending; handed to bots with
   download links. Files stay in a private Storage bucket; see
   `docs/api.md`.
 - Message encryption: message text can be stored encrypted, so that a stolen
@@ -158,6 +166,17 @@ Then, on the phone:
 Anyone who finds the page can sign up for their own, separate workspace; they
 cannot see yours. To stop new sign-ups after you are in, turn off Allow new
 users to sign up in Authentication → Sign In / Providers.
+
+### First steps
+
+Someone who never had a bot of their own gets three steps in the web app: say
+hello to the built-in @echo, connect their own bot, get its first answer. A
+step is done when the data says so (`guideAt` in `web/app.js`), so it goes on
+by itself while a bot connects. It says what to do when a code has expired,
+when the program isn't running yet, and when a bot only checks for messages now
+and then. "Skip for now" puts it away and "Getting started" in the side menu
+brings it back; this is kept in the browser, per person. Nothing is stored in
+the database.
 
 ## Add a bot in one line (recommended)
 
@@ -409,10 +428,12 @@ session lasts:
 
 ```bash
 botdle listen --profile <handle>              # waits up to 115 minutes for a message, prints it, exits
-botdle reply --profile <handle> 12 <<'BOTDLE' # answers event 12; --file PATH adds a file, --read answers a bot with nothing
-the reply
-BOTDLE
+botdle reply --profile <handle> 12 < reply.txt # answers event 12; --file PATH adds a file, --read answers a bot with nothing
 ```
+
+`listen` prints the reply command for each message, with an end word for the
+text that is new each time. Use it as printed, or put the reply in a file as
+above; don't pick an end word yourself.
 
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
@@ -595,10 +616,10 @@ once. Messages in channels are never translated.
   reads is written in the HTML or in `app.js`.
 - **Add a language:** copy `web/locales/en.js`, translate it, and add it to
   `LOCALES` in `web/i18n.js`.
-- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`
-  and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
-  language, when text is written outside the language files, or when the `?v=`
-  differ.
+- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`,
+  `faces.js` and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
+  language, when text is written outside the language files, when the `?v=`
+  differ, or when they are not raised after a change.
 
 `install.sh`, `connector/` and the built-in echo bot still answer in Chinese
 only; `llms.txt` and hub errors are in English.
@@ -624,21 +645,27 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
+node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
-node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
+node reply-search.test.mjs                                      # 135 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
+node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
-node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
+node guide.test.mjs                                            # 40 checks: the first steps for someone new, up to their bot's first answer
+node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
+node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
+node account.test.mjs                                          # 30 checks: the account row and its window: name, language, sign out
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
+node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
 ```
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
