@@ -105,6 +105,8 @@ function slim(d, shown) {
     n.style.cssText += `;box-sizing:border-box;height:${there[i].getBoundingClientRect().height}px`; n.replaceChildren();
   });
   for (const n of copy.querySelectorAll("script, #frozen")) n.remove();
+  // Nothing runs on its own while a sheet is drawn: draw() sets the time.
+  copy.querySelector("head").insertAdjacentHTML("beforeend", "<style>*,::before,::after{animation-play-state:paused!important}</style>");
   return copy.outerHTML;
 }
 async function watch(strip) {
@@ -117,7 +119,7 @@ async function watch(strip) {
   const look = () => looks.push({ at: now(), scroll: d.querySelector("#messages").scrollTop, html: slim(d, d.querySelector(strip.of)) });
   if (strip.go) {
     const animate = w.Element.prototype.animate;
-    w.Element.prototype.animate = function (steps, how) { this.dataset.k ??= ++n; moves.push({ k: this.dataset.k, steps, how, at: now() }); return animate.call(this, steps, how); };
+    w.Element.prototype.animate = function (steps, how) { if (!this.dataset.k) { this.dataset.k = ++n; queueMicrotask(look); } moves.push({ k: this.dataset.k, steps, how, at: now() }); return animate.call(this, steps, how); };
     const eye = new w.MutationObserver(look);
     // Taken apart by what shows: a number for an animation is no change.
     eye.observe(d.body, { subtree: true, childList: true, attributeFilter: ["class", "style", "hidden", "open"] });

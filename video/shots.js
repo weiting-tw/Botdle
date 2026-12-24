@@ -34,7 +34,7 @@ export const SHOTS = [
   { name: "pick", data: 7, do: add.slice(0, 2), tap: "#pick-code" },
   { name: "name0", data: 7, do: add, tap: "#connect-name" },
   { name: "name1", data: 7, do: named, tap: "#connect-submit" },
-  { name: "give", data: 7, do: asked, tap: "#connect-copy-prompt" },
+  { name: "give", data: 7, do: asked, tap: "#connect-prompt" },
   { name: "joined", data: 7, do: joined, tap: "#connect-status button.primary" },
   { name: "hello", data: 7, do: greeted, tap: "#menu" },
   { name: "bots", data: 7, do: [...greeted, ["press", "#menu"]], tap: `${NOVA} .face` },
