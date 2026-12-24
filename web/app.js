@@ -1534,8 +1534,11 @@ async function mayDecide() {
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
+  // A bot that has gone quiet leaves the row of dots without anything new to read.
+  const atWork = botsAtWork().map((a) => a.id).join();
+  if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, botsAtWork().map((a) => a.id)]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
