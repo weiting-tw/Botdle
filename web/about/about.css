@@ -44,11 +44,7 @@ html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px;
 .ab-perch .face:nth-child(2) { --s: 44px; animation-duration: 5.2s; }
 .ab-perch .face:nth-child(3) { --s: 74px; animation-duration: 3.7s; animation-delay: -1.3s; }
 .ab-perch .face:nth-child(4) { --s: 50px; animation-delay: -2.6s; }
-.ab-perch .face i { animation: ab-blink 5.4s infinite; }
-.ab-perch .face:nth-child(3) i { animation-delay: -2.2s; } .ab-perch .face:nth-child(4) i { animation-delay: -3.7s; }
-.ab-perch .ab-doze i { animation: none; scale: 1.3 .2; }
 @keyframes ab-breathe { 50% { transform: scale(1.02, .97); } }
-@keyframes ab-blink { 0%, 95%, 100% { scale: 1 1; } 97.5% { scale: 1 .12; } }
 
 /* ---- three side by side ---- */
 .ab .ab-who { padding-top: 40px; }

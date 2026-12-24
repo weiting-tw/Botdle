@@ -2,7 +2,8 @@
 // it and pass a note on. app.js loads this only when that page is shown, and
 // never when the reader asked for less motion; without it the bots stand still.
 
-import { t } from "./i18n.js?v=54";
+import { t } from "./i18n.js?v=68";
+import { turn, ahead, blink as shut, hop as jump } from "./faces.js?v=68";
 
 // Everything they say, by its key in locales/. `to` is the first one of these that is on screen.
 const SCENES = [
@@ -42,14 +43,11 @@ const named = (names) => names.map((n) => bots.find((b) => b.name === n)).find(B
 // ---- the bots ----
 function look(b, x, y) {
   const dx = x - (b.home + b.x), dy = y - (b.top + b.size / 2), far = Math.hypot(dx, dy) || 1;
-  b.face.style.setProperty("--ex", `${(dx / far * b.size * .1).toFixed(1)}px`);
-  b.face.style.setProperty("--ey", `${(dy / far * b.size * .08).toFixed(1)}px`);
+  turn(b.face, dx / far * 1.3, dy / far * 1.2);
 }
-const lookAhead = (b) => { b.face.style.removeProperty("--ex"); b.face.style.removeProperty("--ey"); };
+const lookAhead = (b) => ahead(b.face);
 const lookAt = (b, other) => look(b, other.home + other.x, other.top + other.size / 2);
-function blink(b) {
-  for (const eye of b.face.querySelectorAll("i")) eye.animate({ scale: ["1 1", "1 .15", "1 1"] }, { duration: 150, easing: "ease-in-out" });
-}
+const blink = (b) => shut(b.face);
 // One hop: crouch, up with a small lean, land with some give. The eyes go first.
 function hop(b, dx = 0, high = 12) {
   const lean = Math.sign(dx) * 6;
@@ -232,6 +230,16 @@ function onPointer(e) {
   pointer = { x: e.clientX - a.left, y: e.clientY - a.top, at: Date.now() };
   if (!calm) for (const b of bots) if (!b.busy && !b.el.classList.contains("doze")) look(b, pointer.x, pointer.y);
 }
+// A bot that is tapped wakes up, hops and smiles; the others look at it.
+function onTap(e) {
+  if (calm) return;
+  const a = art.getBoundingClientRect(), x = e.clientX - a.left, y = e.clientY - a.top;
+  const hit = bots.find((b) => Math.abs(x - b.home - b.x) < b.size * .7 && y > b.top - b.size * .3 && y < b.top + b.size * 1.2);
+  for (const b of bots) if (b !== hit && !b.busy && !b.el.classList.contains("doze")) look(b, x, y);
+  if (!hit) return;
+  wake(hit, true); jump(hit.face, 1.3); hit.face.classList.add("glad");
+  setTimeout(() => { hit.face.classList.remove("glad"); if (!hit.busy) wake(hit, false); }, 1400);
+}
 let width = 0;
 function onResize() {
   if (innerWidth === width) return; // a phone's address bar or keyboard only changes the height
@@ -246,6 +254,7 @@ const listen = (add) => {
   document[f]("visibilitychange", onHidden);
   window[f]("resize", onResize);
   if (matchMedia("(hover: hover)").matches) window[f]("pointermove", onPointer, { passive: true });
+  art[f]("pointerdown", onTap, { passive: true });
   less[f]("change", stop);
 };
 export function start(artEl, cardEl) {
