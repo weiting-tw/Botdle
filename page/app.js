@@ -1126,8 +1126,8 @@ function noteArrivals(ch, at, messages, began, up) {
   if (fresh.some((m) => m.sender_kind !== "system" && !mine(m))) window.dispatchEvent(new Event("botdle:message"));
 }
 const calm = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-const MOVE = 460, WAIT = 60, STEP = 90, HOP = 480; // ms: a message, before the first one, between two, a face
-const OUT = "cubic-bezier(.2, .8, .3, 1)", SPRING = "cubic-bezier(.3, 1.45, .5, 1)";
+const MOVE = 500, WAIT = 60, STEP = 90, HOP = 480; // ms: a message, before the first one, between two, a face
+const OUT = "cubic-bezier(.2, .8, .3, 1)", SPRING = "cubic-bezier(.34, 1.56, .64, 1)";
 let glides = []; // the rows above, making room
 const settle = () => { for (const g of glides) g.cancel(); glides = []; };
 // The rows above go up smoothly (`last` was the last of them, at the height `was`),
