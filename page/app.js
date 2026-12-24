@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=49";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=58";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -22,7 +22,9 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
   openSteps: new Set(),
+  people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   botId: null, // the bot whose sheet is open
+  guard: null, // who took what away from the bots, read when a sheet that shows it opens
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
   at: null, // reading around this time instead of the latest messages
@@ -110,6 +112,9 @@ function ask(title, text, yes, danger = true) {
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/name is taken/i, "err.nametaken"],
+  [/name is kept/i, "err.namekept"],
+  [/a name takes/i, "err.namelength"],
   [/programs and installers/i, "err.program"],
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
   [/was not uploaded|upload did not finish/i, "err.upload"],
@@ -213,7 +218,7 @@ const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const stepLabel = (state) => t(`step.${state}`);
 // Why a delivery ended: "why.<code>" says what happened, "why.<code>.fix" what
 // to do about it. These have nothing to do about them.
-const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "channel_paused",
+const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "channel_paused",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
@@ -419,12 +424,13 @@ function renderBots() {
   renderBotSheet();
   renderBotCard();
 }
-function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
+function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
   if ($("bot-body").contains(document.activeElement) && document.activeElement.matches("input.duty")) return; // typing
   const a = S.agents.find((x) => x.id === S.botId);
   if (!a) { if (S.botId) { S.botId = null; closeSheet("bot-sheet"); } return; }
+  if ($("bot-body").querySelector("form")) return; // someone is writing a new name
   const all = S.connectors.filter((c) => c.agent_id === a.id);
   const live = all.filter((c) => c.status !== "revoked");
   const revokedCount = all.length - live.length;
@@ -440,21 +446,23 @@ function renderBotSheet() {
     if (main.observed_poll_interval_seconds != null && isProgram(main) && h.online) bits.push(t("bot.every", { every: everyText(main.observed_poll_interval_seconds) }));
     if (waitingFor(main)) bits.push(t("bot.has.waiting", { n: waitingFor(main) }));
   }
+  // The hub decides whose bot it is; this is only who gets a field to type in.
+  const mine = a.created_by === S.session.user.id || (owner && !a.created_by);
   const box = [el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
     el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
     el("div", {}, el("b", {}, `@${a.handle}`)),
-    bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null))];
+    bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null),
+    mine || owner || person(S.session.user.id)?.role === "admin" ? el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")) : null)];
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
   if (old) box.push(el("div", { class: "fix update" },
     el("div", {}, parts("bot.new.text", { version: latestVersion.join(".") })),
     cmdRow(updateCmd())));
-  // The hub decides whose bot it is; this is only who gets a field to type in.
-  const mine = a.created_by === S.session.user.id || (owner && !a.created_by);
   if (mine || a.duty) box.push(el("div", { class: "section" }, el("h3", {}, t("duty.title")),
     mine ? dutyInput(a, a.duty, t("duty.hint"), `/owner/agents/${a.id}/duty`) : dutyText(a.duty), el("p", { class: "help" }, t(mine ? "duty.help" : "duty.note"))));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
+  if (S.guard) box.push(guardSection(a));
   const manage = el("div", { class: "section manage" }, el("h3", {}, t("bot.connection")));
   for (const c of live) {
     manage.append(el("div", { class: "conn" },
@@ -473,6 +481,53 @@ function renderBotSheet() {
     el("p", { class: "help" }, t("bot.delete.help")));
   }
   $("bot-body").replaceChildren(...box, manage);
+}
+// The name people see. The @handle stays, so old mentions and connections keep working.
+function renameBot(a) {
+  const inp = el("input", { required: true, maxlength: 80, autocomplete: "off", value: a.display_name });
+  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const done = () => { form.remove(); renderBotSheet(); };
+  const form = el("form", { class: "rename-form" }, el("label", { class: "field" }, el("span", {}, t("rename.label")), inp),
+    el("p", { class: "help" }, t("rename.help", { handle: a.handle })), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: done }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const { display_name } = await hub(`/owner/agents/${a.id}/name`, { name: inp.value });
+      for (const x of S.agents) if (x.id === a.id) x.display_name = display_name; // read again since, maybe
+      toast(t("rename.saved", { handle: a.handle, name: display_name }));
+      if (form.isConnected) form.remove();
+      renderAll(); refreshSoon(true);
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
+    save.disabled = false;
+  });
+  $("bot-body").querySelector(".bot-hero").after(form);
+  inp.focus(); inp.select?.();
+}
+// ---- what the person is called in this workspace ----
+function renderMe() {
+  const name = person(S.session.user.id)?.display_name;
+  $("me-name").textContent = name ?? t("me.none");
+  $("me-name").classList.toggle("none", !name);
+}
+function openMe() {
+  $("me-input").value = person(S.session.user.id)?.display_name ?? "";
+  $("me-msg").textContent = "";
+  openSheet("me-sheet");
+}
+async function saveMe(e) {
+  e.preventDefault();
+  $("me-save").disabled = true; $("me-msg").textContent = "";
+  try {
+    const { display_name } = await hub("/owner/me/name", { workspace_id: S.workspace.id, name: $("me-input").value });
+    const me = person(S.session.user.id);
+    if (me) me.display_name = display_name;
+    toast(display_name ? t("me.saved", { name: display_name }) : t("me.cleared"));
+    closeSheet("me-sheet");
+    renderMe(); refreshSoon(true);
+  } catch (err) { $("me-msg").textContent = t("save.failed", { why: friendly(err) }); }
+  $("me-save").disabled = false;
 }
 // ---- pressing a bot in the conversation: what it does in this channel ----
 // A button that opens it. In the middle of a sentence it is a span, so that the
@@ -543,6 +598,76 @@ function humanOnlySetting(a) {
   return el("label", { class: "switch" }, inp, el("span", {}, el("b", {}, t("bot.humanonly.set")),
     el("span", { class: "help" }, t("bot.humanonly.help"))));
 }
+// What a bot may do in Botdle. Only the hub enforces it; here people see and
+// change the two layers, each its own: the bot's owner, and the workspace's
+// owner or admins, who can also do it for one channel.
+const GUARDED = ["wake_bots", "create_tasks", "attach_files"];
+async function loadGuard() {
+  try {
+    const [blocks, people] = await Promise.all([
+      sb.from("bot_permission_blocks").select("agent_id,channel_id,layer,action").eq("workspace_id", S.workspace.id).then(must),
+      sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
+    S.guard = { blocks, people };
+  } catch (err) { S.guard = { failed: friendly(err) }; } // said where the settings would be
+  const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
+  renderBotSheet(); renderChannelGuard();
+  if (at) document.querySelector(`dialog[open] [data-guard="${at}"]`)?.focus();
+}
+const isAdmin = () => S.workspace.owner_id === S.session.user.id
+  || S.guard.people.some((p) => p.user_id === S.session.user.id && ["owner", "admin"].includes(p.role));
+// As the hub decides it: who added the bot, while they are still here.
+const ownerOf = (a) => S.guard.people.some((p) => p.user_id === a.created_by) ? a.created_by : S.workspace.owner_id;
+const blocksOf = (a) => S.guard.blocks.filter((b) => b.agent_id === a.id);
+const same = (b, layer, channel) => b.layer === layer && (b.channel_id ?? null) === channel;
+// A task needs waking as well, as in the hub (private.bot_denied_by).
+const stoppedBy = (action) => action === "create_tasks" ? ["create_tasks", "wake_bots"] : [action];
+const cannot = (a, action, channel) => blocksOf(a).some((b) => stoppedBy(action).includes(b.action) && (b.channel_id == null || b.channel_id === channel));
+function guardToggles(a, layer, channel, mayChange) {
+  return el("div", { class: "guards" }, GUARDED.map((action) => {
+    const off = blocksOf(a).filter((b) => b.action === action && (b.channel_id == null || channel === null || b.channel_id === channel));
+    const inp = el("input", { type: "checkbox", checked: !off.some((b) => same(b, layer, channel)), disabled: !mayChange,
+      "data-guard": [a.id, layer, channel ?? "", action].join(" ") });
+    inp.addEventListener("change", async () => {
+      try {
+        await hub(`/owner/agents/${a.id}/permissions`, { layer, action, allowed: inp.checked, channel_id: channel });
+        toast(t(inp.checked ? "guard.on" : "guard.off", { handle: a.handle, what: t(`guard.${action}`) }));
+      } catch (err) { inp.checked = !inp.checked; toast(t("save.failed", { why: friendly(err) })); }
+      loadGuard();
+    });
+    // Allowed here says little when someone else took it away.
+    const other = off.find((b) => b.channel_id == null && !same(b, layer, channel));
+    const why = other ? `guard.off.${other.layer}` : inp.checked && cannot(a, action, channel) ? "guard.off.wake" : null;
+    return el("label", { class: "switch" }, inp, el("span", {}, t(`guard.${action}`),
+      why && el("span", { class: "help" }, t(why))));
+  }));
+}
+const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
+  el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
+const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: S.guard.failed }));
+function guardSection(a) {
+  if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
+  const mine = ownerOf(a) === S.session.user.id, admin = isAdmin();
+  const here = S.channels.map((c) => [c.name, blocksOf(a).filter((b) => b.channel_id === c.id).map((b) => t(`guard.${b.action}`))]).filter(([, x]) => x.length);
+  return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")),
+    el("h4", {}, t("guard.bot_owner")), guardToggles(a, "bot_owner", null, mine),
+    el("h4", {}, t("guard.workspace")), guardToggles(a, "workspace", null, admin),
+    here.map(([channel, what]) => el("p", { class: "help" }, t("guard.channels", { channel, what: what.join(t("list.comma")) }))),
+    el("p", { class: "help" }, t("guard.both")), guardNote());
+}
+// The same for the channel whose settings are open, one line per bot.
+function renderChannelGuard() {
+  const box = $("channel-guard"), ch = S.channels.find((c) => c.id === S.channelId);
+  const open = new Set([...box.querySelectorAll("details[open]")].map((x) => x.dataset.agent));
+  const bots = S.agents.filter((a) => S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId));
+  if (!S.guard || !ch || !bots.length) return box.replaceChildren();
+  if (S.guard.failed) return box.replaceChildren(el("h3", {}, t("guard.channel.title")), guardFailed());
+  box.replaceChildren(el("h3", {}, t("guard.channel.title")), ...bots.map((a) => {
+    const no = GUARDED.filter((x) => cannot(a, x, ch.id));
+    return el("details", { "data-agent": a.id, open: open.has(a.id) },
+      el("summary", {}, el("b", {}, `@${a.handle}`), " ", no.length ? t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }) : t("guard.all")),
+      guardToggles(a, "workspace", ch.id, isAdmin()));
+  }), ...guardNote());
+}
 // The newest connector is the one on main, the same file install.sh downloads.
 // If it can't be read, no update hint is shown.
 const CONNECTOR_SRC = "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py";
@@ -573,10 +698,12 @@ function renderChannelHead() {
   const inBots = S.agents.filter((a) => inIds.has(a.id));
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
-  $("channel-sub").textContent = !ch ? "" : inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  const bots = inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  $("channel-sub").textContent = !ch ? "" : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
+  renderChannelGuard();
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
   if (!busy) renderChannelPanel(ch, inIds, inBots);
@@ -674,7 +801,29 @@ function renderChannelPanel(ch, inIds, inBots) {
   const step = (by) => () => { const n = Number(inp.value) + by; if (n >= 1 && n <= 20) { inp.value = String(n); saveHopLimit(ch, inp); } };
   $("channel-settings").replaceChildren(el("h3", {}, t("hops.title")),
     el("p", { class: "help" }, t("hops.help")),
-    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`));
+    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
+    el("div", { id: "channel-limits" }));
+  renderLimits(ch);
+}
+// Pausing the channel, and how many messages its bots may send a day. The hub
+// enforces both and takes a change only from an owner or admin of the
+// workspace; everyone sees how it stands.
+function renderLimits(ch) {
+  const about = aboutHere(), used = about?.usage?.bot_messages_today, max = ch.daily_message_budget;
+  const inp = about?.admin && el("input", { type: "number", min: "1", max: "100000", inputmode: "numeric", id: "channel-budget", value: max ?? "", placeholder: t("limits.none"), "aria-label": t("limits.label") });
+  inp?.addEventListener?.("change", () => saveBudget(ch, inp));
+  $("channel-limits").replaceChildren(...[
+    el("h3", {}, t("limits.budget.title")), el("p", { class: "help" }, t("limits.budget.help")),
+    inp && el("label", { class: "budget" }, inp, ` ${t("limits.unit")}`),
+    el("p", { id: "channel-used" }, used == null ? (max ? t("limits.max", { max }) : t("limits.none"))
+      : max ? t("limits.used.of", { n: used, max }) : t("limits.used", { n: used }),
+      used >= max && max ? [" ", el("span", { class: "pill bad" }, t("limits.full"))] : null),
+    about?.usage?.starts_over_at && el("p", { class: "help" }, t("limits.zone", { at: time(about.usage.starts_over_at) })),
+    el("h3", {}, t("limits.pause.title")), el("p", { class: "help" }, t("limits.pause.help")),
+    ch.paused_at && el("p", { id: "channel-paused" }, el("span", { class: "pill warn" }, t("limits.paused")), " ", t("limits.paused.since", { ago: ago(ch.paused_at) })),
+    about?.admin ? el("button", { type: "button", id: "channel-pause", onclick: (e) => { e.target.disabled = true; savePause(ch); } }, t(ch.paused_at ? "limits.resume" : "limits.pause"))
+      : about && el("p", { class: "help" }, t("limits.admins")),
+  ].filter(Boolean));
 }
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"); chips.replaceChildren();
@@ -810,6 +959,30 @@ async function saveHopLimit(ch, inp) {
     inp.value = String(ch.hop_limit);
   }
 }
+async function saveLimits(ch, change, said) {
+  const had = document.activeElement?.id;
+  try {
+    const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
+    if (!row) throw new Error(t("hops.denied"));
+    Object.assign(ch, row);
+    toast(said);
+  } catch (e) { toast(t("save.failed", { why: friendly(e) })); }
+  if (ch.id !== S.channelId) return;
+  renderChannelHead(); renderLimits(ch); // also with the keyboard still in the box
+  if (["channel-pause", "channel-budget"].includes(had)) $(had)?.focus();
+  refreshSoon(true);
+}
+const savePause = (ch) => saveLimits(ch, { paused_at: ch.paused_at ? null : new Date().toISOString() },
+  t(ch.paused_at ? "limits.resumed.done" : "limits.paused.done", { channel: ch.name }));
+function saveBudget(ch, inp) {
+  const n = inp.value.trim() === "" && !inp.validity?.badInput ? null : Number(inp.value || NaN);
+  if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 100000)) {
+    toast(t("limits.range"));
+    inp.value = ch.daily_message_budget ?? "";
+    return;
+  }
+  return saveLimits(ch, { daily_message_budget: n }, n ? t("limits.saved", { channel: ch.name, n }) : t("limits.saved.none", { channel: ch.name }));
+}
 // ---- cards for task requests, task results and approval requests ----
 const CARDS = ["task_request", "task_result", "approval_request"];
 // The pill class of each status; the words are "task.<status>" and "approval.<status>".
@@ -818,7 +991,9 @@ const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", 
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 const taskPill = (status) => [t(`task.${status}`), TASK_CLASS[status]];
 const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
-const personName = (userId) => t(userId === S.session.user.id ? "you" : "member");
+const person = (userId) => S.people.find((p) => p.user_id === userId);
+const personName = (userId) => userId === S.session.user.id ? t("you") : person(userId)?.display_name ?? t("member");
+const personLetter = (userId) => [...(person(userId)?.display_name ?? "")][0]?.toUpperCase() ?? t("member.letter");
 function botName(id) {
   const a = S.agents.find((x) => x.id === id);
   if (a) return `@${a.handle}`;
@@ -1235,10 +1410,10 @@ function renderMessages() {
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
     const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
-      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false })),
+      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
-          : el("span", { class: "who" }, m.sender_kind === "human" ? t(me ? "you" : "member") : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
+          : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         me ? replyButton(m) : null),
       quote,
@@ -1662,7 +1837,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -1677,16 +1852,19 @@ function setConnectors(connectors) {
     .filter((h) => h && !($("add-sheet").open && h === S.connect?.handle)); // the add sheet already says it for its bot
   if (names.length) toast(t("add.online", { who: names.map((h) => `@${h}`).join(t("list.comma")) }));
 }
+const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
 async function loadWorkspace() {
   const ws = S.workspace.id;
-  const [channels, agents, connectors] = await Promise.all([
+  const [channels, agents, people, connectors] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
     sb.from("agents").select("*").eq("workspace_id", ws).order("handle").then(must),
+    // Only names: without them the page still works, with those it had.
+    readPeople(ws).catch((e) => { console.error(e); return S.people; }),
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
-  Object.assign(S, { channels,
+  Object.assign(S, { channels, people,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
   if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); shutViewer(); }
@@ -1750,12 +1928,13 @@ async function loadChannel() {
 // The brief and the roster: only read while the channel's settings or a bot's card are open.
 async function loadAbout() {
   const channel = S.channelId;
-  const [[brief], roster, admin] = await Promise.all([
+  const [[brief], roster, admin, usage] = await Promise.all([
     sb.from("channel_briefs").select("*").eq("channel_id", channel).then(must),
     sb.rpc("channel_roster", { p_channel_id: channel }).then(must),
     mayDecide(),
+    sb.rpc("channel_usage", { p_channel_id: channel }).then((r) => r.data), // the rest shows without it
   ]);
-  if (S.channelId === channel) { S.about = { channel, brief, roster, admin }; cardWhy = null; }
+  if (S.channelId === channel) { S.about = { channel, brief, roster, admin, usage }; cardWhy = null; }
 }
 // Approval requests are for the workspace's owner and admins.
 async function mayDecide() {
@@ -1765,6 +1944,147 @@ async function mayDecide() {
     return ["owner", "admin"].includes(me?.role);
   } catch { return false; } // the card then says to answer with a message
 }
+// ---- the audit log ----
+// Read straight from the table, newest first: Row Level Security gives rows to
+// the workspace's owner and admins only, and lets nobody change them.
+const AUDIT_PAGE = 50;
+const AUDIT_KINDS = {
+  members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  bots: ["agent.renamed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
+  connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
+    "connector.connected", "connector.disconnected", "connector.revoked"],
+  channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
+  tasks: ["task.reassigned"],
+};
+const audit = { rows: [], people: [], run: 0, busy: false };
+function auditPerson(id) {
+  if (id === S.session.user.id) return t("you");
+  const p = audit.people.find((x) => x.user_id === id), short = String(id).slice(0, 8);
+  if (!p?.name) return t("audit.someone", { id: short });
+  return audit.people.some((x) => x !== p && x.name === p.name) ? `${p.name} (${short})` : p.name;
+}
+const auditChannel = (id) => { const c = S.channels.find((x) => x.id === id); return c ? `#${c.name}` : t("audit.nochannel"); };
+const auditRole = (r) => ["owner", "admin", "member"].includes(r) ? t(`audit.role.${r}`) : String(r);
+function auditActor(e) {
+  if (e.actor_kind === "human") return e.actor_user_id ? auditPerson(e.actor_user_id) : t("audit.noaccount");
+  return e.actor_agent_id ? botName(e.actor_agent_id) : t("audit.system");
+}
+function auditTarget({ target_type: type, target_id: id }) {
+  if (type === "user") return auditPerson(id);
+  if (type === "agent") return botName(id);
+  if (type === "channel") return auditChannel(id);
+  return ""; // an id that says nothing to people; it is in the entry itself
+}
+// What happened, as a key and its values. What people wrote (a brief, a duty, a
+// reason) is not repeated here: it is in the entry itself, one press further.
+const AUDIT_SAYS = {
+  "workspace.bootstrapped": () => ["audit.is.created"],
+  "member.role_changed": (e, x) => ["audit.is.role", { whom: auditTarget(e), from: auditRole(x.from), to: auditRole(x.to) }],
+  "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
+  "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
+  "agent.renamed": (e, x) => ["audit.is.renamed.bot", { name: x.to }],
+  "pairing.approved": () => ["audit.is.approved"],
+  "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
+  "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
+  "connector.token_reissued": () => ["audit.is.reissued"],
+  "connector.connected": () => ["audit.is.online"],
+  "connector.disconnected": () => ["audit.is.offline"],
+  "connector.revoked": () => ["audit.is.revoked"],
+  "agent.deleted": (e, x) => ["audit.is.deleted", { bot: x.handle ? `@${x.handle}` : botName(e.actor_agent_id) }],
+  "agent.human_only_changed": (e, x) => [x.human_only ? "audit.is.humanonly" : "audit.is.anyone"],
+  "agent.duty_changed": (e, x) => x.channel_id ? ["audit.is.duty.here", { channel: auditChannel(x.channel_id) }] : ["audit.is.duty"],
+  "agent.permission_changed": (e, x) => [x.allowed ? "audit.is.allowed" : "audit.is.blocked", {
+    what: ["wake_bots", "create_tasks", "attach_files"].includes(x.action) ? t(`guard.${x.action}`) : x.action,
+    where: x.channel_id ? auditChannel(x.channel_id) : t(x.layer === "bot_owner" ? "audit.side.owner" : "audit.side.workspace") }],
+  "channel.brief_changed": (e, x) => x.version && Array.isArray(x.changed)
+    ? ["audit.is.brief", { channel: auditTarget(e), version: x.version, what: x.changed.map((k) => Object.hasOwn(BRIEF, k) ? t(`brief.${k}`) : k).join(t("list.comma")) }]
+    : ["audit.is.brief.plain", { channel: auditTarget(e) }],
+  "channel.paused": (e) => ["audit.is.paused", { channel: auditTarget(e) }],
+  "channel.resumed": (e) => ["audit.is.resumed", { channel: auditTarget(e) }],
+  "channel.daily_budget_changed": (e, x) => x.to ? ["audit.is.budget", { channel: auditTarget(e), n: x.to }] : ["audit.is.budget.none", { channel: auditTarget(e) }],
+  "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
+};
+function auditSentence(e) {
+  const target = auditTarget(e);
+  // A kind that is newer than this page still says who, what and whom.
+  const [key, values] = Object.hasOwn(AUDIT_SAYS, e.action) ? AUDIT_SAYS[e.action](e, e.detail ?? {})
+    : [target ? "audit.is.other" : "audit.is.other.plain", { action: e.action, target }];
+  const named = { who: auditActor(e), bot: botName(e.actor_agent_id), ...values };
+  return parts(key, Object.fromEntries(Object.entries(named).map(([k, v]) => [k, ["version", "what", "action"].includes(k) ? String(v) : el("b", {}, v)])));
+}
+const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted small" }, date(e.at, { dateStyle: "medium", timeStyle: "short" })),
+  el("p", { class: "audit-what" }, auditSentence(e)),
+  el("details", {}, el("summary", {}, t("audit.raw")), el("pre", {}, JSON.stringify(e, null, 2))));
+function renderAuditFilters() {
+  const option = (value, text) => el("option", { value }, text);
+  const fill = (id, ...kids) => { const was = $(id).value; $(id).replaceChildren(...kids); $(id).value = was; if ($(id).selectedIndex < 0) $(id).value = ""; };
+  fill("audit-kind", option("", t("audit.all")),
+    ...Object.entries(AUDIT_KINDS).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
+    option("other", t("audit.kind.other")));
+  const label = (p) => p.role ? auditPerson(p.user_id) : t("audit.former", { who: auditPerson(p.user_id) });
+  fill("audit-person", option("", t("audit.all")), ...audit.people.map((p) => option(p.user_id, label(p))));
+}
+function auditQuery() {
+  let q = sb.from("audit_log").select("id,at,actor_kind,actor_user_id,actor_agent_id,actor_connector_id,action,target_type,target_id,detail").eq("workspace_id", S.workspace.id);
+  const kind = $("audit-kind").value, person = $("audit-person").value;
+  // A day is the person's own, from midnight to midnight.
+  const midnight = (id, days) => { const [y, m, d] = $(id).value.split("-").map(Number); return new Date(y, m - 1, d + days).toISOString(); };
+  if (kind === "other") q = q.not("action", "in", `(${Object.values(AUDIT_KINDS).flat().join(",")})`);
+  else if (kind) q = q.eq("action", kind);
+  if (person) q = q.or(`actor_user_id.eq.${person},and(target_type.eq.user,target_id.eq.${person})`);
+  if ($("audit-from").value) q = q.gte("at", midnight("audit-from", 0));
+  if ($("audit-to").value) q = q.lt("at", midnight("audit-to", 1));
+  return q;
+}
+// Starts a read; only the last one started counts.
+function startAudit(more) {
+  audit.busy = true;
+  if (!more) { audit.rows = []; $("audit-list").replaceChildren(); $("audit-more").hidden = true; }
+  say($("audit-note"), () => t("loading"));
+  return ++audit.run;
+}
+async function auditPeople() {
+  try {
+    const people = await sb.rpc("audit_people", { p_workspace_id: S.workspace.id }).then(must);
+    return people.sort((a, b) => !a.name - !b.name || String(a.name).localeCompare(String(b.name)));
+  } catch (err) {
+    // For who is no admin anymore the log would look empty. Without names it can still be read.
+    if (/owner or admin required/.test(err.message)) throw err;
+    console.error(err);
+    return [];
+  }
+}
+// The first page with the names, or the page after what is shown.
+async function loadAudit(more = false) {
+  if (more && audit.busy) return;
+  const run = startAudit(more);
+  try {
+    let q = auditQuery();
+    if (more) q = q.lt("id", audit.rows.at(-1).id);
+    const [rows, people] = await Promise.all([q.order("id", { ascending: false }).limit(AUDIT_PAGE + 1).then(must), more ? audit.people : auditPeople()]);
+    if (run !== audit.run) return;
+    // The filters are only drawn again for other names, not under someone's finger.
+    const others = JSON.stringify(people) !== JSON.stringify(audit.people);
+    audit.people = people;
+    if (others) renderAuditFilters();
+    const page = rows.slice(0, AUDIT_PAGE);
+    audit.rows.push(...page);
+    $("audit-list").append(...page.map(auditRow));
+    $("audit-more").hidden = rows.length <= AUDIT_PAGE;
+    say($("audit-note"), () => audit.rows.length ? "" : t("audit.none"));
+  } catch (err) {
+    if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
+  } finally { if (run === audit.run) audit.busy = false; }
+}
+function openAudit() {
+  closeMenu();
+  if (!$("audit-kind").options.length) renderAuditFilters(); // also when nothing can be read
+  openSheet("audit-sheet"); loadAudit();
+}
+function clearAudit() {
+  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false });
+  for (const id of ["list", "kind", "person"]) $(`audit-${id}`).replaceChildren();
+}
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
@@ -1773,7 +2093,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.about]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.about]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -1795,7 +2115,10 @@ async function readNow() {
     await loadChannel();
     redraw();
     ensureUrls();
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    console.error(e);
+    S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+  }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
   pendingRead.startedAt = 0;
   if (pendingRead.wanted) refreshSoon();
@@ -1824,6 +2147,8 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
     .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
+    // Deletes don't pass a filter; the timed read in tick() finds those.
+    .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     .subscribe((status) => {
       if (S.realtime !== sub) return; // replaced meanwhile
       if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", status); return; }
@@ -1833,12 +2158,17 @@ function subscribe() {
     });
 }
 // Every 5 seconds while the page is visible: let health go stale on time (a
-// bot that stops sends nothing), read everything every 15 seconds for what is
-// not pushed, and start over when the live connection stays down.
+// bot that stops sends nothing), read everything once a minute for what is not
+// pushed (every 15 seconds while the live connection is down), and start over
+// when it stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
-  if (Date.now() - S.refreshedAt >= 15000) refreshSoon(true); else redraw();
+  if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
+  else {
+    if (pendingRead.wanted) refreshSoon(); // it was held by a read that hangs
+    redraw();
+  }
 }
 // `at`: open it at the messages from around then.
 async function openChannel(id, at = null) {
@@ -2011,7 +2341,7 @@ function shortWhen(iso) {
   return date(iso, new Date(iso).getFullYear() === new Date().getFullYear() ? { month: "numeric", day: "numeric" } : { dateStyle: "short" });
 }
 function senderFace(m) {
-  if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : t("member.letter"));
+  if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : personLetter(m.sender_user_id));
   const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
   return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
 }
@@ -2421,7 +2751,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=49").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=58").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2430,7 +2760,7 @@ async function signedIn(session) {
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   showHome(false);
   $("login").hidden = true; $("signout").hidden = false;
-  $("me").textContent = session.user.email ?? "";
+  $("me-mail").textContent = session.user.email ?? "";
   showLoading(t("load.channels"));
   try {
     const r = await hub("/owner/bootstrap");
@@ -2438,6 +2768,7 @@ async function signedIn(session) {
     $("ws-name").textContent = S.workspace.name;
     await loadWorkspace();
     showLoading(null); $("app").hidden = false; syncLayout();
+    mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
@@ -2457,8 +2788,8 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
-  endReply(); clearSearch(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
+  endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
+  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
 
@@ -2599,12 +2930,17 @@ $("connect-done").addEventListener("click", () => { if ($("connect-howto").hidde
 $("connect-other").addEventListener("click", forgetConnect);
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", async () => {
-  renderChannelHead(); openSheet("channel-sheet");
+  renderChannelHead(); openSheet("channel-sheet"); loadGuard();
   try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
 });
+$("audit-open").addEventListener("click", openAudit);
+for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => loadAudit());
+$("audit-more").addEventListener("click", () => loadAudit(true));
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
+$("me").addEventListener("click", openMe);
+$("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));
 for (const w of ["prompt", "cmd"]) $(`way-${w}-tab`).addEventListener("click", () => showWay(w));
@@ -2779,6 +3115,7 @@ onLang(() => {
   renderFiles();
   renderReplyTo();
   if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
+  if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
 });
