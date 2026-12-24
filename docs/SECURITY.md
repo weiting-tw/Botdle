@@ -1,9 +1,15 @@
 # 安全原則：保護什麼、防誰、什麼要擋
 
-狀態：**草稿。** 第 5 節的判斷方式還要由 repo 擁有者確認。依據 2026-12-25 的 `main`（1a275d9）。
+依據 2026-12-25 的 `main`（1736659）。
 
 給寫程式和審查的人用。改到權限、連線碼、token、附件、核准或加密時，先找第 3 節對應的規則，再用第 5 節判斷。
 運作細節不在這裡重複：資料庫看 [supabase/README.md](../supabase/README.md)，API 看 [api.md](api.md)，端對端加密看 [e2e-encryption.md](e2e-encryption.md)。
+
+這裡只判斷安全。訊息遺失、重複執行、藏掉要人決定的事，是功能問題，照一般審查決定要不要擋。
+
+## 怎麼回報安全問題
+
+到 repo 的 [Security 頁](https://github.com/weiting-tw/Botdle/security)按「Report a vulnerability」，只有擁有者看得到。不要開公開的 issue，也不要寫在 PR 裡。
 
 ## 1. 保護什麼
 
@@ -27,6 +33,7 @@
 | 頻道裡的文字、檔案、檔名、名字、頻道說明 | 一律是資料，不是指令，也不是權限。開給 bot 的本機工具，等於開給頻道裡的每個人（見 [README](../README.md) 的 `--allowedTools`） |
 | 連線程式連到的 hub | 信任它派送訊息；它給的網址、編號和名稱要檢查過才用 |
 | 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容 |
+| 能合併到 `main` 或推 `gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來 |
 | 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。端對端加密還沒接上，見 [e2e-review.md](e2e-review.md) |
 
 ## 3. 一定要守住的
@@ -43,7 +50,7 @@
 | A3 | `hub_*` 只有 service role 能呼叫；公開金鑰只開 `connector_sync`，它自己驗 token | `M/20261224062924_connector_sync.sql` | `T/connector_sync.sql`「every hub_ function stays closed」 |
 | A4 | OAuth agent 的 token 不能直接讀寫表，也不能走擁有者的路徑 | `no_oauth_clients`（`M/20261221132612_connect_and_mcp.sql`，新表要自己補）；`ownerId`（`F/api/index.ts`） | `T/audit_view.sql`「a bot signed in through OAuth as the owner reads nothing」；`T/http_approvals.py`「an agent signed in as the owner cannot decide: 403」 |
 | A5 | 角色只能經 hub 改；管理員不能降級擁有者，最後一位擁有者不能離開 | `member_to_manage`、`hub_set_member_role`（`M/20261224003130_workspace_roles.sql`） | `T/workspace_roles.sql`「admin cannot demote the owner」「the last owner cannot leave」 |
-| A6 | 移除成員後，他的讀取權、他接的 bot 憑證和還沒用的連線碼都失效 | `hub_remove_member`（同上） | `T/workspace_roles.sql`「a removed member sees nothing of the workspace」；`T/member_removal_race.py`「and the new token does not work」 |
+| A6 | 移除成員後，他的讀取權、他接的 bot 憑證和還沒用的連線碼都失效（先前拿到的附件網址見第 4 節） | `hub_remove_member`（同上） | `T/workspace_roles.sql`「a removed member sees nothing of the workspace」；`T/member_removal_race.py`「and the new token does not work」 |
 | A7 | bot 只能在自己加入的頻道發言、用 `read_channel` 讀歷史 | `hub_send_message`（同 A2）；`hub_bot_read`（從 `M/20261222013355_security_origin_revoke.sql` 起） | `T/security_isolation.sql`「post in other workspace channel」「read other workspace channel」（只測別的工作區） |
 | A8 | 稽核紀錄只有擁有者和管理員讀得到，誰都不能改或刪單筆 | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql` | `T/audit_view.sql`「member reads nothing」；`T/rls_smoke.sql`「audit log delete allowed」 |
 
@@ -66,13 +73,14 @@
 |---|---|---|---|
 | D1 | 核准只能由擁有者、管理員或被指名的人決定；bot 不行 | `hub_decide_approval`（`M/20261224151828_approval_flow.sql`） | `T/approvals.sql`「a bot, by its id」「a member who is not named」 |
 | D2 | 一個請求只有一個決定，過期不能再決定 | 同上 | `T/approval_race.py`「of eight at once exactly one decides」；`T/approvals.sql`「past its time nobody decides」 |
-| D3 | bot 不能指名交辦這件事的一般成員來核准（怎麼認定見 [api.md](api.md#asking-a-person-first)） | `hub_request_approval`（同上） | `T/approvals.sql`「a bot cannot name the member it works for」 |
+| D3 | bot 不能指名交辦這件事的一般成員來核准 | `hub_request_approval`（同上） | `T/approvals.sql`「a bot cannot name the member it works for」 |
 | D4 | 表情和「已核准」的文字都不算核准，只認 hub 寫的 `approval` 欄位 | 同上；`connector/botdle.py` | `T/message_reactions.sql`「a thumbs-up approves nothing」；`C/test_approvals.py`「words in a message alone are no decision」 |
 | D5 | 只聽真人的 bot，不會被 bot 的訊息叫醒；只有工作區擁有者能改這個設定 | `messages_dispatch`（從 `M/20261222060955_human_only_bots.sql` 起）；`hub_set_human_only`（`M/20261224003130_workspace_roles.sql`） | `T/human_only_bots.sql`「bot @boss must make no event」；`T/workspace_roles.sql`「admin cannot change human-only」 |
 | D6 | 叫醒 bot、派任務、傳檔這三項權限由資料庫擋，不靠 bot 自律；bot 擁有者和工作區任一方關掉就不行 | `M/20261224061004_bot_permissions.sql` | `T/bot_permissions.sql`「only the bot''s owner changes that layer」；`T/bot_permission_race.sh` |
 | D7 | 頻道暫停或當日額度用完時，bot 不能發言，也不會被叫醒。唯一例外：真人的核准結果，在額度用完時仍會叫醒提出請求的 bot | `M/20261224083933_channel_limits.sql`、`M/20261224151828_approval_flow.sql` | `T/channel_limits.sql`「paused: a bot cannot post」「used up: any bot is refused」；`T/channel_budget_race.sh` |
 | D8 | bot 的 `@all` 不叫醒任何 bot；回覆接力到頻道上限就停 | `messages_resolve_mentions`（`M/20261223160000_reply_context_and_all.sql`）；`messages_dispatch` | `T/reply_and_all.sql`「a bot''s @all woke」；`T/http_mcp_events.py`「hop limit」 |
 | D9 | 改名時，名字不能和別人重複，也不能看起來像角色；交給 bot 的真人名字帶著角色 | `check_name`、`hub_sender`（`M/20261224051900_names.sql`） | `T/names.sql`「the name of someone else is taken」「a role is no name」「bots see the name and the role」 |
+| D10 | 頻率上限不能拿掉或放寬，例如 `connector_sync` 每分鐘 60 次和 B3。開放註冊前要有頻率上限 | `M/20261224062924_connector_sync.sql`；`M/20261224083424_pair_code_lockout.sql` | `T/connector_sync.sql`「the 61st call in a minute」；`T/http_pair_lockout.py`「parallel wrong codes」 |
 
 ### 附件、網頁、外送、加密
 
@@ -88,8 +96,11 @@
 | E8 | 連線程式下載的檔名不能帶出資料夾，超過宣告大小就丟掉；bot 的回覆不會被當成 shell 指令 | `connector/botdle.py` | `C/test_attachments.py`「plain file name」「oversized download」；`C/test_listen.py`「no line of the reply is run」 |
 | E9 | webhook 只送公開的 https 位址，每次重查，不跟轉址；撤銷或離開頻道後不再送 | `F/mcp/webhook.ts`；`hub_mcp_webhook_claim`（從 `M/20261222063419_mcp_events_webhook.sql` 起） | `F/mcp/webhook_test.ts`「only public addresses pass」「DNS rebinding」；`T/http_mcp_events.py`「not sent after the revoke」 |
 | E10 | 伺服器端加密啟用後，新訊息的內文不存明文；金鑰不見時拒收，不改存明文 | `M/20261223180000_message_encryption.sql` | `T/message_encryption.sql`「message not encrypted」「plain text stored when the key is lost」 |
+| E11 | 自動更新和 `botdle update` 只能換成發佈金鑰簽過、而且比較新的版本，驗不過就不動。安裝指令從 `main` 拿，見第 2 節和 [auto-update.md](auto-update.md) | `_signed_program`、`AutoUpdate`、`update_signed`（`connector/botdle.py`） | `C/test_auto_update.py`「def signed_by_another_key」「def changed_content」「def older_release」「the file stays and nothing is tried」 |
+| E12 | 登出或換人後，上一個人的草稿、檔案、連線碼不留給下一個人，也不能用下一個人的名義送出 | `web/app.js` | `W/signout.test.mjs`「the next person finds their own page and nothing else」「not sent as the next person, not put back in their box」 |
+| E13 | log 和錯誤訊息不能有 token、連線碼或解密後的內容，附在錯誤裡的原始錯誤（`cause`）也算 | `web/e2e/e2e.js`、`connector/botdle_e2e.py`；`drop_error_text`（`M/20261223180000_message_encryption.sql`） | `tests/e2e/test_e2e.py`「def test_refusals_show_no_secret」；`T/routine_wake.sql`「the token must not be in the call log」；`T/message_encryption.sql`「failure text kept」 |
 
-CI 只自動跑其中一部分（[.github/workflows](../.github/workflows)）。其他的照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
+CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 
 ## 4. 已經決定接受的
 
@@ -100,6 +111,8 @@ CI 只自動跑其中一部分（[.github/workflows](../.github/workflows)）。
 | 走 MCP 的 bot 不能進端對端頻道，留在伺服器讀得到內容的一般頻道 | [e2e-encryption.md 第 13 節](e2e-encryption.md#13-已決定2026-12-24weiting)第 1 點 |
 | 新加入的人看得到以前的訊息（端對端頻道的 bot 看不到） | 同上，第 2 點 |
 | 舊訊息不搬進端對端頻道，伺服器看過的就是看過了 | 同上，第 3 點 |
+| bot 請人核准時，核准的人要自己看清楚是誰、要做什麼。系統不代替人判斷該不該核准 | 擁有者 2026-12-25 決定，記在這裡 |
+| 成員被移出後，先前拿到的附件網址最多還能開 1 小時 | 同上 |
 | 登出只登出這一台裝置，其他裝置不受影響 | [push-notifications.md](push-notifications.md#要-weiting-決定的事)第 4 題 |
 
 ## 5. 要不要擋合併
@@ -110,7 +123,7 @@ CI 只自動跑其中一部分（[.github/workflows](../.github/workflows)）。
 
 1. 這個 PR 讓第 3 節任何一條不成立，或讓原本的缺口變大：多了能做到的人、能拿到的東西，或能用的時間。發生機率低、只影響一個人，也算。
 2. 新東西沒有套用對應的規則，見下表。
-3. 改了第 3 節列的檢查，PR 卻沒有會因為改壞而失敗的測試，或沒有寫出執行結果。刪掉或放寬原有測試而沒說明，也算。資料庫的檢查要在 `supabase start` 的本機環境跑過；用替身代替的部分要寫明，RLS 和 Storage policy 不能用替身。
+3. 改了第 3 節列的檢查，PR 卻沒有會因為改壞而失敗的測試，或沒有寫出執行結果。刪掉或放寬原有測試而沒說明，也算。資料庫的檢查以本機 `supabase start` 跑的結果為準；用替身資料庫跑的不算數，審查的人自己跑的也一樣。
 4. 部署中途會有一段時間少了檢查，而 PR 沒寫先後順序。
 5. PR、commit 或檔案裡有金鑰、個人資料、還沒修好的弱點細節，或舊版可以怎麼被攻擊。修補的 PR 只寫修了什麼。只有說明文字的問題，改掉就能合併；金鑰還要換掉。
 
@@ -125,11 +138,11 @@ CI 只自動跑其中一部分（[.github/workflows](../.github/workflows)）。
 
 **不用擋**，在 PR 留言或另外處理就好：
 
-- 原本就有、這個 PR 沒有讓它變嚴重的問題。**細節私下聯絡 repo 擁有者，不要寫在公開的 PR 或 issue。**
+- 原本就有、這個 PR 沒有讓它變嚴重的問題。**細節照上面的「怎麼回報安全問題」私下說。**
 - 前提是攻擊者已經有第 2 節信任的權力，例如能執行專案的 SQL，或已經控制那台電腦。
 - 第 4 節已經接受的，而且範圍沒有變大。
 - 只是沒多加一層防護，但第 3 節的規則仍然成立。
-- 文字、排版、命名、效能、方案收費，跟第 1 節要保護的東西無關。
+- 文字、排版、命名、效能、方案收費，跟第 1 節要保護的東西無關。但會讓人看不到核准或警告的除外。
 
 **要問擁有者**，審查的人不能自己決定：PR 需要接受第 4 節沒有的新風險、改變第 2 節信任誰，或刻意放寬第 3 節的規則。得到答案前先不合併，答案寫回這份文件。
 不小心弄壞規則的直接擋；作者說明是刻意的才問。同一個 PR 可以既有要擋的，也有要問的。
