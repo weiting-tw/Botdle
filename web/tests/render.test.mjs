@@ -244,7 +244,10 @@ check("button is back to normal after creating", !d.getElementById("connect-subm
 check("one-line command with the code is shown",
   !d.getElementById("connect-result").hidden && /^curl -fsSL https:\/\/weiting-tw\.github\.io\/Botdle\/install\.sh \| sh -s -- bdd_code\d+$/.test(cmd), cmd);
 check("agent prompt points at llms.txt with the code", /llms\.txt\n[^]*\nbdd_code\d+\n/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
+const runHelp = () => d.getElementById("connect-run-help").textContent;
+check("the menu of ways to run has short names, and a sentence on the picked one", [...d.getElementById("connect-run").options].every((o) => o.textContent.length <= 22) && runHelp().includes("botdle run"), runHelp());
 const sel = d.getElementById("connect-run"); sel.value = "--hermes --autostart"; sel.dispatchEvent(new w.Event("change"));
+check("the sentence follows the pick", runHelp().includes("電腦重開"), runHelp());
 check("picking Hermes adds the flags", d.getElementById("connect-cmd").textContent.endsWith(" --hermes --autostart"), d.getElementById("connect-cmd").textContent);
 check("picking Hermes names path A and the full line in the agent prompt",
   /A 路徑[^]*install\.sh \| sh -s -- bdd_code\d+ --hermes --autostart/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);

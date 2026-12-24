@@ -205,13 +205,14 @@
           </div>
           <div id="way-cmd" role="tabpanel" aria-labelledby="way-cmd-tab" hidden>
             <label class="field"><span data-i18n="add.run"></span>
-              <select id="connect-run">
+              <select id="connect-run" aria-describedby="connect-run-help">
                 <option value="" data-i18n="add.run.none"></option>
                 <option value="--hermes --autostart" data-i18n="add.run.hermes"></option>
                 <option value="--claude --interval 10 --autostart" data-i18n="add.run.claude"></option>
                 <option value="--echo" data-i18n="add.run.echo"></option>
               </select>
             </label>
+            <p id="connect-run-help" class="help"></p>
             <pre id="connect-cmd" class="copyable" data-i18n-title="copy.tap"></pre>
             <button id="connect-copy" type="button" class="primary copy" data-i18n="add.copy.cmd"></button>
           </div>
