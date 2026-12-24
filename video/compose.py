@@ -3,13 +3,17 @@
     python3 compose.py STILLS_DIR out.mp4
 
 STILLS_DIR holds what shoot.mjs saves: one picture per still, the caption
-cards and metrics.json. Everything on the phone is a real still of the page;
-the motion between two stills (a sheet coming up, the list scrolling, the
-finger) is drawn here. Needs Pillow, numpy and ffmpeg.
+cards, metrics.json, and the page's own small animations as sheets of pictures
+(strip*, strips.json). Everything on the phone is a real picture of the page;
+the motion between two stills (a sheet coming up, the list moving, the finger)
+is drawn here, with the page's own times where it has them. The sounds are
+calculated the way web/sound.js does it. Needs Pillow, numpy and ffmpeg.
 """
 import json
 import subprocess
 import sys
+import tempfile
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -26,10 +30,11 @@ CAP_H, BIG_H, FACE = 290, 480, 216
 
 # What happens, in order: (seconds, still, how it comes in, caption).
 #   cut      at once                     fade   soft change
-#   scroll   new messages push the list  sheet  a sheet comes up (or grows)
+#   arrive   new messages, moving as the page moves them
 #   settle   same messages, but the list moves a little: one fade, no double text
-#   menu     the menu comes from the left
+#   sheet    a sheet comes up (or grows) menu   the menu comes from the left
 #   view     a full screen comes from the right, "back" goes the other way
+#   wake     a new bot wakes up          roll   the dice is thrown
 # "tap" at the end: the finger presses the still's tap target just before the
 # next still.
 STORY = [
@@ -37,22 +42,27 @@ STORY = [
     (0.35, "type1", "cut", "ask"),
     (0.45, "type2", "cut", "ask"),
     (1.8, "type3", "cut", "ask", "tap"),
-    (2.6, "sent", "fade", "status"),
-    (2.2, "working", "fade", "status"),
-    (5.2, "plan", "scroll", "relay"),
-    (3.6, "table", "scroll", "file", "tap"),
-    (3.4, "viewer", "view", "file", "tap"),
+    (1.6, "sent", "arrive", "status"),
+    (2.6, "working", "fade", "status"),
+    (5.0, "plan", "arrive", "relay"),
+    (3.6, "table", "arrive", "file", "tap"),
+    (3.2, "viewer", "view", "file", "tap"),
     (0.8, "table", "back", "task"),
-    (3.0, "task", "scroll", "task"),
-    (2.0, "taskwork", "settle", "task"),
-    (4.8, "result", "scroll", "result", "tap"),
-    (1.7, "menu", "menu", "add", "tap"),
-    (3.6, "pick", "sheet", "add", "tap"),
-    (1.4, "name0", "sheet", "name", "tap"),
-    (2.8, "name1", "fade", "name", "tap"),
-    (4.4, "give", "sheet", "give", "tap"),
-    (3.0, "joined", "sheet", "joined", "tap"),
-    (2.6, "hello", "fade", "joined"),
+    (2.4, "task", "arrive", "task"),
+    (2.7, "taskwork", "settle", "task"),
+    (4.2, "result", "arrive", "result", "tap"),
+    (1.5, "menu", "menu", "add", "tap"),
+    (3.2, "pick", "sheet", "add", "tap"),
+    (1.3, "name0", "sheet", "name", "tap"),
+    (2.2, "name1", "fade", "name", "tap"),
+    (4.2, "give", "sheet", "give", "tap"),
+    (3.6, "joined", "wake", "joined", "tap"),
+    (2.2, "hello", "fade", "joined", "tap"),
+    (1.4, "bots", "menu", "dress", "tap"),
+    (1.4, "bot", "sheet", "dress", "tap"),
+    (1.5, "dress", "sheet", "dress", "tap"),
+    (3.0, "rolled", "roll", "dress", "tap"),
+    (2.0, "saved", "fade", "dress"),
 ]
 INTRO, DESKTOP, OUTRO = 6.6, 4.2, 3.6
 
@@ -67,6 +77,35 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
+def out_curve(t):
+    """The page's --out: cubic-bezier(.22, 1, .36, 1)."""
+    if t <= 0 or t >= 1:
+        return float(t >= 1)
+    lo, hi = 0.0, 1.0
+    for _ in range(24):
+        u = (lo + hi) / 2
+        x = 3 * (1 - u) ** 2 * u * 0.22 + 3 * (1 - u) * u * u * 0.36 + u ** 3
+        lo, hi = (u, hi) if x < t else (lo, u)
+    return 1 - (1 - u) ** 3
+
+
+def last_common(a, b):
+    """Where the last message that both stills have is, in each of them."""
+    was = {i: y for i, y, *_ in a["items"]}
+    both = [(was[i], y) for i, y, *_ in b["items"] if i in was and i[0] == "m"]
+    return both[-1] if both else None
+
+
+FACE_H = 44    # a bot's face beside its message, CSS pixels
+
+
+def moved_faces(a, b):
+    """Faces at another height of their message than before: they stay in view as it leaves."""
+    was = {i: (y, *face) for i, y, _, *face in a["items"]}
+    return [(was[i][1], face[0]) for i, y, _, *face in b["items"]
+            if face and len(was.get(i, ())) > 1 and abs((face[0] - y) - (was[i][1] - was[i][0])) > 1]
+
+
 def mix(a, b, t):
     if t <= 0:
         return a
@@ -79,6 +118,7 @@ class Stills:
     def __init__(self, folder):
         self.dir = Path(folder)
         self.metrics = json.loads((self.dir / "metrics.json").read_text())
+        self.strips = json.loads((self.dir / "strips.json").read_text())
         self.kept = {}
 
     def load(self, name):
@@ -93,6 +133,41 @@ class Stills:
             p = self.load(name)
             self.kept[name] = np.concatenate([p[:PH // 2, :PW], p[:PH // 2, PW:2 * PW]])
         return self.kept[name]
+
+    def cell(self, strip, k):
+        """Picture k of one of the page's animations."""
+        w, h = (int(v * Z) for v in strip["box"][2:])
+        for sheet, x, y, count in strip["runs"]:
+            if k < count:
+                key = f"strip{sheet}"
+                if key not in self.kept:
+                    self.kept[key] = self.load(key)
+                return self.kept[key][y:y + h, x + k * w:x + (k + 1) * w]
+            k -= count
+
+    def alive(self, screen, name, how, t):
+        """Puts on a still what moves by itself there, t seconds in."""
+        out = None
+        for strip in self.strips.values():
+            if strip["on"] != name:
+                continue
+            ms, amount = t * 1000 - strip["from"], 1
+            k = int(ms * strip["fps"] / 1000 + 0.01)
+            if strip["loop"]:  # faces and dots of a bot at work; they fade in with their row
+                amount = smooth((t - 0.3) / 0.15)
+                k %= strip["count"]
+            elif how not in ("arrive", "wake", "roll"):  # only as it happens, not on coming back
+                continue
+            elif strip["hold"]:
+                if t * 1000 >= strip["hold"]:
+                    continue
+                k = min(k, strip["count"] - 1)
+            if ms < 0 or k >= strip["count"] or amount <= 0:
+                continue
+            out = screen.copy() if out is None else out
+            x, y, w, h = (int(v * Z) for v in strip["box"])
+            out[y:y + h, x:x + w] = mix(out[y:y + h, x:x + w], self.cell(strip, k), amount)
+        return screen if out is None else out
 
 
 def rounded(w, h, r, scale=4):
@@ -139,10 +214,10 @@ class Film:
         self.ink = np.full((H, W, 3), INK, np.uint8)
 
     # ---- the phone ----
-    def move(self, a, b, how, t):
-        """The screen on its way from still a to still b, t seconds in."""
+    def move(self, A, a, b, how, t):
+        """The screen on its way from still a (as it last looked) to still b, t seconds in."""
         s, m = self.s, self.s.metrics
-        A, B = s.phone(a), s.phone(b)
+        B = s.phone(b)
         if how == "cut":
             return B
         if how == "fade":
@@ -181,39 +256,85 @@ class Film:
         if how == "settle":
             p = ease(t / 0.35)
             x, y, w, h = (int(v * Z) for v in m[b]["list"])
-            d = round((m[b]["items"][-1][1] - m[a]["items"][-1][1]) * Z)
+            was, now = last_common(m[a], m[b])
+            d = round((now - was) * Z)
             now = round(d * p)
             out = mix(A, B, p).copy()
+            faces = moved_faces(m[a], m[b])
+            bare_a, bare_b = A.copy(), B.copy()
+            for was_at, now_at in faces:
+                for screen, at in ((bare_a, was_at), (bare_b, now_at)):
+                    screen[int(at * Z):int((at + FACE_H) * Z), :50 * Z] = 255
             # Both lists drawn at the same place on the way; what one lacks at
             # an edge comes from the other.
             rows = np.arange(h)
             ra, rb = rows - now, rows - now + d
-            old = A[y + np.clip(ra, 0, h - 1)]
-            new = B[y + np.clip(rb, 0, h - 1)]
+            old = bare_a[y + np.clip(ra, 0, h - 1)]
+            new = bare_b[y + np.clip(rb, 0, h - 1)]
             no_old, no_new = (ra < 0) | (ra >= h), (rb < 0) | (rb >= h)
             old[no_old], new[no_new] = new[no_old], old[no_new]
             out[y:y + h] = mix(old, new, p)
+            # A face that stays in view hardly moves: shown once, not twice.
+            for was_at, now_at in faces:
+                top, end = max(y, int(min(was_at, now_at) * Z)), int((max(was_at, now_at) + FACE_H) * Z)
+                out[top:end, :50 * Z] = (A if p < 0.5 else B)[top:end, :50 * Z]
             return out
-        if how == "scroll":
-            p = ease(t / 0.5)
-            x, y, w, h = (int(v * Z) for v in m[b]["list"])
-            before, after = m[a]["items"], m[b]["items"]
-            k = len(before) - 1                       # the last message both have
-            d = min(h, max(0, round((before[k][1] - after[k][1]) * Z)))
-            new = int(after[k + 1][1] * Z) if len(after) > k + 1 else y + h
+        if how == "arrive":
+            return self.arrive(A, B, m[a], m[b], t)
+        if how == "wake":  # the words and the button come after the bot opened its eyes
             out = B.copy()
-            # The list as one long strip: what scrolls out at the top, then B.
-            strip = np.concatenate([A[y:y + d], B[y:y + h]])
-            # New messages also come up a little and fade in.
-            at = int(d * p)
-            view = strip[at:at + h].copy()
-            line = new - y + d - at
-            if 0 <= line < h:
-                blank = np.full_like(view[line:], 255)
-                view[line:] = mix(blank, view[line:], smooth(t / 0.45))
-            out[y:y + h] = view
+            for i, box in enumerate(m[b]["rest"]):
+                x, y, w, h = (round(v * Z) for v in box)
+                p = out_curve((t - 0.26 - i * 0.05) / 0.17)
+                if p < 1:
+                    under = np.broadcast_to(B[y + h // 2, x - 8], (h + 10 * Z, w, 3))
+                    out[y:y + h + 10 * Z, x:x + w] = under
+                    y += round(10 * Z * (1 - p))
+                    out[y:y + h, x:x + w] = mix(under[:h], B[y - round(10 * Z * (1 - p)):][:h, x:x + w], p)
             return out
+        if how == "roll":  # the new face counts when the dice lies still
+            return A if t < 0.54 else B
         raise ValueError(how)
+
+    @staticmethod
+    def arrive(A, B, a, b, t):
+        """As in web/app.js: what was there glides up, the new message pops up from its corner."""
+        _, y, _, h = (int(v * Z) for v in b["list"])
+        out = B.copy()
+        common = last_common(a, b)
+        d = max(0, round((common[0] - common[1]) * Z)) if common else 0
+        slide = round(min(d, 160 * Z) * (1 - out_curve(t / 0.2)))
+        rows = np.arange(h) - slide
+        view = B[y + np.clip(rows, 0, h - 1)]
+        gone = rows < 0                                # it was still to be seen before
+        view[gone] = A[y + np.clip(rows[gone] + d, 0, h - 1)]
+        # A bot's face stays in view while its long message leaves at the top.
+        # The picture before has it at another height: only the new place counts.
+        for was, _ in moved_faces(a, b):
+            at = rows + d + y
+            view[gone & (at >= was * Z) & (at < (was + FACE_H) * Z), :50 * Z] = 255
+        old = {i for i, *_ in a["items"]}
+        fresh = [i for i in b["items"] if i[0] not in old]
+        if fresh:
+            top = max(0, int(fresh[0][1] * Z) - y - 8)
+            view[top + slide:] = 255
+        for who, at, tall, *_ in fresh:
+            at, tall = round(at * Z) - y, round(tall * Z)
+            p = out_curve((t - 0.04) / 0.26)
+            row = B[y + at:min(y + at + tall, y + h)]
+            k = 1 if who[0] != "m" else 0.96 + 0.04 * p
+            rh, rw = max(1, round(len(row) * k)), round(PW * k)
+            body = row if k == 1 else np.asarray(Image.fromarray(row).resize((rw, rh), Image.BICUBIC))
+            mine = who == "m1"                         # one's own message is on the right
+            x = PW - rw if mine else 0
+            to = at + (len(row) - rh if mine else 0) + round((12 * Z if who[0] == "m" else 0) * (1 - p))
+            n = min(len(body), h - to)
+            if n > 0 and p > 0:
+                # Its white is see-through, as on the page.
+                under = view[to:to + n, x:x + rw].astype(np.float32)
+                view[to:to + n, x:x + rw] = (under * (1 - p * (1 - body[:n] / 255)) + 0.5).astype(np.uint8)
+        out[y:y + h] = view
+        return out
 
     @staticmethod
     def sheet_on(out, body, y):
@@ -284,7 +405,7 @@ class Film:
         frame[:CAP_H - 6] = mix(self.ink[:CAP_H - 6], card[6:], amount)
 
     def phone_part(self):
-        cap, since, last = None, 0.0, None
+        cap, since, last, looks = None, 0.0, None, None
         for n, (secs, name, how, words, *tap) in enumerate(STORY):
             if words != cap:
                 old, cap, since = cap, words, 0.0
@@ -292,7 +413,8 @@ class Film:
             box = self.s.metrics[name]["tap"] if tap else None
             for f in range(round(secs * FPS)):
                 t = f / FPS
-                screen = self.move(last, name, how, t) if last else self.s.phone(name)
+                screen = self.move(looks, last, name, how, t) if last else self.s.phone(name)
+                screen = moving = self.s.alive(screen, name, how, t)
                 if box and following and secs - t < 0.55:
                     screen = self.finger(screen, box, secs - t)
                 frame = self.ink.copy()
@@ -302,7 +424,7 @@ class Film:
                 paste(frame, self.foot, 0, H - 76, None, rise)
                 since += 1 / FPS
                 yield frame
-            last = name
+            last, looks = name, moving
 
     def desktop(self):
         """The phone makes room for the same channel on a computer."""
@@ -344,15 +466,62 @@ class Film:
         yield from self.outro(last)
 
 
+# ---- the sound: the page's own notes, from web/sound.js ----
+RATE = 48000
+MESSAGE = ([(659.26, 0, 0.75), (987.77, 0.08, 1)], 0.3)
+JOINED = ([(659.26, 0, 0.7), (987.77, 0.08, 0.85), (1318.51, 0.16, 1)], 0.45)
+PARTS = [(1, 1, 0.06), (2, 0.18, 0.035), (4, 0.12, 0.014)]
+PEAK = 0.35    # louder than on the page: a video has its own volume
+
+
+def notes(tune):
+    pitches, length = tune
+    out = np.zeros(round(RATE * length))
+    for pitch, at, level in pitches:
+        i = np.arange(round(at * RATE), len(out))
+        s = i / RATE - at
+        turn = np.cumsum(2 * np.pi * pitch * (1 - 0.05 * np.exp(-s / 0.01)) / RATE)
+        for times, strong, fades in PARTS:
+            out[i] += level * np.minimum(1, s / 0.004) * strong * np.sin(times * turn) * np.exp(-s / fades)
+    tail = np.minimum(1, np.arange(len(out))[::-1] / round(RATE * 0.05))
+    return out / np.abs(out).max() * PEAK * tail
+
+
+def sounds():
+    """When the page would make a sound: (second, tune). Messages within 5 s of a sound make none."""
+    at, played, found = int(INTRO * FPS) / FPS, -9.0, []
+    for secs, name, how, *_ in STORY:
+        if how == "arrive" and name != "sent" and at - played >= 5 - 1e-6:
+            found.append((at, MESSAGE))
+            played = at
+        if how == "wake":
+            played = at + 0.17
+            found.append((played, JOINED))
+        at += round(secs * FPS) / FPS
+    return found
+
+
+def sound_track(path, seconds):
+    track = np.zeros(round(seconds * RATE))
+    for at, tune in sounds():
+        n, i = notes(tune), round(at * RATE)
+        track[i:i + len(n)] += n
+        print(f"sound at {at:.2f} s")
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(2), f.setsampwidth(2), f.setframerate(RATE)
+        f.writeframes(np.repeat((track * 32767).astype("<i2"), 2).tobytes())
+
+
 def main(folder, out):
     film = Film(Stills(folder))
+    tmp = Path(tempfile.mkdtemp())
     ffmpeg = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
          # H.264 High 4.0, 4:2:0 and the index at the front: what phone players
          # and chat apps can play. Colours are marked as BT.709.
          "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-profile:v", "high", "-level", "4.0", "-pix_fmt", "yuv420p",
          "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-crf", "18", "-preset", "slow", "-g", "60",
-         "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
+         str(tmp / "picture.mp4")], stdin=subprocess.PIPE)
     n = 0
     for frame in film.frames():
         ffmpeg.stdin.write(frame.tobytes())
@@ -360,6 +529,9 @@ def main(folder, out):
     ffmpeg.stdin.close()
     if ffmpeg.wait():
         raise SystemExit("ffmpeg failed")
+    sound_track(tmp / "sound.wav", n / FPS)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp / "picture.mp4", "-i", tmp / "sound.wav", "-map", "0:v", "-map", "1:a",
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)], check=True)
     print(f"{out}: {n} frames, {n / FPS:.1f} s")
 
 
