@@ -515,7 +515,7 @@ function renameBot(a) {
 function dressBot(a) {
   const colour = faceColor(a.handle), had = readFace(a.face);
   let look = had, part = "head"; // look null: the face it had from the start
-  const drawn = (l) => drawFace(a.handle, colour, { look: l ?? looks(a.handle, a.created_at) });
+  const drawn = (l) => drawFace("", colour, { look: l ?? looks(a.handle, a.created_at) }); // without its name: what the bot does elsewhere, such as a smile, would hide the eyes
   const stage = el("div", { class: "dress-stage" }), options = el("div", { class: "dress-options", role: "group" });
   const tabs = el("div", { class: "dress-tabs", role: "group", "aria-label": t("face.change") }), msg = el("p", { class: "error", role: "alert" });
   const save = el("button", { class: "primary" }, t("brief.save"));
