@@ -289,6 +289,48 @@ function chainFor(msg) {
   return box;
 }
 
+// The bots at work on an answer right now, the first to start first. Only what
+// the page has already read counts: a bot took a message and has not ended it.
+// One that has not been heard from for three minutes may have stopped (a running
+// connector checks in every 30 seconds while it works), so it is left out: the
+// sign must not promise an answer that is not coming.
+const WORK_QUIET = 180000;
+const TAKEN = ["delivered", "accepted", "processing"], ENDED = ["replied", "failed", "timeout"];
+function botsAtWork() {
+  if (S.at) return []; // looking at old messages
+  const work = new Map();
+  for (const l of S.log) {
+    const key = `${l.message_id}|${l.connector_id}`;
+    if (ENDED.includes(l.state)) work.set(key, null);
+    else if (TAKEN.includes(l.state) && work.get(key) !== null) work.set(key, l);
+  }
+  const ids = new Set();
+  for (const l of work.values()) {
+    const c = l && S.connectors.find((x) => x.id === l.connector_id);
+    if (!c || !health(c).online) continue;
+    const heard = Math.max(...[l.at, c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((x) => new Date(x).getTime()));
+    if (Date.now() - heard < WORK_QUIET) ids.add(c.agent_id);
+  }
+  return [...ids].map((id) => S.agents.find((a) => a.id === id)).filter(Boolean);
+}
+// Three moving dots at the bottom left, beside the faces of those bots. It stays
+// the same element while it is there, so the dots don't start over at every status.
+const typing = { row: null, key: "" };
+function typingRow() {
+  const bots = botsAtWork();
+  if (!bots.length) { typing.row = null; return null; }
+  if (!typing.row) {
+    typing.key = "";
+    typing.row = el("li", { class: "typing" }, el("span", { class: "typing-faces" }),
+      el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), el("span", { class: "typing-who" }));
+  }
+  const [faces, , who] = typing.row.children, key = bots.map((a) => a.handle).join(" ");
+  if (key !== typing.key) { typing.key = key; faces.replaceChildren(...bots.slice(0, 3).map((a) => face(a.handle))); }
+  const names = bots.slice(0, 3).map((a) => a.display_name).join(t("list.comma"));
+  who.textContent = t(bots.length > 3 ? "typing.more" : bots.length > 1 ? "typing.some" : "typing.one", { who: names, n: bots.length - 3 });
+  return typing.row;
+}
+
 // ---------------------------------------------------------------------------
 // rendering
 // ---------------------------------------------------------------------------
@@ -1194,6 +1236,8 @@ function renderMessages() {
     rows.push(li);
   }
   if (empty) rows.push(empty);
+  const busy = typingRow();
+  if (busy) rows.push(busy);
   putRows(ol, rows);
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
@@ -1703,6 +1747,9 @@ async function mayDecide() {
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
+  // A bot that has gone quiet leaves the row of dots without anything new to read.
+  const atWork = botsAtWork().map((a) => a.id).join();
+  if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
   const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.about]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
