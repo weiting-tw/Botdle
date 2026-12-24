@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>perf</title><link rel="stylesheet" href="page/style.css"><style>body{display:block;overflow:auto;height:auto}.g{display:flex;flex-wrap:wrap;gap:8px}</style><div class="g"></div><script type="module">
+import { drawFace, liven, lookAgain } from "./page/faces.js?v=60";
+const g=document.querySelector(".g"),out={},wait=(ms)=>new Promise(r=>setTimeout(r,ms));
+let t=performance.now();const all=Array.from({length:600},(_,i)=>drawFace("bot-"+i%60,i%8));out.make600=performance.now()-t;t=performance.now();g.append(...all);g.offsetHeight;out.layout=performance.now()-t;
+liven();const gaps=[];let last=performance.now(),run=true;(function tick(n){gaps.push(n-last);last=n;if(run)requestAnimationFrame(tick)})(last);await wait(300);gaps.length=0;
+let work=0;for(let i=0;i<120;i++){dispatchEvent(new PointerEvent("pointermove",{pointerType:"mouse",clientX:200+i*8,clientY:200+Math.sin(i/9)*150}));const a=performance.now();lookAgain();work+=performance.now()-a;await new Promise(requestAnimationFrame)}
+run=false;gaps.sort((a,b)=>a-b);out.lookEach=work/120;out.frameMedian=gaps[gaps.length>>1];out.frame95=gaps[Math.floor(gaps.length*.95)];document.title=JSON.stringify(out,(k,v)=>typeof v==="number"?+v.toFixed(2):v)
+</script>

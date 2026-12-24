@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>loading</title>
+<style>html,body{margin:0;background:#dcdcd8;overflow:hidden}</style>
+<script>
+// Moments of a bot waking up, each in its own phone and held still.
+// ?s=join&from=0&step=40&n=8&y=0&ch=430&h=760&w=390&z=1.1&cols=4 . t=-1: before it connects.
+const q=new URLSearchParams(location.search),N=(k,d)=>+(q.get(k)??d),z=N("z",1.1),h=N("h",760),w=N("w",390),ch=N("ch",430),y=N("y",0),L=q.get("l")||"zh-Hant",wait=(ms)=>new Promise(r=>setTimeout(r,ms));
+const times=q.get("t")?q.get("t").split(",").map(Number):Array.from({length:N("n",8)},(_,i)=>N("from",0)+i*N("step",40));let done=0,bad=[],errs=[];
+addEventListener("load",async()=>{const host=document.createElement("div");document.body.append(host);const R=host.attachShadow({mode:"closed"});
+R.innerHTML=`<style>.g{display:grid;grid-template-columns:repeat(${N("cols",4)},${Math.round(w*z)}px);gap:10px}.b{overflow:hidden;background:#fff;position:relative;height:${Math.round(ch*z)}px}iframe{border:0;transform-origin:0 0;position:absolute;left:0}</style><div class="g" aria-hidden="true"></div>`;const g=R.querySelector(".g");
+const jobs=times.map(t=>{const b=document.createElement("div"),f=document.createElement("iframe");b.className="b";f.style.cssText=`width:${w}px;height:${h}px;transform:scale(${z});top:${-y*z}px`;b.append(f);g.append(b);return [f,t]});
+const one=async([f,t])=>{f.src=`page/index.html?scene=${q.get("s")}&lang=${L}${q.get("notice")?"&notice=1":""}`;for(let i=0;i<300&&!f.contentDocument?.documentElement.dataset.ready;i++)await wait(100);
+const W=f.contentWindow,d=f.contentDocument,mine=(a)=>a.constructor.name==="Animation";let hit=false;
+const hold=()=>{for(const a of d.getAnimations()){if(!mine(a)){a.pause();a.currentTime=["pulse","typing","breathe"].includes(a.animationName)?((t<0?0:t)+N("phase",0)):1e4;continue}const end=a.effect.getComputedTiming().endTime;if(t>=end)a.finish();else{a.pause();a.currentTime=t}}};
+if(t>=0)await new Promise(r=>{const o=new W.MutationObserver(()=>{if(d.getAnimations().some(a=>mine(a)&&a.effect.target.closest?.(".face"))){o.disconnect();hit=true;hold();r()}});o.observe(d.body,{childList:true,subtree:true});const later=W.setTimeout.bind(W);W.setTimeout=(f,ms,...x)=>ms>=3000?0:later(f,ms,...x);W.__event();setTimeout(r,5000)});else hold();
+if(t>=0&&!hit)bad.push(t);done++;document.title=`${done}/${times.length} missed ${bad} ${errs.slice(0,3)}`};
+await Promise.all(Array.from({length:N("par",6)},async()=>{while(jobs.length){const j=jobs.shift();for(let k=0;k<3;k++)try{await one(j);break}catch(e){errs.push(j[1]+":"+e.message);j[0].src="about:blank";await wait(300)}}}));await wait(300);document.title=`ready ${done} missed ${bad} ${errs.slice(0,3)}`});
+// #1, #2: the next rows
+addEventListener("hashchange",()=>scrollTo(0,+location.hash.slice(1)*N("rows",2)*(Math.round(ch*z)+10)));
+</script>
