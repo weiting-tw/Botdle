@@ -114,6 +114,7 @@ begin
   perform pg_temp.ok('refused changes changed and logged nothing',
     (select paused_at is null and daily_message_budget is null from public.channels where id = gen)
     and pg_temp.audits(gen, 'channel.paused') + pg_temp.audits(gen, 'channel.daily_budget_changed') = 0);
+  update public.channels set paused_at = null, daily_message_budget = null where id = gen;
   perform pg_temp.ok('0 is not a budget', pg_temp.as_user(v, format('update public.channels set daily_message_budget = 0 where id = %L', gen)) like '23514%');
 
   -- 3. Pausing ----------------------------------------------------------------
