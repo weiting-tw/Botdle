@@ -1008,6 +1008,7 @@ export default {
     "err.toomany": "You can attach up to 10 files to a message",
     "err.nopost": "You can't post in this channel",
     "err.connected": "This bot is still connected. Revoke its connection first, then delete it",
+    "err.timeout": "the network timed out",
     "err.network": "Can't reach the server. Check your connection and try again",
     "err.session": "Your session has expired. Reload the page and sign in again",
     "err.rate": "Too many emails. Wait a few minutes and try again (only a few sign-in emails can go out per hour)",

@@ -194,7 +194,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   check("an upload that hangs holds up no other channel", real("別的頻道照送"), show("別的頻道照送"));
   await go("general");
   await wait(700);
-  check("after a while it is not sent, with a way to send it again, and the next one goes", one("上傳卡住")?.classList.contains("failed") && one("上傳卡住").textContent.includes("重送") && real("同頻道的下一則"), `${show("上傳卡住")} / ${show("同頻道的下一則")}`);
+  check("after a while it is not sent, with a way to send it again, and the next one goes", one("上傳卡住")?.classList.contains("failed") && one("上傳卡住").textContent.includes("重送") && one("上傳卡住").textContent.includes("沒送出：網路逾時") && real("同頻道的下一則"), `${show("上傳卡住")} / ${show("同頻道的下一則")}`);
   pick("big.pdf", 60000); await say("大檔"); await wait(840);
   check("a big file gets longer", !one("大檔")?.classList.contains("failed"), show("大檔"));
   await wait(700);

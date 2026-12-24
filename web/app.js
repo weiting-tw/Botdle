@@ -142,6 +142,7 @@ const ERRORS = [
   [/at most 10 attachments/i, "err.toomany"],
   [/cannot post in this channel|policy for table "message_reactions"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
+  [/^no answer in time$/, "err.timeout"],
   [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
   [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
   [/too many attempts on this code/i, "err.codeused"],
@@ -3270,7 +3271,7 @@ const outFailed = (out) => el("div", { class: "out-failed" }, el("p", {}, t("sen
   el("div", { class: "row" }, el("button", { type: "button", onclick: () => { deliver(out); renderMessages(); if (!touch) $("body").focus(); } }, t("out.again")),
     el("button", { type: "button", class: "link-btn", onclick: () => takeBack(out) }, t("out.back"))));
 // A phone can leave a request hanging. Sending it again does no harm, so it is not waited for forever.
-const within = (ms, request) => Promise.race([request, new Promise((_, no) => { setTimeout(() => no(new Error("Failed to fetch")), ms); })]);
+const within = (ms, request) => Promise.race([request, new Promise((_, no) => { setTimeout(() => no(new Error("no answer in time")), ms); })]);
 const waits = (out) => S.session?.user.id === out.me && S.outbox.includes(out); // not signed out meanwhile, nor shown by a read
 // A file gets a minute, and longer the bigger it is: 100 KB a second is a slow phone.
 const uploadTime = (f) => 60000 + f.size / 100;
