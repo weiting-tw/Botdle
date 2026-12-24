@@ -65,10 +65,10 @@ const cases = [
   [entry("channel.daily_budget_changed", { actor_kind: "system", actor_user_id: null, target_type: "channel", target_id: "ch1", detail: { from: 50, to: null, failed_events: 0 } }), "系統 拿掉了 #general 的 bot 每日則數限制"],
   [entry("task.reassigned", { actor_agent_id: "a2", target_type: "message", target_id: "m1", detail: { from_agent_id: "a1", to_agent_id: "a2" } }), "ann 把 @scout 的任務改交給 @coder"],
   // Kinds this page has never heard of, and people and things that are gone.
-  [entry("agent.moved", bot()), "ann 做了 agent.moved，對象是 @scout"],
-  [entry("toString", { target_type: "user", target_id: ANN }), "ann 做了 toString，對象是 ann"],
-  [entry("robot.dance", { actor_kind: "system", actor_user_id: null }), "系統 做了 robot.dance"],
-  [entry("robot.dance", { target_type: "invite", target_id: "i-7" }), "ann 做了 robot.dance，對象是 invite i-7"],
+  [entry("agent.moved", bot()), "ann 做了其他動作（agent.moved），對象是 @scout"],
+  [entry("toString", { target_type: "user", target_id: ANN }), "ann 做了其他動作（toString），對象是 ann"],
+  [entry("robot.dance", { actor_kind: "system", actor_user_id: null }), "系統 做了其他動作（robot.dance）"],
+  [entry("approval.approved", { target_type: "approval", target_id: "7c1e9a52-3f0b-4d8e-9b6a-2a51c0d4e917" }), "ann 做了其他動作（approval.approved）"],
   [entry("member.role_changed", { ...user(LOST), actor_user_id: null, detail: { from: "admin", to: "boss" } }), "已刪除的帳號 把 成員 44444444 從管理員改成boss"],
   [entry("channel.brief_changed", { target_type: "channel", target_id: "ch1" }), "ann 改了 #general 的說明"],
 ];
@@ -145,6 +145,12 @@ await wait(); sub.status("SUBSCRIBED"); await wait();
 check("there is a button for it, which only owners and admins see", d.getElementById("audit-open") && $("audit-open").hidden === (as === "member"));
 check("nothing of it is read before it is opened", !asked.length && !rpcs.some(([fn]) => fn === "audit_people"));
 if (as === "member") done();
+
+// --- it can't be read the first time
+logError = "canceling statement due to statement timeout"; await open();
+const choices = (id) => [...$(id).querySelectorAll("option")].map((o) => o.textContent);
+check("can't be read at the first try: the filters still have their choices, with all picked", $("audit-note").textContent.includes("讀不到") && $("audit-kind").value === "" && choices("audit-kind")[0] === "全部" && choices("audit-kind").includes("改角色") && $("audit-person").value === "" && choices("audit-person")[0] === "全部", choices("audit-kind").join());
+logError = null;
 
 // --- a sentence for each event
 await open();
@@ -227,4 +233,7 @@ check("two people with the same name are told apart", says().at(-1) === "ann (22
 
 const other = d.querySelector("[data-lang]"); other.value = "en"; other.dispatchEvent(new w.Event("change")); await wait();
 check("another language words it anew", says().at(-1) === "ann (22222222) created the workspace", says().at(-1));
+check("and what it doesn't know, without a long id", says().includes("ann (22222222) took another action (approval.approved)") && says().includes("ann (22222222) took another action (agent.moved) on @scout"), says().join(" | "));
+authCb("SIGNED_OUT", null); await wait();
+check("signed out: no names or entries are left for the next person", !rows().length && !$("audit-person").textContent.includes("ann"), $("audit-person").textContent);
 done();

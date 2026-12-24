@@ -224,8 +224,8 @@ export default {
     "audit.is.budget": "{who} 把 {channel} 的 bot 每天最多發幾則改成 {n}",
     "audit.is.budget.none": "{who} 拿掉了 {channel} 的 bot 每日則數限制",
     "audit.is.reassigned": "{who} 把 {from} 的任務改交給 {to}",
-    "audit.is.other": "{who} 做了 {action}，對象是 {target}",
-    "audit.is.other.plain": "{who} 做了 {action}",
+    "audit.is.other": "{who} 做了其他動作（{action}），對象是 {target}",
+    "audit.is.other.plain": "{who} 做了其他動作（{action}）",
 
     // ---- side menu ----
     "side.label": "頻道和 bot",

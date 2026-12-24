@@ -224,8 +224,8 @@ export default {
     "audit.is.budget": "{who} set the daily limit of bot messages in {channel} to {n}",
     "audit.is.budget.none": "{who} removed the daily limit of bot messages in {channel}",
     "audit.is.reassigned": "{who} gave a task of {from} to {to}",
-    "audit.is.other": "{who} did {action} to {target}",
-    "audit.is.other.plain": "{who} did {action}",
+    "audit.is.other": "{who} took another action ({action}) on {target}",
+    "audit.is.other.plain": "{who} took another action ({action})",
 
     // ---- side menu ----
     "side.label": "Channels and bots",

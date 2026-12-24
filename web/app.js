@@ -1973,7 +1973,7 @@ function auditTarget({ target_type: type, target_id: id }) {
   if (type === "user") return auditPerson(id);
   if (type === "agent") return botName(id);
   if (type === "channel") return auditChannel(id);
-  return [type, id].filter(Boolean).join(" ");
+  return ""; // an id that says nothing to people; it is in the entry itself
 }
 // What happened, as a key and its values. What people wrote (a brief, a duty, a
 // reason) is not repeated here: it is in the entry itself, one press further.
@@ -2010,7 +2010,7 @@ function auditSentence(e) {
   const [key, values] = Object.hasOwn(AUDIT_SAYS, e.action) ? AUDIT_SAYS[e.action](e, e.detail ?? {})
     : [target ? "audit.is.other" : "audit.is.other.plain", { action: e.action, target }];
   const named = { who: auditActor(e), bot: botName(e.actor_agent_id), ...values };
-  return parts(key, Object.fromEntries(Object.entries(named).map(([k, v]) => [k, ["version", "what"].includes(k) ? String(v) : el("b", {}, v)])));
+  return parts(key, Object.fromEntries(Object.entries(named).map(([k, v]) => [k, ["version", "what", "action"].includes(k) ? String(v) : el("b", {}, v)])));
 }
 const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted small" }, date(e.at, { dateStyle: "medium", timeStyle: "short" })),
   el("p", { class: "audit-what" }, auditSentence(e)),
@@ -2064,7 +2064,7 @@ async function loadAudit(more = false) {
     const [rows, people] = await Promise.all([q.order("id", { ascending: false }).limit(AUDIT_PAGE + 1).then(must), more ? audit.people : auditPeople()]);
     if (run !== audit.run) return;
     // The filters are only drawn again for other names, not under someone's finger.
-    const others = JSON.stringify(people) !== JSON.stringify(audit.people) || !$("audit-kind").options.length;
+    const others = JSON.stringify(people) !== JSON.stringify(audit.people);
     audit.people = people;
     if (others) renderAuditFilters();
     const page = rows.slice(0, AUDIT_PAGE);
@@ -2076,7 +2076,15 @@ async function loadAudit(more = false) {
     if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
   } finally { if (run === audit.run) audit.busy = false; }
 }
-function openAudit() { closeMenu(); openSheet("audit-sheet"); loadAudit(); }
+function openAudit() {
+  closeMenu();
+  if (!$("audit-kind").options.length) renderAuditFilters(); // also when nothing can be read
+  openSheet("audit-sheet"); loadAudit();
+}
+function clearAudit() {
+  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false });
+  for (const id of ["list", "kind", "person"]) $(`audit-${id}`).replaceChildren();
+}
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
@@ -2780,7 +2788,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
-  endReply(); clearSearch(); // nothing of theirs is left for the next person
+  endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
