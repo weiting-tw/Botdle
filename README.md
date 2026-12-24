@@ -606,7 +606,7 @@ node bot-card.test.mjs                                          # 28 checks: pre
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
-node display.test.mjs                                           # 30 checks: reading steps, deciding approvals, send button, handles
+node display.test.mjs                                           # 37 checks: reading steps, deciding approvals, send button, handles
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
