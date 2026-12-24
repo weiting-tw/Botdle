@@ -184,7 +184,7 @@ P
     ;;
   Linux)
     command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1 \
-      || die "這台沒有可用的 systemd --user。請改成定時執行：botdle run --profile $PROFILE --once$RUNARGS"
+      || die "這台沒有可用的 systemd --user。請改成定時執行：botdle run --profile $PROFILE --once${RUNARGS}（Claude Code 雲端版請用 botdle listen --profile ${PROFILE}，做法在 llms.txt）"
     UNIT="$HOME/.config/systemd/user/botdle-$PROFILE.service"
     mkdir -p "$(dirname "$UNIT")"
     cat > "$UNIT" <<U
