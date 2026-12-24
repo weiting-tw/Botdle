@@ -2,7 +2,7 @@
 <style>html,body{margin:0;background:#dcdcd8;overflow:hidden}</style>
 <script>
 // Moments of a message moving in, each in its own phone and held still. ?s=new1,new2&n=15&step=40&z=1.28&h=760&per=3 ; any key: next group. `phase` keeps the dots going from one scene to the next.
-const q=new URLSearchParams(location.search),z=+(q.get("z")||1.16),h=+(q.get("h")||758),w=+(q.get("w")||390),n=+(q.get("n")||15),step=+(q.get("step")||40),per=+(q.get("per")||3),L=q.get("l")||"zh-Hant",phase=+(q.get("phase")||0),from=+(q.get("from")||0);
+const q=new URLSearchParams(location.search),z=+(q.get("z")||1.14),h=+(q.get("h")||760),w=+(q.get("w")||390),n=+(q.get("n")||15),step=+(q.get("step")||40),per=+(q.get("per")||3),L=q.get("l")||"zh-Hant",phase=+(q.get("phase")||0),from=+(q.get("from")||0);
 let R;let g,k=0,done=0,all=[];const wait=ms=>new Promise(r=>setTimeout(r,ms));
 for(const s of q.get("s").split(","))for(let i=0;i<n;i++)all.push([s,from+i*step]);
 addEventListener("load",async()=>{const host=document.createElement("div");document.body.append(host);R=host.attachShadow({mode:"closed"});R.innerHTML='<style>.g{height:100vh;display:flex;gap:10px;overflow:hidden}.b{overflow:hidden;background:#fff;flex:none}iframe{border:0;transform-origin:0 0;display:block}</style>';const jobs=all.map(([s,t],i)=>{if(i%per===0){g=document.createElement("div");g.className="g";R.append(g)}
