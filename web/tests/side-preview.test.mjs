@@ -90,6 +90,7 @@ const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace("setInterval(", "(() => {})(");
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
 localStorage.setItem("botdle.folded", "bots"); // from the last visit

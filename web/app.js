@@ -4,7 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=58";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=62";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven } from "./faces.js?v=62";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -14,6 +15,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetc
   return r;
 } } });
 const $ = (id) => document.getElementById(id);
+drawStill(); liven();
 const S = {
   session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
@@ -82,7 +84,7 @@ function el(tag, attrs = {}, ...kids) {
   return n;
 }
 function toast(msg, ms = 3500) {
-  const box = $("toast"); box.textContent = msg; box.hidden = false;
+  const box = $("toast"); box.replaceChildren(msg); box.hidden = false;
   // As a popover it also shows above an open sheet.
   try { box.hidePopover?.(); box.showPopover?.(); } catch { /* shown as a plain box */ }
   clearTimeout(toast.t); toast.t = setTimeout(() => (box.hidden = true), ms);
@@ -333,7 +335,7 @@ function typingRow() {
       el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), el("span", { class: "typing-who" }));
   }
   const [faces, , who] = typing.row.children, key = bots.map((a) => a.handle).join(" ");
-  if (key !== typing.key) { typing.key = key; faces.replaceChildren(...bots.slice(0, 3).map((a) => face(a.handle))); }
+  if (key !== typing.key) { typing.key = key; faces.replaceChildren(...bots.slice(0, 3).map((a) => { const f = face(a.handle); f.classList.add("think"); return f; })); }
   const names = bots.slice(0, 3).map((a) => a.display_name).join(t("list.comma"));
   who.textContent = t(bots.length > 3 ? "typing.more" : bots.length > 1 ? "typing.some" : "typing.one", { who: names, n: bots.length - 3 });
   return typing.row;
@@ -342,13 +344,8 @@ function typingRow() {
 // ---------------------------------------------------------------------------
 // rendering
 // ---------------------------------------------------------------------------
-// A bot's face: eyes and colour come from its handle, so it looks the same
-// everywhere. Eyes closed: it is not connected. The dot says how it is.
-function hash(text) {
-  let n = 2166136261;
-  for (const ch of String(text ?? "")) n = Math.imul(n ^ ch.codePointAt(0), 16777619) >>> 0;
-  return n ^ (n >>> 15);
-}
+// A bot's face: its parts and colour come from its handle, so it looks the same
+// everywhere (faces.js). Eyes closed: it is not connected. The dot says how it is.
 // Two bots here with the same colour: the newer one takes the next free one.
 function faceColor(handle) {
   const sorted = [...S.agents].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.handle.localeCompare(b.handle));
@@ -361,9 +358,9 @@ function faceColor(handle) {
   }
 }
 function face(handle, h) {
-  const asleep = h && !h.online ? " asleep" : "";
-  return el("span", { class: `face f${faceColor(handle)} e${(hash(handle) >>> 4) % 4}${asleep}`, "aria-hidden": "true" }, el("i"), el("i"),
-    h ? el("span", { class: `dot ${h.cls}` }) : null);
+  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "" });
+  if (h) f.append(el("span", { class: `dot ${h.cls}` }));
+  return f;
 }
 // The channels and the bots can each be folded under their heading, which then
 // says how many there are. Remembered on this device.
@@ -427,7 +424,9 @@ function renderBots() {
   renderBotSheet();
   renderBotCard();
 }
-function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); }
+function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); loadGuard(); sayHi("bot-body"); }
+// The bot whose card was opened says hello (or sleeps on, when it is not connected).
+function sayHi(id) { setTimeout(() => { const f = $(id).querySelector(".bot-hero .face"); if (!f) return; hop(f); smile(f.dataset.bot); }, 260); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
   if ($("bot-body").contains(document.activeElement) && document.activeElement.matches("input.duty")) return; // typing
@@ -513,15 +512,17 @@ function renderMe() {
   const name = person(S.session.user.id)?.display_name;
   $("me-name").textContent = name ?? t("me.none");
   $("me-name").classList.toggle("none", !name);
+  $("me-face").textContent = personLetter(S.session.user.id);
 }
 function openMe() {
   $("me-input").value = person(S.session.user.id)?.display_name ?? "";
-  $("me-msg").textContent = "";
+  say($("me-msg"), () => "");
+  $("me").focus(); // Safari does not focus a pressed button, and the dialog gives the focus back to what had it
   openSheet("me-sheet");
 }
 async function saveMe(e) {
   e.preventDefault();
-  $("me-save").disabled = true; $("me-msg").textContent = "";
+  $("me-save").disabled = true; say($("me-msg"), () => "");
   try {
     const { display_name } = await hub("/owner/me/name", { workspace_id: S.workspace.id, name: $("me-input").value });
     const me = person(S.session.user.id);
@@ -529,7 +530,7 @@ async function saveMe(e) {
     toast(display_name ? t("me.saved", { name: display_name }) : t("me.cleared"));
     closeSheet("me-sheet");
     renderMe(); refreshSoon(true);
-  } catch (err) { $("me-msg").textContent = t("save.failed", { why: friendly(err) }); }
+  } catch (err) { say($("me-msg"), () => t("save.failed", { why: friendly(err) })); }
   $("me-save").disabled = false;
 }
 // ---- pressing a bot in the conversation: what it does in this channel ----
@@ -542,7 +543,7 @@ let cardWhy = null; // why what the hub knows of it could not be read
 async function openBotCard(id) {
   S.cardId = id; cardWhy = null;
   $("bot-card-body").replaceChildren();
-  renderBotCard(); openSheet("bot-card");
+  renderBotCard(); openSheet("bot-card"); sayHi("bot-card-body");
   try { await loadAbout(); } catch (err) { cardWhy = friendly(err); }
   if (S.cardId === id) renderBotCard();
 }
@@ -876,6 +877,13 @@ function mention(handle) {
   if (half) insertMention(handle, half);
   else if (!names(box.value, handle)) insertMention(handle, { start: at, end: at }, /\S$/.test(box.value.slice(0, at)) ? " " : "");
   box.focus();
+  called(handle);
+}
+// Being called: its face over the message box looks up and hops.
+function called(handle) {
+  const f = [...$("mention-chips").querySelectorAll(".face")].find((x) => x.dataset.bot === handle);
+  if (f && !f.classList.contains("asleep")) smile(handle, 1100);
+  hop(f, 1.2);
 }
 // ---- the list that opens on typing @ ----
 // The @ being typed at the caret, where the hub would read one. A Chinese
@@ -1325,9 +1333,18 @@ function noteArrivals(ch, at, messages, began, up) {
   const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
   const heard = fresh.filter((m) => m.sender_kind !== "system" && !mine(m));
   if (!heard.length) return;
+  pleased(heard);
   window.dispatchEvent(new Event("botdle:message"));
   // For a screen reader. Not the list itself: it is drawn again at every new status.
   $("arrived").textContent = heard.length > 1 ? t("arrived.many", { n: heard.length }) : t("arrived.one", { who: senderName(heard[0]), text: gist(heard[0]) });
+}
+// A bot is pleased when it has answered: it smiles, and hops once its message is there.
+function pleased(heard) {
+  const bots = new Set(heard.map((m) => S.agents.find((a) => a.id === m.sender_agent_id)?.handle).filter(Boolean));
+  for (const handle of [...bots].slice(-2)) {
+    smile(handle, 2200);
+    setTimeout(() => hop([...document.querySelectorAll("#messages .msg:not(.cont) .avatar .face")].findLast((f) => f.dataset.bot === handle)), 360);
+  }
 }
 const calm = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const MOVE = 260, WAIT = 40, STEP = 60, GLIDE = 200; // ms: a message, before the first one, between two, the rows above
@@ -1367,6 +1384,68 @@ function moveIn(ol, last, was) {
     const box = li.getBoundingClientRect();
     if (box.bottom + by > top && box.top < bottom) glides.push(li.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: GLIDE, easing: OUT }));
   }
+}
+// ---- a bot that connects for the first time ----
+// Until then its eyes are closed. Now it jumps up, gets its colour, opens its eyes
+// and lands with one ring around it. The first bot of your own also brings a
+// handful of coloured pieces. Once for each bot: not when it connects again, nor
+// when the page is loaded. While nobody looks (the phone shows the app where the
+// text is being pasted) it waits until the page is back.
+const newcomers = new Map(); // agent id -> { first, party }: is it here for the first time, and the first of your own; until it was shown
+const OPEN = 170, LAND = 440, PIECES = 9; // ms: when its eyes open, when it is back on the ground
+// The colour a face has asleep, whatever it is drawn like.
+function sleepColour(f) {
+  f.classList.add("asleep");
+  const colour = getComputedStyle(f).getPropertyValue("--c").trim();
+  f.classList.remove("asleep");
+  return colour;
+}
+// steps: [ms, style], all from the same moment, so the parts stay together.
+const act = (n, steps, easing) => n.animate(steps.map(([ms, style]) => ({ ...style, offset: ms / steps.at(-1)[0] })), { duration: steps.at(-1)[0], fill: "backwards", easing });
+// from: where its sleeping face was on the screen. rest: what is said beside it, one
+// after the other; a button among it works from the start. All of it within a second.
+function wake(f, { from, rest = [], party }) {
+  if (calm() || !f.animate) return;
+  const is = f.getBoundingClientRect(), size = is.width, up = size / 6, small = from?.width ? from.width / size : 1;
+  const there = from?.width ? `${from.left + from.width / 2 - is.left - size / 2}px ${from.bottom - is.bottom}px` : "0 0";
+  const sized = (x, y) => `${small * x} ${small * y}`, foot = { transformOrigin: "50% 100%" };
+  act(f, [[0, { ...foot, translate: there, scale: sized(1, 1), easing: "ease-in-out" }], [100, { ...foot, translate: there, scale: sized(1.1, .84), easing: OUT }],
+    [300, { ...foot, translate: `0 ${-up}px`, scale: ".95 1.07", easing: "ease-in" }], [LAND, { ...foot, translate: "0 0", scale: "1.1 .88", easing: "ease-out" }],
+    [LAND + 150, { ...foot, translate: "0 0", scale: "1 1" }]]);
+  const eyes = f.querySelector(".fa-eyes"), own = getComputedStyle(f).getPropertyValue("--c").trim(), asleep = sleepColour(f); // no eyes: a picture of its own
+  if (own && asleep) act(f, [[0, { "--c": asleep }], [100, { "--c": asleep }], [280, { "--c": own }]]);
+  // Its closed eyes open, and blink once when it is all over.
+  if (eyes) {
+    f.classList.add("shut"); setTimeout(() => f.classList.remove("shut"), OPEN);
+    act(eyes, [[0, { scale: "1 .12" }], [OPEN, { scale: "1 .12" }], [270, { scale: "1 1.12" }], [350, { scale: "1 1" }], [840, { scale: "1 1" }], [900, { scale: "1.1 .1" }], [980, { scale: "1 1" }]]);
+  }
+  const dot = f.querySelector(".dot");
+  if (dot) act(dot, [[0, { scale: "0" }], [LAND, { scale: "0" }], [LAND + 100, { scale: "1.35" }], [LAND + 200, { scale: "1" }]]);
+  const extra = (cls, steps) => { const n = el("span", { class: cls }); f.append(n); act(n, steps).onfinish = () => n.remove(); };
+  extra("ring", [[0, { opacity: 0, scale: "1" }], [LAND - 20, { opacity: 0, scale: "1", easing: "step-end" }], [LAND, { opacity: .7, scale: "1", easing: OUT }], [LAND + 500, { opacity: 0, scale: "1.8" }]]);
+  // Close around its head, so that they never cover what is said below.
+  if (party) for (let i = 0; i < PIECES; i++) {
+    const angle = (-165 + i * 150 / (PIECES - 1)) * Math.PI / 180, far = size * (i % 2 ? .8 : 1.02), x = Math.cos(angle) * far, y = Math.sin(angle) * far * .9, turn = (i % 3 - 1) * 160 + 50;
+    const edge = { translate: `${x * .6}px ${y * .6}px`, scale: ".4", rotate: "0deg" }; // out from behind the face
+    extra(`piece f${i % 8}`, [[0, { opacity: 0, ...edge }], [LAND - 20, { opacity: 0, ...edge, easing: "step-end" }], [LAND, { opacity: 1, ...edge, easing: "cubic-bezier(.2, .7, .4, 1)" }],
+      [LAND + 340, { opacity: 1, translate: `${x}px ${y}px`, scale: "1", rotate: `${turn * .6}deg`, easing: "cubic-bezier(.4, 0, .8, .6)" }], [LAND + 840, { opacity: 0, translate: `${x * 1.1}px ${y + size * .4}px`, scale: ".9", rotate: `${turn}deg` }]]);
+  }
+  rest.forEach((n, i) => act(n, [[0, { opacity: 0, translate: "0 10px" }], [260 + i * 50, { opacity: 0, translate: "0 10px", easing: OUT }], [430 + i * 50, { opacity: 1, translate: "0 0" }]]));
+}
+function greetNew() {
+  if (!newcomers.size || document.hidden) return;
+  const here = [...newcomers].map(([id, how]) => ({ bot: S.agents.find((a) => a.id === id), ...how })).filter((x) => x.bot);
+  newcomers.clear();
+  const box = $("connect-status"), inSheet = (x) => $("add-sheet").open && !$("add-code").hidden && x.bot.handle === S.connect?.handle; // the sheet says it for its bot
+  const said = here.find(inSheet), others = here.filter((x) => !inSheet(x));
+  if (said?.first && box.classList.contains("ok")) wake(box.querySelector(".face"), { from: renderConnectStatus.was, rest: [...box.children].slice(1), party: said.party });
+  if (others.length) {
+    const woken = others.filter((x) => x.first).slice(0, 3).map((x) => ({ f: face(x.bot.handle, botHealth(x.bot)), party: x.party }));
+    toast(t("add.online", { who: others.map((x) => `@${x.bot.handle}`).join(t("list.comma")) }), woken.length ? 5000 : 3500);
+    $("toast").prepend(...woken.map((x) => x.f));
+    for (const { f, party } of woken) wake(f, { party });
+  }
+  if (here.some((x) => x.first)) window.dispatchEvent(new Event("botdle:joined"));
 }
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
 async function toLatest() {
@@ -1862,20 +1941,26 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
 // ---------------------------------------------------------------------------
-// Put new connections in place; say so when a bot came online for the first
-// time, wherever the person is on the page.
+// Put new connections in place; say so when one came online for the first time,
+// wherever the person is on the page (greetNew, once this is drawn).
 function setConnectors(connectors) {
-  const started = new Set(S.connectors.filter(hasStarted).map((c) => c.id));
+  const before = S.connectors.filter(hasStarted), started = new Set(before.map((c) => c.id));
   const fresh = S.sig ? connectors.filter((c) => c.status !== "revoked" && hasStarted(c) && !started.has(c.id)) : [];
   S.connectors = connectors;
-  const names = [...new Set(fresh.map((c) => S.agents.find((a) => a.id === c.agent_id)?.handle))]
-    .filter((h) => h && !($("add-sheet").open && h === S.connect?.handle)); // the add sheet already says it for its bot
-  if (names.length) toast(t("add.online", { who: names.map((h) => `@${h}`).join(t("list.comma")) }));
+  // A bot that was here before only has a new connection: it doesn't wake up again.
+  // Of several that come at once, one is the first of your own.
+  let none = !before.some((c) => !isHosted(c));
+  for (const c of fresh) {
+    if (newcomers.get(c.agent_id)?.first) continue;
+    const party = none && !isHosted(c);
+    if (party) none = false;
+    newcomers.set(c.agent_id, { first: !before.some((x) => x.agent_id === c.agent_id), party });
+  }
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
 async function loadWorkspace() {
@@ -2664,7 +2749,14 @@ function renderConnectStatus() {
     .filter((x) => x.agent_id === agent.id && x.status !== "revoked"
       && (since(x.paired_at) || (c.joins && (since(x.last_poll_at) || since(x.last_heartbeat_at)))))
     .sort((x, y) => new Date(y.paired_at) - new Date(x.paired_at))[0];
-  box.className = "status-box";
+  // Drawn again only when it says something else, or a check-in would cut the
+  // waking up short. The dot follows how the bot is.
+  const h = conn && health(conn), ch = S.channels.find((x) => x.id === c.channel_ids[0]);
+  const expired = !conn && c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
+  const says = JSON.stringify([lang, c.handle, !conn ? (expired ? "expired" : "waiting") : h.notStarted ? "idle" : isMcp(conn) ? "mcp" : "ok", conn && ch && [ch.id, ch.name]]);
+  const same = box.firstChild && says === renderConnectStatus.says;
+  renderConnectStatus.says = says;
+  const asleep = box.querySelector(".face")?.getBoundingClientRect(), tall = $("add-sheet").offsetHeight;
   // Once the code is used it is spent: hide the sentence and the command.
   $("connect-howto").hidden = !!conn;
   $("connect-again").hidden = !!conn;
@@ -2672,16 +2764,17 @@ function renderConnectStatus() {
   $("connect-done").textContent = t(conn ? "done" : "add.later");
   c.online = false;
   addStep(conn ? 3 : 2);
-  const expired = !conn && c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
   $("connect-again").classList.toggle("primary", !!expired);
+  if (conn && !h.notStarted) c.online = true;
+  if (same) { const dot = box.querySelector(".dot"); if (dot && conn) dot.className = `dot ${h.cls}`; return; }
+  box.className = "status-box"; box.style.minHeight = "";
   if (!conn) {
     box.classList.add(expired ? "bad" : "wait");
-    box.replaceChildren(expired
-      ? el("span", {}, t("add.expired"))
-      : el("span", {}, el("b", {}, t("add.waiting", { handle: c.handle })), el("br"), t("add.waiting.help")));
+    box.replaceChildren(...(expired
+      ? [el("span", {}, t("add.expired"))]
+      : [face(c.handle, { cls: "", online: false }), el("span", {}, el("b", {}, t("add.waiting", { handle: c.handle })), el("br"), t("add.waiting.help"))]));
     return;
   }
-  const h = health(conn);
   if (h.notStarted) {
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
@@ -2689,11 +2782,14 @@ function renderConnectStatus() {
     return;
   }
   box.classList.add("ok");
-  c.online = true;
-  const ch = S.channels.find((x) => x.id === c.channel_ids[0]);
+  renderConnectStatus.was = asleep;
   box.replaceChildren(face(c.handle, h), el("b", {}, t(isMcp(conn) ? "add.ok.mcp" : "add.ok", { handle: c.handle })),
-    t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help"),
+    el("span", {}, t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help")),
     ...(ch ? [el("button", { type: "button", class: "primary wide", onclick: () => greet(ch.id, c.handle) }, t("add.greet", { channel: ch.name }))] : []));
+  // What was needed to connect is gone. The room goes to the bot, so that the
+  // sheet doesn't jump at the very moment there is something to look at.
+  const less = tall - $("add-sheet").offsetHeight;
+  if (less > 0) box.style.minHeight = `${box.offsetHeight + less}px`;
 }
 async function greet(channelId, handle) {
   closeMenu();
@@ -2790,7 +2886,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=58").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=62").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2828,7 +2924,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
+  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
 
@@ -3142,6 +3238,7 @@ function catchUp(reconnect) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { hiddenSince = Date.now(); return; }
+  greetNew(); // a bot may have connected meanwhile
   catchUp(Date.now() - hiddenSince > 5000);
 });
 window.addEventListener("focus", () => catchUp(false));
