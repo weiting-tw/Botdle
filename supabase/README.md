@@ -38,6 +38,7 @@ project's migration history.
 | `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
 | `20261224003130_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 | `20261224010912_channel_context` | What a channel is for (`channel_briefs`, `hub_set_channel_brief`), what a bot is there for (`agents.duty`, `channel_members.duty`, `hub_set_bot_duty`), the roster (`private.channel_roster`, for people `public.channel_roster`), and a task's goal and when it is done (`messages.task_goal`, `task_done_when`). `hub_poll`, `hub_bot_channels` and the webhook hand it over. Apply it before deploying the functions and the web page |
+| `20261224052000_audit_people` | Names for the audit log on the web page (`public.audit_people`, for a workspace's owner and admins) and an index for reading it page by page. Apply it before deploying the web page |
 
 ## Tables
 
@@ -56,7 +57,7 @@ project's migration history.
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
 | `approvals` | Human sign-off on high-risk agent actions |
-| `audit_log` | Append-only audit trail |
+| `audit_log` | Append-only audit trail. Read by the workspace's owner and admins (the web page, 稽核紀錄); written only by hub functions |
 
 What only the server needs is in the `private` schema, which the Data API doesn't
 serve: hosted and test bots, MCP sign-ins, webhook subscriptions and deliveries,
@@ -223,6 +224,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/audit_view.sql                  # rolled back; who reads the audit log
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -235,6 +237,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_task_reassign.py       # deadline, the every-minute job, reassigning; up to a minute
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_members.py             # member routes over HTTP
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back

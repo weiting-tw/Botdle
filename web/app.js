@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=46";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=47";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -1651,6 +1651,130 @@ async function mayDecide() {
     return ["owner", "admin"].includes(me?.role);
   } catch { return false; } // the card then says to answer with a message
 }
+// ---- the audit log ----
+// Read straight from the table, newest first: Row Level Security gives rows to
+// the workspace's owner and admins only, and lets nobody change them.
+const AUDIT_PAGE = 50;
+const AUDIT_KINDS = {
+  members: ["member.role_changed", "member.removed", "workspace.bootstrapped"],
+  bots: ["agent.duty_changed", "agent.human_only_changed", "agent.deleted"],
+  connections: ["pairing.approved", "pairing.code_miss", "connector.paired", "connector.credential_added", "connector.token_reissued",
+    "connector.connected", "connector.disconnected", "connector.revoked"],
+  channels: ["channel.brief_changed"],
+  tasks: ["task.reassigned"],
+};
+const audit = { rows: [], people: [], run: 0, busy: false };
+function auditPerson(id) {
+  if (id === S.session.user.id) return t("you");
+  const p = audit.people.find((x) => x.user_id === id), short = String(id).slice(0, 8);
+  if (!p?.name) return t("audit.someone", { id: short });
+  return audit.people.some((x) => x !== p && x.name === p.name) ? `${p.name} (${short})` : p.name;
+}
+const auditChannel = (id) => { const c = S.channels.find((x) => x.id === id); return c ? `#${c.name}` : t("audit.nochannel"); };
+const auditRole = (r) => ["owner", "admin", "member"].includes(r) ? t(`audit.role.${r}`) : String(r);
+function auditActor(e) {
+  if (e.actor_kind === "human") return e.actor_user_id ? auditPerson(e.actor_user_id) : t("audit.noaccount");
+  return e.actor_agent_id ? botName(e.actor_agent_id) : t("audit.system");
+}
+function auditTarget({ target_type: type, target_id: id }) {
+  if (type === "user") return auditPerson(id);
+  if (type === "agent") return botName(id);
+  if (type === "channel") return auditChannel(id);
+  return [type, id].filter(Boolean).join(" ");
+}
+// What happened, as a key and its values. What people wrote (a brief, a duty, a
+// reason) is not repeated here: it is in the entry itself, one press further.
+const AUDIT_SAYS = {
+  "workspace.bootstrapped": () => ["audit.is.created"],
+  "member.role_changed": (e, x) => ["audit.is.role", { whom: auditTarget(e), from: auditRole(x.from), to: auditRole(x.to) }],
+  "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
+  "pairing.approved": () => ["audit.is.approved"],
+  "pairing.code_miss": () => ["audit.is.miss"],
+  "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
+  "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
+  "connector.token_reissued": () => ["audit.is.reissued"],
+  "connector.connected": () => ["audit.is.online"],
+  "connector.disconnected": () => ["audit.is.offline"],
+  "connector.revoked": () => ["audit.is.revoked"],
+  "agent.deleted": (e, x) => ["audit.is.deleted", { bot: x.handle ? `@${x.handle}` : botName(e.actor_agent_id) }],
+  "agent.human_only_changed": (e, x) => [x.human_only ? "audit.is.humanonly" : "audit.is.anyone"],
+  "agent.duty_changed": (e, x) => x.channel_id ? ["audit.is.duty.here", { channel: auditChannel(x.channel_id) }] : ["audit.is.duty"],
+  "channel.brief_changed": (e, x) => x.version && Array.isArray(x.changed)
+    ? ["audit.is.brief", { channel: auditTarget(e), version: x.version, what: x.changed.map((k) => Object.hasOwn(BRIEF, k) ? t(`brief.${k}`) : k).join(t("list.comma")) }]
+    : ["audit.is.brief.plain", { channel: auditTarget(e) }],
+  "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
+};
+function auditSentence(e) {
+  const target = auditTarget(e);
+  // A kind that is newer than this page still says who, what and whom.
+  const [key, values] = Object.hasOwn(AUDIT_SAYS, e.action) ? AUDIT_SAYS[e.action](e, e.detail ?? {})
+    : [target ? "audit.is.other" : "audit.is.other.plain", { action: e.action, target }];
+  const named = { who: auditActor(e), bot: botName(e.actor_agent_id), ...values };
+  return parts(key, Object.fromEntries(Object.entries(named).map(([k, v]) => [k, ["version", "what"].includes(k) ? String(v) : el("b", {}, v)])));
+}
+const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted small" }, date(e.at, { dateStyle: "medium", timeStyle: "short" })),
+  el("p", { class: "audit-what" }, auditSentence(e)),
+  el("details", {}, el("summary", {}, t("audit.raw")), el("pre", {}, JSON.stringify(e, null, 2))));
+function renderAuditFilters() {
+  const option = (value, text) => el("option", { value }, text);
+  const fill = (id, ...kids) => { const was = $(id).value; $(id).replaceChildren(...kids); $(id).value = was; if ($(id).selectedIndex < 0) $(id).value = ""; };
+  fill("audit-kind", option("", t("audit.all")),
+    ...Object.entries(AUDIT_KINDS).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
+    option("other", t("audit.kind.other")));
+  const label = (p) => p.role ? auditPerson(p.user_id) : t("audit.former", { who: auditPerson(p.user_id) });
+  fill("audit-person", option("", t("audit.all")), ...audit.people.map((p) => option(p.user_id, label(p))));
+}
+function auditQuery() {
+  let q = sb.from("audit_log").select("id,at,actor_kind,actor_user_id,actor_agent_id,actor_connector_id,action,target_type,target_id,detail").eq("workspace_id", S.workspace.id);
+  const kind = $("audit-kind").value, person = $("audit-person").value;
+  // A day is the person's own, from midnight to midnight.
+  const midnight = (id, days) => { const [y, m, d] = $(id).value.split("-").map(Number); return new Date(y, m - 1, d + days).toISOString(); };
+  if (kind === "other") q = q.not("action", "in", `(${Object.values(AUDIT_KINDS).flat().join(",")})`);
+  else if (kind) q = q.eq("action", kind);
+  if (person) q = q.or(`actor_user_id.eq.${person},and(target_type.eq.user,target_id.eq.${person})`);
+  if ($("audit-from").value) q = q.gte("at", midnight("audit-from", 0));
+  if ($("audit-to").value) q = q.lt("at", midnight("audit-to", 1));
+  return q;
+}
+// Starts a read; only the last one started counts.
+function startAudit(more) {
+  audit.busy = true;
+  if (!more) { audit.rows = []; $("audit-list").replaceChildren(); $("audit-more").hidden = true; }
+  say($("audit-note"), () => t("loading"));
+  return ++audit.run;
+}
+// The first page, or the one after what is shown.
+async function loadAudit(more = false) {
+  if (more && audit.busy) return;
+  const run = startAudit(more);
+  try {
+    let q = auditQuery();
+    if (more) q = q.lt("id", audit.rows.at(-1).id);
+    const rows = await q.order("id", { ascending: false }).limit(AUDIT_PAGE + 1).then(must);
+    if (run !== audit.run) return;
+    const page = rows.slice(0, AUDIT_PAGE);
+    audit.rows.push(...page);
+    $("audit-list").append(...page.map(auditRow));
+    $("audit-more").hidden = rows.length <= AUDIT_PAGE;
+    say($("audit-note"), () => audit.rows.length ? "" : t("audit.none"));
+  } catch (err) {
+    if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
+  } finally { if (run === audit.run) audit.busy = false; }
+}
+async function openAudit() {
+  closeMenu(); openSheet("audit-sheet");
+  const run = startAudit();
+  try {
+    audit.people = (await sb.rpc("audit_people", { p_workspace_id: S.workspace.id }).then(must)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  } catch (err) {
+    audit.people = [];
+    // For who is no admin anymore the log would look empty. Without names it can still be read.
+    if (/owner or admin required/.test(err.message)) { if (run === audit.run) say($("audit-note"), () => friendly(err)); return; }
+    console.error(err);
+  }
+  renderAuditFilters();
+  if (run === audit.run) await loadAudit();
+}
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
@@ -2303,7 +2427,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=46").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=47").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2320,6 +2444,7 @@ async function signedIn(session) {
     $("ws-name").textContent = S.workspace.name;
     await loadWorkspace();
     showLoading(null); $("app").hidden = false; syncLayout();
+    mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
@@ -2484,6 +2609,9 @@ $("channel-gear").addEventListener("click", async () => {
   renderChannelHead(); openSheet("channel-sheet");
   try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
 });
+$("audit-open").addEventListener("click", openAudit);
+for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => loadAudit());
+$("audit-more").addEventListener("click", () => loadAudit(true));
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
@@ -2661,6 +2789,7 @@ onLang(() => {
   renderFiles();
   renderReplyTo();
   if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
+  if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
 });
