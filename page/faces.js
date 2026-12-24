@@ -202,13 +202,16 @@ let point = null, looking = new Set(), frame = 0, rest = 0;
 // The bots close to the point look at it, the others look ahead again.
 function lookAt() {
   frame = 0;
-  const now = new Set();
+  // First where they all are, then the turning: one after the other the browser would lay out the page for each.
+  const now = new Set(), found = [];
   if (point) for (const f of document.querySelectorAll(".face.drawn:not(.asleep)")) {
-    if (f.closest("#login-art")) continue; // those have their own play (home.js)
-    const b = shown(f); if (!b) continue;
+    const b = f.getBoundingClientRect();
+    if (!b.width) continue;
     const dx = point.x - b.left - b.width / 2, dy = point.y - b.top - b.height / 2, far = Math.hypot(dx, dy);
-    if (far > NEAR) continue;
-    const k = Math.min(1, far / (b.width * .8)) / (far || 1);
+    if (far <= NEAR && !f.closest("#login-art")) found.push([f, dx, dy, far, b.width]); // those have their own play (home.js)
+  }
+  for (const [f, dx, dy, far, width] of found) {
+    const k = Math.min(1, far / (width * .8)) / (far || 1);
     turn(f, dx * k, dy * k); now.add(f);
   }
   for (const f of looking) if (!now.has(f)) ahead(f);
