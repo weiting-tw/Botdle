@@ -17,7 +17,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILES = {"js": "web/e2e/e2e.js", "py": "connector/botdle_e2e.py", "store": "web/e2e/store.js"}
-COPIED = ("web/e2e", "web/vendor/hpke-1.1.10", "connector/botdle_e2e.py", "docs/e2e-format.md", "tests/e2e")
+COPIED = ("web/e2e", "web/index.html", "web/vendor/hpke-1.1.10", "connector/botdle_e2e.py", "docs/e2e-format.md", "tests/e2e")
 AT_ONCE = 3
 BROWSER = ("chrome",)  # store.js needs a real browser
 

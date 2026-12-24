@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,8 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 FIREFOX = "/Applications/Firefox.app/Contents/MacOS/firefox"
 SERVED = ("web/e2e/", "web/vendor/hpke-1.1.10/", "tests/e2e/")
 TYPES = {".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json"}
+# The rules of the real page: what they forbid must not be needed here either.
+CSP = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)">', (ROOT / "web/index.html").read_text("utf-8")).group(1)
 TEXT = "Python 寫給瀏覽器 🐻‍❄️"
 
 
@@ -46,6 +49,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self, body, content_type):
         self.send_response(200)
         self.send_header("Content-Type", content_type + "; charset=utf-8")
+        self.send_header("Content-Security-Policy", CSP)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -109,7 +113,7 @@ def message_from(envelope):
 def prove(name, launcher):
     # Helper processes of a browser may still write after it has ended; that must not hide the real result.
     with tempfile.TemporaryDirectory(prefix="e2e-browser-", **({"ignore_cleanup_errors": True} if sys.version_info >= (3, 10) else {})) as tmp, \
-            Server() as server, open(os.path.join(tmp, "browser.log"), "w+") as log:
+            Server() as server, open(os.path.join(tmp, "browser.log"), "w+", errors="replace") as log:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         command = launcher(tmp)
 

@@ -35,6 +35,6 @@ tests/e2e/.venv/bin/python tests/e2e/browser_proof.py   # 真的瀏覽器（macO
 tests/e2e/.venv/bin/python tests/e2e/mutants.py         # 逐一拿掉模組裡的檢查，看測試會不會失敗
 ```
 
-`browser_proof.py` 用已安裝的 Chrome、Firefox 和系統的 WebKit 測：私鑰不能匯出、瀏覽器關掉再開後還在、和 Python 互通、另一個分頁不能用舊的存檔蓋掉新的、登出後金鑰不見而留下的紀錄擋得住舊名單、清除有效。`vectors.json` 也在每個瀏覽器各跑一次。不下載瀏覽器，也不動鑰匙圈。它沒有測 Safari 本身，也沒有測手機。
+`browser_proof.py` 用已安裝的 Chrome、Firefox 和系統的 WebKit 測：私鑰不能匯出、瀏覽器關掉再開後還在、和 Python 互通、另一個分頁不能用舊的存檔蓋掉新的、登出後金鑰不見而留下的紀錄擋得住舊名單、清除有效。`vectors.json` 也在每個瀏覽器各跑一次。測試頁套用 `web/index.html` 的 CSP。不下載瀏覽器，也不動鑰匙圈。它沒有測 Safari 本身，也沒有測手機。
 
 `mutants.py` 全部要跑好幾分鐘，`store.js` 的部分需要 Chrome。可以加上字詞只跑一部分，例如 `mutants.py py replay`。有漏網的就代表少了一個測試；從外面看不出差別的列在檔案最後的 `EQUIVALENT`，附上原因。

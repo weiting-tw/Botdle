@@ -203,7 +203,16 @@ const steps = {
   },
 }
 
+function evalIsBlocked() {
+  try {
+    return !new Function('return true')()
+  } catch {
+    return true
+  }
+}
+
 try {
+  check(evalIsBlocked(), 'the page runs without the CSP of index.html')
   await steps[new URLSearchParams(location.search).get('step')](await get('/inbox'))
 } catch (e) {
   await post('error', { error: `${e?.name}: ${e?.message}\n${e?.stack}` })
