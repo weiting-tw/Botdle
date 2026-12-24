@@ -451,7 +451,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .status-box.wait { background: var(--accent-soft); } .status-box.wait b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 9px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 .status-box.warn { background: var(--warn-soft); } .status-box.ok { background: var(--ok-soft); } .status-box.bad { background: var(--bad-soft); }
 .status-box.wait { grid-template-columns: auto 1fr; gap: 14px; } .status-box.wait .face { --s: 44px; margin: 6px 0 0; --ring: var(--accent-soft); }
-.status-box.ok { justify-items: center; text-align: center; padding-top: 28px; } .status-box.ok .face { --s: 84px; margin-bottom: 10px; --ring: var(--ok-soft); } .status-box.ok .wide { justify-self: stretch; }
+.status-box.ok { justify-items: center; align-content: center; text-align: center; padding-top: 28px; } .status-box.ok .face { --s: 104px; margin-bottom: 16px; --ring: var(--ok-soft); } .status-box.ok .wide { justify-self: stretch; }
 /* What comes with a bot that wakes up: wake in app.js. */
 .face .ring { position: absolute; inset: 0; border: calc(var(--s) * .05) solid var(--c); border-radius: 32%; pointer-events: none; }
 .face .piece { position: absolute; left: 50%; top: 50%; width: calc(var(--s) * .13); height: calc(var(--s) * .13); margin: calc(var(--s) * -.065); border-radius: 28%; background: var(--c); pointer-events: none; }

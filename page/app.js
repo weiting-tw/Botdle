@@ -2419,6 +2419,7 @@ function renderConnectStatus() {
   const says = JSON.stringify([lang, c.handle, !conn ? (expired ? "expired" : "waiting") : h.notStarted ? "idle" : isMcp(conn) ? "mcp" : "ok", conn && ch && [ch.id, ch.name]]);
   const same = box.firstChild && says === renderConnectStatus.says;
   renderConnectStatus.says = says;
+  const asleep = box.querySelector(".face")?.getBoundingClientRect(), tall = $("add-sheet").offsetHeight;
   // Once the code is used it is spent: hide the sentence and the command.
   $("connect-howto").hidden = !!conn;
   $("connect-again").hidden = !!conn;
@@ -2429,8 +2430,7 @@ function renderConnectStatus() {
   $("connect-again").classList.toggle("primary", !!expired);
   if (conn && !h.notStarted) c.online = true;
   if (same) { const dot = box.querySelector(".dot"); if (dot && conn) dot.className = `dot ${h.cls}`; return; }
-  const asleep = box.querySelector(".face")?.getBoundingClientRect();
-  box.className = "status-box";
+  box.className = "status-box"; box.style.minHeight = "";
   if (!conn) {
     box.classList.add(expired ? "bad" : "wait");
     box.replaceChildren(...(expired
@@ -2449,6 +2449,10 @@ function renderConnectStatus() {
   box.replaceChildren(face(c.handle, h), el("b", {}, t(isMcp(conn) ? "add.ok.mcp" : "add.ok", { handle: c.handle })),
     el("span", {}, t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help")),
     ...(ch ? [el("button", { type: "button", class: "primary wide", onclick: () => greet(ch.id, c.handle) }, t("add.greet", { channel: ch.name }))] : []));
+  // What was needed to connect is gone. The room goes to the bot, so that the
+  // sheet doesn't jump at the very moment there is something to look at.
+  const less = tall - $("add-sheet").offsetHeight;
+  if (less > 0) box.style.minHeight = `${box.offsetHeight + less}px`;
 }
 async function greet(channelId, handle) {
   closeMenu();
