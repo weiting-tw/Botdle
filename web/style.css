@@ -491,6 +491,10 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 label.duty-line { display: grid; gap: 6px; }
 .duty-line .source { justify-self: start; }
 #channel-bots { display: grid; } #channel-brief h3, #channel-bots h3, #channel-settings h3 { margin: 0; font-size: 15px; } #channel-bots h3:not(:first-child) { margin-top: 12px; }
+.guards { display: grid; gap: 10px; } .guards input:disabled + span { color: var(--muted); } .guards .help { display: block; }
+.guard h4 { margin: 6px 0 0; font-size: 13px; font-weight: 550; color: var(--muted); } .guard p, #channel-guard p { margin: 0; }
+#channel-guard { display: grid; gap: 10px; margin-top: 16px; padding: 16px 0; border-top: 1px solid var(--line); } #channel-guard:empty { display: none; }
+#channel-guard h3 { margin: 0; font-size: 15px; } #channel-guard summary { padding: 6px 0; } #channel-guard .guards { padding: 6px 0 6px 18px; }
 #channel-settings { display: grid; gap: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper button { width: 48px; padding: 0; font-size: 20px; }
