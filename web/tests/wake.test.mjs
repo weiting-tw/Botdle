@@ -59,7 +59,7 @@ const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
   .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "sound.js"]) fs.cpSync(dir + f, path.join(tmp, f));
+for (const f of ["i18n.js", "faces.js", "sound.js"]) fs.cpSync(dir + f, path.join(tmp, f));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
@@ -69,7 +69,7 @@ const push = async () => { for (const [f, fn] of sub.h) if (f.table === "connect
 const change = async (id, x) => { Object.assign(T.connectors.find((c) => c.id === id), x); await push(); };
 const fresh = () => { moves = []; sounds = 0; $("toast").hidden = true; $("toast").replaceChildren(); };
 const box = $("connect-status"), f = () => box.querySelector(".face"), toast = $("toast");
-const eyes = () => moves.filter((m) => m.node.parentNode?.classList?.contains("face") && m.node.tagName === "I");
+const eyes = () => moves.filter((m) => m.node.classList?.contains("fa-eyes"));
 const pieces = () => moves.filter((m) => m.node.classList.contains("piece"));
 const still = (what) => check(what, !moves.length && !sounds, `${moves.length} moves, ${sounds} sounds`);
 async function add(handle) {
@@ -96,7 +96,7 @@ check("it has its credential but doesn't run", box.classList.contains("warn"));
 still("so it doesn't wake up yet");
 await change("k1", { last_poll_at: now(), last_heartbeat_at: now() });
 check("it runs: the sheet says so", box.classList.contains("ok") && f() && !f().classList.contains("asleep"));
-check("it jumps, opens both eyes and gets its colour", moves.some((m) => m.node === f() && m.frames.some((x) => x.translate)) && eyes().length === 2 && moves.some((m) => m.node === f() && m.frames[0]["--c"] === "#a5a6ad" && m.frames.at(-1)["--c"] === "#0a7a80"));
+check("it jumps, opens its eyes and gets its colour", moves.some((m) => m.node === f() && m.frames.some((x) => x.translate)) && eyes().length === 1 && moves.some((m) => m.node === f() && m.frames[0]["--c"] === "#a5a6ad" && m.frames.at(-1)["--c"] === "#0a7a80"));
 check("all from the same moment, and over within 1.3 seconds", moves.every((m) => !m.options.delay && m.options.duration <= 1300 && m.frames[0].offset === 0 && m.frames.at(-1).offset === 1), Math.max(...moves.map((m) => m.options.duration)));
 check("the first one of your own: coloured pieces", pieces().length > 0, pieces().length);
 check("without them it takes a second at most", moves.every((m) => m.node.classList.contains("piece") || m.options.duration <= 1000));
@@ -115,7 +115,7 @@ await shut();
 // --- while you are in the conversation
 fresh(); T.agents.push({ id: "a-two", handle: "two", display_name: "Two", workspace_id: WS }); T.connectors.push(conn("k2", "a-two")); await push();
 check("not in the sheet: the note at the top, with its face", !toast.hidden && toast.textContent.includes("@two") && toast.querySelectorAll(".face").length === 1, toast.outerHTML);
-check("which wakes up there, with the sound", eyes().length === 2 && sounds === 1, `${eyes().length} ${sounds}`);
+check("which wakes up there, with the sound", eyes().length === 1 && sounds === 1, `${eyes().length} ${sounds}`);
 check("the second bot: no pieces", !pieces().length);
 fresh(); T.connectors.push(conn("k2b", "a-two")); await push();
 check("a new connection of a bot that was here before: only said", !toast.hidden && toast.textContent.includes("@two") && !toast.querySelector(".face"));
@@ -127,7 +127,7 @@ T.connectors.push(conn("k3", "a-three")); await push();
 check("connected while the page is hidden", box.classList.contains("ok"));
 still("it waits");
 hidden = false; d.dispatchEvent(new w.Event("visibilitychange"));
-check("back on the page: now it wakes up", eyes().length === 2 && sounds === 1, `${eyes().length} ${sounds}`);
+check("back on the page: now it wakes up", eyes().length === 1 && sounds === 1, `${eyes().length} ${sounds}`);
 fresh(); await wait(300); hidden = true; d.dispatchEvent(new w.Event("visibilitychange")); hidden = false; d.dispatchEvent(new w.Event("visibilitychange")); await wait();
 still("away and back once more: not again");
 await shut();
@@ -142,7 +142,7 @@ less = false; await shut(); T.connectors = T.connectors.slice(0, 1); await push(
 for (const h of ["five", "six"]) { T.agents.push({ id: `a-${h}`, handle: h, display_name: h, workspace_id: WS }); T.connectors.push(conn(`k-${h}`, `a-${h}`)); }
 await push();
 const throwing = new Set(pieces().map((m) => m.node.parentNode));
-check("two first bots at the same time: both wake up, one of them with pieces", toast.querySelectorAll(".face").length === 2 && eyes().length === 4 && throwing.size === 1 && sounds === 1, `${eyes().length} ${throwing.size} ${sounds}`);
+check("two first bots at the same time: both wake up, one of them with pieces", toast.querySelectorAll(".face").length === 2 && eyes().length === 2 && throwing.size === 1 && sounds === 1, `${eyes().length} ${throwing.size} ${sounds}`);
 
 // --- the sound
 const { notes, JOINED } = await import(path.join(tmp, "sound.js"));
