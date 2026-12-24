@@ -159,10 +159,10 @@ function picture(look) {
 }
 // The element. colour: 0 to 7. made: when the bot was made.
 export function drawFace(handle, colour, { cls = "", made } = {}) {
-  const f = document.createElement("span");
-  f.className = `face drawn f${colour}${cls}${moods.get(handle) > Date.now() ? " glad" : ""}`;
+  const f = document.createElement("span"), look = looks(handle, made);
+  f.className = `face drawn f${colour}${look.first ? " first" : ""}${cls}${moods.get(handle) > Date.now() ? " glad" : ""}`;
   f.dataset.bot = handle ?? ""; f.setAttribute("aria-hidden", "true");
-  f.append(picture(looks(handle, made)));
+  f.append(picture(look));
   return f;
 }
 // The faces that stand in a page from the start: <span class="face f1" data-look="head top ears eyes mouth plate">.
