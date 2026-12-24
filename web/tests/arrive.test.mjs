@@ -217,9 +217,10 @@ later = 4000; ring(); check("bots go on talking: still one sound", started === 1
 later = 5500; ring(); check("a later one: again", started === 2, started);
 const button = d.getElementById("sound"), shown = () => [...button.querySelectorAll("[data-sound]")].filter((s) => !s.hidden).map((s) => s.textContent).join();
 check("the switch says that it is on", shown() === "新訊息音效：開" && button.querySelector(".i-sound"), shown());
+check("a small icon, with its name for a screen reader and a mouse", [...button.querySelectorAll("[data-sound]")].every((x) => x.classList.contains("sr")) && button.title === "新訊息音效：開" && button.classList.contains("icon-btn"), button.title);
 button.click(); later += 5500; ring();
 check("switched off: it says so and stays quiet", shown() === "新訊息音效：關" && !!button.querySelector(".i-mute") && started === 2, shown());
-check("and is remembered on this device", localStorage.getItem("botdle.sound") === "off");
+check("and is remembered on this device", localStorage.getItem("botdle.sound") === "off" && button.title === "新訊息音效：關");
 button.click();
 check("switched on: you hear it at once", started === 3 && localStorage.getItem("botdle.sound") === null, started);
 state = "suspended"; later += 5500; ring(); await wait(5);
