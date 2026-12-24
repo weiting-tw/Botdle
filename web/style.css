@@ -127,7 +127,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .face.e2 i { width: calc(var(--s) * .17); height: calc(var(--s) * .17); border-radius: 25%; }
 .face.e3 i { width: calc(var(--s) * .11); height: calc(var(--s) * .32); }
 .f4:not(.asleep) i { background: var(--ink); }
-.face.asleep { --c: #a5a6ad; }
+.face.asleep { --c: #6c6e7c; }
 .face.asleep i { width: calc(var(--s) * .2); height: calc(var(--s) * .06); }
 .face .dot { position: absolute; right: -3px; bottom: -3px; width: calc(var(--s) * .22 + 5px); height: calc(var(--s) * .22 + 5px); border: 2.5px solid var(--ring, var(--paper)); border-radius: 99px; background: var(--idle); }
 .face .dot.ok { background: #27a35a; } .face .dot.warn { background: var(--busy); } .face .dot.bad { background: #d43a2f; }
@@ -149,14 +149,29 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channel-faces .face.first + .first { margin-left: -6px; box-shadow: 0 0 0 2px var(--paper); } .typing-faces .first + .first { margin-left: -9px; box-shadow: 0 0 0 2px var(--paper); } /* and overlap */
 .face.think { --ex: 5px; --ey: -5px; }
 /* Large, and alone: there is room to see it breathe in its sleep. */
-.bot-hero .face.asleep > svg, .empty .face.asleep > svg { animation: asleep 4s ease-in-out infinite; transform-origin: 50% 100%; }
-.bot-hero .face.asleep::after { content: "z"; position: absolute; right: -6px; top: -8px; color: var(--muted); font-size: 15px; font-weight: 700; line-height: 1; animation: zzz 4s ease-out infinite; }
+.bot-hero .face.asleep > svg, .empty .face.asleep > svg { animation: asleep 3s ease-in-out var(--zz, 0ms) infinite; transform-origin: 50% 100%; }
 @keyframes asleep { 50% { transform: scale(1.02, .965); } }
-@keyframes zzz { 0%, 20% { translate: -6px 8px; opacity: 0; } 45% { opacity: .9; } 80%, 100% { translate: 5px -6px; opacity: 0; } }
 /* Someone's own picture instead: the same shape and size, no eyes or antenna. White shows through where it is see-through. */
 .face.own { background: #fff; } .face.own::before { content: none; }
 .face.own > img, .face.own > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 32%; outline: 1px solid rgba(25, 26, 46, .12); outline-offset: -1px; }
-.face.own.asleep > img { filter: grayscale(1); opacity: .55; }
+.face.own.asleep { background: var(--c); } .face.own.asleep > img { filter: grayscale(1) brightness(.75); opacity: .65; }
+/* Asleep: switched off. Heavy closed eyes, no dot, and three z that rise, each one
+   larger. Without animation all three stay in sight. */
+.face.asleep .fa-shut { stroke-width: 9.5; } .asleep .fa-mask { fill: #b4b5bf; }
+.face.asleep .dot { display: none; }
+.face .zzz { position: absolute; z-index: 1; right: calc(var(--s) * -.2); top: calc(var(--s) * -.2); width: calc(var(--s) * .62); height: calc(var(--s) * .55); color: #7d7f9c; text-shadow: 1px 0 var(--ring, var(--paper)), -1px 0 var(--ring, var(--paper)), 0 1px var(--ring, var(--paper)), 0 -1px var(--ring, var(--paper)); pointer-events: none; } /* outlined: the first ones lie over the head */
+.face .zzz b { position: absolute; left: 0; bottom: 0; font: 800 max(7px, calc(var(--s) * .2))/1 system-ui, sans-serif; margin: 0; animation: zzz 3s linear var(--zz, 0ms) infinite; }
+.face .zzz b::before { content: "z"; }
+.face .zzz b:nth-child(2) { left: 30%; bottom: 30%; font-size: max(9px, calc(var(--s) * .27)); animation-delay: calc(var(--zz, 0ms) - 2000ms); }
+.face .zzz b:nth-child(3) { left: 63%; bottom: 62%; font-size: max(11px, calc(var(--s) * .36)); animation-delay: calc(var(--zz, 0ms) - 1000ms); }
+.face .zzz b:nth-child(3)::before { content: "Z"; }
+#sidebar .face .zzz { color: #b9bbd6; } #mention-chips .zzz { display: none; } /* too small there */
+@keyframes zzz { 0% { translate: -2px 3px; opacity: 0; } 25%, 70% { opacity: 1; } 100% { translate: 3px -4px; opacity: 0; } }
+/* Busy: the dot grows into a capsule with three small dots that hop. */
+.face.busy .dot { z-index: 1; right: -6px; width: calc(var(--s) * .5 + 8px); display: flex; align-items: center; justify-content: center; gap: max(1.5px, calc(var(--s) * .04)); }
+.face .dot b { flex: none; width: max(2.5px, calc(var(--s) * .08)); height: max(2.5px, calc(var(--s) * .08)); border-radius: 99px; background: #fff; animation: hopdot 1.5s ease-in-out var(--zz, 0ms) infinite; }
+.face .dot b:nth-child(2) { animation-delay: calc(var(--zz, 0ms) - 1350ms); } .face .dot b:nth-child(3) { animation-delay: calc(var(--zz, 0ms) - 1200ms); }
+@keyframes hopdot { 30% { translate: 0 -1.5px; } 60% { translate: 0 0; } }
 .person { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 99px; background: #d8dae1; font-weight: 650; }
 
 /* ---- sign in ---- */
@@ -201,7 +216,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #side-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 16px; scrollbar-color: #4a4c70 transparent; }
 .side-list { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .side-list h2 { flex: 1; min-width: 0; margin: 0; }
-.fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 10px 0 12px; font-size: 13px; font-weight: 550; text-align: left; border-radius: 10px; }
+.fold { display: flex; align-items: center; gap: 8px; width: 100%; white-space: nowrap; min-height: 44px; padding: 0 10px 0 12px; font-size: 13px; font-weight: 550; text-align: left; border-radius: 10px; }
 #side-scroll .fold { color: var(--on-ink-2); }
 .fold-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 450; }
 .fold-note .bad { color: #ffaea5; }
@@ -216,15 +231,24 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channels .active button span:first-child { color: var(--accent); }
 #channels .active :focus-visible { outline-color: var(--accent); }
 #channels .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A channel just made: its row slides in, then lights up once. --in is how long ago, below zero. */
+#channels li.arriving { overflow: hidden; animation: row-in .42s ease-out var(--in) backwards; }
+#channels li.arriving button { animation: row-lit .6s ease-out calc(var(--in) + .42s); }
+@keyframes row-in { from { max-height: 0; translate: -24px 0; opacity: 0; } to { max-height: 48px; } }
+@keyframes row-lit { from { background: #aab4ff; color: var(--ink); } }
 .bot button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px 8px 10px; text-align: left; border-radius: 10px; }
 .bot .bot-text { flex: 1; min-width: 0; line-height: 1.35; }
 .bot .bot-head { display: flex; align-items: center; gap: 8px; }
 .bot .bot-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot .bot-sub { display: block; font-size: 13px; font-weight: 400; color: var(--on-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot .bot-sub.bad { color: #ffaea5; } .bot .bot-sub.warn { color: #ffd079; }
+.bot.off .bot-head b { color: #9092b0; font-weight: 450; } .bot.off .bot-sub { color: #9092b0; }
 #sidebar .pill { background: var(--ink-2); color: var(--on-ink-2); font-size: 12px; flex: none; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-ink-2); font-size: 14px; }
-#side-scroll .side-add { height: 44px; color: #aab4ff; border-radius: 10px; }
+#side-scroll .side-add { display: flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 44px; padding: 0 12px; font-size: 13px; font-weight: 600; white-space: nowrap; color: #d5d9ff; border-radius: 10px; }
+#sidebar .side-list .side-add { border-block: 5px solid transparent; border-radius: 14px; background: #34366a; background-clip: padding-box; } #sidebar .side-list .side-add:hover { background-color: #42458a; }
+.side-add .i { width: 16px; height: 16px; }
+.side-list:has(#bots-fold[aria-expanded="false"]) #add-open { padding: 0; } .side-list:has(#bots-fold[aria-expanded="false"]) #add-open [data-i18n] { display: none; } /* room for how many, and how many in trouble */
 #plan-line { flex: none; padding: 8px 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
 #plan-line button { min-height: 44px; margin: -8px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; }
 #side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
@@ -250,7 +274,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channel-gear { display: flex; align-items: center; gap: 12px; border: 0; padding: 0 10px; flex: none; }
 #channel-faces { display: flex; }
 #channel-faces .face { --s: 26px; margin-left: 2px; }
-#channel-faces .dot { display: none; }
+#channel-faces .dot { display: none; } #channel-faces .face.busy .dot { display: flex; }
 #channel-faces .more { display: none; }
 #plan-note { flex: none; padding: 8px 20px; font-size: 14px; background: var(--warn-soft); }
 #plan-body fieldset { margin: 16px 0; } #plan-body fieldset .help { margin: 6px 0 10px; }
@@ -359,8 +383,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg.found > .text { position: relative; z-index: 2; } /* its line stays above the cover of .msg.cont */
 #messages .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); padding: 24px 8px; }
 #messages .empty .face { --s: 84px; margin-bottom: 8px; }
-#messages .empty b { color: var(--text); font-size: 20px; }
+#messages .empty > b { color: var(--text); font-size: 20px; }
 #messages .empty p { max-width: 22em; }
+/* --breath and --in set the clocks: the row is drawn anew every few seconds. */
+#messages .empty .face:not(.asleep) { animation: breathe 4.2s ease-in-out var(--breath) infinite; }
+#messages .empty.fresh .face:not(.asleep) { animation: pop .4s ease-out var(--in) backwards, breathe 4.2s ease-in-out var(--breath) infinite; }
+#messages .empty.fresh .face.asleep { animation: pop .4s ease-out var(--in) backwards; }
+#messages .empty.fresh > :is(b, p, button) { animation: come .35s ease-out calc(var(--in) + .15s) backwards; }
+#messages .empty.fresh > p { animation-delay: calc(var(--in) + .25s); }
+#messages .empty.fresh > button { animation-delay: calc(var(--in) + .35s); }
+@keyframes pop { from { scale: .4; opacity: 0; } 70% { scale: 1.08; opacity: 1; } }
 /* The first steps: the whole conversation while it is empty, then a strip above it. */
 #guide { flex: none; padding: 6px 8px 14px 28px; border-bottom: 1px solid var(--line); background: var(--mist); }
 #guide.done { background: var(--ok-soft); }
@@ -567,7 +599,19 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .bot-hero { display: flex; align-items: center; gap: 18px; }
 .bot-hero .face { --s: 64px; }
 .bot-hero .pill { margin: 0 6px 4px 0; }
-.bot-hero .hero-acts { flex: none; display: grid; gap: 6px; margin-left: auto; } #bot-body:has(form) .hero-acts { display: none; }
+/* The bot's page: the face in the title row, with room above it for its crown and a hop. */
+#bot-sheet > .sheet-head { gap: 14px; padding-top: 20px; padding-bottom: 8px; }
+#bot-sheet .bot-hero .face { --s: 56px; } #bot-sheet .bot-hero .zzz { top: -4px; } /* the window ends just above */
+.bot-who { flex: 1; min-width: 0; }
+#bot-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; overflow-wrap: anywhere; }
+#bot-state .pill { margin: 0; }
+.hero-acts { display: flex; border: 1px solid var(--line); border-radius: 14px; } /* no overflow: hidden: as a row of this grid it would lose its height */
+.hero-acts button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px; border: 0; border-radius: 0; font-size: 14px; line-height: 1.25; }
+.hero-acts button + button { border-left: 1px solid var(--line); } .hero-acts button:first-child { border-radius: 13px 0 0 13px; } .hero-acts button:last-child { border-radius: 0 13px 13px 0; } .hero-acts button:only-child { border-radius: 13px; } .hero-acts button:focus-visible { outline-offset: -3px; }
+#bot-body:has(form) .hero-acts { display: none; }
+.fix.quiet { background: var(--mist); }
+.danger-zone { justify-items: start; } .danger-zone h3 { color: var(--muted); font-size: 13px; }
+.danger-zone button { padding: 0; border: 0; background: none; font-size: 13px; text-decoration: underline; }
 /* Another face for a bot: the face, the parts to choose from, and what each would make of it. */
 #bot-body:has(.dress) > :not(.dress) { display: none; }
 .dress { display: grid; gap: 14px; } .dress p { margin: 0; }
@@ -601,6 +645,7 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 .member { display: flex; align-items: center; gap: 12px; min-height: 56px; }
 .member .bot-text { flex: 1; min-width: 0; line-height: 1.35; }
 .member .bot-text span { display: block; font-size: 13px; color: var(--muted); }
+.member:has(.face.asleep) b { color: var(--muted); }
 #channel-brief { display: grid; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--line); } #channel-brief:empty { display: none; }
 #channel-brief button { justify-self: start; } #channel-brief p { margin: 0; } #channel-brief label { display: grid; gap: 6px; }
 .member-more { display: grid; gap: 6px; margin: 0 0 12px 52px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }

@@ -2,8 +2,8 @@
 // it and pass a note on. app.js loads this only when that page is shown, and
 // never when the reader asked for less motion; without it the bots stand still.
 
-import { t } from "./i18n.js?v=85";
-import { turn, ahead, blink as shut, hop as jump } from "./faces.js?v=85";
+import { t } from "./i18n.js?v=95";
+import { turn, ahead, blink as shut, hop as jump } from "./faces.js?v=95";
 
 // Everything they say, by its key in locales/. `to` is the first one of these that is on screen.
 const SCENES = [
