@@ -48,13 +48,13 @@ const UA = {
 const logged = [];
 for (const k of ["log", "error", "warn", "info", "debug"]) { const real = console[k]; console[k] = (...a) => { logged.push(a.map((x) => x?.stack ?? String(x)).join(" ")); if (k === "log") real(...a); }; }
 let w, d, $, verify, served, sent;
-async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false } = {}) {
+async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false, page = html } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-phone-"));
   fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
   for (const f of ["i18n.js", "faces.js", "phone.js"]) fs.cpSync(dir + f, path.join(tmp, f));
   fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-  w = new JSDOM(html, { url: HOME, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);
+  w = new JSDOM(page, { url: HOME, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
   for (const [k, v] of Object.entries({ "botdle.lang": "zh-Hant", ...kept })) w.localStorage.setItem(k, v);
@@ -63,7 +63,7 @@ async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = 
   globalThis.localStorage = blocked ? new Proxy({}, { get() { throw new Error("storage is blocked"); } }) : w.localStorage;
   globalThis.matchMedia = (q) => ({ matches: app === "standalone" && q.includes("display-mode: standalone"), addEventListener() {} });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: ua, platform: "", maxTouchPoints: touch, standalone: app === "ios" || undefined, language: "zh-TW", languages: ["zh-TW"] } });
-  verify = []; sent = []; served = html;
+  verify = []; sent = []; served = page;
   globalThis.__mock = { answer: { error: null }, createClient: () => ({ auth: {
     onAuthStateChange: (cb) => cb("INITIAL_SESSION", null), signOut: async () => {},
     signInWithOtp: async (o) => { sent.push(o); return {}; }, verifyOtp: async (o) => { verify.push(o); return globalThis.__mock.answer; } } }) };
@@ -111,6 +111,8 @@ await back(); check("back in the app, nothing new: no note", $("update-note").hi
 served = null; await back(); check("no connection: no note and no error", $("update-note").hidden);
 served = newer; await back(); check("a newer page is out: it says so", !$("update-note").hidden && $("update-note").textContent.includes("更新"));
 await open(); served = newer; await back(); check("a browser has its own reload button: no note", $("update-note").hidden);
+await open({ app: "ios", page: fs.readFileSync(dir + "index.html", "utf8") }); await back();
+check("web/ opened as it is, with no number: no note and no error", $("update-note").hidden);
 
 // --- signing in with a pasted link
 const paste = async (text) => { $("login-link").value = text; $("login-paste").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-paste-msg").textContent; };
