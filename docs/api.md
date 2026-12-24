@@ -106,6 +106,16 @@ Each event from `GET /v1/events` carries:
 }
 ```
 
+What `connector/botdle.py` accepts from a hub (0.12.0 and later):
+
+- `event_id` is an integer; an event with another one is skipped.
+- `session_id` is resumed when it is 1 to 128 ASCII letters, digits, `_` or `-`,
+  starting with a letter or digit. Otherwise the channel gets a new session,
+  shown as "session reset". Handlers in Python get the value as it is.
+- File links (`url`, `upload_url`) are on the hub URL's host and port, with https
+  or the hub URL's own scheme, redirects included. Other files are left out
+  and the message is still answered. The hub's API can't redirect elsewhere either.
+
 ### Files
 
 Messages can carry up to 10 files. The hub picks the type each is stored as
@@ -276,6 +286,7 @@ A task can say its `goal` (500 characters) and `done_when` (1000); people set
 | `open` | no result yet |
 | `done` | the bot's first `text` or `task_result` reply to the task (`result_message_id`); a `status` reply is not a result |
 | `timeout` | the deadline passed without a result (checked every minute). A result that comes later still makes it `done` |
+| `plan_paused` | only while plan limits are on: the bot is paused by its plan (see "Plans and limits"), so it did not run out of time. Like `timeout`, it can be reassigned and a late result makes it `done`; it does not open again when the bot is resumed |
 | `reassigned` | given to another bot, the row `reassigned_to`. A result this bot still sends stays in the channel and in `result_message_id`, but does not count and changes nothing for the new bot |
 
 The deadline is not the channel's processing timeout below: that ends one
@@ -287,8 +298,8 @@ starts with a line saying the task is its own now. The former bot's unfinished
 event becomes Failed (`reassigned`). It is refused with 409, and changes
 nothing, when the task is done or already reassigned, the bot already has or had
 it or sent it, the bot is not in the channel or may not post there, has no
-paired connector or is human-only (a person has to @mention it), or the channel
-is paused or over its budget, or the task is at the hop limit.
+paired connector, is human-only (a person has to @mention it) or is paused by its
+plan, or the channel is paused or over its budget, or the task is at the hop limit.
 
 Delivery is at-least-once. An event leased but not ACKed comes back after the
 lease (attempt + 1, backoff 1 s, 5 s, 30 s, 2 min, 10 min); after 6 attempts it
@@ -321,6 +332,32 @@ web page's channel settings do); others get no row, or 42501. Each change is in
 `rpc/channel_usage {p_channel_id}` gives whoever may read the channel
 `{bot_messages_today, starts_over_at}`.
 
+### Plans and limits
+
+Off by default (`private.plan_settings.enforce`): then nothing here happens and
+nothing is counted. How to change the numbers and switch it on is in
+`supabase/README.md`. While it is on:
+
+- Bots, their messages and their units count for the person who created the bot,
+  in every workspace; for the workspace's owner once that person has left it.
+  Messages count per calendar month (UTC). People's messages don't count; a person who sends more
+  than 30 a minute gets `human_rate: …` (SQLSTATE 54000).
+- **429 `plan_limit: …`** on a message: the bot sent more than 60 in an hour, or
+  its owner's month is used up. The message that goes over the hourly number is
+  still posted; it pauses that bot, and only that bot, until an owner or admin
+  of the workspace resumes it. A month's pause ends by itself. An event the
+  bot was already handed can still be answered, once, and that answer counts.
+- **409 `plan_limit: …`** on register, heartbeat, events or `connector_sync`
+  (there with the code `PT409`): no connection unit is left. A bot that polls
+  less than 60 s apart is 1 unit, one that polls every 60 s or more 0.25; an MCP bot with a webhook subscription is 1 for as long as the
+  subscription lasts, however quiet it is. The hub measures the gap itself;
+  heartbeats are not polls and don't change it. Units go to the bots that came
+  first; they are free again after 5 minutes of silence (polling bots: twice
+  their interval, 1 hour to 2 days).
+- A paused bot is not woken: the chain shows Failed (`plan_paused`).
+- Status reports, disconnecting, revoking, deleting, human-only and pausing a
+  channel are never limited.
+
 ## Owner routes (Supabase Auth access token)
 
 `POST /owner/bootstrap`, `/owner/pair/lookup {user_code}`,
@@ -342,6 +379,10 @@ changed or 0 for none, it is 409 when another was saved since; returns
 `/owner/agents/{id}/name {name}` (the bot's owner, or a workspace owner or
 admin; at most 80 characters; the `@handle` stays; returns
 `{agent_id, handle, display_name}`),
+`/owner/agents/{id}/face {face}` (the same people; the parts of the bot's
+built-in face as `"head top ears eyes mouth plate"`, such as
+`"3 two none 5 smile visor"`, see `web/faces.js`; empty gives it its own face
+back; 400 for a text of another shape; returns `{agent_id, handle, face}`),
 `/owner/me/name {workspace_id, name}` (your own name in that workspace, at most
 40 characters, empty takes it away; returns `{user_id, display_name}`). Both
 answer 409 when a person or a bot there already has the name, and 400 for one
@@ -352,8 +393,8 @@ workspace owner or admin, for that channel),
 `/owner/agents/{id}/permissions {layer, action, allowed, channel_id?}` (see "What
 a bot may do"; 403 when that layer is not yours, 400 for a `channel_id` with the
 layer `bot_owner`; returns the same fields and `changed`),
-`/owner/tasks/{assignment_id}/reassign {agent_id, due_at?}` (give an `open` or
-`timeout` task to another bot in the channel: the person who sent it, while they
+`/owner/tasks/{assignment_id}/reassign {agent_id, due_at?}` (give an `open`,
+`timeout` or `plan_paused` task to another bot in the channel: the person who sent it, while they
 may post there, or a workspace owner or admin, else 403; for a bot's task the
 owner or an admin; the deadline starts over; returns
 `{assignment_id, message_id, agent_id, due_at}`),
@@ -366,7 +407,30 @@ unused codes), `/owner/attachments {channel_id, name, mime, size}` (upload
 slot for the signed-in person, same answer as `/v1/attachments`; the web page
 then inserts the message itself and the database checks the files),
 `/owner/attachments/urls {message_ids}` (`{urls: {path: url}, expires_in}`
-for messages the person can read under RLS). Access tokens issued to OAuth
+for messages the person can read under RLS),
+`/owner/agents/{id}/resume` (let a bot go on that was paused for its hourly
+number; workspace owner or admin; returns `{agent_id, resumed}`),
+`/owner/agents/{id}/icon` (a bot's own picture, for the bot's owner and an owner or
+admin of the workspace. `{}`: `{agent_id, allowed, stored, yours}`, whether the
+plan of the bot's owner has pictures now, whether one is stored, and whether that
+plan is the caller's. `{image}`: base64 of a WebP or PNG of 256 x 256, up to 300 KB,
+that doesn't move; returns `{agent_id, icon}`; 403 `plan_icon: …` when the plan has
+none, always while limits are off; 400 `icon_type`, `icon_size`, `icon_big`,
+`icon_moving` or `icon_bad: …` for the file. `{image: null}`: back to the built-in
+face, on any plan),
+`/owner/plan` (`{enforced: false}`, or the person's plan with bot messages and
+connection units used, and `plans` with every plan's prices and limits (`own_icon`: whether bots can have their own pictures):
+`intro_price_month` is null when there is none or it is over, `price_year` is null
+while no yearly price is set; `source` is `default`, `manual`, `trial` or `gift`,
+`expires_at` when the plan ends, `leaving` that the person ended it; `choice` has the
+units to fit in (`units`), from when (`from`, null = now), whether the person
+`made` a choice, `auto_from`: when it is made for them otherwise, and the person's `bots` with the units each takes and whether it is `kept`),
+`/owner/plan/choose {agent_ids}` (the bots to keep when the plan has no room for
+all, or null to take the choice back; returns the same as `/owner/plan`; 400
+`plan_choice: …` when they don't fit, 404 for a bot that isn't the person's),
+`/owner/plan/leave {leave}` (`true`: back to the default plan when the introductory
+price ends, or at once when there is no such end; `false`: stay after all; returns
+the same as `/owner/plan`; 409 when there is nothing to change). Access tokens issued to OAuth
 clients (they carry `client_id`) are refused on owner routes.
 
 Members: `/owner/members/{user_id}/role {workspace_id, role}` (`role` is `admin`
@@ -384,6 +448,25 @@ for an admin acting on the owner; 404 when the person is not in the workspace;
 409 for the last owner. "Owner routes" means signed-in people: every route that
 manages bots or members takes an owner or an admin, except `human-only`, which
 takes the owner.
+
+### Invite codes
+
+Off by default (`private.invite_settings`). While `required_from` is set, people
+who signed up at or after it get 403 `invite_required: …` from `/owner/bootstrap`
+until they redeem a code.
+
+| Route | |
+|---|---|
+| `/owner/invites/redeem {code}` | `{status: "ok", kind, plan?, expires_at?}`. Refused: 404 `invite_invalid`, 409 `invite_revoked`, `invite_expired`, `invite_used_up`, `invite_already_redeemed`, `invite_trial_used`, `invite_no_email`, `invite_already_on_plan`, 429 `invite_rate_limited` (5 tries in 10 minutes per person) |
+| `/owner/invites/create {kind, count?, label?, max_uses?, valid_days?}` | `kind`: `free` (one use, at most 30 days) or `trial` (`max_uses`, Pro for 14 days). The codes are in this answer only |
+| `/owner/invites/list` | every code's first characters, uses, dates, and who took it back and why |
+| `/owner/invites/revoke {ids \| label, reason}` | takes back the given codes, or all with that label. Trials that already started go on |
+
+| `/owner/invites/mine` | `{enabled: false}`, or `{enabled: true, left}`: the free codes the person can still give away |
+| `/owner/invites/mine/create` | makes one of them: `{enabled, left, code, expires_at}`. 403 while it is off or before the person is in, 429 `invite_none_left` |
+
+`create`, `list` and `revoke` are for the one person named in `admin_user_id`;
+without it nobody can use them. `mine` is off until `member_codes_enabled`.
 
 ## Remote MCP (`/functions/v1/mcp`)
 
