@@ -1,0 +1,470 @@
+// The pages in a real browser, with the real supabase-js, PDF.js and Content-Security-Policy.
+// What the CSP refuses shows only in a browser's console, so this walks through everything and watches it.
+//   cd web/tests && npm install playwright && npx playwright install && node browser.mjs [chromium|firefox|webkit]
+// Nothing leaves this computer: the project of config.js is answered from the sample data here, any other
+// address is refused and fails the test, and what gets past that ends at a proxy that lets nothing through.
+// Set SHOTS to a directory to keep pictures of the page.
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
+import * as playwright from "playwright";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
+
+const engine = process.argv[2] ?? "chromium";
+const results = [];
+const check = (name, ok, detail) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${typeof detail === "string" ? detail : JSON.stringify(detail) ?? ""}`}`); };
+const until = async (f, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) { const v = await f(); if (v) return v; } return null; };
+
+// ---- the site, as GitHub Pages serves it ----
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
+  ".webp": "image/webp", ".ico": "image/x-icon", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
+const site = { root: fileURLToPath(new URL("..", import.meta.url)), seen: [], missing: [], change: (path, body) => body };
+const server = createServer((req, res) => {
+  const { pathname } = new URL(req.url, "http://x"), path = normalize(decodeURIComponent(pathname)).replace(/\/$/, "/index.html");
+  site.seen.push(req.url);
+  try {
+    if (!path.startsWith("/Botdle/")) throw new Error("not the site");
+    const body = site.change(path.slice(8), readFileSync(join(site.root, path.slice(8))));
+    res.writeHead(200, { "Content-Type": TYPES[extname(path)] ?? "application/octet-stream", "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=600" }).end(body);
+  } catch { site.missing.push(req.url); res.writeHead(404).end(); }
+});
+await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+const origin = `http://127.0.0.1:${server.address().port}`, home = `${origin}/Botdle/`;
+const tried = []; // the hosts a browser asked the proxy for
+const proxy = createServer((req, res) => { tried.push(new URL(req.url).host); res.writeHead(502).end(); });
+proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", () => {}); socket.end("HTTP/1.1 502 no\r\n\r\n"); });
+await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
+
+// ---- sample files ----
+function png(w, h) { // a colour gradient
+  const raw = Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.from([0, ...Array.from({ length: w }, (_, x) => [x * 255 / w, y * 255 / h, 160]).flat()])));
+  const size = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  const chunk = (type, data) => { const d = Buffer.concat([Buffer.from(type), data]); return Buffer.concat([size(data.length), d, size(crc32(d))]); };
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", Buffer.concat([size(w), size(h), Buffer.from([8, 2, 0, 0, 0])])), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+function wav() { // half a second of a tone
+  const b = Buffer.alloc(4044, 128); b.write("RIFF"); b.writeUInt32LE(4036, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(4000, 40);
+  for (let i = 44; i < b.length; i++) b[i] = 128 + 60 * Math.sin(i / 3);
+  return b;
+}
+// Chinese in a font that is not in the file (needs a character map), Helvetica and Symbol (PDF.js brings its own), and a red JPEG 2000 picture (WebAssembly).
+function pdf() {
+  const text = "BT /F1 24 Tf 20 110 Td <4E2D6587> Tj ET BT /F2 24 Tf 20 70 Td (Hello) Tj ET BT /F3 24 Tf 20 30 Td (abc) Tj ET q 60 0 0 60 130 20 cm /I Do Q";
+  const jp2 = Buffer.from("AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAAAtanAyaAAAABZpaGRyAAAAEAAAABAAAwcHAAAAAAAPY29scgEAAAAAABAAAACnanAyY/9P/1EALwAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAwcBAQcBAQcBAf9SAAwAAAABAQEEBAAB/1wAB0BASEhQ/2QAJQABQ3JlYXRlZCBieSBPcGVuSlBFRyB2ZXJzaW9uIDIuNS40/5AACgAAAAAALAAB/5PPpDARUFSjblKA33hwFABcr4b2+AAAAADCQj+AgID/2Q==", "base64").toString("latin1");
+  const parts = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 150]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 7 0 R/F3 8 0 R>>/XObject<</I 9 0 R>>>>>>", `<</Length ${text.length}>>stream\n${text}\nendstream`,
+    "<</Type/Font/Subtype/Type0/BaseFont/MSung-Light/Encoding/UniCNS-UCS2-H/DescendantFonts[6 0 R]>>",
+    "<</Type/Font/Subtype/CIDFontType0/BaseFont/MSung-Light/CIDSystemInfo<</Registry(Adobe)/Ordering(CNS1)/Supplement 0>>/DW 1000/FontDescriptor 10 0 R>>",
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>", "<</Type/Font/Subtype/Type1/BaseFont/Symbol>>",
+    `<</Type/XObject/Subtype/Image/Width 16/Height 16/Filter/JPXDecode/Length ${jp2.length}>>stream\n${jp2}\nendstream`,
+    "<</Type/FontDescriptor/FontName/MSung-Light/Flags 4/FontBBox[0 -200 1000 900]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80>>"];
+  return Buffer.from(`%PDF-1.4\n${parts.map((p, i) => `${i + 1} 0 obj${p}\nendobj\n`).join("")}trailer<</Root 1 0 R>>`, "latin1");
+}
+const office = (ext) => readFileSync(new URL(`fixtures/sample.${ext}`, import.meta.url));
+const OFFICE = "application/octet-stream";
+const FILES = Object.fromEntries([
+  ["photo.png", "image/png", png(640, 400)], ["second.png", "image/png", png(300, 500)], ["tone.wav", "audio/wav", wav()],
+  ["film.webm", "video/webm", Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAASsEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggEiTbuMU6uEHFO7a1OsggSW7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiECPQAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhDuaygDgkLCBILqBIJqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn0HNzzWPAi2PFiAAAAAAAAAABZ8iYRaOHRU5DT0RFUkSHi0xhdmMgbGlidnB4Z8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMS4wMDAwMDAwMDAAH0O2dUMZ54EAo0MTgQAAgFAWAJ0BKiAAIAAABwiFhYiZhIgCAgJ1uiTBvi/4A/rNzDOzfYH9K8oJ4T/gP4KboD/R/wB4AP8B/jH9s/wHv/9ID+kXqefwHrAf0B9ID9q/gB/Tz+7e4f/Hf49dq3yD8Ev2x6af0X/WbLkPIPxi/bH/HbwD6gf4b+I/5R5gH+N/iX+M3oA8SN+QHqQcJT/Aedh+V/k1/QOsE/Q/+qfk1/VfkB6i/9HPbHPYi95Z248pPjA2Pn8597FBoMDA/v//E40npEqerrJGjbErECf6NPDHCFcW5VFf//5zEB/oj7hV7AF7h9qW3EU0kLG9wG4JrU6ohn4uv1IqvfoQ8prpMgAfhoz7v3if6hA1bTW7I6x//8u6/S9gt6SgtaUY7rgzGfyD9kcMEccFYUa/G5v9kH/6FFfZNa1VCVMvZaHC8cit9+F9rQ2jZIX8weijKCNVl2tHEd4fuj//tMPNDDOv613RkCvVX+UQNCb5GX30tIwm5AlNMM+IdAAYpCOHLHHwJf6NzlwHGtg+ZGRzP8s6a/TNaFewSCpgcJ3mfbTmpIK3Cuvennmu7pn+sF27e6cpRkV95koHBWy9KdiZ/sBcFWyIQLN9s0d8ZF1OG7qT090r4q9D3J8SPvB4UY3MGZzEJqOkezjI9yjHFxv7FLOLTb1NbwNV19Dkd1zEStOzndj5DOjDw3dOYJoYqXLzrKUVuRpHKgefHRL8DEz+FVIh1SY6289XLj3bb3o/9h3TcP/8sKnlqiS+x2DcXJVf9lllpMfyJdKQk4cd/RYra7EXQK1fnPLobxIpi1oBJsq4IlbilSuGvJ8nWO78PLp3+lwWJKFdP/1UrVlcd9e/u5UYmTIWCS+YpOgya54g79bIghH4FLKjlMgaSlFnpZc+zikrTzS5MqzhYbgA4zO2zGlfvTHc+0f+lpSf0TTS6pVH4RL/7KJ45n/59UFdFYPJbLeL7CcwvvqlIxLGsX0YATxUd/BMMWSo85X1H3LHW1I1lwq9ct1INdJ5bivSrT+wG8arcBB0h9jNtsF2QzFP8lSOABxTu2uRu4+zgQC3iveBAfGCAXfwgQM=", "base64")],
+  ["paper.pdf", "application/pdf", pdf()], ["plan.csv", "text/plain", Buffer.from("時間,地點\n09:30,科博館\n")], ["notes.txt", "text/plain", Buffer.from("第一行\n<b>not bold</b>\n")],
+  ["a.docx", OFFICE, office("docx")], ["b.xlsx", OFFICE, office("xlsx")], ["c.pptx", OFFICE, office("pptx")], ["bot.png", "image/png", png(256, 256)],
+].map(([name, mime, body]) => [name, { name, mime, body }]));
+const pick = (...names) => names.map((name) => ({ name, mimeType: FILES[name].mime, buffer: FILES[name].body }));
+
+// ---- the project of config.js, played here ----
+const U = "u1", WS = "ws1", CH = "c-general", iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
+const user = { id: U, aud: "authenticated", role: "authenticated", email: "demo@example.com", app_metadata: {}, user_metadata: {}, identities: [], created_at: iso(90000) };
+const b64 = (x) => Buffer.from(JSON.stringify(x)).toString("base64url"), expires_at = Math.floor(Date.now() / 1000) + 3600;
+const token = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: U, role: "authenticated", exp: expires_at })}.c2FtcGxl`;
+const session = { access_token: token, token_type: "bearer", expires_in: 3600, expires_at, refresh_token: "sample", user };
+const TEXT = "排好了，**三個**都在室內，用 `make plan` 重排：\n- 上午\n  - 科博館\n    - 恐龍廳\n\n| 時間 | 地點 |\n| --- | --- |\n| 09:30 | 科博館 |";
+function project() {
+  const said = (id, ago, body, files = []) => ({ id, workspace_id: WS, channel_id: CH, type: "text", hop: 1, sender_kind: "agent", sender_agent_id: "a1", body, created_at: iso(ago),
+    attachments: files.map((name) => ({ path: `ws1/c/${name}`, name, mime: FILES[name].mime, size: FILES[name].body.length })) });
+  const bot = (id, handle, display_name, icon = null) => ({ id, handle, display_name, icon, workspace_id: WS, human_only: false, created_at: iso(40000), created_by: U });
+  const conn = (id, agent_id) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(40000), last_heartbeat_at: iso(3), last_poll_at: iso(3), observed_poll_interval_seconds: 10 });
+  return { calls: [], sockets: [], tables: {
+    channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null }],
+    agents: [bot("a1", "scout", "Scout", "ws1/a1/bot.png"), bot("a2", "coder", "Coder")], connectors: [conn("k1", "a1"), conn("k2", "a2")],
+    channel_members: ["a1", "a2"].map((agent_id) => ({ id: `g-${agent_id}`, kind: "agent", agent_id, channel_id: CH, workspace_id: WS, permission: "post" })),
+    workspace_members: [{ user_id: U, workspace_id: WS, role: "owner", display_name: "小安" }],
+    messages: [said("m1", 300, TEXT), said("m2", 200, "檔案", ["paper.pdf", "a.docx", "b.xlsx", "c.pptx", "plan.csv"]), said("m3", 100, "影音", ["film.webm", "tone.wav"]), said("m4", 90, "照片", ["photo.png", "second.png"])],
+  } };
+}
+const PLAN = { enforced: true, plan: "pro", source: "manual", expires_at: null, choice: { plan: "pro", units: 10, bots: [] }, bot_messages: { used: 0, limit: 1 }, light_per_bot: 4,
+  plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, bots: 10, bot_messages_per_month: 30000, own_icon: true }] };
+const HUB = {
+  "/owner/bootstrap": () => ({ workspace: { id: WS, name: "我的工作區", owner_id: U } }), "/owner/plan": () => PLAN,
+  "/owner/attachments/urls": (b, p) => ({ expires_in: 3600, urls: Object.fromEntries(p.tables.messages.filter((m) => b.message_ids.includes(m.id)).flatMap((m) => m.attachments).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path}?token=sample`])) }),
+  "/owner/attachments": (b) => ({ path: `ws1/c/${b.name}`, token: "uptoken", attachment: { path: `ws1/c/${b.name}`, name: b.name, mime: FILES[b.name].mime, size: b.size } }),
+  "/owner/agents/a2/icon": (b, p) => b.image ? { icon: p.tables.agents[1].icon = "ws1/a2/new.png" } : { allowed: true, yours: true, stored: false },
+  "/owner/agents/a2/face": (b, p) => { p.tables.agents[1].face = b.face; return { face: b.face }; },
+};
+function answer(p, req) { // -> [status, body, headers]
+  const url = new URL(req.url()), path = url.pathname, method = req.method();
+  const file = (name, headers) => { // a video or a recording is read in pieces
+    const { mime, body } = FILES[name], [, from, to] = /bytes=(\d+)-(\d*)/.exec(req.headers().range ?? "") ?? [];
+    const end = Math.min(Number(to || body.length), body.length - 1), all = { "Content-Type": mime, "Accept-Ranges": "bytes", ...headers };
+    return from ? [206, body.subarray(Number(from), end + 1), { ...all, "Content-Range": `bytes ${from}-${end}/${body.length}` }] : [200, body, all];
+  };
+  if (path.startsWith("/functions/v1/api/")) return [200, HUB[path.slice(17)]?.(req.postDataJSON() ?? {}, p) ?? {}];
+  if (path === "/auth/v1/otp") return [200, {}];
+  if (path === "/auth/v1/user") return [200, user];
+  if (path === "/auth/v1/verify" || path === "/auth/v1/token") return [200, session];
+  if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
+  if (path.startsWith("/storage/v1/object/upload/sign/")) return [200, { Key: "attachments/x" }];
+  if (path.startsWith("/storage/v1/object/sign/attachments/")) return file(path.split("/").pop(), url.searchParams.has("download") && { "Content-Disposition": `attachment; filename="${url.searchParams.get("download")}"` });
+  if (path === "/storage/v1/object/bot-icons/ws1/a1/bot.png") return file("bot.png");
+  if (path.startsWith("/rest/v1/rpc/")) return [200, []];
+  const table = /^\/rest\/v1\/(\w+)$/.exec(path)?.[1];
+  if (!table) return [404, { message: `nothing here for ${method} ${path}` }];
+  if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
+  let rows = (p.tables[table] ?? []).filter((r) => [...url.searchParams].every(([k, v]) => !(k in r) || !/^(eq|in)\./.test(v) || (v.startsWith("eq.") ? v === `eq.${r[k]}` : v.slice(4, -1).split(",").includes(String(r[k])))));
+  const [by, way] = (url.searchParams.get("order") ?? "").split(".");
+  if (by) rows = rows.toSorted((a, b) => (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1));
+  return [200, rows];
+}
+// A new row in messages: the live connection says so, as Supabase does.
+function arrive(p, row) {
+  p.tables.messages.push(row);
+  for (const s of p.sockets) for (const { topic, ids } of s.joined) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.messages], data: { type: "INSERT", schema: "public", table: "messages", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id: row.id }, errors: null } } });
+}
+function socket(p, ws) {
+  const s = { joined: [], send: (m) => ws.send(JSON.stringify(m)) };
+  p.sockets.push(s);
+  ws.onMessage((text) => {
+    const { topic, event, ref, payload } = JSON.parse(text), reply = (response) => s.send({ topic, ref, event: "phx_reply", payload: { status: "ok", response } });
+    if (event !== "phx_join") return reply({});
+    const changes = payload.config.postgres_changes.map((c, i) => ({ ...c, id: i + 1 }));
+    s.joined.push({ topic, ids: Object.fromEntries(changes.map((c) => [c.table, c.id])) });
+    reply({ postgres_changes: changes });
+  });
+}
+
+// ---- the browser ----
+const browser = await playwright[engine].launch({ proxy: { server: `http://127.0.0.1:${proxy.address().port}`, bypass: "127.0.0.1" } });
+// Not from the page: supabase-js tries for a lock and handles that it is taken, Firefox reports it all the same.
+const NOISE = /^pageerror: .*Navigator LockManager lock .* immediately failed/;
+const REFUSED = "securitypolicyviolation";
+const fakeWorker = [];
+// A person's browser of its own. log: every error and refusal in its pages, frames and workers, but what `fine` matches.
+async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, ...options } = {}) {
+  const p = project(), log = [], strays = [];
+  const context = await browser.newContext({ locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options, storageState: { cookies: [], origins: [{ origin, localStorage: [
+    { name: "botdle.guide.u1", value: "off" }, ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
+  context.setDefaultTimeout(15000);
+  const note = (text) => { if (!fine.test(text) && !(engine === "firefox" && NOISE.test(text))) log.push(text); };
+  context.on("console", (m) => { if (/fake worker/.test(m.text())) fakeWorker.push(m.text()); if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
+  context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
+  await context.addInitScript(([name, standalone]) => {
+    addEventListener(name, (e) => console.error(`${name}: ${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber}`), true);
+    if (!standalone) return;
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q) => q === "(display-mode: standalone)" ? { matches: true } : real(q);
+  }, [REFUSED, app]);
+  await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
+    const req = route.request(), url = req.url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*, authorization, apikey, content-type, x-client-info, x-upsert", "Access-Control-Allow-Methods": "*", "Access-Control-Expose-Headers": "*" };
+    if (url === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: cors, body: 'VERSION = "botdle-py/0.12.0"\n' });
+    if (url.startsWith("https://agent.example/cb") && req.isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: "<title>agent</title>" });
+    if (!url.startsWith(`${SUPABASE_URL}/`)) { strays.push(url); return route.abort(); }
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    p.calls.push(req);
+    const got = answers(p, req);
+    if (!got) return route.abort();
+    const [status, body, headers] = got, raw = typeof body === "string" || Buffer.isBuffer(body);
+    return route.fulfill({ status, headers: { ...cors, "Content-Type": "application/json", ...headers }, body: raw ? body : JSON.stringify(body) });
+  });
+  if (!realSocket) await context.routeWebSocket(/.*/, (ws) => { if (ws.url().startsWith(`${SUPABASE_URL.replace("https", "wss")}/realtime/v1/websocket`)) socket(p, ws); else { strays.push(ws.url()); ws.close(); } });
+  const page = await context.newPage();
+  return { p, page, context, log, strays, $: (...s) => page.locator(...s), call: (method, path) => p.calls.filter((r) => r.method() === method && new URL(r.url()).pathname === path),
+    async close(name) { // the end of every part: nothing refused, no error, no other host
+      await page.waitForTimeout(100);
+      check(`${name}: nothing refused, no error in the console, no other host`, !log.length && !strays.length, [...log, ...strays].join("\n  "));
+      await context.close();
+    } };
+}
+const part = async (name, options, walk) => {
+  const b = await open(options);
+  try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
+  await b.close(name);
+};
+const shot = async ({ page, log }, name) => {
+  if (!process.env.SHOTS) return;
+  await page.waitForTimeout(100);
+  const before = log.length;
+  await page.screenshot({ path: join(process.env.SHOTS, `${engine}-${name}.png`) });
+  await page.waitForTimeout(100);
+  if (engine === "webkit") log.splice(before, 2); // Playwright's own style, refused
+};
+const loaded = (img) => img.evaluate((n) => n.decode().then(() => n.naturalWidth, () => 0));
+const plays = (media) => media.evaluate(async (n) => { n.muted = true; await n.play().catch(() => {}); for (let i = 0; i < 100 && !n.currentTime; i++) await new Promise((r) => setTimeout(r, 50)); return n.duration > 0 && n.currentTime > 0; });
+const enter = async ({ page, $ }) => { await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); }; // idle: what is drawn stays while it is pressed
+// ---- walk ----
+const started = Date.now();
+
+await part("sign-in", { signedIn: false }, async (b) => {
+  const { page, $, call, p } = b;
+  await page.goto(home);
+  await $("#login").waitFor();
+  const pose = () => $("#login-art").evaluate((n) => [...n.querySelectorAll(".bot, .face")].map((x) => x.style.cssText + x.getAnimations().length).join());
+  const before = await pose();
+  check("sign-in: the bots move", await until(async () => await $("#login-art.live").count() && await pose() !== before, 12000));
+  check("sign-in: their faces are drawn", await $("#login-art .face svg").count() === 5);
+  await $("#email").fill("demo@example.com");
+  await $("#login-send").click();
+  await $("#login-msg.ok-text").waitFor();
+  const [otp] = call("POST", "/auth/v1/otp");
+  check("sign-in: the email link is asked for", otp?.postDataJSON().email === "demo@example.com" && otp.headers().apikey === SUPABASE_PUBLISHABLE_KEY && otp.url().includes(encodeURIComponent(home)), otp?.url());
+  await shot(b, "signin");
+  await $("#login-about").click();
+  await page.waitForURL("**/about/");
+  check("sign-in: the about page opens with its pictures", await until(() => page.evaluate(() => { const i = [...document.images].filter((x) => x.src); return i.length > 0 && i.some((x) => x.naturalWidth > 0); })));
+  await page.goto("about:blank");
+  await page.goto(`${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`);
+  await $("#messages .msg").first().waitFor();
+  check("sign-in: the link signs in and is gone from the address", page.url() === home && call("GET", "/auth/v1/user").length, page.url());
+  check("sign-in: the live connection is up", await until(() => p.sockets.some((s) => s.joined.length)));
+});
+
+await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async ({ page, $, call }) => {
+  await page.goto(home);
+  await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+  await $("#login-paste-go").click();
+  await $("#messages .msg").first().waitFor();
+  check("app window: a pasted link signs in", call("POST", "/auth/v1/verify")[0]?.postDataJSON().token_hash === "abc123");
+  const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
+  await back();
+  check("app window: no note while nothing is new", await $("#update-note").isHidden());
+  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, "$19999") : body;
+  try {
+    await back();
+    await $("#update-note").waitFor();
+    site.seen.length = 0;
+    await $("#update-now").click();
+    check("app window: the note of a new version loads it", await until(() => site.seen.includes("/Botdle/app.js?v=9999")), site.seen);
+    await $("#messages .msg").first().waitFor();
+    await back();
+    check("app window: still signed in after that, and the note is gone", await $("#update-note").isHidden());
+  } finally { site.change = (path, body) => body; }
+  // Not favicon.ico: Playwright refuses that name itself.
+  const { icons, link } = await page.evaluate(async () => {
+    const link = document.querySelector("link[rel=manifest]").href, m = await (await fetch(link)).json(), size = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = src; });
+    return { link, icons: await Promise.all([...m.icons.map((i) => new URL(i.src, link).href), ...[...document.querySelectorAll("link[rel*=icon]:not([href$=ico])")].map((l) => l.href)].map(size)) };
+  });
+  check("app window: the manifest and the icons load", link.endsWith("site.webmanifest") && icons.length === 6 && icons.every(Boolean), icons);
+  if (engine === "chromium") { const cdp = await page.context().newCDPSession(page), m = await cdp.send("Page.getAppManifest"); check("app window: the browser reads the manifest itself", !m.errors.length && m.url === link && m.data, m); }
+  check("app window: no service worker", await page.evaluate(async () => !(await navigator.serviceWorker?.getRegistrations())?.length));
+});
+
+const consent = `${home}oauth/consent/?authorization_id=auth1`;
+await part("consent, signed out", { signedIn: false }, async ({ page, $ }) => {
+  await page.goto(consent);
+  await $("#msg a").waitFor();
+  check("consent: says to sign in, with a way there", await $("#msg a").evaluate((a) => a.href) === home && await $("#details").isHidden());
+});
+for (const [button, action] of [["#approve", "approve"], ["#deny", "deny"]]) {
+  let down = [[500, { msg: "down" }], null]; // first an error, then no network, then it works
+  await part(`consent, ${action}`, { fine: /Failed to load resource|consent.*(access control|due to)|NetworkError|Cross-Origin Request/i, answers: (p, req) => req.url().endsWith("/consent") ? (down.length ? down.shift() : [200, { redirect_url: `https://agent.example/cb?did=${action}` }]) : answer(p, req) }, async (b) => {
+    const { page, $, call } = b;
+    await page.goto(consent);
+    await $("#details").waitFor();
+    check(`consent, ${action}: shows who asks`, (await $("#info").innerText()).includes("Sample Agent") && (await $("#info").innerText()).includes("demo@example.com"));
+    if (action === "approve") { await shot(b, "consent"); check("consent: its styles apply", await $("#details .row button").first().evaluate((b) => getComputedStyle(b.parentElement).display) === "flex"); }
+    for (const why of ["an error", "no network"]) {
+      const said = await $("#msg").innerText();
+      await $(button).click();
+      check(`consent, ${action}: after ${why} it says so and the buttons work again`, await until(async () => await $("#msg").innerText() !== said && await $("#approve").isEnabled() && await $("#deny").isEnabled()));
+    }
+    await $(button).click();
+    await page.waitForURL(`https://agent.example/cb?did=${action}`);
+    const sent = call("POST", "/auth/v1/oauth/authorizations/auth1/consent"), h = sent.at(-1)?.headers() ?? {};
+    check(`consent, ${action}: the right request`, sent.length === 3 && sent.every((r) => r.postData() === JSON.stringify({ action })) && h.apikey === SUPABASE_PUBLISHABLE_KEY && h.authorization === `Bearer ${token}`, h);
+  });
+}
+
+await part("messages", {}, async (b) => {
+  const { page, $, p } = b;
+  await enter(b);
+  const m1 = $("#messages .msg").first();
+  check("messages: bold, code and a table", await m1.locator("b", { hasText: "三個" }).count() && await m1.locator("code", { hasText: "make plan" }).count() && await m1.locator("td", { hasText: "科博館" }).count());
+  const margins = await m1.locator(".item").evaluateAll((all) => all.map((n) => parseFloat(getComputedStyle(n).marginLeft)));
+  check("messages: a list inside a list is indented", margins.length === 3 && margins[0] === 0 && margins[1] > 5 && margins[2] > margins[1], margins);
+  await until(() => p.sockets.some((s) => s.joined.length));
+  arrive(p, { ...p.tables.messages[0], id: "live1", body: "剛到的訊息", created_at: iso() });
+  check("messages: one that arrives shows without a reload", await until(() => $("#messages .msg", ).filter({ hasText: "剛到的訊息" }).count()));
+  await $("#body").fill("@scout 你好");
+  await $("#send-btn").click();
+  check("messages: one that is sent shows", await until(() => $("#messages .msg").filter({ hasText: "你好" }).count()) && b.call("POST", "/rest/v1/messages")[0]?.postDataJSON().body === "@scout 你好");
+  // The copy button, with the Clipboard API and without it (a hidden text field with styles of its own).
+  await $("#add-open").click(); await $("#pick-mcp").click();
+  for (const way of ["the clipboard", "the old way"]) {
+    if (way === "the old way") await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.addEventListener("copy", () => { const n = document.querySelector("body > textarea"), s = getComputedStyle(n); window.copied = [n.value, s.position, s.opacity]; }); });
+    await $("#mcp-copy").click();
+    if (way === "the clipboard") check("messages: the copy button copies", await until(() => $("#mcp-copy.done").count()));
+  }
+  const [text, ...style] = await page.evaluate(() => window.copied ?? []);
+  check("messages: the old way's text field has the text and its styles", text === await $("#mcp-url").innerText() && style.join() === "fixed,0", [text, ...style]);
+});
+
+await part("files", { acceptDownloads: true }, async (b) => {
+  const { page, $, context } = b;
+  await enter(b);
+  const row = (text) => $("#messages .msg").filter({ hasText: text }), photo = $("#messages .photo img").first();
+  await photo.waitFor();
+  check("files: a picture on a message loads", await loaded(photo) === 640);
+  check("files: a video from Storage loads", await plays($("#messages video")) && await $("#messages video").evaluate((v) => v.videoWidth > 0 && v.src.includes("/object/sign/")), await $("#messages video").evaluateAll((v) => v.map((x) => x.error?.message)));
+  check("files: a recording from Storage loads", await plays($("#messages audio")));
+  await photo.click();
+  const big = $("#viewer .stage img");
+  check("files: it opens large", await loaded(big) === 640);
+  await big.click();
+  check("files: a click zooms in", await until(() => big.evaluate((n) => new DOMMatrix(getComputedStyle(n).transform).a === 2.5)), await big.getAttribute("style"));
+  await shot(b, "photo");
+  await big.click();
+  await $("#viewer .turn.next").click();
+  check("files: the next one of the set", await until(async () => await loaded(big) === 300));
+  if (engine === "webkit") { // Playwright can't play a download there: see that the right address is opened
+    await $("#viewer-download").click();
+    check("files: the download link opens", await until(() => b.p.calls.some((r) => r.url().endsWith("/second.png?token=sample&download=second.png"))));
+  } else {
+    const [file] = await Promise.all([context.waitForEvent("download"), $("#viewer-download").click()]).catch(() => []);
+    check("files: the download link saves the file", file?.suggestedFilename() === "second.png" && readFileSync(await file.path()).equals(FILES["second.png"].body));
+  }
+  await row("檔案").locator(".file-main", { hasText: "plan.csv" }).click();
+  check("files: a CSV shows as text", await until(async () => (await $("#viewer-body pre").allInnerTexts())[0]?.includes("09:30,科博館")));
+  await $("#viewer-close").click();
+
+  await $("#attach-input").setInputFiles(pick("photo.png", "film.webm", "tone.wav", "paper.pdf", "notes.txt"));
+  const tile = (name) => $(`#attach-list .tile[title="${name}"] .open`);
+  check("files: a picked picture shows", await loaded($("#attach-list img")) === 640 && await $("#attach-list img").evaluate((n) => n.src.startsWith("blob:")));
+  check("files: a picked video shows", await plays($("#attach-list video")));
+  await tile("photo.png").click();
+  check("files: a picked picture opens large", await loaded(big) === 640);
+  for (const [name, tag] of [["film.webm", "video"], ["tone.wav", "audio"]]) { await tile(name).click(); check(`files: a picked ${tag} plays`, await plays($(`#viewer-body ${tag}`))); }
+  await tile("notes.txt").click();
+  check("files: picked text stays text", await until(async () => (await $("#viewer-body pre").allInnerTexts())[0]?.includes("<b>not bold</b>")));
+  await $("#viewer-close").click();
+  await tile("paper.pdf").click();
+  check("files: a picked PDF is drawn", await $("#viewer-body iframe").contentFrame().locator("canvas").waitFor().then(() => true, () => false));
+  await $("#viewer-close").click();
+  await $("#send-btn").click();
+  const sent = await until(() => b.call("POST", "/rest/v1/messages")[0]), up = b.call("PUT", "/storage/v1/object/upload/sign/attachments/ws1/c/photo.png")[0];
+  check("files: they are uploaded and named in the message", sent?.postDataJSON().attachments.length === 5 && up?.url().includes("token=uptoken") && /multipart/.test(up.headers()["content-type"]) && b.p.calls.filter((r) => r.method() === "PUT").length === 5, up?.url());
+  check("files: the sent message shows its picture", await loaded($("#messages [data-id^=sent] .photo img")) === 640);
+});
+
+await part("previews", {}, async (b) => {
+  const { page, $ } = b;
+  await enter(b);
+  const show = async (name) => { await $("#messages .file-main", { hasText: name }).click(); await $("#viewer-body .center-note").waitFor({ state: "detached" }); return (await $("#viewer-body iframe").elementHandle()).contentFrame(); };
+  site.seen.length = 0;
+  const frame = await show("paper.pdf");
+  // How many points in a part of the page are not white, and how many are red.
+  const ink = await frame.locator("canvas").evaluate((c) => [[.05, .1, .5, .2], [.05, .35, .5, .2], [.05, .62, .5, .22], [.7, .5, .2, .3]].map(([x, y, w, h]) => {
+    const { data } = c.getContext("2d").getImageData(x * c.width, y * c.height, w * c.width, h * c.height); let dark = 0, red = 0;
+    for (let i = 0; i < data.length; i += 4) { if (data[i + 1] < 128) dark++; if (data[i] > 200 && data[i + 1] < 60) red++; }
+    return { dark, red, all: data.length / 4 };
+  }));
+  check("previews: the PDF's Chinese, Helvetica and Symbol are drawn", ink.slice(0, 3).every((x) => x.dark > 50), ink);
+  check("previews: its JPEG 2000 picture is drawn", ink[3].red > ink[3].all * .9, ink[3]);
+  const own = (what) => site.seen.some((u) => what.test(u));
+  for (const [what, path] of [["character maps", /cmaps\/UniCNS-UCS2-H\.bcmap$/], ["fonts", /standard_fonts\/\w+/], ["WebAssembly", /wasm\/openjpeg\.wasm$/]]) check(`previews: PDF.js gets its ${what} from this site`, own(path), site.seen);
+  const { width } = await frame.locator("canvas").boundingBox();
+  await frame.locator("#in").click();
+  check("previews: the PDF zooms in", await until(async () => (await frame.locator("canvas").boundingBox().catch(() => null))?.width > width * 1.3));
+  await shot(b, "pdf");
+  console.log(`     PDF.js without a real worker: ${fakeWorker.length ? "yes" : "no"}`);
+  check("previews: PDF.js has a real worker where it had one before", engine === "chromium" || !fakeWorker.length, fakeWorker[0]);
+  // Inside that frame: only the folder of PDF.js may be read.
+  const get = (url) => frame.evaluate((u) => fetch(u).then((r) => r.status, () => "refused"), url);
+  const refusals = () => b.log.slice(before).filter((l) => l.includes(`${REFUSED}: connect-src`)).length;
+  const lib = await get(`${home}vendor/pdfjs-dist-5.4.530/LICENSE`), before = b.log.length;
+  const outside = [await get(`${home}app.js`), await get(`${home}vendor/README.md`), await get("https://other.example/x")];
+  check("refused in the PDF frame: the rest of this site, and other hosts", lib === 200 && outside.every((x) => x === "refused") && await until(() => refusals() >= 3), [lib, ...outside, ...b.log.slice(before)]);
+  await page.waitForTimeout(100);
+  b.log.length = before;
+  for (const [name, text] of [["a.docx", "第一章 目標"], ["b.xlsx", ""], ["c.pptx", "季度報告"]]) {
+    const f = await show(name), says = await f.locator("body").innerText();
+    check(`previews: ${name} is drawn`, says.includes(text) && await f.locator(name === "b.xlsx" ? "table.grid td" : ".paper, .slide").count(), says.slice(0, 200));
+    if (name === "a.docx") check("previews: with its picture", await until(async () => await f.locator("img").count() && await loaded(f.locator("img").first()) > 0));
+    await shot(b, name.slice(2));
+  }
+});
+
+await part("sound and faces", {}, async (b) => {
+  const { page, $, call } = b;
+  await page.addInitScript(() => {
+    window.sounds = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function () { const s = { state: this.context.state, loud: Math.max(...this.buffer.getChannelData(0)) }; window.sounds.push(s); this.addEventListener("ended", () => { s.ended = true; }); return start.call(this); };
+  });
+  await enter(b);
+  await $("#sound").click(); await $("#sound").click();
+  check("sound: it plays to its end", await until(() => page.evaluate(() => window.sounds.length === 1 && window.sounds[0].ended && window.sounds[0].loud > .05)), await page.evaluate(() => window.sounds));
+  const bot = (name) => $("#bots li.bot").filter({ hasText: name }), own = (name) => bot(name).locator(".face.own img");
+  check("faces: a bot's own picture comes from Storage", await until(() => own("Scout").count()) && await loaded(own("Scout")) === 256 && (await own("Scout").getAttribute("src")).startsWith("blob:"));
+  await bot("Coder").click();
+  await $("#bot-body .dress-open").click();
+  const face = () => $(".dress-stage svg").innerHTML(), was = await face();
+  await $(".dress-any").click();
+  check("faces: the dice gives another face", await until(async () => !await $(".dress-any.rolling").count() && await face() !== was) && await $(".die svg circle").count());
+  await shot(b, "face");
+  await $("form.dress button.primary").click();
+  check("faces: it is saved", await until(() => call("POST", "/functions/v1/api/owner/agents/a2/face")[0]?.postDataJSON().face) && await $("form.dress").waitFor({ state: "detached" }).then(() => true));
+  await $("#bot-body .change-icon").click();
+  await $("#icon-body input[type=file]").setInputFiles(pick("photo.png"));
+  const crop = $("canvas.crop"), pixel = () => crop.evaluate((c) => [...c.getContext("2d").getImageData(3, 128, 1, 1).data]);
+  await crop.waitFor();
+  const wide = await pixel();
+  await $("#icon-body input[type=range]").fill("3");
+  const near = await pixel();
+  check("faces: a new picture can be cropped", wide[3] === 255 && near[0] > wide[0] + 10, [wide, near]);
+  await shot(b, "crop");
+  await $("#icon-body button.primary").click();
+  check("faces: and is saved and shown", await until(() => own("Coder").count()) && await loaded(own("Coder")) === 256 && call("POST", "/functions/v1/api/owner/agents/a2/icon").at(-1).postDataJSON().image.length > 100);
+});
+
+await part("looks", {}, async (b) => {
+  const { page, $ } = b;
+  await enter(b);
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.waitForTimeout(150);
+      const { wide, bad } = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth, bad: [...document.querySelectorAll("#channel, #composer, #messages")].filter((n) => { const r = n.getBoundingClientRect(); return r.width < 100 || r.left < -1 || r.right > innerWidth + 1; }).map((n) => n.id) }));
+      check(`looks: ${colorScheme}, ${width} wide, fits`, wide <= width && !bad.length && await $("#messages .msg").first().isVisible(), { wide, bad });
+      await shot(b, `${colorScheme}-${width}`);
+    }
+  }
+});
+
+// The CSP has to refuse what does not belong here, or the checks above prove nothing.
+await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
+  const { page, log } = b, hub = new URL(SUPABASE_URL).host;
+  await enter(b);
+  check("the live connection may be opened, with the browser's own WebSocket", await until(() => tried.includes(`${hub}:443`)) && !log.length, [...tried, ...log]);
+  const refused = async (what, directive, run) => {
+    const from = log.length, ran = await page.evaluate(run);
+    const said = await until(() => log.slice(from).find((l) => l.startsWith(`error: ${REFUSED}: ${directive}`)), 3000);
+    check(`refused: ${what}`, said && !ran, [ran, ...log.slice(from)]);
+  };
+  await refused("a script in the page", "script-src", () => { document.body.append(Object.assign(document.createElement("script"), { textContent: "window.ran1 = true" })); return window.ran1; });
+  await refused("a script of another host", "script-src", () => new Promise((ok) => document.body.append(Object.assign(document.createElement("script"), { src: "https://other.example/x.js", onload: () => ok(true), onerror: () => ok(false) }))));
+  await refused("an onclick attribute", "script-src", () => { const n = document.createElement("button"); n.setAttribute("onclick", "window.ran2 = true"); document.body.append(n); n.click(); return window.ran2; });
+  await refused("a style attribute", "style-src", () => { const n = document.createElement("p"); n.setAttribute("style", "margin-left: 9px"); document.body.append(n); return getComputedStyle(n).marginLeft === "9px"; });
+  await refused("asking another host", "connect-src", () => fetch("https://other.example/x").then(() => true, () => false));
+  await refused("asking for another file where the connector is", "connect-src", () => fetch("https://raw.githubusercontent.com/weiting-tw/Botdle/main/README.md").then(() => true, () => false));
+  await refused("a live connection to another host", "connect-src", () => new Promise((ok) => { try { const s = new WebSocket("wss://other.example/x"); s.onopen = () => ok(true); s.onerror = () => ok(false); } catch { ok(false); } }));
+  await page.waitForTimeout(100);
+  log.length = 0;
+});
+
+await browser.close(); server.close(); proxy.close();
+const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
+check("nothing else tried to leave this computer", !strange.length, strange);
+check("every file the pages ask for is there", !site.missing.length, site.missing);
+console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, ${Math.round((Date.now() - started) / 1000)} s)`);
+process.exit(results.every(Boolean) ? 0 : 1);
