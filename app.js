@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=50";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=51";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -22,6 +22,7 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0,
   openSteps: new Set(),
+  people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   botId: null, // the bot whose sheet is open
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves
@@ -110,6 +111,9 @@ function ask(title, text, yes, danger = true) {
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/name is taken/i, "err.nametaken"],
+  [/name is kept/i, "err.namekept"],
+  [/a name takes/i, "err.namelength"],
   [/programs and installers/i, "err.program"],
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
   [/was not uploaded|upload did not finish/i, "err.upload"],
@@ -419,12 +423,13 @@ function renderBots() {
   renderBotSheet();
   renderBotCard();
 }
-function openBot(id) { S.botId = id; renderBotSheet(); openSheet("bot-sheet"); }
+function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); }
 // Everything about one bot: how it is, what to do about it, and managing it.
 function renderBotSheet() {
   if ($("bot-body").contains(document.activeElement) && document.activeElement.matches("input.duty")) return; // typing
   const a = S.agents.find((x) => x.id === S.botId);
   if (!a) { if (S.botId) { S.botId = null; closeSheet("bot-sheet"); } return; }
+  if ($("bot-body").querySelector("form")) return; // someone is writing a new name
   const all = S.connectors.filter((c) => c.agent_id === a.id);
   const live = all.filter((c) => c.status !== "revoked");
   const revokedCount = all.length - live.length;
@@ -440,18 +445,19 @@ function renderBotSheet() {
     if (main.observed_poll_interval_seconds != null && isProgram(main) && h.online) bits.push(t("bot.every", { every: everyText(main.observed_poll_interval_seconds) }));
     if (waitingFor(main)) bits.push(t("bot.has.waiting", { n: waitingFor(main) }));
   }
+  // The hub decides whose bot it is; this is only who gets a field to type in.
+  const mine = a.created_by === S.session.user.id || (owner && !a.created_by);
   const box = [el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
     el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
     el("div", {}, el("b", {}, `@${a.handle}`)),
-    bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null))];
+    bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null),
+    mine || owner || person(S.session.user.id)?.role === "admin" ? el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")) : null)];
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const old = live.find(outdated);
   if (old) box.push(el("div", { class: "fix update" },
     el("div", {}, parts("bot.new.text", { version: latestVersion.join(".") })),
     cmdRow(updateCmd())));
-  // The hub decides whose bot it is; this is only who gets a field to type in.
-  const mine = a.created_by === S.session.user.id || (owner && !a.created_by);
   if (mine || a.duty) box.push(el("div", { class: "section" }, el("h3", {}, t("duty.title")),
     mine ? dutyInput(a, a.duty, t("duty.hint"), `/owner/agents/${a.id}/duty`) : dutyText(a.duty), el("p", { class: "help" }, t(mine ? "duty.help" : "duty.note"))));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
@@ -473,6 +479,53 @@ function renderBotSheet() {
     el("p", { class: "help" }, t("bot.delete.help")));
   }
   $("bot-body").replaceChildren(...box, manage);
+}
+// The name people see. The @handle stays, so old mentions and connections keep working.
+function renameBot(a) {
+  const inp = el("input", { required: true, maxlength: 80, autocomplete: "off", value: a.display_name });
+  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const done = () => { form.remove(); renderBotSheet(); };
+  const form = el("form", { class: "rename-form" }, el("label", { class: "field" }, el("span", {}, t("rename.label")), inp),
+    el("p", { class: "help" }, t("rename.help", { handle: a.handle })), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: done }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const { display_name } = await hub(`/owner/agents/${a.id}/name`, { name: inp.value });
+      for (const x of S.agents) if (x.id === a.id) x.display_name = display_name; // read again since, maybe
+      toast(t("rename.saved", { handle: a.handle, name: display_name }));
+      if (form.isConnected) form.remove();
+      renderAll(); refreshSoon(true);
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
+    save.disabled = false;
+  });
+  $("bot-body").querySelector(".bot-hero").after(form);
+  inp.focus(); inp.select?.();
+}
+// ---- what the person is called in this workspace ----
+function renderMe() {
+  const name = person(S.session.user.id)?.display_name;
+  $("me-name").textContent = name ?? t("me.none");
+  $("me-name").classList.toggle("none", !name);
+}
+function openMe() {
+  $("me-input").value = person(S.session.user.id)?.display_name ?? "";
+  $("me-msg").textContent = "";
+  openSheet("me-sheet");
+}
+async function saveMe(e) {
+  e.preventDefault();
+  $("me-save").disabled = true; $("me-msg").textContent = "";
+  try {
+    const { display_name } = await hub("/owner/me/name", { workspace_id: S.workspace.id, name: $("me-input").value });
+    const me = person(S.session.user.id);
+    if (me) me.display_name = display_name;
+    toast(display_name ? t("me.saved", { name: display_name }) : t("me.cleared"));
+    closeSheet("me-sheet");
+    renderMe(); refreshSoon(true);
+  } catch (err) { $("me-msg").textContent = t("save.failed", { why: friendly(err) }); }
+  $("me-save").disabled = false;
 }
 // ---- pressing a bot in the conversation: what it does in this channel ----
 // A button that opens it. In the middle of a sentence it is a span, so that the
@@ -818,7 +871,9 @@ const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", 
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 const taskPill = (status) => [t(`task.${status}`), TASK_CLASS[status]];
 const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
-const personName = (userId) => t(userId === S.session.user.id ? "you" : "member");
+const person = (userId) => S.people.find((p) => p.user_id === userId);
+const personName = (userId) => userId === S.session.user.id ? t("you") : person(userId)?.display_name ?? t("member");
+const personLetter = (userId) => [...(person(userId)?.display_name ?? "")][0]?.toUpperCase() ?? t("member.letter");
 function botName(id) {
   const a = S.agents.find((x) => x.id === id);
   if (a) return `@${a.handle}`;
@@ -1235,10 +1290,10 @@ function renderMessages() {
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
     const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}`, "data-id": m.id },
-      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, t("member.letter")) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false })),
+      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
-          : el("span", { class: "who" }, m.sender_kind === "human" ? t(me ? "you" : "member") : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
+          : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         me ? replyButton(m) : null),
       quote,
@@ -1662,7 +1717,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -1677,16 +1732,19 @@ function setConnectors(connectors) {
     .filter((h) => h && !($("add-sheet").open && h === S.connect?.handle)); // the add sheet already says it for its bot
   if (names.length) toast(t("add.online", { who: names.map((h) => `@${h}`).join(t("list.comma")) }));
 }
+const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
 async function loadWorkspace() {
   const ws = S.workspace.id;
-  const [channels, agents, connectors] = await Promise.all([
+  const [channels, agents, people, connectors] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
     sb.from("agents").select("*").eq("workspace_id", ws).order("handle").then(must),
+    // Only names: without them the page still works, with those it had.
+    readPeople(ws).catch((e) => { console.error(e); return S.people; }),
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
-  Object.assign(S, { channels,
+  Object.assign(S, { channels, people,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
   if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); shutViewer(); }
@@ -1773,7 +1831,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.about]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.about]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -2011,7 +2069,7 @@ function shortWhen(iso) {
   return date(iso, new Date(iso).getFullYear() === new Date().getFullYear() ? { month: "numeric", day: "numeric" } : { dateStyle: "short" });
 }
 function senderFace(m) {
-  if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : t("member.letter"));
+  if (m.sender_kind === "human") return el("span", { class: "person", "aria-hidden": "true" }, m.sender_user_id === S.session.user.id ? t("you") : personLetter(m.sender_user_id));
   const a = S.agents.find((x) => x.id === m.sender_agent_id), gone = S.goneAgents.find((x) => x.id === m.sender_agent_id);
   return face(a?.handle ?? gone?.display_name, a ? undefined : { cls: "", online: false });
 }
@@ -2421,7 +2479,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=50").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=51").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -2430,7 +2488,7 @@ async function signedIn(session) {
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   showHome(false);
   $("login").hidden = true; $("signout").hidden = false;
-  $("me").textContent = session.user.email ?? "";
+  $("me-mail").textContent = session.user.email ?? "";
   showLoading(t("load.channels"));
   try {
     const r = await hub("/owner/bootstrap");
@@ -2458,7 +2516,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
   endReply(); clearSearch(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me").textContent = "";
+  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
 
@@ -2605,6 +2663,8 @@ $("channel-gear").addEventListener("click", async () => {
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
 $("add-open").addEventListener("click", openAdd);
+$("me").addEventListener("click", openMe);
+$("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));
 for (const w of ["prompt", "cmd"]) $(`way-${w}-tab`).addEventListener("click", () => showWay(w));

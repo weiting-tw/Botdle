@@ -198,7 +198,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-ink-2); font-size: 14px; }
 #side-scroll .side-add { height: 44px; color: #aab4ff; border-radius: 10px; }
 #side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
-#me { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#me { flex: 1; min-width: 0; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
+#me b, #me span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#me b { font-size: 14px; color: var(--on-ink); } #me b.none { color: #aab4ff; font-weight: 550; }
 #scrim { display: none; }
 .side-off #sidebar { display: none; }
 .side-drawer #sidebar { position: fixed; inset: 0 auto 0 0; z-index: 6; width: min(86vw, 340px); transform: translateX(-102%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s; }
@@ -457,6 +459,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .bot-hero { display: flex; align-items: center; gap: 18px; }
 .bot-hero .face { --s: 64px; }
 .bot-hero .pill { margin: 0 6px 4px 0; }
+.bot-hero .rename { flex: none; margin-left: auto; } #bot-body:has(form) .rename { display: none; }
 .section { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .section h3 { margin: 0; font-size: 15px; }
 .brief { display: grid; gap: 8px; margin: 0; }

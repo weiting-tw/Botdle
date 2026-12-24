@@ -9,7 +9,7 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<link rel="stylesheet" href="style.css?v=50">
+<link rel="stylesheet" href="style.css?v=51">
 </head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
@@ -64,7 +64,7 @@
     <button type="button" id="sound"><span class="i i-sound" aria-hidden="true"></span><span data-sound="on" data-i18n="sound.on"></span><span data-sound="off" data-i18n="sound.off" hidden></span></button>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
     <div id="side-foot">
-      <span id="me"></span>
+      <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title"><b id="me-name"></b><span id="me-mail"></span></button>
       <button id="signout" type="button" data-i18n="side.signout" hidden></button>
     </div>
   </aside>
@@ -247,6 +247,17 @@
   <div id="bot-body" class="sheet-body"></div>
 </dialog>
 
+<!-- 自己在這個工作區的名字 -->
+<dialog id="me-sheet" class="sheet" aria-labelledby="me-title">
+  <div class="sheet-head"><h2 id="me-title" data-i18n="me.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <form id="me-form" class="sheet-body">
+    <label class="field"><span data-i18n="me.label"></span><input id="me-input" maxlength="40" autocomplete="nickname" data-i18n-placeholder="me.placeholder"></label>
+    <p class="help" data-i18n="me.help"></p>
+    <p id="me-msg" class="error" role="alert"></p>
+    <button class="primary wide" id="me-save" data-i18n="brief.save"></button>
+  </form>
+</dialog>
+
 <!-- 在對話裡點一個 bot：它在這個頻道負責什麼 -->
 <dialog id="bot-card" class="sheet" aria-labelledby="bot-card-title">
   <div class="sheet-head"><h2 id="bot-card-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
@@ -286,9 +297,9 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=50"></script>
-<script type="module" src="phone.js?v=50"></script>
-<script type="module" src="sound.js?v=50"></script>
-<script type="module" src="app.js?v=50"></script>
+<script type="module" src="i18n.js?v=51"></script>
+<script type="module" src="phone.js?v=51"></script>
+<script type="module" src="sound.js?v=51"></script>
+<script type="module" src="app.js?v=51"></script>
 </body>
 </html>
