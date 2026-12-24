@@ -8,7 +8,7 @@ const T0 = Date.now(), iso = (s) => new Date(T0 - s * 1000).toISOString();
 const U = "u1", WS = "ws1";
 const conn = (id, agent_id, x = {}) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.10.0",
   paired_at: iso(172800), last_heartbeat_at: iso(6), last_poll_at: iso(6), observed_poll_interval_seconds: 10, ...x });
-const agent = (id, handle, display_name, x = {}) => ({ id, handle, display_name, workspace_id: WS, human_only: false, ...x });
+const agent = (id, handle, display_name, x = {}) => ({ id, handle, display_name, workspace_id: WS, human_only: false, created_at: id < "a4" ? "2026-12-20T00:00:0" + id[1] + "+00:00" : "2026-12-24T12:00:0" + id[1] + "+00:00", ...x });
 const msg = (id, who, body, ago, x = {}) => ({ id, channel_id: "c-general", type: "text", hop: who === U ? 0 : 1, body, created_at: iso(ago), attachments: [],
   ...(who === U ? { sender_kind: "human", sender_user_id: U } : { sender_kind: "agent", sender_agent_id: who }), ...x });
 let logId = 1;

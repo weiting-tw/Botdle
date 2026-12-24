@@ -142,6 +142,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .fa-shut, .fa-peek, .fa-glad, .asleep .fa-eyes, .shut .fa-eyes, .doze .fa-eyes, .face.glad:not(.asleep) .fa-eyes { display: none; }
 .asleep .fa-shut, .shut .fa-shut, .doze .fa-shut, .face.glad:not(.asleep) .fa-glad { display: inline; }
 .asleep.peek .fa-peek { display: inline; } .asleep.peek .fa-shut { display: none; }
+#channel-faces .fa-nub, #mention-chips .fa-nub, #mention-list .fa-nub { display: none; } /* the first faces have none where they are small */
 .face.think { --ex: 5px; --ey: -5px; }
 /* Large, and alone: there is room to see it breathe in its sleep. */
 .bot-hero .face.asleep > svg, .empty .face.asleep > svg { animation: asleep 4s ease-in-out infinite; transform-origin: 50% 100%; }
