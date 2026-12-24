@@ -133,9 +133,11 @@ window.addEventListener("load", async () => {
   if (["menu", "menuname", "mename"].includes(scene)) await side();
   if (scene === "mename") { press("#me"); $("me-input").value = "Weiting"; }
   if (scene === "scout") { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@scout"))); }
-  if (/^dress/.test(scene)) { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@scout"))); press("#bot-body .dress-open");
+  if (/^(dress|roll)/.test(scene)) { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@scout"))); press("#bot-body .dress-open");
     const step = (part, x) => { press(`.dress-tabs [data-part=${part}]`); press(`.dress-options [data-x="${x}"]`); };
-    if (scene !== "dress") { step("head", 0); step("ears", "point"); step("mouth", "cat"); step("top", "ring"); step("plate", "none"); step("eyes", 3); await wait(700); }
+    if (/^dress./.test(scene)) { step("head", 0); step("ears", "point"); step("mouth", "cat"); step("top", "ring"); step("plate", "none"); step("eyes", 3); await wait(700); }
+    if (scene === "roll" || scene === "rolled") { document.querySelector(".dress-any").click(); await wait(scene === "roll" ? 210 : 1500);
+      if (scene === "roll") { document.getAnimations().forEach((x) => { if (x.animationName === "tumble") { x.currentTime = 190; x.pause(); } }); for (let i = setTimeout(() => {}); i > 0; i--) clearTimeout(i); } }
     if (scene === "dressed") { document.querySelector(".dress").requestSubmit(); await wait(300); } }
   if (scene === "rename" || scene === "renamed") { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@scout"))); press("#bot-body .rename"); const n = document.querySelector("#bot-body form input"); n.value = L("找資料的 Scout", "Research Scout"); if (scene === "renamed") { document.querySelector("#bot-body form").requestSubmit(); await wait(300); document.getElementById("bot-sheet").close(); await wait(100); if (phone) press("#menu-close"); } }
   if (scene === "bot") { await side(); const li = [...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@editor")); if (isNew) press(li); else { li.querySelector("details.manage").open = true; li.scrollIntoView({ block: "center" }); } }
