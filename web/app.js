@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=64";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=64";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=65";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=65";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -931,7 +931,7 @@ function fitBody() {
   box.style.height = "auto";
   if (box.value) box.style.height = `${box.scrollHeight}px`;
 }
-function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); }
+function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); renderGuide(); }
 // Pale while there is nothing to send. Not `disabled`: it can still be reached.
 function renderSend() {
   if (!S.sending) $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
@@ -2104,7 +2104,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -2539,6 +2539,7 @@ const ACTIONS = [
   { id: "add", icon: "plus", button: "add-open", label: () => t("add.title"), words: () => inLocales("add.title") + inLocales("search.words.add"), common: true },
   { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
+  { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
   { id: "signout", icon: "out", button: "signout", label: () => t("side.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
 ];
 // Latin letters count from the start of a word ("age" is not in "language").
@@ -2719,6 +2720,8 @@ async function send(e) {
   if (files.length > 10) { toast(tooMany()); return; }
   const btn = $("send-btn"), me = S.session.user.id, channel = channelName();
   S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
+  if (guide.on && guide.seen.has("answer")) setGuide(false); // they know their way by now
+  guide.sent = body;
   $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   renderMessages.first = true; // your own message: always scroll down to it
   try {
@@ -2744,6 +2747,7 @@ async function send(e) {
     if (S.channelId === channel_id) S.at = null; // the new message is among the latest
     refreshSoon();
   } catch (err) {
+    guide.sent = "";
     if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
     S.unsent.set(channel_id, { body, files, replyTo });
     if (S.channelId === channel_id) bringBack(t("send.failed", { why: friendly(err) }));
@@ -2877,6 +2881,24 @@ function showConnect() {
   showCopyable("connect-cmd", connectCommand(S.connect.code));
   showCopyable("connect-prompt", agentPrompt(S.connect.code));
 }
+// The code, how to hand it over, and until when. A phone may load this page again
+// while someone is in another app handing the code to their bot, so the tab keeps it
+// until it is used, has expired, or they sign out.
+const CONNECT = "botdle.connect";
+const dropCode = () => { try { sessionStorage.removeItem(CONNECT); } catch { /* storage may be blocked */ } };
+function showCode() {
+  const c = S.connect;
+  showConnect();
+  say($("connect-note"), () => t("add.note", { time: hhmm(c.expiresAt) }) + (c.joins ? t("add.note.joins", { handle: c.handle }) : ""));
+  $("connect-form").hidden = true;
+  $("connect-result").hidden = false;
+}
+function restoreConnect() {
+  try {
+    const { user, ...c } = JSON.parse(sessionStorage.getItem(CONNECT)) ?? {};
+    if (user === S.session.user.id && Date.now() < new Date(c.expiresAt).getTime()) { S.connect = c; showCode(); } else dropCode();
+  } catch { dropCode(); }
+}
 async function createConnect(e) {
   e?.preventDefault();
   const handle = $("connect-handle").value.trim() || slug($("connect-name").value);
@@ -2892,12 +2914,10 @@ async function createConnect(e) {
     // The code was made 30 minutes before it expires, by the server's clock.
     const madeAt = r.expires_at ? new Date(r.expires_at).getTime() - 30 * 60 * 1000 : Date.now();
     S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt, joins: !!r.joins_existing };
-    showConnect();
-    say($("connect-note"), () => t("add.note", { time: hhmm(r.expires_at) }) + (r.joins_existing ? t("add.note.joins", { handle: r.agent.handle }) : ""));
-    $("connect-form").hidden = true;
-    $("connect-result").hidden = false;
+    try { sessionStorage.setItem(CONNECT, JSON.stringify({ user: S.session.user.id, ...S.connect })); } catch { /* storage may be blocked */ }
+    showCode();
     showAdd("code");
-    refreshSoon(true);
+    refreshSoon(true); renderGuide();
   } catch (err) { say($("connect-msg"), () => t("add.failed", { why: friendly(err) })); }
   finally { btn.disabled = false; say(btn, () => t("add.next")); }
 }
@@ -2907,7 +2927,7 @@ async function connectAgain() {
   await createConnect();
 }
 function forgetConnect() {
-  S.connect = null;
+  S.connect = null; dropCode();
   $("connect-result").hidden = true; $("connect-form").hidden = false;
   $("connect-form").reset(); delete $("connect-handle").dataset.touched;
   showWay("prompt"); showAdd("pick");
@@ -2935,6 +2955,7 @@ function renderConnectStatus() {
   renderConnectStatus.says = says;
   const asleep = box.querySelector(".face")?.getBoundingClientRect(), tall = $("add-sheet").offsetHeight;
   // Once the code is used it is spent: hide the sentence and the command.
+  if (conn) dropCode();
   $("connect-howto").hidden = !!conn;
   $("connect-again").hidden = !!conn;
   $("connect-other").hidden = !!conn;
@@ -3051,6 +3072,116 @@ async function pairCancel() {
 }
 
 // ---------------------------------------------------------------------------
+// first steps: from signing in to the first answer from your own bot
+// ---------------------------------------------------------------------------
+// Three steps above the conversation, for someone who never had a bot of their own
+// here: say hello to the built-in one, connect your own, ask it something. A step is
+// done when the data says so, not when a button was pressed. Kept on this device for
+// each person: "off" once it was put away, or the steps that were done, so that
+// opening another channel doesn't undo them.
+const GUIDE = "botdle.guide.";
+const guide = { on: false, seen: new Set(), drawn: "", sent: "" }; // sent: what was just sent, until it is among the messages
+const isBuiltin = (a) => S.connectors.some((c) => c.agent_id === a.id && isHosted(c));
+const hadOwnBot = () => S.connectors.some((c) => !isHosted(c) && (hasStarted(c) || c.status === "revoked"));
+function keepGuide() {
+  try { localStorage.setItem(GUIDE + S.session.user.id, guide.on ? ["on", ...guide.seen].join(" ") : "off"); } catch { /* kept until the page closes */ }
+}
+function startGuide() {
+  let kept = null;
+  try { kept = localStorage.getItem(GUIDE + S.session.user.id); } catch { /* storage may be blocked */ }
+  guide.on = kept ? kept !== "off" : !hadOwnBot();
+  guide.seen = new Set((kept ?? "").split(" ").filter((x) => ["hello", "answer"].includes(x)));
+  if (guide.on && !kept) keepGuide(); // it goes on after their bot has connected, also when the page is loaded again
+}
+function setGuide(on) {
+  guide.on = on; guide.seen.clear();
+  keepGuide(); renderGuide();
+}
+const saw = (what, now) => { if (now && !guide.seen.has(what)) { guide.seen.add(what); keepGuide(); } return guide.seen.has(what); };
+// Bots that don't answer at once: with MCP only when something else starts them,
+// others when their schedule has them look, for example once an hour.
+function pace(c) {
+  return isMcp(c) ? "mcp." : isVisitor(c) || (c.observed_poll_interval_seconds ?? 0) >= 300 ? "slow." : "";
+}
+// Where someone is: { step, bot, how }. how: what there is to say about that step.
+function guideAt() {
+  const here = botsHere(), echo = here.find(isBuiltin), own = S.agents.filter((a) => !isBuiltin(a));
+  const said = (a) => S.messages.some((m) => m.sender_agent_id === a.id);
+  // The one that is here first, then the one connected last.
+  const running = own.filter((a) => { const c = liveConnector(a.id); return c && hasStarted(c); })
+    .sort((x, y) => here.includes(y) - here.includes(x) || new Date(liveConnector(y.id).paired_at) - new Date(liveConnector(x.id).paired_at));
+  // Asking a bot: written, sent, or stuck because the bot isn't running.
+  const asking = (a) => {
+    const asked = S.messages.findLastIndex((m) => m.sender_kind === "human" && m.sender_user_id === S.session.user.id && names(m.body ?? "", a.handle));
+    const c = liveConnector(a.id);
+    if (c && fixFor(c, a.handle)) return "stuck";
+    if (names($("body").value, a.handle)) return "written";
+    if (names(guide.sent, a.handle) && !S.messages.some((m) => m.body === guide.sent)) return "sent";
+    return asked >= 0 && !S.messages.slice(asked).some((m) => m.sender_agent_id === a.id) ? "sent" : "ask";
+  };
+  if (saw("answer", running.some(said))) return { step: 3, bot: running.find(said) ?? running[0] };
+  if (running.length) return { step: 2, bot: running[0], how: asking(running[0]), when: pace(liveConnector(running[0].id)) };
+  const idle = own.find((a) => liveConnector(a.id)); // has its credential, was never started
+  const left = own.find((a) => !liveConnector(a.id) && !wasRevoked(a)); // named once, and the code is gone
+  if (echo && !saw("hello", said(echo)) && !idle && !left && !S.connect) return { step: 0, bot: echo, how: asking(echo) };
+  if (idle) return { step: 1, bot: idle, how: "idle" };
+  if (S.connect) return { step: 1, bot: { handle: S.connect.handle }, how: Date.now() > new Date(S.connect.expiresAt).getTime() ? "expired" : "waiting" };
+  return left ? { step: 1, bot: left, how: "left" } : { step: 1, how: "add" };
+}
+function renderGuide() {
+  const box = $("guide");
+  if (!guide.on || !S.session || !S.workspace) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
+  const { step, bot, how, when } = guideAt(), handle = bot?.handle ?? "";
+  // The whole page while nothing was said yet, a strip above the messages afterwards.
+  const full = step < 3 && !S.at && S.messages.every((m) => m.sender_kind === "system");
+  const sig = JSON.stringify([lang, full, step, handle, how, when]);
+  if (sig === guide.drawn) return; // buttons stay under the finger, and the focus where it is
+  guide.drawn = sig;
+  const button = (key, onclick, cls = "primary") => el("button", { type: "button", class: cls, onclick }, t(key, { handle }));
+  const line = (key) => el("p", { class: `help${["waiting", "sent"].includes(how) ? " wait" : ""}`, role: "status" }, parts(key, { handle }));
+  const own = () => button("guide.own", openAdd, "link-btn");
+  const now = [
+    () => [line(`guide.hello.${how}`), el("div", { class: "row" }, how === "ask" ? button("guide.hello.go", () => guideAsk(bot, "empty.hello")) : null, own())],
+    () => [line(`guide.add.${how}`), el("div", { class: "row" }, button(`guide.add.${how}.go`, { idle: () => openBot(bot.id), left: () => connectFor(bot) }[how] ?? openAdd))],
+    () => [line(`guide.ask.${["ask", "sent"].includes(how) ? when : ""}${how}`),
+      el("div", { class: "row" }, how === "ask" ? button("guide.ask.go", () => guideAsk(bot, "add.greeting")) : how === "stuck" ? button("guide.ask.stuck.go", () => openBot(bot.id)) : null)],
+    () => [line("guide.done.help"), el("div", { class: "row" }, button("guide.done.go", () => setGuide(false)), button("guide.done.add", () => { setGuide(false); openAdd(); }, ""), button("guide.done.channel", () => { setGuide(false); openNewChannel(); }, ""))],
+  ][step]();
+  const title = (i) => t(["guide.hello", "guide.add", "guide.ask", "guide.done"][i], { handle });
+  const skip = () => { setGuide(false); if (step < 3) toast(t("guide.skipped"), 5000); };
+  box.replaceChildren(...full ? [el("div", { class: "guide-page" },
+    face(handle && step !== 1 ? handle : "botdle"), el("h2", {}, t("guide.title")), el("p", { class: "muted" }, t("guide.lead")),
+    el("ol", {}, [0, 1, 2].map((i) => el("li", { class: i < step ? "done" : i === step ? "now" : "", "aria-current": i === step && "step" },
+      el("span", { class: "num" }, i < step ? icon("check") : i + 1), el("div", {}, el("b", {}, title(i)), i < step ? el("span", { class: "sr" }, t("guide.ticked")) : null, i === step ? now : null)))),
+    el("button", { type: "button", class: "link-btn", onclick: skip }, t("guide.skip")))]
+    : [el("div", { class: "guide-head" }, step < 3 ? el("span", { class: "count" }, t("guide.count", { n: step + 1 })) : icon("check"), el("b", {}, title(step)),
+      el("button", { type: "button", class: "icon-btn", "aria-label": t(step < 3 ? "guide.skip" : "close"), title: t(step < 3 ? "guide.skip" : "close"), onclick: skip }, icon("x"))),
+    el("div", { class: "guide-now" }, now)]);
+  box.classList.toggle("done", step === 3);
+  $("channel").classList.toggle("welcome", full);
+  box.hidden = false;
+}
+// Writes the first words to a bot, in a channel it is in. Sending them is up to the person.
+async function guideAsk(a, key) {
+  try {
+    if (!botsHere().includes(a)) {
+      const rows = must(await sb.from("channel_members").select("channel_id").eq("agent_id", a.id));
+      const ch = rows.find((r) => S.channels.some((c) => c.id === r.channel_id))?.channel_id;
+      if (!ch) { $("channel-gear").click(); return; } // in no channel: put it in this one
+      await openChannel(ch);
+    }
+    $("body").value = t(key, { handle: a.handle }); bodyChanged(); $("body").focus();
+  } catch (err) { toast(t("load.failed", { why: friendly(err) })); }
+}
+// A new code for a bot that has a name but never came.
+function connectFor(a) {
+  $("connect-form").reset();
+  $("connect-name").value = a.display_name; $("connect-handle").value = a.handle; $("connect-handle").dataset.touched = "1";
+  $("connect-result").hidden = true; $("connect-form").hidden = false;
+  showAdd("code"); openSheet("add-sheet");
+}
+
+// ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 function showLoading(text) {
@@ -3063,7 +3194,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=64").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=65").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
@@ -3079,6 +3210,7 @@ async function signedIn(session) {
     S.workspace = r.workspace;
     $("ws-name").textContent = S.workspace.name;
     await loadWorkspace();
+    startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
     mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
     await openChannel(S.channelId);
@@ -3094,7 +3226,7 @@ async function signedIn(session) {
   if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
 function signedOut() {
-  S.session = null;
+  S.session = null; dropCode(); renderGuide();
   if (S.realtime) sb.removeChannel(S.realtime);
   Object.assign(S, { realtime: null, downSince: 0, sig: null }); // sig: the next person's bots are not news
   showLoading(null);
@@ -3128,6 +3260,7 @@ function startOver() {
     return true;
   }
   lastUser(null);
+  dropCode();
   try { sessionStorage.removeItem("botdle.pair"); } catch { /* storage may be blocked */ }
   clearTyped();
   return false;
@@ -3254,6 +3387,7 @@ for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventList
 $("audit-more").addEventListener("click", () => loadAudit(true));
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
+$("guide-open").addEventListener("click", () => { closeMenu(); setGuide(true); $("guide").querySelector("button")?.focus(); });
 $("add-open").addEventListener("click", openAdd);
 $("me").addEventListener("click", openMe);
 $("me-form").addEventListener("submit", saveMe);

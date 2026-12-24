@@ -59,6 +59,8 @@ b, strong { font-weight: 650; }
 .i-sound { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 9.5v5h3.5L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11%22/%3E%3C/svg%3E"); }
 .i-mute { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 9.5v5h3.5L12 18.500v-13L7.500 9.500zM15.500 9l6 6M21.500 9l-6 6%22/%3E%3C/svg%3E"); }
 
+.i-flag { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M6 21V4M6 5h11l-2.500 4L17 13H6%22/%3E%3C/svg%3E"); }
+
 /* ---- controls ---- */
 button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:hover { background: var(--mist); }
@@ -112,6 +114,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .lang select { width: auto; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 8px; border-color: transparent; background: none; color: inherit; text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
 .install { display: flex; align-items: center; justify-self: start; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); }
 .install .i { width: 18px; height: 18px; flex: none; }
+.side-tool { flex: none; display: flex; align-items: center; min-height: 44px; margin: 4px 10px 0; padding: 0 10px; } .side-tool .i { width: 18px; height: 18px; flex: none; }
 #sidebar .install { flex: none; margin: 4px 10px 0; padding: 0 10px; color: #aab4ff; }
 
 /* ---- bot faces ---- */
@@ -326,6 +329,27 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #messages .empty .face { --s: 84px; margin-bottom: 8px; }
 #messages .empty b { color: var(--text); font-size: 20px; }
 #messages .empty p { max-width: 22em; }
+/* The first steps: the whole conversation while it is empty, then a strip above it. */
+#guide { flex: none; padding: 6px 8px 14px 28px; border-bottom: 1px solid var(--line); background: var(--mist); }
+#guide.done { background: var(--ok-soft); }
+.guide-head { display: flex; align-items: center; gap: 10px; } .guide-head b { flex: 1; min-width: 0; line-height: 1.35; } .guide-head > .i { color: var(--ok); }
+.guide-head .count { flex: none; padding: 1px 9px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; }
+.guide-now { display: grid; gap: 10px; padding-right: 20px; }
+#guide .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; } #guide .row:empty { display: none; } #guide .row > button { flex: none; } #guide .row > .link-btn:first-child { margin-left: -4px; }
+#guide .help b { color: var(--text); }
+#guide .wait::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 9px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+#channel.welcome #messages { display: none; }
+#channel.welcome #guide { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; padding: 20px; border: 0; background: none; }
+.guide-page { display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 440px; margin: auto; text-align: center; }
+.guide-page > .face { --s: 72px; margin-bottom: 6px; } .guide-page h2 { font-size: 22px; line-height: 1.3; }
+.guide-page ol { display: grid; gap: 4px; width: 100%; margin: 14px 0 4px; padding: 0; list-style: none; text-align: left; }
+.guide-page li { display: flex; gap: 12px; padding: 12px 14px; border-radius: 14px; color: var(--muted); } .guide-page li > div { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.guide-page li.now { background: var(--mist); color: var(--text); }
+.guide-page .num { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 99px; background: var(--chip); font-size: 14px; font-weight: 650; }
+.guide-page .now .num { background: var(--accent); color: #fff; } .guide-page .done .num { background: var(--ok-soft); color: var(--ok); } .guide-page .num .i { width: 16px; height: 16px; }
+/* The keyboard is open: the conversation needs the room. */
+@media (max-height: 520px) { #channel:not(.welcome) .guide-now { display: none; } #channel:not(.welcome) #guide { padding-bottom: 6px; } #channel.welcome :is(.guide-page > .face, .guide-page > .muted) { display: none; } }
+
 /* Beside the bots, not over the messages. */
 #to-latest { flex: none; display: grid; place-items: center; width: 44px; margin-bottom: 4px; padding: 0; border-radius: 99px; color: var(--accent); }
 
@@ -553,9 +577,9 @@ label.duty-line { display: grid; gap: 6px; }
 .stepper input { width: 4.4em; text-align: center; -moz-appearance: textfield; appearance: textfield; }
 .stepper input::-webkit-inner-spin-button { display: none; }
 #audit-open { flex: none; display: flex; align-items: center; min-height: 44px; margin: 4px 10px 0; padding: 0 10px; }
-#sidebar #audit-open { color: #dcddec; } #audit-open .i { width: 18px; height: 18px; flex: none; }
+#sidebar :is(#audit-open, .side-tool) { color: #dcddec; } #audit-open .i { width: 18px; height: 18px; flex: none; }
 /* The rows above the account line up with it: their icons under the faces, their words under the names. */
-#sidebar :is(#audit-open, .install) { gap: 12px; font-weight: 450; } #sidebar :is(#audit-open, .install) .i { margin: 0 9px; }
+#sidebar :is(#audit-open, .install, .side-tool) { gap: 12px; font-weight: 450; } #sidebar :is(#audit-open, .install, .side-tool) .i { margin: 0 9px; }
 #audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
 #audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
 #audit-list { list-style: none; margin: 0; padding: 0; } #audit-list > li { padding: 12px 0; border-top: 1px solid var(--line); }
