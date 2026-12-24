@@ -2099,6 +2099,7 @@ async function send(e) {
   const btn = $("send-btn");
   S.sending = true; btn.disabled = true; btn.classList.toggle("busy", files.length > 0);
   if (guide.on && guide.seen.has("answer")) setGuide(false); // they know their way by now
+  guide.sent = body;
   $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   renderMessages.first = true; // your own message: always scroll down to it
   try {
@@ -2124,6 +2125,7 @@ async function send(e) {
     if (S.channelId === channel_id) S.at = null; // the new message is among the latest
     refreshSoon();
   } catch (err) {
+    guide.sent = "";
     $("body").value = body; S.replyTo = S.channelId === channel_id ? replyTo : null; renderReplyTo(); bodyChanged(); S.files = files; renderFiles();
     toast(t("send.failed", { why: friendly(err) }));
   } finally {
@@ -2436,7 +2438,7 @@ async function pairCancel() {
 // each person: "off" once it was put away, or the steps that were done, so that
 // opening another channel doesn't undo them.
 const GUIDE = "botdle.guide.";
-const guide = { on: false, seen: new Set(), drawn: "" };
+const guide = { on: false, seen: new Set(), drawn: "", sent: "" }; // sent: what was just sent, until it is among the messages
 const isBuiltin = (a) => S.connectors.some((c) => c.agent_id === a.id && isHosted(c));
 const hadOwnBot = () => S.connectors.some((c) => !isHosted(c) && (hasStarted(c) || c.status === "revoked"));
 function keepGuide() {
@@ -2472,6 +2474,7 @@ function guideAt() {
     const c = liveConnector(a.id);
     if (c && fixFor(c, a.handle)) return "stuck";
     if (names($("body").value, a.handle)) return "written";
+    if (names(guide.sent, a.handle) && !S.messages.some((m) => m.body === guide.sent)) return "sent";
     return asked >= 0 && !S.messages.slice(asked).some((m) => m.sender_agent_id === a.id) ? "sent" : "ask";
   };
   if (saw("answer", running.some(said))) return { step: 3, bot: running.find(said) ?? running[0] };
