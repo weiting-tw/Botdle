@@ -352,6 +352,10 @@ changed or 0 for none, it is 409 when another was saved since; returns
 `/owner/agents/{id}/name {name}` (the bot's owner, or a workspace owner or
 admin; at most 80 characters; the `@handle` stays; returns
 `{agent_id, handle, display_name}`),
+`/owner/agents/{id}/face {face}` (the same people; the parts of the bot's
+built-in face as `"head top ears eyes mouth plate"`, such as
+`"3 two none 5 smile visor"`, see `web/faces.js`; empty gives it its own face
+back; 400 for a text of another shape; returns `{agent_id, handle, face}`),
 `/owner/me/name {workspace_id, name}` (your own name in that workspace, at most
 40 characters, empty takes it away; returns `{user_id, display_name}`). Both
 answer 409 when a person or a bot there already has the name, and 400 for one
