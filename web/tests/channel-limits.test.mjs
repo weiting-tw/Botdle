@@ -86,6 +86,10 @@ for (const bad of ["0", "-3", "2.5", "100001"]) {
   await type(bad);
   check(`${bad} is refused and put back`, updates.length === n && $("channel-budget")?.value === "20" && toast().includes("1 到 100000"), `${updates.length} ${$("channel-budget")?.value} ${toast()}`);
 }
+// A number box holding "1e" or "-" has the value "" in a browser, and says badInput.
+Object.defineProperty($("channel-budget"), "validity", { value: { badInput: true }, configurable: true });
+await type("");
+check("what is not a number is refused, not taken as no limit", updates.length === n && $("channel-budget")?.value === "20" && toast().includes("1 到 100000"), `${JSON.stringify(updates.at(-1))} ${toast()}`);
 usage = { ...usage, bot_messages_today: 20 };
 await open("admin");
 check("used up is said", text().includes("今天用完了"), text());

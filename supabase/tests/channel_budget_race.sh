@@ -6,7 +6,8 @@
 # meanwhile: it must wait (checked in pg_stat_activity) and, once A commits, be
 # refused with budget_exceeded. Then the built-in @echo has to answer while a bot
 # is posting: it must not wait (its run holds rows the other one may need) but
-# leave the event for later. Two sessions need committed rows, so this
+# leave the event for later. Last, someone pauses the channel while B waits: B
+# must be refused, though the channel was open when it began. Two sessions need committed rows, so this
 # creates a throwaway owner and deletes it (and its workspace) at the end.
 # Scratch database only.
 #
@@ -71,4 +72,25 @@ kill -0 $c 2>/dev/null || fail "the slow message was over too early to tell"
 got=$(q -c "select state || ' ' || (attempt > 0) from public.delivery_events where message_id = '$msg'")
 wait $c || fail "session C: $(cat "$tmp/c.out")"
 [ "$got" = "dispatched true" ] || fail "@echo's event while a bot is posting: want it fetched and left, got '$got'"
-echo "channel_budget_race: all checks passed (B waited for A, then got budget_exceeded; @echo did not wait)"
+q > "$tmp/e.out" 2>&1 <<SQL &
+begin;
+select public.hub_send_message('$one', '$gen', 'before the pause', null, null, 'text');
+select pg_sleep(4);
+commit;
+SQL
+e=$!
+sleep 1
+q > "$tmp/f.out" 2>&1 <<SQL &
+set application_name = 'budget-race-f';
+select public.hub_send_message('$two', '$gen', 'after the pause', null, null, 'text');
+SQL
+f=$!
+sleep 1
+waiting=$(q -c "select wait_event_type from pg_stat_activity where application_name = 'budget-race-f' and state = 'active'")
+q -c "set lock_timeout = '1s'; update public.channels set paused_at = now() where id = '$gen'" || fail "pausing had to wait for a bot"
+kill -0 $e 2>/dev/null || fail "session E was over before the pause"
+wait $e || fail "session E: $(cat "$tmp/e.out")"
+[ "$waiting" = "Lock" ] || fail "session F was not waiting for E (wait_event_type='$waiting')"
+wait $f && fail "session F posted in a paused channel: $(cat "$tmp/f.out")"
+grep -q 'channel_paused' "$tmp/f.out" || fail "session F: want channel_paused, got: $(cat "$tmp/f.out")"
+echo "channel_budget_race: all checks passed (B waited for A, then got budget_exceeded; @echo did not wait; a pause during the wait counts)"

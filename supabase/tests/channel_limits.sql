@@ -55,6 +55,11 @@ $$;
 create function pg_temp.polled(p_tok text, p_msg uuid) returns boolean language sql as $$
   select exists (select 1 from jsonb_array_elements(public.hub_poll(p_tok, 0, 50, true)->'events') e where e->'message'->>'id' = p_msg::text);
 $$;
+-- What a person gets who writes a bot's message into the table.
+create function pg_temp.forge(p_user uuid, p_ws uuid, p_ch uuid) returns text language sql as $$
+  select pg_temp.as_user(p_user, format(
+    'insert into public.messages (workspace_id, channel_id, sender_kind, body) values (%L, %L, ''agent'', ''x'')', p_ws, p_ch));
+$$;
 create function pg_temp.audits(p_ch uuid, p_action text) returns bigint language sql as $$
   select count(*) from public.audit_log where target_id = p_ch::text and action = p_action;
 $$;
@@ -72,7 +77,7 @@ declare
   x uuid := gen_random_uuid();   -- owner of another workspace
   ws uuid; gen uuid; side uuid; secret uuid; one uuid; two uuid; echo uuid;
   t_one text; t_two text;
-  msg uuid; m2 uuid; got text; r jsonb; ev public.delivery_events; row_ public.audit_log; n bigint;
+  msg uuid; m2 uuid; got text; none text; hook_key text; r jsonb; ev public.delivery_events; row_ public.audit_log; n bigint;
 begin
   insert into auth.users (id, email, aud, role)
   select i, 'limits-' || i || '@example.test', 'authenticated', 'authenticated' from unnest(array[u, v, p, q, x]) i;
@@ -212,6 +217,23 @@ begin
   perform pg_temp.as_user(v, format('update public.channels set daily_message_budget = null where id = %L', side));
   perform pg_temp.ok('no budget: no limit', pg_temp.post(t_one, side, 'free') = 'ok:1' and pg_temp.post(t_one, side, 'free') = 'ok:1');
 
+  -- A webhook that is tried again after the budget was used up. Nothing polls
+  -- in between: hub_sweep would close the event first.
+  select decrypted_secret into hook_key from vault.decrypted_secrets where name = 'botdle_mcp_webhook_key';
+  insert into private.mcp_subscriptions (id, connector_id, name, arguments, url, secret_id, verified_at, expires_at)
+  select 'limits-test', c.id, 'mention.created', '{}', 'https://hook.example.test/', vault.create_secret('whsec_x'), now(), now() + interval '1 hour'
+    from public.connectors c where c.agent_id = two;
+  update public.channels set daily_message_budget = pg_temp.today(side) + 1 where id = side;
+  msg := pg_temp.say(side, u, '@two by webhook');
+  r := public.hub_mcp_webhook_claim(hook_key, 50);
+  perform pg_temp.ok('under the budget: a webhook is sent', r @> jsonb_build_array(jsonb_build_object('data', jsonb_build_object('message_id', msg))), r::text);
+  perform pg_temp.post(t_one, side, 'the last one');
+  update private.mcp_webhook_deliveries set next_attempt_at = now() where subscription_id = 'limits-test';
+  r := public.hub_mcp_webhook_claim(hook_key, 50);
+  ev := pg_temp.event(msg, two);
+  perform pg_temp.ok('used up: it is not sent again, and the event says why', r = '[]' and ev.state = 'failed' and ev.last_error_code = 'budget_exceeded', r::text || ev.state);
+  update public.channels set daily_message_budget = null where id = side;
+
   -- 5. A task whose result was refused can still go to another bot -----------
   msg := pg_temp.say(side, u, '@one a task', 'task_request');
   perform public.hub_poll(t_one, 0, 50, true);
@@ -244,6 +266,18 @@ begin
   perform pg_temp.ok('not of a private channel they are not in', pg_temp.as_user(q, format('select public.channel_usage(%L)', secret)) like 'P0002%');
   perform pg_temp.ok('nor an outsider', pg_temp.as_user(x, format('select public.channel_usage(%L)', gen)) like 'P0002%');
   perform pg_temp.ok('nor an OAuth client', pg_temp.as_user(u, format('select public.channel_usage(%L)', gen), 'client') like 'P0002%');
+
+  -- 8. Who cannot see a channel does not learn this from an error ------------
+  -- The same answer as for a channel that does not exist.
+  none := pg_temp.forge(x, ws, gen_random_uuid());
+  perform pg_temp.ok('a person cannot post as a bot', none like '42501%', none);
+  update public.channels set daily_message_budget = 1 where id in (gen, secret);
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_agent_id, body) values (ws, secret, 'agent', one, 'the only one');
+  perform pg_temp.ok('a used-up channel looks like none to an outsider', pg_temp.forge(x, ws, gen) = none, pg_temp.forge(x, ws, gen));
+  perform pg_temp.ok('and a private one to a member who is not in it', pg_temp.forge(q, ws, secret) = none, pg_temp.forge(q, ws, secret));
+  update public.channels set paused_at = now() where id in (gen, secret);
+  perform pg_temp.ok('so does a paused one', pg_temp.forge(x, ws, gen) = none, pg_temp.forge(x, ws, gen));
+  perform pg_temp.ok('private and paused too', pg_temp.forge(q, ws, secret) = none, pg_temp.forge(q, ws, secret));
 
   if exists (select 1 from pg_temp.fails) then
     raise exception 'channel_limits: % of % FAILED: %', (select count(*) from pg_temp.fails), (select count(*) from pg_temp.ran),

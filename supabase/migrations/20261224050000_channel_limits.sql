@@ -84,6 +84,12 @@ declare
   ch public.channels;
   key bigint := hashtextextended('botdle.channel_budget.' || new.channel_id::text, 0);
 begin
+  -- A signed-in person cannot post as a bot: the row policy, checked after this,
+  -- refuses it. An answer here would tell people who cannot see the channel
+  -- that it is paused, or its budget.
+  if (select auth.role()) = 'authenticated' then
+    return new;
+  end if;
   select * into ch from public.channels where id = new.channel_id;
   if ch.paused_at is null and ch.daily_message_budget is not null then
     -- One at a time per channel, or messages sent at once would not see each other.
@@ -95,6 +101,8 @@ begin
       -- would be a deadlock. It tries the event again after the lease.
       raise exception 'another bot is posting in this channel' using errcode = '55P03';
     end if;
+    -- Someone may have paused it or changed the budget during the wait.
+    select * into ch from public.channels where id = new.channel_id;
   end if;
   case private.channel_closed(ch)
     when 'channel_paused' then

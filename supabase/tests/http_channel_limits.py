@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, results
@@ -39,6 +40,7 @@ def main():
 
     owner, owner_id = person("owner")
     member, member_id = person("member")
+    outsider, _ = person("outsider")
     ws = call("POST", API + "/owner/bootstrap", {}, owner)[1]["workspace"]["id"]
     gen = rest("GET", f"channels?workspace_id=eq.{ws}&name=eq.general&select=id", None, owner)[1][0]["id"]
     st, r = rest("POST", "workspace_members", {"workspace_id": ws, "user_id": member_id, "role": "member"}, owner)
@@ -77,6 +79,11 @@ def main():
     st, r = limits(member, daily_message_budget=3)
     check("nor may an admin of only the channel", st == 403 and "owner or admin" in r["message"], (st, r))
 
+    def forged(channel):
+        return rest("POST", "messages", {"workspace_id": ws, "channel_id": channel, "sender_kind": "agent", "body": "x"}, outsider)
+
+    no_channel = forged(str(uuid.uuid4()))
+
     # Paused.
     before = say("@api-bot first")
     ev = call("GET", API + "/v1/events?cursor=0&wait=0", None, bot)[1]["events"][0]["event_id"]
@@ -85,6 +92,8 @@ def main():
     check("the owner pauses", st == 200 and r[0]["paused_at"] and not r[0]["paused_at"].startswith("2026-01-01"), (st, r))
     st, r = call("POST", API + "/v1/messages", {"channel_id": gen, "body": "news"}, bot)
     check("paused: posting gets 409 with the reason", st == 409 and r["message"].startswith("channel_paused:"), (st, r))
+    got = forged(gen)
+    check("paused: an outsider gets the answer for a channel that does not exist", got == no_channel and got[0] == 403, (got, no_channel))
     st, r = call("POST", API + "/v1/messages", {"reply_to_event_id": ev, "body": "answer"}, bot)
     check("paused: a reply gets 200, refused, no message", st == 200 and r["refused"] == "channel_paused" and r["message_id"] is None, (st, r))
     check("paused: the chain says why", why(before) == ["channel_paused"], why(before))
@@ -108,6 +117,8 @@ def main():
     check("used up: 429, the channel's budget, until when in UTC", st == 429 and r["message"].startswith("budget_exceeded:") and "00:00 UTC" in r["message"], (st, r))
     err, text = mcp(bot, "post_message", channel="general", text="too many")
     check("used up: MCP says the same", err and "budget_exceeded" in text and "00:00 UTC" in text, text)
+    got = forged(gen)
+    check("used up: nor does an outsider learn it", got == no_channel, (got, no_channel))
     check("the refused ones are not counted", usage(owner)["bot_messages_today"] == 1, usage(owner))
     limits(owner, daily_message_budget=None)
 
