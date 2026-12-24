@@ -48,8 +48,8 @@ end $$;
 -- ---- who reads the log ------------------------------------------------------
 create function pg_temp.reads(p_who text, p_role text default 'authenticated', p_client boolean default false) returns text language sql as $$
   select pg_temp.run(p_role, p_who, 'select count(*)::text from public.audit_log where workspace_id = {ws}', p_client) $$;
-select pg_temp.want('owner reads the log', pg_temp.reads('owner'), '3');
-select pg_temp.want('admin reads the log', pg_temp.reads('admin'), '3');
+select pg_temp.want('owner reads all of the log', pg_temp.reads('owner'), (select count(*)::text from public.audit_log where workspace_id = pg_temp.id('ws') having count(*) >= 3));
+select pg_temp.want('admin reads all of the log', pg_temp.reads('admin'), (select count(*)::text from public.audit_log where workspace_id = pg_temp.id('ws') having count(*) >= 3));
 select pg_temp.want('member reads nothing', pg_temp.reads('member'), '0');
 select pg_temp.want('a removed member reads nothing', pg_temp.reads('gone'), '0');
 select pg_temp.want('the owner of another workspace reads nothing', pg_temp.reads('b_owner'), '0');
@@ -81,6 +81,7 @@ select pg_temp.want('the owner of another workspace is refused', pg_temp.names('
 select pg_temp.want('no workspace is refused', pg_temp.run('authenticated', 'owner', 'select count(*)::text from public.audit_people(null)'), '42501');
 select pg_temp.want('a bot signed in through OAuth as the owner is refused', pg_temp.names('owner', 'ws', 'authenticated', true), '42501');
 select pg_temp.want('not signed in: refused the names', pg_temp.names(null, 'ws', 'anon'), '42501');
+select pg_temp.want('nor may anon call it at all', has_function_privilege('anon', 'public.audit_people(uuid)', 'execute')::text, 'false');
 
 select case when ok then 'PASS ' || name else 'FAIL ' || name || '  (' || detail || ')' end from results order by n;
 do $$
