@@ -60,7 +60,7 @@ const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g), ...code.mat
 const unknown = [...inHtml, ...called].filter((k) => !(k in en));
 check("every text the page asks for exists", inHtml.length > 80 && called.length > 100 && !unknown.length, unknown.join(" "));
 // Keys put together in code, by what they start with.
-const built = ["hours", "lang.auto", "step.", "now.", "why.", "card.", "task.", "approval.", "notice.", "kind.", "file.cannot.", "viewer.pdf.", "viewer.office.", "pdf.", "office.", "what.", "pair.", "every.", "guard.", "brief.", "face.", "roster.", "guide.", "audit.role.", "audit.group.", "audit.kind."];
+const built = ["hours", "lang.auto", "step.", "now.", "why.", "card.", "task.", "approval.", "notice.", "kind.", "file.cannot.", "viewer.pdf.", "viewer.office.", "pdf.", "office.", "what.", "pair.", "every.", "guard.", "brief.", "face.", "roster.", "guide.", "audit.role.", "audit.group.", "audit.kind.", "upd.why.", "upd.request.", "upd.os."];
 const idle = keys.filter((k) => !used.has(k) && !built.some((b) => k.startsWith(b)));
 check("no text is left over that nothing uses", !idle.length, idle.join(" "));
 const frames = ["pdf", "office"].flatMap((f) => { const s = read(`${f}-view.html`); return [...s.matchAll(/\b(?:t|missing)\("([\w.]+)"|why: "([\w.]+)"/g)].map((m) => `${f}.${m[1] ?? m[2]}`); });
