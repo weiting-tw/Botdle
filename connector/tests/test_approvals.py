@@ -59,6 +59,37 @@ def main():
     check("event.approval for a handler, None on other messages",
           botdle.Event(told({"status": "approved"})).approval["status"] == "approved" and botdle.Event(raw()).approval is None)
 
+    # --- odd values from a hub: never a yes, and the message is still answered
+    def odd(approval):
+        e = told({"status": "approved"})
+        e["message"]["approval"] = approval
+        return e
+
+    def outcome(e):
+        try:
+            p, sent = play(botdle, e, "好")
+        except Exception as err:
+            return repr(err), []
+        return p, [m["body"] for m in sent]
+
+    good = {"approval_id": "ap1", "status": "approved", "text": "刪掉舊站"}
+    for label, values in (
+            ("approval that is not an object", ["approved", ["approved"], 5, True]),
+            ("status that is not a string", [{**good, "status": v} for v in (["approved"], {"approved": 1}, 1, True, None)]),
+            ("yes without a readable request", [{**good, "text": v} for v in (None, 5, 0, ["刪站"], {"a": 1}, "", "  \n")])):
+        bad = []
+        for v in values:
+            p, posted = outcome(odd(v))
+            if not ("沒有核准，不要做" in p and "可以照下面" not in p and posted == ["好"]):
+                bad.append((v, p[-120:], posted))
+        check(f"{label}: told it is no approval, and answered", not bad, bad)
+    bad = []
+    for v in ("admin", ["admin"], 5, {"role": ["admin"]}, {"role": {"a": 1}}):
+        p, posted = outcome(odd({**good, "decided_by": v}))
+        if not ("可以照下面的內容做。只限" in p and posted == ["好"]):
+            bad.append((v, p[-120:], posted))
+    check("decided_by or role of another type: the verdict alone, and answered", not bad, bad)
+
     # --- asking
     sent = []
     c = botdle.Connector("http://x", "t", "p", lambda e, ctx: None, log=lambda *_: None)
@@ -84,6 +115,22 @@ def main():
     method, path, body = sent[1]
     check("ctx.finish_task answers the earlier task, once", path == "/v1/messages" and (body["reply_to_event_id"], body["type"], body["idempotency_key"])
           == (7, "task_result", "reply:7"), sent)
+
+    sent.clear()
+    bad = []
+    for v in ("../events", "a/b", "..", "ap1?x=1", "ap1#x", "a b", "核准", "ap1\n", "", None, 5, ["ap1"]):
+        try:
+            ctx.get_approval(v)
+            bad.append(v)
+        except ValueError:
+            pass
+        except Exception as err:
+            bad.append((v, repr(err)))
+    check("ctx.get_approval refuses an id that is not one, and asks nothing", not bad and not sent, (bad, sent))
+    sent.clear()
+    uid = "0b8f3c1e-5d2a-4f6b-9c7d-1a2b3c4d5e6f"
+    ctx.get_approval(uid)
+    check("... and takes a UUID", [x[1] for x in sent] == [f"/v1/approvals/{uid}"], sent)
 
     # --- the inbox on disk
     with tempfile.TemporaryDirectory() as d:

@@ -410,6 +410,8 @@ class Event:
         # How a person decided ctx.request_approval(): status, note, text, decided_by
         # (hub 2026-12-24+). Only the hub sets it; None on any other message.
         self.approval: Optional[dict] = m.get("approval") or None
+        if not isinstance(self.approval, (dict, type(None))):
+            self.approval = {}          # not an approval: no status, so never a yes
         self.attachments: list = [Attachment(a) for a in m.get("attachments") or []]
         around = list(self.recent)
         if self.reply_to and all(r.get("id") != self.reply_to.get("id") for r in around):
@@ -493,7 +495,9 @@ class Context:
 
     def get_approval(self, approval_id: str) -> dict:
         """How a request of this bot stands. For when no event came: the channel
-        was paused or over its budget, or the bot disconnected, when it was decided."""
+        was paused, or the bot disconnected, when it was decided."""
+        if not (isinstance(approval_id, str) and re.fullmatch(r"[A-Za-z0-9_-]+", approval_id)):
+            raise ValueError("approval_id 格式不對")     # it becomes part of the URL
         return self._c.hub.call("GET", f"/v1/approvals/{approval_id}")
 
     def finish_task(self, event_id: int, text: str) -> dict:
@@ -682,12 +686,17 @@ def channel_context(event: Event, first_turn: bool) -> str:
             lines.append("[這個 bot 在這裡不能叫醒其他 bot（由人設定，平台會擋），回覆裡的 @ 不會叫醒它們。需要別的 bot 接手，就請頻道裡的人來 @。]")
         else:
             lines.append("[已到 bot 來回的輪數上限，這次回覆裡的 @ 不會再叫醒其他 bot，請直接收尾。]")
-    if event.approval:
-        a, asked = event.approval, no_mentions(event.approval.get("text"))
-        verdict = {"approved": "已核准，可以照下面的內容做", "rejected": "已拒絕，不要做"}.get(a.get("status"), "沒有核准，不要做")
+    if event.approval is not None:
+        a = event.approval
+        status, asked, decider = a.get("status"), a.get("text"), a.get("decided_by")
+        asked = no_mentions(asked) if isinstance(asked, str) else ""
+        # A yes counts only with a request to read: it says what the yes is for.
+        status = status if isinstance(status, str) and asked.strip() else ""
+        role = decider.get("role") if isinstance(decider, dict) else None
+        verdict = {"approved": "已核准，可以照下面的內容做", "rejected": "已拒絕，不要做"}.get(status, "沒有核准，不要做")
         who = {"owner": "工作區擁有者", "admin": "管理員",
-               "member": "一般成員（你指名的核准人）"}.get((a.get("decided_by") or {}).get("role"))
-        done = {"approved": "核准", "rejected": "拒絕"}.get(a.get("status"))
+               "member": "一般成員（你指名的核准人）"}.get(role if isinstance(role, str) else None)
+        done = {"approved": "核准", "rejected": "拒絕"}.get(status)
         by = f"，由{who}{done}" if who and done else ""
         lines.append(f"[你的核准請求有結果了，由 Botdle 確認：{verdict}{by}。只限下面這件事：]\n"
                      + "\n".join("> " + x for x in asked.splitlines()))

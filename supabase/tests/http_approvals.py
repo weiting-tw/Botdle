@@ -185,6 +185,18 @@ def main():
     a = mcp(one, "request_approval", channel="general", text="Never mind").get("approval_id")
     check("MCP: it takes one back", mcp(one, "cancel_approval", approval_id=a).get("status") == "cancelled")
 
+    # --- the day's messages are used up ----------------------------------------------
+    a = mcp(one, "request_approval", channel="general", text="The last message of the day").get("approval_id")
+    mcp(one, "get_new_messages")
+    st, r = rest("PATCH", f"channels?id=eq.{gen}", {"daily_message_budget": 1}, owner)
+    assert st == 200 and r, (st, r)
+    st, r = ask(text="One more")
+    check("over the budget a bot cannot ask: 429", st == 429 and "budget_exceeded" in json.dumps(r), (st, r))
+    st, r = decide(a, owner, decision="approved")
+    check("a person still decides", st == 200 and r["status"] == "approved", (st, r))
+    msgs = mcp(one, "get_new_messages").get("messages", [])
+    check("... and the bot is told", [(m.get("approval") or {}).get("status") for m in msgs] == ["approved"], msgs)
+
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     return 1 if failed else 0

@@ -448,6 +448,16 @@ begin
       ('private.messages_dispatch()'::regprocedure,
        $a$if new.sender_kind = 'human' and ch.human_wake_policy = 'all_agents' then$a$,
        $b$if new.sender_kind = 'human' and new.type not in ('approval_request', 'status') and ch.human_wake_policy = 'all_agents' then$b$),
+      -- The request may have used up the day's last message: its result still
+      -- wakes the bot, and is not dropped while it waits. A pause stops it.
+      ('private.messages_dispatch()'::regprocedure,
+       $a$private.channel_budget_used_up(ch) then$a$,
+       $b$not (new.sender_kind = 'human' and new.type = 'status') and private.channel_budget_used_up(ch) then$b$),
+      ('private.channel_close_waiting(uuid)'::regprocedure,
+       $a$c.why is not null and e.state = 'dispatched'$a$,
+       $b$c.why is not null and e.state = 'dispatched'
+       and not (c.why = 'budget_exceeded' and exists (select 1 from public.messages m
+                 where m.id = e.message_id and m.sender_kind = 'human' and m.type = 'status'))$b$),
       ('public.hub_poll(text, bigint, integer, boolean)'::regprocedure,
        $a$'task', private.task_spec(m),$a$,
        $b$'task', private.task_spec(m),

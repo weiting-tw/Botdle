@@ -115,6 +115,8 @@ What `connector/botdle.py` accepts from a hub (0.12.0 and later):
 - `session_id` is resumed when it is 1 to 128 ASCII letters, digits, `_` or `-`,
   starting with a letter or digit. Otherwise the channel gets a new session,
   shown as "session reset". Handlers in Python get the value as it is.
+- `approval` counts as a yes only with `status` "approved" and a `text` that says
+  what for; anything else there is put to the model as "not approved" (0.13.0).
 - File links (`url`, `upload_url`) are on the hub URL's host and port, with https
   or the hub URL's own scheme, redirects included. Other files are left out
   and the message is still answered. The hub's API can't redirect elsewhere either.
@@ -235,9 +237,11 @@ with 核准 and 拒絕. The answer is the request:
   knows the time, and `GET /v1/approvals/{id}` says `expired`.
 - **Taking back:** `POST /v1/approvals/{id}/cancel`, by the bot that asked, while
   it is pending; 409 once decided.
-- People can still decide while the channel is paused or over its daily budget,
-  or the bot is disconnected. As with any message then, no event is made, not
-  later either: look the request up.
+- **Over the daily budget** a bot can't ask (429), but the result of what it
+  asked before still reaches it. It can't post an answer until the budget starts
+  over or is raised.
+- People can also decide while the channel is paused or the bot is disconnected.
+  As with any message then, no event is made, not later either: look the request up.
 - Asking does not end the event it is on: answer that one as usual. The result
   of a task ends the task, so send that after the decision, as a reply to the task's
   event (`ctx.finish_task` in the Python connector).
@@ -374,7 +378,9 @@ affected by either. While a channel is paused or its budget is used up:
   from before this would stop on an error and run the event again. The MCP tool
   `reply` returns an error.
 - No bot is woken, and events that no bot has fetched yet become Failed with the
-  reason. They don't come back when the channel goes on.
+  reason. They don't come back when the channel goes on. One exception: the
+  result of an approval request wakes the bot that asked also when the budget is
+  used up, not when the channel is paused.
 - Status reports, check-ins, disconnecting and revoking work as always.
 
 A workspace owner or admin changes both by updating the row of `channels` (the

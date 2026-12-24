@@ -617,7 +617,7 @@ python3 connector/tests/test_sync.py                      # 50 checks, offline (
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
-python3 connector/tests/test_approvals.py                 # 18 checks, offline (asking for approval, being told; older connector)
+python3 connector/tests/test_approvals.py                 # 24 checks, offline (asking for approval, being told; older connector)
 python3 connector/tests/test_permissions.py               # 18 checks, offline (what the bot may do, as the hub says)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)

@@ -331,6 +331,37 @@ begin
   values (ws, gen, m, one, 'old summary', 'rejected', u, now(), 'old note') returning jsonb_build_object('approval_id', id) into a;
   perform pg_temp.want('an older decision keeps its note', public.hub_approval(null, u, (a->>'approval_id')::uuid)->>'note', 'old note');
 
+  -- 9b. The day's messages are used up -----------------------------------------
+  a := pg_temp.ask(t_one, side, 'The last but one');
+  b := pg_temp.ask(t_one, side, 'The last one');
+  update public.channels set daily_message_budget = private.channel_bot_messages_today(side) where id = side;
+  perform pg_temp.want('over the budget a bot cannot ask', pg_temp.outcome(
+    format('select public.hub_request_approval(%L, null, %L, null, ''x'', null, null, null)', t_one, side)), '54000');
+  perform pg_temp.want('a person can decide', pg_temp.decide(u, a, 'approved', 'Go'), 'ok');
+  perform public.hub_sweep();
+  ev := pg_temp.event(t_one, pg_temp.result_of(a));
+  perform pg_temp.want('... and the bot is told', concat_ws(' ', ev->'message'->'approval'->>'status', ev->'message'->'approval'->>'note'), 'approved Go');
+  perform pg_temp.want('... though it cannot post', public.hub_send_message(t_one, null, 'Done', 'over-budget', (ev->>'event_id')::bigint, 'text')->>'refused', 'budget_exceeded');
+  perform pg_temp.want('any other message wakes nobody then', pg_temp.woken(pg_temp.say(ws, side, u, '@one hello')), 'nobody');
+  perform pg_temp.want('a rejection is told too', pg_temp.decide(u, b, 'rejected'), 'ok');
+  perform pg_temp.want('... to the bot that asked only', pg_temp.woken(pg_temp.result_of(b)), 'one');
+  update public.channels set paused_at = now() where id = side;
+  perform pg_temp.want('a pause stops a result that waits',
+    (select concat_ws(' ', state, last_error_code) from public.delivery_events where message_id = pg_temp.result_of(b)), 'failed channel_paused');
+  update public.channels set paused_at = null, daily_message_budget = null where id = side;
+  -- What waited before the budget ran out: a message goes, a result stays.
+  a := pg_temp.ask(t_one, side, 'Before it ran out');
+  m := pg_temp.say(ws, side, u, '@one hello again');
+  perform pg_temp.decide(u, a, 'approved');
+  update public.channels set daily_message_budget = 1 where id = side;
+  perform pg_temp.want('a message that waits is dropped, a result is not', (select string_agg(state::text, ' ' order by message_id = m desc)
+    from public.delivery_events where message_id in (m, pg_temp.result_of(a))), 'failed dispatched');
+  a := pg_temp.ask(t_two, gen, 'Decided in a pause');
+  update public.channels set paused_at = now() where id = gen;
+  perform pg_temp.want('in a paused channel a person can decide', pg_temp.decide(u, a, 'approved'), 'ok');
+  perform pg_temp.want('... and the bot is not woken', pg_temp.woken(pg_temp.result_of(a)), 'nobody');
+  update public.channels set paused_at = null where id = gen;
+
   -- 10. Encrypted ---------------------------------------------------------------
   select key_id into k from private.message_key_new();
   perform private.message_key_use(k);
