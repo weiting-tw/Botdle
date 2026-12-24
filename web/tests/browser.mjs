@@ -85,7 +85,8 @@ function project() {
     attachments: files.map((name) => ({ path: `ws1/c/${name}`, name, mime: FILES[name].mime, size: FILES[name].body.length })) });
   const bot = (id, handle, display_name, icon = null) => ({ id, handle, display_name, icon, workspace_id: WS, human_only: false, created_at: iso(40000), created_by: U });
   const conn = (id, agent_id) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(40000), last_heartbeat_at: iso(3), last_poll_at: iso(3), observed_poll_interval_seconds: 10 });
-  return { calls: [], sockets: [], tables: {
+  return { calls: [], sockets: [], hub: {}, tables: { // hub: what a part answers itself, before HUB
+    message_reactions: [], approvals: [],
     channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null }],
     agents: [bot("a1", "scout", "Scout", "ws1/a1/bot.png"), bot("a2", "coder", "Coder")], connectors: [conn("k1", "a1"), conn("k2", "a2")],
     channel_members: ["a1", "a2"].map((agent_id) => ({ id: `g-${agent_id}`, kind: "agent", agent_id, channel_id: CH, workspace_id: WS, permission: "post" })),
@@ -109,7 +110,7 @@ function answer(p, req) { // -> [status, body, headers]
     const end = Math.min(Number(to || body.length), body.length - 1), all = { "Content-Type": mime, "Accept-Ranges": "bytes", ...headers };
     return from ? [206, body.subarray(Number(from), end + 1), { ...all, "Content-Range": `bytes ${from}-${end}/${body.length}` }] : [200, body, all];
   };
-  if (path.startsWith("/functions/v1/api/")) return [200, HUB[path.slice(17)]?.(req.postDataJSON() ?? {}, p) ?? {}];
+  if (path.startsWith("/functions/v1/api/")) { const got = { ...HUB, ...p.hub }[path.slice(17)]?.(req.postDataJSON() ?? {}, p) ?? {}; return Array.isArray(got) ? got : [200, got]; }
   if (path === "/auth/v1/otp") return [200, {}];
   if (path === "/auth/v1/user") return [200, user];
   if (path === "/auth/v1/verify" || path === "/auth/v1/token") return [200, session];
@@ -120,16 +121,23 @@ function answer(p, req) { // -> [status, body, headers]
   if (path.startsWith("/rest/v1/rpc/")) return [200, []];
   const table = /^\/rest\/v1\/(\w+)$/.exec(path)?.[1];
   if (!table) return [404, { message: `nothing here for ${method} ${path}` }];
+  const kept = (r) => [...url.searchParams].every(([k, v]) => !(k in r) || !/^(eq|in)\./.test(v) || (v.startsWith("eq.") ? v === `eq.${r[k]}` : v.slice(4, -1).split(",").includes(String(r[k]))));
+  if (table === "message_reactions" && method !== "GET") { // a trigger touches the message, and that is what the live connection tells
+    const row = method === "POST" ? { agent_id: null, channel_id: CH, created_at: iso(), ...req.postDataJSON() } : p.tables[table].find(kept);
+    p.tables[table] = method === "POST" ? [...p.tables[table], row] : p.tables[table].filter((r) => !kept(r));
+    if (row) tell(p, "UPDATE", row.message_id);
+    return [method === "POST" ? 201 : 204, ""];
+  }
   if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
-  let rows = (p.tables[table] ?? []).filter((r) => [...url.searchParams].every(([k, v]) => !(k in r) || !/^(eq|in)\./.test(v) || (v.startsWith("eq.") ? v === `eq.${r[k]}` : v.slice(4, -1).split(",").includes(String(r[k])))));
+  let rows = (p.tables[table] ?? []).filter(kept);
   const [by, way] = (url.searchParams.get("order") ?? "").split(".");
   if (by) rows = rows.toSorted((a, b) => (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1));
   return [200, rows];
 }
-// A new row in messages: the live connection says so, as Supabase does.
-function arrive(p, row) {
-  p.tables.messages.push(row);
-  for (const s of p.sockets) for (const { topic, ids } of s.joined) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.messages], data: { type: "INSERT", schema: "public", table: "messages", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id: row.id }, errors: null } } });
+// A new or changed row in messages: the live connection says so, as Supabase does.
+function arrive(p, row) { p.tables.messages.push(row); tell(p, "INSERT", row.id); }
+function tell(p, type, id) {
+  for (const s of p.sockets) for (const { topic, ids } of s.joined) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.messages], data: { type, schema: "public", table: "messages", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id }, ...(type === "UPDATE" && { old_record: { id } }), errors: null } } });
 }
 function socket(p, ws) {
   const s = { joined: [], send: (m) => ws.send(JSON.stringify(m)) };
@@ -256,6 +264,26 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   check("app window: the manifest and the icons load", link.endsWith("site.webmanifest") && icons.length === 6 && icons.every(Boolean), icons);
   if (engine === "chromium") { const cdp = await page.context().newCDPSession(page), m = await cdp.send("Page.getAppManifest"); check("app window: the browser reads the manifest itself", !m.errors.length && m.url === link && m.data, m); }
   check("app window: no service worker", await page.evaluate(async () => !(await navigator.serviceWorker?.getRegistrations())?.length));
+});
+
+// A person who needs an invite code (private.invite_settings) comes with a link from the email.
+await part("invite code", { signedIn: false, fine: /^error: Failed to load resource: .* status of (403|409)/ }, async (b) => {
+  const { page, $, call, p } = b;
+  let invited = false;
+  p.hub = {
+    "/owner/bootstrap": () => invited ? HUB["/owner/bootstrap"]() : [403, { message: "invite_required: enter an invite code to start using Botdle" }],
+    "/owner/invites/redeem": ({ code }) => (invited = code === "BBBB-CCCC") ? { status: "ok" } : [409, { message: "invite_invalid: no such code" }],
+  };
+  await page.goto(`${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`);
+  await $("#invite-form").waitFor();
+  check("invite code: it is asked for, and nothing is read before", (await $("#invite-form label").innerText()).includes("邀請碼") && await $("#app").isHidden() && !call("GET", "/rest/v1/channels").length);
+  await shot(b, "invite");
+  const send = async (code) => { await $("#invite-code").fill(code); await $("#invite-form button").click(); };
+  await send("AAAA");
+  check("invite code: a wrong one says so and can be tried again", await until(async () => (await $("#invite-form [role=status]").innerText()).includes("找不到這組邀請碼")) && await $("#invite-form button").isEnabled());
+  await send("BBBB-CCCC");
+  await $("#messages .msg").first().waitFor();
+  check("invite code: a good one lets the person in", call("POST", "/functions/v1/api/owner/invites/redeem").map((r) => r.postDataJSON().code).join() === "AAAA,BBBB-CCCC" && await $("#app").isVisible() && await $("#invite-form").count() === 0);
 });
 
 const consent = `${home}oauth/consent/?authorization_id=auth1`;
@@ -424,6 +452,114 @@ await part("sound and faces", {}, async (b) => {
   await shot(b, "crop");
   await $("#icon-body button.primary").click();
   check("faces: and is saved and shown", await until(() => own("Coder").count()) && await loaded(own("Coder")) === 256 && call("POST", "/functions/v1/api/owner/agents/a2/icon").at(-1).postDataJSON().image.length > 100);
+});
+
+await part("reactions", {}, async (b) => {
+  const { page, $, p, call } = b, given = (emoji, by) => ({ message_id: "m4", channel_id: CH, emoji, user_id: null, agent_id: by, created_at: iso() });
+  p.tables.message_reactions.push(given("👌", "a1"));
+  await enter(b);
+  const row = $('#messages [data-id="m4"]'), chips = async () => (await row.locator(".reaction").evaluateAll((all) => all.map((n) => [...n.children].map((x) => x.textContent).join(" ") + (n.getAttribute("aria-pressed") === "true" ? "*" : "")))).join();
+  const shows = (want) => until(async () => await chips() === want), box = $("#emoji-pick"), sent = (method) => call(method, "/rest/v1/message_reactions");
+  check("reactions: a bot's shows with its name", await chips() === "👌 @scout", await chips());
+  // At its button, above or below it, and on the screen: left and top are set by the page.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await row.locator(".react-btn").scrollIntoViewIfNeeded();
+    // A scroll closes the picker, and pictures that come in scroll: wait until all are there and nothing has moved for half a second.
+    await $("#messages").evaluate(async (n) => { for (let was = "", same = 0; same < 10; await new Promise((r) => setTimeout(r, 50))) { const now = [n.scrollTop, n.scrollHeight, n.clientHeight].join(); same = now === was && [...n.querySelectorAll("img")].every((i) => i.complete) ? same + 1 : 0; was = now; } });
+    await row.locator(".react-btn").click();
+    const { at, button } = await box.evaluate((n) => { const r = n.getBoundingClientRect(), b = document.querySelector('[data-id="m4"] .react-btn').getBoundingClientRect(); return { button: { x: b.x, y: b.y, width: b.width, height: b.height }, at: { left: r.left, right: r.right, top: r.top, bottom: r.bottom, style: [n.style.left, n.style.top].map(parseFloat), wide: innerWidth } }; });
+    const middle = button.x + button.width / 2, half = (at.right - at.left) / 2, near = (x, y) => Math.abs(x - y) < 1.5;
+    check(`reactions: ${width} wide, the picker opens at its button`, near(at.left, at.style[0]) && near(at.top, at.style[1]) && near(at.left, Math.max(8, Math.min(middle - half, at.wide - 2 * half - 8))) && (near(at.bottom + 6, button.y) || near(at.top - 6, button.y + button.height)), { at, button });
+    await shot(b, `emoji-${width}`);
+    if (width === 1440) await page.keyboard.press("Escape");
+  }
+  await box.locator("button", { hasText: "🎉" }).click();
+  check("reactions: a picked one is added", await shows("👌 @scout,🎉 你*") && await box.isHidden() && await until(() => sent("POST").length === 1) && sent("POST")[0].postData() === JSON.stringify({ message_id: "m4", emoji: "🎉", user_id: U }), [await chips(), sent("POST")[0]?.postData()]);
+  await page.waitForLoadState("networkidle"); await page.waitForTimeout(600); // read again meanwhile
+  check("reactions: and is still there when it is read again", await chips() === "👌 @scout,🎉 你*", await chips());
+  await row.locator(".reaction", { hasText: "🎉" }).click();
+  const gone = await until(() => sent("DELETE")[0]), asked = gone && new URL(gone.url()).searchParams;
+  check("reactions: pressing it again takes it back", await shows("👌 @scout") && ["message_id", "user_id", "emoji"].map((k) => asked?.get(k)).join() === "eq.m4,eq.u1,eq.🎉" && p.tables.message_reactions.length === 1, [await chips(), gone?.url()]);
+  await page.waitForTimeout(800);
+  p.tables.message_reactions.push(given("👀", "a2"));
+  await page.waitForTimeout(500);
+  const before = await chips();
+  tell(p, "UPDATE", "m4");
+  check("reactions: one from elsewhere comes over the live connection", before === "👌 @scout" && await shows("👌 @scout,👀 @coder"), [before, await chips()]);
+});
+
+await part("approvals", {}, async (b) => {
+  const { $, p, call } = b;
+  for (const [id, ago] of [["yes", 50], ["no", 40]]) {
+    p.tables.messages.push({ ...p.tables.messages[0], id: `ask-${id}`, type: "approval_request", body: `為什麼 ${id}`, created_at: iso(ago) });
+    p.tables.approvals.push({ id: `ap-${id}`, request_message_id: `ask-${id}`, action_summary: `訂票 ${id}`, payload: { cost: 1200 }, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
+    p.hub[`/owner/approvals/ap-${id}/decide`] = ({ decision, note }) => {
+      Object.assign(p.tables.approvals.find((a) => a.id === `ap-${id}`), { status: decision, note, decided_by: U, decided_at: iso() });
+      arrive(p, { ...p.tables.messages[0], id: `said-${id}`, sender_kind: "human", sender_agent_id: null, sender_user_id: U, type: "status", reply_to_id: `ask-${id}`, body: `from the hub\n${note}`, meta: { event: "approval_decided", status: decision }, hop: 0, created_at: iso() });
+      return { status: decision };
+    };
+  }
+  await enter(b);
+  for (const [id, button, decision, note, pill, by] of [["yes", "核准", "approved", "預算內", "已核准", "核准"], ["no", "拒絕", "rejected", "太貴", "已拒絕", "拒絕"]]) {
+    const card = $(`#messages [data-id="ask-${id}"] .card`), has = async (...all) => { const text = await card.innerText(); return all.every((x) => text.includes(x)); };
+    check(`approvals, ${decision}: the card that waits has its parts`, await has("核准請求", "待核准", "@scout → 你、擁有者或管理員", `訂票 ${id}`, `為什麼 ${id}`, "期限 ") && await card.locator(".card-decide button").allInnerTexts().then((x) => x.join() === "核准,拒絕"), await card.innerText());
+    await card.locator("summary").click();
+    check(`approvals, ${decision}: its details open`, await card.locator("pre").isVisible() && (await card.locator("pre").innerText()).includes('"cost": 1200'));
+    await card.locator("textarea").fill(note);
+    if (id === "yes") await shot(b, "approval");
+    await card.getByRole("button", { name: button, exact: true }).click();
+    const sent = await until(() => call("POST", `/functions/v1/api/owner/approvals/ap-${id}/decide`)[0]);
+    check(`approvals, ${decision}: the right request`, sent?.postData() === JSON.stringify({ decision, note }) && sent.headers().authorization === `Bearer ${token}`, sent?.postData());
+    check(`approvals, ${decision}: the page says so, and the card shows how it ended`, await until(async () => await $("#toast").innerText() === pill && await has(pill, "你在 ", ` ${by}`, `理由：${note}`) && !await card.locator(".card-decide").count()), await card.innerText());
+    check(`approvals, ${decision}: the answer is in the channel, in the page's words`, await until(async () => (await $(`#messages [data-id="said-${id}"]`).allInnerTexts())[0]?.includes(`${by}了這個請求\n${note}`)), await $(`#messages [data-id="said-${id}"]`).allInnerTexts());
+  }
+  check("approvals: each was sent once", p.calls.filter((r) => r.url().endsWith("/decide")).length === 2);
+});
+
+await part("plans", {}, async (b) => {
+  const { $, p, call } = b, [scout, coder] = p.tables.agents;
+  const mine = (a) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: true });
+  const free = { ...PLAN, plan: "free", source: "default", bot_messages: { used: 12 }, plans: [{ ...PLAN.plans[0], bots: 1 }, { ...PLAN.plans[1], intro_price_month: 3, intro_until: null }], choice: { plan: "free", units: 1, from: null, made: false, bots: [mine(scout), mine(coder)] } };
+  let now = free;
+  scout.plan_pause = "rate";
+  p.hub = {
+    "/owner/plan": () => now,
+    "/owner/plan/choose": ({ agent_ids: ids }) => { coder.plan_pause = ids && !ids.includes("a2") ? "choice" : null; return now = { ...free, choice: { ...free.choice, made: !!ids, bots: free.choice.bots.map((x) => ({ ...x, kept: !ids || ids.includes(x.agent_id) })) } }; },
+    "/owner/plan/leave": () => now = { ...free, choice: { ...free.choice, bots: [mine(scout)] } },
+    "/owner/agents/a1/resume": () => { scout.plan_pause = null; return {}; },
+  };
+  await enter(b);
+  const bot = (name) => $("#bots li.bot").filter({ hasText: name }), body = $("#plan-body"), sent = (what) => call("POST", `/functions/v1/api/owner/${what}`).at(-1)?.postDataJSON();
+  const says = (where, ...all) => until(async () => { const text = await $(where).innerText(); return all.every((x) => text.includes(x)); });
+  check("plans: the side says which one it is and what they cost", await says("#plan-line", "目前方案：Free", "Pro 試營運 US$3／月（正式 US$5）"), await $("#plan-line").innerText());
+  check("plans: more bots than fit: the page asks", await says("#plan-note", "最多 1 個 bot"));
+  await $("#plan-note button").click();
+  check("plans: the sheet shows each with what it gives", await body.locator(".plan").count() === 2 && await says("#plan-body", "發了 12 則，最多 3000 則", "最多 1 個 bot 同時在線，每月 3000 則", "最多 10 個 bot 同時在線，每月 30000 則", "自己的 bot 圖示"), await body.innerText());
+  await shot(b, "plans");
+  const keep = body.getByRole("button", { name: "就留這些" }), full = await keep.isDisabled();
+  await body.getByRole("checkbox", { name: /Coder/ }).uncheck();
+  check("plans: only as many bots as fit can be kept", full && await keep.isEnabled() && await says("#plan-body", "選了 1／1 個"));
+  await keep.click();
+  check("plans: the choice is sent, and the question is gone", await until(() => $("#plan-note").isHidden()) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":["a1"]}', sent("plan/choose"));
+  await $("#plan-sheet .sheet-close").click();
+  check("plans: the bot that was not chosen is marked", await until(async () => (await bot("Coder").innerText()).includes("方案暫停")));
+  await bot("Coder").click();
+  check("plans: its sheet says why", await says("#bot-body", "放不下全部的 bot"));
+  await $("#bot-body").getByRole("button", { name: "選要留哪些 bot" }).click();
+  await body.getByRole("button", { name: "不指定" }).click();
+  check("plans: from there the choice can be taken back", await until(async () => !(await bot("Coder").innerText()).includes("方案暫停")) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":null}' && await $("#plan-note").isVisible(), sent("plan/choose"));
+  await $("#plan-sheet .sheet-close").click();
+  await bot("Scout").click();
+  await $("#bot-body").getByRole("button", { name: "讓它繼續" }).click();
+  check("plans: a bot that sent too much can go on", await until(async () => !(await bot("Scout").innerText()).includes("方案暫停")) && !!sent("agents/a1/resume"));
+  if (await $("#bot-sheet").isVisible()) await $("#bot-sheet .sheet-close").click();
+  now = { ...free, plan: "pro", source: "manual", choice: { ...free.choice, plan: "pro", units: 10 } };
+  await $("#plan-line button").click();
+  await body.getByRole("button", { name: "改回 Free" }).click();
+  check("plans: going back to Free is asked about first", await says("#ask", "現在改回 Free？", "Pro 會馬上結束") && !sent("plan/leave"));
+  await $("#ask-yes").click();
+  check("plans: and then done", await says("#plan-body", "目前方案：Free") && await says("#plan-line", "目前方案：Free") && JSON.stringify(sent("plan/leave")) === '{"leave":true}' && !await body.getByRole("button", { name: "改回 Free" }).count(), sent("plan/leave"));
 });
 
 await part("looks", {}, async (b) => {

@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=75";
+import { createClient } from "./supabase.js?v=80";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=75";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=75";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=80";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=80";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -27,7 +27,7 @@ const S = {
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
-  unsent: new Map(), // by channel: { body, files, replyTo } that failed to go while another one was open
+  drafts: new Map(), // by channel: { body, files, replyTo } left in the box, or that failed to go, while another one was open
   reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
   deciding: new Set(), // approval ids whose answer is on its way: a row drawn again stays locked
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
@@ -701,7 +701,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=75"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=80"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -1324,9 +1324,9 @@ function startReply(m) {
   renderReplyTo(); bodyChanged();
   box.focus();
 }
+const withoutAt = ({ body, replyTo }) => replyTo?.at && body.startsWith(replyTo.at) ? body.slice(replyTo.at.length) : body;
 function endReply() {
-  const box = $("body"), at = S.replyTo?.at;
-  if (at && box.value.startsWith(at)) box.value = box.value.slice(at.length);
+  $("body").value = withoutAt({ body: $("body").value, replyTo: S.replyTo });
   S.replyTo = null;
   renderReplyTo(); bodyChanged();
 }
@@ -2481,7 +2481,7 @@ async function loadWorkspace() {
   Object.assign(S, { channels, people,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
-  if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; endReply(); shutViewer(); }
+  if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; keepDraft(); shutViewer(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
   bringBack(); // the open one may be another now
 }
@@ -2811,9 +2811,10 @@ function tick() {
 }
 // `at`: open it at the messages from around then.
 async function openChannel(id, at = null) {
-  if (id !== S.channelId) { endReply(); shutViewer(); } // a reply stays in its channel, and so does a file
+  if (id !== S.channelId) { keepDraft(); shutViewer(); } // what was typed stays in its channel, and so does a file
   S.channelId = id;
   bringBack();
+  renderChannels(); $("channel-title").textContent = `# ${channelName()}`; // what is in the box goes there, also while it is still being read
   S.at = at;
   renderMessages.first = !at;
   closeEmoji();
@@ -3064,14 +3065,23 @@ function searchShortcut(e) {
 // actions
 // ---------------------------------------------------------------------------
 const tooMany = () => t("file.over", { n: S.files.length, over: S.files.length - 10 });
-// Puts what failed to go from this channel back in the box, before what was
-// typed and added since. That can be too many files: send() waits until some are out.
+// The box belongs to the channel that is open: what is in it must not go out in the
+// next one. Kept in memory only, so that signing out leaves nothing behind.
+const joined = (...texts) => texts.filter((x) => x.trim()).join("\n");
+function keepDraft() {
+  const body = $("body").value, { files, replyTo } = S;
+  if (body.trim() || files.length || replyTo) S.drafts.set(S.channelId, { body, files, replyTo });
+  $("body").value = ""; S.replyTo = null; S.files = [];
+  renderReplyTo(); bodyChanged(); renderFiles();
+}
+// Puts the draft of this channel back in the box, before what was typed and added
+// since. That can be too many files: send() waits until some are out.
 function bringBack(why) {
-  const was = S.unsent.get(S.channelId), box = $("body");
+  const was = S.drafts.get(S.channelId), box = $("body");
   if (!was) return;
-  S.unsent.delete(S.channelId);
+  S.drafts.delete(S.channelId);
   endReply(); // one message answers one: the one that failed keeps its own
-  box.value = [was.body, box.value].filter((x) => x.trim()).join("\n");
+  box.value = joined(was.body, box.value);
   S.replyTo = was.replyTo;
   S.files = [...was.files, ...S.files];
   renderReplyTo(); bodyChanged(); renderFiles();
@@ -3115,7 +3125,8 @@ async function send(e) {
   } catch (err) {
     guide.sent = "";
     if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
-    S.unsent.set(channel_id, { body, files, replyTo });
+    const since = S.drafts.get(channel_id); // typed there after sending, and left again
+    S.drafts.set(channel_id, { body: joined(body, since ? withoutAt(since) : ""), files: [...files, ...since?.files ?? []], replyTo });
     if (S.channelId === channel_id) bringBack(t("send.failed", { why: friendly(err) }));
     else toast(t("send.failed.there", { channel, why: friendly(err) }), 8000);
   } finally {
@@ -3367,7 +3378,7 @@ async function greet(channelId, handle) {
   closeMenu();
   connectDone();
   await openChannel(channelId);
-  $("body").value = t("add.greeting", { handle }); bodyChanged();
+  $("body").value = joined(t("add.greeting", { handle }), $("body").value); bodyChanged(); // there can be a draft
   $("body").focus();
 }
 // Copy that works on phones too: the Clipboard API where allowed, otherwise
@@ -3544,7 +3555,7 @@ async function guideAsk(a, key) {
       if (!ch) { $("channel-gear").click(); return; } // in no channel: put it in this one
       await openChannel(ch);
     }
-    $("body").value = t(key, { handle: a.handle }); bodyChanged(); $("body").focus();
+    $("body").value = joined(t(key, { handle: a.handle }), $("body").value); bodyChanged(); $("body").focus();
   } catch (err) { toast(t("load.failed", { why: friendly(err) })); }
 }
 // A new code for a bot that has a name but never came.
@@ -3568,7 +3579,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=75").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=80").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -3626,7 +3637,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji();
   S.reactions = null;
-  S.unsent.clear(); S.files = []; renderFiles(); $("body").value = "";
+  S.drafts.clear(); S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";

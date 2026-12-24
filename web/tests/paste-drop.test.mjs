@@ -577,7 +577,9 @@ if (!touchy) {
       write("from A");
       await pick(doc("a.pdf"));
       const fail = await sendHeld(where);
+      write("meanwhile"); await pick(doc("m.pdf"));
       await go("other");
+      check(`${where}: what was typed in #general stays there`, $("body").value === "" && !names().length && !replying(), box());
       write("in B"); await pick(doc("b.pdf"));
       $("toast").hidden = true;
       await fail();
@@ -589,13 +591,15 @@ if (!touchy) {
       $("send-btn").click(); await wait(300);
       const m = inserted[0];
       check(`${where}: sending in #other sends only its own things there`, inserted.length === 1 && m.channel_id === "ch2" && m.body === "in B" && !m.reply_to_id && m.attachments?.map((a) => a.name).join() === "b.pdf" && slots.every((x) => x.channel_id === "ch2" && x.name === "b.pdf"), JSON.stringify(inserted));
-      write("meanwhile"); await pick(doc("m.pdf"));
+      write("left in B");
       await go("general");
       check(`${where}: opening #general puts text, files and reply back, before what is there`, $("body").value === "from A\nmeanwhile" && list() === "a.pdf|m.pdf" && replying(), box());
       inserted.length = 0;
       $("send-btn").click(); await wait(300);
       check(`${where}: what came back is sent from #general as the reply it was`, inserted[0]?.channel_id === "ch1" && inserted[0].reply_to_id === "first" && inserted[0].attachments?.length === 2, JSON.stringify(inserted));
-      await takeAll(); await go("other"); await takeAll(); await go("general");
+      await takeAll(); await go("other");
+      check(`${where}: what was left in #other is still there`, $("body").value === "left in B", box());
+      await takeAll(); await go("general");
       check(`${where}: it comes back once only`, $("body").value === "" && !names().length && !replying(), box());
     });
 
@@ -634,8 +638,8 @@ if (!touchy) {
       write("ten");
       await pick(...Array.from({ length: 10 }, (_, i) => doc(`f${i}.pdf`)));
       const fail = await sendHeld("upload");
-      if (back !== "at once") { await go("other"); await fail(); }
       await pick(...Array.from({ length: 4 }, (_, i) => doc(`g${i}.pdf`)));
+      if (back !== "at once") { await go("other"); await fail(); }
       $("toast").hidden = true;
       if (back === "at once") await fail(); else await go("general");
       const all = [...Array.from({ length: 10 }, (_, i) => `f${i}.pdf`), ...Array.from({ length: 4 }, (_, i) => `g${i}.pdf`)].join("|");
