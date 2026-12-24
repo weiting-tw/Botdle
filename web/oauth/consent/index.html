@@ -3,22 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- As on the main page (index.html), but only the sign-in is asked. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://rccnjvmhmorgtmeymwti.supabase.co; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title data-i18n="oauth.page">Botdle</title>
 <link rel="icon" href="../../favicon.ico" sizes="32x32">
 <link rel="icon" href="../../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
 <link rel="manifest" href="../../icons/site.webmanifest">
-<link rel="stylesheet" href="../../style.css?v=73">
-<style>
-  body { background: var(--ink); align-items: center; justify-content: safe center; overflow: auto; height: auto; min-height: 100dvh; padding: 24px 16px; }
-  .brand { display: flex; align-items: center; gap: 12px; color: #fff; font-size: 20px; margin-bottom: 20px; }
-  main { width: min(460px, 100%); background: var(--paper); padding: 28px 24px; border-radius: 22px; display: grid; gap: 16px; }
-  main h1 { font-size: 22px; line-height: 1.35; overflow-wrap: anywhere; }
-  #details { display: grid; gap: 16px; }
-  #msg:empty { display: none; }
-  #home { color: var(--accent); }
-  main ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 15px; }
-</style>
+<link rel="stylesheet" href="../../style.css?v=75">
+<link rel="stylesheet" href="consent.css?v=75">
 </head>
 <body>
 <div class="brand"><span class="face f1 e0" aria-hidden="true"><i></i><i></i></span><b>Botdle</b></div>
@@ -42,52 +35,6 @@
   <a id="home" href="../../" data-i18n="oauth.home"></a>
   <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
 </main>
-<script type="module">
-// Consent page for MCP agents that sign in with Supabase Auth's OAuth 2.1
-// server. Supabase sends the user here with ?authorization_id=…
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../../config.js";
-import { t, say } from "../../i18n.js?v=73";
-
-const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-const $ = (id) => document.getElementById(id);
-const id = new URL(location.href).searchParams.get("authorization_id");
-// `why`: words of the server, in English, inside a text of ours.
-const fail = (key, why) => { say($("title"), () => t("oauth.failed")); say($("msg"), () => t(key, { why: why?.() })); };
-
-async function main() {
-  if (!id) return fail("oauth.noid");
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) {
-    localStorage.setItem("botdle.oauth", id);
-    say($("title"), () => t("oauth.signin"));
-    say($("msg"), () => [t("oauth.signin.help"), Object.assign(document.createElement("a"), { href: "../../", textContent: t("oauth.signin.go") })]);
-    return;
-  }
-  if (!sb.auth.oauth) return fail("oauth.old");
-  const { data, error } = await sb.auth.oauth.getAuthorizationDetails(id);
-  if (error || !data) return fail("oauth.invalid", () => error?.message || t("oauth.nodata"));
-  if (!("authorization_id" in data)) { location.href = data.redirect_url; return; }
-  const name = data.client?.name || data.client?.client_name || "";
-  say($("title"), () => t("oauth.ask", { name: name || t("oauth.someone") }));
-  const line = (tag, textContent) => Object.assign(document.createElement(tag), { textContent });
-  say($("info"), () => [["oauth.agent", name || t("oauth.someone")], ["oauth.account", session.user.email || ""], ["oauth.return", data.redirect_uri || ""]]
-    .flatMap(([key, value]) => [line("dt", t(key)), line("dd", value)]));
-  $("details").hidden = false;
-  const decide = async (ok) => {
-    $("approve").disabled = $("deny").disabled = true;
-    const r = ok ? await sb.auth.oauth.approveAuthorization(id) : await sb.auth.oauth.denyAuthorization(id);
-    if (r.error || !r.data?.redirect_url) {
-      $("approve").disabled = $("deny").disabled = false;
-      return fail("oauth.notdone", () => r.error?.message || t("oauth.nourl"));
-    }
-    say($("msg"), () => t(ok ? "oauth.allowed" : "oauth.denied"));
-    location.href = r.data.redirect_url;
-  };
-  $("approve").addEventListener("click", () => decide(true));
-  $("deny").addEventListener("click", () => decide(false));
-}
-main().catch((e) => fail("oauth.notdone", () => String(e?.message || e)));
-</script>
+<script type="module" src="consent.js?v=75"></script>
 </body>
 </html>
