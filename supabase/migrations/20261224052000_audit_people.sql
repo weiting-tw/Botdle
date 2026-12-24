@@ -7,12 +7,12 @@
 -- one who acted or was acted on, so removed people too (role null). For owners
 -- and admins only.
 --
--- `name` is the part of the sign-in address before the @: the name people give
--- themselves (raw_user_meta_data) can be changed by them to anyone's, and the
--- page doesn't need the whole address. It is null for who has done nothing in
--- this workspace. Anyone can own a workspace and add any user id to it without
+-- `name` is what the person is called in this workspace (display_name, which no
+-- two people there share). Without one, or once they are removed, it is the part
+-- of the sign-in address before the @, and null for who has done nothing in this
+-- workspace. Anyone can own a workspace and add any user id to it without
 -- asking, so being a member, or having had something done to you, must not give
--- your name away. Only what people do themselves counts: a message, or an entry
+-- your address away. Only what people do themselves counts: a message, or an entry
 -- in the log. Leaving, or anything else done to oneself, doesn't: someone who
 -- was added by a stranger must be able to leave without telling who they are.
 create function public.audit_people(p_workspace_id uuid)
@@ -41,9 +41,10 @@ begin
        where a.workspace_id = p_workspace_id and a.target_id is distinct from a.actor_user_id::text
     )
     select u.id,
-           case when u.id in (select ac.id from active ac)
-                  or exists (select 1 from public.messages m where m.sender_user_id = u.id and m.workspace_id = p_workspace_id)
-                then split_part(u.email, '@', 1) end,
+           coalesce(wm.display_name,
+             case when u.id in (select ac.id from active ac)
+                    or exists (select 1 from public.messages m where m.sender_user_id = u.id and m.workspace_id = p_workspace_id)
+                  then split_part(u.email, '@', 1) end),
            wm.role
       from people p
       join auth.users u on u.id = p.id

@@ -78,16 +78,25 @@ select pg_temp.want(format('not even the server can %s', left(sql, 6)), pg_temp.
 -- ---- names ------------------------------------------------------------------
 create function pg_temp.names(p_who text, p_ws text default 'ws', p_role text default 'authenticated', p_client boolean default false) returns text language sql as $$
   select pg_temp.run(p_role, p_who, format($q$select string_agg(coalesce(name, '?') || ':' || coalesce(role::text, '-'), ' ' order by name) from public.audit_people({%s})$q$, p_ws), p_client) $$;
-select pg_temp.want('owner gets the names, removed people too, by e-mail and not by what people call themselves',
+create function pg_temp.name_of(p_who text, p_ws text, p_whom text) returns text language sql as $$
+  select pg_temp.run('authenticated', p_who, format('select coalesce(name, ''?'') || '':'' || coalesce(role::text, ''-'') from public.audit_people({%s}) where user_id = {%s}', p_ws, p_whom)) $$;
+select pg_temp.want('owner gets the names, removed people too, by e-mail and not by the name on their sign-in account',
   pg_temp.names('owner'), 'admin.name:admin gone.name:- member.name:member owner.name:owner ?:member');
 select pg_temp.want('admin gets them', pg_temp.names('admin'), 'admin.name:admin gone.name:- member.name:member owner.name:owner ?:member');
 select pg_temp.want('not the whole address', pg_temp.run('authenticated', 'owner', $$select bool_or(p::text like '%@%')::text from public.audit_people({ws}) p$$), 'false');
 select pg_temp.want('another workspace has its own people only', pg_temp.names('b_owner', 'ws_b'), 'b_owner.name:owner');
+do $$ begin
+  perform public.hub_set_member_name(pg_temp.id('owner'), pg_temp.id('ws'), 'Boss Lady');
+  perform public.hub_set_member_name(pg_temp.id('admin'), pg_temp.id('ws'), 'Zed');
+  perform public.hub_set_member_name(pg_temp.id('quiet'), pg_temp.id('ws'), 'Quiet One');
+end $$;
+select pg_temp.want('the name people gave themselves in the workspace comes first',
+  (select string_agg(pg_temp.name_of('owner', 'ws', k), ' ' order by k) from unnest(array['admin', 'member', 'quiet']) k), 'Zed:admin member.name:member Quiet One:member');
+do $$ begin perform public.hub_set_member_name(pg_temp.id('quiet'), pg_temp.id('ws'), null); end $$;
+select pg_temp.want('setting and clearing it doesn''t give the address away', pg_temp.name_of('owner', 'ws', 'quiet'), '?:member');
 -- Anyone can own a workspace and add a colleague's id to it: that gives no name.
 insert into ids select 'ws_m', gen_random_uuid();
 insert into public.workspaces (id, name, owner_id) values (pg_temp.id('ws_m'), 'mine', pg_temp.id('member'));
-create function pg_temp.name_of(p_who text, p_ws text, p_whom text) returns text language sql as $$
-  select pg_temp.run('authenticated', p_who, format('select coalesce(name, ''?'') || '':'' || coalesce(role::text, ''-'') from public.audit_people({%s}) where user_id = {%s}', p_ws, p_whom)) $$;
 select pg_temp.want('a member can add the owner of this workspace to their own', pg_temp.run('authenticated', 'member',
   $$insert into public.workspace_members (workspace_id, user_id, role) values ({ws_m}, {owner}, 'member')$$), 'ok:1');
 select pg_temp.want('but learns no part of their address, and only the role they have there', pg_temp.name_of('member', 'ws_m', 'owner'), '?:member');
@@ -95,6 +104,7 @@ do $$ begin
   perform public.hub_set_member_role(pg_temp.id('member'), pg_temp.id('ws_m'), pg_temp.id('owner'), 'admin');
 end $$;
 select pg_temp.want('nor by doing something to them, which the log has', pg_temp.name_of('member', 'ws_m', 'owner'), '?:admin');
+select pg_temp.want('nor the name they go by here', pg_temp.name_of('owner', 'ws', 'owner') || ' ' || pg_temp.name_of('member', 'ws_m', 'owner'), 'Boss Lady:owner ?:admin');
 do $$ begin
   perform public.hub_remove_member(pg_temp.id('owner'), pg_temp.id('ws_m'), pg_temp.id('owner'));
 end $$;

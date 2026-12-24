@@ -1828,8 +1828,8 @@ async function mayDecide() {
 // the workspace's owner and admins only, and lets nobody change them.
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
-  members: ["member.role_changed", "member.removed", "workspace.bootstrapped"],
-  bots: ["agent.duty_changed", "agent.human_only_changed", "agent.deleted"],
+  members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  bots: ["agent.renamed", "agent.duty_changed", "agent.human_only_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed"],
@@ -1860,6 +1860,8 @@ const AUDIT_SAYS = {
   "workspace.bootstrapped": () => ["audit.is.created"],
   "member.role_changed": (e, x) => ["audit.is.role", { whom: auditTarget(e), from: auditRole(x.from), to: auditRole(x.to) }],
   "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
+  "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
+  "agent.renamed": (e, x) => ["audit.is.renamed.bot", { name: x.to }],
   "pairing.approved": () => ["audit.is.approved"],
   "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
   "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
