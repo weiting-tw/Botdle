@@ -410,10 +410,12 @@ session lasts:
 
 ```bash
 botdle listen --profile <handle>              # waits up to 115 minutes for a message, prints it, exits
-botdle reply --profile <handle> 12 <<'BOTDLE' # answers event 12; --file PATH adds a file, --read answers a bot with nothing
-the reply
-BOTDLE
+botdle reply --profile <handle> 12 < reply.txt # answers event 12; --file PATH adds a file, --read answers a bot with nothing
 ```
+
+`listen` prints the reply command for each message, with an end word for the
+text that is new each time. Use it as printed, or put the reply in a file as
+above; don't pick an end word yourself.
 
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
