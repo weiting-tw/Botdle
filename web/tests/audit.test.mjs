@@ -66,7 +66,7 @@ const T = {
   agents: [agent("a1", "scout"), agent("a2", "coder"), agent("a9", "old", { archived_at: "2026-12-01T00:00:00Z" })],
   connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], channel_members: [], messages: [],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: as }],
-  audit_log: cases.map(([e]) => e),
+  audit_log: [...cases.map(([e]) => e), entry("robot.dance", { workspace_id: "ws2" })], // the last is another workspace's
 };
 let people = [{ user_id: ME, name: "me", role: as }, { user_id: ANN, name: "ann", role: "owner" }, { user_id: GONE, name: "gone", role: null }];
 const asked = [], rpcs = []; let peopleError = null, logError = null, slow = 0, slowNames = 0;
@@ -138,6 +138,7 @@ if (as === "member") done();
 // --- a sentence for each event
 await open();
 const newest = [...cases].reverse();
+check("another workspace's entries are not shown, even to who may read them", rows().length > 0 && rows().every((li) => JSON.parse(li.querySelector("pre").textContent).workspace_id === WS), says()[0]);
 check("the newest come first", $("audit-sheet").open && says().length === cases.length && says()[0] === newest[0][1], says().join(" | "));
 for (const [i, [e, want]] of newest.entries()) check(`${e.action}: ${want}`, says()[i] === want, says()[i]);
 check("each says when", rows().length > 0 && rows().every((li) => li.querySelector("time")?.getAttribute("datetime") && li.querySelector("time").textContent.includes("12")));
@@ -176,7 +177,10 @@ T.audit_log.push(entry("connector.disconnected", byBot())); // written meanwhile
 $("audit-more").click(); $("audit-more").click(); await wait();
 check("pressed twice it still reads one page", rows().length === 100, rows().length);
 check("what was opened stays open", rows()[0]?.querySelector("details").open);
-$("audit-more").click(); await wait();
+logError = "Failed to fetch"; $("audit-more").click(); await wait();
+check("earlier entries can't be read: says why, and keeps the rows already read", $("audit-note").textContent.includes("讀不到") && $("audit-note").textContent.includes("連不到伺服器") && rows().length === 100, `${rows().length} ${$("audit-note").textContent}`);
+logError = null; $("audit-more").click(); await wait();
+check("pressed again once the error has gone, it reads the next page", rows().length === 120 && !$("audit-note").textContent, `${rows().length} ${$("audit-note").textContent}`);
 check("all of it, none twice and none left out", ids().join() === all.join(), ids().length);
 check("then there is no more to load", rows().length && $("audit-more").hidden);
 
@@ -200,6 +204,13 @@ people = people.map((p) => p.user_id === ANN ? { ...p, name: "anna" } : p); slow
 $("audit-sheet").open = false; $("audit-open").click(); await wait(50); await pick("audit-from", "2026-12-01"); await wait(400);
 check("a day picked before the names are there: the names still come", says().at(-1) === "anna 建立了工作區", says().at(-1));
 await pick("audit-from", ""); people = people.map((p) => p.user_id === ANN ? { ...p, name: "ann" } : p);
+const named = people, NEW = "55555555-0000-4000-8000-000000000005", IDLE = "66666666-0000-4000-8000-000000000006";
+people = [{ user_id: NEW, name: null, role: "admin" }, { user_id: IDLE, name: null, role: "member" }, ...named, { user_id: LOST, name: "zoe", role: "member" }];
+T.audit_log = [entry("member.role_changed", { ...user(IDLE), actor_user_id: NEW, detail: { from: "member", to: "admin" } })]; await open();
+check("people with no name are told by their id, not as two of one name", says().join() === "成員 55555555 把 成員 66666666 從成員改成管理員", says().join(" | "));
+check("in the person filter too, and never as null", ["成員 55555555", "成員 66666666"].every((n) => options("audit-person").includes(n)) && !options("audit-person").join().includes("null"), options("audit-person").join());
+check("they come after the named ones", options("audit-person").slice(-3).join() === "zoe,成員 55555555,成員 66666666", options("audit-person").join());
+people = named; T.audit_log = cases.map(([e]) => e);
 people = [...people, { user_id: LOST, name: "ann", role: "member" }]; await open();
 check("two people with the same name are told apart", says().at(-1) === "ann (22222222) 建立了工作區" && options("audit-person").includes("ann (44444444)"), says().at(-1));
 

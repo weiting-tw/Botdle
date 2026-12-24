@@ -1859,7 +1859,7 @@ function startAudit(more) {
 async function auditPeople() {
   try {
     const people = await sb.rpc("audit_people", { p_workspace_id: S.workspace.id }).then(must);
-    return people.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    return people.sort((a, b) => !a.name - !b.name || String(a.name).localeCompare(String(b.name)));
   } catch (err) {
     // For who is no admin anymore the log would look empty. Without names it can still be read.
     if (/owner or admin required/.test(err.message)) throw err;

@@ -59,8 +59,18 @@ def main():
     check("by time", log("&at=gte.2000-01-01T00:00:00Z&at=lt.2001-01-01T00:00:00Z") == (200, []))
 
     st, r = rest("POST", "rpc/audit_people", {"p_workspace_id": ws})
-    check("owner gets a name for each person", st == 200 and {p["user_id"] for p in r} == {owner_id, admin_id, member_id}
-          and all(p["name"].startswith("members-") and "@" not in p["name"] for p in r), (st, r))
+    names = {p["user_id"]: p["name"] for p in r} if st == 200 else {}
+    check("owner gets everyone, by name who did something here", set(names) == {owner_id, admin_id, member_id} and names[member_id] is None
+          and all((names[u] or "").startswith("members-") and "@" not in names[u] for u in (owner_id, admin_id)), (st, r))
+    # Any member may read their colleagues' ids, own a workspace and add those ids to it.
+    mine = call("POST", API + "/owner/bootstrap", {}, member)[1]["workspace"]["id"]
+    if mine == ws:
+        mine = rest("POST", "workspaces", {"name": "mine", "owner_id": member_id}, member)[1][0]["id"]
+    ids = [m["user_id"] for m in rest("GET", f"workspace_members?select=user_id&workspace_id=eq.{ws}", token=member)[1]]
+    st, r = rest("POST", "workspace_members", [{"workspace_id": mine, "user_id": u} for u in ids if u != member_id], member)
+    check("a member adds colleagues to a workspace of their own", st == 201 and len(r) == 2, (st, r))
+    st, r = rest("POST", "rpc/audit_people", {"p_workspace_id": mine}, member)
+    check("and learns no part of their addresses", st == 200 and {p["user_id"]: p["name"] for p in r if p["user_id"] != member_id} == {owner_id: None, admin_id: None}, (st, r))
     for who, token, want in (("member", member, 403), ("the owner of another workspace", other, 403), ("a bot", bot, 401), ("nobody", None, 401)):
         st, r = rest("POST", "rpc/audit_people", {"p_workspace_id": ws}, token)
         check(f"{who} gets no names: {want}", st == want, (st, r))

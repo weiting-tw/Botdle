@@ -32,15 +32,23 @@ end $$;
 create function pg_temp.want(p_name text, p_got text, p_want text) returns void language sql as $$
   insert into results (name, ok, detail) values (p_name, p_got is not distinct from p_want, format('got %s, want %s', p_got, p_want)) $$;
 
-insert into ids (k) values ('owner'), ('admin'), ('member'), ('gone'), ('b_owner'), ('stranger');
+insert into ids (k) values ('owner'), ('admin'), ('member'), ('gone'), ('b_owner'), ('stranger'), ('quiet');
 insert into auth.users (id, email, aud, role, raw_user_meta_data)
 select id, k || '.name@audit.test.invalid', 'authenticated', 'authenticated', '{"full_name": "owner.name", "name": "owner.name"}' from ids;
 insert into ids select 'ws', (public.hub_bootstrap(pg_temp.id('owner'))->'workspace'->>'id')::uuid;
 insert into ids select 'ws_b', (public.hub_bootstrap(pg_temp.id('b_owner'))->'workspace'->>'id')::uuid;
 insert into public.workspace_members (workspace_id, user_id, role) values (pg_temp.id('ws'), pg_temp.id('admin'), 'admin'),
-  (pg_temp.id('ws'), pg_temp.id('member'), 'member'), (pg_temp.id('ws'), pg_temp.id('gone'), 'admin');
+  (pg_temp.id('ws'), pg_temp.id('member'), 'member'), (pg_temp.id('ws'), pg_temp.id('gone'), 'admin'),
+  (pg_temp.id('ws'), pg_temp.id('quiet'), 'member');
+insert into ids select 'general', id from public.channels where workspace_id = pg_temp.id('ws');
+-- What people did themselves: member and gone wrote a message, admin changed a
+-- role below, quiet nothing at all.
+insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body)
+select pg_temp.id('ws'), pg_temp.id('general'), 'human', pg_temp.id(k), 'hi' from unnest(array['member', 'gone']) k;
 -- What the hub writes, by the hub itself.
 do $$ begin
+  perform public.hub_set_member_role(pg_temp.id('admin'), pg_temp.id('ws'), pg_temp.id('quiet'), 'admin');
+  perform public.hub_set_member_role(pg_temp.id('admin'), pg_temp.id('ws'), pg_temp.id('quiet'), 'member');
   perform public.hub_set_member_role(pg_temp.id('owner'), pg_temp.id('ws'), pg_temp.id('gone'), 'member');
   perform public.hub_remove_member(pg_temp.id('owner'), pg_temp.id('ws'), pg_temp.id('gone'));
 end $$;
@@ -69,12 +77,32 @@ select pg_temp.want(format('not even the server can %s', left(sql, 6)), pg_temp.
 
 -- ---- names ------------------------------------------------------------------
 create function pg_temp.names(p_who text, p_ws text default 'ws', p_role text default 'authenticated', p_client boolean default false) returns text language sql as $$
-  select pg_temp.run(p_role, p_who, format($q$select string_agg(name || ':' || coalesce(role::text, '-'), ' ' order by name) from public.audit_people({%s})$q$, p_ws), p_client) $$;
+  select pg_temp.run(p_role, p_who, format($q$select string_agg(coalesce(name, '?') || ':' || coalesce(role::text, '-'), ' ' order by name) from public.audit_people({%s})$q$, p_ws), p_client) $$;
 select pg_temp.want('owner gets the names, removed people too, by e-mail and not by what people call themselves',
-  pg_temp.names('owner'), 'admin.name:admin gone.name:- member.name:member owner.name:owner');
-select pg_temp.want('admin gets them', pg_temp.names('admin'), 'admin.name:admin gone.name:- member.name:member owner.name:owner');
+  pg_temp.names('owner'), 'admin.name:admin gone.name:- member.name:member owner.name:owner ?:member');
+select pg_temp.want('admin gets them', pg_temp.names('admin'), 'admin.name:admin gone.name:- member.name:member owner.name:owner ?:member');
 select pg_temp.want('not the whole address', pg_temp.run('authenticated', 'owner', $$select bool_or(p::text like '%@%')::text from public.audit_people({ws}) p$$), 'false');
 select pg_temp.want('another workspace has its own people only', pg_temp.names('b_owner', 'ws_b'), 'b_owner.name:owner');
+-- Anyone can own a workspace and add a colleague's id to it: that gives no name.
+insert into ids select 'ws_m', gen_random_uuid();
+insert into public.workspaces (id, name, owner_id) values (pg_temp.id('ws_m'), 'mine', pg_temp.id('member'));
+create function pg_temp.name_of(p_who text, p_ws text, p_whom text) returns text language sql as $$
+  select pg_temp.run('authenticated', p_who, format('select coalesce(name, ''?'') || '':'' || coalesce(role::text, ''-'') from public.audit_people({%s}) where user_id = {%s}', p_ws, p_whom)) $$;
+select pg_temp.want('a member can add the owner of this workspace to their own', pg_temp.run('authenticated', 'member',
+  $$insert into public.workspace_members (workspace_id, user_id, role) values ({ws_m}, {owner}, 'member')$$), 'ok:1');
+select pg_temp.want('but learns no part of their address, and only the role they have there', pg_temp.name_of('member', 'ws_m', 'owner'), '?:member');
+do $$ begin
+  perform public.hub_set_member_role(pg_temp.id('member'), pg_temp.id('ws_m'), pg_temp.id('owner'), 'admin');
+end $$;
+select pg_temp.want('nor by doing something to them, which the log has', pg_temp.name_of('member', 'ws_m', 'owner'), '?:admin');
+do $$ begin
+  perform public.hub_remove_member(pg_temp.id('owner'), pg_temp.id('ws_m'), pg_temp.id('owner'));
+end $$;
+select pg_temp.want('nor when they leave', pg_temp.name_of('member', 'ws_m', 'owner'), '?:-');
+select pg_temp.want('the role is the one in this workspace', pg_temp.name_of('owner', 'ws', 'member'), 'member.name:member');
+insert into public.audit_log (workspace_id, actor_kind, actor_user_id, action, target_type, target_id)
+values (pg_temp.id('ws_b'), 'human', pg_temp.id('b_owner'), 'x.y', 'user', 'not-a-uuid');
+select pg_temp.want('a target that is no user id costs nobody their name', pg_temp.names('b_owner', 'ws_b'), 'b_owner.name:owner');
 select pg_temp.want('member is refused the names', pg_temp.names('member'), '42501');
 select pg_temp.want('a removed member is refused', pg_temp.names('gone'), '42501');
 select pg_temp.want('the owner of another workspace is refused', pg_temp.names('b_owner'), '42501');

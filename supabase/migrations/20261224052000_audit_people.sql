@@ -5,9 +5,16 @@
 
 -- The people of a workspace: its members, and whoever its audit log has as the
 -- one who acted or was acted on, so removed people too (role null). For owners
--- and admins only. `name` is the part of the sign-in address before the @: the
--- name people give themselves (raw_user_meta_data) can be changed by them to
--- anyone's, and the page doesn't need the whole address.
+-- and admins only.
+--
+-- `name` is the part of the sign-in address before the @: the name people give
+-- themselves (raw_user_meta_data) can be changed by them to anyone's, and the
+-- page doesn't need the whole address. It is null for who has done nothing in
+-- this workspace. Anyone can own a workspace and add any user id to it without
+-- asking, so being a member, or having had something done to you, must not give
+-- your name away. Only what people do themselves counts: a message, or an entry
+-- in the log. Leaving, or anything else done to oneself, doesn't: someone who
+-- was added by a stranger must be able to leave without telling who they are.
 create function public.audit_people(p_workspace_id uuid)
 returns table (user_id uuid, name text, role public.workspace_role)
 language plpgsql
@@ -26,9 +33,18 @@ begin
       union
       select a.actor_user_id from public.audit_log a where a.workspace_id = p_workspace_id
       union
-      select a.target_id::uuid from public.audit_log a where a.workspace_id = p_workspace_id and a.target_type = 'user'
+      -- As text: a target_id that is no uuid must not cost everyone their name.
+      select t.id from public.audit_log a join auth.users t on t.id::text = a.target_id
+       where a.workspace_id = p_workspace_id and a.target_type = 'user'
+    ), active as (
+      select a.actor_user_id as id from public.audit_log a
+       where a.workspace_id = p_workspace_id and a.target_id is distinct from a.actor_user_id::text
     )
-    select u.id, split_part(u.email, '@', 1), wm.role
+    select u.id,
+           case when u.id in (select ac.id from active ac)
+                  or exists (select 1 from public.messages m where m.sender_user_id = u.id and m.workspace_id = p_workspace_id)
+                then split_part(u.email, '@', 1) end,
+           wm.role
       from people p
       join auth.users u on u.id = p.id
       left join public.workspace_members wm on wm.workspace_id = p_workspace_id and wm.user_id = u.id;

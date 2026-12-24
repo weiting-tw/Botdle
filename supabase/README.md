@@ -38,7 +38,7 @@ project's migration history.
 | `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
 | `20261224003130_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 | `20261224010912_channel_context` | What a channel is for (`channel_briefs`, `hub_set_channel_brief`), what a bot is there for (`agents.duty`, `channel_members.duty`, `hub_set_bot_duty`), the roster (`private.channel_roster`, for people `public.channel_roster`), and a task's goal and when it is done (`messages.task_goal`, `task_done_when`). `hub_poll`, `hub_bot_channels` and the webhook hand it over. Apply it before deploying the functions and the web page |
-| `20261224052000_audit_people` | Names for the audit log on the web page (`public.audit_people`, for a workspace's owner and admins) and an index for reading it page by page. Apply it before deploying the web page |
+| `20261224052000_audit_people` | Names for the audit log on the web page (`public.audit_people`, for a workspace's owner and admins; only of people who did something in that workspace) and an index for reading it page by page. Apply it before deploying the web page |
 
 ## Tables
 
