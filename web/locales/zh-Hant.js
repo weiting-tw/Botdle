@@ -1002,6 +1002,7 @@ export default {
     "err.toomany": "一則訊息最多 10 個附件",
     "err.nopost": "你不能在這個頻道發言",
     "err.connected": "這個 bot 還連著，先撤銷它的連線再刪除",
+    "err.timeout": "網路逾時",
     "err.network": "連不到伺服器，檢查網路後再試一次",
     "err.session": "登入過期了，請重新整理頁面再登入",
     "err.rate": "寄太多次了，請過幾分鐘再試（每小時只能寄幾封登入信）",
