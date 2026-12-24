@@ -448,7 +448,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .brief dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #bot-card-body p { margin: 0; } #bot-card-body:has(form) > .row { display: none; } /* one thing at a time */ #bot-card-body .small-btn { justify-self: start; }
 .duty-here .duty { font-size: 17px; line-height: 1.55; overflow-wrap: anywhere; }
-ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; overflow-wrap: anywhere; }
+ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; overflow-wrap: anywhere; } ul.facts li::first-letter { text-transform: uppercase; }
 .conn { display: flex; align-items: center; gap: 12px; }
 .conn > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .conn button { flex: none; } .conn .muted span { display: block; }
