@@ -670,7 +670,7 @@ python3 connector/tests/test_macos_service.py             # 23 checks, offline (
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
-python3 connector/tests/test_auto_update.py               # 365 checks, offline (signed releases, self-update, going back)
+python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)

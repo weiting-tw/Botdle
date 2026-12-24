@@ -80,7 +80,8 @@ class Release:
             def do_GET(self):
                 outer.hits += 1
                 etag = '"' + hashlib.sha256(outer.body).hexdigest()[:16] + '"'
-                code = outer.missing if outer.missing else 304 if self.headers.get("If-None-Match") == etag else 200
+                missing = outer.missing[min(outer.hits, len(outer.missing)) - 1] if isinstance(outer.missing, list) else outer.missing    # a list: in turn, the last one for good
+                code = missing if missing else 304 if self.headers.get("If-None-Match") == etag else 200
                 outer.answers.append(code)
                 self.send_response(code)
                 self.send_header("ETag", etag)
@@ -415,7 +416,7 @@ def nothing_published_yet(m, ok):
     m.release.missing = 404
     p = m.start()
     ok("it is asked for at the usual pace", until(lambda: m.release.hits >= 5) and set(m.release.answers) == {404}, m.release.answers)
-    ok("nothing in the log and no message", "自動更新" not in m.log() and not hub.messages, hub.messages)
+    ok("one line in the log for all of them, and no message", m.log().count("自動更新") == 1 and "還沒有發佈過" in m.log() and not hub.messages, hub.messages)
     sent = [b["capabilities"][-1] for _, path, b in hub.edge_calls if path == "/v1/register"]
     ok("the hub is told of no problem, once", sent == ["auto_update"] and not m.state()["problem"] and not m.state()["download_fails"], (sent, m.state()))
     r = m.ask("/update")
@@ -428,6 +429,25 @@ def nothing_published_yet(m, ok):
     ok("the first release is installed", until(lambda: m.on(p, NEW)))
     m.release.missing = 404
     ok("a release that is gone again is a failed download", until(lambda: hub.caps()[-1] == "update_failed::download"), hub.caps())
+
+
+@scenario()
+def bad_signature_and_then_no_release_file(m, ok):
+    refused(m, ok, sign(m.build(NEW), OTHER))
+    m.release.missing = 404
+    ok("the file is gone at the next checks", until(lambda: m.release.answers.count(404) >= 3))
+    time.sleep(0.5)
+    ok("the warning stays", m.hubs["one"].caps()[-1] == "update_failed::signature" and m.state()["problem"].get("code") == "signature", m.state())
+    m.release.missing, m.release.body = False, sign(m.build(NOW), GOOD)
+    ok("until a good release is there", until(lambda: m.hubs["one"].caps()[-1] == "auto_update"), m.state())
+
+
+@scenario()
+def failed_downloads_with_404_in_between(m, ok):
+    m.release.missing = [403, 404, 403, 404, 403, 404]
+    m.start()
+    ok("they still add up to a report", until(lambda: m.hubs["one"].caps() and m.hubs["one"].caps()[-1] == "update_failed::download", 20), (m.release.answers, m.state()))
+    ok("after the third one", m.release.answers.count(403) == 3, m.release.answers)
 
 
 @scenario(consts=dict(FAST, CHECK_EVERY="(900, 900)"))

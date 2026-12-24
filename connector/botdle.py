@@ -1909,6 +1909,7 @@ class AutoUpdate:
         self.on = bool(RELEASE_KEYS) and not self.git
         self.ssh_keygen = _find_ssh_keygen() if self.on else None
         self.problem: dict = {}         # one that could not be written to SHARED
+        self.told_none = False          # logged that nothing has been published yet
         self.quiet_until = 0.0          # time.monotonic(); after an error of the update itself
         self.follow_at: Optional[float] = None
         self.by_hand: dict = {}         # the last one in SHARED that this bot has seen
@@ -2020,8 +2021,11 @@ class AutoUpdate:
         except (OSError, http.client.HTTPException, ValueError) as e:
             status = getattr(e, "code", None)
             if status == 404 and not st["latest"]:      # one that was there before is missed
-                code = "none"
-            elif status != 304:
+                if not (now or self.told_none):
+                    self.told_none = True
+                    self.c.log("自動更新：還沒有發佈過可以更新的版本，之後再看")
+                return "none", "", b""      # says nothing about an earlier problem
+            if status != 304:
                 code = "download"
                 self.c.log(f"自動更新：抓不到發佈檔（{e}）")
         # One that a person asked for is told to them, and doesn't count.
