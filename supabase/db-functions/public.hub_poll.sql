@@ -7,6 +7,10 @@ declare
   c public.connectors := private.hub_connector(p_token);
   lim integer := least(greatest(coalesce(p_limit, 20), 1), 50);
   cur bigint := greatest(coalesce(p_cursor, 0), 0);
+  -- Only one program can have this cursor (20261224160000_redeliver_unreceived).
+  sole boolean := exists (select 1 from public.delivery_events p
+                          where p.connector_id = c.id and p.event_seq = cur and not p.handed_twice
+                            and p.handed_at > coalesce(c.registered_at, '-infinity'));
   events jsonb;
   next_cursor bigint;
 begin
@@ -22,12 +26,14 @@ begin
   end if;
 
   with picked as (
-    select d.id from public.delivery_events d
+    select d.id, coalesce(sole and d.event_seq > cur and d.handed_cursor = cur, false) as unreceived, d.handed_at as before from public.delivery_events d
     where d.connector_id = c.id
       and d.state = 'dispatched'
       and d.attempt < 6
-      and (d.leased_until is null or d.leased_until < now())
-      and (d.next_attempt_at is null or d.next_attempt_at <= now())
+      and ((d.leased_until is null or d.leased_until < now())
+           and (d.next_attempt_at is null or d.next_attempt_at <= now())
+           or sole and d.event_seq > cur and d.handed_cursor = cur and d.attempt between 1 and 3
+              and d.handed_at <= now() - interval '3 seconds')
       and (d.event_seq > cur or d.attempt > 0)
     order by d.event_seq
     limit lim
@@ -35,20 +41,22 @@ begin
   ), leased as (
     update public.delivery_events d
        set attempt = d.attempt + 1,
+           handed_at = now(), handed_cursor = cur,
+           handed_twice = d.handed_twice or d.attempt > 0 and not picked.unreceived,
            leased_until = now() + make_interval(secs => c.lease_seconds),
            next_attempt_at = now() + make_interval(secs => c.lease_seconds)
              + (array[interval '1 second', interval '5 seconds', interval '30 seconds',
                       interval '2 minutes', interval '10 minutes', interval '10 minutes'])[least(d.attempt + 1, 6)]
       from picked
      where d.id = picked.id
-    returning d.*
+    returning d.*, picked.unreceived, picked.before
   ), logged as (
     insert into public.message_state_log
       (workspace_id, channel_id, message_id, delivery_event_id, connector_id,
        state, component, attempt, reason_code, detail)
     select l.workspace_id, l.channel_id, l.message_id, l.id, l.connector_id,
            'dispatched', 'dispatcher', l.attempt, 'lease_expired',
-           jsonb_build_object('redelivery', true)
+           jsonb_build_object('redelivery', true, 'unreceived', l.unreceived, 'handed_before', l.before)
     from leased l where l.attempt > 1
     returning 1
   )
