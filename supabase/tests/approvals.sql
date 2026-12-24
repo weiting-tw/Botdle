@@ -356,7 +356,7 @@ begin
   update public.channels set daily_message_budget = 1 where id = side;
   perform pg_temp.want('a message that waits is dropped, a result is not', (select string_agg(state::text, ' ' order by message_id = m desc)
     from public.delivery_events where message_id in (m, pg_temp.result_of(a))), 'failed dispatched');
-  a := pg_temp.ask(t_two, gen, 'Decided in a pause');
+  a := pg_temp.ask(t_one, gen, 'Decided in a pause');
   update public.channels set paused_at = now() where id = gen;
   perform pg_temp.want('in a paused channel a person can decide', pg_temp.decide(u, a, 'approved'), 'ok');
   perform pg_temp.want('... and the bot is not woken', pg_temp.woken(pg_temp.result_of(a)), 'nobody');
