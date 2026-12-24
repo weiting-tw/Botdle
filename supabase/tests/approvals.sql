@@ -77,7 +77,7 @@ declare
   q uuid := gen_random_uuid();   -- another member
   w uuid := gen_random_uuid();   -- a member who stays
   x uuid := gen_random_uuid();   -- owner of another workspace
-  ws uuid; gen uuid; side uuid; secret uuid; one uuid; two uuid;
+  ws uuid; gen uuid; side uuid; secret uuid; one uuid; two uuid; tab text; n bigint;
   t_one text; t_two text;
   a jsonb; b jsonb; ev jsonb; r jsonb; got text; m uuid; k uuid; ev_id bigint; root uuid;
 begin
@@ -332,9 +332,14 @@ begin
   r := public.hub_decide_approval(u, (a->>'approval_id')::uuid, 'approved', 'Sealed-Note-7F');
   perform pg_temp.want('encrypted: text and note are read as before', concat_ws('|', r->>'text', r->>'note'), 'Sealed-Plan-7F|Sealed-Note-7F');
   perform pg_temp.want('encrypted: the bot reads them', pg_temp.event(t_one, pg_temp.result_of(a))->'message'->'approval'->>'note', 'Sealed-Note-7F');
-  perform pg_temp.want('encrypted: neither is stored in the clear', (
-    (select count(*) from public.messages t where t::text like '%Sealed-%') + (select count(*) from public.approvals t where t::text like '%Sealed-%')
-    + (select count(*) from public.audit_log t where t::text like '%Sealed-%'))::text, '0');
+  -- Every table, so that one that comes to keep a copy is found.
+  got := '';
+  for tab in select c.oid::regclass::text from pg_class c
+              where c.relkind = 'r' and c.relnamespace in ('public'::regnamespace, 'private'::regnamespace) loop
+    execute format('select count(*) from %s t where t::text like ''%%Sealed-%%''', tab) into n;
+    if n > 0 then got := got || tab || ' '; end if;
+  end loop;
+  perform pg_temp.want('encrypted: neither is stored in the clear in any table', got, '');
 
   -- 11. Deleting goes on as before -------------------------------------------------
   a := public.hub_request_approval(null, p, gen, null, 'Mine, open', array[v], null, null);
