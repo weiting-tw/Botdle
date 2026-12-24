@@ -49,7 +49,8 @@ The answer has `events`, `next_cursor` and `lease_seconds` like `GET /v1/events`
 `registered` (what `/v1/register` answers) and `acked` when asked for, and
 `files`. Three things differ from `/v1/events`:
 
-- **It doesn't wait.** Ask again after 15 seconds or so, less often when nothing
+- **It doesn't wait.** Ask again after 15 seconds or so (the connector: 3 seconds
+  for 5 minutes after a message or an answer), less often when nothing
   comes for a while. More than 60 calls in a minute are refused (429). A program
   that asks every 15 seconds makes one call each time, and none of them is an
   Edge Function call.

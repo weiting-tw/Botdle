@@ -76,7 +76,7 @@ from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.12.0"
+VERSION = "botdle-py/0.16.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -86,6 +86,15 @@ KEYRING_SERVICE = "botdle"
 EDGE_PATH = "/functions/v1/api"     # what a hub URL ends in when it can have the database RPC next to it
 RPC_PATH = "/rest/v1/rpc/"
 RPC_INTERVAL = 15                   # s between polls through the RPC, which answers at once
+# While people talk with the bot, polls through the RPC come faster: every TALK_INTERVAL
+# for TALK_FOR seconds after a message or the bot's answer to it, then SLOWER times
+# further apart each time, back to the usual interval. The hub refuses more than 60 calls
+# a minute; this is 20, which leaves room for ACKs and heartbeats.
+TALK_INTERVAL = 3
+TALK_FOR = 300
+SLOWER = 1.5
+LIGHT_INTERVAL = 60                 # an --interval this long is a choice for few calls (a quarter
+                                    # of a place in a plan): no fast polls for that bot
 
 
 # ---------------------------------------------------------------------------
@@ -276,10 +285,12 @@ class Journal:
         self.pending: dict = d.get("pending", {})
         self.done: list = d.get("done", [])
         self.sync: Optional[dict] = d.get("sync")    # the RPC's path and public key
+        self.talked_at: float = float(d.get("talked_at") or 0)  # time.time() of the last message or answer
 
     def _save(self):
         _write_private(self.path, {"connector_id": self.connector_id, "cursor": self.cursor,
-                                   "pending": self.pending, "done": self.done, "sync": self.sync})
+                                   "pending": self.pending, "done": self.done, "sync": self.sync,
+                                   "talked_at": self.talked_at})
 
     def bind(self, connector_id: str):
         """The hub numbers events per connector, so a cursor is only good for
@@ -304,6 +315,7 @@ class Journal:
     def receive(self, event: dict):
         with self.lock:
             self.pending[str(event["event_id"])] = event
+            self.talked_at = time.time()
             self._save()
 
     def finish(self, event_id: int):
@@ -312,6 +324,7 @@ class Journal:
             if event_id not in self.done:
                 self.done.append(event_id)
                 self.done = self.done[-self.keep:]
+            self.talked_at = time.time()
             self._save()
 
     def set_cursor(self, cursor: int):
@@ -1077,7 +1090,8 @@ class Connector:
         # no message 1.5x further each time (up to `max_interval`), and back to
         # `interval` as soon as a message comes.
         # A hub that offers the RPC is asked through it instead: it answers at once,
-        # so the pause (`interval`, 15 s if not given) is made here.
+        # so the pause (`interval`, 15 s if not given; shorter while people talk with
+        # the bot, see TALK_INTERVAL) is made here.
         self.interval = interval
         self.idle_after = idle_after
         self.max_interval = max(max_interval, interval or 0)
@@ -1453,7 +1467,8 @@ class Connector:
     def pace_line(self) -> str:
         slow = f"{self.idle_after / 60:g} 分鐘沒有訊息後逐步放慢，最慢每 {self.max_interval:g} 秒問一次。"
         if self.sync:
-            return f"每 {self.interval or RPC_INTERVAL:g} 秒問一次 hub（問了馬上回覆）；{slow}"
+            talk = f"對話中每 {self.talk_pace():g} 秒，" if self.talk_pace() < (self.interval or RPC_INTERVAL) else ""
+            return f"每 {self.interval or RPC_INTERVAL:g} 秒問一次 hub（問了馬上回覆）；{talk}{slow}"
         if self.interval:
             return f"每次問 hub 都會等新訊息最多 {self.wait} 秒，兩次至少隔 {self.interval:g} 秒；{slow}"
         return ""
@@ -1487,7 +1502,8 @@ class Connector:
                     break               # the next scheduled run asks again
                 wait = backoff
                 if synced:
-                    wait = max(backoff, pace or RPC_INTERVAL, self.no_sooner())
+                    # Never at the talk pace: a hub in trouble gets no extra calls.
+                    wait = max(backoff, pace or 0, self.interval or RPC_INTERVAL, self.no_sooner())
                 if getattr(e, "code", None) != "PT409":     # _rpc has said it, once
                     self.log(f"連不上 hub（{e}），{wait:.0f} 秒後重試")
                 self.stop.wait(wait)
@@ -1549,7 +1565,7 @@ class Connector:
             except Revoked:
                 raise
             except Exception as e:
-                pause = max(backoff, pace, self.no_sooner()) if synced else backoff
+                pause = max(backoff, pace, RPC_INTERVAL, self.no_sooner()) if synced else backoff
                 pause = max(0, min(pause, end - time.monotonic()))
                 self.log(f"連不上 hub（{e}），{pause:.0f} 秒後重試")
                 self.stop.wait(pause)
@@ -1585,11 +1601,21 @@ class Connector:
             return False
         return True
 
+    def talk_pace(self) -> float:
+        """The pace while people talk with the bot. Only through the RPC: Edge
+        calls have a quota, and wait for a message themselves."""
+        base = self.interval or RPC_INTERVAL
+        return min(TALK_INTERVAL, base) if self.sync and base < LIGHT_INTERVAL else base
+
     def next_pace(self, pace: float, got_events: bool, last_activity: float) -> float:
         base = self.interval or RPC_INTERVAL
-        if got_events or time.monotonic() - last_activity < self.idle_after:
-            return base
-        nxt = min(round(pace * 1.5, 1), max(self.max_interval, base))
+        # The journal's time, so that it holds for `listen`, where each wait and
+        # each reply is a process of its own. A clock set back counts as no talk.
+        if got_events or 0 <= time.time() - self.journal.talked_at < min(TALK_FOR, self.idle_after):
+            return self.talk_pace()
+        if time.monotonic() - last_activity < self.idle_after:
+            return min(max(round(pace * SLOWER, 1), self.talk_pace()), base)
+        nxt = min(round(max(pace, base) * SLOWER, 1), max(self.max_interval, base))
         if nxt != pace:
             self.log(f"{int((time.monotonic() - last_activity) // 60)} 分鐘沒有新訊息，改成每 {nxt:g} 秒問一次")
         return nxt
@@ -2041,7 +2067,8 @@ def add_claude_flags(p):
 
 def add_pace_flags(p):
     p.add_argument("--interval", type=float, default=None,
-                   help="seconds between questions to the hub (default 15). With an older hub, whose answer waits "
+                   help="seconds between questions to the hub (default 15; 3 while people talk with the bot, unless "
+                        "this is 60 or more). With an older hub, whose answer waits "
                         "for a message (see --wait), the least time between two questions (e.g. 10)")
     p.add_argument("--idle-after", type=float, default=600,
                    help="after this many seconds with no message, ask less often (default 600)")
