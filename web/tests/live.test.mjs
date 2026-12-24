@@ -25,7 +25,7 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: OLD, handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [conn("c1", OLD)],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
+  workspace_members: [], channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
   messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
 };
 const reads = []; let slow = 0, hang = false;
@@ -121,7 +121,8 @@ for (let i = 0; i < 5; i++) { c2.last_poll_at = c2.last_heartbeat_at = iso(); pu
 await wait();
 check("check-ins read nothing and redraw nothing", reads.length === 0 && d.querySelector("#bots li.bot") === before && toast() === "", reads.join());
 c2.self_status = "busy"; push("connectors", "UPDATE", structuredClone(c2));
-check("a status change shows at once", bot("jobs").textContent.includes("忙碌中") && reads.length === 0, bot("jobs").textContent);
+const changeRead = reads.length; // opening the sheet reads what the bot may do
+check("a status change shows at once", bot("jobs").textContent.includes("忙碌中") && changeRead === 0, bot("jobs").textContent);
 c2.self_status = "idle"; push("connectors", "UPDATE", structuredClone(c2));
 
 // --- changes that come together, and changes during a read

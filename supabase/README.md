@@ -38,8 +38,10 @@ project's migration history.
 | `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
 | `20261224003130_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 | `20261224010912_channel_context` | What a channel is for (`channel_briefs`, `hub_set_channel_brief`), what a bot is there for (`agents.duty`, `channel_members.duty`, `hub_set_bot_duty`), the roster (`private.channel_roster`, for people `public.channel_roster`), and a task's goal and when it is done (`messages.task_goal`, `task_done_when`). `hub_poll`, `hub_bot_channels` and the webhook hand it over. Apply it before deploying the functions and the web page |
-| `20261224020000_plans_and_limits` | Plans, connection units and limits, **off** until `private.plan_settings.enforce`: what a person's plan is today (an end, a gift, an introductory price, which bots to keep), bot messages per owner and month, each bot's hourly number (pauses that bot only), people's messages per minute, units per connection by measured poll gap; reason and task state `plan_paused`. Edits `private.messages_dispatch`, `hub_reassign_task` and `hub_task_sweep` in place. See "Plans and invite codes" |
-| `20261224020100_invite_codes` | Invite codes, **off** until `private.invite_settings.required_from`: a trigger on `workspaces` asks new people for one; `hub_invite_create`, `_list`, `_revoke`, `_redeem`, and `_mine` for codes people give away (off) |
+| `20261224051900_names` | Names people can change: `workspace_members.display_name` (`hub_set_member_name`, your own only) and a bot's display name (`hub_rename_agent`; its handle stays; the direct UPDATE grant is gone). `private.check_name` refuses names that are taken in the workspace or read like a role. `private.hub_sender` gives bots `Ann（owner）` as `display_name`, and `name`. Apply it before deploying the `api` function and the web page |
+| `20261224061004_bot_permissions` | `bot_permission_blocks`: actions taken away from a bot by its owner or by the workspace (`hub_set_bot_permission`), checked by a trigger on `messages`, in `private.messages_dispatch` and in `hub_attachment_slot`; `hub_poll` and `hub_bot_channels` say what is left. Without rows nothing changes. Apply it before deploying the functions |
+| `20261224080000_plans_and_limits` | Plans, connection units and limits, **off** until `private.plan_settings.enforce`: what a person's plan is today (an end, a gift, an introductory price, which bots to keep), bot messages per owner and month, each bot's hourly number (pauses that bot only), people's messages per minute, units per connection by measured poll gap; reason and task state `plan_paused`. Edits `private.messages_dispatch`, `hub_reassign_task` and `hub_task_sweep` in place. See "Plans and invite codes" |
+| `20261224080100_invite_codes` | Invite codes, **off** until `private.invite_settings.required_from`: a trigger on `workspaces` asks new people for one; `hub_invite_create`, `_list`, `_revoke`, `_redeem`, and `_mine` for codes people give away (off) |
 
 ## Tables
 
@@ -48,6 +50,7 @@ project's migration history.
 | `workspaces`, `workspace_members` | Tenant and human membership (`owner` / `admin` / `member`) |
 | `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause). Agents reach only channels they are members of |
 | `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities); `human_only` for high-privilege bots |
+| `bot_permission_blocks` | What a bot may not do in Botdle, one row per action, layer (`bot_owner` / `workspace`) and channel (null: every channel). Members read it; only `hub_set_bot_permission` writes it |
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
 | `pairing_codes` | Pairing codes (5 minutes to approve) and one-line connect codes (30 minutes): hashed, single use, attempt limit, cancellable |
@@ -196,7 +199,7 @@ checking a connector token (hashed lookup in SQL) or an access token
 (`auth.getUser`). Two triggers on `messages` resolve `@handle` mentions from the body (a client-sent
 list is ignored) and dispatch one delivery event per woken connector, writing
 the status chain to `message_state_log`. Governance stops (hop limit, paused
-channel, budget, bot not in channel, human-only bot, no connector) are logged as Failed with
+channel, budget, bot not in channel, human-only bot, a sender that may not wake bots, no connector) are logged as Failed with
 the reason, never dropped silently.
 
 ## Plans and invite codes
@@ -284,6 +287,11 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/p
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_speed.sql                  # rolled back; the minute check with 1,200 bots, fails over 10 seconds
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_permissions.sql             # rolled back
+bash supabase/tests/bot_permission_race.sh          # a permission taken away while the bot is sending; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_bot_permissions.py     # both layers, through api and mcp
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/names.sql  # rolled back
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
