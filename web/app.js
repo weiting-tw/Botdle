@@ -1725,7 +1725,10 @@ async function readNow() {
     await loadChannel();
     redraw();
     ensureUrls();
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    console.error(e);
+    S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+  }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
   pendingRead.startedAt = 0;
   if (pendingRead.wanted) refreshSoon();

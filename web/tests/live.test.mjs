@@ -28,7 +28,7 @@ const T = {
   channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
   messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
 };
-const reads = []; let slow = 0, hang = false;
+const reads = []; let slow = 0, hang = false, broken = false;
 function from(t) {
   const eq = [];
   const q = { then: async (ok, no) => {
@@ -36,6 +36,7 @@ function from(t) {
     let rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
     if (t === "messages") rows.reverse();
     if (hang) await new Promise(() => {});
+    if (broken) return Promise.resolve({ data: null, error: { message: "offline" } }).then(ok, no);
     if (slow) await wait(slow);
     return Promise.resolve({ data: rows, error: null }).then(ok, no);
   } };
@@ -246,6 +247,9 @@ await after(16);
 check("live: nothing is read again after 16 seconds", reads.length === 0, reads.join());
 await after(45);
 check("live: everything is read again after a minute", fullReads() === 1, reads.join());
+broken = true; await after(61); broken = false;
+await after(16);
+check("live: a read that failed is tried again after 15 seconds", fullReads() === 1, reads.join());
 sub().status("CHANNEL_ERROR");
 await after(16);
 check("down: everything is read again after 16 seconds", fullReads() === 1, reads.join());
