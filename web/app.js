@@ -1682,8 +1682,9 @@ const FOLD_LINES = 5, FOLD_WIDTH = 60; // columns in a line, a CJK letter taking
 const FAILED = /(\u932f\u8aa4|\u5931\u6557)(\u539f\u56e0|\u8a0a\u606f)?\s*[\uff1a:\uff0c]|(\u932f\u8aa4|\u5931\u6557)(\u539f\u56e0|\u8a0a\u606f)|\u539f\u56e0\s*(\u662f|\u70ba|\u5728\u65bc|[\uff1a:])|^[\s#*>-]*(\u932f\u8aa4|\u5931\u6557)[\s*]*$|\b(error|failed|failure)\b[*`]*\s*:|^#+ .*\b(error|fail)|\bfailed (to|because|with|at)\b|exception/im;
 const BAD = /\u932f\u8aa4|\u5931\u6557|\u6545\u969c|\u7121\u6cd5|error|fail/i, CAUSE = /\u539f\u56e0|\u56e0\u70ba|\u7531\u65bc|\u5c0e\u81f4|\u9020\u6210|\u63a8\u6e2c|because|due to|caus/i;
 const tellsWhy = (text) => FAILED.test(text) || (BAD.test(text) && CAUSE.test(text));
-// ASKS: 需要你 請你決定 請確認 待決定, and a question mark.
-const ASKS = /\u9700\u8981\u4f60|\u8acb\u4f60\u6c7a\u5b9a|\u8acb\u78ba\u8a8d|\u5f85\u6c7a\u5b9a|needs? your|your (decision|call)|please confirm|approv|\uff1f|\?(?=[\s"'\u201d\u2019\u300d\u300f\uff09)\]*_`]|$)/im;
+// ASKS: 需要你 請確認 待決定 等你 你決定 你同意 你本人 卡點 要修 不能 救不回來 無法復原 風險, and a question mark.
+// Words alone miss some: what is in bold and the last paragraph show as well, see folded().
+const ASKS = /\u9700\u8981\u4f60|\u8acb\u78ba\u8a8d|\u5f85\u6c7a\u5b9a|\u7b49\u4f60|\u4f60\u6c7a\u5b9a|\u4f60\u540c\u610f|\u4f60\u672c\u4eba|\u5361\u9ede|\u8981\u4fee|\u4e0d\u80fd|\u6551\u4e0d\u56de\u4f86|\u7121\u6cd5\u5fa9\u539f|\u98a8\u96aa|needs? your|your (decision|call)|waiting (for|on) you|please confirm|approv|block(ed|er)|must (be )?fix|(can't|cannot|can not) |irreversibl|\brisk|\uff1f|\?(?=[\s"'\u201d\u2019\u300d\u300f\uff09)\]*_`]|$)/im;
 const ITEM = /^\s*([-*•]|\d{1,3}[.)]) +\S/, HEADING = /^#{1,4} /;
 const isLabel = (text) => HEADING.test(text) || /[\uff1a:](\*\*)?\s*$/.test(text) || /^\*\*[^*\n]+\*\*$/.test(text);
 // A short line with no full stop is a heading too, when it is one that has to stay.
@@ -1691,8 +1692,9 @@ const isShort = (text) => !text.includes("\n") && wide(text) <= 30 && !ITEM.test
 // The paragraphs, lists, tables and code blocks of a text, none of them ever cut.
 function paragraphs(each, text) {
   const fences = new Map(), out = [];
+  let from = 0, at = 0;
   for (const m of text.matchAll(new RegExp(FENCE, "gm"))) {
-    const from = text.slice(0, m.index).split("\n").length - 1;
+    from += text.slice(at, m.index).split("\n").length - 1; at = m.index;
     fences.set(from, from + m[0].replace(/\n$/, "").split("\n").length);
   }
   let open = null; // the paragraph or list that the next line may belong to
@@ -1700,7 +1702,7 @@ function paragraphs(each, text) {
     const line = each[i], code = fences.get(i), table = code ? null : tableAt(each, i);
     if (code || table) {
       const to = code ?? table.end;
-      out.push({ from: i, to, whole: true, size: code ? Math.max(1, to - i - 2) : each.slice(i, to).filter((l) => !isRule(l) && !/^[-=─━ \t]+$/.test(l)).length });
+      out.push({ from: i, to, whole: true, code: !!code, size: code ? Math.max(1, to - i - 2) : each.slice(i, to).filter((l) => !isRule(l) && !/^[-=─━ \t]+$/.test(l)).length });
       open = null; i = to - 1;
     } else if (!line.trim()) open = null;
     else {
@@ -1713,15 +1715,25 @@ function paragraphs(each, text) {
   return out;
 }
 // What shows of a folded text: its parts in order, null where something is left
-// out. Nothing when the text is not worth folding.
+// out. Nothing when the text is not worth folding. Worked out once for each text.
+const foldedOf = new Map();
 function folded(text) {
+  if (!foldedOf.has(text)) {
+    if (foldedOf.size >= 500) foldedOf.clear();
+    foldedOf.set(text, fold(text));
+  }
+  return foldedOf.get(text);
+}
+const BOLD = /\*\*[^*\s][^*]*\*\*/;
+function fold(text) {
   const each = text.split("\n"), all = paragraphs(each, text);
   const said = all.map((p) => each.slice(p.from, p.to).join("\n").trim());
   // What failed, and what the reader is asked, stays with what belongs to it.
-  const must = said.map((s) => tellsWhy(s) || ASKS.test(s)), keep = [...must];
+  const must = said.map((s) => tellsWhy(s) || ASKS.test(s)), bold = said.map((s, i) => !all[i].code && BOLD.test(s));
+  const last = all.findLastIndex((p) => !p.whole), keep = must.map((m, i) => m || bold[i] || i === last);
   let section = false; // under a heading that is kept
   for (let i = 0; i < all.length; i++) {
-    if (HEADING.test(said[i])) section = keep[i];
+    if (HEADING.test(said[i])) section = must[i] || (keep[i] && !bold[i]); // a bold heading alone doesn't keep all under it
     else if (section) keep[i] = true;
     if (keep[i] && i + 1 < all.length && (all[i + 1].list || isLabel(said[i]) || (must[i] && isShort(said[i])))) keep[i + 1] = true;
   }
@@ -3273,10 +3285,12 @@ const outFailed = (out) => el("div", { class: "out-failed" }, el("p", {}, t("sen
 // A phone can leave a request hanging. Sending it again does no harm, so it is not waited for forever.
 const within = (ms, request) => Promise.race([request, new Promise((_, no) => { setTimeout(() => no(new Error("Failed to fetch")), ms); })]);
 const waits = (out) => S.session?.user.id === out.me && S.outbox.includes(out); // not signed out meanwhile, nor shown by a read
-let line = Promise.resolve(); // one after the other, so they arrive in the order they were sent
+// A file gets a minute, and longer the bigger it is: 100 KB a second is a slow phone.
+const uploadTime = (f) => 60000 + f.size / 100;
+const queues = new Map(); // by channel: one after the other, so they arrive in the order they were sent
 function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
-  line = line.then(() => carry(out)).catch(console.error);
+  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
 }
 async function carry(out) {
   if (!waits(out)) return;
@@ -3287,11 +3301,11 @@ async function carry(out) {
     while (out.uploaded.length < n) {
       const f = out.files[out.uploaded.length];
       out.doing = { i: out.uploaded.length + 1, n }; renderMessages();
-      const slot = await hub("/owner/attachments", { channel_id: out.channel_id, name: f.name, mime: f.type, size: f.size });
+      const slot = await within(30000, hub("/owner/attachments", { channel_id: out.channel_id, name: f.name, mime: f.type, size: f.size }));
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
-      const { error } = await sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime });
+      const { error } = await within(uploadTime(f), sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }));
       if (error) throw error;
       if (!waits(out)) return;
       out.uploaded.push(slot.attachment);
@@ -3847,7 +3861,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji();
-  S.reactions = null; S.unfolded.clear();
+  S.reactions = null; S.unfolded.clear(); foldedOf.clear();
   S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
