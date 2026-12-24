@@ -88,7 +88,7 @@ async function still(shot, all) {
   const d = frames[0].contentDocument, q = (s) => d.querySelector(s);
   metrics[shot.name] = { list: box(q("#messages")), side: box(q("#sidebar")), sheet: box(q("dialog[open]")), tap: shot.tap ? box(q(shot.tap)) : null,
     items: [...d.querySelectorAll("#messages > li")].map((li, i) => [li.dataset.id ?? (li.className || `row${i}`), ...box(li).slice(1, 4).filter((_, k) => k !== 1),
-      ...(li.matches(".talk") ? box(li.querySelector(".avatar > *")).slice(1, 2) : [])]), // and where the face is
+      ...(box(li.querySelector(":scope.talk > .avatar > *"))?.slice(1, 2) ?? [])]), // and where the face is
     rest: [...d.querySelectorAll("#connect-status.ok > :not(.face)")].map(box) };
 }
 
