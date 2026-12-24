@@ -609,8 +609,8 @@ once. Messages in channels are never translated.
   reads is written in the HTML or in `app.js`.
 - **Add a language:** copy `web/locales/en.js`, translate it, and add it to
   `LOCALES` in `web/i18n.js`.
-- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`
-  and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
+- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`,
+  `faces.js` and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
   language, when text is written outside the language files, when the `?v=`
   differ, or when they are not raised after a change.
 

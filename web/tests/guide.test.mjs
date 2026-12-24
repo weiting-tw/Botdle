@@ -56,7 +56,7 @@ async function load(user = ME) {
   };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-guide-"));
   fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-  for (const f of ["i18n.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+  for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
   fs.writeFileSync(path.join(tmp, "app.mjs"), src);
   await import(path.join(tmp, "app.mjs"));
   authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: user, email: "me@example.com" } });
