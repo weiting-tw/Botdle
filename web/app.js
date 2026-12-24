@@ -81,7 +81,7 @@ function el(tag, attrs = {}, ...kids) {
   return n;
 }
 function toast(msg, ms = 3500) {
-  const box = $("toast"); box.textContent = msg; box.hidden = false;
+  const box = $("toast"); box.replaceChildren(msg); box.hidden = false;
   // As a popover it also shows above an open sheet.
   try { box.hidePopover?.(); box.showPopover?.(); } catch { /* shown as a plain box */ }
   clearTimeout(toast.t); toast.t = setTimeout(() => (box.hidden = true), ms);
@@ -1223,6 +1223,59 @@ function moveIn(ol, last, was) {
     if (box.bottom + by > top && box.top < bottom) glides.push(li.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: GLIDE, easing: OUT }));
   }
 }
+// ---- a bot that connects for the first time ----
+// Until then its eyes are closed. Now it jumps up, gets its colour, opens its eyes
+// and lands with one ring around it. The first bot of your own also brings a
+// handful of coloured pieces. Once for each bot: not when it connects again, nor
+// when the page is loaded. While nobody looks (the phone shows the app where the
+// text is being pasted) it waits until the page is back.
+const newcomers = new Map(); // agent id -> is it here for the first time; until it was shown
+const LAND = 560; // ms: when it is back on the ground
+const GREY = "#a5a6ad"; // .face.asleep
+// steps: [ms, style], all from the same moment, so the parts stay together.
+const act = (n, steps, options = {}) => n.animate(steps.map(([ms, style]) => ({ ...style, offset: ms / steps.at(-1)[0] })), { duration: steps.at(-1)[0], fill: "backwards", ...options });
+// from: where its sleeping face was on the screen. rest: what is said beside it, one after the other.
+function wake(f, { from, rest = [], party }) {
+  if (calm() || !f.animate) return;
+  const is = f.getBoundingClientRect(), size = is.width, up = size / 6, small = from?.width ? from.width / size : 1;
+  const there = from?.width ? `${from.left + from.width / 2 - is.left - size / 2}px ${from.bottom - is.bottom}px` : "0 0";
+  const sized = (x, y) => `${small * x} ${small * y}`;
+  act(f, [[0, { translate: there, scale: sized(1, 1), transformOrigin: "50% 100%", easing: "ease-in-out" }], [140, { translate: there, scale: sized(1.1, .84), transformOrigin: "50% 100%", easing: OUT }],
+    [380, { translate: `0 ${-up}px`, scale: ".95 1.07", transformOrigin: "50% 100%", easing: "ease-in" }], [LAND, { translate: "0 0", scale: "1.1 .88", transformOrigin: "50% 100%", easing: "ease-out" }],
+    [LAND + 180, { translate: "0 0", scale: "1 1", transformOrigin: "50% 100%" }]]);
+  const own = getComputedStyle(f).getPropertyValue("--c").trim();
+  if (own) act(f, [[0, { "--c": GREY }], [140, { "--c": GREY }], [360, { "--c": own }]]);
+  // Awake, and one blink when it is all over.
+  for (const eye of f.querySelectorAll("i")) act(eye, [[0, { scale: "1.2 .22" }], [220, { scale: "1.2 .22" }], [340, { scale: "1 1.12" }], [440, { scale: "1 1" }], [1040, { scale: "1 1" }], [1110, { scale: "1.1 .1" }], [1200, { scale: "1 1" }]]);
+  const dot = f.querySelector(".dot");
+  if (dot) act(dot, [[0, { scale: "0" }], [LAND, { scale: "0" }], [LAND + 120, { scale: "1.35" }], [LAND + 240, { scale: "1" }]]);
+  const extra = (cls, steps, easing) => { const n = el("span", { class: cls }); f.append(n); act(n, steps, { easing }).onfinish = () => n.remove(); };
+  extra("ring", [[0, { opacity: 0, scale: "1" }], [LAND - 20, { opacity: 0, scale: "1", easing: "step-end" }], [LAND, { opacity: .7, scale: "1", easing: OUT }], [LAND + 600, { opacity: 0, scale: "2" }]]);
+  if (party) for (let i = 0; i < 16; i++) {
+    const angle = (-170 + i * 160 / 15) * Math.PI / 180, far = size * (i % 2 ? 1.05 : 1.45), x = Math.cos(angle) * far, y = Math.sin(angle) * far * .8, turn = (i % 3 - 1) * 200 + 60;
+    const edge = { translate: `${x * .55}px ${y * .55}px`, scale: ".4", rotate: "0deg" }; // out from behind the face
+    extra(`piece f${i % 8}`, [[0, { opacity: 0, ...edge }], [LAND - 20, { opacity: 0, ...edge, easing: "step-end" }], [LAND, { opacity: 1, ...edge, easing: OUT }],
+      [LAND + 420, { opacity: 1, translate: `${x}px ${y}px`, scale: "1", rotate: `${turn * .7}deg`, easing: "ease-in" }], [LAND + 1040, { opacity: 0, translate: `${x * 1.12}px ${y + size * .6}px`, scale: ".9", rotate: `${turn}deg` }]]);
+  }
+  rest.forEach((n, i) => act(n, [[0, { opacity: 0, translate: "0 10px" }], [420 + i * 70, { opacity: 0, translate: "0 10px", easing: OUT }], [680 + i * 70, { opacity: 1, translate: "0 0" }]]));
+}
+function greetNew() {
+  if (!newcomers.size || document.hidden) return;
+  const here = [...newcomers].map(([id, first]) => ({ bot: S.agents.find((a) => a.id === id), first })).filter((x) => x.bot);
+  newcomers.clear();
+  const own = new Set(S.connectors.filter((c) => hasStarted(c) && !isHosted(c)).map((c) => c.agent_id));
+  const party = here.some((x) => x.first && own.has(x.bot.id)) && own.size === 1;
+  const box = $("connect-status"), inSheet = (x) => $("add-sheet").open && !$("add-code").hidden && x.bot.handle === S.connect?.handle; // the sheet says it for its bot
+  const said = here.find(inSheet), others = here.filter((x) => !inSheet(x));
+  if (said?.first && box.classList.contains("ok")) wake(box.querySelector(".face"), { from: renderConnectStatus.was, rest: [...box.children].slice(1), party });
+  if (others.length) {
+    const faces = others.filter((x) => x.first).slice(0, 3).map((x) => face(x.bot.handle, botHealth(x.bot)));
+    toast(t("add.online", { who: others.map((x) => `@${x.bot.handle}`).join(t("list.comma")) }), faces.length ? 5000 : 3500);
+    $("toast").prepend(...faces);
+    for (const f of faces) wake(f, { party });
+  }
+  if (here.some((x) => x.first)) window.dispatchEvent(new Event("botdle:joined"));
+}
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
 async function toLatest() {
   if (S.at) { S.at = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
@@ -1717,20 +1770,19 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); }
+function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderHostedButton(); renderChannelHead(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); }
 
 // ---------------------------------------------------------------------------
 // data
 // ---------------------------------------------------------------------------
-// Put new connections in place; say so when a bot came online for the first
-// time, wherever the person is on the page.
+// Put new connections in place; say so when one came online for the first time,
+// wherever the person is on the page (greetNew, once this is drawn).
 function setConnectors(connectors) {
-  const started = new Set(S.connectors.filter(hasStarted).map((c) => c.id));
+  const before = S.connectors.filter(hasStarted), started = new Set(before.map((c) => c.id));
   const fresh = S.sig ? connectors.filter((c) => c.status !== "revoked" && hasStarted(c) && !started.has(c.id)) : [];
   S.connectors = connectors;
-  const names = [...new Set(fresh.map((c) => S.agents.find((a) => a.id === c.agent_id)?.handle))]
-    .filter((h) => h && !($("add-sheet").open && h === S.connect?.handle)); // the add sheet already says it for its bot
-  if (names.length) toast(t("add.online", { who: names.map((h) => `@${h}`).join(t("list.comma")) }));
+  // A bot that was here before only has a new connection: it doesn't wake up again.
+  for (const c of fresh) if (!newcomers.get(c.agent_id)) newcomers.set(c.agent_id, !before.some((x) => x.agent_id === c.agent_id));
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
 async function loadWorkspace() {
@@ -2360,7 +2412,14 @@ function renderConnectStatus() {
     .filter((x) => x.agent_id === agent.id && x.status !== "revoked"
       && (since(x.paired_at) || (c.joins && (since(x.last_poll_at) || since(x.last_heartbeat_at)))))
     .sort((x, y) => new Date(y.paired_at) - new Date(x.paired_at))[0];
-  box.className = "status-box";
+  // Drawn again only when it says something else, or a check-in would cut the
+  // waking up short. The dot follows how the bot is.
+  const h = conn && health(conn), ch = S.channels.find((x) => x.id === c.channel_ids[0]);
+  const expired = !conn && c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
+  const says = JSON.stringify([lang, c.handle, !conn ? (expired ? "expired" : "waiting") : h.notStarted ? "idle" : isMcp(conn) ? "mcp" : "ok", conn && ch && [ch.id, ch.name]]);
+  const same = box.firstChild && says === renderConnectStatus.says;
+  renderConnectStatus.says = says;
+  const asleep = box.querySelector(".face")?.getBoundingClientRect(), tall = $("add-sheet").offsetHeight;
   // Once the code is used it is spent: hide the sentence and the command.
   $("connect-howto").hidden = !!conn;
   $("connect-again").hidden = !!conn;
@@ -2368,16 +2427,17 @@ function renderConnectStatus() {
   $("connect-done").textContent = t(conn ? "done" : "add.later");
   c.online = false;
   addStep(conn ? 3 : 2);
-  const expired = !conn && c.expiresAt && Date.now() > new Date(c.expiresAt).getTime();
   $("connect-again").classList.toggle("primary", !!expired);
+  if (conn && !h.notStarted) c.online = true;
+  if (same) { const dot = box.querySelector(".dot"); if (dot && conn) dot.className = `dot ${h.cls}`; return; }
+  box.className = "status-box"; box.style.minHeight = "";
   if (!conn) {
     box.classList.add(expired ? "bad" : "wait");
-    box.replaceChildren(expired
-      ? el("span", {}, t("add.expired"))
-      : el("span", {}, el("b", {}, t("add.waiting", { handle: c.handle })), el("br"), t("add.waiting.help")));
+    box.replaceChildren(...(expired
+      ? [el("span", {}, t("add.expired"))]
+      : [face(c.handle, { cls: "", online: false }), el("span", {}, el("b", {}, t("add.waiting", { handle: c.handle })), el("br"), t("add.waiting.help"))]));
     return;
   }
-  const h = health(conn);
   if (h.notStarted) {
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
@@ -2385,11 +2445,14 @@ function renderConnectStatus() {
     return;
   }
   box.classList.add("ok");
-  c.online = true;
-  const ch = S.channels.find((x) => x.id === c.channel_ids[0]);
+  renderConnectStatus.was = asleep;
   box.replaceChildren(face(c.handle, h), el("b", {}, t(isMcp(conn) ? "add.ok.mcp" : "add.ok", { handle: c.handle })),
-    t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help"),
+    el("span", {}, t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help")),
     ...(ch ? [el("button", { type: "button", class: "primary wide", onclick: () => greet(ch.id, c.handle) }, t("add.greet", { channel: ch.name }))] : []));
+  // What was needed to connect is gone. The room goes to the bot, so that the
+  // sheet doesn't jump at the very moment there is something to look at.
+  const less = tall - $("add-sheet").offsetHeight;
+  if (less > 0) box.style.minHeight = `${box.offsetHeight + less}px`;
 }
 async function greet(channelId, handle) {
   closeMenu();
@@ -2827,6 +2890,7 @@ function catchUp(reconnect) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { hiddenSince = Date.now(); return; }
+  greetNew(); // a bot may have connected meanwhile
   catchUp(Date.now() - hiddenSince > 5000);
 });
 window.addEventListener("focus", () => catchUp(false));
