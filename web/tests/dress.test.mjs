@@ -52,7 +52,7 @@ globalThis.fetch = async (url, opts) => {
   if (!p) return { ok: false };
   if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
   const body = JSON.parse(opts.body);
-  hubCalls.push([p, body]);
+  if (p !== "/owner/plan") hubCalls.push([p, body]); // the page asks for the plan by itself
   if (hubError) return { ok: false, status: 409, json: async () => ({ message: hubError }) };
   const a = T.agents.find((x) => p === `/owner/agents/${x.id}/face`);
   if (a) a.face = body.face || null;

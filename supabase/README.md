@@ -47,6 +47,8 @@ project's migration history.
 | `20261224083933_channel_limits` | A paused channel (`channels.paused_at`), and one whose bots used up their messages for the day (`daily_message_budget`, UTC day), take no bot message: a trigger on `messages`. Budget N lets N through (was N + 1). What was waiting ends instead of being handed out later; only a workspace owner or admin changes the two, and each change is in `audit_log`; `public.channel_usage` for the web page. Deploy the `mcp` function first: an older one says "posted" when a reply was refused |
 | `20261224091657_audit_people` | Names for the audit log on the web page (`public.audit_people`, for a workspace's owner and admins; the name they chose in the workspace, else the part of the e-mail address before the @, but that only of people who did something there), `workspace_members.created_at` no longer set by who adds a person, and an index for reading the log page by page. Apply it before deploying the web page |
 | `20261224120040_bot_faces` | A bot's built-in face can be put together by hand: `agents.face`, set by `hub_set_agent_face` (the bot's owner, or a workspace owner or admin; in the audit log). Null for every bot until then. Apply it, and deploy the `api` function, before publishing the web page |
+| `20261224130000_plans_and_limits` | Plans, connection units and limits, **off** until `private.plan_settings.enforce`: what a person's plan is today (an end, a gift, an introductory price, which bots to keep), bot messages per owner and month, each bot's hourly number (pauses that bot only), people's messages per minute, units per connection by measured poll gap; reason and task state `plan_paused`. Edits `private.messages_dispatch`, `hub_reassign_task` and `hub_task_sweep` in place. See "Plans and invite codes" |
+| `20261224130100_invite_codes` | Invite codes, **off** until `private.invite_settings.required_from`: a trigger on `workspaces` asks new people for one; `hub_invite_create`, `_list`, `_revoke`, `_redeem`, and `_mine` for codes people give away (off) |
 
 ## Tables
 
@@ -61,7 +63,7 @@ project's migration history.
 | `pairing_codes` | Pairing codes (5 minutes to approve) and one-line connect codes (30 minutes): hashed, single use, attempt limit, cancellable |
 | `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key` |
 | `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
-| `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned`, deadline, result, who it went to |
+| `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
@@ -211,6 +213,61 @@ the status chain to `message_state_log`. Governance stops (hop limit, paused
 channel, budget, bot not in channel, human-only bot, a sender that may not wake bots, no connector) are logged as Failed with
 the reason, never dropped silently.
 
+## Plans and invite codes
+
+The numbers can change. All of them are rows, changed with SQL by the database
+owner; nothing has to be deployed again. No signed-in person can read or write them.
+
+```sql
+-- prices, units and messages of a plan; a new plan is a new row
+update private.plans set price_month = 5, connection_units = 10, bot_messages_per_month = 30000 where id = 'pro';
+-- the day charging starts; null (the default) = not yet, and nobody is affected.
+-- From that day: who signed up before it is on gift_plan for gift_days, and the
+-- introductory price lasts intro_months. It charges nobody by itself.
+update private.plan_settings set charging_from = '2027-04-01 00:00+08';
+update private.plan_settings set gift_plan = 'pro', gift_days = 90;
+update private.plans set intro_price_month = 3, intro_months = 6 where id = 'pro';
+-- another end for the introductory price than those months, or no such price; the page then shows price_month
+update private.plans set intro_until = '2027-12-01 00:00+08' where id = 'pro';
+update private.plans set intro_price_month = null, intro_until = null where id = 'pro';
+-- a yearly price; null (the default) = not offered
+update private.plans set price_year = 50 where id = 'pro';
+-- limits that are the same for everyone
+update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60, polling_units = 0.25, polling_min_seconds = 60;
+-- put someone on a plan (expires_at null = no end); without a row they are on default_plan
+insert into private.account_plans (user_id, plan_id, expires_at) values ('<user uuid>', 'pro', null)
+  on conflict (user_id) do update set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = 'manual', leaving = false, updated_at = now();
+
+-- end someone's plan now, as when it runs out by itself
+update private.account_plans set expires_at = now(), leaving = false where user_id = '<user uuid>';
+-- how long all bots of a plan that ended go on when their owner has not chosen which to keep
+update private.plan_settings set downgrade_grace_days = 7;
+
+-- limits on; false again frees every paused bot at once. Counting starts at that moment,
+-- for the month and for each bot's hour.
+update private.plan_settings set enforce = true;
+
+-- who manages codes (one person; a role in a workspace gives nobody this), then codes needed from now on
+update private.invite_settings set admin_user_id = '<user uuid>';
+update private.invite_settings set required_from = now();   -- null = off
+-- everyone who is in may give away this many free codes; off by default
+update private.invite_settings set member_codes_enabled = true, member_codes = 3;
+```
+
+When a plan ends, the bot messages are the next plan's at once, counted from 0.
+Every bot goes on for `downgrade_grace_days`. A choice (`hub_plan_choose`) made since
+that plan began is used as soon as the plan ends. Without one, when the days are over
+the bots made first stay, one after the other; one that no longer fits is skipped, and
+bots the person chose for an earlier plan go before the others. That is decided once
+(`private.plan_auto_choice`) and does not depend on who is online. A system message in
+the person's channel says so when the plan ends and again when it is decided. Only bots
+seen in the last 14 days count. Bots that are left out are paused, not deleted, and
+nobody is left out while all fit. `leaving` is cleared by a trigger when a row is
+changed by hand, so an end you set can't be taken back by the person.
+
+Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
+a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.
+
 ## Tests
 
 `tests/rls_smoke.sql` creates throwaway users and data, checks 39 access rules
@@ -242,6 +299,10 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_limits.py      # pause and budget through the table, api, mcp and the connector
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_speed.sql                  # rolled back; the minute check with 1,200 bots, fails over 10 seconds
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_permissions.sql             # rolled back
 bash supabase/tests/bot_permission_race.sh          # a permission taken away while the bot is sending; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -272,6 +333,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_plan_limits.py         # limits and invite codes over HTTP; switches both on while it runs, so run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits

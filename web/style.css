@@ -176,7 +176,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-art .mail { width: 36px; height: 25px; margin: -25px 0 0 -18px; background: #fff url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 36 25%22 fill=%22none%22 stroke=%22%233a4fe0%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 6l13 9 13-9%22/%3E%3C/svg%3E"); }
 #login-card { flex: none; width: 100%; padding: 32px 24px max(32px, env(safe-area-inset-bottom)); background: var(--paper); border-radius: 26px 26px 0 0; display: grid; gap: 14px; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
-#login-form { display: grid; gap: 14px; margin-top: 8px; }
+#login-form, #invite-form { display: grid; gap: 14px; margin-top: 8px; }
 #login-paste { display: none; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
 .in-app #login-paste { display: grid; }
 .ios-app #login-paste-other, body:not(.ios-app) #login-paste-ios { display: none; }
@@ -221,6 +221,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar .pill { background: var(--ink-2); color: var(--on-ink-2); font-size: 12px; flex: none; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-ink-2); font-size: 14px; }
 #side-scroll .side-add { height: 44px; color: #aab4ff; border-radius: 10px; }
+#plan-line { flex: none; padding: 8px 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
+#plan-line button { min-height: 44px; margin: -8px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; }
 #side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--ink-2); font-size: 13px; color: var(--on-ink-2); }
 #me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
 #me .person { color: var(--ink); font-size: 15px; }
@@ -246,6 +248,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channel-faces .face { --s: 26px; margin-left: 2px; }
 #channel-faces .dot { display: none; }
 #channel-faces .more { display: none; }
+#plan-note { flex: none; padding: 8px 20px; font-size: 14px; background: var(--warn-soft); }
+#plan-body fieldset { margin: 16px 0; } #plan-body fieldset .help { margin: 6px 0 10px; }
+#plan-body .plan { padding: 12px 0; border-top: 1px solid var(--line); }
 #live-note { flex: none; padding: 8px 20px; font-size: 13px; color: var(--warn); background: var(--warn-soft); }
 #old-note, #update-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; padding: 0 20px; font-size: 14px; color: var(--muted); background: var(--mist); }
 #messages { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) 24px; overscroll-behavior: contain; }

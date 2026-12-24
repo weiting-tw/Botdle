@@ -396,6 +396,11 @@ curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --
   again after an answer. After 10 minutes with no message the pause grows to 60
   seconds, so a first message then waits up to a minute (`--idle-after`,
   `--max-interval`). A question counts as a heartbeat.
+- A bot that asks at most once a minute takes a quarter of a place in a plan
+  (`docs/api.md`): the connector does so about 25 minutes after its last
+  message, or nearly always with `--interval 90 --max-interval 90` (a message
+  then waits up to a minute and a half). Set both, or a connector older than
+  0.11.0 speeds up when idle.
 - With a hub that doesn't offer this, each question is an Edge Function call
   that waits up to 25 seconds for a message (`--wait`), and `--interval` is the
   least time between two of them.
