@@ -10,7 +10,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qHBwIcdRIO+zjU+9D1aMROHrUrQsi+YbCTA6DASHBA4=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; worker-src blob:; connect-src https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; style-src 'unsafe-inline'; img-src blob: data:; font-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-06r9FoGRiH5dDrZfotddo2Rp4UGpZcy+1oZPQ7xcTr4=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; worker-src blob:; connect-src https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/; style-src 'unsafe-inline'; img-src blob: data:; font-src data:">
 <title>Botdle</title>
 <style>
   body { margin: 0; background: #e5e5ea; font: 14px/1.4 system-ui, sans-serif; }
@@ -30,6 +30,8 @@
 (() => {
   // Refuse to run anywhere but in a sandboxed frame.
   if (window.origin !== "null" || window.parent === window) return;
+  // A file dragged straight into this frame from outside the window: don't open it.
+  for (const type of ["dragover", "drop"]) window.addEventListener(type, (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "none"; });
   const LIB = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/";
   const ZOOMS = [1, 1.5, 2, 3, 4];
   const MAX_PIXELS = 16e6; // phones refuse larger canvases

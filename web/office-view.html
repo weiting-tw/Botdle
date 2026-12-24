@@ -14,7 +14,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Sgqz8Q2fWxpQwditwbR+bD3BeBjDcouiychdLGc3k8I='; style-src 'unsafe-inline'; img-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-VtM/pEZC1SXUNXVLyUf0ysINcoP6d8gV/PSR9CbS8aM='; style-src 'unsafe-inline'; img-src blob:">
 <title>Botdle</title>
 <style>
   body { margin: 0; background: #e5e5ea; color: #1d1d1f; font: 15px/1.6 system-ui, "Noto Sans TC", sans-serif; overflow-wrap: anywhere; }
@@ -63,6 +63,8 @@
 (() => {
   // Refuse to run anywhere but in a sandboxed frame.
   if (window.origin !== "null" || window.parent === window) return;
+  // A file dragged straight into this frame from outside the window: don't open it.
+  for (const type of ["dragover", "drop"]) window.addEventListener(type, (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "none"; });
   const say = (type, code) => window.parent.postMessage({ botdle: "office", type, code }, "*");
   const bad = (code) => Object.assign(new Error(code), { code });
 

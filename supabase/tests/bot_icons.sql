@@ -1,4 +1,4 @@
--- Checks for 20261224120000_bot_icons.sql: who may set a bot's own picture, on
+-- Checks for 20261224130200_bot_icons.sql: who may set a bot's own picture, on
 -- which plan, who gets to see it, and what happens when the plan ends.
 -- Runs in one transaction that is rolled back. Every check prints PASS or FAIL;
 -- the last line is "BOT ICONS PASSED: n checks", or psql exits non-zero.

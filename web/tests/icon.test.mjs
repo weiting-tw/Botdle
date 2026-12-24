@@ -23,12 +23,14 @@ const tables = {
   messages: [1, 2, 3].map((n) => ({ id: "m" + n, sender_kind: "agent", sender_agent_id: "a1", type: "text", body: "hi " + n, created_at: new Date(Date.now() - 3600000 * n).toISOString(), hop: 1, channel_id: CH })),
 };
 const selects = [], downloads = [];
+let older = false; // a database from before bots had pictures
 let authCb;
 globalThis.__mock = { createClient: () => ({
   from: (t) => {
-    const q = { then: (res, rej) => Promise.resolve({ data: structuredClone(tables[t] ?? []), error: null }).then(res, rej) };
+    let cols = "";
+    const q = { then: (res, rej) => Promise.resolve(older && cols.includes(",icon") ? { data: null, error: { code: "42703", message: "column agents.icon does not exist" } } : { data: structuredClone(tables[t] ?? []), error: null }).then(res, rej) };
     for (const m of ["eq", "is", "order", "limit", "gte", "in", "delete", "update", "insert"]) q[m] = () => q;
-    q.select = (what) => { selects.push([t, what]); return q; };
+    q.select = (what) => { cols = what; selects.push([t, what]); return q; };
     return q;
   },
   storage: { from: (bucket) => ({ download: async (p) => {
@@ -63,6 +65,7 @@ globalThis.fetch = async (url, opts) => {
 };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 fs.writeFileSync(path.join(tmp, "icon.js"), `export const openPicture = async (f) => { if (f.name === "bad.png") throw new Error("no"); globalThis.__opened = f.name; return {}; };
 export const cropper = (p, c, draw) => ({ zoom: (n) => { globalThis.__zoom = n; } });
@@ -88,8 +91,8 @@ check("the page asks for the pictures together with the bots", selects.some(([t,
 const img = side("scout")?.querySelector("img");
 check("a bot with a picture shows it, and still its dot", img?.getAttribute("src")?.startsWith("blob:") && !!side("scout").querySelector(".dot") && !side("scout").querySelector("i"), side("scout")?.outerHTML);
 check("also beside its messages", all("#messages .face").length > 0 && all("#messages .face").every((f) => f.querySelector("img")));
-check("a bot without one has its built-in face", !side("coder").querySelector("img") && side("coder").querySelectorAll("i").length === 2);
-check("one whose picture can't be read has it too", !side("broken").querySelector("img") && side("broken").querySelectorAll("i").length === 2);
+check("a bot without one has its built-in face", !side("coder").querySelector("img") && side("coder").classList.contains("drawn"));
+check("one whose picture can't be read has it too", !side("broken").querySelector("img") && side("broken").classList.contains("drawn"));
 check("a bot that is away is marked so with a picture as well", side("sleeper").className.includes("own") && side("sleeper").className.includes("asleep"), side("sleeper").className);
 globalThis.__tick?.(); await wait(150);
 check("each picture is downloaded once, however often it is shown", [...downloads].sort().join() === [P1, P2, GONE].map((p) => `bot-icons:${p}`).sort().join(), downloads.join());
@@ -159,6 +162,13 @@ await open("coder"); await press(changeBtn());
 check("a plan that ended: the picture is kept, and can be deleted", text().includes("還留著") && last().textContent === "刪除圖片" && text().includes("擁有者") && !text().includes("看方案"), text());
 
 console.error = realError;
+
+// --- published before the migration
+authCb("SIGNED_OUT", null); await wait(50);
+older = true; plan = { enforced: false }; for (const a of tables.agents) delete a.icon;
+authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
+await wait(350);
+check("a database without pictures yet: the page opens all the same, with the built-in faces", all("#bots li").length === 5 && side("scout").classList.contains("drawn") && all("#messages .face").length > 0, all("#bots li").length);
 
 // --- the square
 const drawn = [], cx = { clearRect() {}, drawImage: (...a) => drawn.push(a.slice(1, 5).map(Math.round).join()) };
