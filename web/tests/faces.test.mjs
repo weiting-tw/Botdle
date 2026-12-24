@@ -26,6 +26,11 @@ const old = "2026-12-20T00:00:00+00:00", late = "2026-12-24T10:30:00.123456+00:0
 check("a bot from before keeps the face it had", names.every((x) => { const l = F.looks(x, old); return l.first && l.eyes === (F.hash(x) >>> 4) % 4 && !F.drawing(l).includes("fa-ears"); }));
 check("a bot made later has one of the new ones", names.every((x, i) => key(F.looks(x, late)) === key(all[i])) && !F.looks("x", null).first);
 check("two bots with one name in two workspaces are not mixed up", F.drawFace("coder", 1, { made: old }).querySelector(".fa-nub") && !F.drawFace("coder", 1, { made: late }).querySelector(".fa-nub"));
+const each = Object.entries(F.PARTS).flatMap(([k, xs]) => xs.map((x) => [k, x]));
+const apart = (l) => (l.plate === "mask" && (l.head === 3 || l.top === "rotor")) || (l.head === 2 && [5, 6, 7].includes(l.eyes)) || (["point", "flop"].includes(l.ears) && !["nub", "one", "ring", "bald"].includes(l.top));
+check("whatever part is chosen stays, and all of them go together", all.slice(0, 300).every((l) => each.every(([k, x]) => { const f = F.fit({ ...l, [k]: x }, k); return f[k] === x && !apart(f); })));
+check("a chosen face is kept as text and read again", all.every((l) => key(F.readFace(F.faceText(l))) === key(l)) && all.every((l) => /^[0-9]{1,2} [a-z]{1,10} [a-z]{1,10} [0-9]{1,2} [a-z]{1,10} [a-z]{1,10}$/.test(F.faceText(l))));
+check("what is no face is none", [null, "", "3", "3 two none 5 smile", "3 two none 5 smile visor x", "8 two none 5 smile visor", "3 constructor none 5 smile visor", "3 two none 16 smile visor"].every((x) => F.readFace(x) === null));
 check("every drawing is whole", [...all, ...[0, 1, 2, 3].map((eyes) => ({ first: true, eyes }))].every((l) => { const s = F.drawing(l); return !/undefined|NaN|null/.test(s) && (s.match(/<g/g).length === s.match(/<\/g>/g).length) && s.includes("fa-eyes") && s.includes("fa-shut") && s.includes("fa-glad"); }));
 
 const f = F.drawFace('x"><b>', 3, { cls: " asleep" });
