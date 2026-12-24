@@ -627,8 +627,9 @@ const csp = pv.match(/Content-Security-Policy" content="([^"]*)"/)[1];
 const want = `'sha256-${crypto.createHash("sha256").update(pv.match(/<script>([\s\S]*?)<\/script>/)[1]).digest("base64")}'`;
 const scripts = csp.match(/script-src ([^;]*)/)[1].split(" ");
 check("pdf-view.html's CSP has the hash of its script", scripts.includes(want), `should be ${want}`);
-check("pdf-view.html can load only PDF.js", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
-  && (csp.match(/https:[^ ;]*/g) ?? []).every((u) => /^https:\/\/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@\d+\.\d+\.\d+\/$/.test(u)), csp);
+check("pdf-view.html can load only PDF.js: before a file is here, its script narrows the CSP to PDF.js's own folder", csp.startsWith("default-src 'none'") && !/unsafe-eval'|unsafe-inline/.test(scripts.join(" ").replace("'wasm-unsafe-eval'", ""))
+  && !/https?:\/\//.test(csp) && /const LIB = new URL\("vendor\/pdfjs-dist-[\d.]+\/", document\.baseURI\)\.href;\n.*\n.*content: csp\.content\.replaceAll\("http: https:", LIB\)/.test(pv)
+  && !csp.replaceAll("http: https:", "").match(/https?:/), csp);
 
 // --- video, audio, pictures a browser may not show, and Office files
 const show = async (...list) => {

@@ -1038,7 +1038,6 @@ export default {
     "oauth.denied": "已拒絕，正在回到 agent…",
     "oauth.failed": "沒辦法完成連線",
     "oauth.noid": "網址裡沒有授權編號。請回到 agent 那邊重新開始連線。",
-    "oauth.old": "這個瀏覽器載入的登入元件太舊，請重新整理再試一次。",
     "oauth.invalid": "授權要求無效或已過期：{why}。請回到 agent 那邊重新開始連線。",
     "oauth.nodata": "沒有資料",
     "oauth.notdone": "沒有完成：{why}",

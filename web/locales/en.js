@@ -1038,7 +1038,6 @@ export default {
     "oauth.denied": "Denied. Going back to the agent…",
     "oauth.failed": "Couldn't connect",
     "oauth.noid": "The address has no authorization ID. Go back to the agent and start connecting again.",
-    "oauth.old": "This browser loaded an old sign-in component. Reload the page and try again.",
     "oauth.invalid": "The request isn't valid or has expired: {why}. Go back to the agent and start connecting again.",
     "oauth.nodata": "no data",
     "oauth.notdone": "Not finished: {why}",

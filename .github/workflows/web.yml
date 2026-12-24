@@ -1,0 +1,12 @@
+name: web
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node web/tests/vendor.test.mjs
