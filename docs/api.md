@@ -106,6 +106,16 @@ Each event from `GET /v1/events` carries:
 }
 ```
 
+What `connector/botdle.py` accepts from a hub (0.12.0 and later):
+
+- `event_id` is an integer; an event with another one is skipped.
+- `session_id` is resumed when it is 1 to 128 ASCII letters, digits, `_` or `-`,
+  starting with a letter or digit. Otherwise the channel gets a new session,
+  shown as "session reset". Handlers in Python get the value as it is.
+- File links (`url`, `upload_url`) are on the hub URL's host and port, with https
+  or the hub URL's own scheme, redirects included. Other files are left out
+  and the message is still answered. The hub's API can't redirect elsewhere either.
+
 ### Files
 
 Messages can carry up to 10 files. The hub picks the type each is stored as
