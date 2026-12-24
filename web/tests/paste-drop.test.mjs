@@ -13,10 +13,11 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
-import { spawnSync } from "child_process";
+import { spawn } from "child_process";
 process.env.TZ = "Asia/Taipei"; // file names use local time, which must not be UTC here
 // The page is opened once per kind of device: "" a computer, "touch" a phone
-// that lets the page read the clipboard, "noread" one that doesn't.
+// that lets the page read the clipboard, "noread" one that doesn't. "leave" is
+// for signing out: the page starts over then, so it gets pages of its own.
 const DEVICE = process.env.PASTE_DROP_DEVICE ?? "", touchy = DEVICE !== "";
 const self = fileURLToPath(import.meta.url);
 const dir = (process.env.WEB_DIR || path.join(path.dirname(self), "..")) + "/";
@@ -38,6 +39,139 @@ const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, detail) => { results.push(!!ok); console.log(ok ? "ok  " : "FAIL", touchy ? `[${DEVICE}] ${name}` : name, ok ? "" : detail ?? ""); };
+
+// ---- signing out with a send that failed, or will ----
+// As signout.test.mjs does it: every page is a new JSDOM with its own copy of
+// the code. location.reload() waits for land(): a real one takes a moment too,
+// and the old page stays on screen until then.
+async function leave() {
+  const bare = (code) => code.replace(/^export /gm, "");
+  const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default", "return")} })()`;
+  const i18n = bare(read("i18n.js").replace(/^import zhHant.*$/m, () => `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, () => `const en = ${words("en")};`));
+  let app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
+    .replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)");
+  for (const [file, code] of [["i18n", i18n], ["faces", fs.existsSync(dir + "faces.js") ? bare(read("faces.js")) : ""]]) {
+    app = app.replace(new RegExp(`^import \\{([^}]*)\\} from "\\./${file}\\.js.*$`, "m"), (_, names) => `const {${names}} = (() => { ${code}; return {${names}}; })();`);
+  }
+  const page = read("index.html").replace(/<script[^>]*><\/script>/g, "");
+  const person = (who) => ({ access_token: who, user: { id: `u-${who}`, email: `${who}@example.com` } });
+  const rows = { channels: [{ id: "ch1", name: "general", hop_limit: 10 }, { id: "ch2", name: "other", hop_limit: 10 }], messages: [] };
+  const tab = () => {
+    const T = { session: person("alice"), reload: null, upload: null };
+    T.open = (local, session, values) => {
+      const w = new JSDOM(page, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window, d = w.document;
+      for (const [k, v] of local) w.localStorage.setItem(k, v);
+      for (const [k, v] of session) w.sessionStorage.setItem(k, v);
+      for (const [id, v] of values) d.getElementById(id).value = v;
+      w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
+      w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+      w.Element.prototype.scrollIntoView = () => {};
+      const location = Object.fromEntries(["href", "hash", "search", "pathname", "origin"].map((k) => [k, w.location[k]]));
+      // The browser keeps what is in the fields when the page goes.
+      location.reload = () => { T.reload = () => T.open(Object.entries(w.localStorage), Object.entries(w.sessionStorage), [...d.querySelectorAll("input:not([type=file]):not([type=checkbox]), textarea")].filter((n) => n.id).map((n) => [n.id, n.value])); };
+      const from = (t) => {
+        const q = { then: (ok, no) => Promise.resolve({ data: rows[t] ?? [], error: null }).then(ok, no) };
+        for (const m of ["select", "order", "limit", "gte", "lte", "gt", "in", "eq", "insert"]) q[m] = () => q;
+        return q;
+      };
+      let tell;
+      const createClient = () => ({ from, removeChannel() {}, rpc: async () => ({ data: [], error: null }),
+        channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
+        storage: { from: () => ({ uploadToSignedUrl: async () => T.upload ?? { error: null } }) },
+        auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signOut: async () => {} } });
+      const fetch = async (address) => ({ ok: true, json: async () => String(address).endsWith("/bootstrap") ? { workspace: { id: "ws1", name: "W", owner_id: "u-alice" } }
+        : String(address).endsWith("/attachments") ? { path: "p", token: "t", attachment: { name: "secret.pdf", mime: "application/pdf", size: 8, path: "p" } } : {}, text: async () => "" });
+      const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, DOMParser: w.DOMParser, navigator: { languages: ["en"], platform: "" },
+        URL: Object.assign(class extends URL {}, { createObjectURL: () => "blob:x", revokeObjectURL() {} }), fetch, createClient, setInterval: () => 0, console: { ...console, error() {} } };
+      Object.assign(T, { w, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
+      new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
+    };
+    T.open([["botdle.lang", "en"]], [], []);
+    return T;
+  };
+  const go = async (T, name) => { [...T.w.document.querySelectorAll("#channels button")].find((n) => n.textContent.includes(name))?.click(); await wait(200); };
+  // Everything of a message that a person could see on this page.
+  const seen = (T) => {
+    const found = [];
+    if (T.$("body").value) found.push(`box=${T.$("body").value}`);
+    for (const n of T.w.document.querySelectorAll("#attach-list .tile")) found.push(`file=${n.title}`);
+    if (!T.$("toast").hidden && T.$("toast").textContent) found.push(`toast=${T.$("toast").textContent}`);
+    return found.join(" | ");
+  };
+  // Alice sends from #general; the upload fails when she says so.
+  const sending = async () => {
+    const T = tab(); await wait(300);
+    let fail;
+    T.upload = new Promise((r) => (fail = () => r({ error: new Error("offline") })));
+    T.$("body").value = "alice's secret";
+    Object.defineProperty(T.$("attach-input"), "files", { configurable: true, value: [new T.w.File(["12345678"], "secret.pdf", { type: "application/pdf" })] });
+    T.$("attach-input").dispatchEvent(new T.w.Event("change")); await wait();
+    T.$("send-btn").click(); await wait();
+    return { T, fail: async () => { fail(); await wait(300); } };
+  };
+  const bobSees = async (T, what) => {
+    T.reload?.(); await wait(300);
+    T.auth("SIGNED_IN", person("bob")); await wait(300);
+    if (T.reload) { const land = T.reload; T.reload = null; land(); await wait(300); }
+    const found = [];
+    for (const name of ["general", "other", "general"]) { await go(T, name); found.push(seen(T)); }
+    check(`${what}: the next person finds no text, file or toast of it in any channel`, !T.$("app").hidden && T.$("channels").textContent.includes("other") && !found.join(""), found.join(" / "));
+  };
+  const signOut = async (T) => { T.reload = null; T.auth("SIGNED_OUT", null); await wait(100); };
+
+  {
+    const { T, fail } = await sending();
+    await go(T, "other"); await fail();
+    const told = seen(T);
+    check("signing out while something is held: it was held (told, not in this channel)", told.includes("#general") && !told.includes("box=") && !told.includes("file="), told);
+    await signOut(T); await bobSees(T, "held, then signed out");
+  }
+  {
+    const { T, fail } = await sending();
+    await signOut(T);
+    T.$("toast").hidden = true; T.$("toast").textContent = "";
+    await fail();
+    check("an upload that fails after signing out puts no text, file or toast on the page", !seen(T), seen(T));
+    await bobSees(T, "failed after signing out");
+  }
+  // A reload that is slow or blocked: the next person signs in on the very same page.
+  const bobSeesHere = async (T, what) => {
+    T.auth("SIGNED_IN", person("bob")); await wait(300);
+    const found = [];
+    for (const name of ["general", "other", "general"]) { await go(T, name); found.push(seen(T)); }
+    check(`${what}, no reload yet: the next person on this page finds no text, file or toast of it`, !T.$("app").hidden && T.$("channels").textContent.includes("other") && !found.join(""), found.join(" / "));
+  };
+  {
+    const { T, fail } = await sending();
+    await go(T, "other"); await fail();
+    await signOut(T);
+    T.$("toast").hidden = true; T.$("toast").textContent = ""; // the one from before signing out has its own time
+    await bobSeesHere(T, "something held");
+  }
+  {
+    const T = tab(); await wait(300);
+    T.$("body").value = "alice's secret";
+    Object.defineProperty(T.$("attach-input"), "files", { configurable: true, value: [new T.w.File(["12345678"], "secret.pdf", { type: "application/pdf" })] });
+    T.$("attach-input").dispatchEvent(new T.w.Event("change")); await wait();
+    const had = seen(T).includes("secret.pdf");
+    await signOut(T);
+    check("files waiting in the composer are gone at signing out", had && !seen(T), `${had} ${seen(T)}`);
+    await bobSeesHere(T, "files waiting");
+  }
+  {
+    const T = tab(); await wait(300);
+    await signOut(T); T.reload?.(); T.reload = null; await wait(300);
+    const before = !T.$("login").hidden;
+    T.$("email").value = "next@example.com";
+    await signOut(T);
+    check("a second SIGNED_OUT on the sign-in page leaves the typed e-mail alone", before && !T.$("login").hidden && !T.reload && T.$("email").value === "next@example.com", `login=${before} email=${JSON.stringify(T.$("email").value)}`);
+  }
+}
+if (DEVICE === "leave") {
+  await leave();
+  console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+  process.exit(results.every(Boolean) ? 0 : 1);
+}
 
 // A window with a size.
 let width = 1400;
@@ -92,11 +226,15 @@ const T = {
   message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
 };
 const inserted = [], slots = [], uploaded = [];
-let upload = null; // set: what the next upload waits for
+let upload = null, insertion = null; // set: what the next upload, or message, waits for
 function from(t) {
   const test = [], q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
   for (const k of ["select", "gte", "gt", "lte", "order", "limit"]) q[k] = () => q;
-  q.insert = (row) => { if (t === "messages") inserted.push(row); return q; };
+  const rows = q.then;
+  q.insert = (row) => {
+    if (t === "messages") { inserted.push(row); if (insertion) { const held = insertion; q.then = (ok, no) => held.then(ok, no); } else q.then = rows; }
+    return q;
+  };
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
   return q;
@@ -124,6 +262,7 @@ const src = read("app.js")
   .replace("setInterval(", "(() => {})(");
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
+if (fs.existsSync(dir + "faces.js")) fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
@@ -233,6 +372,14 @@ const leaves = async (what, spec) => {
   check(`${what}: the paste is left alone, nothing attached`, !e.defaultPrevented && !names().length, `${list()} prevented=${e.defaultPrevented}`);
 };
 const cssRule = (selector) => [...read("style.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => selector.test(m[1])).map((m) => m[2]).join(";");
+
+const others = (touchy ? [] : ["touch", "noread", "leave"]).map((device) => new Promise((done) => {
+  const child = spawn(process.execPath, [self], { env: { ...process.env, PASTE_DROP_DEVICE: device } });
+  let out = "", err = "";
+  child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (err += d));
+  child.on("close", () => done({ device, out, err }));
+}));
 
 // ======================================================================
 if (!touchy) {
@@ -397,6 +544,155 @@ if (!touchy) {
       check("files attached during a send that fails are kept, after the failed ones", away === "" && list() === "a.pdf|b.pdf|c.pdf|d.pdf|e.pdf" && $("body").value === "here", `${away} / ${list()}`);
     } finally { upload = null; }
   });
+
+  // ---- a send that fails, and where its things go ----
+  const go = async (name) => { await press([...document.querySelectorAll("#channels button")].find((n) => n.textContent.includes(name))); await wait(200); };
+  const write = (v) => { $("body").value = v; $("body").dispatchEvent(new w.Event("input", { bubbles: true })); };
+  const takeAll = async () => { for (let x; (x = document.querySelector("#attach-list .x"));) x.click(); write(""); $("toast").hidden = true; await wait(); };
+  const replying = () => !$("reply-to").hidden;
+  const box = () => `box=${JSON.stringify($("body").value)} files=${list()} reply=${replying()}`;
+  const num = (n, text) => new RegExp(`(?<!\\d)${n}(?!\\d)`).test(text);
+  // Press send; the upload, or the message itself, fails when the test says.
+  const sendHeld = async (where) => {
+    let done;
+    const held = new Promise((r) => (done = r));
+    if (where === "upload") upload = held; else insertion = held;
+    slots.length = 0; inserted.length = 0;
+    $("send-btn").click(); await wait(100);
+    upload = insertion = null;
+    return async () => { done({ data: null, error: new Error("offline") }); await wait(300); };
+  };
+  // Nothing may be left over for the next group.
+  const tidy = async () => {
+    if ($("reply-to").querySelector("button")) $("reply-to").querySelector("button").click();
+    await go("other"); await takeAll(); await go("general");
+    if (replying()) $("reply-to").querySelector("button")?.click();
+    await takeAll();
+  };
+  const sendingGroup = (name, f) => group(name, async () => { try { await f(); } finally { upload = insertion = null; await tidy(); } });
+
+  for (const where of ["upload", "insert"]) {
+    await sendingGroup(`${where} fails in another channel`, async () => {
+      await press(document.querySelector(".reply-btn"));
+      write("from A");
+      await pick(doc("a.pdf"));
+      const fail = await sendHeld(where);
+      await go("other");
+      write("in B"); await pick(doc("b.pdf"));
+      $("toast").hidden = true;
+      await fail();
+      check(`${where} fails while in #other: nothing of #general shows, what is in #other stays`, $("body").value === "in B" && list() === "b.pdf" && !replying(), box());
+      check(`${where} fails while in #other: the toast names #general (zh)`, toasted().includes("#general") && toasted().includes("沒有送出"), toasted());
+      await go("other"); // opened again, with the send still held
+      check(`${where}: opening #other again brings nothing of #general into it`, $("body").value === "in B" && list() === "b.pdf" && !replying(), box());
+      slots.length = 0; inserted.length = 0;
+      $("send-btn").click(); await wait(300);
+      const m = inserted[0];
+      check(`${where}: sending in #other sends only its own things there`, inserted.length === 1 && m.channel_id === "ch2" && m.body === "in B" && !m.reply_to_id && m.attachments?.map((a) => a.name).join() === "b.pdf" && slots.every((x) => x.channel_id === "ch2" && x.name === "b.pdf"), JSON.stringify(inserted));
+      write("meanwhile"); await pick(doc("m.pdf"));
+      await go("general");
+      check(`${where}: opening #general puts text, files and reply back, before what is there`, $("body").value === "from A\nmeanwhile" && list() === "a.pdf|m.pdf" && replying(), box());
+      inserted.length = 0;
+      $("send-btn").click(); await wait(300);
+      check(`${where}: what came back is sent from #general as the reply it was`, inserted[0]?.channel_id === "ch1" && inserted[0].reply_to_id === "first" && inserted[0].attachments?.length === 2, JSON.stringify(inserted));
+      await takeAll(); await go("other"); await takeAll(); await go("general");
+      check(`${where}: it comes back once only`, $("body").value === "" && !names().length && !replying(), box());
+    });
+
+    await sendingGroup(`${where} fails back in the channel`, async () => {
+      await press(document.querySelector(".reply-btn"));
+      write("from A");
+      await pick(doc("a.pdf"));
+      const fail = await sendHeld(where);
+      await go("other"); await go("general");
+      await fail();
+      check(`${where} fails after coming back to #general: restored there`, $("body").value === "from A" && list() === "a.pdf" && replying() && toasted().includes("送出失敗"), `${box()} ${toasted()}`);
+      await go("other");
+      check(`${where}: the reply stays in #general`, !replying(), box());
+    });
+  }
+
+  await sendingGroup("the toast in English", async () => {
+    await setLang("en");
+    write("x");
+    await pick(doc("a.pdf"));
+    let fail = await sendHeld("upload");
+    await go("other"); await fail();
+    check("the toast for another channel (en) names #general and says it was not sent", toasted().includes("#general") && /not sent/i.test(toasted()) && !/[\u3400-\u9fff]/.test(toasted()), toasted());
+    await go("general"); await takeAll();
+    await pick(...Array.from({ length: 10 }, (_, i) => doc(`f${i}.pdf`)));
+    fail = await sendHeld("upload");
+    await pick(...Array.from({ length: 4 }, (_, i) => doc(`g${i}.pdf`)));
+    await fail();
+    const t1 = toasted();
+    check("too many after a failure (en): not sent, 14 files, up to 10, take out 4", /not sent/i.test(t1) && num(14, t1) && num(10, t1) && /take out 4(?!\d)/i.test(t1), t1);
+    await setLang("zh-Hant");
+  });
+
+  for (const back of ["at once", "by opening the channel"]) {
+    await sendingGroup(`too many, ${back}`, async () => {
+      write("ten");
+      await pick(...Array.from({ length: 10 }, (_, i) => doc(`f${i}.pdf`)));
+      const fail = await sendHeld("upload");
+      if (back !== "at once") { await go("other"); await fail(); }
+      await pick(...Array.from({ length: 4 }, (_, i) => doc(`g${i}.pdf`)));
+      $("toast").hidden = true;
+      if (back === "at once") await fail(); else await go("general");
+      const all = [...Array.from({ length: 10 }, (_, i) => `f${i}.pdf`), ...Array.from({ length: 4 }, (_, i) => `g${i}.pdf`)].join("|");
+      check(`${back}: all 14 files are there`, list() === all && $("body").value === "ten", box());
+      const t1 = toasted();
+      check(`${back}: the toast says there are 14, at most 10, take out 4`, num(14, t1) && num(10, t1) && /移除 4(?!\d)/.test(t1) && (back !== "at once" || t1.includes("送出失敗")), t1);
+      $("toast").hidden = true; slots.length = 0; inserted.length = 0;
+      $("send-btn").click(); await wait(300);
+      check(`${back}: send with 14 uploads and inserts nothing, keeps text and files, says so`, !slots.length && !inserted.length && list() === all && $("body").value === "ten" && num(14, toasted()) && /移除 4(?!\d)/.test(toasted()), `${slots.length} ${inserted.length} ${toasted()}`);
+      for (let i = 0; i < 4; i++) document.querySelector("#attach-list .x")?.click();
+      slots.length = 0; inserted.length = 0;
+      $("send-btn").click(); await wait(400);
+      check(`${back}: after taking out 4 it sends 10`, slots.length === 10 && inserted.length === 1 && inserted[0].attachments?.length === 10 && !names().length, `${slots.length} ${inserted.length} ${list()}`);
+    });
+  }
+
+  for (const [what, first, then, want] of [["text typed while uploading comes after the failed text", "first", "second", "first\nsecond"],
+    ["nothing typed meanwhile: no line break", "first", "", "first"], ["only blanks typed meanwhile: no line break", "first", "  \n ", "first"],
+    ["files only were sent: the typed text has no line break before it", "", "second", "second"]]) {
+    await sendingGroup(what, async () => {
+      write(first);
+      await pick(doc("a.pdf"));
+      const fail = await sendHeld("upload");
+      write(then);
+      await fail();
+      check(what, $("body").value === want, JSON.stringify($("body").value));
+    });
+  }
+
+  // A reply started while a message is on its way, which then fails.
+  const reread = async () => { document.dispatchEvent(new w.Event("visibilitychange")); await wait(400); };
+  const replyTo = async (body) => press([...document.querySelectorAll("#messages > li")].find((n) => n.textContent.includes(body))?.querySelector(".reply-btn"));
+  for (const own of [true, false]) {
+    const what = own ? "the failed message was a reply" : "the failed message was no reply";
+    await sendingGroup(`a new reply, ${what}`, async () => {
+      const { agents, messages, channel_members } = T;
+      T.agents = [...agents, { id: "a2", handle: "coder", display_name: "Coder", workspace_id: WS }];
+      T.messages = [...messages, { ...messages[0], id: "later", sender_agent_id: "a2", body: "later question", created_at: iso(30), attachments: [] }];
+      T.channel_members = ["a1", "a2"].map((id) => ({ id, kind: "agent", agent_id: id, channel_id: "ch1" }));
+      try {
+        await reread();
+        if (own) await replyTo("first");
+        write(`${$("body").value}from A`);
+        const sent = $("body").value;
+        const fail = await sendHeld("insert"); // text only: nothing is uploaded
+        await replyTo("later question");
+        const started = $("body").value;
+        write(`${started}meanwhile`);
+        await fail();
+        check(`${what}: the new reply's @bot goes with it, the text typed meanwhile stays`, started === "@coder " && $("body").value === `${sent}\nmeanwhile`, `started=${JSON.stringify(started)} box=${JSON.stringify($("body").value)}`);
+        check(`${what}: ${own ? "its own reply target is back" : "there is no reply target"}`, own ? replying() && $("reply-to").textContent.includes("@scout") && !$("reply-to").textContent.includes("@coder") : !replying(), $("reply-to").textContent || "no reply");
+        inserted.length = 0;
+        $("send-btn").click(); await wait(300);
+        check(`${what}: sent again it answers ${own ? "what it answered" : "nothing"}`, inserted.length === 1 && inserted[0].reply_to_id === (own ? "first" : undefined), JSON.stringify(inserted));
+      } finally { Object.assign(T, { agents, messages, channel_members }); await reread(); }
+    });
+  }
 
   await group("all refused", async () => {
     const bad = doc("zero.pdf", 0);
@@ -723,15 +1019,12 @@ if (!touchy) {
   }
 }
 
-// ---- the other devices, each in its own process ----
+// ---- the other devices, each in its own process, all at once ----
 let passed = results.filter(Boolean).length, total = results.length;
-if (!touchy) {
-  for (const device of ["touch", "noread"]) {
-    const r = spawnSync(process.execPath, [self], { env: { ...process.env, PASTE_DROP_DEVICE: device }, encoding: "utf8" });
-    process.stdout.write(r.stdout);
-    const m = r.stdout.match(/(\d+)\/(\d+) passed/);
-    if (m) { passed += +m[1]; total += +m[2]; } else { total++; console.log("FAIL", `[${device}] ran to the end`, r.stderr.slice(-500)); }
-  }
+for (const { device, out, err } of await Promise.all(others)) {
+  process.stdout.write(out);
+  const m = out.match(/(\d+)\/(\d+) passed/);
+  if (m) { passed += +m[1]; total += +m[2]; } else { total++; console.log("FAIL", `[${device}] ran to the end`, err.slice(-500)); }
 }
 console.log(`${passed}/${total} passed`);
 process.exit(passed === total ? 0 : 1);

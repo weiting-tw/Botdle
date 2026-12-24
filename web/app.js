@@ -2634,8 +2634,9 @@ function bringBack(why) {
   const was = S.unsent.get(S.channelId), box = $("body");
   if (!was) return;
   S.unsent.delete(S.channelId);
+  endReply(); // one message answers one: the one that failed keeps its own
   box.value = [was.body, box.value].filter((x) => x.trim()).join("\n");
-  S.replyTo = was.replyTo ?? S.replyTo;
+  S.replyTo = was.replyTo;
   S.files = [...was.files, ...S.files];
   renderReplyTo(); bodyChanged(); renderFiles();
   const said = [why, S.files.length > 10 && tooMany()].filter(Boolean);
@@ -3030,7 +3031,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
-  S.unsent.clear(); S.files = []; renderFiles(); clearTyped();
+  S.unsent.clear(); S.files = []; renderFiles(); $("body").value = "";
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);

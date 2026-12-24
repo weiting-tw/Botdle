@@ -140,8 +140,10 @@ refuse = "nope"; type("body", "try"); await submit(); refuse = null;
 check("if sending fails, the text and the reply come back", $("body").value === "try" && !$("reply-to").hidden && $("reply-to").textContent.includes("I was here"));
 const go = async (name) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await wait(400); };
 reply("r1"); refuse = "nope"; type("body", "@orca try"); submit(); await go("dev"); refuse = null;
-check("it does not come back in a channel opened meanwhile", $("reply-to").hidden && $("body").value === "@orca try", $("body").value);
-await go("general"); type("body", "");
+check("it does not come back in a channel opened meanwhile, and neither does the text", $("reply-to").hidden && $("body").value === "", $("body").value);
+await go("general");
+check("both come back in the channel they were for", !$("reply-to").hidden && $("body").value === "@orca try", $("body").value);
+$("reply-to").querySelector("button").click(); type("body", "");
 reply("evil");
 check("quoted text is only ever text", $("reply-to").textContent.includes(EVIL) && !$("reply-to").querySelector("img"));
 
