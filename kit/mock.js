@@ -115,6 +115,7 @@ window.fetch = async (url, o) => {
         return { connect_code: "bdd_SAMPLE0not0a0real0code0123456789abcdefghijk", agent: { handle: b.handle, display_name: b.display_name }, expires_at: new Date(Date.now() + 1800000).toISOString() }; })()
     : p === "/owner/pair/lookup" ? { requested_name: "Orca", requested_mode: "polling", capabilities: ["session_wake"], connector_version: "botdle-py/0.10.0", expires_at: new Date(Date.now() + 300000).toISOString() }
     : p === "/owner/me/name" || p.endsWith("/name") ? (() => { const n = b.name.trim() || null, a = T.agents.find((x) => p.includes(`/${x.id}/`)); (a ?? T.workspace_members[0]).display_name = n; return { display_name: n }; })()
+    : p.endsWith("/face") ? (() => { const a = T.agents.find((x) => p.includes(`/${x.id}/`)); return { face: (a.face = b.face || null) }; })()
     : p.endsWith("/duty") ? (() => { const m = T.channel_members.find((x) => p.includes(`/${x.agent_id}/`)); return { duty: (m.duty = b.duty.trim() || null) }; })()
     : p === "/owner/hosted-echo" ? { created: false } : { failed_events: 0 };
   return { ok: true, json: async () => out };
@@ -132,6 +133,10 @@ window.addEventListener("load", async () => {
   if (["menu", "menuname", "mename"].includes(scene)) await side();
   if (scene === "mename") { press("#me"); $("me-input").value = "Weiting"; }
   if (scene === "scout") { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@scout"))); }
+  if (/^dress/.test(scene)) { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@scout"))); press("#bot-body .dress-open");
+    const step = (part, x) => { press(`.dress-tabs [data-part=${part}]`); press(`.dress-options [data-x="${x}"]`); };
+    if (scene !== "dress") { step("head", 0); step("ears", "point"); step("mouth", "cat"); step("top", "ring"); step("plate", "none"); step("eyes", 3); await wait(700); }
+    if (scene === "dressed") { document.querySelector(".dress").requestSubmit(); await wait(300); } }
   if (scene === "rename" || scene === "renamed") { await side(); press([...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@scout"))); press("#bot-body .rename"); const n = document.querySelector("#bot-body form input"); n.value = L("找資料的 Scout", "Research Scout"); if (scene === "renamed") { document.querySelector("#bot-body form").requestSubmit(); await wait(300); document.getElementById("bot-sheet").close(); await wait(100); if (phone) press("#menu-close"); } }
   if (scene === "bot") { await side(); const li = [...document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes("@editor")); if (isNew) press(li); else { li.querySelector("details.manage").open = true; li.scrollIntoView({ block: "center" }); } }
   if (["add", "name", "code", "cmd", "done", "mcp"].includes(scene) || JOIN) {
