@@ -1110,7 +1110,7 @@ const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol
 // ---- a message that comes in while someone is here ----
 // It moves into place and makes a sound (sound.js). What was there already does
 // neither: not when a channel is opened, nor what is read after a time away.
-const NO_GAP = 30000; // while someone looks, everything is read at least every 20 seconds
+const NO_GAP = 90000; // while someone looks, everything is read again well within this time
 // channel, latest: what the last read showed. at: when it began. live: nothing was
 // missed since then, because the connection was up all the time.
 const follow = { channel: null, latest: false, at: 0, live: false };
@@ -1123,39 +1123,39 @@ function noteArrivals(ch, at, messages, began, up) {
   const fresh = messages.filter((m) => !had.has(m.id) && m.created_at >= first);
   for (const m of fresh) arriving.set(m.id, { start: 0, li: null, moves: [] });
   const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
-  if (fresh.some((m) => m.sender_kind !== "system" && !mine(m))) window.dispatchEvent(new Event("botdle:message"));
+  const heard = fresh.filter((m) => m.sender_kind !== "system" && !mine(m));
+  if (!heard.length) return;
+  window.dispatchEvent(new Event("botdle:message"));
+  // For a screen reader. Not the list itself: it is drawn again at every new status.
+  $("arrived").textContent = heard.length > 1 ? t("arrived.many", { n: heard.length }) : t("arrived.one", { who: senderName(heard[0]), text: gist(heard[0]) });
 }
 const calm = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-const MOVE = 500, WAIT = 60, STEP = 90, HOP = 480; // ms: a message, before the first one, between two, a face
-const OUT = "cubic-bezier(.2, .8, .3, 1)", SPRING = "cubic-bezier(.34, 1.56, .64, 1)";
+const MOVE = 260, WAIT = 40, STEP = 60, GLIDE = 200; // ms: a message, before the first one, between two, the rows above
+const OUT = "cubic-bezier(.22, 1, .36, 1)"; // quick at first, then soft, without a bounce: there can be many in a day
 let glides = []; // the rows above, making room
 const settle = () => { for (const g of glides) g.cancel(); glides = []; };
 // The rows above go up smoothly (`last` was the last of them, at the height `was`),
-// then the message grows out of the corner it is said from, and a bot's face gives
-// a little hop. A row can be drawn again meanwhile (a new status under it): the new
-// one goes on where the old one was.
+// then the message comes up out of the corner it is said from. A row can be drawn
+// again meanwhile (a new status under it): the new one goes on where the old one was.
 function moveIn(ol, last, was) {
   const now = performance.now(), rows = [...ol.children];
   if (calm() || !ol.animate) { arriving.clear(); return; }
   let turn = 0, isNew = false;
   for (const [id, a] of arriving) {
-    if (a.start && now - a.start > Math.max(MOVE, HOP)) { arriving.delete(id); continue; }
+    if (a.start && now - a.start > MOVE) { arriving.delete(id); continue; }
     const li = rows.find((x) => x.dataset.id === id);
     if (!li) { arriving.delete(id); continue; }
     if (!a.start) { a.start = now + WAIT + STEP * Math.min(turn++, 3); isNew = true; }
     if (li === a.li) continue;
     for (const m of a.moves) m.cancel();
-    const move = (n, frames, duration, easing) => { const m = n.animate(frames, { duration, easing, fill: "backwards", delay: a.start - now }); a.moves.push(m); };
+    const move = (n, frames) => { const m = n.animate(frames, { duration: MOVE, easing: OUT, fill: "backwards", delay: a.start - now }); a.moves.push(m); };
     a.li = li; a.moves = [];
-    if (li.classList.contains("notice-line")) { move(li, [{ opacity: 0 }, { opacity: 1 }], MOVE, OUT); continue; }
+    if (li.classList.contains("notice-line")) { move(li, [{ opacity: 0 }, { opacity: 1 }]); continue; }
     const corner = li.classList.contains("me") ? "100% 100%" : "0 0";
     for (const part of li.children) {
-      if (part.classList.contains("avatar")) move(part, [{ opacity: 0 }, { opacity: 1 }], MOVE / 3, OUT);
-      else move(part, [{ opacity: 0, transform: "translateY(20px) scale(.88)", transformOrigin: corner }, { opacity: 1, offset: .45 }, { opacity: 1, transform: "none", transformOrigin: corner }], MOVE, SPRING);
+      if (part.classList.contains("avatar")) move(part, [{ opacity: 0 }, { opacity: 1 }]);
+      else move(part, [{ opacity: 0, transform: "translateY(12px) scale(.96)", transformOrigin: corner }, { opacity: 1, transform: "none", transformOrigin: corner }]);
     }
-    // Of a message that goes on from the one above, the face is hidden.
-    const face = !li.classList.contains("cont") && li.querySelector(".avatar .face");
-    if (face) move(face, [{ transform: "none" }, { transform: "translateY(-9px) scale(.96, 1.06)", offset: .35 }, { transform: "translateY(0) scale(1.08, .92)", offset: .7 }, { transform: "none" }], HOP, "ease-out");
   }
   if (!isNew || !last) return;
   settle();
@@ -1165,7 +1165,7 @@ function moveIn(ol, last, was) {
   for (const li of rows) {
     if (arriving.has(li.dataset.id)) break;
     const box = li.getBoundingClientRect();
-    if (box.bottom + by > top && box.top < bottom) glides.push(li.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 260, easing: OUT }));
+    if (box.bottom + by > top && box.top < bottom) glides.push(li.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: GLIDE, easing: OUT }));
   }
 }
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
@@ -1263,7 +1263,7 @@ function renderMessages() {
     return;
   }
   // Someone reads further up: only the button that leads down shows it.
-  if (arriving.size) { arriving.clear(); if (!calm()) $("to-latest").animate?.([{ transform: "none" }, { transform: "translateY(-7px)", offset: .35 }, { transform: "none" }], { duration: HOP, easing: "ease-out" }); }
+  if (arriving.size) { arriving.clear(); if (!calm()) $("to-latest").animate?.([{ transform: "none" }, { transform: "translateY(-5px)", offset: .35 }, { transform: "none" }], { duration: 300, easing: "ease-out" }); }
   for (const [id, top] of seen) {
     const li = [...ol.children].find((x) => x.dataset.id === id);
     if (!li) continue; // gone: hold on to the next one

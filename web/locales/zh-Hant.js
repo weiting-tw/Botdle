@@ -485,6 +485,8 @@ export default {
     "now.delivered": "收到了，準備處理",
     "now.accepted": "收到了，準備處理",
     "now.processing": "處理中",
+    "arrived.one": "{who}：{text}",
+    "arrived.many": "{n} 則新訊息",
     "typing.one": "{who} 正在處理",
     "typing.some": "{who} 正在處理",
     "typing.more": "{who} 和另外 {n} 個 bot 正在處理",

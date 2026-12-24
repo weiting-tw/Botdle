@@ -4,9 +4,9 @@
 //
 // The sound is calculated here, so there is no file to load and nobody else's
 // recording in it: two short wooden notes going up, E5 and then B5.
-const NOTES = [[659.26, 0, 0.75], [987.77, 0.085, 1]]; // pitch in Hz, when in seconds, how strong
-const LENGTH = 0.45, PEAK = 0.16; // seconds; the loudest sample, where 1 is as loud as it gets (-16 dB)
-const PARTS = [[1, 1, 0.09], [2, 0.18, 0.05], [4, 0.12, 0.018]]; // times the pitch, how strong, how fast it dies away
+const NOTES = [[659.26, 0, 0.75], [987.77, 0.08, 1]]; // pitch in Hz, when in seconds, how strong
+const LENGTH = 0.3, PEAK = 0.11; // seconds; the loudest sample, where 1 is as loud as it gets (-19 dB)
+const PARTS = [[1, 1, 0.06], [2, 0.18, 0.035], [4, 0.12, 0.014]]; // times the pitch, how strong, how fast it dies away
 export function notes(rate) {
   const out = new Float32Array(Math.round(rate * LENGTH));
   for (const [pitch, at, level] of NOTES) {
@@ -24,7 +24,7 @@ export function notes(rate) {
 
 // ---- playing ----
 const OFF = "botdle.sound"; // "off" when it was switched off, on this device
-const AGAIN = 1200; // messages closer together than this make one sound
+const AGAIN = 5000; // ms: messages closer together than this make one sound, as when bots talk to each other
 let on = true;
 try { on = localStorage.getItem(OFF) !== "off"; } catch { /* storage may be blocked */ }
 let audio = null, tune = null, played = -Infinity;

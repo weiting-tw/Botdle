@@ -485,6 +485,8 @@ export default {
     "now.delivered": "got it, starting soon",
     "now.accepted": "got it, starting soon",
     "now.processing": "is working on it",
+    "arrived.one": "{who}: {text}",
+    "arrived.many": "{n} new messages",
     "typing.one": "{who} is working on it",
     "typing.some": "{who} are working on it",
     "typing.more": "{who} and {n} more are working on it",
