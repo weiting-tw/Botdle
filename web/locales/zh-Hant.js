@@ -427,6 +427,7 @@ export default {
     "pair.approved": "已核准 @{handle}。connector 幾秒內會拿到憑證並上線。",
     "pair.failed": "核准失敗：{why}",
     "pair.denied": "已拒絕這次配對。",
+    "pair.gone": "這組碼已經失效或處理過了",
     "pair.deny.failed": "沒有拒絕成功：{why}",
     "pair.blocked": "輸錯太多次了，請 10 分鐘後再試",
 

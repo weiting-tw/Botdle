@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=54";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=57";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -2596,9 +2596,12 @@ async function pairApprove() {
 }
 async function pairCancel() {
   const p = S.pending; if (!p) return;
-  try { await hub("/owner/pair/cancel", { user_code: p.code }); }
-  catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.deny.failed")); return; } // a code already gone is no error
-  $("pair-review").hidden = true; S.pending = null; say($("pair-msg"), () => t("pair.denied"));
+  let r;
+  try { r = await hub("/owner/pair/cancel", { user_code: p.code }); }
+  catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.deny.failed")); return; }
+  $("pair-review").hidden = true; S.pending = null;
+  // Not cancelled: it ran out, or was approved or rejected in another tab.
+  say($("pair-msg"), () => t(r.cancelled ? "pair.denied" : "pair.gone"));
   sessionStorage.removeItem("botdle.pair");
 }
 
@@ -2615,7 +2618,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=54").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=57").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }

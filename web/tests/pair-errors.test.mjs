@@ -89,6 +89,7 @@ const USED = [429, { error: "rate_limited", message: "too many attempts on this 
 const blocked = { "zh-Hant": "輸錯太多次了，請 10 分鐘後再試", en: "Too many wrong codes. Try again in 10 minutes" };
 const used = { "zh-Hant": "這組配對碼試太多次，已經失效，請重新配對", en: "This code was tried too many times and no longer works. Start pairing again" };
 const denied = { "zh-Hant": "已拒絕這次配對。", en: "Pairing rejected." };
+const gone = { "zh-Hant": "這組碼已經失效或處理過了", en: "This code has expired or was already dealt with" };
 const prefixed = (zh, en, why) => ({ "zh-Hant": zh + why["zh-Hant"], en: en + why.en });
 const notDenied = (why) => prefixed("沒有拒絕成功：", "Not rejected: ", why);
 
@@ -127,7 +128,7 @@ for (const lang of ["zh-Hant", "en"]) {
   }
   await fresh();
   await press("cancel", [200, { cancelled: false }]);
-  await says("reject of a code already gone", lang, denied);
+  await says("reject of a code already gone", lang, gone);
   check(`${lang}: reject of a code already gone closes the review`, !open());
 
   // ---- one code tried too often ----

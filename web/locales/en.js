@@ -427,6 +427,7 @@ export default {
     "pair.approved": "Approved @{handle}. It gets its credentials and comes online in a few seconds.",
     "pair.failed": "Not approved: {why}",
     "pair.denied": "Pairing rejected.",
+    "pair.gone": "This code has expired or was already dealt with",
     "pair.deny.failed": "Not rejected: {why}",
     "pair.blocked": "Too many wrong codes. Try again in 10 minutes",
 

@@ -595,8 +595,8 @@ once. Messages in channels are never translated.
   `LOCALES` in `web/i18n.js`.
 - Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`
   and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
-  language, when text is written outside the language files, or when the `?v=`
-  differ.
+  language, when text is written outside the language files, when the `?v=`
+  differ, or when they are not raised after a change.
 
 `install.sh`, `connector/` and the built-in echo bot still answer in Chinese
 only; `llms.txt` and hub errors are in English.
