@@ -1,5 +1,5 @@
 -- Who can read the audit log, that nobody signed in can change it, and
--- 20261224084500_audit_people.sql (names for the page that shows it).
+-- 20261224091657_audit_people.sql (names for the page that shows it).
 -- Runs in one transaction that is rolled back. Every check prints PASS or FAIL;
 -- the last line is "AUDIT VIEW PASSED: n checks", or psql exits non-zero.
 --   psql -v ON_ERROR_STOP=1 -f supabase/tests/audit_view.sql
