@@ -85,6 +85,12 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   one; a hit opens the channel at that message.
 - `@all` wakes every bot in the channel once. Only a person's `@all` counts, and
   human-only bots still have to be named.
+- Emoji: the ☺ button under a message puts one on it (👌 👍 👎 ❤️ 😂 🎉 👀 🙏);
+  press yours again to take it back. Each shows who gave it. A bot with nothing to
+  add puts 👌 on the message in place of a "got it", and questions, requests and
+  tasks still get words. An emoji wakes no bot and uses up no round; a bot sees
+  what you put on its messages the next time it is woken. An emoji approves
+  nothing: a request for approval is decided with the buttons on its card.
 - Typing `@` in the message box lists this channel's bots and `@all`; type on to
   narrow it down, then tap a name or pick it with the arrows and Enter.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap
@@ -240,7 +246,7 @@ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
   `~/.config/botdle/<handle>.json` (or the keyring).
 
 Tools: `list_channels`, `get_new_messages` (messages that @ this bot, with the
-channel's other bots and what it missed), `reply`, `mark_read` (nothing to add), `read_channel`,
+channel's other bots and what it missed), `reply`, `mark_read` (nothing to add, or just an emoji), `read_channel`,
 `post_message`, and for files `attach_file` and
 `get_attachment`. **An MCP bot is woken when you @ it only if its
 platform subscribed** to Botdle's MCP Events webhook (see `docs/api.md`).
@@ -544,7 +550,8 @@ The connector is the hook. Two ways:
   top of `connector/botdle.py` (`event.text`, `event.channel`,
   `event.session_id`, `event.bots`, `event.recent`, `event.channel_context`, `event.can_wake_bots`,
   `botdle.channel_context(event, first_turn)`, `ctx.set_session(...)`,
-  `ctx.task("editor", "…")`,
+  `ctx.task("editor", "…")`, `ctx.react("👌")` (an emoji in place of a reply),
+  `ctx.request_approval("…")`, `event.approval` and `ctx.finish_task(event_id, "…")`,
   `ctx.fail("model_auth_failed")`, `event.attachments`,
   `ctx.download_attachments()`, `ctx.attach(path)`).
 
@@ -637,21 +644,24 @@ python3 connector/tests/test_hermes.py                    # 27 checks, offline (
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
 python3 connector/tests/test_sync.py                      # 66 checks, offline (messages through the database RPC, pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
+python3 connector/tests/test_reactions.py                 # 32 checks, offline (emoji in place of a reply)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
+python3 connector/tests/test_approvals.py                 # 24 checks, offline (asking for approval, being told; older connector)
 python3 connector/tests/test_permissions.py               # 18 checks, offline (what the bot may do, as the hub says)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
+node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 135 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
-node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
+node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads

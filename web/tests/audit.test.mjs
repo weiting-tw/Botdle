@@ -32,6 +32,7 @@ const entry = (action, x = {}) => ({ id: ++seq, workspace_id: WS, at: `2026-12-$
 const user = (id) => ({ target_type: "user", target_id: id });
 const bot = (id = "a1") => ({ actor_agent_id: id, target_type: "agent", target_id: id });
 const byBot = (x = {}) => ({ actor_kind: "connector", actor_user_id: null, actor_agent_id: "a1", target_type: "connector", target_id: "k1", ...x });
+const asks = { target_type: "approval", target_id: "7c1e9a52-3f0b-4d8e-9b6a-2a51c0d4e917" };
 // One of each kind that the hub writes, with the detail it writes, and what the page has to say.
 const cases = [
   [entry("workspace.bootstrapped", { target_type: "workspace", target_id: WS }), "ann 建立了工作區"],
@@ -64,11 +65,16 @@ const cases = [
   [entry("channel.daily_budget_changed", { target_type: "channel", target_id: "ch1", detail: { from: null, to: 50, failed_events: 0 } }), "ann 把 #general 的 bot 每天最多發幾則改成 50"],
   [entry("channel.daily_budget_changed", { actor_kind: "system", actor_user_id: null, target_type: "channel", target_id: "ch1", detail: { from: 50, to: null, failed_events: 0 } }), "系統 拿掉了 #general 的 bot 每日則數限制"],
   [entry("task.reassigned", { actor_agent_id: "a2", target_type: "message", target_id: "m1", detail: { from_agent_id: "a1", to_agent_id: "a2" } }), "ann 把 @scout 的任務改交給 @coder"],
+  [entry("approval.requested", { ...asks, actor_kind: "agent", actor_user_id: null, actor_agent_id: "a1", detail: { channel_id: "ch1", message_id: "m1", approver_ids: [], expires_at: null } }), "@scout 在 #general 請人核准一件事"],
+  [entry("approval.requested", { ...asks, detail: { channel_id: "ch1", message_id: "m2", approver_ids: [ME], expires_at: null } }), "ann 在 #general 請人核准一件事"],
+  [entry("approval.cancelled", { ...asks, actor_kind: "agent", actor_user_id: null, actor_agent_id: "a1", detail: { channel_id: "ch1", message_id: "m1" } }), "@scout 收回了在 #general 的核准請求"],
+  [entry("approval.approved", { ...asks, detail: { channel_id: "ch1", message_id: "m1", result_message_id: "m3", has_note: true, requested_by_agent_id: "a1", requested_by_user_id: null } }), "ann 核准了 @scout 在 #general 的請求"],
+  [entry("approval.rejected", { ...asks, detail: { channel_id: "ch-gone", message_id: "m2", result_message_id: "m4", has_note: false, requested_by_agent_id: null, requested_by_user_id: ME } }), "ann 拒絕了 你 在 已刪除的頻道 的請求"],
   // Kinds this page has never heard of, and people and things that are gone.
   [entry("agent.moved", bot()), "ann 做了其他動作（agent.moved），對象是 @scout"],
   [entry("toString", { target_type: "user", target_id: ANN }), "ann 做了其他動作（toString），對象是 ann"],
   [entry("robot.dance", { actor_kind: "system", actor_user_id: null }), "系統 做了其他動作（robot.dance）"],
-  [entry("approval.approved", { target_type: "approval", target_id: "7c1e9a52-3f0b-4d8e-9b6a-2a51c0d4e917" }), "ann 做了其他動作（approval.approved）"],
+  [entry("approval.expired", asks), "ann 做了其他動作（approval.expired）"],
   [entry("member.role_changed", { ...user(LOST), actor_user_id: null, detail: { from: "admin", to: "boss" } }), "已刪除的帳號 把 成員 44444444 從管理員改成boss"],
   [entry("channel.brief_changed", { target_type: "channel", target_id: "ch1" }), "ann 改了 #general 的說明"],
 ];
@@ -234,7 +240,7 @@ check("two people with the same name are told apart", says().at(-1) === "ann (22
 
 const other = d.querySelector("[data-lang]"); other.value = "en"; other.dispatchEvent(new w.Event("change")); await wait();
 check("another language words it anew", says().at(-1) === "ann (22222222) created the workspace", says().at(-1));
-check("and what it doesn't know, without a long id", says().includes("ann (22222222) took another action (approval.approved)") && says().includes("ann (22222222) took another action (agent.moved) on @scout"), says().join(" | "));
+check("and what it doesn't know, without a long id", says().includes("ann (22222222) took another action (approval.expired)") && says().includes("ann (22222222) took another action (agent.moved) on @scout"), says().join(" | "));
 authCb("SIGNED_OUT", null); await wait();
 check("signed out: no names or entries are left for the next person", !rows().length && !$("audit-person").textContent.includes("ann"), $("audit-person").textContent);
 done();

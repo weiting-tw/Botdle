@@ -20,7 +20,7 @@ const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PAS
 // --- what moves, what is heard, and whether anybody looks
 let moves = [], less = false, sounds = 0, hidden = false;
 w.HTMLElement.prototype.getBoundingClientRect = () => ({ x: 10, y: 10, left: 10, top: 10, right: 50, bottom: 50, width: 40, height: 40 });
-w.HTMLElement.prototype.animate = function (frames, options) { const m = { node: this, frames, options, cancel() {} }; moves.push(m); return m; };
+w.Element.prototype.animate = function (frames, options) { const m = { node: this, frames, options, cancel() {} }; moves.push(m); return m; };
 globalThis.getComputedStyle = (n) => ({ getPropertyValue: () => n.classList.contains("asleep") ? " #a5a6ad" : " #0a7a80" });
 globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("reduced-motion") ? less : false, addEventListener() {} });
 w.addEventListener("botdle:joined", () => sounds++);

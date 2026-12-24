@@ -62,7 +62,7 @@ const T = {
   connectors: [{ id: "c1", agent_id: A, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], paired_at: new Date(start).toISOString(),
     last_heartbeat_at: new Date().toISOString(), last_poll_at: new Date().toISOString(), observed_poll_interval_seconds: 25 }],
   channel_members: [{ id: "cm1", kind: "agent", agent_id: A, channel_id: "ch1" }],
-  messages: Array.from({ length: 130 }, () => say()), message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  messages: Array.from({ length: 130 }, () => say()), message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
 };
 let logged = 0;
 const status = (message_id, state) => T.message_state_log.push({ id: ++logged, message_id, channel_id: "ch1", connector_id: "c1", state, component: "hub", attempt: 1, detail: { agent_id: A }, at: new Date().toISOString() });
@@ -116,6 +116,10 @@ const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " :
 // Something was written in the database: tell the page, as Realtime would.
 const push = async (table) => { for (const [f, fn] of subs.at(-1).h) if (f.table === table) fn({ eventType: "INSERT", new: {}, old: {} }); await wait(); };
 const arrives = (n = 1) => { for (let i = 0; i < n; i++) T.messages.push(say()); return push("messages"); };
+const reacted = (message_id) => { // a trigger touches the message itself
+  for (const emoji of ["👌", "👍", "👎", "❤️", "😂", "🎉", "👀", "🙏"]) T.message_reactions.push({ message_id, channel_id: "ch1", emoji, user_id: null, agent_id: A, created_at: new Date().toISOString() });
+  return push("messages");
+};
 const goesOn = (id, state) => { status(id, state); return push("message_state_log"); };
 
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
@@ -139,6 +143,9 @@ T.messages.find((m) => m.id === "m41").attachments = [{ path: photo, name: "phot
 await push("messages");
 check("and a picture whose link comes in further up", li("m41").querySelector("img") && at(id) === y, `${id} went from ${y} to ${at(id)}`);
 
+await reacted("m42");
+check("and emoji on one further up", li("m42").querySelectorAll(".reaction").length === 8 && at(id) === y, `${id} went from ${y} to ${at(id)}`);
+
 // --- reading the oldest ones loaded
 scrollTo(0);
 scrollTo(Math.round(tall(ol.children[0]) + 10)); // m30 is partly above the edge
@@ -158,6 +165,8 @@ check("one of them that is deleted goes, one that is changed shows it", !li("m33
 scrollTo(ol.scrollHeight);
 await goesOn("m138", "processing");
 check("at the bottom, a status that makes the last message taller is followed", li("m138").querySelector(".chain") && fromBottom() === 0, fromBottom());
+await reacted("m138");
+check("so are emoji on it", li("m138").querySelectorAll(".reaction").length === 8 && fromBottom() === 0, fromBottom());
 await arrives();
 check("so is a new message", li("m139") && fromBottom() === 0, fromBottom());
 check("and the oldest ones are let go again", !li("m30") && ol.querySelectorAll(".msg").length === 100, ol.querySelectorAll(".msg").length);
