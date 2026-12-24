@@ -94,7 +94,7 @@ check("the row has the focus before the window is opened, so that it is given ba
 const body = $("me-sheet").querySelector(".sheet-body");
 const zones = [...body.children].map((n) => `${n.localName}#${n.id}`).join();
 check("three zones, in this order: your name, preferences, sign out", zones === "form#me-form,section#me-prefs,div#me-out", zones);
-check("the last zone holds sign out, and says that it is for this device only", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "button#signout,p#" && $("me-out").querySelector(".help").textContent === "只登出這台裝置，其他裝置會維持登入。", $("me-out").innerHTML);
+check("the last zone holds sign out, and says that it is for this device only", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "button#signout,p#signout-help" && $("signout").getAttribute("aria-describedby") === "signout-help" && $("signout-help").textContent === "只登出這台裝置，其他裝置會維持登入。", $("me-out").innerHTML);
 const help = () => $("me-form").querySelector(".help")?.textContent;
 check("under your name, who sees it", help() === "其他人與 bot 會看到（舊訊息也會更新）。留空則顯示「成員」。", help());
 check("only the name is in the form", [...$("me-form").querySelectorAll("input, select, textarea")].map((n) => n.id).join() === "me-input" && [...$("me-form").querySelectorAll("button")].map((n) => n.id).join() === "me-save" && $("me-input").value === "weiting", $("me-form").innerHTML);
@@ -133,15 +133,17 @@ for (const [how, answer] of [["answers with an error", async () => ({ error: new
   signOutAnswer = () => new Promise((r) => { go = r; }).then(answer);
   $("signout").click(); $("signout").click(); await wait(50);
   check(`signing out ${how}: one press at a time`, $("signout").disabled && signedOut === before + 1, signedOut);
+  check(`signing out ${how}: the button says that it is busy`, $("signout").textContent === "登出中…", $("signout").textContent);
   go(); await wait(50);
   check(`signing out ${how}: it says so`, !$("toast").hidden && $("toast").textContent === "登出失敗：連不到伺服器，檢查網路後再試一次", $("toast").textContent);
-  check(`signing out ${how}: still signed in, and it can be pressed again`, !$("app").hidden && $("login").hidden && $("me-sheet").open && !$("signout").hidden && !$("signout").disabled);
+  check(`signing out ${how}: still signed in, and it can be pressed again`, !$("app").hidden && $("login").hidden && $("me-sheet").open && !$("signout").hidden && !$("signout").disabled && $("signout").textContent === "登出", $("signout").textContent);
 }
 signOutAnswer = async () => ({ error: null }); signedOut = 1; $("toast").hidden = true;
 $("me-sheet").querySelector(".sheet-close").click();
 const find = async (words) => { $("search-open").click(); typeIn($("search-text"), words); await wait(450); };
 await find("sign out");
 check("the search panel still finds sign out", !!$("hit-f-signout"), $("search-list").textContent);
+check("and says there that it is for this device", $("hit-f-signout")?.textContent.trim() === "登出這台裝置", $("hit-f-signout")?.textContent);
 $("hit-f-signout")?.click(); await wait(50);
 check("and runs it", signedOut === 2 && !$("search-sheet").open, signedOut);
 await find("switch language");
