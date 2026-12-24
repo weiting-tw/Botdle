@@ -1702,7 +1702,7 @@ const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
   members: ["member.role_changed", "member.removed", "workspace.bootstrapped"],
   bots: ["agent.duty_changed", "agent.human_only_changed", "agent.deleted"],
-  connections: ["pairing.approved", "pairing.code_miss", "connector.paired", "connector.credential_added", "connector.token_reissued",
+  connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed"],
   tasks: ["task.reassigned"],
@@ -1733,7 +1733,6 @@ const AUDIT_SAYS = {
   "member.role_changed": (e, x) => ["audit.is.role", { whom: auditTarget(e), from: auditRole(x.from), to: auditRole(x.to) }],
   "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
   "pairing.approved": () => ["audit.is.approved"],
-  "pairing.code_miss": () => ["audit.is.miss"],
   "connector.paired": (e, x) => ["audit.is.paired", { by: auditPerson(x.approved_by) }],
   "connector.credential_added": (e, x) => ["audit.is.joined", { by: auditPerson(x.approved_by) }],
   "connector.token_reissued": () => ["audit.is.reissued"],
@@ -1787,15 +1786,30 @@ function startAudit(more) {
   say($("audit-note"), () => t("loading"));
   return ++audit.run;
 }
-// The first page, or the one after what is shown.
+async function auditPeople() {
+  try {
+    const people = await sb.rpc("audit_people", { p_workspace_id: S.workspace.id }).then(must);
+    return people.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  } catch (err) {
+    // For who is no admin anymore the log would look empty. Without names it can still be read.
+    if (/owner or admin required/.test(err.message)) throw err;
+    console.error(err);
+    return [];
+  }
+}
+// The first page with the names, or the page after what is shown.
 async function loadAudit(more = false) {
   if (more && audit.busy) return;
   const run = startAudit(more);
   try {
     let q = auditQuery();
     if (more) q = q.lt("id", audit.rows.at(-1).id);
-    const rows = await q.order("id", { ascending: false }).limit(AUDIT_PAGE + 1).then(must);
+    const [rows, people] = await Promise.all([q.order("id", { ascending: false }).limit(AUDIT_PAGE + 1).then(must), more ? audit.people : auditPeople()]);
     if (run !== audit.run) return;
+    // The filters are only drawn again for other names, not under someone's finger.
+    const others = JSON.stringify(people) !== JSON.stringify(audit.people) || !$("audit-kind").options.length;
+    audit.people = people;
+    if (others) renderAuditFilters();
     const page = rows.slice(0, AUDIT_PAGE);
     audit.rows.push(...page);
     $("audit-list").append(...page.map(auditRow));
@@ -1805,20 +1819,7 @@ async function loadAudit(more = false) {
     if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
   } finally { if (run === audit.run) audit.busy = false; }
 }
-async function openAudit() {
-  closeMenu(); openSheet("audit-sheet");
-  const run = startAudit();
-  try {
-    audit.people = (await sb.rpc("audit_people", { p_workspace_id: S.workspace.id }).then(must)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  } catch (err) {
-    audit.people = [];
-    // For who is no admin anymore the log would look empty. Without names it can still be read.
-    if (/owner or admin required/.test(err.message)) { if (run === audit.run) say($("audit-note"), () => friendly(err)); return; }
-    console.error(err);
-  }
-  renderAuditFilters();
-  if (run === audit.run) await loadAudit();
-}
+function openAudit() { closeMenu(); openSheet("audit-sheet"); loadAudit(); }
 // Draw again only when something you can see changed, so buttons don't move
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.

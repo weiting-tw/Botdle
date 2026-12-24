@@ -39,7 +39,6 @@ const cases = [
   [entry("member.removed", { ...user(GONE), detail: { left: false, role: "member", cancelled_codes: 0, revoked_connectors: 1, revoked_credentials: 0 } }), "ann 把 gone 移出工作區"],
   [entry("member.removed", { ...user(GONE), actor_user_id: GONE, detail: { left: true, role: "admin" } }), "gone 離開了工作區"],
   [entry("pairing.approved", { ...bot(), detail: { channels: ["ch1"], requested_name: "scout" } }), "ann 核准了 @scout 的連線"],
-  [entry("pairing.code_miss"), "ann 輸入了不對或過期的配對碼"],
   [entry("connector.paired", byBot({ detail: { approved_by: ANN, mode: "polling", token_prefix: "bdl_abcdef", joined: false } })), "@scout 建立了連線（ann 核准）"],
   [entry("connector.credential_added", byBot({ detail: { approved_by: ME, token_prefix: "bdl_abcdef", joined: true } })), "@scout 從另一個地方也接上了（你 核准）"],
   [entry("connector.token_reissued", byBot({ detail: { token_prefix: "bdl_abcdef" } })), "@scout 重新領了一次憑證"],
@@ -70,7 +69,7 @@ const T = {
   audit_log: cases.map(([e]) => e),
 };
 let people = [{ user_id: ME, name: "me", role: as }, { user_id: ANN, name: "ann", role: "owner" }, { user_id: GONE, name: "gone", role: null }];
-const asked = [], rpcs = []; let peopleError = null, logError = null, slow = 0;
+const asked = [], rpcs = []; let peopleError = null, logError = null, slow = 0, slowNames = 0;
 const cmp = { eq: (a, b) => String(a) === b, lt: (a, b) => a < b, gte: (a, b) => a >= b };
 function from(t) {
   const tests = [], q = { log: [] }; let desc = false, max = Infinity;
@@ -100,7 +99,7 @@ function from(t) {
 }
 let authCb, sub;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { rpcs.push([fn, args]); return fn !== "audit_people" ? { data: [], error: null } : peopleError ? { data: null, error: { message: peopleError } } : { data: structuredClone(people), error: null }; },
+  from, rpc: async (fn, args) => { rpcs.push([fn, args]); if (fn === "audit_people") { const ms = slowNames; slowNames = 0; await wait(ms); } return fn !== "audit_people" ? { data: [], error: null } : peopleError ? { data: null, error: { message: peopleError } } : { data: structuredClone(people), error: null }; },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
   removeChannel: () => {},
@@ -161,7 +160,7 @@ check("by person: what they did, and what was done to them", says().join(" | ") 
 await pick("audit-kind", "agent.deleted");
 check("nothing fits: it says so", !rows().length && $("audit-note").textContent.includes("沒有"), $("audit-note").textContent);
 await pick("audit-kind", ""); await pick("audit-person", "");
-T.audit_log = [entry("pairing.code_miss", { at: "2026-12-19T15:59:59+00:00" }), entry("workspace.bootstrapped", { at: "2026-12-19T16:00:00+00:00" }), entry("connector.connected", byBot({ at: "2026-12-20T15:59:59+00:00" })), entry("connector.disconnected", byBot({ at: "2026-12-20T16:00:00+00:00" }))];
+T.audit_log = [entry("member.removed", { ...user(GONE), at: "2026-12-19T15:59:59+00:00" }), entry("workspace.bootstrapped", { at: "2026-12-19T16:00:00+00:00" }), entry("connector.connected", byBot({ at: "2026-12-20T15:59:59+00:00" })), entry("connector.disconnected", byBot({ at: "2026-12-20T16:00:00+00:00" }))];
 await pick("audit-from", "2026-12-20"); await pick("audit-to", "2026-12-20");
 check("by day, both days included, in the person's own time zone", says().join(" | ") === "@scout 上線了 | ann 建立了工作區", says().join(" | "));
 await pick("audit-from", ""); await pick("audit-to", "");
@@ -193,7 +192,14 @@ logError = null; peopleError = "Could not find the function public.audit_people"
 check("no names: the log still shows, with who as far as the page can tell", rows().length === cases.length && says().at(-1) === "成員 22222222 建立了工作區", says().at(-1));
 peopleError = "workspace owner or admin required"; await open();
 check("no longer an admin: says that, instead of an empty log", !rows().length && $("audit-note").textContent.includes("管理員"), $("audit-note").textContent);
-peopleError = null;
+peopleError = null; await open();
+peopleError = "workspace owner or admin required"; T.audit_log = []; await pick("audit-kind", "agent.deleted");
+check("no longer an admin while it is open: a filter says so too", $("audit-note").textContent.includes("管理員"), $("audit-note").textContent);
+peopleError = null; T.audit_log = cases.map(([e]) => e); $("audit-kind").value = "";
+people = people.map((p) => p.user_id === ANN ? { ...p, name: "anna" } : p); slowNames = 300;
+$("audit-sheet").open = false; $("audit-open").click(); await wait(50); await pick("audit-from", "2026-12-01"); await wait(400);
+check("a day picked before the names are there: the names still come", says().at(-1) === "anna 建立了工作區", says().at(-1));
+await pick("audit-from", ""); people = people.map((p) => p.user_id === ANN ? { ...p, name: "ann" } : p);
 people = [...people, { user_id: LOST, name: "ann", role: "member" }]; await open();
 check("two people with the same name are told apart", says().at(-1) === "ann (22222222) 建立了工作區" && options("audit-person").includes("ann (44444444)"), says().at(-1));
 

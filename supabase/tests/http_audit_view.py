@@ -51,6 +51,9 @@ def main():
     check("pages follow on without a gap or a row twice", first + second == rows[:6], (first, second))
     st, r = log("&action=eq.member.role_changed")
     check("by kind", [a["action"] for a in r] == ["member.role_changed"] * 3, (st, r))
+    known = [a["action"] for a in rows if a["action"] != "channel.brief_changed"]
+    st, r = log(f"&action=not.in.({','.join(sorted(set(known)))})")
+    check("the kinds a page doesn't know: all but those it names", [a["action"] for a in r] == ["channel.brief_changed"], (st, r))
     st, r = log(f"&or=(actor_user_id.eq.{admin_id},and(target_type.eq.user,target_id.eq.{admin_id}))")
     check("by person: what they did and what was done to them", sorted(a["action"] for a in r) == ["channel.brief_changed"] + ["member.role_changed"] * 3, (st, r))
     check("by time", log("&at=gte.2000-01-01T00:00:00Z&at=lt.2001-01-01T00:00:00Z") == (200, []))
