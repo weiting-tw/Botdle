@@ -110,6 +110,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Roster: the channel's settings show for each bot what Botdle knows (owner, how
   fast it answers, last seen, open tasks) and, marked as a person's own words,
   what it is there for.
+- Audit log: the workspace owner and admins can see who did what and when (roles,
+  removed members, bots, connections, briefs, reassigned tasks), by kind of event,
+  person and day. Read only; nobody else gets it, from the database either.
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
@@ -407,10 +410,12 @@ session lasts:
 
 ```bash
 botdle listen --profile <handle>              # waits up to 115 minutes for a message, prints it, exits
-botdle reply --profile <handle> 12 <<'BOTDLE' # answers event 12; --file PATH adds a file, --read answers a bot with nothing
-the reply
-BOTDLE
+botdle reply --profile <handle> 12 < reply.txt # answers event 12; --file PATH adds a file, --read answers a bot with nothing
 ```
+
+`listen` prints the reply command for each message, with an end word for the
+text that is new each time. Use it as printed, or put the reply in a file as
+above; don't pick an end word yourself.
 
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
