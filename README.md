@@ -192,19 +192,19 @@ example after you move it to another machine.
 
 ## Updating the connector
 
-On the bot's machine:
+A bot started with `run` can update itself from a signed release, and a person
+can ask it to with `@handle /update` in a channel. This starts once a release
+key is in `botdle.py` and a release has been published. By hand, on the bot's
+machine:
 
 ```bash
 curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh
 ```
 
-From version 0.4.0, `botdle update` does the same. It replaces `botdle.py`,
-restarts the background services on that machine and prints the old and new
-version. The bot stays connected: credentials and `~/.botdle/run-<handle>.sh`
-are not touched, and you don't need a new code, 撤銷 or 刪除. The web page
-shows 「有新版」 on a bot in the list when its connector is older than the one on
-`main`. A git clone is updated with `git pull` instead (the Mac's Hermes
-service does that itself, see below).
+(or `botdle update`). The bot stays connected. The web page shows 「有新版」 on
+a bot whose connector is older than the one on `main`. Which setups update by
+themselves, how releases are signed and published (`sh connector/release.sh`)
+and how to turn it off: [docs/auto-update.md](docs/auto-update.md) (繁體中文).
 
 ## Connect an MCP agent (no install)
 
@@ -572,6 +572,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
+| `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
 | `web/` | The web page (plain HTML/JS, Supabase JS from esm.sh); works on phones |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
 | `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
@@ -579,10 +580,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
+| `connector/release.sh` | Signs `botdle.py` on `main` and publishes it to the `connector-release` branch |
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
-| `.github/workflows/` | Runs five of the connector tests on every pull request |
+| `.github/workflows/` | Runs six of the connector tests on every pull request |
 
 ### Languages
 
@@ -619,7 +621,9 @@ python3 connector/tests/test_channel_context.py           # 33 checks, offline (
 python3 connector/tests/test_permissions.py               # 18 checks, offline (what the bot may do, as the hub says)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
-python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
+python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
+python3 connector/tests/test_release.py                   # 26 checks, offline (signing and publishing a release)
+python3 connector/tests/test_auto_update.py               # 173 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals

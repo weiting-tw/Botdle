@@ -1,0 +1,152 @@
+#!/bin/sh
+# Publish connector/botdle.py to the bots that update themselves: sign the copy
+# on origin/main and push it as the one file on the connector-release branch.
+# Merging into main publishes nothing; this does.
+#
+#   sh connector/release.sh
+#
+# The signature must also pass the keys of the release that is out now, which
+# the running bots check with. --manual-reinstall skips that one check, for a
+# key that is lost or leaked: every machine then has to be installed by hand.
+#
+# Signing key: BOTDLE_SIGN_KEY, else `git config botdle.signkey`. A private key
+# file, or a .pub file whose private key is in an ssh-agent (Secretive); name
+# that agent's socket in BOTDLE_SIGN_AGENT or `git config botdle.signagent`.
+# Remote: BOTDLE_RELEASE_REMOTE (origin). See docs/auto-update.md.
+set -eu
+
+REMOTE="${BOTDLE_RELEASE_REMOTE:-origin}"
+BRANCH="connector-release"
+FILE="botdle.py.signed"
+
+say() { printf '%s\n' "$*"; }
+die() { printf '沒有發佈：%s\n' "$*" >&2; exit 1; }
+
+REINSTALL=0
+case "$#:${1:-}" in
+  0:) ;;
+  1:--manual-reinstall) REINSTALL=1 ;;
+  *) die "看不懂的參數：$*" ;;
+esac
+
+cd "$(dirname "$0")/.."
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# helper ACTION FILE...: reads botdle.py without running it.
+helper() {
+  python3 -I - "$@" <<'PY'
+import ast, re, sys
+
+END = b"-----END SSH SIGNATURE-----\n"
+
+
+def constants(path):
+    found = {}
+    with open(path, "rb") as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+            if name in ("VERSION", "RELEASE_KEYS"):
+                found[name] = ast.literal_eval(node.value)
+    return found
+
+
+def version(path):
+    text = constants(path).get("VERSION", "")
+    m = re.fullmatch(r"botdle-py/(\d+(?:\.\d+)*)", text)
+    if not m:
+        sys.exit(f"讀不到 VERSION：{text!r}")
+    return text, tuple(int(x) for x in m.group(1).split("."))
+
+
+action, args = sys.argv[1], sys.argv[2:]
+if action == "version":
+    print(version(args[0])[0])
+elif action == "newer":
+    sys.exit(0 if version(args[0])[1] > version(args[1])[1] else 1)
+elif action == "allowed":
+    keys = constants(args[0]).get("RELEASE_KEYS") or ()
+    if not keys:
+        sys.exit(1)
+    for key in keys:
+        print(f'botdle-release namespaces="botdle-connector" {key}')
+elif action == "split":     # SIGNED SIGNATURE BODY
+    with open(args[0], "rb") as f:
+        data = f.read()
+    cut = data.index(END) + len(END)
+    for path, part in ((args[1], data[:cut]), (args[2], data[cut:])):
+        with open(path, "wb") as f:
+            f.write(part)
+PY
+}
+
+verify() {  # SIGNATURE BODY [ALLOWED]
+  ssh-keygen -Y verify -f "${3:-$TMP/allowed}" -I botdle-release -n botdle-connector -s "$1" < "$2" >/dev/null
+}
+
+git fetch -q "$REMOTE" main || die "git fetch 失敗"
+MAIN="$(git rev-parse FETCH_HEAD)"
+git cat-file blob "$MAIN:connector/botdle.py" > "$TMP/botdle.py" || die "讀不到 main 上的 connector/botdle.py"
+cmp -s "$TMP/botdle.py" connector/botdle.py \
+  || die "這裡的 connector/botdle.py 和 $REMOTE 的 main 不一樣。先切到最新的 main（git switch main && git pull）"
+helper allowed "$TMP/botdle.py" > "$TMP/allowed" \
+  || die "main 上的 botdle.py 沒有公鑰（RELEASE_KEYS 是空的），先照 docs/auto-update.md 設定"
+VER="$(helper version "$TMP/botdle.py")" || die "版本號讀不出來"
+
+OLD=""; SINCE=""
+HEADS="$(git ls-remote "$REMOTE" "refs/heads/$BRANCH")" || die "連不上 $REMOTE"
+if [ -n "$HEADS" ]; then
+  git fetch -q "$REMOTE" "$BRANCH" || die "抓不到 $BRANCH 分支"
+  OLD="$(git rev-parse FETCH_HEAD)"
+  git cat-file blob "$OLD:$FILE" > "$TMP/old.signed" || die "$BRANCH 分支上沒有 $FILE"
+  helper split "$TMP/old.signed" "$TMP/old.sig" "$TMP/old.py" || die "看不懂目前發佈的檔"
+  helper newer "$TMP/botdle.py" "$TMP/old.py" \
+    || die "$VER 沒有比已發佈的 $(helper version "$TMP/old.py") 新，先把 VERSION 調高"
+  SINCE="$(git log -1 --format=%B "$OLD" | sed -n 's/^Source: //p')"
+fi
+
+say "版本：$VER"
+say "commit：$MAIN"
+if [ -n "$SINCE" ] && git cat-file -e "$SINCE^{commit}" 2>/dev/null; then
+  say "上次發佈之後改到 connector/botdle.py 的 commit："
+  git --no-pager log --no-decorate --format='  %h %s' "$SINCE..$MAIN" -- connector/botdle.py
+  git --no-pager diff --stat "$SINCE" "$MAIN" -- connector/botdle.py
+else
+  say "找不到上次發佈用的 commit，沒有改動清單。"
+fi
+
+KEY="${BOTDLE_SIGN_KEY:-$(git config --path botdle.signkey || true)}"
+[ -n "$KEY" ] || die "沒有簽章金鑰：git config botdle.signkey <金鑰檔>"
+AGENT="${BOTDLE_SIGN_AGENT:-$(git config --path botdle.signagent || true)}"
+[ -z "$AGENT" ] || export SSH_AUTH_SOCK="$AGENT"
+say "簽章中（需要的話請按 Touch ID 或輸入密碼）…"
+ssh-keygen -Y sign -n botdle-connector -f "$KEY" "$TMP/botdle.py" || die "簽章沒有完成"
+verify "$TMP/botdle.py.sig" "$TMP/botdle.py" \
+  || die "驗章沒有通過：這把金鑰不在 main 上 botdle.py 的 RELEASE_KEYS 裡"
+if [ -n "$OLD" ] && [ "$REINSTALL" -eq 0 ]; then
+  helper allowed "$TMP/old.py" > "$TMP/old.allowed" \
+    && verify "$TMP/botdle.py.sig" "$TMP/botdle.py" "$TMP/old.allowed" \
+    || die "現有的 bot 會拒收這個簽章：它們用已發佈那版的 RELEASE_KEYS 驗章。請改用舊金鑰簽。舊金鑰遺失或外洩、要在每台手動重新安裝時，才加 --manual-reinstall"
+fi
+cat "$TMP/botdle.py.sig" "$TMP/botdle.py" > "$TMP/$FILE"
+
+BLOB="$(git hash-object -w --no-filters "$TMP/$FILE")"
+TREE="$(printf '100644 blob %s\t%s\n' "$BLOB" "$FILE" | git mktree)"
+COMMIT="$(git commit-tree "$TREE" ${OLD:+-p "$OLD"} -m "Release $VER" -m "Source: $MAIN")"
+git push -q "$REMOTE" "$COMMIT:refs/heads/$BRANCH" || die "推送失敗"
+
+# What the bots will get.
+git fetch -q "$REMOTE" "$BRANCH" || die "推上去了，但讀回失敗，請再檢查 $BRANCH 分支"
+git cat-file blob "FETCH_HEAD:$FILE" > "$TMP/back.signed" \
+  && cmp -s "$TMP/back.signed" "$TMP/$FILE" \
+  && helper split "$TMP/back.signed" "$TMP/back.sig" "$TMP/back.py" \
+  && verify "$TMP/back.sig" "$TMP/back.py" \
+  || die "推上去了，但讀回的內容不對，請檢查 $BRANCH 分支"
+if [ "$REINSTALL" -eq 1 ]; then
+  say "已發佈 ${VER}。沒有檢查舊金鑰：現有的 bot 可能拒收，請在每台手動重新安裝。"
+else
+  say "已發佈 ${VER}。開著自動更新的 bot 之後會自己換版。"
+fi

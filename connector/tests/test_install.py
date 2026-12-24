@@ -8,9 +8,11 @@ folder, so real services and credentials on this machine are never touched.
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,6 +40,127 @@ SYSTEMCTL = """#!/bin/sh
 echo "systemctl $*" >> "$HOME/calls.log"
 case "$*" in *is-active*stopped*) echo inactive; exit 3 ;; *is-active*) echo active ;; esac
 """
+# Absent unless SDRUN=1, so that a real systemd-run is never reached. When
+# present it does what systemd does: the command gets only the --setenv variables.
+SYSTEMD_RUN = """#!/bin/sh
+echo "systemd-run $*" >> "$HOME/calls.log"
+[ "${SDRUN:-}" = 1 ] || exit 1
+for a; do
+  shift
+  case "$a" in --user|--collect|--quiet) ;; --setenv=*) set -- "$@" "${a#--setenv=}" ;; *) set -- "$@" "$a" ;; esac
+done
+exec env -i "$@"
+"""
+# Records each wait; "$HOME/at-sleep-N" is run at the N-th one.
+SLEEP = """#!/bin/sh
+echo "sleep $*" >> "$HOME/calls.log"
+n=$(grep -c '^sleep' "$HOME/calls.log")
+[ ! -f "$HOME/at-sleep-$n" ] || . "$HOME/at-sleep-$n"
+[ -z "${NAP:-}" ] || /bin/sleep "$NAP"
+"""
+
+
+def wait_for(cond, seconds=30):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return bool(cond())
+
+
+def deferred_tests(shell, tmp, env, src, old_src, ok):
+    """install.sh run by a bot while it answers: restart once every bot is done."""
+    prog, log, state = tmp / ".botdle" / "botdle.py", tmp / "calls.log", tmp / ".local" / "state" / "botdle"
+    ulog = tmp / ".botdle" / "logs" / "update.log"
+    state.mkdir(parents=True)
+    mine, other = state / "zz-test.state.json", state / "zz-other.state.json"
+    idle, busy = '{"cursor": 1, "pending": {}}', '{"cursor": 1, "pending": {"7": {}}}'
+    agent = tmp / "Library" / "LaunchAgents" / "dev.botdle.zz-test.plist"
+
+    def start(**extra):
+        """Like a bot's command: in its own process group, killed when it is done."""
+        prog.write_text(old_src)
+        log.write_text("")
+        ulog.unlink(missing_ok=True)
+        p = subprocess.Popen([shell], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             env=dict(env, BOTDLE_EVENT_ID="7", **extra), text=True, start_new_session=True)
+        out = p.communicate(INSTALL.read_text(), timeout=60)[0]
+        try:
+            os.killpg(p.pid, signal.SIGKILL)    # what stopping a launchd job does
+        except (ProcessLookupError, PermissionError):
+            pass
+        return p.returncode, out
+
+    def logged():
+        return ulog.read_text() if ulog.exists() else ""
+
+    def restarted():
+        return "restart botdle-zz-test.service" in log.read_text()
+
+    def waits():
+        return log.read_text().split("launchctl")[0].count("sleep 5\n")
+
+    mine.write_text(busy)
+    other.write_text(idle)
+    rc, out = start(NAP="0.05")
+    ok("run by a bot during a message it updates and says it will restart by itself",
+       rc == 0 and prog.read_text() == src and "回完這則訊息後會自動重新啟動" in out and "kickstart" not in log.read_text(), out)
+    waited = wait_for(lambda: log.read_text().count("sleep 5\n") >= 3)
+    ok("it does not restart while a message is unfinished, and outlives the command's process group",
+       waited and "kickstart" not in log.read_text() and not restarted(), log.read_text() + logged())
+    mine.write_text(idle)
+    wait_for(restarted)
+    calls = log.read_text()
+    ok("then it restarts the services on the new file and logs it",
+       f"kickstart -k gui/{os.getuid()}/dev.botdle.zz-test\nVERSION = " in calls and restarted()
+       and "已重新啟動 dev.botdle.zz-test" in logged(), calls + logged())
+
+    mine.write_text(idle)
+    (tmp / "at-sleep-1").write_text(f"printf %s '{busy}' > '{other}'\n")
+    (tmp / "at-sleep-3").write_text(f"printf %s '{idle}' > '{other}'\n")
+    rc, out = start()
+    wait_for(restarted)
+    ok("every bot has to be done, twice in a row", restarted() and waits() == 4, log.read_text())
+    for f in tmp.glob("at-sleep-*"):
+        f.unlink()
+
+    other.write_text(busy)
+    rc, out = start()
+    wait_for(lambda: "沒有重新啟動" in logged())
+    calls = log.read_text()
+    ok("after 15 minutes of waiting it gives up without restarting and logs it",
+       "15 分鐘" in logged() and calls.count("sleep 5\n") == 180 and "kickstart" not in calls and not restarted(),
+       calls[-300:] + logged())
+    other.write_text(idle)
+
+    rc, out = start(SDRUN="1")
+    wait_for(restarted)
+    calls = log.read_text()
+    ok("with systemd-run the waiting runs outside the service's cgroup",
+       rc == 0 and "systemd-run --user --collect" in calls and restarted() and calls.count("systemd-run") == 1,
+       calls + logged() + out)
+    other.write_text(busy)
+    custom = tmp / "elsewhere"
+    custom.mkdir(exist_ok=True)
+    (custom / "a.state.json").write_text(idle)
+    rc, out = start(SDRUN="1", BOTDLE_STATE_DIR=str(custom))
+    wait_for(restarted)
+    ok("the state folder the bot uses is the one looked at, also under systemd-run", restarted(), log.read_text() + logged())
+    other.write_text(idle)
+
+    body = agent.read_text()
+    moved = tmp / "moved"
+    moved.mkdir()
+    services = [agent, *agent.parent.glob("dev.botdle.*"), *(tmp / ".config" / "systemd" / "user").iterdir()]
+    for f in set(services):
+        f.rename(moved / f.name)
+    rc, out = start()
+    ok("with no service it says how to restart, and leaves nothing waiting",
+       rc == 0 and "沒有 Botdle 的背景服務" in out and "自動重新啟動" not in out and not ulog.exists(), out + log.read_text())
+    for f in set(services):
+        (moved / f.name).rename(f)
+    assert agent.read_text() == body
 
 
 def update_tests(shell):
@@ -47,7 +170,8 @@ def update_tests(shell):
     agents, units = tmp / "Library" / "LaunchAgents", tmp / ".config" / "systemd" / "user"
     for d in (stub, dot, cfg, agents, units):
         d.mkdir(parents=True)
-    for name, body in (("launchctl", LAUNCHCTL), ("systemctl", SYSTEMCTL)):
+    for name, body in (("launchctl", LAUNCHCTL), ("systemctl", SYSTEMCTL), ("systemd-run", SYSTEMD_RUN),
+                       ("sleep", SLEEP)):
         (stub / name).write_text(body)
         (stub / name).chmod(0o755)
     # `botdle update` starts "sh": make that the shell under test too.
@@ -97,9 +221,7 @@ def update_tests(shell):
     ok("a failed restart is reported with the command to run, and the others still restart",
        r.returncode != 0 and "已更新" in out and f"請手動執行：launchctl kickstart -k {gui}/dev.botdle.zz-test" in out
        and "restart botdle-zz-test.service" in calls, out)
-    r, out, calls = update(BOTDLE_EVENT_ID="1")
-    ok("run by a bot during a message it updates but does not restart",
-       r.returncode == 0 and prog.read_text() == src and calls == "" and "再執行一次" in out, calls + out)
+    deferred_tests(shell, tmp, env, src, old_src, ok)
 
     bad = tmp / "bad.py"
     for what, body in (("cut short", src[:src.index("def main(")]), ("not Python", "<html>login</html>"), ("missing", None)):
@@ -146,7 +268,7 @@ def autostart_tests(shell):
             "launchctl": 'echo "launchctl $*" >> "$HOME/calls.log"\n[ "$1" = bootstrap ] || exit 0\n'
                          '[ "$(grep -c "launchctl bootstrap" "$HOME/calls.log")" -gt "$BUSY" ] && exit 0\n'
                          'echo "Bootstrap failed: 5: Input/output error" >&2; exit 5',
-            "systemctl": 'echo "systemctl $*" >> "$HOME/calls.log"'}.items():
+            "systemctl": 'echo "systemctl $*" >> "$HOME/calls.log"', "systemd-run": "exit 1"}.items():
         (stub / name).write_text("#!/bin/sh\n" + body + "\n")
         (stub / name).chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith("BOTDLE_")}

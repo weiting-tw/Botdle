@@ -1,0 +1,215 @@
+"""Offline tests for connector/release.sh, against a local bare repo.
+
+    python3 connector/tests/test_release.py
+
+Every key is made in a temp folder for the run. HOME and the git config point
+there too, so no real key, agent or remote is touched.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+RELEASE = ROOT / "connector" / "release.sh"
+results = []
+
+
+def check(name, ok, info=""):
+    results.append((name, ok))
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else "  " + str(info)[-600:]))
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp())
+    bare, work, stub, keys, marker = tmp / "hub.git", tmp / "work", tmp / "stub", tmp / "keys", tmp / "executed"
+    for d in (stub, keys, work / "connector"):
+        d.mkdir(parents=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("BOTDLE_", "GIT_", "SSH_"))}
+    env.update(HOME=str(tmp), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+               GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
+
+    def run(*cmd, cwd=work, **extra):
+        return subprocess.run(cmd, cwd=cwd, env=dict(env, **extra), capture_output=True, text=True, errors="replace",
+                              stdin=subprocess.DEVNULL, timeout=60)
+
+    def git(*args, cwd=work):
+        r = run("git", *args, cwd=cwd)
+        if r.returncode != 0:
+            raise RuntimeError(f"git {args}: {r.stderr}")
+        return r.stdout.strip()
+
+    for name in ("main", "other"):
+        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(keys / name))
+    key, other = keys / "main", keys / "other"
+    public = " ".join((keys / "main.pub").read_text().split()[:2])
+
+    def source(version, release_keys=(public,), note=""):
+        # Running this file would leave a mark: release.sh may only parse it.
+        return (f'"""{note}"""\nopen({str(marker)!r}, "w").close()\n'
+                f'VERSION = "botdle-py/{version}"\nRELEASE_KEYS = {release_keys!r}\n')
+
+    def publish_main(body, message):
+        (work / "connector" / "botdle.py").write_text(body)
+        git("commit", "-qam", message)
+        git("push", "-q", "origin", "main")
+
+    def refs():
+        return git("for-each-ref", cwd=bare)
+
+    def released():
+        return subprocess.run(["git", "cat-file", "blob", "connector-release:botdle.py.signed"], cwd=bare,
+                              env=env, capture_output=True, check=True).stdout
+
+    def verified(blob, body, signer=public):
+        end = b"-----END SSH SIGNATURE-----\n"
+        sig, content = blob[:blob.index(end) + len(end)], blob[blob.index(end) + len(end):]
+        (tmp / "sig").write_bytes(sig)
+        (tmp / "allowed").write_text(f'botdle-release namespaces="botdle-connector" {signer}\n')
+        r = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(tmp / "allowed"), "-I", "botdle-release",
+                            "-n", "botdle-connector", "-s", str(tmp / "sig")], input=content, capture_output=True)
+        return r.returncode == 0 and content == body.encode()
+
+    def release(*args, sign_key=key, **extra):
+        if sign_key:
+            extra["BOTDLE_SIGN_KEY"] = str(sign_key)
+        r = run("sh", str(work / "connector" / "release.sh"), *args, **extra)
+        return r, r.stdout + r.stderr
+
+    def refused(name, words, *args, **kw):
+        before = refs()
+        r, out = release(*args, **kw)
+        check(f"{name}: stops, says why and leaves the remote as it was",
+              r.returncode != 0 and words in out and refs() == before, out)
+
+    git("init", "-q", "--bare", "-b", "main", str(bare), cwd=tmp)
+    git("init", "-q", "-b", "main")
+    git("remote", "add", "origin", str(bare))
+    shutil.copy(RELEASE, work / "connector" / "release.sh")
+    (work / "connector" / "botdle.py").write_text(source("0.9.0"))
+    git("add", "connector")
+    git("commit", "-qm", "Add the connector")
+    git("push", "-q", "origin", "main")
+
+    refused("no signing key set", "botdle.signkey", sign_key=None)
+    refused("a key that RELEASE_KEYS doesn't list", "驗章沒有通過", sign_key=other)
+
+    head = git("rev-parse", "HEAD")
+    r, out = release()
+    check("the first release publishes the signed file on connector-release",
+          r.returncode == 0 and verified(released(), source("0.9.0")) and "botdle-py/0.9.0" in out and head in out, out)
+    check("the release branch holds that one file",
+          git("ls-tree", "--name-only", "connector-release", cwd=bare) == "botdle.py.signed")
+    check("it leaves the working folder and the branch alone",
+          git("status", "--porcelain") == "" and git("rev-parse", "HEAD") == head
+          and git("rev-parse", "--abbrev-ref", "HEAD") == "main", git("status"))
+    check("botdle.py is parsed, never run", not marker.exists())
+
+    publish_main(source("0.9.0", note="changed"), "Change without a new version")
+    refused("the same version again", "沒有比已發佈的")
+    publish_main(source("0.8.9"), "Go back a version")
+    refused("an older version", "沒有比已發佈的")
+
+    publish_main(source("0.10.0"), "Say hello to the channel")
+    first = git("rev-parse", "connector-release", cwd=bare)
+    (work / "connector" / "botdle.py").write_text(source("0.11.0"))
+    refused("botdle.py edited but not committed", "不一樣")
+    git("commit", "-qam", "Only here")
+    refused("a commit that is not on origin/main", "不一樣")
+    git("reset", "-q", "--hard", "origin/main")
+
+    (stub / "ssh-keygen").write_text(f'#!/bin/sh\ncase "$*" in *"-Y sign"*) exit 255 ;; esac\n'
+                                     f'exec {shutil.which("ssh-keygen")} "$@"\n')
+    (stub / "ssh-keygen").chmod(0o755)
+    refused("signing cancelled", "簽章沒有完成", PATH=f"{stub}:{env['PATH']}")
+
+    hook = bare / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    refused("a push the remote rejects", "推送失敗")
+    hook.unlink()
+
+    r, out = release()
+    check("the next release goes on top of the last one (0.10.0 is newer than 0.9.0)",
+          r.returncode == 0 and verified(released(), source("0.10.0"))
+          and git("rev-parse", "connector-release^", cwd=bare) == first, out)
+    check("it lists what changed in botdle.py since the last release",
+          "Say hello to the channel" in out and "Change without a new version" in out
+          and "Add the connector" not in out and "1 file changed" in out, out)
+
+    publish_main(source("0.11.0", release_keys=()), "Drop the keys")
+    refused("no public key in botdle.py", "RELEASE_KEYS 是空的")
+
+    # A .pub file whose private key is only in an agent, set through git config.
+    publish_main(source("0.12.0"), "Put the keys back")
+    pubdir = tmp / "pubonly"
+    pubdir.mkdir()
+    shutil.copy(keys / "main.pub", pubdir / "k.pub")
+    sock = Path(tempfile.mkdtemp(dir="/tmp")) / "a"   # socket paths have a short limit
+    agent = subprocess.Popen(["ssh-agent", "-D", "-a", str(sock)], env=env, stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            if sock.exists():
+                break
+            agent.poll()
+            subprocess.run(["sleep", "0.05"])
+        run("ssh-add", str(key), SSH_AUTH_SOCK=str(sock))
+        git("config", "botdle.signkey", str(pubdir / "k.pub"))
+        git("config", "botdle.signagent", str(sock))
+        r, out = release(sign_key=None)
+        check("a public key file signs through the agent named in git config",
+              r.returncode == 0 and verified(released(), source("0.12.0")), out)
+        publish_main(source("0.13.0"), "Again")
+        git("config", "botdle.signagent", str(tmp / "nowhere"))
+        r, out = release(sign_key=None, BOTDLE_SIGN_AGENT=str(sock))
+        check("BOTDLE_SIGN_AGENT comes before git config",
+              r.returncode == 0 and verified(released(), source("0.13.0")), out)
+        git("config", "--unset", "botdle.signkey")
+        git("config", "--unset", "botdle.signagent")
+    finally:
+        agent.kill()
+        shutil.rmtree(sock.parent)
+
+    # Changing keys: the bots that run now check with the keys of the last release.
+    new = " ".join((keys / "other.pub").read_text().split()[:2])
+    publish_main(source("0.14.0", release_keys=(public, new)), "Trust a second key")
+    refused("a new key before the bots know it", "現有的 bot 會拒收", sign_key=other)
+    r, out = release()
+    check("the release that adds a key is signed with the old one",
+          r.returncode == 0 and verified(released(), source("0.14.0", release_keys=(public, new))), out)
+    publish_main(source("0.15.0", release_keys=(new,)), "Drop the old key")
+    r, out = release(sign_key=other)
+    check("after that the new key signs on its own",
+          r.returncode == 0 and verified(released(), source("0.15.0", release_keys=(new,)), new), out)
+
+    # The old key is lost: every machine is installed again by hand.
+    publish_main(source("0.16.0"), "Go to another key")
+    refused("the old key is lost and nothing says so", "--manual-reinstall")
+    refused("--manual-reinstall with a key that main doesn't list", "驗章沒有通過", "--manual-reinstall", sign_key=other)
+    refused("an argument it doesn't know", "看不懂的參數", "--force")
+    r, out = release("--manual-reinstall")
+    check("--manual-reinstall publishes what the running bots will refuse",
+          r.returncode == 0 and verified(released(), source("0.16.0")) and "手動重新安裝" in out, out)
+
+    # The remote ends up with something other than what was pushed.
+    publish_main(source("0.17.0"), "One more")
+    hook = bare / "hooks" / "post-receive"
+    hook.write_text(f"#!/bin/sh\ngit update-ref refs/heads/connector-release {first}\n")
+    hook.chmod(0o755)
+    r, out = release()
+    check("it reads the release back and reports when the remote differs",
+          r.returncode != 0 and "讀回" in out and "已發佈" not in out, out)
+
+    found = re.findall(r"\$\w+(?=[^\x00-\x7f])", RELEASE.read_text(), re.A)
+    check("no $NAME touches a non-ASCII character (macOS sh reads it as part of the name)", not found, found)
+    failed = [n for n, ok in results if not ok]
+    print(f"\n{len(results) - len(failed)}/{len(results)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
