@@ -415,6 +415,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .card details summary { color: var(--muted); padding: 6px 0; }
 .card-note { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--mist); font-size: 14px; }
 .card-decide { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* No resizing: it writes a style, putRows would take the row for changed and drop the text. */
+.card-decide textarea { flex: 1 0 100%; min-width: 0; resize: none; }
 .card pre { max-height: 240px; overflow: auto; }
 
 /* Files. */

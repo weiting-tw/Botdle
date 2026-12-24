@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=71";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=71";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=72";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=72";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -143,6 +143,8 @@ const ERRORS = [
   [/duplicate key|already exists/i, "err.taken"],
   [/not in (that|this) channel/i, "err.notinchannel"],
   [/default duty/i, "err.duty"],
+  [/request is already/i, "err.decided"],
+  [/may decide it/i, "err.decide"],
   [/owner or admin required/i, "err.admin"],
   [/is reserved/i, "err.reserved"],
   [/handle/i, "err.handle"],
@@ -695,7 +697,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=71"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=72"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -1305,15 +1307,14 @@ function botName(id) {
 // What a message says, in one line and without its marks, for quoting it.
 const plain = (text) => (text.split("\n").some(isRule) ? text.split("\n").filter((l) => !isRule(l)).map((l) => l.includes("|") ? pipeCells(l).join(" ") : l).join("\n") : text)
   .replace(/\*\*|`+/g, "").replace(/\s+/g, " ").trim();
-const gist = (m) => plain(m.body || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"))).slice(0, 160);
+const gist = (m) => plain(saidOf(m) || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"))).slice(0, 160);
 // ---- replying to a chosen message ----
 // Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
 // in plain sight: take it out and the bot is not woken.
-// `answer`: what the message says already, for an approval request.
-function startReply(m, answer = "") {
+function startReply(m) {
   endReply();
   const box = $("body"), a = botsHere().find((x) => x.id === m.sender_agent_id);
-  const at = answer ? `@${a.handle} ${answer}${box.value && "\n"}` : a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
+  const at = a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
   box.value = at + box.value;
   S.replyTo = { m, at };
   renderReplyTo(); bodyChanged();
@@ -1400,24 +1401,45 @@ function cardView(m) {
   // Nothing marks an approval expired when its time passes, so check the time too.
   const status = a.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a.status;
   const when = (at) => date(at, { dateStyle: "short", timeStyle: "short" });
+  const mine = a.approver_ids?.includes(S.session.user.id), named = a.approver_ids?.length;
+  const to = mine ? t("approval.to.you") : named ? t("approval.to.named") : t("approval.to");
   const facts = [
-    a.decided_at ? t("approval.decided", { who: personName(a.decided_by), when: when(a.decided_at) }) : null,
+    a.decided_at ? t(a.status === "rejected" ? "approval.decided.rejected" : "approval.decided", { who: personName(a.decided_by), when: when(a.decided_at) }) : null,
     status === "pending" && a.expires_at ? t("approval.until", { when: when(a.expires_at) }) : null,
-    a.decision_note ? t("approval.note", { note: a.decision_note }) : null,
+    status === "expired" && a.expires_at ? t("approval.ended", { when: when(a.expires_at) }) : null,
+    a.note ? t("approval.note", { note: a.note }) : null,
   ].filter(Boolean);
   const key = `payload|${m.id}`;
   const payload = Object.keys(a.payload ?? {}).length ? el("details", { open: S.openSteps.has(key),
     ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, t("approval.details")), el("pre", {}, JSON.stringify(a.payload, null, 2))) : null;
-  const canAnswer = S.decides && botsHere().some((x) => x.id === m.sender_agent_id);
-  return card(pill(Object.hasOwn(APPROVAL_CLASS, status) ? [t(`approval.${status}`), APPROVAL_CLASS[status]] : [t("approval.unknown"), ""]), t("approval.to"),
-    el("div", { class: "text card-action" }, a.action_summary),
+  return card(pill(Object.hasOwn(APPROVAL_CLASS, status) ? [t(`approval.${status}`), APPROVAL_CLASS[status]] : [t("approval.unknown"), ""]), to,
+    // Requests from before the hub took them have a summary of their own.
+    a.action_summary ? el("div", { class: "text card-action" }, a.action_summary) : null,
     m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload,
-    // The hub can't pass a decision on to a bot yet: the buttons only start a message.
-    status === "pending" && canAnswer ? el("div", { class: "card-decide", role: "group", "aria-label": a.action_summary }, ["yes", "no"].map((x) =>
-      el("button", { type: "button", onclick: () => startReply(m, t(`approval.say.${x}`)) }, t(`approval.say.${x}.button`)))) : null,
-    status === "pending" ? el("div", { class: "card-note" }, t(canAnswer ? "approval.say.note" : "approval.reply", { who: from })) : null);
+    status === "pending" ? (S.decides || mine ? decideView(a, a.action_summary ?? gist(m)) : el("div", { class: "card-note" }, t(named ? "approval.wait.named" : "approval.wait"))) : null);
+}
+// Only the hub says who may decide, and that it happens once: here the buttons
+// just are not offered to others.
+function decideView(a, what) {
+  const note = el("textarea", { rows: 1, maxlength: 2000, placeholder: t("approval.why"), "aria-label": t("approval.why") });
+  const box = el("div", { class: "card-decide", role: "group", "aria-label": what }, note);
+  for (const decision of ["approved", "rejected"]) {
+    box.append(el("button", { type: "button", class: decision === "approved" ? "primary" : "", onclick: async () => {
+      const all = [note, ...box.querySelectorAll("button")];
+      for (const x of all) x.disabled = true;
+      try {
+        await hub(`/owner/approvals/${a.id}/decide`, { decision, note: note.value });
+        toast(t(`approval.done.${decision}`));
+      } catch (err) {
+        toast(t("approval.failed", { why: friendly(err) }));
+        for (const x of all) x.disabled = false; // someone else decided it: the next read draws how
+      }
+      refreshSoon();
+    } }, t(`approval.do.${decision}`)));
+  }
+  return box;
 }
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
 // # headings, lists, tables, web links and @names of bots here. Built from text nodes only,
@@ -1547,7 +1569,9 @@ function rich(text, everyone) {
   return out;
 }
 // @all means something only when a person writes it.
-const textView = (m) => el("div", { class: "text" }, rich(m.body, m.sender_kind === "human"));
+// A decision is told in this page's language; the note is under the hub's first line.
+const saidOf = (m) => m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
+const textView = (m) => el("div", { class: "text" }, rich(saidOf(m), m.sender_kind === "human"));
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
@@ -2426,7 +2450,7 @@ async function loadChannel() {
   ]);
   const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
   const approvals = asks.length ? await sb.from("approvals")
-    .select("request_message_id,action_summary,payload,status,decided_by,decided_at,decision_note,expires_at")
+    .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids")
     .in("request_message_id", asks).then(must) : [];
   const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
@@ -2444,13 +2468,13 @@ async function loadAbout() {
   ]);
   if (S.channelId === channel) { S.about = { channel, brief, roster, admin, usage }; cardWhy = null; }
 }
-// Approval requests are for the workspace's owner and admins.
+// The workspace's owner and admins decide approval requests, besides whom one names.
 async function mayDecide() {
   if (S.workspace.owner_id === S.session.user.id) return true;
   try {
     const [me] = must(await sb.from("workspace_members").select("role").eq("workspace_id", S.workspace.id).eq("user_id", S.session.user.id));
     return ["owner", "admin"].includes(me?.role);
-  } catch { return false; } // the card then says to answer with a message
+  } catch { return false; }
 }
 // ---- the audit log ----
 // Read straight from the table, newest first: Row Level Security gives rows to
@@ -2463,6 +2487,7 @@ const AUDIT_KINDS = {
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
   tasks: ["task.reassigned"],
+  approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
 };
 const audit = { rows: [], people: [], run: 0, busy: false };
 function auditPerson(id) {
@@ -2483,6 +2508,8 @@ function auditTarget({ target_type: type, target_id: id }) {
   if (type === "channel") return auditChannel(id);
   return ""; // an id that says nothing to people; it is in the entry itself
 }
+const auditAsked = (x) => ({ by: x.requested_by_agent_id ? botName(x.requested_by_agent_id) : x.requested_by_user_id ? auditPerson(x.requested_by_user_id) : t("audit.noaccount"),
+  channel: auditChannel(x.channel_id) });
 // What happened, as a key and its values. What people wrote (a brief, a duty, a
 // reason) is not repeated here: it is in the entry itself, one press further.
 const AUDIT_SAYS = {
@@ -2514,6 +2541,10 @@ const AUDIT_SAYS = {
   "channel.resumed": (e) => ["audit.is.resumed", { channel: auditTarget(e) }],
   "channel.daily_budget_changed": (e, x) => x.to ? ["audit.is.budget", { channel: auditTarget(e), n: x.to }] : ["audit.is.budget.none", { channel: auditTarget(e) }],
   "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
+  "approval.requested": (e, x) => ["audit.is.asked", { channel: auditChannel(x.channel_id) }],
+  "approval.cancelled": (e, x) => ["audit.is.withdrawn", { channel: auditChannel(x.channel_id) }],
+  "approval.approved": (e, x) => ["audit.is.agreed", auditAsked(x)],
+  "approval.rejected": (e, x) => ["audit.is.refused", auditAsked(x)],
 };
 function auditSentence(e) {
   const target = auditTarget(e);
@@ -3440,7 +3471,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=71").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=72").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
