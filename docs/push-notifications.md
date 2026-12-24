@@ -20,12 +20,15 @@
 
 ### 要 Weiting 決定的事
 
+第 4 個已經決定，其他四個還在等。
+
 | # | 問題 | 建議 |
 |---|---|---|
 | 1 | 要不要先換到專用網域？ | **要，在開放推播之前換。** 資料庫的部分可以先做 |
 | 2 | 第一版推哪些？ | **只推 bot 直接回覆你的。** @ 人另外做一個 PR |
-| 3 | 通知要不要顯示訊息內容？ | **不要。** 鎖定畫面旁人看得到 |
-| 4 | 登出一台裝置，其他裝置要不要一起登出？ | **不要，改成只登出這一台。** 現在按登出會讓所有裝置的登入失效，推播也會跟著全停（見第 5 題） |
+| 3 | 通知要不要顯示訊息內容？ | **不要。** 鎖定畫面旁人看得到。另外給每個人一個選項：連誰和哪個頻道都不寫，只寫「有新訊息」 |
+| 4 | 登出一台裝置，其他裝置要不要一起登出？ | **已決定：只登出這一台。** 由另一個 PR 修改 |
+| 5 | 要不要加一個「登出所有裝置」按鈕？ | **要。** 只登出這一台之後，手機掉了就沒有辦法從別台把它登出。按下去也會刪掉這個人的全部推播訂閱 |
 
 ## 1. FCM 和標準 Web Push 比
 
@@ -129,6 +132,8 @@ GitHub Pages 設了自訂網域後，舊網址會 301 轉走。官方文件沒�
 | 送出時間、頻率、大小、送到哪個訂閱、Botdle 的 VAPID 公鑰和聯絡方式 | 推播廠商看得到（[RFC 8291](https://www.rfc-editor.org/rfc/rfc8291)、[W3C Push API](https://www.w3.org/TR/push-api/)） |
 | TTL、Urgency、Topic 這些標頭 | 推播廠商看得到，所以 Topic 不能放頻道名 |
 
+**長度也會透露一點資訊。** `web-push` 4.0.0 不會補齊長度。實測內容 3、96、500 bytes，加密後是 106、199、603，固定多 103。所以 bot 名稱和頻道名的長短，推播廠商猜得到。做法是加密前把每則內容補到同一個長度，例如 JSON 後面補空白到 1,024 bytes。🔒 通知只有一句固定的話，影響比較小，但頻道編號、網址這些欄位也要一起算進去補齊。
+
 加密保護的是傳送途中，不保護這幾個地方：
 
 - **鎖定畫面和通知紀錄。** 解密後就是一般文字，旁人看得到，也可能同步到手錶等裝置。
@@ -136,14 +141,26 @@ GitHub Pages 設了自訂網域後，舊網址會 301 轉走。官方文件沒�
 
 資料庫裡的訊息文字現在可以加密存放（`private.message_text()` 解密）。推播的佇列只放訊息編號，不放文字，才不會多一份明文。因為通知不寫內容，送出時也不用解密。
 
+**「通知只寫有新訊息」選項**：一般私人頻道的名稱也可能敏感，例如客戶或專案的名字。在「我的設定」加這個選項，預設關閉，跟著人走，所有裝置都有效。
+
 ### 🔒 端對端頻道
 
 **建議連頻道名和發話者都不寫，只寫「Botdle 有新訊息」。** 點開後才進到那個頻道。
 
 - PR #108 的設計已經寫了：端對端頻道的通知只能寫「有新訊息」，或由裝置解密後顯示（[`docs/e2e-encryption.md`](https://github.com/weiting-tw/Botdle/blob/e2e-design/docs/e2e-encryption.md)）。
 - 這不是要防伺服器。照那份設計，伺服器本來就看得到頻道名和誰發言。要防的是鎖定畫面和通知紀錄。
-- 頻道編號放在加密的內容裡，給點擊時使用，不顯示出來。
+- 伺服器只送「這是 🔒 通知」和頻道編號，文字由裝置上的 `sw.js` 產生。所以 🔒 通知用一般格式，不用 Declarative Web Push（見第 5 題）。
+- 頻道編號在加密的內容裡，給點擊時使用，不顯示出來。
 - 不建議在 service worker 裡解密內容。鑰匙要多給一個地方用，解不開時 Safari 又規定一定要顯示通知。
+
+### 防不了什麼
+
+- **伺服器發假通知。** 控制 Botdle 伺服器的人可以發出「請重新輸入救援碼」，並連到假網站。
+  - Safari（iOS 18.4、macOS 18.5 起）和 [Firefox 162 起](https://bugzilla.mozilla.org/show_bug.cgi?id=1935325)，遇到 Declarative Web Push 格式會直接顯示，不經過 `sw.js`。用哪種格式由伺服器決定，網頁關不掉。[規格](https://www.w3.org/TR/push-api/)也沒有限制連結要在同一個網域。
+  - 就算 Botdle 自己不用這種格式，壞掉的伺服器還是可以用。
+  - 能做的：`sw.js` 只開同網域的網址，🔒 的文字由本機產生。這只擋得住經過 `sw.js` 的通知。另外在產生救援碼的畫面寫明「Botdle 不會用通知要你輸入救援碼」。
+  - PR #108 的 [`docs/e2e-encryption.md`](https://github.com/weiting-tw/Botdle/blob/e2e-design/docs/e2e-encryption.md) 第 9 節「防不了什麼」也該補上這一項。這個 PR 沒有改那份文件。
+- **從別台登出時，已經送出的通知。** `TTL` 是 24 小時。交給推播廠商、但裝置還沒收到的通知，之後仍可能跳出來。各家沒有一致的撤回方法，[Apple 只收新的推播，不收刪除](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)。在那台裝置上自己登出就沒有這個問題，因為 `unsubscribe()` 之後瀏覽器會丟掉後來的推播。
 
 ## 4. 什麼時候推
 
@@ -172,7 +189,10 @@ GitHub Pages 設了自訂網域後，舊網址會 301 轉走。官方文件沒�
   - 代價：頁面關掉時若來不及清掉紀錄，那一則會晚一到兩分鐘。
 - **多個分頁**：同一個瀏覽器只有一筆訂閱，只會跳一次。
 - **多台裝置**：都沒在看時，每台各跳一次。看過一台後，其他台的通知不會自動消失。
-- **連續回覆**：同一個發話者在同一頻道，60 秒內已經成功送出過一則，就不再送。以送成功的那則計算，前一則失敗時下一則照送。不同 bot 的回覆分開算。
+- **連續回覆**：同一個發話者在同一頻道，60 秒內已經成功送出過一則，後面的先等，滿 60 秒再合成一則送出，不能丟掉。bot 常先回「收到」，過一會才回正式答案。
+  - 等的時候仍照上面的規則判斷，看過了就不送。
+  - 每分鐘才檢查一次，所以實際會在 60 到 120 秒之間送出。
+  - 不同 bot 的回覆分開算。
 - **取代舊通知**：同一頻道用同一個 `tag`，名稱加上 `botdle:` 開頭，避免蓋掉同網域其他專案的通知。
 
 ### 靜音和關掉
@@ -232,6 +252,8 @@ private.push_subscriptions (
 )
 -- 某人把某頻道靜音
 private.push_mutes (user_id, channel_id, primary key (user_id, channel_id))
+-- 某人的選項，現在只有「通知只寫有新訊息」
+private.push_settings (user_id primary key, hide_names boolean not null default false)
 -- 某次登入正在看哪個頻道
 private.push_presence (session_id primary key, user_id, channel_id, seen_at)
 -- 等著送的，一台裝置一筆。訂閱刪掉時一起刪
@@ -241,6 +263,10 @@ private.push_deliveries (id, subscription_id, user_id, message_id, state, attemp
 ```
 
 - **權限**：收回 `anon` 和 `authenticated` 的權限，開啟 RLS 但不給 policy，只 grant 給 `service_role`。現有的 `private` 表都有收回權限，但只有一部分開了 RLS，新表兩樣都做。
+- **登記訂閱**：`session_id` 從登入 token 取，不收網頁傳來的值，並確認那次登入還在 `auth.sessions`。登出後，舊 token 在到期前仍可能被接受。
+  - 經過 `api` 的請求多一層保護：`ownerId()` 會問 Supabase Auth，[那次登入不在了就會拒絕](https://supabase.com/docs/guides/auth/debugging/error-codes)。資料庫函式還是要自己再查一次。
+- **記錄「正在看」**：人和登入編號一律從 token 取（`auth.uid()` 和 `auth.jwt()`），不能當參數傳入，否則可以冒充別人，讓他收不到通知。這個函式不經過 `api`，沒有上面那層保護，所以一定要自己查登入還在不在，也要查這個人讀不讀得到那個頻道。
+- **每人最多 20 筆訂閱**，超過就刪掉最久沒成功送出的那筆。
 - **觸發**：在 `public.messages` 新增一個獨立的 AFTER INSERT trigger。出錯只發 warning，不能擋住訊息。
   - 不要改 `hub_send_message` 或 `messages_dispatch`。它們被後來的 migration 就地改過，照舊檔重寫會弄丟修改。
 - **取出時再查一次**：這個人還讀得到頻道嗎、有沒有靜音、看過了沒、那次登入還在不在、收件人和訂閱的主人是不是同一個。
@@ -253,12 +279,22 @@ private.push_deliveries (id, subscription_id, user_id, message_id, state, attemp
 **函式庫**建議用 [`npm:web-push`](https://github.com/web-push-libs/web-push) 並鎖定版本，2026 年 11 月才出 4.0.0，還在維護。只用它加密內容，再自己用 `fetch` 送。
 
 - VAPID 簽章要自己快取。這個函式庫每送一則就重簽一次，但 Apple 要求[一小時內不要重簽](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)。每個推播主機簽一份、用 12 小時（標準上限是 24 小時），存在資料庫讓每次執行共用。
+- **簽章要和私鑰一樣保護。** 有效的 12 小時內，拿到簽章和推播網址，就能送東西到那台裝置。再加上訂閱裡的 `p256dh` 和 `auth`，就能發假通知。所以簽章放 Vault，不放一般的表。
+- **推播網址、簽章和訂閱的兩把金鑰不能寫進 `last_error` 或日誌。** 只記狀態碼、推播主機名稱和訂閱編號。`fetch` 的錯誤訊息可能帶完整網址，不能原樣存。
 - 它是寫給 Node 的，在 Deno 曾有「送出成功、裝置解不開」的[錯誤，已修](https://github.com/denoland/deno/issues/23693)。在 Supabase 上還沒實測。驗收要看手機真的跳出通知，不能只看回應碼。
 - 備案是 [`jsr:@negrel/webpush`](https://jsr.io/@negrel/webpush)，專為 Deno 等環境寫，但約兩年沒出新版，作者也註明沒有經過密碼學專家審查。
 
 **只送到已知的推播網域**：Google、Mozilla、Microsoft、Apple 的推播主機。網址是使用者的瀏覽器交上來的，不限制的話，可以被拿來叫伺服器連任意網址。只收 https，也不跟著轉址，和現有的 `supabase/functions/mcp/webhook.ts` 一樣。確切的主機清單要在實作時用各瀏覽器的真實訂閱核對。
 
-**內容格式**用 Safari 的 [Declarative Web Push](https://webkit.org/blog/16535/meet-declarative-web-push/) JSON。新版 Safari 會自己顯示，其他瀏覽器由 `sw.js` 讀同一份 JSON 顯示。
+**內容格式**有兩種，由每則推播自己決定：
+
+| | 一般格式 | [Declarative Web Push](https://webkit.org/blog/16535/meet-declarative-web-push/) |
+|---|---|---|
+| 誰顯示 | `sw.js` | 新版 Safari 和 Firefox 自己顯示；Chrome 和 Edge 仍由 `sw.js` 讀同一份 JSON |
+| iPhone 點通知 | 比較常失敗 | 比較穩，但仍有失敗的回報 |
+| 登出時關掉已跳出的通知 | 可以，顯示 30 秒後才行 | iPhone 上[關不掉](https://bugs.webkit.org/show_bug.cgi?id=321666) |
+
+建議一般頻道用 Declarative，🔒 頻道用一般格式。PR 3 用 iPhone 實機比過兩種再定案。
 
 | 回應 | 怎麼做 |
 |---|---|
@@ -297,13 +333,32 @@ private.push_deliveries (id, subscription_id, user_id, message_id, state, attemp
 
 ### 登出時怎麼清掉
 
-**現在的登出會影響所有裝置。** `web/app.js:3606` 呼叫 `sb.auth.signOut()`，沒有指定範圍。[Supabase 的預設](https://supabase.com/docs/guides/auth/signout)是 `global`，會終止這個人在所有裝置的登入。建議做推播時改成 `{ scope: "local" }`，只登出這一台。這會改變現有行為，所以列在決定 4。
+**Weiting 已決定：只登出這一台。** 現在 `web/app.js:3606` 呼叫 `sb.auth.signOut()`，沒有指定範圍，[Supabase 的預設](https://supabase.com/docs/guides/auth/signout)是登出這個人的所有裝置。另一個 PR 會改成 `{ scope: "local" }`。推播要等那個 PR 上線後再開放，否則在一台登出，所有裝置的推播都會停。
 
 清理分三層：
 
-1. **按登出**：先請伺服器刪掉這筆訂閱，再呼叫 `unsubscribe()`，最後才 `signOut()`。順序不能反，登出後就沒有權限刪了。前兩步失敗也要繼續登出。
+1. **按登出**，順序不能反，登出後就沒有權限刪訂閱了：
+   1. 請伺服器刪掉這筆訂閱。
+   2. 在本機 `unsubscribe()`。
+   3. 用 `registration.getNotifications()` 找出已經跳出來的通知，逐一 `close()`。
+   4. `signOut()`。
+
+   前三步失敗也要繼續。**第四步失敗時，不能當成已登出**，見下面。
 2. **沒按登出，登入自己失效**：頁面發現沒有登入時，在本機呼叫 `unsubscribe()`，這不需要登入。
-3. **頁面沒再打開**：每筆訂閱記著 `session_id`（[登入 token 裡就有](https://supabase.com/docs/guides/auth/sessions)）。送出前查 `auth.sessions`，那次登入不在了就刪掉，不送。這只抓得到登出；以後若在 Supabase 設了登入時限，過期的紀錄可能還在，要另外比對時間。資料庫函式讀不讀得到這張表，還沒實測。
+3. **頁面沒再打開**：每筆訂閱記著 `session_id`（[登入 token 裡就有](https://supabase.com/docs/guides/auth/sessions)）。送出前查 `auth.sessions`，那次登入不在了就刪掉，不送。這只抓得到登出；以後若在 Supabase 設了登入時限，過期的紀錄可能還在，要另外比對時間。讀這張表沒有問題，現有的 migration 已經在讀（`supabase/migrations/20261222013355_security_origin_revoke.sql:309`）。
+
+**`signOut()` 會失敗。** 網頁用的 supabase-js 2.49.4（內含 auth-js 2.69.1）在斷線或伺服器出錯時，會回傳 `error`，而且不清掉本機的登入。只有 401、403、404 會照樣清掉。現在的按鈕沒有看這個 `error`，所以畫面沒有反應，人還是登入著。
+
+- 要檢查回傳的 `error`，並提示：「還沒登出，請確認網路後再試一次。」留在原畫面，不能顯示登入頁。
+- 這時這台的推播可能已經關掉。之後不要自動重新訂閱，要由使用者自己再開。
+
+**關掉已跳出的通知也不一定成功。** Safari 顯示後 [30 秒內不能關](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/Modules/notifications/Notification.cpp)，也有人回報[關了還留在通知中心](https://bugs.webkit.org/show_bug.cgi?id=321668)。通知不寫訊息內容，所以留下來的影響有限。
+
+**「登出所有裝置」按鈕（待 Weiting 決定，決定 5）：**
+
+- 放在「我的設定」，按下後先確認一次。
+- 先刪掉這個人的全部推播訂閱，再呼叫 `signOut({ scope: "global" })`。同樣要處理失敗。
+- 掉了的手機不會馬上變成登出畫面。它手上的 token 到期前（[預設 1 小時](https://supabase.com/docs/guides/auth/sessions)）仍可能讀得到資料。
 
 同一台裝置換人登入時，要刪掉舊訂閱再新增一筆，不能直接改主人。這樣前一個人還沒送出的通知會一起刪掉，不會送到新的人手上。
 
@@ -312,13 +367,13 @@ private.push_deliveries (id, subscription_id, user_id, message_id, state, attemp
 | 順序 | 內容 | 上線後看得到什麼 |
 |---|---|---|
 | 0 | 換網域。PR #108 計畫的第一步也包含這件事，做一次就好 | 新網址 |
-| 1 | 網頁：頻道網址、登出只登出這一台 | 可以把頻道連結存起來 |
+| 1 | 網頁：頻道網址。登出只登出這一台，已由另一個 PR 處理 | 可以把頻道連結存起來 |
 | 2 | 資料庫和 `api`：表、trigger、送出、重試、清理，附測試 | 沒有變化。沒設金鑰就不送 |
 | 3 | 網頁：`sw.js`、設定開關、提示、記錄正在看、登出清理。先只開給 Weiting 實機試 | 可以開啟通知 |
-| 4 | 頻道靜音、和小喇叭的配合，再開放給所有人 | 全部的人可用 |
+| 4 | 頻道靜音、「只寫有新訊息」選項、和小喇叭的配合。決定 5 同意的話，加上「登出所有裝置」。再開放給所有人 | 全部的人可用 |
 | 5 | @人：輸入框可選人，資料庫記錄被 @ 的人，並推播 | 可以 @ 人 |
 
-- 1 和 2 可以同時做，也不用等 0。3 要等 0、1、2。
+- 1 和 2 可以同時做，也不用等 0。3 要等 0、1、2，和只登出這一台的那個 PR。
 - 5 是獨立功能。人沒有像 bot 那樣固定的 `@名稱`，顯示名稱又可以改，所以要存人的編號，不能只從文字找。網頁目前也沒有加入成員的入口，多數工作區只有一個人，可以晚點做。
 - 🔒 端對端頻道做好時，要在同一批 PR 加上「只寫有新訊息」的規則和測試。
 
@@ -328,7 +383,7 @@ private.push_deliveries (id, subscription_id, user_id, message_id, state, attemp
 
 現在：
 
-1. 回覆最上面的四個決定。
+1. 回覆最上面還沒決定的四件事（1、2、3、5）。
 2. 要換網域的話，買網域並設定 DNS。
 
 PR 2 上線前：
@@ -346,7 +401,7 @@ PR 3 上線後：
 
 ## 還沒實測
 
-這次只實測了子路徑的 service worker 範圍，和 GitHub Pages 換網域後的 301。以下都只有文件依據，或查不到：
+這次只實測了子路徑的 service worker 範圍、GitHub Pages 換網域後的 301，和 `web-push` 加密後的長度。以下都只有文件依據，或查不到：
 
 - 任何一次真的訂閱、送出和顯示。
 - `npm:web-push` 在 Supabase Edge Functions 上能不能正確加密。
@@ -354,7 +409,8 @@ PR 3 上線後：
 - iPhone：從主畫面刪除 app 後，多久才收到 410。
 - Android：省電模式下會晚多久。
 - Edge 在 Windows 上完全關閉時，收不收得到。
-- 資料庫函式讀取 `auth.sessions` 的權限。
+- iPhone 上用一般格式和 Declarative，點通知和關掉通知各差多少。
+- 惡意通知連到別的網站時，Safari 會不會另外警告。
 - 換網域後，iPhone 主畫面上的舊圖示會怎樣。
 
 ## 來源
