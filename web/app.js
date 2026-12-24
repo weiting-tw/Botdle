@@ -319,15 +319,15 @@ function chainFor(msg) {
       : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
     bots.push({ stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more, hint ? el("div", { class: "hint" }, hint) : null) });
   }
-  // Several bots: one line for all, which opens theirs. What failed or is stuck
-  // says why and what to do, so it is never put away.
+  // Several bots that are fine: one line for them, which opens theirs. What failed or is
+  // stuck says why and what to do, so it is never put away, nor counted among them.
   const quiet = bots.filter((b) => !b.stuck);
-  if (bots.length < 2 || !quiet.length) return el("div", { class: "chain" }, bots.map((b) => b.line));
+  if (quiet.length < 2) return el("div", { class: "chain" }, bots.map((b) => b.line));
   const counts = new Map();
-  for (const b of bots) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
+  for (const b of quiet) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
   const key = `${msg.id}|all`;
   const all = el("details", { class: "all", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
-    el("summary", { title: t("chain.each") }, el("span", {}, t("chain.bots", { n: bots.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
+    el("summary", {}, el("span", {}, t("chain.bots", { n: quiet.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
     el("div", { class: "chain" }, quiet.map((b) => b.line)));
   if (S.openSteps.has(key)) all.open = true;
   return el("div", { class: "chain" }, all, bots.filter((b) => b.stuck).map((b) => b.line));
@@ -3474,6 +3474,8 @@ function showWay(way) {
   for (const w of ["prompt", "cmd"]) { $(`way-${w}`).hidden = w !== way; $(`way-${w}-tab`).setAttribute("aria-selected", String(w === way)); }
 }
 // The command and the sentence for the agent, for the code in S.connect.
+// What the picked way means, in a sentence under the menu.
+const showRun = () => say($("connect-run-help"), () => { const how = $("connect-run").value; return !how ? t("add.run.none.help") : how === "--echo" ? t("add.run.echo.help") : t("add.run.auto.help"); });
 function showConnect() {
   if (!S.connect?.code) return;
   showCopyable("connect-cmd", connectCommand(S.connect.code));
@@ -3487,6 +3489,7 @@ const dropCode = () => { try { sessionStorage.removeItem(CONNECT); } catch { /* 
 function showCode() {
   const c = S.connect;
   showConnect();
+  showRun();
   say($("connect-note"), () => t("add.note", { time: hhmm(c.expiresAt) }) + (c.joins ? t("add.note.joins", { handle: c.handle }) : ""));
   $("connect-form").hidden = true;
   $("connect-result").hidden = false;
@@ -4079,7 +4082,7 @@ for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["co
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
   $(box).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
 }
-$("connect-run").addEventListener("change", showConnect);
+$("connect-run").addEventListener("change", showConnect); $("connect-run").addEventListener("change", showRun);
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); renderConnectPreview(); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; renderConnectPreview(); });
 $("mcp-url").textContent = MCP_URL;
