@@ -126,7 +126,7 @@ def main():
     check("files land in a private temp folder, names without folders",
           all(Path(x["path"]).resolve().is_relative_to(tmpdir) for x in lines)
           and Path(lines[2]["path"]).name == "03-evil.png", [x["path"] for x in lines])
-    check("the temp folder is removed after the event", lines and not Path(lines[0]["path"]).parent.exists())
+    check("the temp folder is removed after the event", lines and until(lambda: not Path(lines[0]["path"]).parent.exists()))
     check("downloads carry no hub credential", st.file_gets and all(a is None for _, a in st.file_gets), st.file_gets)
     att = reply.get("attachments") or []
     check("files in $BOTDLE_OUTBOX go with the reply, uploaded as the type the hub picked",
