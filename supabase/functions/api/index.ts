@@ -34,6 +34,7 @@
 //     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
 //     POST /api/owner/agents/:id/human-only  {human_only}  workspace owner only: wake it only on a person's direct @mention
 //     POST /api/owner/agents/:id/name    {name}  bot owner, workspace owner/admin: the name shown; the handle stays
+//     POST /api/owner/agents/:id/face    {face}  the same people: the parts of its built-in face; empty gives it its own back
 //     POST /api/owner/me/name            {workspace_id, name}  your own name in a workspace; empty takes it away
 //     POST /api/owner/agents/:id/duty    {duty}  bot owner only: what the bot is there for, in a few words
 //     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
@@ -45,6 +46,18 @@
 //     POST /api/owner/approvals/:id      how a request stands
 //     POST /api/owner/approvals/:id/decide  {decision: approved|rejected, note?}  workspace owner/admin, or someone it names
 //     POST /api/owner/approvals/:id/cancel  who asked takes it back
+//     POST /api/owner/agents/:id/resume  let a bot go on that was paused for sending too much
+//     POST /api/owner/agents/:id/icon    {} what the plan allows; {image: base64 of a 256 x 256 webp or png} a picture
+//                                        of their own for the bot; {image: null} back to the built-in face
+//     POST /api/owner/plan               plan, bot messages and connection units used ({enforced: false} while limits are off)
+//     POST /api/owner/plan/choose        {agent_ids: [bot ids to keep] | null}  null takes the choice back
+//     POST /api/owner/plan/leave         {leave}                back to the default plan when the introductory price ends, or stay
+//     POST /api/owner/invites/redeem     {code}
+//     POST /api/owner/invites/create     {kind: free|trial, count?, label?, max_uses?, valid_days?}  only the person in invite_settings.admin_user_id
+//     POST /api/owner/invites/list
+//     POST /api/owner/invites/mine       how many codes the person can still give away ({enabled: false} while that is off)
+//     POST /api/owner/invites/mine/create   makes one of them
+//     POST /api/owner/invites/revoke     {ids | label, reason}
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
@@ -66,6 +79,7 @@
 // execute. This function holds the service role key; it never leaves here.
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 function serviceKey(): string {
@@ -109,6 +123,7 @@ function asUser(token: string) {
 }
 
 const BUCKET = "attachments";
+const ICONS = "bot-icons";
 const URL_TTL = 3600; // seconds a download URL works
 const UPLOAD_TTL = 7200; // Storage's fixed lifetime of a signed upload URL
 
@@ -173,6 +188,50 @@ async function uploadSlot(slot: Record<string, any>) {
   };
 }
 
+// A bot's own picture, or null for the built-in face. Small enough to come with
+// the request; read here before anything is stored.
+async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: unknown) {
+  const store = admin.storage.from(ICONS);
+  let path: string | null = null;
+  if (image !== null) {
+    let icon;
+    try {
+      if (typeof image !== "string" || image.length > Math.ceil(ICON_MAX / 3) * 4) throw new BadIcon("icon_big: the picture is too large");
+      let raw: string;
+      try {
+        raw = atob(image);
+      } catch {
+        throw new BadIcon("icon_bad: image must be base64");
+      }
+      icon = readIcon(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
+    } catch (e) {
+      if (e instanceof BadIcon) throw new HttpError(400, "bad_request", e.message);
+      throw e;
+    }
+    path = await rpc("hub_icon_slot", { ...who, p_mime: icon.mime }) as string;
+    // The name is never used again, so browsers may keep the file for a year.
+    const { error } = await store.upload(path, icon.bytes, { contentType: icon.mime, cacheControl: "31536000" });
+    if (error) {
+      console.error("icon upload", error);
+      throw new HttpError(500, "internal_error", "could not store the picture");
+    }
+  }
+  // What stays behind when a delete fails is found by the hourly clean-up.
+  const drop = async (p: string) => {
+    const { error } = await store.remove([p]);
+    if (error) console.error("icon delete", error);
+  };
+  let res;
+  try {
+    res = await rpc("hub_set_icon", { ...who, p_path: path });
+  } catch (e) {
+    if (path) await drop(path);
+    throw e;
+  }
+  if (res.old) await drop(res.old);
+  return { agent_id: res.agent_id, icon: res.icon };
+}
+
 // An ISO 8601 time with a time zone, or null when left out.
 function dueAt(v: unknown, key = "due_at"): string | null {
   if (v == null) return null;
@@ -180,6 +239,12 @@ function dueAt(v: unknown, key = "due_at"): string | null {
     throw new HttpError(400, "bad_request", `${key} must be an ISO 8601 time with a time zone`);
   }
   return new Date(v).toISOString();
+}
+
+function wholeNumber(v: unknown, name: string): number | null {
+  if (v == null) return null;
+  if (!Number.isInteger(v)) throw new HttpError(400, "bad_request", `${name} must be a whole number`);
+  return v as number;
 }
 
 // A text, or null when left out.
@@ -277,6 +342,20 @@ async function ownerId(req: Request): Promise<string> {
   if (jwtPayload(token).client_id) throw new HttpError(403, "forbidden", "OAuth clients cannot use owner actions");
   return data.user.id;
 }
+
+// Why a code was not taken. SQL answers instead of raising, so that the attempt
+// stays on record; the web page finds its own words by "invite_<status>".
+const INVITE_REFUSED: Record<string, [number, string, string]> = {
+  rate_limited: [429, "rate_limited", "too many tries, wait 10 minutes"],
+  invalid: [404, "not_found", "no such invite code"],
+  revoked: [409, "conflict", "this invite code was taken back"],
+  expired: [409, "conflict", "this invite code has expired"],
+  used_up: [409, "conflict", "this invite code was already used"],
+  already_redeemed: [409, "conflict", "you already used an invite code"],
+  trial_used: [409, "conflict", "this email address already had a trial"],
+  no_email: [409, "conflict", "a trial needs a confirmed email address"],
+  already_on_plan: [409, "conflict", "your account is already on a plan"],
+};
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -449,15 +528,16 @@ async function route(req: Request): Promise<Response> {
 
   // ---- internal ----
   if (m === "POST" && path === "/internal/attachments/sweep") {
-    const paths: string[] = await rpc("hub_attachment_orphans", { p_key: bearer(req) });
     let deleted = 0;
-    if (paths.length) {
-      const { data, error } = await admin.storage.from(BUCKET).remove(paths);
+    for (const [bucket, orphans] of [[BUCKET, "hub_attachment_orphans"], [ICONS, "hub_icon_orphans"]]) {
+      const paths: string[] = await rpc(orphans, { p_key: bearer(req) });
+      if (!paths.length) continue;
+      const { data, error } = await admin.storage.from(bucket).remove(paths);
       if (error) {
         console.error("attachment sweep", error);
         throw new HttpError(500, "internal_error", "could not delete the files");
       }
-      deleted = data.length;
+      deleted += data.length;
     }
     return json({ deleted });
   }
@@ -544,9 +624,63 @@ async function route(req: Request): Promise<Response> {
         p_human_only: typeof b.human_only === "boolean" ? b.human_only : null,
       }));
     }
+    const rs = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/resume$/);
+    if (rs) {
+      return json(await rpc("hub_resume_agent", { p_user_id: uid, p_agent_id: rs[1] }));
+    }
+    if (path === "/owner/plan") {
+      return json(await rpc("hub_plan_status", { p_user_id: uid }));
+    }
+    if (path === "/owner/plan/choose") {
+      const ids = b.agent_ids;
+      if (ids !== null && !(Array.isArray(ids) && ids.every((x) => /^[0-9a-f-]{36}$/.test(String(x))))) {
+        throw new HttpError(400, "bad_request", "agent_ids must be a list of bot ids, or null");
+      }
+      return json(await rpc("hub_plan_choose", { p_user_id: uid, p_agent_ids: ids }));
+    }
+    if (path === "/owner/plan/leave") {
+      if (typeof b.leave !== "boolean") throw new HttpError(400, "bad_request", "leave must be true or false");
+      return json(await rpc("hub_plan_leave", { p_user_id: uid, p_leave: b.leave }));
+    }
+    if (path === "/owner/invites/mine" || path === "/owner/invites/mine/create") {
+      return json(await rpc("hub_invite_mine", { p_user_id: uid, p_create: path.endsWith("/create") }));
+    }
+    if (path === "/owner/invites/redeem") {
+      const res = await rpc("hub_invite_redeem", { p_user_id: uid, p_code: String(b.code ?? "").slice(0, 200) });
+      const no = INVITE_REFUSED[res.status];
+      if (no) throw new HttpError(no[0], no[1], `invite_${res.status}: ${no[2]}`);
+      return json(res);
+    }
+    if (path === "/owner/invites/create") {
+      return json(await rpc("hub_invite_create", {
+        p_user_id: uid, p_kind: String(b.kind ?? ""), p_count: wholeNumber(b.count, "count"), p_label: b.label ?? null,
+        p_max_uses: wholeNumber(b.max_uses, "max_uses"), p_valid_days: wholeNumber(b.valid_days, "valid_days"),
+      }));
+    }
+    if (path === "/owner/invites/list") {
+      return json(await rpc("hub_invite_list", { p_user_id: uid }));
+    }
+    if (path === "/owner/invites/revoke") {
+      const ids = Array.isArray(b.ids) ? b.ids.map(String) : [];
+      if (!ids.every((x: string) => /^[0-9a-f-]{36}$/.test(x))) {
+        throw new HttpError(400, "bad_request", "ids must be a list of invite code ids");
+      }
+      return json(await rpc("hub_invite_revoke", {
+        p_user_id: uid, p_ids: ids, p_label: b.label ?? null, p_reason: b.reason ?? null,
+      }));
+    }
+    const ic = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/icon$/);
+    if (ic) {
+      const who = { p_user_id: uid, p_agent_id: ic[1] };
+      return json(b.image === undefined ? await rpc("hub_icon_state", who) : await setIcon(who, b.image));
+    }
     const nm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/name$/);
     if (nm) {
       return json(await rpc("hub_rename_agent", { p_user_id: uid, p_agent_id: nm[1], p_name: text(b, "name") }));
+    }
+    const fc = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/face$/);
+    if (fc) {
+      return json(await rpc("hub_set_agent_face", { p_user_id: uid, p_agent_id: fc[1], p_face: text(b, "face") }));
     }
     if (path === "/owner/me/name") {
       return json(await rpc("hub_set_member_name", {

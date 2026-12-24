@@ -1,6 +1,6 @@
 // How a built-in bot face is drawn. A face is put together from parts (head, top,
 // ears, eyes, mouth, plate) that all come from the bot's handle, so a bot looks the
-// same everywhere and always, and nothing has to be saved. The colour comes from
+// same everywhere and always, or that somebody chose for it (readFace). The colour comes from
 // outside: .f0 to .f7 in style.css set --c, and everything here is mixed from it.
 //
 // Drawn in a square of 100 by 100 that fills the face's box; the top may reach 12
@@ -10,6 +10,9 @@
 //   .think  eyes up, the top is at work
 //   --ex, --ey   where the eyes look, in px of that square
 // A face with a picture of its own has none of these parts; it still hops.
+//
+// Bots made before these faces came keep the one they had (FIRST): the plain
+// rounded square with one of four pairs of eyes. The states work on it too.
 
 export function hash(text) {
   let n = 2166136261;
@@ -104,10 +107,19 @@ const PLATES = {
   mask: (h) => box(50 - h.in, h.eye - 24, 2 * h.in, 58, 22),
 };
 
-// The parts of a bot's face. The kind of eyes is the one it has always had. Some
+// The first face, as it was: x from the middle, width, height and corners of its eyes.
+const FIRST = [[15, 14, 24, 7], [18, 20, 20, 10], [16.5, 17, 17, 4.3], [13.5, 11, 32, 5.5]];
+const SINCE = Date.parse("2026-12-24T10:22:50Z"); // when the faces made of parts went live
+const bars = (x, w, h, r) => box(-x - w / 2, -h / 2, w, h, r) + box(x - w / 2, -h / 2, w, h, r);
+const drawFirst = (kind) => `<path class="fa-head fa-nub" d="M42 6V-2a8 8 0 0 1 16 0V6z"/><path class="fa-head" d="${box(0, 0, 100, 100, 32)}"/>`
+  + `<g class="fa-look"><g transform="translate(50 50)"><g class="fa-eyes"><path class="fa-fill" d="${bars(...FIRST[kind])}"/></g>`
+  + `<path class="fa-fill fa-shut" d="${bars(18, 20, 6, 3)}"/><path class="fa-fill fa-peek" d="${PEEK}"/><path class="fa-line fa-glad" d="${GLAD}"/></g></g>`;
+
+// The parts of a bot's face. made: when the bot was made. The kind of eyes is the one it has always had. Some
 // parts are kept apart: they would cover each other, or together look like a
 // character that people know from somewhere else.
-export function looks(handle) {
+export function looks(handle, made) {
+  if (Date.parse(made) < SINCE) return { first: true, eyes: (hash(handle) >>> 4) % 4 };
   if (handle === "botdle") return { head: 0, top: "nub", ears: "none", eyes: 0, mouth: "none", plate: "none" }; // the sign of the app itself
   const head = pick(handle, "head", [0, 0, 1, 2, 3, 4, 5, 6, 7]);
   const ears = pick(handle, "ears", ["none", "none", "none", "knob", "phones", "fin", "loop", "flop", "point", "point"]);
@@ -117,8 +129,30 @@ export function looks(handle) {
   return { head, top, ears, eyes: kind * 4 + (kind === 1 && head === 2 ? 0 : which), mouth: pick(handle, "mouth", ["none", "none", ...Object.keys(MOUTHS)]), plate };
 }
 
+// ---- a face that somebody chose ----
+// Kept as text, "head top ears eyes mouth plate": "3 two none 5 smile visor".
+export const PARTS = { head: Object.keys(HEADS).map(Number), top: Object.keys(TOPS), ears: Object.keys(EARS), eyes: Object.keys(EYES).map(Number), mouth: Object.keys(MOUTHS), plate: Object.keys(PLATES) };
+const WIDE = ["two", "three", "sprout", "dish", "rotor", "lean"]; // no room beside ears that stand on the head
+// The same face where all parts go together. `keep` was chosen last: the others make room for it.
+export function fit(look, keep) {
+  const l = { ...look };
+  if (l.plate === "mask" && (l.head === 3 || l.top === "rotor")) { if (keep === "plate") { if (l.head === 3) l.head = 0; if (l.top === "rotor") l.top = "one"; } else l.plate = "screen"; }
+  if (l.head === 2 && [5, 6, 7].includes(l.eyes)) { if (keep === "head") l.eyes = 4; else l.head = 0; }
+  if (["point", "flop"].includes(l.ears) && WIDE.includes(l.top)) { if (keep === "top") l.ears = "none"; else l.top = "one"; }
+  return l;
+}
+export const faceText = (look) => Object.keys(PARTS).map((k) => look[k]).join(" ");
+// Null for what is no face: nothing chosen, or a part that this page doesn't know.
+export function readFace(text) {
+  const words = String(text ?? "").split(" "), look = {};
+  Object.entries(PARTS).forEach(([k, all], i) => { look[k] = all.find((x) => String(x) === words[i]); });
+  return words.length === 6 && !Object.values(look).includes(undefined) ? fit(look) : null;
+}
+export const anyLook = () => looks(`${Math.random()}`);
+
 // The drawing as text, for one <svg>. Only parts from the lists above go in.
-export function drawing({ head = 0, top = "nub", ears = "none", eyes = 0, mouth = "none", plate = "none" }) {
+export function drawing({ first, head = 0, top = "nub", ears = "none", eyes = 0, mouth = "none", plate = "none" }) {
+  if (first) return drawFirst(eyes);
   const h = HEADS[head], t = TOPS[top](h.top + 12), e = EARS[ears], eye = EYES[eyes], m = MOUTHS[mouth], p = PLATES[plate]?.(h);
   const path = (cls, d, more = "") => d ? `<path class="${cls}" d="${d}"${more}/>` : "";
   const ear = e && `${path("fa-dark", e.f)}${path("fa-dark-line", e.s)}${path("fa-in", e.in)}`;
@@ -133,22 +167,23 @@ export function drawing({ head = 0, top = "nub", ears = "none", eyes = 0, mouth 
     + (mouth === "none" ? "" : `<g class="fa-mouth fa-on-${face[1]}" transform="translate(50 ${h.eye + (plate === "visor" ? 29 : plate === "none" ? 26 : 23)})">${path("fa-line thin", m.s)}${path("fa-fill", m.f)}</g>`) + "</g>";
 }
 
-const kept = new Map(); // handle -> its <svg>: a long channel shows the same few bots again and again
-function picture(handle) {
-  let svg = kept.get(handle);
+const kept = new Map(); // look -> its <svg>: a long channel shows the same few bots again and again
+function picture(look) {
+  const key = Object.values(look).join(" ");
+  let svg = kept.get(key);
   if (!svg) {
     const box = document.createElement("span");
-    box.innerHTML = `<svg viewBox="0 0 100 100">${drawing(looks(handle))}</svg>`;
-    kept.set(handle, svg = box.firstChild);
+    box.innerHTML = `<svg viewBox="0 0 100 100">${drawing(look)}</svg>`;
+    kept.set(key, svg = box.firstChild);
   }
   return svg.cloneNode(true);
 }
-// The element. colour: 0 to 7.
-export function drawFace(handle, colour, { cls = "" } = {}) {
+// The element. colour: 0 to 7. made: when the bot was made. look: parts other than its own.
+export function drawFace(handle, colour, { cls = "", made, look = looks(handle, made) } = {}) {
   const f = document.createElement("span");
-  f.className = `face drawn f${colour}${cls}${moods.get(handle) > Date.now() ? " glad" : ""}`;
+  f.className = `face drawn f${colour}${look.first ? " first" : ""}${cls}${moods.get(handle) > Date.now() ? " glad" : ""}`;
   f.dataset.bot = handle ?? ""; f.setAttribute("aria-hidden", "true");
-  f.append(picture(handle));
+  f.append(picture(look));
   return f;
 }
 // The faces that stand in a page from the start: <span class="face f1" data-look="head top ears eyes mouth plate">.
