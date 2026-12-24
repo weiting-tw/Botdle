@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>loading</title>
+<style>html,body{margin:0;background:#dcdcd8}.g{height:992px;display:flex;gap:10px;overflow:hidden}.b{overflow:hidden;background:#fff;flex:none}iframe{border:0;transform-origin:0 0;display:block}</style>
+<script>
+// Moments of a message moving in, each in its own phone and held still. ?s=new1,new2&n=15&step=40&z=1.28&h=760&per=3 ; any key: next group. `phase` keeps the dots going from one scene to the next.
+const q=new URLSearchParams(location.search),z=+(q.get("z")||1.28),h=+(q.get("h")||760),w=+(q.get("w")||390),n=+(q.get("n")||15),step=+(q.get("step")||40),per=+(q.get("per")||3),L=q.get("l")||"zh-Hant",phase=+(q.get("phase")||0),from=+(q.get("from")||0);
+let g,k=0,done=0,all=[];const wait=ms=>new Promise(r=>setTimeout(r,ms));
+for(const s of q.get("s").split(","))for(let i=0;i<n;i++)all.push([s,from+i*step]);
+addEventListener("load",async()=>{const jobs=all.map(([s,t],i)=>{if(i%per===0){g=document.createElement("div");g.className="g";document.body.append(g)}
+ const b=document.createElement("div"),f=document.createElement("iframe");b.className="b";b.style.width=Math.round(w*z)+"px";b.style.height=Math.round(h*z)+"px";f.style.width=w+"px";f.style.height=h+"px";f.style.transform=`scale(${z})`;b.append(f);g.append(b);return [f,s,t]});
+ const one=async([f,s,t])=>{f.src=`page/index.html?scene=${s}&lang=${L}`;for(let i=0;i<120&&!f.contentDocument?.documentElement.dataset.ready;i++)await wait(100);
+  const W=f.contentWindow,d=f.contentDocument,ol=d.getElementById("messages"),hold=()=>{for(const a of d.getAnimations()){a.pause();const css=a.constructor.name==="CSSAnimation";a.currentTime=css?(a.animationName==="come"?1e4:phase+t):t}};
+  if(t>=0){await new Promise(r=>{const o=new W.MutationObserver(()=>{if(d.getAnimations().some(a=>a.constructor.name==="Animation")){o.disconnect();hold();r()}});o.observe(ol,{childList:true,subtree:true});W.__event();setTimeout(r,4000)})}hold();done++};
+ const next=async()=>{while(jobs.length)await one(jobs.shift())};await Promise.all(Array.from({length:5},next));
+ const r=document.querySelector("iframe").contentDocument.querySelector(".typing")?.getBoundingClientRect();document.title="ready "+done+" "+JSON.stringify(r?[r.left,r.top,r.width,r.height]:null)});
+addEventListener("keydown",()=>{k++;scrollTo(0,k*992);});
+</script>
