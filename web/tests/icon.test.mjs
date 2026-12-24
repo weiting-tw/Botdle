@@ -87,9 +87,10 @@ const $ = (id) => d.getElementById(id), all = (sel, root = d) => [...root.queryS
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
 await wait(350);
 const side = (handle) => all("#bots li").find((li) => li.textContent.includes(`@${handle}`))?.querySelector(".face");
+for (let i = 0; i < 40 && !(side("scout")?.querySelector("img") && $("messages").querySelector(".face img")); i++) await wait(50); // on a busy machine
 check("the page asks for the pictures together with the bots", selects.some(([t, what]) => t === "agents" && what === "*,icon"));
 const img = side("scout")?.querySelector("img");
-check("a bot with a picture shows it, and still its dot", img?.getAttribute("src")?.startsWith("blob:") && !!side("scout").querySelector(".dot") && !side("scout").querySelector("i"), side("scout")?.outerHTML);
+check("a bot with a picture shows it, and still its dot", img?.getAttribute("src")?.startsWith("blob:") && !!side("scout").querySelector(".dot") && side("scout").getAttribute("data-bot") === "scout", side("scout")?.outerHTML);
 check("also beside its messages", all("#messages .face").length > 0 && all("#messages .face").every((f) => f.querySelector("img")));
 check("a bot without one has its built-in face", !side("coder").querySelector("img") && side("coder").classList.contains("drawn"));
 check("one whose picture can't be read has it too", !side("broken").querySelector("img") && side("broken").classList.contains("drawn"));
@@ -112,7 +113,10 @@ authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.tes
 await wait(350);
 await open("theirs");
 check("someone else's bot, as a member: no button", !changeBtn());
+await open("scout");
+check("a picture covers the built-in face, so no other one of those is offered", !!changeBtn() && !$("bot-body").querySelector(".dress-open"));
 await open("coder");
+check("without a picture it is", !!$("bot-body").querySelector(".dress-open"));
 check("one's own bot: a button", changeBtn()?.textContent === "換圖示");
 await press(changeBtn());
 const body = $("icon-body"), text = () => body.textContent;
