@@ -476,7 +476,7 @@ export default {
     "limits.pause": "Pause channel",
     "limits.resume": "Resume channel",
     "limits.paused": "Paused",
-    "limits.paused.since": "since {ago}",
+    "limits.paused.since": "{ago}",
     "limits.paused.sub": "Paused · {bots}",
     "limits.paused.done": "#{channel} is paused",
     "limits.resumed.done": "#{channel} goes on",
@@ -707,7 +707,7 @@ export default {
 
     // ---- times ----
     "ago.never": "never",
-    "ago.now": "less than a minute ago",
+    "ago.now": "just now",
     "ago.minutes": "{n} min ago",
     "ago.hours": { one: "{n} hour ago", other: "{n} hours ago" },
     "ago.days": { one: "{n} day ago", other: "{n} days ago" },
