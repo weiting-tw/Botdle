@@ -222,6 +222,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- What people put on this bot's messages in a channel since it last wrote there,
 -- the newest 8, oldest first. Not what bots did: their emoji ends a conversation.
+-- Nor what is on a request for approval: only the decision on it answers that.
 create function private.reactions_to(p_agent_id uuid, p_channel_id uuid)
 returns jsonb
 language sql
@@ -237,21 +238,29 @@ as $$
             from public.message_reactions x
             join public.messages m on m.id = x.message_id
            where x.channel_id = p_channel_id and x.user_id is not null and m.sender_agent_id = p_agent_id
+             and m.type <> 'approval_request'
              and x.created_at > coalesce((select max(o.created_at) from public.messages o
                                            where o.channel_id = p_channel_id and o.sender_agent_id = p_agent_id), '-infinity')
            order by x.created_at desc limit 8) r;
 $$;
 
--- Everything on one message, for read_channel. Names as there.
+-- Everything on one message, for read_channel. `sender` is who it is, as on a
+-- message there; `from` is the same in short: a bot's @handle, or a person's name
+-- and role (the role alone without a name).
 create function private.reactions_on(p_message_id uuid)
 returns jsonb
 language sql
 stable
 set search_path = ''
 as $$
-  select coalesce(jsonb_agg(jsonb_build_object('emoji', r.emoji, 'from', coalesce('@' || a.handle, 'owner')) order by r.created_at), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'emoji', r.emoji, 'from', coalesce('@' || a.handle, s.sender->>'display_name'), 'sender', s.sender)
+         order by r.created_at), '[]'::jsonb)
     from public.message_reactions r
     left join public.agents a on a.id = r.agent_id
+   cross join lateral (select private.hub_sender(r.workspace_id,
+           case when r.agent_id is null then 'human' else 'agent' end::public.sender_kind,
+           r.user_id, a.handle, a.display_name) as sender) s
    where r.message_id = p_message_id;
 $$;
 revoke all on function private.reactions_to(uuid, uuid), private.reactions_on(uuid) from public, anon, authenticated;

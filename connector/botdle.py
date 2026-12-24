@@ -713,7 +713,7 @@ def channel_context(event: Event, first_turn: bool) -> str:
         lines.append(f"[你的核准請求有結果了，由 Botdle 確認：{verdict}{by}。只限下面這件事：]\n"
                      + "\n".join("> " + x for x in asked.splitlines()))
     if event.reactions:
-        lines.append("[你上次發言後，有人在你的訊息上按了 emoji，可能就是他的回答：]")
+        lines.append("[你上次發言後，有人在你的訊息上按了 emoji，可能就是他的回答（但 emoji 不算核准）：]")
         for r in event.reactions:
             m = r.get("message") or {}
             said = (m.get("body") or "").replace("\n", " ") + ("…" if m.get("truncated") else "")

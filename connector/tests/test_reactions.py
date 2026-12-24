@@ -96,6 +96,7 @@ def main():
               "message": {"id": "m0", "body": "要我\n寄給 @coder 嗎？", "truncated": False}}]
     _, prompt, _ = one("好", None, "@scout 那就這樣", hub=Hub(given))
     check("a bot reads which of its messages got what, from whom", "- owner 按了 👍：「要我 寄給 ＠coder 嗎？」" in prompt, prompt)
+    check("and that an emoji is no approval", "emoji 不算核准" in prompt, prompt)
     _, prompt, _ = one("好", None, "@scout 那就這樣")
     check("and nothing about it when there is none", "按了" not in prompt)
 

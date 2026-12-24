@@ -43,7 +43,7 @@ do $test$
 declare
   u uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid(); out_ uuid := gen_random_uuid();
   ws uuid; gen uuid; priv uuid; t_ann text; t_bob text;
-  m uuid; q uuid; secret uuid; bm uuid; r jsonb; x text; n int; n2 int; at_ timestamptz;
+  m uuid; q uuid; secret uuid; bm uuid; card uuid; a jsonb; r jsonb; x text; n int; n2 int; at_ timestamptz;
   checks int := 0; failures text[] := '{}';
 begin
   insert into auth.users (id, email, aud, role)
@@ -155,6 +155,46 @@ begin
   -- a deleted message takes its reactions along
   delete from public.messages where id = bm;
   checks := checks + 1; if exists (select 1 from public.message_reactions where message_id = bm) then failures := failures || 'gone with the message'::text; end if;
+
+  -- a request for approval: no emoji decides it, and its bot is told of none
+  update public.workspace_members set display_name = 'Amy' where workspace_id = ws and user_id = u2;
+  bm := (public.hub_send_message(t_ann, gen, 'Which one?', 'r3', null, 'text')->>'message_id')::uuid;
+  a := public.hub_request_approval(t_ann, null, gen, null, 'Delete the old site', null, null, null);
+  card := (a->>'message_id')::uuid;
+  update public.messages set created_at = now() - interval '1 hour' where channel_id = gen;
+  update public.messages set created_at = now() - interval '10 minutes' where id in (bm, card);
+  perform pg_temp.react(u, bm, '❤️');
+  update public.message_reactions set created_at = now() - interval '2 minutes' where message_id = bm;
+  -- Newer than the one above, and more of them than hub_poll hands over.
+  perform pg_temp.react(u, card, e) from unnest(array['👍', '✅', '👌', '🎉', '👀', '🙏', '😂', '❤️']) e;
+  perform pg_temp.react(u2, card, '👍');
+  insert into public.message_reactions (message_id, emoji, agent_id)
+  select card, '👌', id from public.agents where workspace_id = ws and handle = 'bob';
+  update public.message_reactions set created_at = now() - interval '1 minute' where message_id = card;
+  m := pg_temp.say(ws, gen, u, '@ann may you?');
+  select e->'reactions' into r from jsonb_array_elements(public.hub_poll(t_ann, 0, 50, true)->'events') e where e->'message'->>'id' = m::text;
+  checks := checks + 1; if (select array_agg((e->'message'->>'id') || ' ' || (e->>'emoji')) from jsonb_array_elements(r) e) is distinct from array[bm || ' ❤️']
+    then failures := failures || format('nothing from a request, and it crowds out nothing: %s', r); end if;
+  checks := checks + 1; if (select status from public.approvals where id = (a->>'approval_id')::uuid) is distinct from 'pending' then failures := failures || 'a thumbs-up approves nothing'::text; end if;
+
+  -- read_channel shows them all, and who is who. As the mcp function calls it.
+  perform pg_temp.say(ws, gen, u2, 'hi from Amy');
+  perform public.hub_send_message(t_bob, gen, 'hi from bob', 'r4', null, 'text');
+  set local role service_role;
+  r := public.hub_bot_read(t_ann, gen, 50);
+  reset role;
+  -- Each emoji of 👍 and 👌 on the card: its giver's `from`, and whether `sender` is the one on their messages.
+  select jsonb_agg(jsonb_build_array(g->>'emoji', g->>'from', g->'sender'->>'kind', g->'sender'->>'role', g->'sender'->>'agent_handle',
+           g->'sender' = (select o->'sender' from jsonb_array_elements(r) o where o->>'text' = t.said limit 1)) order by g->>'from', g->>'emoji')
+    into r
+    from jsonb_array_elements(r) e, jsonb_array_elements(e->'reactions') g
+    join (values ('owner', '@ann may you?'), ('Amy（member）', 'hi from Amy'), ('@bob', 'hi from bob')) t(who, said) on t.who = g->>'from'
+   where e->>'id' = card::text and g->>'emoji' in ('👍', '👌');
+  checks := checks + 1; if r is distinct from jsonb_build_array(
+      '["👌", "@bob", "agent", null, "bob", true]'::jsonb, '["👍", "Amy（member）", "human", "member", null, true]'::jsonb,
+      '["👌", "owner", "human", "owner", null, true]'::jsonb, '["👍", "owner", "human", "owner", null, true]'::jsonb)
+    then failures := failures || format('read_channel says who gave each: %s', r); end if;
+  delete from public.message_reactions where channel_id = gen;
 
   -- with message text encrypted
   perform private.message_key_use((select key_id from private.message_key_new()));

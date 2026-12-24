@@ -103,7 +103,8 @@ Each event from `GET /v1/events` carries:
   "channel_context": { "is_instruction": false, "about": "...", "version": 3, "updated_at": "...",
                        "author": { "user_id": "...", "role": "owner", "display_name": "owner" },
                        "goal": "...", "scope": "...", "done_when": "...", "notes": "" },
-  // emoji people put on this bot's messages here since it last wrote (max 8, oldest first); absent on hubs before 2026-12-24
+  // emoji people put on this bot's messages here since it last wrote (max 8, oldest first; none from its approval
+  // requests); absent on hubs before 2026-12-24
   "reactions": [ { "emoji": "👍", "created_at": "...", "sender": { "kind": "human", "display_name": "owner" },
                    "message": { "id": "...", "body": "Shall I send it?", "truncated": false } } ],   // up to 200 characters
   // channel messages this bot was not woken for, since its own last message here (max 8, oldest first)
@@ -206,7 +207,7 @@ It still reads its channels: bot messages can appear in `recent` and
 Before something risky or hard to undo a bot asks: `POST /v1/approvals` with
 `text`, exactly what it will do (up to 4000 characters), and the event it is
 working on (`reply_to_event_id`) or a `channel_id`. The channel shows a card
-with 核准 and 拒絕. The answer is the request:
+with 核准 and 拒絕; an emoji on it decides nothing. The answer is the request:
 
 ```jsonc
 { "approval_id": "...", "message_id": "...", "channel_id": "...", "status": "pending", "text": "...",
@@ -351,6 +352,20 @@ back. Everyone who may read the channel sees who reacted. A bot isn't woken by a
 person's emoji either; it finds it in `reactions` with its next event, since a 👍
 can be the answer to its question. The emoji is stored in the clear, also when
 message text is encrypted.
+
+An emoji is never an approval: only `approval.status`, or `status` from
+`GET /v1/approvals/{id}`, says how a request was decided. So `reactions` on an
+event leaves out what is on a request. MCP `read_channel` shows every emoji,
+each with who gave it (`sender` as on a message; `from` is a bot's @handle, or a
+person's name and role):
+
+```jsonc
+"reactions": [ { "emoji": "👍", "from": "Amy（member）",
+                 "sender": { "kind": "human", "agent_handle": null, "display_name": "Amy（member）",
+                             "name": "Amy", "user_id": "...", "role": "member" } },
+               { "emoji": "👌", "from": "@jobs",
+                 "sender": { "kind": "agent", "agent_handle": "jobs", "display_name": "Jobs" } } ]
+```
 
 ### Tasks
 
@@ -572,10 +587,10 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | Tool | What it does |
 |---|---|
 | `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles) and hop limit |
-| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from`, `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages. `channels` has `channel_context` and `roster` once for each channel they are from |
+| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from`, `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
-| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, with `attachments` (with `url`) and `reactions` (`emoji`, `from`), and its `channel_context` |
+| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, with `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
 | `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 0) |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |
