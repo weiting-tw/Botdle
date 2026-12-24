@@ -95,14 +95,25 @@ async function still(shot, all) {
 // The step runs in a page that is watched: what it looks like after every
 // change, and every animation that it starts itself. From that the moment t is
 // put together again, in as many copies as there are pictures.
+const PARTS = "#sidebar > *, #channel-head > *, #messages > li, #composer > *, body > dialog, #loading, #login";
+// The page as text. What the picture doesn't show keeps its height and nothing else.
+function slim(d, shown) {
+  const copy = d.documentElement.cloneNode(true), there = d.querySelectorAll(PARTS);
+  copy.querySelectorAll(PARTS).forEach((n, i) => {
+    if (!shown || there[i].contains(shown)) return;
+    if (n.matches("dialog, section")) return n.remove();
+    n.style.cssText += `;box-sizing:border-box;height:${there[i].getBoundingClientRect().height}px`; n.replaceChildren();
+  });
+  for (const n of copy.querySelectorAll("script, #frozen")) n.remove();
+  return copy.outerHTML;
+}
 async function watch(strip) {
   const f = frame(layer(), W, H, "");
   await load(f, strip);
   const w = f.contentWindow, d = f.contentDocument, looks = [], moves = [];
   let start = null, n = 0;
   const now = () => { const t = performance.now(); start ??= t; return t - start; };
-  const look = () => looks.push({ at: now(), scroll: d.querySelector("#messages").scrollTop,
-    html: d.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style id="frozen">.*?<\/style>/, "") });
+  const look = () => looks.push({ at: now(), scroll: d.querySelector("#messages").scrollTop, html: slim(d, d.querySelector(strip.of)) });
   if (strip.go) {
     const animate = w.Element.prototype.animate;
     w.Element.prototype.animate = function (steps, how) { this.dataset.k ??= ++n; moves.push({ k: this.dataset.k, steps, how, at: now() }); return animate.call(this, steps, how); };
@@ -116,43 +127,44 @@ async function watch(strip) {
   const r = d.querySelector(strip.of).getBoundingClientRect(), [l, t, right, b] = strip.pad;
   const x = Math.max(0, Math.floor(r.left - l)), y = Math.max(0, Math.floor(r.top - t));
   f.parentNode.remove();
-  return { looks, moves, box: [x, y, Math.min(W, Math.ceil(r.right + right)) - x, Math.min(H, Math.ceil(r.bottom + b)) - y] };
+  return { s: strip, looks, moves, box: [x, y, Math.min(W, Math.ceil(r.right + right)) - x, Math.min(H, Math.ceil(r.bottom + b)) - y] };
 }
 // Side by side, as many as fit, then the next row, then the next sheet.
 const sheets = [];
 const pen = { x: 0, y: 0, high: 0 };
 function room(w, h) {
   if (pen.x + w > SHEET[0]) Object.assign(pen, { x: 0, y: pen.y + pen.high, high: 0 });
-  if (!sheets.length || pen.y + Math.max(h, pen.high) > SHEET[1]) { sheets.push(layer()); Object.assign(pen, { x: 0, y: 0, high: 0 }); }
+  if (!sheets.length || pen.y + Math.max(h, pen.high) > SHEET[1]) { sheets.push([]); Object.assign(pen, { x: 0, y: 0, high: 0 }); }
   const at = [sheets.length - 1, pen.x, pen.y];
   pen.x += w; pen.high = Math.max(pen.high, h);
   return at;
 }
-async function strip(s) {
-  const { looks, moves, box: [x, y, w, h] } = await watch(s);
+function lay({ s, looks, moves, box: [x, y, w, h] }) {
   const runs = [], count = Math.round((s.ms * s.fps) / 1000);
   for (let i = 0; i < count; i++) {
-    const t = s.from + (i * 1000) / s.fps, [sheet, px, py] = room(w * Z, h * Z), last = runs.at(-1);
+    const [sheet, px, py] = room(w * Z, h * Z), last = runs.at(-1);
     if (last && last[0] === sheet && last[2] === py) last[3]++; else runs.push([sheet, px, py, 1]);
-    const f = frame(sheets[sheet], W, H, `left:${px - x * Z}px;top:${py - y * Z}px;transform:scale(${Z});clip-path:inset(${y}px ${W - x - w}px ${H - y - h}px ${x}px)`);
-    const look = looks.findLast((l) => l.at <= t + 1) ?? looks[0], d = fill(f, look.html);
-    for (const g of d.querySelectorAll("dialog[open]")) { g.open = false; g.showModal(); }
-    f.after = async () => {
-      d.querySelector("#messages").scrollTop = look.scroll;
-      for (const m of moves) {
-        if (m.at > t + 1) continue;
-        const a = d.querySelector(`[data-k="${m.k}"]`)?.animate(m.steps, m.how);
-        if (a) { a.pause(); a.currentTime = t - m.at; }
-      }
-      for (const a of d.getAnimations()) {
-        if (!a.animationName) continue;
-        const endless = a.effect.getTiming().iterations === Infinity;
-        if (!endless && a.animationName !== "tumble") { a.finish(); continue; }
-        a.pause(); a.currentTime = endless ? 9600 + t : t;
-      }
-    };
+    sheets[sheet].push({ t: s.from + (i * 1000) / s.fps, looks, moves,
+      css: `left:${px - x * Z}px;top:${py - y * Z}px;transform:scale(${Z});clip-path:inset(${y}px ${W - x - w}px ${H - y - h}px ${x}px)` });
   }
   metrics[s.name] = { on: s.on, box: [x, y, w, h], from: s.from, fps: s.fps, count, loop: !!s.loop, hold: s.hold ?? null, runs };
+}
+async function draw(into, { t, looks, moves, css }) {
+  const f = frame(into, W, H, css), look = looks.findLast((l) => l.at <= t + 1) ?? looks[0], d = fill(f, look.html);
+  for (const g of d.querySelectorAll("dialog[open]")) { g.open = false; g.showModal(); }
+  await styled(f);
+  d.querySelector("#messages").scrollTop = look.scroll;
+  for (const m of moves) {
+    if (m.at > t + 1) continue;
+    const a = d.querySelector(`[data-k="${m.k}"]`)?.animate(m.steps, m.how);
+    if (a) { a.pause(); a.currentTime = t - m.at; }
+  }
+  for (const a of d.getAnimations()) {
+    if (!a.animationName) continue;
+    const endless = a.effect.getTiming().iterations === Infinity;
+    if (!endless && a.animationName !== "tumble") { a.finish(); continue; }
+    a.pause(); a.currentTime = endless ? 9600 + t : t;
+  }
 }
 async function styled(f) {
   const d = f.contentDocument;
@@ -163,26 +175,36 @@ async function styled(f) {
 // ---- which one is seen ----
 const wanted = () => Number(location.hash.slice(1) || 0);
 let names = [];
-function show(i) {
+// A sheet is drawn just before it is needed and taken away after it: all at once are too many.
+const drawn = new Map();
+const ready = (i) => {
+  if (part !== "strips" || i >= names.length) return null;
+  if (!drawn.has(i)) { const all = stills[i]; drawn.set(i, Promise.all(sheets[i].map((c) => draw(all, c))).then(() => wait(150))); }
+  return drawn.get(i);
+};
+async function show(i) {
+  document.title = `drawing ${i}`;
+  await ready(i);
+  if (i !== wanted()) return;
   stills.forEach((s, k) => { s.style.visibility = k === i ? "visible" : "hidden"; });
   if (i >= names.length && !document.getElementById("metrics")) { const p = document.createElement("pre"); p.id = "metrics"; p.textContent = JSON.stringify(metrics); document.body.append(p); }
+  await wait(50);
   document.title = i < names.length ? `ready ${i} ${names[i]} of ${names.length}` : "metrics";
+  for (const k of drawn.keys()) if (k < i) { stills[k].replaceChildren(); drawn.delete(k); }
+  ready(i + 1);
 }
 addEventListener("hashchange", () => show(wanted()));
 if (ask.has("step")) addEventListener("resize", () => { location.hash = wanted() + 1; });
 document.title = "loading";
 if (part === "strips") {
-  for (const s of STRIPS) await strip(s);
-  const all = sheets.flatMap((s) => [...s.children]);
-  await Promise.all(all.map(styled));
-  for (const f of all) await f.after();
-  await wait(300);
-  stills.push(...sheets); names = sheets.map((_, i) => `strip${i}`);
+  const seen = [];
+  for (let i = 0; i < STRIPS.length; i += 2) seen.push(...await Promise.all(STRIPS.slice(i, i + 2).map(watch)));
+  seen.forEach(lay);
+  stills.push(...sheets.map(layer)); names = sheets.map((_, i) => `strip${i}`);
 } else {
   const layers = SHOTS.map(layer);
   for (let i = 0; i < SHOTS.length; i += 3) await Promise.all(SHOTS.slice(i, i + 3).map((s, k) => still(s, layers[i + k])));
   stills.push(...layers); names = SHOTS.map((s) => s.name);
 }
-document.body.ariaBusy = "false";
 show(wanted());
 </script>

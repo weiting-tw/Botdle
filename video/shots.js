@@ -62,6 +62,6 @@ export const STRIPS = [
   { ...roll, name: "roll-die", of: ".die", ms: 540, fps: 30, pad: [10, 14, 10, 8] },
   ...news.map((n) => ({ name: `hop-${n.name}`, on: n.on, data: n.data, do: [["set", { data: n.data + 1 }]], go: ["refresh"], of: `#messages li[data-id="${n.id}"] .avatar .face`,
     from: 330, ms: 900, fps: 30, hold: 2200, pad: [6, 12, 4, 4] })),
-  ...work.map((w) => ({ name: `think-${w.name}`, on: w.on, data: w.data, of: ".typing-faces", from: 0, ms: 3200, fps: 15, loop: true, pad: [6, 8, 2, 2] })),
-  ...work.map((w) => ({ name: `dots-${w.name}`, on: w.on, data: w.data, of: ".typing .dots", from: 0, ms: 1200, fps: 30, loop: true, pad: [0, 0, 0, 0] })),
+  ...work.map((w) => ({ name: `think-${w.name}`, on: w.on, data: w.data, of: ".typing-faces", from: 0, ms: 3200, fps: 10, loop: true, pad: [6, 8, 2, 2] })),
+  ...work.map((w) => ({ name: `dots-${w.name}`, on: w.on, data: w.data, of: ".typing .dots", from: 0, ms: 1200, fps: 20, loop: true, pad: [0, 0, 0, 0] })),
 ];
