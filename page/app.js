@@ -717,7 +717,7 @@ async function pickIcon(a, state, file) {
 }
 async function dropIcon(a, state) {
   const yes = t(state.allowed ? "icon.builtin" : "icon.delete");
-  if (!await ask(t("icon.drop.ask"), t("icon.drop.text"), yes)) return;
+  if (!await ask(t(state.allowed ? "icon.drop.ask" : "icon.delete.ask"), t("icon.drop.text"), yes)) return;
   try {
     await hub(`/owner/agents/${a.id}/icon`, { image: null });
     iconSet(a, null, t("icon.removed", { handle: a.handle }));

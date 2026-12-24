@@ -257,6 +257,7 @@ export default {
     "icon.help": "PNG、JPEG、WebP 或 GIF，25 MB 以內，會動的圖只留第一格。圖片先在你的裝置上裁成小正方形才上傳，原圖、檔名和拍攝地點都不會傳出去。工作區裡的人都會看到新圖示。",
     "icon.builtin": "換回內建圖示",
     "icon.delete": "刪除圖片",
+    "icon.delete.ask": "刪除之前上傳的圖片？",
     "icon.drop.ask": "換回內建圖示？",
     "icon.drop.text": "上傳的圖片會刪除。想再用的話，要重新上傳。",
     "icon.plan.yours": "自己的圖示是 {name} 方案的功能。換到 {name} 後就能上傳。",

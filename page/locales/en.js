@@ -257,6 +257,7 @@ export default {
     "icon.help": "PNG, JPEG, WebP or GIF, up to 25 MB; of a moving picture only the first frame is used. It is cut to a small square on your device before it is uploaded: the original, its file name and where it was taken are not sent. Everyone in the workspace sees the new picture.",
     "icon.builtin": "Back to the built-in face",
     "icon.delete": "Delete the picture",
+    "icon.delete.ask": "Delete the picture uploaded before?",
     "icon.drop.ask": "Back to the built-in face?",
     "icon.drop.text": "The uploaded picture is deleted. To use it again you would have to upload it again.",
     "icon.plan.yours": "Your own pictures are part of the {name} plan. On {name} you can upload one here.",
