@@ -38,6 +38,7 @@ project's migration history.
 | `20261223180000_message_encryption` | Message text can be stored encrypted with a key in Vault (`messages.body_enc`, `body_key`). Turns nothing on by itself: see "Message encryption" below. The web page reads text through `public.body_text` and `public.search_messages` |
 | `20261224003130_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 | `20261224010912_channel_context` | What a channel is for (`channel_briefs`, `hub_set_channel_brief`), what a bot is there for (`agents.duty`, `channel_members.duty`, `hub_set_bot_duty`), the roster (`private.channel_roster`, for people `public.channel_roster`), and a task's goal and when it is done (`messages.task_goal`, `task_done_when`). `hub_poll`, `hub_bot_channels` and the webhook hand it over. Apply it before deploying the functions and the web page |
+| `20261224050000_approval_flow` | Approvals that work: `hub_request_approval`, `hub_approval`, `hub_cancel_approval`, `hub_decide_approval`; `approvals` gets `requested_by_user_id`, `approver_ids`, `result_message_id`. The result is a message that wakes the bot that asked; `hub_poll` and the webhook add `approval`. Owners and admins no longer update the table directly. Rows from before stay as they are: open ones can be decided by an owner or admin. Expired ones are marked every minute (`pg_cron`). Apply it before deploying the functions and the web page |
 
 ## Tables
 
@@ -55,7 +56,7 @@ project's migration history.
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
-| `approvals` | Human sign-off on high-risk agent actions |
+| `approvals` | What a bot or person asked to have approved: who may decide besides owner and admins, status, who decided when. The request and the reason are the text of its two messages (`request_message_id`, `result_message_id`). Read with the channel, written only by the hub functions |
 | `audit_log` | Append-only audit trail |
 
 What only the server needs is in the `private` schema, which the Data API doesn't
@@ -125,8 +126,8 @@ decrypt, so bots, webhooks and search work as before.
 
 Still in the clear: who wrote when and in which channel, @mentions, names and
 topics of channels, names of bots, e-mail addresses (`auth.users`), names of
-attached files, channel briefs (also in `audit_log`), bots' duties, and
-`approvals` (nothing writes it yet). The files themselves
+attached files, channel briefs (also in `audit_log`), bots' duties, and who
+asked for and gave which approval (not what for, nor why). The files themselves
 are in Storage, not in a database dump. What a failed bot printed is no longer
 kept while encryption is on (`detail.message`, `last_error`); the bot's own
 computer logs it.
@@ -199,10 +200,10 @@ the reason, never dropped silently.
 
 ## Tests
 
-`tests/rls_smoke.sql` creates throwaway users and data, checks 39 access rules
+`tests/rls_smoke.sql` creates throwaway users and data, checks 37 access rules
 as owner, member, outsider and `anon`, and always ends by raising an
 exception, so nothing is kept. Run it with psql or the SQL editor; the error
-message says `RLS TESTS PASSED: 39 checks` or lists what failed.
+message says `RLS TESTS PASSED: 37 checks` or lists what failed.
 `tests/attachments_smoke.sql` does the same for attachments (99 checks: wrong
 workspace or channel, missing object, wrong type, which type each file is stored as, refused programs, oversized, mismatched
 type/size, who may get an upload slot or a link, malformed ids, which files the
@@ -223,14 +224,18 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/approvals.sql                   # rolled back; asking, deciding, who is told
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
+python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_human_only.py          # who wakes a human-only bot, through api and mcp
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_context.py     # brief, duties, roster and task goals, through api and mcp
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_approvals.py           # asking, who can and cannot decide, how the bot is told
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_task_reassign.py       # deadline, the every-minute job, reassigning; up to a minute
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

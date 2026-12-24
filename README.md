@@ -478,7 +478,7 @@ The connector is the hook. Two ways:
   top of `connector/botdle.py` (`event.text`, `event.channel`,
   `event.session_id`, `event.bots`, `event.recent`, `event.channel_context`, `event.can_wake_bots`,
   `botdle.channel_context(event, first_turn)`, `ctx.set_session(...)`,
-  `ctx.task("editor", "…")`,
+  `ctx.task("editor", "…")`, `ctx.request_approval("…")` and `event.approval`,
   `ctx.fail("model_auth_failed")`, `event.attachments`,
   `ctx.download_attachments()`, `ctx.attach(path)`).
 
@@ -570,17 +570,18 @@ python3 connector/tests/test_claude.py                    # 31 checks, offline (
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
+python3 connector/tests/test_approvals.py                 # 11 checks, offline (asking for approval, being told; older connector)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reply-search.test.mjs                                      # 134 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
-node display.test.mjs                                           # 31 checks: reading steps, answering approvals, send button, handles
+node display.test.mjs                                           # 30 checks: reading steps, deciding approvals, send button, handles
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 50 checks: bots joining, going quiet, waiting messages, lost connection
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
