@@ -286,6 +286,11 @@ REFUSED = {"js": set(), "py": set()}  # every code each module gave in this run
 REPLY_TIMEOUT = 60
 
 
+def more_than_code(reply):
+    """What the error of a refusal carries besides its code: other errors, or data."""
+    return {k: v for k, v in reply["carries"].items() if k != "trace" and v not in (reply["error"], "E2EError")}
+
+
 class Refused(Exception):
     """The module refused, with this code."""
 
@@ -346,7 +351,7 @@ class Worker:
         if "error" in reply:
             code = reply["error"]
             assert code in CODES, "%s gave a code that section 7 does not have: %s" % (self.lang, code)
-            assert len(reply["message"]) < 200, "a refusal must not carry data"
+            assert not more_than_code(reply), "%s: %s" % (self.lang, more_than_code(reply))
             REFUSED[self.lang].add(code)
             raise Refused(code)
         return reply["ok"]

@@ -49,13 +49,14 @@ const ANCHOR = ["channel", "epoch", "grant"];
 const SAVED = ["v", "ref", "anchor", "pins", "epochs", "pending", "fork", "removed", "seen"];
 
 export class E2EError extends Error {
-  constructor(code, options) {
-    super(code, options);
+  constructor(code) {
+    super(code);
     this.name = "E2EError";
     this.code = code;
   }
 }
-const fail = (code, cause) => { throw new E2EError(code, { cause }); };
+// Never with the error it came from: that of JSON.parse() quotes what was decrypted.
+const fail = (code) => { throw new E2EError(code); };
 const need = (ok) => { if (!ok) fail("malformed"); };
 
 // Waits for the browser's crypto. An error with one of these names means that the
@@ -64,7 +65,7 @@ async function attempt(promise, names, code) {
   try {
     return await promise;
   } catch (e) {
-    if (names.includes(e?.name)) fail(code, e);
+    if (names.includes(e?.name)) fail(code);
     throw e;
   }
 }
@@ -195,7 +196,7 @@ function parseJson(bytes) {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     checkDepth(text);
     return { text, value: JSON.parse(text) };
-  } catch (e) { fail("malformed", e); }
+  } catch { fail("malformed"); }
 }
 
 // An object with only one way to write it. check() makes sure of the fields and
@@ -259,7 +260,7 @@ async function hpkeOpen(identity, info, sealed) {
     return await suite.Open(pair, sealed.subarray(0, POINT), sealed.subarray(POINT), { info });
   } catch (e) {
     const refused = e instanceof HPKE.OpenError || e instanceof HPKE.DecapError;
-    if (refused && ["OperationError", "DataError"].includes(e.cause?.name)) fail("unwrap_failed", e);
+    if (refused && ["OperationError", "DataError"].includes(e.cause?.name)) fail("unwrap_failed");
     throw e;
   }
 }
@@ -418,7 +419,7 @@ export async function restoreBackup(id, code, backup) {
   try {
     return { identity: await importIdentity({ id, kind: "person", device: null }, secret), secret };
   } catch (e) {
-    if (e.code === "bad_key") fail("recovery_failed", e);
+    if (e.code === "bad_key") fail("recovery_failed");
     throw e;
   }
 }
@@ -515,7 +516,7 @@ export async function encodeChannelCode(anchor) {
 function channelCodeBytes(text) {
   try {
     return unb64Exact(text, CODE_DATA + 4);
-  } catch (e) { fail("bad_channel_code", e); }
+  } catch { fail("bad_channel_code"); }
 }
 
 export async function decodeChannelCode(text) {

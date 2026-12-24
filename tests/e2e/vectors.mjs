@@ -40,7 +40,8 @@ export async function runVectors(file, official) {
         args.secret = await secretOf(person, { ...file.known.people[person].contact, ...changed })
       }
       const got = await run(step.op, args)
-      const fine = 'error' in step ? got.error === step.error : 'ok' in got && (!('ok' in step) || same(got.ok, step.ok))
+      const bare = Object.entries(got.carries ?? {}).every(([k, v]) => k === 'trace' || v === got.error || v === 'E2EError')
+      const fine = 'error' in step ? got.error === step.error && bare : 'ok' in got && (!('ok' in step) || same(got.ok, step.ok))
       if (!fine) wrong.push(`${name}, step ${i} ${step.name ?? step.op}: ${got.error ?? got.crash ?? 'another answer'}`)
       steps++
     }

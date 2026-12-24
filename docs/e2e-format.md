@@ -365,3 +365,16 @@ s  = 寄件者的 sig 簽 framed("…/message-sig", 標頭 byte, n, ct)
 `malformed`、`unsupported_version`、`unsupported_type`、`unsupported_files`、`too_large`、`bad_key`、`bad_recovery_code`、`recovery_failed`、`bad_channel_code`、`rollback`、`forked`、`removed`、`wrong_channel`、`no_anchor`、`anchor_mismatch`、`fork`、`other_roster`、`epoch_gap`、`issuer_not_in_roster`、`bot_cannot_issue`、`not_allowed`、`bad_signature`、`prev_mismatch`、`fingerprint_mismatch`、`own_key_mismatch`、`no_wrap`、`unwrap_failed`、`key_id_mismatch`、`not_verified`、`grant_pending`、`not_in_roster`、`wrong_history`、`unknown_epoch`、`no_epoch`、`grant_mismatch`、`sender_not_in_roster`、`row_mismatch`、`decrypt_failed`、`stale_epoch`、`not_addressed`、`human_only`、`too_old`、`from_future`、`replay`、`mention_not_in_roster`。
 
 代碼是介面的一部分：兩種語言對同一份輸入要給同一個代碼。只有這些代碼可以回報給伺服器，不要附上內容。
+
+模組丟出的 `E2EError` 只有代碼，不附上原始錯誤（JavaScript 的 `cause`、Python 的 `__cause__` 和 `__context__`），因為 JSON 解析器的錯誤會引用一小段解密後的文字。
+
+## 8. 接到功能時要做
+
+模組還沒有接上任何頁面或連線程式。接的時候要做到這三點：
+
+1. **停止發言由呼叫端做。** 除了頻道已經停用（`forked`）或自己已被移除（`removed`），模組只拒絕收到的那一份，`seal()` 照樣能用。下面三種情況，網頁和 bot 都要自己停止在那個頻道發言，而且**每一種都要寫成測試**：
+   - 收到 `other_roster`（3.3 節）。
+   - 最新一期的訊息收到 `grant_mismatch`（4.5 節第 5 步）。
+   - 伺服器說有新名單，但裝置收不下，不論原因（1.4 節）。
+2. **連線程式的錯誤回報不能記錄區域變數。** 錯誤本身沒有內容，但發生錯誤時，函式的變數裡有明文和金鑰。Sentry 這類工具預設會一起送出，所以要關掉這項功能，或不用這類工具。
+3. **`cryptography` 怎麼安裝和更新，還沒決定。** 連線程式現在不用裝任何套件，加密版需要 `cryptography` 48 以上。安裝程式和自動更新（#130）要怎麼帶這個套件，要在連線程式接上之前決定。

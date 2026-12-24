@@ -21,6 +21,21 @@ def plain(opened):
             "stale": opened["stale"], "verified": opened["verified"]}
 
 
+def carried(error, path=""):
+    """Everything a program that records errors can find in one, also in the errors it came from."""
+    found = {path + "name": type(error).__name__, path + "message": str(error)}
+    for i, value in enumerate(error.args):
+        found["%sargs.%d" % (path, i)] = str(value)
+    for name, value in vars(error).items():
+        found[path + name] = str(value)
+    for name in ("__cause__", "__context__"):
+        if getattr(error, name) is not None:
+            found.update(carried(getattr(error, name), path + name + "."))
+    if not path:
+        found["trace"] = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+    return found
+
+
 class Worker:
     me = channel = None
 
@@ -160,7 +175,7 @@ class Worker:
         try:
             return {"ok": getattr(self, op)(**args)}
         except e2e.E2EError as e:
-            return {"error": e.code, "message": str(e)}
+            return {"error": e.code, "carries": carried(e)}
         except Exception:
             return {"crash": traceback.format_exc()}
 

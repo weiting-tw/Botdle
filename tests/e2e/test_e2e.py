@@ -18,8 +18,8 @@ import time
 import unittest
 
 from kit import (AESGCM, CODES, DAY, HERE, REFUSED, SENT, SENT_MS, SUITE, Actor, Refused, Worker, b64, canon,
-                 channel_code, fingerprint, framed, hpke_seal, pad, pair_of, public_key, ref_of, safety_number, sha256, uid,
-                 unb64, wrap)
+                 channel_code, fingerprint, framed, hpke_seal, more_than_code, pad, pair_of, public_key, ref_of,
+                 safety_number, sha256, uid, unb64, wrap)
 import base64
 
 atexit.register(Worker.close_all)
@@ -432,6 +432,84 @@ class Rules(Receiver):
         for name, change in other_spellings().items():
             no("malformed", "content: " + name, bob.recovery(raw=change)[1])
         pair.ok("restore", id=bob.id, code=code, backup=dict(reversed(list(backup.items()))))
+
+    # ==== 7 a refusal is a code and nothing else ====
+
+    def test_refusals_show_no_secret(self):
+        """Somebody who is allowed to write can send content that is signed, encrypted and broken. The error may end up
+        in a log, so nothing of the content may be in it: not in the message, the errors it came from or the trace."""
+        pair, bob = self.room(self.bob), self.bob
+        grant, code = self.g[1], bob.recovery()[0]
+        text = "qzxv-7413-wkjp-9026-hbnf"
+        body = canon({"text": text, "task": None, "files": []})
+        state = {**self.STATE, "pins": [{"ref": self.alice.ref, "fingerprint": self.alice.fp}]}
+        d = {use: bob.secret[use]["d"] for use in ("enc", "sig")}
+        key = b64(grant.key)
+        secrets = {"text": text, "fingerprint": self.alice.fp, "enc": d["enc"], "sig": d["sig"], "channel key": key, "recovery code": code}
+        needles = {name: unb64(x) if len(x) == 43 else x.encode() for name, x in secrets.items()}
+        needles["recovery bytes"] = base64.b32decode(code.replace("-", ""))
+
+        def quiet(name, op, /, **args):
+            for w in pair.workers:
+                with self.subTest(name, lang=w.lang):
+                    reply = w.reply(op, args)
+                    self.assertIn("error", reply)
+                    self.assertGreater(len(reply["carries"]["trace"]), 50)
+                    self.assertEqual(find_leaks(reply, needles), set())
+                    shown = json.dumps(reply, ensure_ascii=False)
+                    # Parsers quote about ten characters around the place they stopped at.
+                    self.assertEqual([n for n, x in secrets.items() if any(x[i:i + 6] in shown for i in range(len(x) - 5))], [])
+                    self.assertEqual(more_than_code(reply), {})
+
+        def broken(secret):
+            """Edits that stop a parser in the middle of this secret, right before it and right after it."""
+            secret = secret.encode()
+            half = len(secret) // 2
+            yield "alone", lambda raw: secret
+            yield "without quotes", lambda raw: raw.replace(b'"' + secret + b'"', secret)
+            yield "cut", lambda raw: raw[:raw.index(secret) + half]
+            yield "text after", lambda raw: raw + secret
+            yield "extra field", lambda raw: raw[:-1] + b',"' + secret + b'":1}'
+            for what, bad in {"quote": b'"', "not UTF-8": b"\xff", "escape": b"\\x", "line end": b"\n", "surrogate": b"\\ud800"}.items():
+                yield what, lambda raw, bad=bad: raw.replace(secret, secret[:half] + bad + secret[half:])
+
+        for name, edit in broken(text):
+            quiet("message, " + name, "open", **self.alice.message(grant, edit(body)))
+            quiet("task, " + name, "handle", now=SENT_MS, **self.alice.message(grant, edit(body), type="task_request"))
+        quiet("message, no padding", "open", **self.alice.message(grant, padded=body.ljust(256)))
+        quiet("message, other key", "open", **self.alice.message(grant, body, key=bytes(32)))
+        quiet("message, text is a list", "open", **self.alice.message(grant, {"text": [text], "task": None, "files": []}))
+        quiet("own message", "seal", fields={"type": "text"}, content={"text": text + "\ud800"})
+        quiet("own message, files", "seal", fields={"type": "text"}, content={"text": text, "files": [text]})
+
+        for name, edit in broken(self.alice.fp):
+            quiet("state, " + name, "open_state", blob=bob.state_blob(state, raw=edit))
+        for use in d:
+            for name, edit in broken(d[use]):
+                quiet("backup, %s, %s" % (use, name), "restore", id=bob.id, code=code, backup=bob.recovery(raw=edit)[1])
+            for name, change in {"pub of another": {"pub": self.eve.secret[use]["pub"]}, "too long": {"d": d[use] + "A"},
+                                 "with =": {"d": d[use] + "="}, "in a list": {"d": [d[use]]}}.items():
+                half = {**bob.secret[use], **change}
+                quiet("backup, %s, %s" % (use, name), "restore", id=bob.id, code=code, backup=bob.recovery(**{use: half})[1])
+                quiet("new backup, %s, %s" % (use, name), "create_backup", id=bob.id, secret={**bob.secret, use: half})
+                quiet("import, %s, %s" % (use, name), "import_identity", id=bob.id, kind="person", device=None, secret={**bob.secret, use: half})
+        for name, wrong in {"cut": code[:-1], "changed": flip(code), "no base32": code + "1", "not ASCII": code + "é",
+                            "surrogate": code + "\ud800", "in a list": [code]}.items():
+            quiet("recovery code, " + name, "restore", id=bob.id, code=wrong, backup=bob.recovery()[1])
+
+        two = self.alice.grant(self.roster, grant, key=grant.key)
+        good = two.wraps[bob.ref]
+        for name, w in {"changed": flip(good, -1), "for another epoch": grant.wraps[bob.ref], "cut": b64(unb64(good)[:-1]), "not locked": key,
+                        "other key": wrap(bob.contact, sha256(two.raw), needles["enc"])}.items():
+            quiet("grant, " + name, "accept", delivery=two.to(bob.ref, w=w))
+        quiet("grant, key_id of another key", "accept",
+              delivery=self.alice.grant(self.roster, grant, key=grant.key, key_id=ZERO).to(bob.ref))
+        pair.ok("join", code=two.code, pins={})
+        pair.accept(two)
+        for name, w in {"changed": flip(good, -1), "cut": b64(unb64(good)[:-1]), "not locked": key}.items():
+            quiet("history, " + name, "accept_history", delivery=grant.to(bob.ref, w=None), history=self.alice.history(grant, bob.contact, w=w))
+        quiet("history, other key", "accept_history", delivery=grant.to(bob.ref, w=None),
+              history=self.alice.history(grant, bob.contact, key=needles["enc"]))
 
     def test_every_backup_is_new(self):
         for w in Pair(self, self.bob).workers:

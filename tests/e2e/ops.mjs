@@ -6,6 +6,20 @@ import * as e2e from '../../web/e2e/e2e.js'
 const hex = (s) => Uint8Array.from(s.match(/../g) ?? [], (x) => parseInt(x, 16))
 const toHex = (bytes) => Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, '0')).join('')
 
+// Where an error was made. The names differ between browsers.
+const PLACE = ['stack', 'line', 'column', 'sourceURL', 'fileName', 'lineNumber', 'columnNumber']
+
+/** Everything a program that records errors can find in one, also in the errors it came from. `trace` is where it was made. */
+export function carried(error, path = '', found = { trace: '' }) {
+  for (const name of new Set(['name', 'message', 'stack', ...Object.getOwnPropertyNames(error)])) {
+    const value = error[name]
+    if (PLACE.includes(name)) found.trace += `${value}\n`
+    else if (value !== null && typeof value === 'object') carried(value, `${path}${name}.`, found)
+    else if (value !== undefined) found[path + name] = String(value)
+  }
+  return found
+}
+
 export function createOps(identity = null) {
   let me = identity
   let channel = null
@@ -118,7 +132,7 @@ export function createOps(identity = null) {
       return { ok: (await ops[op](args)) ?? null }
     } catch (e) {
       return e instanceof e2e.E2EError
-        ? { error: e.code, message: String(e.message) }
+        ? { error: e.code, carries: carried(e) }
         : { crash: `${op}: ${e?.name}: ${e?.message}\n${e?.stack}` }
     }
   }

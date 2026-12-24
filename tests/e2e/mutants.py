@@ -65,7 +65,7 @@ JS = [
     # crypto
     ("test_wrap", 'if (sealed[0] !== 4) fail("unwrap_failed");', ""),
     ("test_grant_roster_rules", '["DataError", "OperationError"], "bad_key");\nconst importEnc', '[], "bad_key");\nconst importEnc'),
-    ("test_only_own_signature_makes_a_state", 'if (refused && ["OperationError", "DataError"].includes(e.cause?.name)) fail("unwrap_failed", e);', ""),
+    ("test_only_own_signature_makes_a_state", 'if (refused && ["OperationError", "DataError"].includes(e.cause?.name)) fail("unwrap_failed");', ""),
     # contacts and identities
     ("test_contact_format", 'need(isId(id) && (kind', "need((kind"),
     ("test_contact_format", 'kind === "person" ? device === null : ', 'kind === "person" ? true : '),
@@ -87,7 +87,7 @@ JS = [
     ("test_recovery_code_spelling", 'if (!/^[A-Z2-7]{32}$/.test(letters)) fail("bad_recovery_code");', ""),
     ("test_recovery_refusals", '  if (backup.user !== id) fail("recovery_failed");\n', ""),
     ("test_recovery_refusals", '  if (user !== id) fail("recovery_failed");\n', ""),
-    ("test_recovery_refusals", 'if (e.code === "bad_key") fail("recovery_failed", e);', ""),
+    ("test_recovery_refusals", 'if (e.code === "bad_key") fail("recovery_failed");', ""),
     ("test_recovery_refusals", "unb64Exact(backup.salt, 16)", "unb64(backup.salt)"),
     ("test_recovery_refusals", "unb64Exact(backup.n, NONCE)", "unb64(backup.n)"),
     ("test_recovery_refusals", '  checkVersion(backup);\n  checkFields(backup, ["v", "user", "salt", "n", "ct"]);', "  checkVersion(backup);"),
@@ -317,7 +317,7 @@ JS = [
     ("test_nesting", 'else if (c === "]" || c === "}") depth--;', ""),
     ("test_nesting", 'c === "[" || c === "{"', 'c === "["'),
     ("test_nesting", 'c === "[" || c === "{"', 'c === "{"'),
-    ("test_content_format", '} catch (e) { fail("malformed", e); }', "} catch (e) { throw e; }"),
+    ("test_content_format", '} catch { fail("malformed"); }', "} catch (e) { throw e; }"),
     ("test_contact_format", '  if (contact.enc === contact.sig) fail("bad_key");\n', ""),
     ("test_wrap", "[\"OperationError\", \"DataError\"].includes(e.cause?.name)", 'e.cause?.name === "DataError"'),
     ("test_contact_format", "export function refOf(contact) {\n  need(isObject(contact));", "export function refOf(contact) {"),
@@ -345,7 +345,7 @@ JS = [
     ("test_state_format", "  checkState(state);\n  const sealed", "  const sealed"),
     ("test_state_format", "need(sealed.length >= POINT + TAG);", ""),
     ("test_version_comes_first", "  checkVersion(blob);\n", ""),
-    ("test_channel_code_refusals", '} catch (e) { fail("bad_channel_code", e); }', "} catch (e) { throw e; }"),
+    ("test_channel_code_refusals", '} catch { fail("bad_channel_code"); }', "} catch (e) { throw e; }"),
     ("test_channel_code_refusals", '  if (typeof text !== "string") fail("bad_channel_code");\n', ""),
     ("test_grant_roster_rules", "  checkContact(member);\n", ""),
     ("test_grant_header_bytes", "  checkOrder(header, GRANT);\n", ""),
@@ -458,6 +458,12 @@ JS = [
     ("test_order_of_fields_comes_before_values", 'checkOrder(pin, ["ref"', 'checkFields(pin, ["ref"'),
     ("test_order_of_fields_comes_before_values", "checkOrder(anchor, ANCHOR)", "checkFields(anchor, ANCHOR)"),
     ("test_order_of_fields_comes_before_values", "  checkVersion(value);\n  check(value);\n  need(JSON.stringify(value) === text);", "  checkVersion(value);\n  need(JSON.stringify(value) === text);\n  check(value);"),
+    # an error never says what it came from
+    ("test_refusals_show_no_secret", '} catch { fail("malformed"); }', '} catch (e) { throw Object.assign(new E2EError("malformed"), { cause: e }); }'),
+    ("test_refusals_show_no_secret", 'if (names.includes(e?.name)) fail(code);', 'if (names.includes(e?.name)) throw Object.assign(new E2EError(code), { cause: e });'),
+    ("test_refusals_show_no_secret", '.includes(e.cause?.name)) fail("unwrap_failed");', '.includes(e.cause?.name)) throw Object.assign(new E2EError("unwrap_failed"), { cause: e });'),
+    ("test_refusals_show_no_secret", 'if (e.code === "bad_key") fail("recovery_failed");', 'if (e.code === "bad_key") throw Object.assign(new E2EError("recovery_failed"), { cause: e });'),
+    ("test_channel_code_refusals", '} catch { fail("bad_channel_code"); }', '} catch (e) { throw Object.assign(new E2EError("bad_channel_code"), { cause: e }); }'),
 ]
 
 PY = [
@@ -893,6 +899,13 @@ PY = [
     ("test_grant_fields", '    header["roster"] = _check_roster(header["roster"], _in_order)\n', ""),
     ("test_message_fields", "    header = _check_message_header(_in_order(header, MESSAGE_FIELDS))\n", ""),
     ("test_order_of_header_fields_comes_before_values", "_check_message_header(_in_order(header, MESSAGE_FIELDS))", "_check_message_header(header)"),
+    # an error never says what it came from
+    ("test_refusals_show_no_secret", '    except ValueError:\n        value = None    # refused below', '    except ValueError as e:\n        raise E2EError("malformed") from e\n        value = None    # refused below'),
+    ("test_refusals_show_no_secret", '    except InvalidTag:\n        pass\n    _fail(code)', '    except InvalidTag:\n        _fail(code)'),
+    ("test_refusals_show_no_secret", '        except InvalidTag:\n            pass\n', '        except InvalidTag:\n            _fail("unwrap_failed")\n'),
+    ("test_refusals_show_no_secret", '        refused = e.code\n', '        _fail("recovery_failed" if e.code == "bad_key" else e.code)\n'),
+    ("test_only_own_signature_makes_a_state", '    except InvalidSignature:\n        pass\n', '    except InvalidSignature:\n        _fail("bad_signature")\n'),
+    ("test_channel_code_refusals", '    except E2EError:\n        raw = b""', '    except E2EError:\n        _fail("bad_channel_code")'),
 ]
 
 STORE = [
