@@ -2460,7 +2460,7 @@ function setConnectors(connectors) {
   }
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
-// `icon` is there from 20261224130200_bot_icons. A page that is published before
+// `icon` is there from 20261224150936_bot_icons. A page that is published before
 // that is applied goes on without it, instead of not opening at all.
 async function loadAgents(ws) {
   const read = (what) => sb.from("agents").select(what).eq("workspace_id", ws).order("handle");
