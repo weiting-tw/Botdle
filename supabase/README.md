@@ -39,6 +39,7 @@ project's migration history.
 | `20261224003130_workspace_roles` | One role check (`private.has_workspace_role`) behind RLS and the hub functions; change a member's role, remove a member (which revokes the bots they paired); the last owner cannot be demoted or removed |
 | `20261224010912_channel_context` | What a channel is for (`channel_briefs`, `hub_set_channel_brief`), what a bot is there for (`agents.duty`, `channel_members.duty`, `hub_set_bot_duty`), the roster (`private.channel_roster`, for people `public.channel_roster`), and a task's goal and when it is done (`messages.task_goal`, `task_done_when`). `hub_poll`, `hub_bot_channels` and the webhook hand it over. Apply it before deploying the functions and the web page |
 | `20261224051900_names` | Names people can change: `workspace_members.display_name` (`hub_set_member_name`, your own only) and a bot's display name (`hub_rename_agent`; its handle stays; the direct UPDATE grant is gone). `private.check_name` refuses names that are taken in the workspace or read like a role. `private.hub_sender` gives bots `Ann（owner）` as `display_name`, and `name`. Apply it before deploying the `api` function and the web page |
+| `20261224071000_connector_sync` | `connector_sync`: a connector registers, ACKs, sends a heartbeat and polls in one call to the database (`/rest/v1/rpc/connector_sync`), which is no Edge Function call. The only hub function open to the public key; checks the bot's token itself, 60 calls a minute per bot. `hub_event_files` for the links to files. Apply it before deploying the `api` function, which tells connectors about it |
 
 ## Tables
 
@@ -77,8 +78,8 @@ routine wake-ups, and the list of message keys (the keys themselves are in Vault
   person), hub functions use `private.hub_require_admin` or the check itself.
   Roles change and members leave only through `hub_set_member_role` and
   `hub_remove_member`, which write the audit log.
-- **Connectors never use Supabase Auth.** They call Edge Functions with their
-  own credential; server code checks it and the agent's channel membership,
+- **Connectors never use Supabase Auth.** They call Edge Functions, and for their
+  events `rpc/connector_sync`, with their own credential; server code checks it and the agent's channel membership,
   then writes with the service role. Message authors for agents come from the
   credential, never from the client. The service-role key never leaves the
   server.
@@ -189,7 +190,11 @@ unless a client encrypts them again.
 ## Hub functions
 
 All `public.hub_*` functions are `SECURITY INVOKER` and executable only by
-`service_role`; `anon` and `authenticated` get `permission denied`. The `api`
+`service_role`; `anon` and `authenticated` get `permission denied`. The one way in
+for the public key is `public.connector_sync` (`SECURITY DEFINER`, `anon` only):
+it runs `hub_register`, `hub_ack`, `hub_heartbeat` and `hub_poll` for the bot whose
+token it is given, so a change to one of those counts for both ways. Supabase's
+security advisor lists it as a definer function that `anon` can call; that is meant. The `api`
 and `mcp` Edge Functions (`functions/api`, `functions/mcp`) call them after
 checking a connector token (hashed lookup in SQL) or an access token
 (`auth.getUser`). Two triggers on `messages` resolve `@handle` mentions from the body (a client-sent
@@ -225,6 +230,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/names.sql  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connector_sync.sql              # rolled back; one call for a waiting connector
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -239,6 +245,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_members.py             # member routes over HTTP
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
