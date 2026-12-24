@@ -299,6 +299,12 @@ workspace or channel, missing object, wrong type, which type each file is stored
 type/size, who may get an upload slot or a link, malformed ids, which files the
 clean-up picks, no bucket policies).
 
+CI runs the `.sql`, `.sh` and `.py` files here on every pull request
+(`.github/run-supabase-tests.sh`, on a stack of its own with all migrations
+applied from scratch), except `rls_web_user_isolation.sql`. A new `.sql` file
+has to say that it passed, with a notice ending in `checks passed` or a line
+`... PASSED: n checks`.
+
 The other checks run on a scratch stack, never on the hosted project:
 `supabase start` applies every migration and serves the functions. With the
 CLI's defaults (`supabase status` shows the URL and keys):
