@@ -62,6 +62,14 @@ def main():
     keys = [b["idempotency_key"] for _, _, b in sent]
     check("the same text on the same event is one request, another text another", keys[0] == keys[1] != keys[2], keys)
 
+    sent.clear()
+    ctx.get_approval("ap1")
+    ctx.finish_task(7, "舊站刪掉了")
+    check("ctx.get_approval looks a request up", sent[0][:2] == ("GET", "/v1/approvals/ap1"), sent)
+    method, path, body = sent[1]
+    check("ctx.finish_task answers the earlier task, once", path == "/v1/messages" and (body["reply_to_event_id"], body["type"], body["idempotency_key"])
+          == (7, "task_result", "reply:7"), sent)
+
     # --- the inbox on disk
     with tempfile.TemporaryDirectory() as d:
         botdle.Journal(Path(d) / "j.json").receive(told({"status": "approved"}))

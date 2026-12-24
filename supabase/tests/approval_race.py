@@ -6,7 +6,8 @@ database:
   3. a decision and the bot taking it back, in either order
   4. the person is being removed from the workspace: refused
   5. the time runs out while the decision waits: refused
-  6. eight sessions at once: one decision, one message, one event, one audit entry
+  6. the channel is being deleted: refused
+  7. eight sessions at once: one decision, one message, one event, one audit entry
 
 Two sessions need committed rows, so this makes throwaway workspaces and deletes
 them at the end. Every step but the last waits until the other session is seen
@@ -142,11 +143,18 @@ def main():
         check("5. pressed in time, the lock came too late: refused", early and ok and r.startswith("ERROR 55000"), (early, ok, r))
         check("... no result", outcome(a).endswith(" 0 0 0"), outcome(a))
 
+        side = admin.run(f"insert into public.channels (workspace_id, name, created_by) values ('{ws}', 'side', '{owner}') returning id")
+        a = admin.run(f"select public.hub_request_approval(null, '{boss}', '{side}', null, 'Do it', null, null, null)->>'approval_id'")
+        first.run("reset role")
+        _, two, ok = together(f"delete from public.channels where id = '{side}'", decide(owner, a, "approved"))
+        first.run("set role service_role")
+        check("6. a channel being deleted: the decision waits and is refused", ok and two.startswith("ERROR P0002"), two)
+
         a = ask()
         for i, s in enumerate(crowd):
             s.send(decide((owner, boss)[i % 2], a, ("approved", "rejected")[i // 2 % 2]))
         got = [s.answer() for s in crowd]
-        check("6. of eight at once exactly one decides", sum(r.endswith(" true") for r in got) == 1
+        check("7. of eight at once exactly one decides", sum(r.endswith(" true") for r in got) == 1
               and all(r.endswith((" true", " false")) or r.startswith("ERROR 55000") for r in got), got)
         won = next((r.split()[0] for r in got if r.endswith(" true")), "?")
         check("... one result, event and audit entry", outcome(a) == f"{won} 1 1 1", outcome(a))

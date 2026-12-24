@@ -223,6 +223,8 @@ begin
   perform pg_temp.want('no bot hears of it', pg_temp.woken((a->>'message_id')::uuid) || ' ' || pg_temp.woken(pg_temp.result_of(a)), 'nobody nobody');
   perform pg_temp.want('someone who cannot write in the channel cannot ask',
     pg_temp.outcome(format('select public.hub_request_approval(null, %L, %L, null, ''x'', null, null, null)', p, secret)), '42501');
+  perform pg_temp.want('nobody names themselves',
+    pg_temp.outcome(format('select public.hub_request_approval(null, %L, %L, null, ''x'', array[%L]::uuid[], null, null)', p, gen, p)), '22023');
   a := public.hub_request_approval(null, p, gen, null, 'Then not', null, null, null);
   perform pg_temp.want('they take their own back', public.hub_cancel_approval(null, p, (a->>'approval_id')::uuid)->>'status', 'cancelled');
 
@@ -246,6 +248,7 @@ begin
   perform pg_temp.want('a pause does not keep anyone from deciding', pg_temp.decide(u, a, 'rejected'), 'ok');
   perform pg_temp.want('the bot sees it when it asks', public.hub_approval(t_one, null, (a->>'approval_id')::uuid)->>'status', 'rejected');
   update public.channels set paused_at = null where id = gen;
+  perform pg_temp.want('... and is not woken for it later, as for any message of a pause', pg_temp.woken(pg_temp.result_of(a)), 'nobody');
 
   -- 8. On the event a bot is working on --------------------------------------
   root := pg_temp.say(ws, gen, u, '@one please clean up');
@@ -285,6 +288,18 @@ begin
   perform pg_temp.want('encrypted: neither is stored in the clear', (
     (select count(*) from public.messages t where t::text like '%Sealed-%') + (select count(*) from public.approvals t where t::text like '%Sealed-%')
     + (select count(*) from public.audit_log t where t::text like '%Sealed-%'))::text, '0');
+
+  -- 11. Deleting goes on as before -------------------------------------------------
+  a := public.hub_request_approval(null, p, gen, null, 'Mine, open', array[v], null, null);
+  b := pg_temp.ask(t_one, gen, 'Open when the bot goes');
+  perform public.hub_revoke_connector(u, c.id, null) from public.connectors c where c.agent_id = one;
+  perform pg_temp.want('a bot with requests is deleted', pg_temp.outcome(format('select public.hub_delete_agent(%L, %L)', u, one)), 'ok');
+  perform pg_temp.want('its open request can still be decided', pg_temp.decide(u, b, 'rejected'), 'ok');
+  perform pg_temp.want('a member with requests is removed', pg_temp.outcome(format('select public.hub_remove_member(%L, %L, %L)', u, ws, p)), 'ok');
+  perform pg_temp.want('a decision''s message is deleted, the decision stays',
+    pg_temp.outcome(format('delete from public.messages where id = %L', pg_temp.result_of(b))) || ' ' || pg_temp.status(b), 'ok rejected');
+  perform pg_temp.want('a channel with requests is deleted', pg_temp.outcome(format('delete from public.channels where id = %L', secret)), 'ok');
+  perform pg_temp.want('and the workspace', pg_temp.outcome(format('delete from public.workspaces where id = %L', ws)), 'ok');
 end $test$;
 
 select case when ok then 'PASS ' || name else 'FAIL ' || name || '  (' || detail || ')' end from results order by n;

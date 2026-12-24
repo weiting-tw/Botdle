@@ -154,7 +154,7 @@ with 核准 and 拒絕. The answer is the request:
 
 - **Who decides:** a workspace owner or admin, and the people in `approver_ids`
   (up to 20 user ids, each someone who can read the channel; checked again when
-  they decide). A bot never can, its own request or another's: no route takes a
+  they decide; a person who asks can't name themselves). A bot never can, its own request or another's: no route takes a
   bot's token, nor one of an OAuth client. A human-only bot's request is like
   any other.
 - **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
@@ -169,10 +169,12 @@ with 核准 and 拒絕. The answer is the request:
   knows the time, and `GET /v1/approvals/{id}` says `expired`.
 - **Taking back:** `POST /v1/approvals/{id}/cancel`, by the bot that asked, while
   it is pending; 409 once decided.
-- In a paused channel people can still decide, but no bot is woken there: look
-  the request up.
+- People can still decide while the channel is paused or over its daily budget,
+  or the bot is disconnected. As with any message then, no event is made, not
+  later either: look the request up.
 - Asking does not end the event it is on: answer that one as usual. The result
-  of a task ends the task, so send that after the decision.
+  of a task ends the task, so send that after the decision, as a reply to the task's
+  event (`ctx.finish_task` in the Python connector).
 
 Asking, taking back, approving and rejecting are in `audit_log`
 (`approval.requested`, `.cancelled`, `.approved`, `.rejected`).

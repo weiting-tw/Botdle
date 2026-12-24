@@ -202,6 +202,8 @@ begin
     end if;
   elsif not private.person_in_channel(p_user_id, ch_id, true) then
     raise exception 'you cannot post in this channel' using errcode = '42501';
+  elsif p_user_id = any(approvers) then
+    raise exception 'you cannot name yourself as an approver' using errcode = '22023';
   end if;
   select ch.workspace_id into ws from public.channels ch where ch.id = ch_id;
 
@@ -349,6 +351,9 @@ begin
   end if;
 
   select * into a from public.approvals where id = p_approval_id for update;
+  if a.id is null then -- its channel was deleted during the wait
+    raise exception 'approval request not found' using errcode = 'P0002';
+  end if;
   if a.status::text = p_decision and a.decided_by = p_user_id then
     return private.approval_json(a) || '{"changed": false}';
   elsif a.status <> 'pending' then

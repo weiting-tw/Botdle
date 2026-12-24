@@ -478,7 +478,8 @@ The connector is the hook. Two ways:
   top of `connector/botdle.py` (`event.text`, `event.channel`,
   `event.session_id`, `event.bots`, `event.recent`, `event.channel_context`, `event.can_wake_bots`,
   `botdle.channel_context(event, first_turn)`, `ctx.set_session(...)`,
-  `ctx.task("editor", "…")`, `ctx.request_approval("…")` and `event.approval`,
+  `ctx.task("editor", "…")`, `ctx.request_approval("…")`, `event.approval` and
+  `ctx.finish_task(event_id, "…")`,
   `ctx.fail("model_auth_failed")`, `event.attachments`,
   `ctx.download_attachments()`, `ctx.attach(path)`).
 
@@ -570,7 +571,7 @@ python3 connector/tests/test_claude.py                    # 31 checks, offline (
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
-python3 connector/tests/test_approvals.py                 # 11 checks, offline (asking for approval, being told; older connector)
+python3 connector/tests/test_approvals.py                 # 13 checks, offline (asking for approval, being told; older connector)
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)

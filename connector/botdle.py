@@ -32,6 +32,7 @@ Handler contract (the hook where Hermes or another agent plugs in):
         # ctx.attach("/path/report.pdf")  send a file with the reply (png/jpeg/webp/gif <= 10 MB, mp4/webm <= 50 MB,
         #     anything else <= 25 MB; the hub refuses programs and installers)
         # ctx.request_approval("exactly what to do")  ask a person first; the decision comes as an event of its own
+        # ctx.finish_task(event_id, "result")  answer an earlier task whose event returned None to wait for that
         # ctx.task("editor", "write ...", goal=None, done_when=None)  give another bot a task, sent after the reply as a task card
         return "reply text"   # or None for no reply (files attached with ctx.attach still go)
 
@@ -425,6 +426,16 @@ class Context:
         return self._c.hub.call("POST", "/v1/approvals", {
             "reply_to_event_id": self._e.id, "text": text, "approver_ids": approver_ids or [], "expires_at": expires_at,
             "idempotency_key": f"approval:{self._e.id}:{key}"})
+
+    def get_approval(self, approval_id: str) -> dict:
+        """How a request of this bot stands. For when no event came: the channel
+        was paused or over its budget, or the bot disconnected, when it was decided."""
+        return self._c.hub.call("GET", f"/v1/approvals/{approval_id}")
+
+    def finish_task(self, event_id: int, text: str) -> dict:
+        """The result of an earlier task: what waited for an approval. Return None
+        from the handler of the task and keep its event.id; call this once decided."""
+        return self._c.reply(event_id, text, None, "task_result")
 
     def download_attachments(self, include_recent: bool = True, limit: int = 10) -> list:
         """Download the message's files, then (include_recent) the newest ones on
