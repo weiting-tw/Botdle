@@ -4,8 +4,11 @@
 // Nothing leaves this computer: the project of config.js is answered from the sample data here, any other
 // address is refused and fails the test, and what gets past that ends at a proxy that lets nothing through.
 // Set SHOTS to a directory to keep pictures of the page.
+// The site served is a copy as published (scripts/publish-web.mjs), with ?v=81 on its scripts and styles.
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
@@ -20,10 +23,14 @@ const until = async (f, ms = 8000) => { for (const end = Date.now() + ms; Date.n
 // ---- the site, as GitHub Pages serves it ----
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
   ".webp": "image/webp", ".ico": "image/x-icon", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
-const site = { root: fileURLToPath(new URL("..", import.meta.url)), seen: [], missing: [], change: (path, body) => body };
+const built = mkdtempSync(join(tmpdir(), "botdle-web-"));
+execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", built, "81"], { stdio: "inherit" });
+const site = { root: built, seen: [], missing: [], change: (path, body) => body };
+const asked = []; // every request of the run: parts empty site.seen
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, "http://x"), path = normalize(decodeURIComponent(pathname)).replace(/\/$/, "/index.html");
   site.seen.push(req.url);
+  asked.push(req.url);
   try {
     if (!path.startsWith("/Botdle/")) throw new Error("not the site");
     const body = site.change(path.slice(8), readFileSync(join(site.root, path.slice(8))));
@@ -237,21 +244,24 @@ await part("sign-in", { signedIn: false }, async (b) => {
 });
 
 await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async ({ page, $, call }) => {
-  await page.goto(home);
-  await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
-  await $("#login-paste-go").click();
-  await $("#messages .msg").first().waitFor();
-  check("app window: a pasted link signs in", call("POST", "/auth/v1/verify")[0]?.postDataJSON().token_hash === "abc123");
-  const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
-  await back();
-  check("app window: no note while nothing is new", await $("#update-note").isHidden());
-  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, "$19999") : body;
+  // The window opens what was published before this copy, as one that has been open for days has.
+  site.change = (path, body) => path === "index.html" ? String(body).replace("app.js?v=81", "app.js?v=80") : body;
   try {
+    await page.goto(home);
+    await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+    await $("#login-paste-go").click();
+    await $("#messages .msg").first().waitFor();
+    check("app window: a pasted link signs in", call("POST", "/auth/v1/verify")[0]?.postDataJSON().token_hash === "abc123");
+    check("app window: it runs the old page", site.seen.includes("/Botdle/app.js?v=80"), site.seen);
+    const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
+    await back();
+    check("app window: no note while nothing is new", await $("#update-note").isHidden());
+    site.change = (path, body) => body; // the new copy is out
     await back();
     await $("#update-note").waitFor();
     site.seen.length = 0;
     await $("#update-now").click();
-    check("app window: the note of a new version loads it", await until(() => site.seen.includes("/Botdle/app.js?v=9999")), site.seen);
+    check("app window: the note of a new version loads it", await until(() => site.seen.includes("/Botdle/app.js?v=81")), site.seen);
     await $("#messages .msg").first().waitFor();
     await back();
     check("app window: still signed in after that, and the note is gone", await $("#update-note").isHidden());
@@ -602,5 +612,9 @@ await browser.close(); server.close(); proxy.close();
 const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 check("every file the pages ask for is there", !site.missing.length, site.missing);
+// One address for each, so no module is loaded twice. PDF.js has its version in the name of its folder, app.js?v=80 is the old page of "app window".
+const code = asked.filter((u) => /\.(m?js|css)$/.test(new URL(u, origin).pathname) && !u.startsWith("/Botdle/vendor/pdfjs-dist-"));
+const bare = code.filter((u) => !u.endsWith("?v=81") && u !== "/Botdle/app.js?v=80");
+check("every script and style was asked for with ?v=81", code.length > 50 && !bare.length, bare.length ? bare : `only ${code.length} requests`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);

@@ -391,8 +391,6 @@ if (!touchy) {
     check("a computer has no paste button", button && button.hidden, button?.outerHTML ?? "no #paste-btn");
     check("iframes let a file drag through", /pointer-events:\s*none/.test(cssRule(/body\.file-drag\s+iframe/)));
     check("a toast can have several lines", /white-space:\s*pre-line/.test(cssRule(/#toast/)));
-    const versions = new Set(["index.html", "app.js", "i18n.js", "home.js", "phone.js", "about/index.html", "oauth/consent/index.html", "oauth/consent/consent.js"].flatMap((f) => [...read(f).matchAll(/\.(?:js|css)\?v=(\d+)/g)].map((m) => +m[1])));
-    check("every file carries one ?v=, raised from 54", versions.size === 1 && [...versions][0] > 54, [...versions].join());
     const zh = $("attach-btn").title;
     check("the paperclip's title says pasting and dragging work, with the limits (zh)", /貼上/.test(zh) && /拖/.test(zh) && ["10 MB", "50 MB", "25 MB"].every((s) => zh.includes(s)), zh);
     await setLang("en"); const en = $("attach-btn").title;

@@ -2,7 +2,6 @@
 //   cd web/tests && node i18n.test.mjs        (needs nothing installed)
 import fs from "fs";
 import os from "os";
-import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,17 +69,6 @@ check("every text the preview frames ask for exists", frames.length > 20 && !fra
 const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
 const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("home.js"), read("phone.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
-const versions = new Set([...["index.html", "oauth/consent/index.html", "oauth/consent/consent.js", "about/index.html", "app.js", "home.js", "phone.js", "i18n.js"].map(read).join("\n").matchAll(/(?:style\.css|about\.css|consent\.css|consent\.js|supabase\.js|app\.js|home\.js|faces\.js|phone\.js|icon\.js|i18n\.js|locales\/[\w-]+\.js)\?v=(\d+)/g)].map((m) => m[1]));
-check("the page, its texts and its style carry the same ?v=, so a browser never mixes old and new", versions.size === 1, [...versions].join());
-// Compared with where this branch left main; nothing to compare in a copy without git.
-let changed = "", before = "";
-try {
-  const git = (...a) => execFileSync("git", ["-C", web, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  const base = git("merge-base", "HEAD", "origin/main");
-  changed = git("diff", "--name-only", "--relative", base, "--", "*.js", "*.css", "locales", ":!tests");
-  before = git("show", `${base}:./index.html`).match(/app\.js\?v=(\d+)/)[1];
-} catch { /* no git or no origin/main */ }
-check("?v= is raised when a script, a style or a text changed", !changed || +[...versions][0] > +before, `still ${before}, changed: ${changed.split("\n").join(" ")}`);
 
 // --- which language
 const lang = async (o) => (await open(o)).lang;

@@ -34,7 +34,8 @@ for (const page of ["index.html", "about/index.html", "oauth/consent/index.html"
 }
 
 // --- the page, opened anew on some device
-const html = fs.readFileSync(dir + "index.html", "utf8");
+// As published: scripts/publish-web.mjs puts the number on, the source page has none.
+const html = fs.readFileSync(dir + "index.html", "utf8").replace('src="app.js"', 'src="app.js?v=81"');
 const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
