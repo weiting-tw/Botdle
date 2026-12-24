@@ -49,6 +49,7 @@ project's migration history.
 | `20261224120040_bot_faces` | A bot's built-in face can be put together by hand: `agents.face`, set by `hub_set_agent_face` (the bot's owner, or a workspace owner or admin; in the audit log). Null for every bot until then. Apply it, and deploy the `api` function, before publishing the web page |
 | `20261224130000_plans_and_limits` | Plans, connection units and limits, **off** until `private.plan_settings.enforce`: what a person's plan is today (an end, a gift, an introductory price, which bots to keep), bot messages per owner and month, each bot's hourly number (pauses that bot only), people's messages per minute, units per connection by measured poll gap; reason and task state `plan_paused`. Edits `private.messages_dispatch`, `hub_reassign_task` and `hub_task_sweep` in place. See "Plans and invite codes" |
 | `20261224130100_invite_codes` | Invite codes, **off** until `private.invite_settings.required_from`: a trigger on `workspaces` asks new people for one; `hub_invite_create`, `_list`, `_revoke`, `_redeem`, and `_mine` for codes people give away (off) |
+| `20261224130200_bot_icons` | People's own pictures for their bots, on plans with `private.plans.own_icon` (Pro) and only while limits are on: the private bucket `bot-icons`, `hub_icon_state`, `hub_icon_slot`, `hub_set_icon`, the computed column `agents.icon` for the web page, `hub_icon_orphans` for the hourly clean-up. Edits `hub_plan_status` in place. Needs `20261224130000`. Apply it before deploying the `api` function and the web page, which asks for the column. See "Bots' own pictures" |
 
 ## Tables
 
@@ -118,6 +119,20 @@ routine wake-ups, and the list of message keys (the keys themselves are in Vault
   function with a key kept only in Vault. Each project sets the function's
   address once:
   `select vault.create_secret('https://<ref>.supabase.co/functions/v1/api', 'botdle_api_url');`
+- **Bots' own pictures** are in the private bucket `bot-icons`, one file per bot at
+  `<workspace_id>/<uuid>.webp` or `.png`, 256 x 256 and up to 300 KB (about 10 to
+  30 KB for a photo). Not signed links, which change every hour and would be
+  downloaded again each time: the page fetches a file as the signed-in person,
+  under the one Storage policy there is (`bot_icons_read`), and keeps it on the
+  device until they sign out. A new picture has a new name. The policy and
+  `agents.icon` ask the bot owner's plan at that moment, so when a plan ends the
+  picture is not shown and can't be fetched, but stays stored until someone takes
+  it away or deletes the bot. The `api` function reads each file before storing
+  it (`functions/api/icon.ts`): WebP or PNG by content, the right size, and
+  without anything but the picture. The original's name is never sent. The files
+  are not encrypted by Botdle (Supabase encrypts its disks), and the database
+  holds only the path. Replaced files are deleted at once; what that misses is
+  deleted by `botdle-attachment-sweep` after an hour.
 - Helper functions live in the `private` schema (not exposed by the Data API),
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
@@ -232,6 +247,8 @@ update private.plans set intro_until = '2027-12-01 00:00+08' where id = 'pro';
 update private.plans set intro_price_month = null, intro_until = null where id = 'pro';
 -- a yearly price; null (the default) = not offered
 update private.plans set price_year = 50 where id = 'pro';
+-- which plans may use their own pictures for bots
+update private.plans set own_icon = true where id = 'pro';
 -- limits that are the same for everyone
 update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60, polling_units = 0.25, polling_min_seconds = 60;
 -- put someone on a plan (expires_at null = no end); without a row they are on default_plan
@@ -309,6 +326,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_bot_permissions.py     # both layers, through api and mcp
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/names.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/bot_faces.sql  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_icons.sql                   # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/idle_load.sql                   # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connector_sync.sql              # rolled back; one call for a waiting connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_gap.sql                    # rolled back
@@ -338,6 +356,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
+deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
 ```
 
 `tests/routine_wake.sql` is rolled back too, and nothing it does is sent, so it

@@ -70,7 +70,7 @@ check("every text the preview frames ask for exists", frames.length > 20 && !fra
 const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
 const written = [...pages.map(read), read("app.js"), read("home.js"), read("phone.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
-const versions = new Set([...["index.html", "oauth/consent/index.html", "about/index.html", "app.js", "home.js", "phone.js", "i18n.js"].map(read).join("\n").matchAll(/(?:style\.css|about\.css|app\.js|home\.js|faces\.js|phone\.js|i18n\.js|locales\/[\w-]+\.js)\?v=(\d+)/g)].map((m) => m[1]));
+const versions = new Set([...["index.html", "oauth/consent/index.html", "about/index.html", "app.js", "home.js", "phone.js", "i18n.js"].map(read).join("\n").matchAll(/(?:style\.css|about\.css|app\.js|home\.js|faces\.js|phone\.js|icon\.js|i18n\.js|locales\/[\w-]+\.js)\?v=(\d+)/g)].map((m) => m[1]));
 check("the page, its texts and its style carry the same ?v=, so a browser never mixes old and new", versions.size === 1, [...versions].join());
 // Compared with where this branch left main; nothing to compare in a copy without git.
 let changed = "", before = "";

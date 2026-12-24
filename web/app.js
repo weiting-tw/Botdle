@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=66";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=66";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=67";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=67";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -37,6 +37,7 @@ const S = {
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
   // broken: the paths of files this browser turned out not to show.
+  icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
   files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(), sending: false,
 };
 // What the hub accepts (it checks again).
@@ -118,6 +119,8 @@ const ERRORS = [
   [/^human_rate/, "err.humanrate"],
   [/^plan_limit/, "err.plan"],
   [/^plan_choice/, "err.planchoice"],
+  [/^plan_icon/, "err.planicon"],
+  [/^icon_/, "err.icon"],
   [/^invite_required/, "invite.needed"],
   [/^invite_rate_limited/, "err.invite.wait"],
   [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
@@ -367,11 +370,40 @@ function faceColor(handle) {
     taken.add(c);
   }
 }
+// Every face on the page comes from here: the bot's own picture where there is
+// one to show, or else its built-in face.
 const lookOf = (a, handle = a?.handle) => readFace(a?.face) ?? looks(handle, a?.created_at);
 function face(handle, h, a = S.agents.find((x) => x.handle === handle)) {
-  const f = drawFace(handle, faceColor(handle), { cls: h && !h.online ? " asleep" : "", look: lookOf(a, handle) });
+  const asleep = h && !h.online ? " asleep" : "", own = ownIcon(handle);
+  if (own) return el("span", { class: `face own${asleep}`, "aria-hidden": "true" }, el("img", { src: own, alt: "", draggable: "false" }), h ? el("span", { class: `dot ${h.cls}` }) : null);
+  const f = drawFace(handle, faceColor(handle), { cls: asleep, look: lookOf(a, handle) });
   if (h) f.append(el("span", { class: `dot ${h.cls}` }));
   return f;
+}
+// ---- people's own pictures for their bots ----
+// agents.icon is the path, or null when the built-in face is to be shown: no
+// picture, or a plan without them. A path is never used for another picture, so
+// each is downloaded once and then kept on this device until the person signs out.
+const ICON_STORE = "botdle.icons";
+function ownIcon(handle) {
+  const path = S.agents.find((a) => a.handle === handle)?.icon;
+  if (!path) return null;
+  if (!((S.icons.get(path)?.until ?? 0) > Date.now())) loadIcon(path);
+  return S.icons.get(path).url ?? null;
+}
+async function loadIcon(path) {
+  S.icons.set(path, { until: Infinity }); // on its way; the built-in face stands in
+  const key = `/bot-icons/${path}`;
+  let store, blob;
+  try { store = await globalThis.caches?.open(ICON_STORE); blob = await (await store?.match(key))?.blob(); } catch { /* storage may be blocked */ }
+  if (!blob) {
+    try { blob = must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
+    if (blob) store?.put(key, new Response(blob, { headers: { "Content-Type": blob.type } })).catch(() => { /* it is full: downloaded again next time */ });
+  }
+  S.icons.set(path, blob ? { url: URL.createObjectURL(blob), until: Infinity } : { until: Date.now() + 300000 });
+  if (!blob) return;
+  clearTimeout(loadIcon.t); // several come at once when the page opens
+  loadIcon.t = setTimeout(() => { if (S.session && S.workspace) renderAll(); }, 60);
 }
 // The channels and the bots can each be folded under their heading, which then
 // says how many there are. Remembered on this device.
@@ -506,7 +538,8 @@ function renderPlanSheet() {
       sum, el("div", { class: "row" }, made ? el("button", { type: "button", onclick: () => changePlan("choose", { agent_ids: null }) }, t("plan.keep.undo")) : null, save)));
   }
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
-    el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })))),
+    el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
+    x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null)),
   el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
   if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
     box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
@@ -568,7 +601,8 @@ function renderBotSheet() {
     el("div", {}, el("b", {}, `@${a.handle}`)),
     bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null),
     mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts" }, el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")),
-      el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change"))) : null)];
+      el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change")),
+      iconPlan() ? el("button", { type: "button", class: "small-btn change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null)];
   if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
     a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
     a.plan_pause === "choice" && (person(a.created_by) ? a.created_by : S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
@@ -623,6 +657,83 @@ function renameBot(a) {
   });
   $("bot-body").querySelector(".bot-hero").after(form);
   inp.focus(); inp.select?.();
+}
+// ---- a picture of one's own for a bot ----
+// Only while plans are on, and one of them has it. The hub decides for this bot.
+const iconPlan = () => planNow()?.plans.find((x) => x.own_icon);
+const ICON_TYPES = "image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic,image/heif,image/bmp";
+async function openIcon(a) {
+  S.iconId = a.id;
+  $("icon-title").textContent = t("icon.title", { name: a.display_name });
+  $("icon-body").replaceChildren(el("p", { class: "muted" }, t("loading")));
+  openSheet("icon-sheet");
+  let state;
+  try { state = await hub(`/owner/agents/${a.id}/icon`); } catch (err) {
+    if (S.iconId === a.id) $("icon-body").replaceChildren(el("p", { class: "error", role: "alert" }, friendly(err)));
+    return;
+  }
+  if (S.iconId === a.id) showIcon(a, state);
+}
+// What it has now, and what can be done about it.
+function showIcon(a, state, why = "") {
+  const name = iconPlan()?.name ?? "";
+  const msg = el("p", { class: "error", role: "alert" }, why);
+  const box = [el("div", { class: "icon-now" }, face(a.handle))];
+  if (state.allowed) {
+    const inp = el("input", { type: "file", accept: ICON_TYPES, hidden: true, onchange: () => { if (inp.files[0]) pickIcon(a, state, inp.files[0]); } });
+    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")));
+  } else {
+    box.push(el("div", { class: "fix" }, el("div", {}, t(state.yours ? "icon.plan.yours" : "icon.plan.theirs", { name })), state.stored ? el("div", {}, t("icon.kept", { name })) : null,
+      state.yours ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("icon-sheet"); closeSheet("bot-sheet"); openPlan(); } }, t("plan.open"))) : null), msg);
+  }
+  if (state.stored) box.push(el("button", { type: "button", class: "wide", onclick: () => dropIcon(a, state) }, t(state.allowed ? "icon.builtin" : "icon.delete")));
+  $("icon-body").replaceChildren(...box);
+}
+async function pickIcon(a, state, file) {
+  const type = SAME_TYPE[file.type] ?? file.type;
+  if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
+  if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
+  let tool, picture;
+  try { tool = await import("./icon.js?v=67"); picture = await tool.openPicture(file); } catch (e) {
+    console.error(e);
+    return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
+  }
+  if (S.iconId !== a.id) return;
+  const canvas = el("canvas", { class: "crop", tabindex: "0", role: "img", "aria-label": t("icon.crop.label") });
+  const small = el("canvas", { width: 128, height: 128 });
+  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const crop = tool.cropper(picture, canvas, () => { const c = small.getContext("2d"); c.clearRect(0, 0, 128, 128); c.drawImage(canvas, 0, 0, 128, 128); });
+  const form = el("form", {}, canvas, el("p", { class: "help" }, t("icon.crop")),
+    el("label", { class: "field" }, el("span", {}, t("icon.zoom")), el("input", { type: "range", min: 1, max: 4, step: .01, value: 1, oninput: (e) => crop.zoom(Number(e.target.value)) })),
+    el("div", { class: "icon-small" }, el("span", { class: "face own", "aria-hidden": "true" }, small), el("span", { class: "muted small" }, t("icon.small"))), msg,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => showIcon(a, state) }, t("cancel")), save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true; msg.textContent = "";
+    try {
+      const blob = await tool.toFile(canvas);
+      const { icon } = await hub(`/owner/agents/${a.id}/icon`, { image: await tool.toBase64(blob) });
+      S.icons.set(icon, { url: URL.createObjectURL(blob), until: Infinity }); // no need to download it
+      iconSet(a, icon, t("icon.saved", { handle: a.handle }));
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
+    save.disabled = false;
+  });
+  $("icon-body").replaceChildren(form);
+}
+async function dropIcon(a, state) {
+  const yes = t(state.allowed ? "icon.builtin" : "icon.delete");
+  if (!await ask(t(state.allowed ? "icon.drop.ask" : "icon.delete.ask"), t("icon.drop.text"), yes)) return;
+  try {
+    await hub(`/owner/agents/${a.id}/icon`, { image: null });
+    iconSet(a, null, t("icon.removed", { handle: a.handle }));
+  } catch (err) { if (S.iconId === a.id) showIcon(a, state, t("save.failed", { why: friendly(err) })); }
+}
+function iconSet(a, icon, said) {
+  for (const x of S.agents) if (x.id === a.id) x.icon = icon; // read again since, maybe
+  toast(said);
+  typing.key = null; // as in dressBot
+  if (S.iconId === a.id) closeSheet("icon-sheet");
+  renderAll(); refreshSoon(true);
 }
 // ---- another face for a bot ----
 // Put together from the parts that faces.js draws, or a random one. What it had
@@ -2241,12 +2352,19 @@ function setConnectors(connectors) {
   }
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
+// `icon` is there from 20261224130200_bot_icons. A page that is published before
+// that is applied goes on without it, instead of not opening at all.
+async function loadAgents(ws) {
+  const read = (what) => sb.from("agents").select(what).eq("workspace_id", ws).order("handle");
+  const r = await read("*,icon");
+  return must(r.error?.code === "42703" ? await read("*") : r);
+}
 async function loadWorkspace() {
   const ws = S.workspace.id;
   const [channels, agents, people, connectors] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
-    sb.from("agents").select("*").eq("workspace_id", ws).order("handle").then(must),
+    loadAgents(ws),
     // Only names: without them the page still works, with those it had.
     readPeople(ws).catch((e) => { console.error(e); return S.people; }),
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
@@ -3318,7 +3436,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=66").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=67").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -3369,7 +3487,8 @@ async function signedIn(session) {
 function signedOut() {
   S.session = null; dropCode(); renderGuide();
   if (S.realtime) sb.removeChannel(S.realtime);
-  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null }); // sig: the next person's bots are not news
+  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null }); // sig: the next person's bots are not news
+  globalThis.caches?.delete(ICON_STORE).catch(() => { /* storage may be blocked */ });
   renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
