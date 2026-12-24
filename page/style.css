@@ -636,6 +636,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 @container channel (max-width: 639px) {
   #search-open { justify-content: center; width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: inherit; } #search-open > :not(.i) { display: none; } #search-open .i { width: 22px; height: 22px; }
   #channel-head { padding: 6px 8px 6px 20px; } #menu { margin-left: -12px; }
+  #channel-gear { gap: 6px; } #channel-faces .face { --s: 24px; margin-left: -1px; }
   #channel-faces .face:nth-child(n+3) { display: none; } /* room for the channel's name */
   #channel-faces .more { display: grid; place-items: center; min-width: 26px; height: 26px; margin-left: 3px; padding: 0 5px; border-radius: 9px; background: var(--chip); font-size: 12px; line-height: 1; }
   #messages { padding-inline: 20px; } #composer { padding-inline: 20px; }
