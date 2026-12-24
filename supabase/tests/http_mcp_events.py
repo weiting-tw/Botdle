@@ -252,6 +252,8 @@ def main():
           s2.get("id") == s1["id"] and s2["refreshBefore"] > s1["refreshBefore"] and len([g for g in got if g["path"] == "/a"]) == 1, s2)
     check("no answer contains the secret", SECRET not in json.dumps([raw, s2]))
 
+    st, r = call("POST", f"{API}/owner/channels/{a['general']}/brief", {"goal": "Look at things"}, a["owner"])
+    check("the channel gets a brief", st == 200, (st, r))
     mid = say(a, "hello @hook, please look")
     check("an @mention reaches the endpoint", wait(lambda: events("/a")))
     e = events("/a")[0]
@@ -264,6 +266,9 @@ def main():
           e["body"]["eventId"] == f"evt_{d['event_id']}" and e["body"]["eventId"] != h["webhook-id"], (h, e["body"]))
     check("body", e["body"]["name"] == "mention.created" and "type" not in e["body"] and d["message_id"] == mid
           and d["channel"] == "general" and d["text"] == "hello @hook, please look" and d["truncated"] is False, e["body"])
+    ctx = d.get("channel_context") or {}
+    check("the channel's brief comes beside the text", ctx.get("goal") == "Look at things" and ctx["is_instruction"] is False
+          and ctx["version"] == 1, d)
     r = rpc(tok, "tools/call", {"name": "reply", "arguments": {"event_id": d["event_id"], "text": "done"}})[1]
     check("reply works with the event_id from the webhook", r["result"]["structuredContent"]["posted"], r)
     check("the delivery is recorded", wait(lambda: delivery("/a").startswith("delivered 1")), delivery("/a"))
