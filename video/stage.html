@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<title>Botdle video stage</title>
+<style>
+  html, body { overflow: clip; }
+  body { margin: 0; background: #fff; font: 12px/1.3 monospace; }
+  .still { position: fixed; inset: 0; overflow: clip; visibility: hidden; }
+  iframe { border: 0; position: absolute; transform-origin: 0 0; }
+  #metrics { white-space: pre-wrap; word-break: break-all; margin: 8px; }
+</style>
+<body>
+<script type="module">
+// stage.html?part=shots shows the stills of shots.js, one after the other, and
+// stage.html?part=strips the page's own animations, many small pictures to a
+// sheet. The address picks one: #3 is the 4th. The number after the last shows
+// where things were, as JSON, for compose.py. With &step, resizing the window
+// goes on to the next. The window is 1560 x 760.
+//
+// The phone is 390 x 760 CSS px at 2x, taller than a browser window: its
+// upper half is drawn at the left and its lower half at the right.
+import { SHOTS, STRIPS } from "./shots.js";
+const W = 390, H = 760, Z = 2, WIDE = [900, 680, 1.1], SHEET = [1560, 760];
+const ask = new URLSearchParams(location.search), part = ask.get("part") ?? "shots";
+const metrics = {}, stills = [];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const web = new URL("../web/", location.href).href;
+const [page, app] = await Promise.all(["index.html", "app.js"].map((f) => fetch(web + f).then((r) => r.text())));
+const supabase = /from "(https:\/\/esm\.sh\/[^"]+)"/.exec(app)[1];
+const sample = new URL("./sample.js", location.href).href;
+
+// The page as it is, in Chinese, with sample data, a clock that stands still at
+// 10:30, dice that always fall the same way, and no blinking or scroll bars.
+// In the stills nothing that CSS animates moves either.
+const quiet = "<style>*{caret-color:transparent!important;scrollbar-width:none!important}*,::before,::after{transition:none!important}</style>";
+const frozen = '<style id="frozen">*,::before,::after{animation:none!important}</style>';
+const setup = `<script>{
+  const t = new Date(2026, 11, 25, 10, 30, 20).getTime(), D = Date;
+  window.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(t); } static now() { return t; } };
+  Object.defineProperty(navigator, "languages", { value: ["zh-TW"] });
+  let n = ${Number(ask.get("dice") ?? 7)}; Math.random = () => { n = (n + 0x6d2b79f5) | 0; let x = Math.imul(n ^ (n >>> 15), 1 | n); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const later = window.setTimeout; window.setTimeout = (f, ...a) => f?.name === "blinkOne" ? 0 : later(f, ...a);
+}<\/script>`;
+const html = page.replace(/<head>/, (m) => `${m}<base href="${web}">${quiet}${frozen}${setup}
+<script type="importmap">${JSON.stringify({ imports: { [supabase]: sample, "./config.js": sample } })}<\/script>`);
+
+function frame(into, w, h, css) {
+  const f = document.createElement("iframe");
+  f.style.cssText = `width:${w}px;height:${h}px;${css}`;
+  into.append(f);
+  return f;
+}
+const fill = (f, text) => { const d = f.contentDocument; d.open(); d.write(text); d.close(); return d; };
+async function load(f, shot) {
+  f.shot = { ...shot };
+  fill(f, html);
+  const $ = (s) => f.contentDocument.querySelector(s);
+  for (let i = 0; i < 200 && ($("#app")?.hidden ?? true); i++) await wait(50);
+  await wait(500);
+  for (const step of shot.do ?? []) await act(f, step);
+  await wait(200);
+}
+async function act(f, [what, sel, text]) {
+  const $ = (s) => f.contentDocument.querySelector(s), w = f.contentWindow;
+  if (what === "press") $(sel).click();
+  if (what === "type") { $(sel).value = text; $(sel).dispatchEvent(new w.Event("input", { bubbles: true })); }
+  if (what === "wait") return wait(sel);
+  if (what === "set") Object.assign(f.shot, sel);
+  if (what === "refresh") w.dispatchEvent(new w.Event("focus"));
+  await wait(60);
+}
+const box = (n) => { if (!n) return null; const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 10) / 10); };
+function layer() {
+  const all = document.createElement("div");
+  all.className = "still"; all.setAttribute("aria-hidden", "true");
+  document.body.append(all);
+  return all;
+}
+
+// ---- stills ----
+async function still(shot, all) {
+  const [w, h, z] = shot.wide ? WIDE : [W, H, Z];
+  const n = shot.wide ? 1 : 2, high = (h * z) / n;
+  const frames = Array.from({ length: n }, (_, k) => frame(all, w, h,
+    `left:${k * w * z}px;top:${-k * high}px;transform:scale(${z});clip-path:inset(${(k * high) / z}px 0 ${h - ((k + 1) * high) / z}px 0)`));
+  await Promise.all(frames.map((f) => load(f, shot)));
+  for (const f of frames) f.contentDocument.querySelector("#toast").hidden = true;
+  const d = frames[0].contentDocument, q = (s) => d.querySelector(s);
+  metrics[shot.name] = { list: box(q("#messages")), side: box(q("#sidebar")), sheet: box(q("dialog[open]")), tap: shot.tap ? box(q(shot.tap)) : null,
+    items: [...d.querySelectorAll("#messages > li")].map((li, i) => [li.dataset.id ?? (li.className || `row${i}`), ...box(li).slice(1, 4).filter((_, k) => k !== 1),
+      ...(box(li.querySelector(":scope.talk > .avatar > *"))?.slice(1, 2) ?? [])]), // and where the face is
+    rest: [...d.querySelectorAll("#connect-status.ok > :not(.face)")].map(box) };
+}
+
+// ---- strips ----
+// The step runs in a page that is watched: what it looks like after every
+// change, and every animation that it starts itself. From that the moment t is
+// put together again, in as many copies as there are pictures.
+const PARTS = "#sidebar > *, #channel-head > *, #messages > li, #composer > *, body > dialog, #loading, #login";
+// The page as text. What the picture doesn't show keeps its height and nothing else.
+function slim(d, shown) {
+  const copy = d.documentElement.cloneNode(true), there = d.querySelectorAll(PARTS);
+  copy.querySelectorAll(PARTS).forEach((n, i) => {
+    if (!shown || there[i].contains(shown)) return;
+    if (n.matches("dialog, section")) return n.remove();
+    n.style.cssText += `;box-sizing:border-box;height:${there[i].getBoundingClientRect().height}px`; n.replaceChildren();
+  });
+  for (const n of copy.querySelectorAll("script, #frozen")) n.remove();
+  // Nothing runs on its own while a sheet is drawn: draw() sets the time.
+  copy.querySelector("head").insertAdjacentHTML("beforeend", "<style>*,::before,::after{animation-play-state:paused!important}</style>");
+  return copy.outerHTML;
+}
+async function watch(strip) {
+  const f = frame(layer(), W, H, "");
+  await load(f, strip);
+  const w = f.contentWindow, d = f.contentDocument, looks = [], moves = [];
+  let start = null, n = 0, turn = null;
+  // What happens in one go has one time.
+  const now = () => { if (turn === null) { turn = performance.now(); setTimeout(() => { turn = null; }); } start ??= turn; return turn - start; };
+  const look = () => looks.push({ at: now(), scroll: d.querySelector("#messages").scrollTop, html: slim(d, d.querySelector(strip.of)) });
+  if (strip.go) {
+    const animate = w.Element.prototype.animate;
+    w.Element.prototype.animate = function (steps, how) { if (!this.dataset.k) { this.dataset.k = ++n; queueMicrotask(look); } moves.push({ k: this.dataset.k, steps, how, at: now() }); return animate.call(this, steps, how); };
+    const eye = new w.MutationObserver(look);
+    // Taken apart by what shows: a number for an animation is no change.
+    eye.observe(d.body, { subtree: true, childList: true, attributeFilter: ["class", "style", "hidden", "open"] });
+    await act(f, strip.go);
+    await wait(strip.from + strip.ms + 500);
+    eye.disconnect();
+  } else look();
+  const r = d.querySelector(strip.of).getBoundingClientRect(), [l, t, right, b] = strip.pad;
+  const x = Math.max(0, Math.floor(r.left - l)), y = Math.max(0, Math.floor(r.top - t));
+  f.parentNode.remove();
+  return { s: strip, looks, moves, box: [x, y, Math.min(W, Math.ceil(r.right + right)) - x, Math.min(H, Math.ceil(r.bottom + b)) - y] };
+}
+// Side by side, as many as fit, then the next row, then the next sheet.
+const sheets = [];
+const pen = { x: 0, y: 0, high: 0 };
+function room(w, h) {
+  if (pen.x + w > SHEET[0]) Object.assign(pen, { x: 0, y: pen.y + pen.high, high: 0 });
+  if (!sheets.length || pen.y + Math.max(h, pen.high) > SHEET[1]) { sheets.push([]); Object.assign(pen, { x: 0, y: 0, high: 0 }); }
+  const at = [sheets.length - 1, pen.x, pen.y];
+  pen.x += w; pen.high = Math.max(pen.high, h);
+  return at;
+}
+function lay({ s, looks, moves, box: [x, y, w, h] }) {
+  const runs = [], count = Math.round((s.ms * s.fps) / 1000);
+  for (let i = 0; i < count; i++) {
+    const [sheet, px, py] = room(w * Z, h * Z), last = runs.at(-1);
+    if (last && last[0] === sheet && last[2] === py) last[3]++; else runs.push([sheet, px, py, 1]);
+    sheets[sheet].push({ t: s.from + (i * 1000) / s.fps, looks, moves,
+      css: `left:${px - x * Z}px;top:${py - y * Z}px;transform:scale(${Z});clip-path:inset(${y}px ${W - x - w}px ${H - y - h}px ${x}px)` });
+  }
+  metrics[s.name] = { on: s.on, box: [x, y, w, h], from: s.from, fps: s.fps, count, loop: !!s.loop, hold: s.hold ?? null, runs };
+}
+async function draw(into, { t, looks, moves, css }) {
+  const f = frame(into, W, H, css), look = looks.findLast((l) => l.at <= t + 1) ?? looks[0], d = fill(f, look.html);
+  for (const g of d.querySelectorAll("dialog[open]")) { g.open = false; g.showModal(); }
+  await styled(f);
+  d.querySelector("#messages").scrollTop = look.scroll;
+  for (const m of moves) {
+    if (m.at > t + 1) continue;
+    const a = d.querySelector(`[data-k="${m.k}"]`)?.animate(m.steps, m.how);
+    if (a) { a.pause(); a.currentTime = t - m.at; }
+  }
+  for (const a of d.getAnimations()) {
+    if (!a.animationName) continue;
+    const endless = a.effect.getTiming().iterations === Infinity;
+    if (!endless && a.animationName !== "tumble") { a.finish(); continue; }
+    a.pause(); a.currentTime = endless ? 9600 + t : t;
+  }
+}
+async function styled(f) {
+  const d = f.contentDocument;
+  for (let i = 0; i < 200 && [...d.querySelectorAll("link[rel=stylesheet]")].some((l) => !l.sheet); i++) await wait(50);
+  await d.fonts?.ready;
+}
+
+// ---- which one is seen ----
+const wanted = () => Number(location.hash.slice(1) || 0);
+let names = [];
+// A sheet is drawn just before it is needed and taken away after it: all at once are too many.
+const drawn = new Map();
+const ready = (i) => {
+  if (part !== "strips" || i >= names.length) return null;
+  if (!drawn.has(i)) { const all = stills[i]; drawn.set(i, Promise.all(sheets[i].map((c) => draw(all, c))).then(() => wait(150))); }
+  return drawn.get(i);
+};
+async function show(i) {
+  document.title = `drawing ${i}`;
+  await ready(i);
+  if (i !== wanted()) return;
+  stills.forEach((s, k) => { s.style.visibility = k === i ? "visible" : "hidden"; });
+  if (i >= names.length && !document.getElementById("metrics")) { const p = document.createElement("pre"); p.id = "metrics"; p.textContent = JSON.stringify(metrics); document.body.append(p); }
+  await wait(50);
+  document.title = i < names.length ? `ready ${i} ${names[i]} of ${names.length}` : "metrics";
+  for (const k of drawn.keys()) if (k < i) { stills[k].replaceChildren(); drawn.delete(k); }
+  ready(i + 1);
+}
+addEventListener("hashchange", () => show(wanted()));
+if (ask.has("step")) addEventListener("resize", () => { location.hash = wanted() + 1; });
+document.title = "loading";
+if (part === "strips") {
+  const seen = [];
+  for (let i = 0; i < STRIPS.length; i += 2) seen.push(...await Promise.all(STRIPS.slice(i, i + 2).map(watch)));
+  seen.forEach(lay);
+  stills.push(...sheets.map(layer)); names = sheets.map((_, i) => `strip${i}`);
+} else {
+  const layers = SHOTS.map(layer);
+  for (let i = 0; i < SHOTS.length; i += 3) await Promise.all(SHOTS.slice(i, i + 3).map((s, k) => still(s, layers[i + k])));
+  stills.push(...layers); names = SHOTS.map((s) => s.name);
+}
+show(wanted());
+</script>
