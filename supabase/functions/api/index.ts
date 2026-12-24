@@ -34,6 +34,8 @@
 //     POST /api/owner/agents/:id/duty    {duty}  bot owner only: what the bot is there for, in a few words
 //     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
 //     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
+//     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
+//                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
@@ -524,6 +526,16 @@ async function route(req: Request): Promise<Response> {
       }
       return json(await rpc("hub_set_channel_brief", {
         p_user_id: uid, p_channel_id: br[1], p_brief: brief, p_version: version ?? null,
+      }));
+    }
+    const pm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/permissions$/);
+    if (pm) {
+      if (b.channel_id != null && !/^[0-9a-f-]{36}$/.test(String(b.channel_id))) {
+        throw new HttpError(400, "bad_request", "channel_id must be a channel's id");
+      }
+      return json(await rpc("hub_set_bot_permission", {
+        p_user_id: uid, p_agent_id: pm[1], p_layer: String(b.layer ?? ""), p_channel_id: b.channel_id ?? null,
+        p_action: String(b.action ?? ""), p_allowed: typeof b.allowed === "boolean" ? b.allowed : null,
       }));
     }
     const ta = path.match(/^\/owner\/tasks\/(\d{1,18})\/reassign$/);
