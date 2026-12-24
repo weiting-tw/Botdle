@@ -1068,7 +1068,9 @@ class Connector:
                 if e.status == 401:
                     raise
                 self.log(f"事件 {event_id}：交給 @{handle} 的任務沒有送出：{e}")
-                refused.append(f"沒有交給 ＠{handle}（{refusal(e.message)}）：\n{text}")
+                goals = "".join(f"{label}：{f[key]}\n" for f in fields
+                                for key, label in (("goal", "目標"), ("done_when", "完成條件")) if key in f)
+                refused.append(f"沒有交給 ＠{handle}（{refusal(e.message)}）：\n{goals}{text}")
         if refused:
             note = no_mentions("（更正：有任務沒有送出。）\n\n" + "\n\n".join(refused))
             try:

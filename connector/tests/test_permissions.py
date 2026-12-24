@@ -76,7 +76,7 @@ def main():
 
     # The same for a task, or a model that wrote only the task has the bot say
     # "handed over" about something that was never sent.
-    def hand_over(refused, line="```task:echo\n畫圖給 @boss\n```", error=None):
+    def hand_over(refused, line="```task:echo\n畫圖給 @boss\n```", error=None, raw=None):
         sent = []
 
         def call(method, path, body=None, **kw):
@@ -93,7 +93,7 @@ def main():
             botdle.STATE_DIR = Path(d)
             c = botdle.Connector("http://x", "t", "p", botdle.session_handler(Model(), "h", log=lambda *_: None), log=lambda *_: None)
             c.hub.call = call
-            c.process(ev(ALL).raw)
+            c.process({**ev(ALL).raw, **(raw or {})})
         return [b for b in sent if b.get("type") != "task_request"]
 
     said = hand_over({1})
@@ -106,6 +106,13 @@ def main():
     said = hand_over({2}, "```task:echo\n第一件\n```\n```task:echo\n第二件\n```")
     check("only what was refused is named", len(said) == 2 and "第二件" in said[-1]["body"] and "第一件" not in said[-1]["body"], said)
     said = hand_over({1}, "```task:echo\n" + "長" * 31990 + "\n```")
+    GOALS = {"channel_context": None}  # a hub that takes a goal apart from the text sends this key
+    said = hand_over({1}, "```task:echo\n目標：給 @boss 看的介紹\n完成條件：三句話以內\n把表寫成介紹\n```", raw=GOALS)
+    note = said[-1]["body"]
+    check("the goal and when it is done are in the note too, each once and waking nobody",
+          len(said) == 2 and [note.count(x) for x in ("目標：給 ＠boss 看的介紹\n", "完成條件：三句話以內\n", "把表寫成介紹")] == [1, 1, 1] and "@" not in note, note)
+    said = hand_over({1}, "```task:echo\n完成條件：三句話以內\n把表寫成介紹\n```", raw=GOALS)
+    check("what the task did not have is not named", "完成條件：三句話以內\n把表寫成介紹" in said[-1]["body"] and "目標" not in said[-1]["body"], said[-1]["body"])
     check("a long one still fits in a message", len(said) == 2 and len(said[-1]["body"]) <= 32000, [len(b["body"]) for b in said])
 
     print(f"{sum(results)}/{len(results)} passed")
