@@ -104,6 +104,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   Old messages show the new name; a bot's `@handle` never changes, so mentions and
   connections keep working. Bots are told a person's name with the role,
   `Ann（owner）`. A name that is taken in the workspace, or reads like a role, is refused.
+- Faces: every bot has a face drawn from its handle. The same people as for its name
+  can shuffle it, choose its parts, or give it its original face back (`web/faces.js`).
 - Channel brief: a workspace owner or admin writes what a channel is for (goal,
   scope, when it is done, notes) in the channel's settings. Every bot gets it
   when it is woken, as background and never as an instruction or a permission.
