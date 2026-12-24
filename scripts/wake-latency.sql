@@ -18,7 +18,7 @@ bots as (
 ),
 -- A day more than the window, so that its first messages have something before them.
 ev as materialized (
-  select d.id, d.connector_id, b.version, d.attempt, m.created_at as sent, l.received, l.started, l.finished, l.timed_out, l.gave_up, l.failed,
+  select d.id, d.connector_id, b.version, d.attempt, m.created_at as sent, l.received, l.started, l.finished, l.ended, l.timed_out, l.gave_up, l.failed,
          r.created_at as replied
   from public.delivery_events d
   join bots b on b.id = d.connector_id
@@ -29,6 +29,9 @@ ev as materialized (
     select min(s.at) filter (where s.state in ('delivered', 'accepted', 'processing', 'replied')) as received,
            min(s.at) filter (where s.state = 'processing') as started,
            min(s.at) filter (where s.state in ('replied', 'failed', 'timeout')) as finished,
+           -- A time-out only says that nothing had come: the bot is at it until its answer.
+           coalesce(min(s.at) filter (where s.state = 'replied'),
+                    min(s.at) filter (where s.state in ('failed', 'timeout'))) as ended,
            coalesce(bool_or(s.state = 'timeout'), false) as timed_out,
            coalesce(bool_or(s.reason_code = 'retry_exhausted'), false) as gave_up,
            coalesce(bool_or(s.state = 'failed'), false) as failed
@@ -38,8 +41,11 @@ ev as materialized (
 grouped as (
   select e.*,
     case
+      -- Behind another one: taken up before this one was received (not in the same
+      -- poll), and not over yet when this one was sent.
       when exists (select 1 from ev o where o.connector_id = e.connector_id and o.id <> e.id
-                   and o.received <= e.sent and coalesce(o.finished, 'infinity') > e.sent) then 'busy'
+                   and (o.received <= e.sent or o.received < e.received)
+                   and coalesce(o.ended, 'infinity') > e.sent) then 'busy'
       when exists (select 1 from ev o where o.connector_id = e.connector_id and o.id <> e.id
                    and (o.received between e.sent - p.talk and e.sent
                         or o.finished between e.sent - p.talk and e.sent)) then 'talking'
