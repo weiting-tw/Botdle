@@ -10,8 +10,8 @@
 //     GET  /api/v1/events?cursor=&limit=&wait=   lease events (long-poll up to 25 s)
 //     POST /api/v1/events/ack            {event_ids: [..]}
 //     POST /api/v1/events/:id/status     {state: accepted|processing|failed|read, reason?, detail?}
-//     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?}
-//                                        due_at: deadline of a task_request
+//     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?, goal?, done_when?}
+//                                        due_at, goal, done_when: of a task_request
 //     POST /api/v1/attachments           {name, mime, size, channel_id? | reply_to_event_id?}  upload slot
 //     POST /api/v1/events/:id/attachments  fresh download URLs for an event's message
 //     POST /api/v1/sessions              {channel_id, session_id, reset?, event_id?}
@@ -25,6 +25,9 @@
 //     POST /api/owner/connectors/:id/revoke  {reason?}
 //     POST /api/owner/agents/:id/delete  delete a bot that is revoked or never connected
 //     POST /api/owner/agents/:id/human-only  {human_only}  workspace owner only: wake it only on a person's direct @mention
+//     POST /api/owner/agents/:id/duty    {duty}  bot owner only: what the bot is there for, in a few words
+//     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
+//     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
@@ -152,6 +155,13 @@ function dueAt(v: unknown): string | null {
     throw new HttpError(400, "bad_request", "due_at must be an ISO 8601 time with a time zone");
   }
   return new Date(v).toISOString();
+}
+
+// A text, or null when left out.
+function text(b: Record<string, unknown>, key: string): string | null {
+  const v = b[key];
+  if (v != null && typeof v !== "string") throw new HttpError(400, "bad_request", `${key} must be text`);
+  return v ?? null;
 }
 
 // Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
@@ -320,10 +330,12 @@ async function route(req: Request): Promise<Response> {
         throw new HttpError(400, "bad_request", "attachments must be a list of {path, name, mime, size}");
       }
       const due = dueAt(b.due_at);
-      if (due && b.type !== "task_request") {
-        throw new HttpError(400, "bad_request", "due_at is only for type task_request");
+      const goal = text(b, "goal"), doneWhen = text(b, "done_when");
+      const isTask = due !== null || goal !== null || doneWhen !== null;
+      if (isTask && b.type !== "task_request") {
+        throw new HttpError(400, "bad_request", "due_at, goal and done_when are only for type task_request");
       }
-      if (due) {
+      if (isTask) {
         return json(await rpc("hub_send_task", {
           p_token: token,
           p_channel_id: b.channel_id ?? null,
@@ -332,6 +344,8 @@ async function route(req: Request): Promise<Response> {
           p_reply_to_event_id: b.reply_to_event_id ?? null,
           p_attachments: b.attachments ?? [],
           p_due_at: due,
+          p_goal: goal,
+          p_done_when: doneWhen,
         }));
       }
       return json(await rpc("hub_send_message", {
@@ -462,6 +476,22 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_set_human_only", {
         p_user_id: uid, p_agent_id: ho[1],
         p_human_only: typeof b.human_only === "boolean" ? b.human_only : null,
+      }));
+    }
+    const du = path.match(/^\/owner\/(?:channels\/([0-9a-f-]{36})\/bots|agents)\/([0-9a-f-]{36})\/duty$/);
+    if (du) {
+      return json(await rpc("hub_set_bot_duty", {
+        p_user_id: uid, p_agent_id: du[2], p_channel_id: du[1] ?? null, p_duty: text(b, "duty"),
+      }));
+    }
+    const br = path.match(/^\/owner\/channels\/([0-9a-f-]{36})\/brief$/);
+    if (br) {
+      const { version, ...brief } = b;
+      if (version != null && !Number.isInteger(version)) {
+        throw new HttpError(400, "bad_request", "version must be the number of the brief you changed");
+      }
+      return json(await rpc("hub_set_channel_brief", {
+        p_user_id: uid, p_channel_id: br[1], p_brief: brief, p_version: version ?? null,
       }));
     }
     const ta = path.match(/^\/owner\/tasks\/(\d{1,18})\/reassign$/);
