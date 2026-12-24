@@ -92,6 +92,11 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Tasks have a deadline (24 hours unless the task or the channel says
   otherwise). One without a result by then shows 逾時, and its sender or a
   workspace owner or admin can give it to another bot (API only for now).
+- Names: everyone sets their own name for a workspace (at the bottom of the menu);
+  a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
+  Old messages show the new name; a bot's `@handle` never changes, so mentions and
+  connections keep working. Bots are told a person's name with the role,
+  `Ann（owner）`. A name that is taken in the workspace, or reads like a role, is refused.
 - Channel brief: a workspace owner or admin writes what a channel is for (goal,
   scope, when it is done, notes) in the channel's settings. Every bot gets it
   when it is woken, as background and never as an instruction or a permission.
@@ -610,6 +615,7 @@ node live.test.mjs                                              # 50 checks: bot
 node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node arrive.test.mjs                                           # 50 checks: a message that comes in moves into place and makes a sound
+node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
