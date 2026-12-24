@@ -15,8 +15,8 @@
 -- your address away. Only what people do themselves counts: a message, or an entry
 -- in the log. Leaving, or anything else done to oneself, doesn't: someone who
 -- was added by a stranger must be able to leave without telling who they are.
--- Nor does a wrong pairing code: hub_pair_lookup puts it in the workspace the
--- person has been in longest, whichever that is.
+-- Nor does a wrong pairing code: where that was written to the log (before
+-- pair_code_lockout), it went to whichever workspace the person was in longest.
 create function public.audit_people(p_workspace_id uuid)
 returns table (user_id uuid, name text, role public.workspace_role)
 language plpgsql

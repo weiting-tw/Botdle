@@ -1953,7 +1953,7 @@ const AUDIT_KINDS = {
   bots: ["agent.renamed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
-  channels: ["channel.brief_changed"],
+  channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
   tasks: ["task.reassigned"],
 };
 const audit = { rows: [], people: [], run: 0, busy: false };
@@ -1999,6 +1999,9 @@ const AUDIT_SAYS = {
   "channel.brief_changed": (e, x) => x.version && Array.isArray(x.changed)
     ? ["audit.is.brief", { channel: auditTarget(e), version: x.version, what: x.changed.map((k) => Object.hasOwn(BRIEF, k) ? t(`brief.${k}`) : k).join(t("list.comma")) }]
     : ["audit.is.brief.plain", { channel: auditTarget(e) }],
+  "channel.paused": (e) => ["audit.is.paused", { channel: auditTarget(e) }],
+  "channel.resumed": (e) => ["audit.is.resumed", { channel: auditTarget(e) }],
+  "channel.daily_budget_changed": (e, x) => x.to ? ["audit.is.budget", { channel: auditTarget(e), n: x.to }] : ["audit.is.budget.none", { channel: auditTarget(e) }],
   "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
 };
 function auditSentence(e) {

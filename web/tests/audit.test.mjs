@@ -59,6 +59,10 @@ const cases = [
   [entry("agent.permission_changed", { ...bot(), detail: { layer: "workspace", channel_id: null, action: "fly", allowed: false } }), "ann 關掉了 @scout 的「fly」（工作區的設定）"],
   [entry("channel.brief_changed", { target_type: "channel", target_id: "ch1", detail: { version: 3, changed: ["goal", "notes"], goal: "上線<b>首頁</b>", scope: "", done_when: "", notes: "密語" } }), "ann 改了 #general 的說明（第 3 版：目標、備註）"],
   [entry("channel.brief_changed", { target_type: "channel", target_id: "ch-gone", detail: { version: 1, changed: ["goal"], goal: "x" } }), "ann 改了 已刪除的頻道 的說明（第 1 版：目標）"],
+  [entry("channel.paused", { target_type: "channel", target_id: "ch1", detail: { from: null, to: "2026-12-24T04:00:00+00:00", failed_events: 2 } }), "ann 暫停了 #general"],
+  [entry("channel.resumed", { target_type: "channel", target_id: "ch1", detail: { from: "2026-12-24T04:00:00+00:00", to: null, failed_events: 0 } }), "ann 讓 #general 恢復了"],
+  [entry("channel.daily_budget_changed", { target_type: "channel", target_id: "ch1", detail: { from: null, to: 50, failed_events: 0 } }), "ann 把 #general 的 bot 每天最多發幾則改成 50"],
+  [entry("channel.daily_budget_changed", { actor_kind: "system", actor_user_id: null, target_type: "channel", target_id: "ch1", detail: { from: 50, to: null, failed_events: 0 } }), "系統 拿掉了 #general 的 bot 每日則數限制"],
   [entry("task.reassigned", { actor_agent_id: "a2", target_type: "message", target_id: "m1", detail: { from_agent_id: "a1", to_agent_id: "a2" } }), "ann 把 @scout 的任務改交給 @coder"],
   // Kinds this page has never heard of, and people and things that are gone.
   [entry("agent.moved", bot()), "ann 做了 agent.moved，對象是 @scout"],
