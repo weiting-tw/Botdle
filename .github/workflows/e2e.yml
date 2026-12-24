@@ -1,0 +1,31 @@
+name: e2e
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - web/e2e/**
+      - web/vendor/hpke-*/**
+      - connector/botdle_e2e.py
+      - connector/requirements-e2e.txt
+      - docs/e2e-format.md
+      - tests/e2e/**
+      - .github/workflows/e2e.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.15"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: PYTHON=python tests/e2e/run.sh
