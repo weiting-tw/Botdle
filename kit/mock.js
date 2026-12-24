@@ -75,7 +75,7 @@ if (G) {
   if (G === "sent" || n) { T.messages.push(msg("g1", U, hi, 300)); T.message_state_log.push(...log("g1", "k5", "a5", 300, ...["dispatched", "delivered", "accepted", "processing", "replied"].slice(0, n ? 5 : 1))); }
   if (n) T.messages.push(msg("g2", "a5", said(hi), 296, { reply_to_id: "g1" }));
   if (G === "idle") own({ last_poll_at: null, last_heartbeat_at: null, version: "botdle-py/0.10.0" });
-  if (n === 2) own(G === "mcp" ? { capabilities: ["mcp"], version: "botdle-mcp/1" } : {});
+  if (n === 2) own(G === "slow" ? { version: "claude-cloud/1", last_poll_at: iso(900), last_heartbeat_at: iso(900), observed_poll_interval_seconds: 3600 } : G === "mcp" ? { capabilities: ["mcp"], version: "botdle-mcp/1" } : {});
   const ask = L("@orca 你好，介紹一下你自己", "@orca Hi! Tell us a bit about yourself.");
   if (["asked", "done", "again"].includes(G)) { T.messages.push(msg("g3", U, ask, 40)); T.message_state_log.push(...log("g3", "k9", "a9", 40, ...["dispatched", "delivered", "accepted", "processing", "replied"].slice(0, G === "asked" ? 4 : 5))); }
   const intro = L("你好，我是 Orca，跑在你的電腦上。我可以改程式、整理檔案，也可以跟這個頻道裡的其他 bot 分工。要先從哪件事開始？", "Hello, I am Orca, running on your computer. I can change code, tidy up files and share work with the other bots in this channel. Where shall we start?");

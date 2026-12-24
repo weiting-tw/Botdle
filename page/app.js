@@ -2453,6 +2453,11 @@ function setGuide(on) {
   keepGuide(); renderGuide();
 }
 const saw = (what, now) => { if (now && !guide.seen.has(what)) { guide.seen.add(what); keepGuide(); } return guide.seen.has(what); };
+// Bots that don't answer at once: with MCP only when something else starts them,
+// others when their schedule has them look, for example once an hour.
+function pace(c) {
+  return isMcp(c) ? "mcp." : isVisitor(c) || (c.observed_poll_interval_seconds ?? 0) >= 300 ? "slow." : "";
+}
 // Where someone is: { step, bot, how }. how: what there is to say about that step.
 function guideAt() {
   const here = botsHere(), echo = here.find(isBuiltin), own = S.agents.filter((a) => !isBuiltin(a));
@@ -2469,7 +2474,7 @@ function guideAt() {
     return asked >= 0 && !S.messages.slice(asked).some((m) => m.sender_agent_id === a.id) ? "sent" : "ask";
   };
   if (saw("answer", running.some(said))) return { step: 3, bot: running.find(said) ?? running[0] };
-  if (running.length) return { step: 2, bot: running[0], how: asking(running[0]), mcp: isMcp(liveConnector(running[0].id)) };
+  if (running.length) return { step: 2, bot: running[0], how: asking(running[0]), when: pace(liveConnector(running[0].id)) };
   const idle = own.find((a) => liveConnector(a.id)); // has its credential, was never started
   const left = own.find((a) => !liveConnector(a.id) && !wasRevoked(a)); // named once, and the code is gone
   if (echo && !saw("hello", said(echo)) && !idle && !left && !S.connect) return { step: 0, bot: echo, how: asking(echo) };
@@ -2480,10 +2485,10 @@ function guideAt() {
 function renderGuide() {
   const box = $("guide");
   if (!guide.on || !S.session || !S.workspace) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
-  const { step, bot, how, mcp } = guideAt(), handle = bot?.handle ?? "";
+  const { step, bot, how, when } = guideAt(), handle = bot?.handle ?? "";
   // The whole page while nothing was said yet, a strip above the messages afterwards.
   const full = step < 3 && !S.at && S.messages.every((m) => m.sender_kind === "system");
-  const sig = JSON.stringify([lang, full, step, handle, how, mcp]);
+  const sig = JSON.stringify([lang, full, step, handle, how, when]);
   if (sig === guide.drawn) return; // buttons stay under the finger, and the focus where it is
   guide.drawn = sig;
   const button = (key, onclick, cls = "primary") => el("button", { type: "button", class: cls, onclick }, t(key, { handle }));
@@ -2492,7 +2497,7 @@ function renderGuide() {
   const now = [
     () => [line(`guide.hello.${how}`), el("div", { class: "row" }, how === "ask" ? button("guide.hello.go", () => guideAsk(bot, "empty.hello")) : null, own())],
     () => [line(`guide.add.${how}`), el("div", { class: "row" }, button(`guide.add.${how}.go`, { idle: () => openBot(bot.id), left: () => connectFor(bot) }[how] ?? openAdd))],
-    () => [line(mcp && how !== "written" ? `guide.ask.mcp.${how}` : `guide.ask.${how}`),
+    () => [line(`guide.ask.${["ask", "sent"].includes(how) ? when : ""}${how}`),
       el("div", { class: "row" }, how === "ask" ? button("guide.ask.go", () => guideAsk(bot, "add.greeting")) : how === "stuck" ? button("guide.ask.stuck.go", () => openBot(bot.id)) : null)],
     () => [line("guide.done.help"), el("div", { class: "row" }, button("guide.done.go", () => setGuide(false)), button("guide.done.add", () => { setGuide(false); openAdd(); }, ""), button("guide.done.channel", () => { setGuide(false); openNewChannel(); }, ""))],
   ][step]();
