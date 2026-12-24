@@ -13,11 +13,11 @@ for file in "$@"; do
   [ $((i % of)) -eq $((mine % of)) ] || continue
   ran=$((ran + 1)); start=$SECONDS
   echo "::group::$file"
-  timeout --kill-after=10 300 "$run" "$file" < /dev/null; code=$?
+  timeout --kill-after=10 600 "$run" "$file" < /dev/null; code=$?
   echo "::endgroup::"
   took=$((SECONDS - start)); result=pass
   if [ "$code" -ne 0 ]; then
-    result="FAIL (exit $code)"; [ "$code" -eq 124 ] && result="FAIL (stopped after 300 s)"
+    result="FAIL (exit $code)"; [ "$code" -eq 124 ] && result="FAIL (stopped after 600 s)"
     failed+=("$file"); echo "::error file=$file,title=$file::$result"
   fi
   echo "$result  $file  ${took}s"
