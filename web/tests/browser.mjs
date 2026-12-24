@@ -175,6 +175,7 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
   await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
     const req = route.request(), url = req.url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*, authorization, apikey, content-type, x-client-info, x-upsert", "Access-Control-Allow-Methods": "*", "Access-Control-Expose-Headers": "*" };
     if (url === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: cors, body: 'VERSION = "botdle-py/0.12.0"\n' });
+    if (url === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: cors, body: 'VERSION = "botdle-py/0.13.0"\n' });
     if (url.startsWith("https://agent.example/cb") && req.isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: "<title>agent</title>" });
     if (!url.startsWith(`${SUPABASE_URL}/`)) { strays.push(url); return route.abort(); }
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
@@ -560,6 +561,16 @@ await part("plans", {}, async (b) => {
   check("plans: going back to Free is asked about first", await says("#ask", "現在改回 Free？", "Pro 會馬上結束") && !sent("plan/leave"));
   await $("#ask-yes").click();
   check("plans: and then done", await says("#plan-body", "目前方案：Free") && await says("#plan-line", "目前方案：Free") && JSON.stringify(sent("plan/leave")) === '{"leave":true}' && !await body.getByRole("button", { name: "改回 Free" }).count(), sent("plan/leave"));
+});
+
+await part("connector update", {}, async (b) => {
+  const { p, $ } = b;
+  p.tables.connectors[0].capabilities = ["os:macos", "update_command", "update_manual:off"];
+  await enter(b);
+  await $("#bots").getByText("Scout").first().click();
+  const box = $("#bot-body .fix.update");
+  check("connector update: the signed release is read, and its version is shown", await until(async () => (await box.textContent().catch(() => "")).includes("0.13.0")), b.log);
+  check("connector update: with the command to run", (await box.textContent()).includes("~/.local/bin/botdle update"));
 });
 
 await part("looks", {}, async (b) => {

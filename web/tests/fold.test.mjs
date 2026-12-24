@@ -1,0 +1,230 @@
+// Long answers folded, and the status of several bots in one line: web/app.js
+// with a mocked Supabase client.
+//   cd web/tests && npm install jsdom@25 && node fold.test.mjs
+import { JSDOM } from "jsdom";
+import fs from "fs";
+import { fileURLToPath } from "url";
+import os from "os";
+import path from "path";
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-fold-"));
+const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
+const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
+for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
+globalThis.window = w;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
+w.HTMLElement.prototype.scrollIntoView = function () {};
+const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
+const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+
+const WS = "ws1", U = "u1";
+let ago = 1000;
+const human = (id, body, x = {}) => ({ id, workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, sender_agent_id: null, type: "text", body, created_at: iso(ago--), hop: 0, reply_to_id: null, attachments: [], meta: {}, ...x });
+const bot = (id, body, x = {}) => human(id, body, { sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", hop: 1, ...x });
+const para = (n, name = "第") => Array.from({ length: n }, (_, i) => `${name} ${i + 1} 行`).join("\n");
+const msg = (...p) => p.join("\n\n");
+const INTRO = "開頭說明。", LONG = para(8, "細節");
+const TABLE = "| 項目 | 值 |\n|---|---|\n" + Array.from({ length: 7 }, (_, i) => `| 列${i} | ${i} |`).join("\n");
+const CODE = "```js\nconst a = 1;\n\n" + para(7, "code") + "\n```";
+// What a person has to decide or know, in words that were hidden once.
+const DECIDE = ["要等你同意才會合併上線", "刪除會連同訊息一起消失，救不回來。", "**要修再合併**", "這兩個還在等你決定", "要你本人在頻道確認", "目前的卡點是憑證", "這個版本不能直接升級", "刪掉後無法復原", "風險是舊連線會中斷", "It can't be undone.", "Waiting for you to pick one."];
+const REPORT = msg("進度回報：四個改善都做完了。", "- 草稿會跟著頻道走\n- 送出的訊息馬上出現\n- 長訊息會摺疊\n- 小修一批", "測試都通過，桌面和手機都看過。\n截圖附在各自的 PR。\n版本依序往上排。", "**卡點**", "- 合併順序還在等你決定\n- 清除舊資料要你本人在頻道確認", para(4, "細節"), "下一步：等順序定了就往下做。");
+const T = {
+  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
+  agents: ["orca", "muse", "boss", "away"].map((handle, i) => ({ id: `a${i + 1}`, handle, display_name: handle, workspace_id: WS })),
+  connectors: [], workspace_members: [], channel_members: [1, 2, 3, 4].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1" })),
+  messages: [
+    bot("five", para(5)),
+    bot("eight", para(8)),
+    bot("counts", msg(INTRO, "- 寄出 1,284 封，失敗 37 封\n- 失敗集中在同一個網域\n- 有重試", "| 時段 | 失敗 |\n|---|---|\n| 22:00 | 4 |\n| 22:20 | 29 |", para(4, "其他"), "推測是對方限流，\n不是我們的服務故障。", para(4, "末"), "**Error:** disk full")),
+    bot("one-line", "很長".repeat(200) + "完"),
+    bot("choices", msg(INTRO, LONG, "- 甲案\n- 乙案", "選哪個？")),
+    bot("asks-whole", para(8) + "\n需要你決定用哪個"),
+    bot("six", msg(INTRO, para(2, "短"), para(2, "尾"))),
+    bot("two-more", msg(para(4), para(2, "尾"))),
+    bot("long", msg(INTRO, para(3, "前"), LONG)),
+    human("mine", msg(INTRO, LONG)),
+    bot("wide", msg("甲".repeat(31), "乙".repeat(31), "丙".repeat(31), "丁".repeat(31), "戊".repeat(31))),
+    bot("ascii", msg("a".repeat(31), "b".repeat(31), "c".repeat(31), "d".repeat(31), "e".repeat(31))),
+    bot("why", msg(INTRO, LONG, "部署失敗，原因是磁碟滿了。", para(4, "其他"), "the build raised an exception")),
+    bot("label", msg(INTRO, LONG, "需要你決定：\n- 甲案\n- 乙案", para(4, "其他"))),
+    bot("label2", msg(INTRO, LONG, "請你決定", "甲案或乙案。", para(4, "其他"), "Your call:", "plan B", para(4, "末"))),
+    bot("loose", msg(INTRO, LONG, "請確認下面幾點", "- 一", "- 二", para(4, "其他"))),
+    bot("section", msg(INTRO, LONG, "## 錯誤", "連線中斷。", "重試三次。", "## 後記", para(4, "其他"))),
+    bot("ask", msg(INTRO, LONG, "要我繼續嗎？", para(4, "其他"), "Shall I go on?", para(4, "末"), "see https://x.example/a?b=1 " + para(4, "網"))),
+    bot("table", msg(INTRO, TABLE)),
+    bot("table-first", msg(TABLE, LONG)),
+    bot("code", msg(INTRO, CODE, "結尾。")),
+    bot("list", "清單如下\n" + Array.from({ length: 9 }, (_, i) => `- 項 ${i}`).join("\n")),
+    bot("card", msg(INTRO, LONG), { type: "task_result", meta: { status: "ok" } }),
+    bot("ap", msg(INTRO, LONG), { type: "approval_request", meta: { approval_id: "ap1" } }),
+    ...DECIDE.map((s, i) => bot(`decide${i}`, msg(INTRO, LONG, s, para(4, "其他"), "結尾。"))),
+    bot("report", REPORT),
+    bot("bold", msg(INTRO, LONG, "這裡有一個**重點**要看", para(4, "其他"), "## **粗體標題**", para(4, "底下"), "結尾。")),
+    bot("bold-code", msg(INTRO, "```\na = 2**3**4\n" + para(6, "code") + "\n```", "結尾。")),
+    bot("last", msg(INTRO, LONG, "先上線，其他之後再談。")),
+    bot("last-long", msg(INTRO, LONG, para(7, "末段"))),
+    human("quoting", "這個", { reply_to_id: "long" }),
+    human("two", "@orca @muse 查"), human("all-bad", "@orca @muse 再查"), human("mixed", "@orca @muse @boss @away 查"), human("three", "@orca @muse @boss 查"), human("one", "@orca 查"),
+  ],
+  message_state_log: [], delivery_events: [], task_assignments: [],
+  approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", agent_id: "a1", message_id: "ap", action: "deploy", summary: msg(INTRO, LONG), payload: {}, status: "pending", created_at: iso(10) }],
+};
+// These end with a line of their own, since the last paragraph always shows.
+for (const id of ["eight", "long", "label", "label2", "loose", "section", "ask", "list", "table-first"]) T.messages.find((m) => m.id === id).body += "\n\n結尾。";
+let logId = 0;
+const chain = (message_id, agent, ...states) => states.map((state) => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id, connector_id: null, state, at: iso(100), detail: { agent_id: agent }, reason_code: state === "failed" ? "revoked" : null }));
+T.message_state_log = [
+  ...chain("one", "a1", "dispatched", "replied"),
+  ...chain("two", "a1", "dispatched", "replied"), ...chain("two", "a2", "dispatched", "failed"),
+  ...chain("all-bad", "a1", "failed"), ...chain("all-bad", "a2", "failed"),
+  ...chain("mixed", "a1", "dispatched", "replied"), ...chain("mixed", "a2", "dispatched", "replied"), ...chain("mixed", "a3", "dispatched", "failed"), ...chain("mixed", "a4", "dispatched", "timeout"),
+  ...chain("three", "a1", "dispatched", "replied"), ...chain("three", "a2", "dispatched", "replied"), ...chain("three", "a3", "dispatched", "processing"),
+];
+function from(t) {
+  let test = [], sort = null, max = Infinity;
+  const q = { then: async (ok, no) => {
+    let rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r)));
+    if (sort) rows.sort((a, b) => (a[sort[0]] < b[sort[0]] ? -1 : a[sort[0]] > b[sort[0]] ? 1 : 0) * (sort[1] ? 1 : -1));
+    return Promise.resolve({ data: rows.slice(0, max), error: null }).then(ok, no);
+  } };
+  const has = (k, f) => (r) => !(k in r) || f(r[k]);
+  q.select = () => q;
+  for (const [op, f] of [["eq", (x, v) => x === v], ["neq", (x, v) => x !== v], ["in", (x, v) => v.includes(x)], ["gte", (x, v) => x >= v], ["gt", (x, v) => x > v], ["lte", (x, v) => x <= v]]) q[op] = (k, v) => { test.push(has(k, (x) => f(x, v))); return q; };
+  q.order = (k, { ascending = true } = {}) => { sort = [k, ascending]; return q; };
+  q.limit = (n) => { max = n; return q; };
+  return q;
+}
+let authCb;
+globalThis.__mock = { createClient: () => ({
+  from, rpc: async () => ({ data: [], error: null }),
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
+  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
+  removeChannel: () => {},
+}) };
+globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
+const src = fs.readFileSync(dir + "app.js", "utf8")
+  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
+  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
+  .replace("setInterval(", "(() => {})(") + "\nexport { S, redraw, renderAll, signedOut, goTo };";
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+localStorage.setItem("botdle.lang", "zh-Hant");
+fs.writeFileSync(path.join(tmp, "app.mjs"), src);
+const app = await import(path.join(tmp, "app.mjs"));
+authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+await wait(400);
+
+const $ = (id) => w.document.getElementById(id);
+const results = [];
+const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
+const li = (id) => $("messages").querySelector(`[data-id="${id}"]`);
+const text = (id) => li(id).querySelector(".text").textContent;
+const btn = (id) => li(id).querySelector(".fold-btn");
+const has = (id, ...words) => words.every((x) => text(id).includes(x));
+const gaps = (id) => li(id).querySelectorAll(".gap").length;
+
+check("5 lines are not folded", !btn("five") && has("five", "第 5 行"));
+check("one paragraph of many lines shows its first five", btn("eight") && has("eight", "第 5 行") && !has("eight", "第 6 行") && gaps("eight") === 1, text("eight"));
+check("a count of failures is no reason for one, so the table goes; what caused it stays", btn("counts") && !li("counts").querySelector("table") && has("counts", "失敗 37 封", "推測是對方限流", "服務故障", "disk full") && !has("counts", "其他 1 行") && !has("counts", "末 1 行"), text("counts"));
+check("a single line, however long, is never cut", !btn("one-line") && has("one-line", "完"));
+check("choices that come before the question stay too", has("choices", "甲案", "乙案", "選哪個") && !has("choices", "細節 8 行"), text("choices"));
+check("a decision inside one block of lines keeps all of it", !btn("asks-whole") && has("asks-whole", "第 8 行"));
+check("a short message of several paragraphs stays", !btn("six"));
+check("nor is it folded to hide two lines", !btn("two-more") && has("two-more", "尾 2 行"));
+check("a long one shows its start, about 5 lines", btn("long")?.textContent === "展開全文" && has("long", INTRO, "前 3 行") && !text("long").includes("細節") && gaps("long") === 1, text("long"));
+check("its button says it is closed", btn("long").getAttribute("aria-expanded") === "false" && btn("long").type === "button");
+check("what people write is not folded", !btn("mine") && has("mine", "細節 8 行"));
+check("a CJK letter counts double", !!btn("wide") && !btn("ascii"), `${!!btn("wide")} ${!!btn("ascii")}`);
+check("errors and their reasons stay, in order, with the gaps seen", has("why", "原因是磁碟滿了", "exception") && !has("why", "細節 5 行") && !text("why").includes("其他") && gaps("why") === 2, text("why"));
+check("a decision asked for stays, with its list", has("label", "需要你決定", "甲案", "乙案") && !text("label").includes("其他"), text("label"));
+check("and with the paragraph after its heading", has("label2", "甲案或乙案", "plan B") && !text("label2").includes("其他") && !text("label2").includes("末 1"), text("label2"));
+check("a list with empty lines in it stays whole", has("loose", "請確認", "一", "二") && !text("loose").includes("其他"), text("loose"));
+check("all under a heading about an error stays, up to the next", has("section", "連線中斷", "重試三次") && !text("section").includes("後記") && !text("section").includes("其他"), text("section"));
+check("questions stay; a ? in an address is none", has("ask", "要我繼續嗎", "Shall I go on?") && !text("ask").includes("其他") && !text("ask").includes("網 1"), text("ask"));
+check("a table is hidden whole", btn("table") && !li("table").querySelector("table"));
+check("or shown whole", li("table-first").querySelectorAll("tbody tr").length === 7 && !text("table-first").includes("細節"));
+check("code with an empty line in it is one block", btn("code") && !li("code").querySelector("pre") && !text("code").includes("code") && !text("code").includes("const a"), text("code"));
+check("a long list shows its first items, none of them cut", btn("list") && has("list", "清單如下", "項 3") && !has("list", "項 4"), text("list"));
+check("cards are never folded", ["card", "ap"].every((id) => li(id).querySelector(".card") && !btn(id) && li(id).textContent.includes("細節 8 行")), li("ap").textContent);
+
+// ---- never hidden: what is to be decided, what is in bold, and the end ----
+DECIDE.forEach((s, i) => check(`stays: ${s}`, btn(`decide${i}`) && has(`decide${i}`, s.replaceAll("**", "")) && !text(`decide${i}`).includes("細節 8 行"), text(`decide${i}`)));
+check("a report keeps what it is stuck on, and its end", btn("report") && has("report", "卡點", "還在等你決定", "要你本人在頻道確認", "下一步") && !has("report", "細節 1 行"), text("report"));
+check("a paragraph with something in bold stays; under a bold heading only what belongs to it", has("bold", "重點", "粗體標題") && !text("bold").includes("其他"), text("bold"));
+check("stars in code are no bold", btn("bold-code") && !text("bold-code").includes("code 1"), text("bold-code"));
+check("the last paragraph stays, whatever it says", btn("last") && has("last", "先上線，其他之後再談。") && !text("last").includes("細節 8 行"), text("last"));
+check("all of it, also a long one", has("last-long", "末段 1 行", "末段 7 行") && !text("last-long").includes("細節 8 行"), text("last-long"));
+{
+  // Each text is worked out once. Many code blocks took longest.
+  const worst = msg(INTRO, "```\nx\n```\n".repeat(3500), "結尾。");
+  app.S.messages = [...app.S.messages, { ...app.S.messages.find((m) => m.id === "last"), id: "worst", body: worst }];
+  app.renderAll();
+  const split = String.prototype.split; let worked = 0;
+  String.prototype.split = function (...x) { if (String(this) === worst && x[0] === "\n") worked++; return split.apply(this, x); };
+  app.renderAll(); app.renderAll();
+  String.prototype.split = split;
+  check("a text drawn again is not worked out again", worked === 0, worked);
+  app.S.messages = app.S.messages.filter((m) => m.id !== "worst"); app.renderAll();
+}
+
+// ---- opening ----
+const row = li("eight");
+btn("long").focus(); btn("long").click();
+check("opening shows all of it at once, gaps gone", has("long", "細節 8 行") && !gaps("long") && btn("long").textContent === "收合" && btn("long").getAttribute("aria-expanded") === "true", text("long"));
+check("the focus stays on the button", w.document.activeElement === btn("long"));
+check("rows that did not change are the same elements", li("eight") === row);
+app.renderAll();
+check("open stays open over a render", has("long", "細節 8 行"));
+btn("long").click();
+check("and folds again", !text("long").includes("細節") && w.document.activeElement === btn("long") && btn("long").getAttribute("aria-expanded") === "false");
+li("quoting").querySelector(".quote").click();
+await wait(50);
+check("going to it from a quote opens it", has("long", "細節 8 行"));
+await app.goTo(T.messages.find((m) => m.id === "why"));
+check("and from a search hit", has("why", "其他 4 行"));
+
+// Heights made up, as jsdom has none: folding takes 700 px above the button away.
+const box = $("messages"), rect = w.HTMLElement.prototype.getBoundingClientRect;
+for (const [k, v] of [["scrollHeight", 5000], ["clientHeight", 500]]) Object.defineProperty(box, k, { configurable: true, value: v });
+Object.defineProperty(box, "scrollTop", { configurable: true, writable: true, value: 1000 });
+w.HTMLElement.prototype.getBoundingClientRect = function () { return { top: this.className === "fold-btn" ? (this.getAttribute("aria-expanded") === "true" ? 900 : 200) : 50 }; };
+btn("table").click();
+check("opening leaves the start of the message where it was", box.scrollTop === 1000, box.scrollTop);
+btn("table").click();
+check("folding leaves the button where it was", box.scrollTop === 300, box.scrollTop);
+w.HTMLElement.prototype.getBoundingClientRect = rect;
+for (const k of ["scrollHeight", "clientHeight", "scrollTop"]) delete box[k];
+
+// ---- several bots ----
+const sum = (id) => li(id).querySelector(".chain details.all > summary");
+const out = (id) => [...li(id).querySelectorAll(":scope > .chain > .target")];
+check("one bot: its line as before", !sum("one") && out("one").length === 1);
+check("three bots: one line for all", sum("three")?.textContent === "查看 3 個 bot 狀態：2 已回覆 · 1 處理中" && !li("three").querySelector("details.all").open && !out("three").length && li("three").querySelectorAll("details.all .target").length === 3, sum("three")?.textContent);
+check("each still has its steps", li("three").querySelectorAll("details.all .target details.more .step").length >= 6);
+check("one failed, one fine: both lines, no summary", !sum("two") && out("two").length === 2 && out("two").some((x) => x.classList.contains("fail") && x.textContent.includes("@muse") && !!x.querySelector(".hint")), li("two").querySelector(".chain").textContent);
+check("a failed one and one that timed out stay in sight and are not counted among the others", sum("mixed")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && out("mixed").length === 2 && out("mixed").every((x) => x.classList.contains("fail") && x.querySelector(".hint")) && ["@boss", "@away"].every((h) => out("mixed").some((x) => x.textContent.includes(h))), li("mixed").querySelector(".chain").textContent);
+check("all failed: the lines, no summary", !sum("all-bad") && out("all-bad").length === 2);
+const all = li("three").querySelector("details.all");
+all.open = true; await wait(20);
+T.message_state_log.push(...chain("three", "a3", "replied"));
+app.S.log = structuredClone(T.message_state_log); app.redraw();
+check("open stays open when the status changes", li("three").querySelector("details.all").open && sum("three").textContent === "查看 3 個 bot 狀態：3 已回覆", sum("three").textContent);
+
+// A bot whose program has stopped holds its line up.
+app.S.connectors = [{ id: "c4", agent_id: "a4", mode: "polling", status: "connected", version: "botdle-py/0.9.1", last_poll_at: iso(90000), observed_poll_interval_seconds: 25 }];
+app.S.log = [...app.S.log, ...chain("two", "a4", "dispatched").map((l) => ({ ...l, connector_id: "c4", detail: {} }))];
+app.redraw();
+check("a stuck one is not put away either", !sum("two") && out("two").length === 3 && out("two").some((x) => x.classList.contains("stuck") && x.textContent.includes("@away")), li("two").querySelector(".chain").textContent);
+
+// ---- English ----
+const { setLang } = await import(path.join(tmp, "i18n.js") + /\/i18n\.js(\?v=\d+)/.exec(src)[1]);
+setLang("en"); await wait(50);
+check("English: button and gap", btn("table").textContent === "Show all" && li("table").querySelector(".gap").textContent.includes("hidden") && btn("long").textContent === "Show less", btn("table").textContent);
+check("English: the line for all bots", sum("three").textContent === "See 3 bots: 3 replied", sum("three")?.textContent);
+
+app.signedOut();
+check("signing out forgets what was open", app.S.unfolded.size === 0);
+
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);
