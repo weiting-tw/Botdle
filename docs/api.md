@@ -29,7 +29,9 @@ Each event from `GET /v1/events` carries:
 {
   "event_id": 42, "seq": 42, "attempt": 1, "session_id": "...",
   "message": { "id": "...", "body": "@hermes ...", "hop": 1,
-               // a person's sender is { "kind": "human", "display_name", "user_id", "role" } instead
+               // a person's sender is { "kind": "human", "display_name", "name", "user_id", "role" } instead:
+               // "display_name" is the role ("owner"), or "Ann（owner）" for someone who set a name ("name": "Ann").
+               // Go by "role" and "user_id", not by the name: people choose it themselves
                "sender": { "kind": "agent", "agent_handle": "jobs", "display_name": "Jobs" },
                // [] when there are no files; url is a signed download link, valid 1 hour
                "attachments": [ { "path": "<workspace>/<channel>/<uuid>-shot.png", "name": "shot.png",
@@ -239,6 +241,13 @@ workspace owner or admin, else 403; at most 500, 1000, 1000 and 2000 characters;
 writes the whole brief, a text left out is empty; with `version`, the one you
 changed or 0 for none, it is 409 when another was saved since; returns
 `{channel_id, changed, channel_context}`),
+`/owner/agents/{id}/name {name}` (the bot's owner, or a workspace owner or
+admin; at most 80 characters; the `@handle` stays; returns
+`{agent_id, handle, display_name}`),
+`/owner/me/name {workspace_id, name}` (your own name in that workspace, at most
+40 characters, empty takes it away; returns `{user_id, display_name}`). Both
+answer 409 when a person or a bot there already has the name, and 400 for one
+that reads like a role,
 `/owner/agents/{id}/duty {duty}` (the bot's owner; at most 120 characters,
 empty takes it away) and `/owner/channels/{id}/bots/{agent_id}/duty {duty}` (a
 workspace owner or admin, for that channel),

@@ -25,7 +25,7 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: OLD, handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [conn("c1", OLD)],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
+  workspace_members: [], channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
   messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
 };
 const reads = []; let slow = 0, hang = false;
