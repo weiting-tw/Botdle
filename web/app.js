@@ -1105,6 +1105,7 @@ function cardView(m) {
   const facts = [
     a.decided_at ? t(a.status === "rejected" ? "approval.decided.rejected" : "approval.decided", { who: personName(a.decided_by), when: when(a.decided_at) }) : null,
     status === "pending" && a.expires_at ? t("approval.until", { when: when(a.expires_at) }) : null,
+    status === "expired" && a.expires_at ? t("approval.ended", { when: when(a.expires_at) }) : null,
     a.note ? t("approval.note", { note: a.note }) : null,
   ].filter(Boolean);
   const key = `payload|${m.id}`;

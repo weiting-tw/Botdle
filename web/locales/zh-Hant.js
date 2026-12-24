@@ -737,6 +737,7 @@ export default {
     "approval.decided": "{who}在 {when} 核准",
     "approval.decided.rejected": "{who}在 {when} 拒絕",
     "approval.until": "期限 {when}",
+    "approval.ended": "已於 {when} 過期",
     "approval.note": "理由：{note}",
     "approval.details": "詳細資料",
     "approval.wait": "等擁有者或管理員決定。",

@@ -737,6 +737,7 @@ export default {
     "approval.decided": "{who} approved on {when}",
     "approval.decided.rejected": "{who} rejected on {when}",
     "approval.until": "Due {when}",
+    "approval.ended": "Expired at {when}",
     "approval.note": "Reason: {note}",
     "approval.details": "Details",
     "approval.wait": "Waiting for the owner or an admin to decide.",

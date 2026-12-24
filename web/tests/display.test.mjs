@@ -110,6 +110,19 @@ check("the buttons are named after what is asked", li("open").querySelector('.ca
 check("none once it is decided, withdrawn or its time has passed", ["done", "late", "gone"].every((id) => !buttons(id).length && !note(id)));
 check("also for a bot that has left the channel", buttons("not-here").length === 2);
 check("a waiting one says until when", /\d/.test(li("open").querySelector(".card").textContent.split("期限")[1] ?? ""), li("open").textContent);
+// Its line under the card's head, in gray, with the reader's own clock.
+const ended = (id = "late") => [...li(id).querySelectorAll(".card > .muted.small:not(.card-route)")].map((x) => x.textContent).join("|");
+const lateAt = (locale) => new Date(T.approvals.find((a) => a.id === "id-late").expires_at).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
+check("one whose time has passed says when", pill("late") === "已過期" && ended() === `已於 ${lateAt("zh-Hant")} 過期`, ended());
+T.approvals.find((a) => a.id === "id-late").status = "expired";
+for (const id of ["id-done", "id-gone"]) T.approvals.find((a) => a.id === id).expires_at = iso(0.5);
+await refresh();
+check("also once the hub has marked it expired", pill("late") === "已過期" && ended() === `已於 ${lateAt("zh-Hant")} 過期`, ended());
+check("a decided or withdrawn one does not, when that time comes", !/過期/.test(li("done").textContent + li("gone").textContent) && pill("done") === "已核准", li("done").textContent + li("gone").textContent);
+const pickLang = async (to) => { const s = w.document.querySelector("[data-lang]"); s.value = to; s.dispatchEvent(new w.Event("change")); await wait(); };
+await pickLang("en");
+check("and in English", pill("late") === "Expired" && ended() === `Expired at ${lateAt("en")}`, ended());
+await pickLang("zh-Hant");
 type("寫到一半");
 why().value = "預算內"; buttons()[0].click();
 check("the buttons and the reason are locked while it is sent", [why(), ...buttons()].every((x) => x.disabled));
