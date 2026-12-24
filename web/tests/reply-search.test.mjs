@@ -137,17 +137,19 @@ check("a reply to a person wakes nobody by itself", $("body").value === "" && $(
 reply("from-away");
 check("nor does one to a bot that is not in this channel", $("body").value === "", $("body").value);
 refuse = "nope"; type("body", "try"); await submit(); refuse = null;
+const takeBack = async () => { [...$("messages").querySelectorAll(".out-failed button")].at(-1).click(); await wait(200); };
+await takeBack();
 check("if sending fails, the text and the reply come back", $("body").value === "try" && !$("reply-to").hidden && $("reply-to").textContent.includes("I was here"));
 const go = async (name) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await wait(400); };
 reply("r1"); refuse = "nope"; type("body", "@orca try"); submit(); await go("dev"); refuse = null;
 check("it does not come back in a channel opened meanwhile, and neither does the text", $("reply-to").hidden && $("body").value === "", $("body").value);
-await go("general");
+await go("general"); await takeBack();
 check("both come back in the channel they were for", !$("reply-to").hidden && $("body").value === "@orca try", $("body").value);
 $("reply-to").querySelector("button").click(); type("body", "");
 reply("evil");
 check("quoted text is only ever text", $("reply-to").textContent.includes(EVIL) && !$("reply-to").querySelector("img"));
 
-check("messages are read by the column that gives the text in the clear, never the stored one", selected.length > 0 && selected.every((c) => /(^|,)body:body_text(,|$)/.test(c) && !/\*|(^|,)body(_enc)?(,|$)/.test(c)), selected[0]);
+check("messages are read by the column that gives the text in the clear, never the stored one", selected.length > 0 && selected.filter((c) => c !== "idempotency_key").every((c) => /(^|,)body:body_text(,|$)/.test(c) && !/\*|(^|,)body(_enc)?(,|$)/.test(c)), selected[0]);
 
 // ---- quotes ----
 const quote = (id) => li(id).querySelector(".quote");

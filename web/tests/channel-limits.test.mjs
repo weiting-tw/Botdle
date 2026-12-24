@@ -110,6 +110,16 @@ check("the settings say what bots miss, too, and have one button for it, outside
 await press();
 check("pausing is saved", updates.at(-1)?.[1].paused_at, JSON.stringify(updates.at(-1)));
 check("and shown: in the settings, on the button, and at the top of the channel", $("channel-paused")?.textContent.includes("已暫停") && option() === "恢復" && $("channel-sub").textContent.startsWith("已暫停"), $("channel-sub").textContent);
+check("since when: just now", $("channel-paused")?.textContent === "已暫停 · 剛剛", $("channel-paused")?.textContent);
+check("and what it means for the messages meanwhile", $("channel-options").textContent.includes("不會補送給 bot"), $("channel-options").textContent);
+T.channels[0].paused_at = new Date(Date.now() - 300000).toISOString(); sub.status("SUBSCRIBED"); await wait(400);
+check("or how long ago", $("channel-paused")?.textContent === "已暫停 · 5 分鐘前", $("channel-paused")?.textContent);
+const speak = async (lang) => { const box = [...d.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === lang)); box.value = lang; box.dispatchEvent(new w.Event("change", { bubbles: true })); await wait(300); };
+await speak("en");
+check("in English too", $("channel-paused")?.textContent === "Paused 5 min ago", $("channel-paused")?.textContent);
+T.channels[0].paused_at = new Date().toISOString(); sub.status("SUBSCRIBED"); await wait(400);
+check("and just now", $("channel-paused")?.textContent === "Paused just now", $("channel-paused")?.textContent);
+await speak("zh-Hant");
 await open("member");
 check("a member sees that it is paused", $("channel-paused") && !$("channel-pause"), $("channel-options").textContent);
 await open("admin");

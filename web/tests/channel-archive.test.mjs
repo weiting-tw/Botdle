@@ -35,7 +35,7 @@ const start = () => ({
   approvals: [{ id: "ap1", request_message_id: "t2", action_summary: "訂車票", payload: {}, status: "pending", approver_ids: [ME], expires_at: null }],
   messages: [said("d1", "c-dev"), said("h1", "c-home"), said("t1", "c-trip"), said("t2", "c-trip", { type: "approval_request" })],
 });
-let T = start(), search = [], taken = null; // taken: the error of the next new channel
+let T = start(), search = [], taken = null, unsent = null; // the errors of the next new channel and message
 const writes = [];
 function from(t) {
   const eq = []; let change = null;
@@ -47,7 +47,7 @@ function from(t) {
   for (const m of ["select", "gte", "gt", "lte", "lt", "in", "order", "limit", "or", "not"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   q.update = (c) => { change = c; return q; };
-  q.insert = (row) => { const r = { then: (ok, no) => { writes.push([t, "insert", row]); return Promise.resolve({ data: null, error: t === "channels" ? taken : null }).then(ok, no); }, select: () => r }; return r; };
+  q.insert = (row) => { const r = { then: (ok, no) => { writes.push([t, "insert", row]); return Promise.resolve({ data: null, error: t === "channels" ? taken : t === "messages" ? unsent : null }).then(ok, no); }, select: () => r }; return r; };
   q.delete = () => { writes.push([t, "delete"]); return q; };
   return q;
 }
@@ -255,6 +255,18 @@ T.channels.find((c) => c.id === "c-trip").archived_at = null; await reread(); aw
 check("and is back once the channel is", $("body").value === "寫到一半的字" && !$("composer").hidden, $("body").value);
 old("c-trip")(T); await reread(); T.channels = T.channels.filter((c) => c.id !== "c-trip"); await reread();
 check("an archived one that is then deleted by someone else: the default channel opens, without the draft", title() === "# lobby" && $("body").value === "" && !$("composer").hidden, [title(), $("body").value]);
+
+// ---- a message that was not sent, in one that is archived then ----
+await again("admin", "c-trip");
+unsent = Object.assign(new Error("no"), { code: "XX000" });
+$("body").value = "沒送出去的話"; $("composer").dispatchEvent(new Event("submit", { cancelable: true })); await wait(150);
+unsent = null;
+const failed = () => d.querySelector("#messages .out.failed");
+check("a message that was not sent can be sent again", failed()?.querySelectorAll(".out-failed button").length === 2, failed()?.textContent);
+T.channels.find((c) => c.id === "c-trip").archived_at = iso(); await reread();
+check("in an archived channel it is still there, without buttons that can't work", failed()?.textContent.includes("沒送出去的話") && !failed().querySelector(".out-failed button"), failed()?.textContent);
+T.channels.find((c) => c.id === "c-trip").archived_at = null; await reread();
+check("and once it is restored it can be sent again", failed()?.querySelectorAll(".out-failed button").length === 2, failed()?.textContent);
 
 // ---- deleting ----
 await again("admin", "c-dev");
