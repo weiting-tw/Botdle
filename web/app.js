@@ -511,15 +511,17 @@ function renderMe() {
   const name = person(S.session.user.id)?.display_name;
   $("me-name").textContent = name ?? t("me.none");
   $("me-name").classList.toggle("none", !name);
+  $("me-face").textContent = personLetter(S.session.user.id);
 }
 function openMe() {
   $("me-input").value = person(S.session.user.id)?.display_name ?? "";
-  $("me-msg").textContent = "";
+  say($("me-msg"), () => "");
+  $("me").focus(); // Safari does not focus a pressed button, and the dialog gives the focus back to what had it
   openSheet("me-sheet");
 }
 async function saveMe(e) {
   e.preventDefault();
-  $("me-save").disabled = true; $("me-msg").textContent = "";
+  $("me-save").disabled = true; say($("me-msg"), () => "");
   try {
     const { display_name } = await hub("/owner/me/name", { workspace_id: S.workspace.id, name: $("me-input").value });
     const me = person(S.session.user.id);
@@ -527,7 +529,7 @@ async function saveMe(e) {
     toast(display_name ? t("me.saved", { name: display_name }) : t("me.cleared"));
     closeSheet("me-sheet");
     renderMe(); refreshSoon(true);
-  } catch (err) { $("me-msg").textContent = t("save.failed", { why: friendly(err) }); }
+  } catch (err) { say($("me-msg"), () => t("save.failed", { why: friendly(err) })); }
   $("me-save").disabled = false;
 }
 // ---- pressing a bot in the conversation: what it does in this channel ----
@@ -2892,7 +2894,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-mail").textContent = $("me-name").textContent = "";
+  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
 
