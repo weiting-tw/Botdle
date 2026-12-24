@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=47";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=49";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -1107,6 +1107,67 @@ function faceButton(a) {
   return b;
 }
 const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
+// ---- a message that comes in while someone is here ----
+// It moves into place and makes a sound (sound.js). What was there already does
+// neither: not when a channel is opened, nor what is read after a time away.
+const NO_GAP = 30000; // while someone looks, everything is read at least every 20 seconds
+// channel, latest: what the last read showed. at: when it began. live: nothing was
+// missed since then, because the connection was up all the time.
+const follow = { channel: null, latest: false, at: 0, live: false };
+const arriving = new Map(); // message id -> { start, li, moves }, while it moves into place
+function noteArrivals(ch, at, messages, began, up) {
+  const { channel, latest, at: before, live } = follow, first = S.messages[0]?.created_at ?? "";
+  Object.assign(follow, { channel: ch, latest: !at, at: began, live: up && !S.downSince });
+  if (channel !== ch || !latest || at || !(began - before < NO_GAP || (document.hidden && live))) return;
+  const had = new Set(S.messages.map((m) => m.id));
+  const fresh = messages.filter((m) => !had.has(m.id) && m.created_at >= first);
+  for (const m of fresh) arriving.set(m.id, { start: 0, li: null, moves: [] });
+  const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
+  if (fresh.some((m) => m.sender_kind !== "system" && !mine(m))) window.dispatchEvent(new Event("botdle:message"));
+}
+const calm = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const MOVE = 340, WAIT = 70, STEP = 80, HOP = 420; // ms: a message, before the first one, between two, a face
+const OUT = "cubic-bezier(.2, .8, .3, 1)", SPRING = "cubic-bezier(.3, 1.45, .5, 1)";
+let glides = []; // the rows above, making room
+const settle = () => { for (const g of glides) g.cancel(); glides = []; };
+// The rows above go up smoothly (`last` was the last of them, at the height `was`),
+// then the message grows out of the corner it is said from, and a bot's face gives
+// a little hop. A row can be drawn again meanwhile (a new status under it): the new
+// one goes on where the old one was.
+function moveIn(ol, last, was) {
+  const now = performance.now(), rows = [...ol.children];
+  if (calm() || !ol.animate) { arriving.clear(); return; }
+  let turn = 0, isNew = false;
+  for (const [id, a] of arriving) {
+    if (a.start && now - a.start > Math.max(MOVE, HOP)) { arriving.delete(id); continue; }
+    const li = rows.find((x) => x.dataset.id === id);
+    if (!li) { arriving.delete(id); continue; }
+    if (!a.start) { a.start = now + WAIT + STEP * Math.min(turn++, 3); isNew = true; }
+    if (li === a.li) continue;
+    for (const m of a.moves) m.cancel();
+    const move = (n, frames, duration, easing) => { const m = n.animate(frames, { duration, easing, fill: "backwards", delay: a.start - now }); a.moves.push(m); };
+    a.li = li; a.moves = [];
+    if (li.classList.contains("notice-line")) { move(li, [{ opacity: 0 }, { opacity: 1 }], MOVE, OUT); continue; }
+    const corner = li.classList.contains("me") ? "100% 100%" : "0 0";
+    for (const part of li.children) {
+      if (part.classList.contains("avatar")) move(part, [{ opacity: 0 }, { opacity: 1 }], MOVE / 3, OUT);
+      else move(part, [{ opacity: 0, transform: "translateY(14px) scale(.94)", transformOrigin: corner }, { opacity: 1, offset: .45 }, { opacity: 1, transform: "none", transformOrigin: corner }], MOVE, SPRING);
+    }
+    // Of a message that goes on from the one above, the face is hidden.
+    const face = !li.classList.contains("cont") && li.querySelector(".avatar .face");
+    if (face) move(face, [{ transform: "none" }, { transform: "translateY(-7px) scale(.97, 1.04)", offset: .35 }, { transform: "translateY(0) scale(1.06, .94)", offset: .7 }, { transform: "none" }], HOP, "ease-out");
+  }
+  if (!isNew || !last) return;
+  settle();
+  const is = rows.find((x) => x.dataset.id === last)?.getBoundingClientRect().top, by = Math.min(was - is, 160);
+  if (!(by > 1)) return;
+  const { top, bottom } = ol.getBoundingClientRect();
+  for (const li of rows) {
+    if (arriving.has(li.dataset.id)) break;
+    const box = li.getBoundingClientRect();
+    if (box.bottom + by > top && box.top < bottom) glides.push(li.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 260, easing: OUT }));
+  }
+}
 function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
 async function toLatest() {
   if (S.at) { S.at = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
@@ -1152,7 +1213,9 @@ function renderMessages() {
   // Go down with a new message, or with one that grows while you are right at
   // the bottom. Everywhere else what you read stays where it is.
   const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  if (!atBottom) settle();
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
+  const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
   // Only bots coming and going so far: still say how to start.
   const empty = S.messages.every((m) => m.sender_kind === "system") ? emptyView() : null;
   let last = null, above = null; // above: the last message that is no notice
@@ -1194,7 +1257,13 @@ function renderMessages() {
   putRows(ol, rows);
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
-  if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) { toBottom(); renderMessages.first = false; return; }
+  if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
+    toBottom(); renderMessages.first = false;
+    if (arriving.size) moveIn(ol, end?.dataset.id, was);
+    return;
+  }
+  // Someone reads further up: only the button that leads down shows it.
+  if (arriving.size) { arriving.clear(); if (!calm()) $("to-latest").animate?.([{ transform: "none" }, { transform: "translateY(-7px)", offset: .35 }, { transform: "none" }], { duration: HOP, easing: "ease-out" }); }
   for (const [id, top] of seen) {
     const li = [...ol.children].find((x) => x.dataset.id === id);
     if (!li) continue; // gone: hold on to the next one
@@ -1651,7 +1720,7 @@ async function readQuoted(messages) {
 }
 async function loadChannel() {
   if (!S.channelId) return;
-  const ch = S.channelId, wanted = S.at;
+  const ch = S.channelId, wanted = S.at, began = Date.now(), up = !S.downSince;
   // New messages push the oldest out of the latest 100. While you read further up
   // it reads from the oldest one shown, until you are back at the bottom.
   const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
@@ -1675,6 +1744,7 @@ async function loadChannel() {
     .in("request_message_id", asks).then(must) : [];
   const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
   if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
+  noteArrivals(ch, at, messages, began, up);
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments });
 }
 // The brief and the roster: only read while the channel's settings or a bot's card are open.
@@ -1743,6 +1813,7 @@ function subscribe() {
   const ch = S.channelId, ws = S.workspace.id;
   S.subscribedAt = Date.now();
   S.downSince ||= S.subscribedAt;
+  follow.live = false;
   // A new name every time: leaving the old subscription must not take a new
   // one of the same name with it.
   const sub = sb.channel(`botdle-${ch}-${crypto.randomUUID()}`);
@@ -1755,7 +1826,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     .subscribe((status) => {
       if (S.realtime !== sub) return; // replaced meanwhile
-      if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); console.warn("realtime:", status); return; }
+      if (status !== "SUBSCRIBED") { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", status); return; }
       // Up, for the first time or again: read what happened while it was not.
       S.downSince = 0;
       refreshSoon(true);
@@ -2350,7 +2421,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=47").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=49").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
