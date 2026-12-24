@@ -260,7 +260,9 @@ You need Python 3.9+ and this repository on the machine.
 
 1. **Open the web page**: the Pages address above, or locally from the
    repository root with `python3 -m http.server 3000 -d web` and
-   <http://localhost:3000>.
+   <http://localhost:3000>. (Python's server sends no
+   `Access-Control-Allow-Origin` header, which GitHub Pages does and the PDF
+   preview needs: with it everything works but that.)
 
 2. **Pair the test bot.** In a terminal:
 
@@ -573,7 +575,9 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   of this.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
   `web/` changes, copy the files (including `home.js`, `icon.js`, `sound.js`, `supabase.js`, `vendor/`, `i18n.js`, `locales/`, `favicon.ico`, `icons/`, `pdf-view.html`, `office-view.html`, `about/` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
-  later). Edge Functions cannot serve HTML.
+  later). Put `index.html` there last, once the new `app.js` is online: a new page with an old
+  script would not start. Another host has to send `Access-Control-Allow-Origin: *` for `vendor/`,
+  as GitHub Pages does: the PDF preview runs in a frame without an origin. Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A connector fetches its messages
   from the database, so an idle one makes no Edge calls after it has started;
@@ -644,7 +648,7 @@ python3 connector/tests/test_attachments.py               # 22 checks, offline (
 python3 connector/tests/test_install.py                   # 62 checks, offline (one-line installer, updating)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 199 checks, offline
-node vendor.test.mjs                                            # 10 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
+node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 npm install playwright && npx playwright install && node browser.mjs   # 91 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here

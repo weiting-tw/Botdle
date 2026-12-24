@@ -10,7 +10,7 @@ const results = [];
 const check = (name, ok, extra) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${extra ?? ""}`}`); };
 // Every file under dir, as a relative path with /. tests/ (and its node_modules) is not part of the page.
 const files = (dir, at = "") => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) =>
-  e.isDirectory() ? (at + e.name === "tests" ? [] : files(dir, `${at}${e.name}/`)) : [at + e.name]);
+  e.isDirectory() ? (dir === web && at + e.name === "tests" ? [] : files(dir, `${at}${e.name}/`)) : [at + e.name]);
 
 // --- vendor/ and SHA256SUMS
 const lines = fs.readFileSync(path.join(vendor, "SHA256SUMS"), "utf8").split("\n").filter(Boolean);
@@ -71,9 +71,25 @@ const pages = files(web).filter((f) => /\.(html|js|mjs|css)$/.test(f) && !f.star
 const loads = pages.flatMap((f) => scan(f, fs.readFileSync(path.join(web, f), "utf8")));
 check("the page loads nothing from other hosts", pages.includes("app.js") && !loads.length, `\n  ${loads.join("\n  ")}`);
 
-// --- the CSP of the pages where someone is signed in
+// Whatever the code does with it: every address written in the page is one of these. Add one only when no code comes from it.
 const read = (f) => fs.readFileSync(path.join(web, f), "utf8");
 const hub = /SUPABASE_URL = "([^"]+)"/.exec(read("config.js"))[1], connector = /CONNECTOR_SRC = "([^"]+)"/.exec(read("app.js"))[1];
+const KNOWN = [hub, hub.replace("https:", "wss:"), connector, "https://weiting-tw.github.io/Botdle/", "https://github.com/", "http://www.w3.org/"];
+const EXACT = ["https://", String.raw`https:\/\/\S+|bdd_\S+|--[a-z]+`, String.raw`https:\/\/[^/]+\/`]; // the start of an address to type (index.html), and what showCopyable looks for
+const strange = (text) => [...text.matchAll(/(?:(?:https?|wss?):[\\/]|["'\x60(=]\s*(?:\/\/|\\{2,})(?=[\w[]))[^\s"'\x60)<>;]*|<base\b|["']?importmap\b/gi)].map((m) => m[0]).filter((a) => !EXACT.includes(a) && !KNOWN.some((k) => a === k || a.startsWith(k.replace(/\/?$/, "/"))));
+const hidden = ['s.src = "https://x.test/a.js"', 'import(/* c */ "https://x.test/a.js")', 'import("HTTPS://x.test/a.js")', 'const LIB = "https://x.test/pdfjs/";', 's.src = "//x.test/a.js"', 's.src = "https:/x.test/a.js"',
+  String.raw`s.src = "\\\\x.test/a.js"`, `s.src = "${hub}.x.test/a.js"`, '<base href="/other/">', '<script type="importmap">{}</script>'].filter((t) => !strange(t).length);
+check("an address the page doesn't know is caught, however it is used", !hidden.length, hidden.join(" | "));
+const unknown = pages.flatMap((f) => strange(read(f)).map((a) => `${f}: ${a}`));
+check("every address in the page is a known one", !unknown.length, unknown.join(" | "));
+
+// --- the PDF frame narrows its CSP to the folder of PDF.js before it does anything else with the network
+const frame = read("pdf-view.html"), rules = /Content-Security-Policy" content="([^"]*)"/.exec(frame)[1], script = /<script>([\s\S]*?)<\/script>/.exec(frame)[1];
+const narrow = script.search(/\n  const LIB = new URL\("vendor\/pdfjs-dist-[\d.]+\/", document\.baseURI\)\.href;\n  const csp = document\.querySelector\("meta\[http-equiv\]"\);\n  document\.head\.append\(Object\.assign\(document\.createElement\("meta"\), \{ httpEquiv: csp\.httpEquiv, content: csp\.content\.replaceAll\("http: https:", LIB\) \}\)\);\n/);
+check("pdf-view.html: the CSP has the hash of its script", rules.includes(`'sha256-${createHash("sha256").update(script).digest("base64")}'`));
+check("pdf-view.html: only PDF.js's own folder is left before anything is loaded", narrow > 0 && narrow < script.search(/\bimport\(|\bfetch\(|new Worker/) && !/https?:/.test(rules.replaceAll("http: https:", "")) && !/'unsafe-eval'|script-src[^;]*'unsafe-inline'/.test(rules), rules);
+
+// --- the CSP of the pages where someone is signed in
 const sameEverywhere = { "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "manifest-src": "'self'", "object-src": "'none'", "base-uri": "'none'", "form-action": "'none'" };
 for (const [page, own] of Object.entries({
   "index.html": { "img-src": `'self' data: blob: ${hub}/storage/v1/`, "media-src": `blob: ${hub}/storage/v1/`, "connect-src": `'self' ${hub} ${hub.replace("https:", "wss:")} ${connector}`, "frame-src": "'self'" },
