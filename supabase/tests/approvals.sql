@@ -186,7 +186,8 @@ begin
 
   a := pg_temp.ask(t_one, gen, 'Send the mail');
   perform public.hub_decide_approval(u, (a->>'approval_id')::uuid, 'rejected', null);
-  ev := pg_temp.event(t_one, pg_temp.result_of(a));
+  -- This one the way a connector waits, the others by hub_poll.
+  select e into ev from jsonb_array_elements(public.connector_sync(t_one)->'events') e where e->'message'->>'id' = pg_temp.result_of(a)::text;
   perform pg_temp.want('the owner rejects without a reason, and the bot hears it',
     concat_ws(' ', ev->'message'->'approval'->>'status', coalesce(ev->'message'->'approval'->>'note', 'none')), 'rejected none');
   perform pg_temp.want('the rejection is in the audit log', pg_temp.audits(a), 'approval.requested agent, approval.rejected human');
