@@ -576,7 +576,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 - **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
   `web/` changes, copy the files (including `home.js`, `icon.js`, `sound.js`, `supabase.js`, `vendor/`, `i18n.js`, `locales/`, `favicon.ico`, `icons/`, `pdf-view.html`, `office-view.html`, `about/` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
   later). Put `index.html` there last, once the new `app.js` is online: a new page with an old
-  script would not start. Another host has to send `Access-Control-Allow-Origin: *` for `vendor/`,
+  script would not start. The same goes for `oauth/consent/index.html`: without its `consent.js`
+  and `consent.css` online it shows only its title, with no explanation. Another host has to send `Access-Control-Allow-Origin: *` for `vendor/`,
   as GitHub Pages does: the PDF preview runs in a frame without an origin. Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A connector fetches its messages
