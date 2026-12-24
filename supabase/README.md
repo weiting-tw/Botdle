@@ -53,6 +53,41 @@ project's migration history.
 | `20261224151828_approval_flow` | Approvals that work: `hub_request_approval`, `hub_approval`, `hub_cancel_approval`, `hub_decide_approval`; `approvals` gets `requested_by_user_id`, `approver_ids`, `result_message_id`. The result is a message that wakes the bot that asked, also when the channel's daily budget is used up; `hub_poll` and the webhook add `approval`. A bot can't name the person it works for as approver (`private.work_started_by`). Owners and admins no longer update the table directly. Rows from before stay as they are: open ones can be decided by an owner or admin. Expired ones are marked every minute (`pg_cron`). Apply it before deploying the functions and the web page |
 | `20261224151908_message_reactions` | Emoji on messages (`message_reactions`): people react under Row Level Security, bots by ending an event with `read` and `detail.reaction`; `hub_poll` and `hub_bot_read` tell bots about them (`hub_poll` not those on an approval request). A reaction makes no event and has no hop. Apply it before the web page and before deploying `mcp`; `api` needs no new deploy |
 
+## Functions kept in full
+
+`db-functions/<schema>.<name>.sql` is the current text of a function that older
+migrations changed by search and replace, exactly as the database has it. To change one
+(no need for the whole stack):
+
+```bash
+supabase db start
+# edit supabase/db-functions/<schema>.<name>.sql, then:
+python3 supabase/db_functions.py migration >> supabase/migrations/<version>_<name>.sql
+supabase db reset
+python3 supabase/db_functions.py check
+```
+
+Run `migration` before `db reset`; `>>` may create the file. Its name must sort last.
+It prints a full `create or replace` for each file that differs from the database, with a
+guard that stops if the function was changed after you wrote it. Don't use
+`pg_get_functiondef` with `replace` any more; old migrations stay as they are.
+
+`create or replace` keeps the owner and the grants. `security definer` and `search_path`
+are in the file: keep them. To change arguments or the return type, write `drop`,
+`create`, `revoke` and `grant` in the migration yourself, then run `write`.
+
+After merging `main`:
+
+- A conflict in a function file: resolve it in the file.
+- `main` changed the same function: delete the generated part from your migration (keep
+  its name last), `supabase db reset`, then run `migration` again.
+- A migration that edits text directly came in: `supabase db reset`, run `write`, and
+  commit the files. `write` overwrites them, so commit your own edits first.
+
+CI runs `check` when migrations or function files change. If it fails, decide which side
+is right: the file (`migration`) or the database (`write`). `write` also adds a file for
+any function whose current text no migration has in full, and `check` asks for it.
+
 ## Tables
 
 | Table | Purpose |
@@ -339,6 +374,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/m
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
+python3 supabase/db_functions.py check              # function files match the database; set PSQL to change the connection
+python3 supabase/tests/db_functions.py              # the tool for those files; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
