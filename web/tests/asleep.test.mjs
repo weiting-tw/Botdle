@@ -84,12 +84,9 @@ check("English: Asleep", row("sleepy").querySelector(".bot-sub").textContent.sta
 // --- style.css
 const css = fs.readFileSync(dir + "style.css", "utf8");
 const rules = (sel) => css.split("\n").flatMap((l) => [...l.matchAll(/([^{}]+)\{([^{}]*)\}/g)]).filter((m) => m[1].trim() === sel).map((m) => m[2]).join(" ");
-const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((s, c, i) => s + c * [.2126, .7152, .0722][i], 0);
-const contrast = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
-const token = (name) => new RegExp(`${name}: (#[0-9a-f]{6})`).exec(css)[1];
-for (const [what, sel] of [["name", "#bots .off .bot-head b"], ["line under it", "#bots .off .bot-sub"]]) {
-  const color = /color: (#[0-9a-f]{6})/.exec(rules(sel))?.[1];
-  check(`a sleeping row's ${what} can be read, also under the pointer`, color && [token("--ink"), token("--ink-2")].every((bg) => contrast(color, bg) >= 4.5), color);
+// How well a name can be read on its ground is measured for every token in theme.test.mjs.
+for (const [what, sel] of [["name", "#bots .off .bot-head b"], ["line under it", ".bot .bot-sub"]]) {
+  check(`a sleeping row's ${what} is in the quiet colour of the left side`, /color: var\(--on-sidebar-muted\)/.test(rules(sel)), rules(sel));
 }
 check("no dot asleep", /display: none/.test(rules(".face.asleep .dot")));
 check("the capsule shows beside the channel's title", /display: flex/.test(rules("#channel-faces .face.busy .dot")) && /width:/.test(rules(".face.busy .dot")));

@@ -11,6 +11,7 @@ const script = path.join(web, "..", "scripts", "publish-web.mjs");
 const results = [];
 const check = (name, ok, extra) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${extra ?? ""}`}`); };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-publish-"));
+delete process.env.PUBLISH_NEWS; // only the checks that are about it set it
 
 // Every file under a folder, without tests/ and dot files.
 const files = (dir) => fs.readdirSync(dir, { recursive: true })
@@ -55,6 +56,29 @@ if (built.status === 0) {
   check("every script, style and import of the pages is the one in v81/, and only app.js has a ?v=", moved > 10 && !wrong.length, `${moved} ${wrong.join(" | ")}`);
   check("index.html asks for app.js?v=81, which is what an open page looks for", bytes(out, "index.html").includes('src="v81/app.js?v=81"'));
 }
+
+// --- PUBLISH_NEWS: one sentence about what is new, in the top index.html
+const withNews = (name, news) => {
+  const dir = path.join(tmp, name);
+  process.env.PUBLISH_NEWS = news;
+  const r = node(script, "build", dir, "81");
+  delete process.env.PUBLISH_NEWS;
+  check(`build with ${name} succeeds`, r.status === 0, r.stderr);
+  return dir;
+};
+const everything = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort() : [];
+const unlike = (dir) => [...new Set([...everything(out), ...everything(dir)])].filter((f) =>
+  !fs.existsSync(path.join(out, f)) || !fs.existsSync(path.join(dir, f)) || !fs.readFileSync(path.join(out, f)).equals(fs.readFileSync(path.join(dir, f))));
+const META = /<meta name="botdle-news" content="([^"]*)">/g;
+const told = withNews("news", ` 修好 "引號" 和 '單引號'，$& app.js?v=5\n\t下一行 `);
+const page = fs.existsSync(path.join(told, "index.html")) ? fs.readFileSync(path.join(told, "index.html"), "latin1") : "";
+const metas = [...page.matchAll(META)];
+check("the page has one meta with the news, right before </head>", metas.length === 1 && page.includes(`${metas[0][0]}</head>`), page.slice(0, 2000));
+check("it decodes to the text with its whitespace collapsed", metas.length === 1 && decodeURIComponent(metas[0][1]) === `修好 "引號" 和 '單引號'，$& app.js?v=5 下一行`, metas[0]?.[1]);
+check("the first app.js?v= in the page is still the version", /app\.js\?v=(\d+)/.exec(page)?.[1] === "81");
+check("only the top index.html differs, and only by the meta", unlike(told).join() === "index.html" && page.replace(META, "") === fs.readFileSync(path.join(out, "index.html"), "latin1"), unlike(told).join(" "));
+const blank = withNews("blank news", " \n\t ");
+check("blank news: every byte as without", !unlike(blank).length, unlike(blank).join(" "));
 
 // --- every form of reference, and what it refuses: a small repo of its own
 const put = (dir, all) => { for (const [f, text] of Object.entries(all)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); } };
@@ -105,6 +129,9 @@ refuses("an import already has a number", { "b.js": `import "./a.js?v=3";` }, /b
 refuses("a page already has a number", { "q/index.html": `<script src="../a.js?v=3"></script>` }, /q\/index\.html.*\?v=/);
 refuses("a page's reference has any query", { "q/index.html": `<script src="../a.js?x"></script>` }, /q\/index\.html.*a\.js\?x.*query/);
 refuses("a page's file is not there", { "q/index.html": `<link href="no.css">` }, /q\/index\.html.*no\.css/);
+process.env.PUBLISH_NEWS = "x";
+refuses("there is news and index.html has no </head>", {}, /index\.html.*<\/head>/);
+delete process.env.PUBLISH_NEWS;
 refuses("a page imports from tests/", { "q/index.html": `<script type="module">import "../tests/x.js";</script>`, "tests/x.js": "" }, /tests\/x\.js/);
 
 // --- publishing, to a bare repo on disk that a small server here serves, as Pages would
@@ -162,10 +189,10 @@ const server = http.createServer((req, res) => {
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 // Settings that would change or leave out files, if the program let them.
 put(tmp, { "gitconfig": `[core]\n\tautocrlf = true\n\texcludesFile = ${path.join(tmp, "ignore")}\n`, "ignore": "*.js\n*.png\n" });
-const publish = ({ wait = 120, remote } = {}) => new Promise((done) => {
+const publish = ({ wait = 120, remote, news } = {}) => new Promise((done) => {
   seen = [];
   const p = spawn(process.execPath, [path.join(clone, "scripts/publish-web.mjs"), "publish", `http://127.0.0.1:${server.address().port}/site`, ...(remote ? [remote] : [])],
-    { cwd: tmp, env: { ...env, GIT_CONFIG_GLOBAL: path.join(tmp, "gitconfig"), PUBLISH_WAIT_SECONDS: String(wait) } });
+    { cwd: tmp, env: { ...env, GIT_CONFIG_GLOBAL: path.join(tmp, "gitconfig"), PUBLISH_WAIT_SECONDS: String(wait), ...(news && { PUBLISH_NEWS: news }) } });
   let text = "";
   p.stdout.on("data", (d) => { text += d; });
   p.stderr.on("data", (d) => { text += d; });
@@ -205,7 +232,8 @@ check("nothing from this checkout that is not on main", !shown("v81/app.js").inc
 check("and the checkout is as it was", state() === before, state());
 
 stale = () => false;
-r = await publish();
+r = await publish({ news: "新的" });
+check("publish puts the news in the page", shown("index.html").includes(`<meta name="botdle-news" content="${encodeURIComponent("新的")}"></head>`), r.text);
 check("publishing again gives 82", r.status === 0 && online() === 82 && shown("index.html").includes("v82/app.js?v=82") && !shown("index.html").includes("v81/"), r.text);
 check("and v81/ stays as it was, for pages opened before", inFolder(head(), 81) === inFolder(second, 81) && kept().join() === [...by(52, 79), 81, 82].join(), kept().join(" "));
 

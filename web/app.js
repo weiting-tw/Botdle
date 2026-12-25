@@ -12,12 +12,15 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetc
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
   if (r.ok && /[#&]access_token=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  // Signed out, the page is on its way to being loaded again. What it still reads is
+  // for nobody: it never arrives, so nothing goes on to draw with it.
+  if (!S.session && String(args[0]).includes("/rest/v1/")) return new Promise(() => {});
   return r;
 } } });
 const $ = (id) => document.getElementById(id);
 drawStill(); liven();
 const S = {
-  session: null, workspace: null, channels: [], archived: [], agents: [], goneAgents: [], connectors: [],
+  session: null, workspace: null, channels: [], archived: [], manages: new Set(), agents: [], goneAgents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
   pending: null, connect: null,
   // The live connection: the current subscription, when it was started, and
@@ -39,6 +42,7 @@ const S = {
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves; null: asked for and not there
   at: null, // reading around this time instead of the latest messages
   shown: null, // the channel these messages are of; not the open one while its first read runs
+  stale: false, // the open channel could not be read since it was opened: what is shown may be old
   filling: false, // the messages are here, how far they are and their emoji not yet
   found: null, // the message a quote or a search hit led to, marked until it was seen
   reactions: null, // emoji on the shown messages; null: the database doesn't have them yet
@@ -581,12 +585,21 @@ function renderChannels() {
   if (here) shelf.setAttribute("aria-current", "true"); else shelf.removeAttribute("aria-current");
   shelf.lastElementChild.textContent = t("archived.row", { n: S.archived.length });
   keepChannelMenu();
-  const li = created && !created.shown && rows.find((x) => x.classList.contains("arriving"));
-  if (!li) return;
-  created.shown = true; // once: a long list is brought to the new row
-  const box = $("side-scroll"), row = li.getBoundingClientRect(), view = box.getBoundingClientRect();
-  if (row.top < view.top || row.top + 48 > view.bottom) box.scrollTop += row.top - view.top - view.height / 2;
 }
+// A long list is brought to the row just made, and to the channel that was opened: each once, then it is the person's to
+// scroll. After all of the side bar is drawn, as the bots take from the height of the channels.
+function showRow() {
+  const box = $("channels-rows"), view = box.getBoundingClientRect(), made = created && !created.shown && box.querySelector(".arriving");
+  const li = made || (showRow.at !== S.channelId && box.querySelector("li.active"));
+  if (made) created.shown = true;
+  if (!li || !view.height) return; // the side bar is put away: when it is back
+  showRow.at = S.channelId;
+  const row = li.getBoundingClientRect(), above = row.top - view.top, below = row.top + 48 - view.bottom;
+  if (above < 0 || below > 0) box.scrollTop += made ? above - view.height / 2 : above < 0 ? above : below;
+  showRow.top = box.scrollTop;
+}
+// The plan is read later, "More" opens, a phone is turned: the list got lower, and the row stays in sight unless the person scrolled.
+if (window.ResizeObserver) new ResizeObserver(() => { if (S.session && $("channels-rows").scrollTop === showRow.top) { showRow.at = null; showRow(); } }).observe($("channels-rows"));
 // ---- pausing, archiving and deleting a channel ----
 // They stand together, in the menu of a channel's row and at the top of its
 // settings, each with the sentence that tells it apart ("option.<id>.what"); the
@@ -594,13 +607,14 @@ function renderChannels() {
 // hub and the database decide.
 const runsWorkspace = () => S.workspace.owner_id === S.session.user.id || ["owner", "admin"].includes(person(S.session.user.id)?.role);
 // Without `archived_at` the database is one from before 20261225090000_channel_archive.
-const mayArchive = (c) => "archived_at" in c && (runsWorkspace() || c.created_by === S.session.user.id);
+const mayArchive = (c) => "archived_at" in c && (runsWorkspace() || S.manages.has(c.id)); // as private.channel_to_manage
+const mayDelete = (c) => "archived_at" in c && runsWorkspace(); // it takes everyone's messages: not for who only made the channel
 function channelOptions(c) {
   const manage = mayArchive(c) && !c.is_default;
   return [
     c.archived_at || !runsWorkspace() ? null : c.paused_at ? { id: "resume", run: () => savePause(c, false) } : { id: "pause", run: () => pauseChannel(c) },
     !manage ? null : c.archived_at ? { id: "restore", run: () => restoreChannel(c) } : { id: "archive", run: () => archiveChannel(c) },
-    manage && { id: "delete", danger: true, run: () => openDelete(c) },
+    manage && mayDelete(c) && { id: "delete", danger: true, run: () => openDelete(c) },
   ].filter(Boolean);
 }
 const mustStay = (c) => mayArchive(c) && c.is_default;
@@ -734,7 +748,7 @@ function renderArchived() {
       el("small", {}, c.archived_by ? t("archived.by", { who: personName(c.archived_by), ago: ago(c.archived_at) }) : t("archived.at", { ago: ago(c.archived_at) }))),
     mayArchive(c) ? el("div", { class: "row" },
       el("button", { type: "button", class: "small-btn", "data-key": `${c.id} restore`, "aria-label": t("archived.restore.label", { channel: c.name }), onclick: () => restoreChannel(c) }, t("option.restore")),
-      el("button", { type: "button", class: "small-btn danger", "data-key": `${c.id} delete`, "aria-label": t("archived.delete.label", { channel: c.name }), onclick: () => openDelete(c) }, t("archived.delete"))) : null)));
+      mayDelete(c) && el("button", { type: "button", class: "small-btn danger", "data-key": `${c.id} delete`, "aria-label": t("archived.delete.label", { channel: c.name }), onclick: () => openDelete(c) }, t("archived.delete"))) : null)));
   $("archived-none").hidden = S.archived.length > 0;
   // The keyboard stays in the list, also when the row it was on has left it.
   if (at) ([...list.querySelectorAll("button")].find((b) => b.dataset.key === at) ?? list.querySelector("button") ?? $("archived-sheet").querySelector(".sheet-close")).focus({ preventScroll: true });
@@ -765,25 +779,35 @@ function botHealth(a) {
   return c ? health(c) : wasRevoked(a) ? { label: t("health.revoked"), cls: "bad", online: false } : { label: t("health.none"), cls: "", online: false };
 }
 const waitingFor = (c) => S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
+function unstyled(row) {
+  const copy = row.cloneNode(true);
+  copy.querySelector(".face").removeAttribute("style");
+  return copy;
+}
 function renderBots() {
-  const ul = $("bots"); ul.replaceChildren();
+  const ul = $("bots"), rows = [];
   // A bot that stopped working is still noticed, also one that hasn't come by for
   // long. A revoked one was stopped on purpose.
   const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.offline || h.overdue); };
   const folded = showFold("bots", S.agents.length, S.agents.filter(stopped).length);
-  if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
+  if (!folded && !S.agents.length) rows.push(el("li", { class: "side-note" }, t("side.nobots")));
   for (const a of folded ? [] : S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);
     const update = botUpdate(a)?.[1].todo;
     const pending = main ? waitingFor(main) : 0;
-    ul.append(el("li", { class: h.online ? "bot" : "bot off", onclick: () => openBot(a.id) },
+    const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
           el("span", { class: "bot-head" }, el("b", {}, a.display_name),
             a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
             planPill(a), update ? el("span", { class: "pill" }, t("bot.new")) : null),
-          el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`)))));
+          el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`))));
+    // Where the eyes look and how far an animation is (the face's style) make no other
+    // row: a new element would break off a click, and start the animation over.
+    const was = ul.querySelector(`[data-id="${a.id}"]`);
+    rows.push(was && unstyled(was).isEqualNode(unstyled(li)) ? was : li);
   }
+  putRows(ul, rows);
   renderBotSheet();
   renderBotCard();
 }
@@ -1134,9 +1158,11 @@ function dressBot(a) {
 // ---- what the person is called in this workspace ----
 function renderMe() {
   const name = person(S.session.user.id)?.display_name;
-  $("me-name").textContent = name ?? t("me.none");
+  // Writing even the same text under the pointer breaks off a click in WebKit.
+  const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  put("me-name", name ?? t("me.none"));
   $("me-name").classList.toggle("none", !name);
-  $("me-face").textContent = personLetter(S.session.user.id);
+  put("me-face", personLetter(S.session.user.id));
 }
 function openMe() {
   $("me-input").value = person(S.session.user.id)?.display_name ?? "";
@@ -2961,7 +2987,7 @@ function decodeText(bytes, cut) {
 // publishes may ask for a file that is not there. Only a 404 says so: without a
 // connection the fetch fails, and nothing is claimed.
 const gone = (url) => fetch(url, { method: "HEAD", cache: "no-store" }).then((r) => r.status === 404, () => false);
-const reloadNote = () => el("span", {}, t("update.note"), " ", el("button", { type: "button", class: "link-btn", onclick: () => location.reload() }, t("update.now")));
+const reloadNote = () => el("span", {}, t("update.stale"), " ", el("button", { type: "button", class: "link-btn", onclick: () => $("update-now").click() }, t("update.now")));
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
   pdf: { src: new URL("pdf-view.html?v=4", import.meta.url).href, errors: ["password", "invalid"] },
@@ -3193,7 +3219,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); $("add-open").hidden = $("guide-open").hidden = $("more-fold").hidden = onlyMember(); /* nothing under More is for a member */ renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3230,7 +3256,7 @@ async function loadAgents(ws) {
 }
 async function loadWorkspace() {
   const ws = S.workspace.id;
-  const [channels, agents, people, connectors] = await Promise.all([
+  const [channels, agents, people, connectors, manages] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
     loadAgents(ws),
@@ -3238,18 +3264,24 @@ async function loadWorkspace() {
     readPeople(ws).catch((e) => { console.error(e); return S.people; }),
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
+    // Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
+    // Without them only the buttons to archive and restore are missing.
+    sb.from("channel_members").select("channel_id").eq("workspace_id", ws).eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; }),
   ]);
   stillIn(people);
   setChannels(channels);
-  Object.assign(S, { people,
+  Object.assign(S, { people, manages: new Set(manages.map((m) => m.channel_id)),
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
   // One that was archived meanwhile stays open, to read.
   const before = S.channelId, gone = before && !channelById();
   if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
   if (!before || gone) S.channelId = homeChannel()?.id ?? null;
-  if (gone) { takeChannel(); renderMessages.first = true; }
-  if (gone) subscribe(); // the live connection was for the one that is gone
+  if (gone) {
+    openChannel.turn = (openChannel.turn ?? 0) + 1; // one that is still being opened doesn't count anymore
+    takeChannel(); renderMessages.first = true;
+    if (S.realtime) subscribe(); // the live connection was for the one that is gone; signing in, openChannel() does it
+  }
   bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
@@ -3305,9 +3337,12 @@ function keepChannel() {
 // Another channel is the open one now: what is known of it, and nothing of the one before.
 function takeChannel() {
   const had = S.at ? null : kept.get(S.channelId);
-  Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false });
+  Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false, stale: false });
+  takeChannel.turn = readChannel.turn ?? 0;
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
+// A read failed. If the open channel was not read since it was opened, what is shown may be old.
+function readFailed() { S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
 let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
   loads++;
@@ -3358,7 +3393,7 @@ async function readChannel() {
   if (gone()) return;
   noteArrivals(ch, at, messages, began, up);
   readChannel.done = turn;
-  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false });
+  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false, stale: false });
   // One that was sent before this read and is not in it was deleted again.
   S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
   emptyOutbox();
@@ -3573,7 +3608,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -3588,6 +3623,7 @@ function refreshSoon(all = false) {
   if (!reading()) pendingRead.timer ??= setTimeout(readNow, 150);
 }
 async function readNow() {
+  if (!S.session) return; // signed out while it waited: the page is about to be loaded again
   const everything = pendingRead.all, startedAt = Date.now();
   Object.assign(pendingRead, { timer: null, startedAt, wanted: false, all: false });
   try {
@@ -3601,6 +3637,7 @@ async function readNow() {
     ensureUrls();
   } catch (e) {
     console.error(e);
+    readFailed();
     S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
   }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
@@ -3734,7 +3771,7 @@ async function openChannel(id, at = null) {
   if (other) { slideTo(was); if (S.shown) comeIn(); }
   if (S.shown && !at) { toBottom(); ensureUrls(); }
   try { await loadChannel(); } catch (e) {
-    if (turn === openChannel.turn) { S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
+    if (turn === openChannel.turn) { readFailed(); S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
     throw e;
   }
   if (turn !== openChannel.turn) return;
@@ -3752,7 +3789,7 @@ function slideTo(was) {
   const btn = $("channels").querySelector(".active button"), now = btn?.getBoundingClientRect();
   if (!was?.height || !now?.height || was.top === now.top || calm() || !btn.animate) return;
   btn.animate([{ transform: `translateY(${was.top - now.top}px)` }, { transform: "none" }], { duration: TURN, easing: OUT, pseudoElement: "::before" });
-  btn.animate([{ color: "#dcddec" }, {}], { duration: TURN, easing: OUT });
+  btn.animate([{ color: "var(--on-sidebar)" }, {}], { duration: TURN, easing: OUT });
 }
 
 // ---------------------------------------------------------------------------
@@ -3844,6 +3881,7 @@ const ACTIONS = [
   { id: "ws", icon: "home", button: "ws-open", label: () => t("ws.title"), words: () => inLocales("ws.title") + inLocales("search.words.ws") },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
   { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
+  { id: "look", icon: "look", button: "look-open", label: () => t("look.title"), words: () => inLocales("look.title") + inLocales("search.words.look") },
   { id: "audit", icon: "check", button: "audit-open", label: () => t("audit.title"), words: () => inLocales("audit.title") + inLocales("search.words.audit") },
   // Not found by its own label: "dev" would find "device".
   { id: "signout", icon: "out", button: "signout", label: () => t("search.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
@@ -4997,7 +5035,7 @@ function resume() {
     if (was.body) S.drafts.set(was.channel, { body: was.body, files: [], replyTo: null });
   } catch { /* storage may be blocked */ }
 }
-function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
+function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox], [type=radio]), textarea")) n.value = ""; }
 async function signedIn(session) {
   S.session = session;
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
@@ -5073,8 +5111,8 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu();
   $("messages").replaceChildren(); $("e2e-note").hidden = true;
-  kept.clear(); Object.assign(S, NOTHING(), { shown: null, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
-  S.archived = []; S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
+  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
+  S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
@@ -5247,7 +5285,7 @@ $("messages").addEventListener("scroll", () => { if (emojiFor) closeEmoji(); }, 
 window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
-$("side-scroll").addEventListener("scroll", () => closeChannelMenu(), { passive: true });
+$("side-scroll").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
 $("archived-open").addEventListener("click", () => { renderArchived(); openSheet("archived-sheet"); });
 $("delete-form").addEventListener("submit", deleteChannel);
 $("delete-name").addEventListener("input", renderDelete);
@@ -5285,6 +5323,7 @@ $("new-open").addEventListener("click", openNewChannel);
 $("guide-open").addEventListener("click", () => { closeMenu(); if (isArchived()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
 $("add-open").addEventListener("click", openAdd);
 $("me").addEventListener("click", openMe);
+$("look-open").addEventListener("click", () => { closeMenu(); openSheet("look-sheet"); });
 $("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));
@@ -5322,8 +5361,9 @@ let stick = true, size = null;
 // is here moves the end away; only going up leaves it.
 let atEnd = true, endTop = 0;
 const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
-  if (atEnd) toBottom();
-  else if (held) $("messages").querySelector(".found")?.scrollIntoView({ block: "center" });
+  const li = held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
+  if (li) li.scrollIntoView({ block: "center" });
+  else if (atEnd) toBottom();
 });
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled() {

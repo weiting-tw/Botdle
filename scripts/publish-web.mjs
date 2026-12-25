@@ -48,6 +48,10 @@ function build(src, out, version) {
   const folder = `v${version}`, web = path.join(out, folder);
   const skip = (from) => path.relative(src, from) === "tests" || path.basename(from).startsWith(".");
   fs.cpSync(src, web, { recursive: true, filter: (from) => from === src || !skip(from) });
+  // What is new, for the "new version" banner of open pages. Encoded: ASCII for latin1, no quotes,
+  // and "app.js?v=5" in it can't be taken for the version number.
+  const news = (process.env.PUBLISH_NEWS ?? "").replace(/\s+/g, " ").trim();
+  const meta = news && `<meta name="botdle-news" content="${encodeURIComponent(news)}">`;
   const pages = [];
   for (const file of list(web)) {
     if (file.startsWith("vendor/")) continue; // only in the folder, as it is
@@ -59,7 +63,12 @@ function build(src, out, version) {
     fs.mkdirSync(path.join(out, path.dirname(file)), { recursive: true });
     if (path.basename(file) === "index.html") {
       pages.push(file);
-      fs.writeFileSync(path.join(out, file), pointed(text, file, web, folder), "latin1");
+      let page = pointed(text, file, web, folder);
+      if (meta && file === "index.html") {
+        if (!page.includes("</head>")) throw new Error(`${file}: there is no </head> to put PUBLISH_NEWS before`);
+        page = page.replace("</head>", `${meta}</head>`);
+      }
+      fs.writeFileSync(path.join(out, file), page, "latin1");
     } else if (!code) fs.copyFileSync(path.join(web, file), path.join(out, file));
   }
   for (const file of pages) fs.rmSync(path.join(web, file)); // one address for each page

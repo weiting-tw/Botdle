@@ -53,20 +53,30 @@ function firstTime(to) {
     return true;
   } catch { return false; } // storage may be blocked
 }
-let looking = false;
+// What the new page says is new in it: the publish script's <meta>, percent-encoded. Only ever shown as text.
+function news(page) {
+  try { return decodeURIComponent(page.match(/<meta name="botdle-news" content="([^"]*)">/)?.[1] ?? ""); } catch { return ""; }
+}
+// Written only when it differs: role=status would be read out again.
+const write = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+let looking = false, quietUntil = 0; // "later" was pressed
 async function lookForNew(atStart, tries = 3) {
   if (looking || document.hidden) return;
   looking = true;
-  let now = null;
+  let now = null, page = "";
   try {
     const r = await fetch("./", { cache: "no-cache", signal: globalThis.AbortSignal?.timeout?.(10000) });
-    now = r.ok ? version(await r.text()) : 0;
+    page = r.ok ? await r.text() : "";
+    now = version(page);
   } catch { /* a phone that just woke up may have no connection yet */ }
   looking = false;
   if (now === null) { if (tries > 1) setTimeout(() => lookForNew(atStart, tries - 1), 4000); return; }
-  if (!(now > mine)) return; // only forward: a server that is behind may still have an older page
-  if (atStart && mayReload(false) && firstTime(now)) location.reload();
-  else $("update-note").hidden = false;
+  if (!(now > mine) || Date.now() < quietUntil) return; // only forward: a server that is behind may still have an older page
+  if (atStart && mayReload(false) && firstTime(now)) return location.reload();
+  const said = news(page);
+  write("update-version", `v${now}`); write("update-news", said);
+  $("update-news").hidden = !said;
+  $("update-note").hidden = false;
 }
 if (inApp) {
   // Not while a sign-in link is being used: it works only once.
@@ -76,3 +86,9 @@ if (inApp) {
   setInterval(() => lookForNew(false), 600000);
 }
 $("update-now").addEventListener("click", () => { if (mayReload(true)) location.reload(); });
+$("update-later").addEventListener("click", (e) => {
+  quietUntil = Date.now() + 600000;
+  $("update-note").hidden = true;
+  if (!e.detail) $("channel-gear").focus(); // pressed with a key: the button is gone, so on from the one before it
+  setTimeout(() => lookForNew(false), 601000); // a little after: a timer may fire a moment early
+});

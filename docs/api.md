@@ -269,11 +269,15 @@ with 核准 and 拒絕; an emoji on it decides nothing. The answer is the reques
   the person whose message its work goes back to, also through other bots (400).
   That is who started the event it gives, and everyone whose message it has not
   finished, in any channel: also when the request is about something else.
+  A bot that listens only to its owner and speaks of its own accord does so for
+  that owner. Where nobody is known to have started one of those events, no
+  member can be named (400): leave `approver_ids` out, and the owner and admins
+  decide. That includes the decision on an earlier request of the bot, when
+  nobody is known to have started that request, until the bot has answered it.
   An owner or admin decides anyway and is left out of `approver_ids`. Not
   caught, as the hub goes by what bots report: a bot that asks after its event
-  ended (answered, or failed as in a pause) without giving it, and one woken by a
-  bot that did not say which event its message answers. An event that timed out
-  before the bot was connected anew keeps counting.
+  ended (answered, or failed as in a pause) without giving it. An event that
+  timed out before the bot was connected anew keeps counting.
 - **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
   `cancelled` and stays there. Of two people at the same moment the first
   counts, the other gets 409.
@@ -523,8 +527,8 @@ web page's channel settings do); others get no row, or 42501. Each change is in
 ### Archived and deleted channels
 
 Whoever manages a channel (a workspace owner or admin, or a member with `admin`
-in the channel, which its creator has) can archive it (`channels.archived_at`) and restore it, or
-delete it for good. An archived channel can be read as before by the people who
+in the channel, which its creator has) can archive it (`channels.archived_at`) and restore it. Only a
+workspace owner or admin can delete it for good. An archived channel can be read as before by the people who
 could read it, and nobody writes in it: no messages, emoji (nor taking one
 back), uploads or new approval requests. For bots it is closed:
 
@@ -616,7 +620,8 @@ else 403, or 404 when they can't read it; 400 when it is neither; 409
 `default_channel: …` for the workspace's default channel and `last_channel: …` for
 the last one that is not archived; returns `{channel_id, archived, archived_at,
 changed}`, `changed` false when it was so already),
-`/owner/channels/{id}/delete {name}` (the same people and the same 409s; `name` is
+`/owner/channels/{id}/delete {name}` (a workspace owner or admin, else 403, also for the channel's
+creator; the same 404 and 409s; `name` is
 the channel's name, exactly, else 400 `name_mismatch: …`; it can't be undone;
 returns `{channel_id, deleted, messages, files}`; see "Archived and deleted
 channels"),
