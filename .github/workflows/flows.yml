@@ -20,6 +20,7 @@ jobs:
         engine: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
+      - run: .github/pull-supabase-images.sh # goes on in the background
       - uses: actions/setup-node@v6
         with:
           node-version: 24

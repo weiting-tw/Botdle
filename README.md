@@ -172,9 +172,12 @@ Then, on the phone:
    state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
    **先用內建的 echo 試試** pairs a fresh one.
 
-Anyone who finds the page can sign up for their own, separate workspace; they
-cannot see yours. To stop new sign-ups after you are in, turn off Allow new
-users to sign up in Authentication → Sign In / Providers.
+Sign-up is closed: nobody can make an account by themselves, someone has to
+invite them. In the Supabase Dashboard, Allow new users to sign up is off
+(Authentication → Sign In / Providers). An invite link lets a person into a
+workspace but does not make an account: for a new person the owner of the
+project adds one first (Authentication → Users). The page says so to an email
+without an account.
 
 ### First steps
 
@@ -784,8 +787,15 @@ The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
 copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 
-On GitHub, `ci.yml` runs all of these on a pull request and on `main`; its last
-job, `ci-ok`, is red when any of them failed or was stopped.
+On GitHub, `ci.yml` runs all of these on `main` and on a pull request that is
+ready for review; its last job, `ci-ok`, is red when any of them failed or was
+stopped. A draft runs nothing and has no `ci-ok`: marking it ready for review
+starts them. A pull request that changes only documents runs only the tests that
+read them (`changes` in `ci.yml` names the documents). The files of
+`web/tests/` and those of `supabase/tests/` are dealt out to two jobs each, by
+themselves, a new file too (`SHARD` in `.github/run-tests.sh`). The jobs of
+`web/tests/` and `connector/tests/` run two files at a time (`JOBS`), so a test
+there must not count on a fixed port or a fixed place for its files.
 
 **Showing that a test notices a fault:** do not open a pull request with the
 fault in it: every red run there sends the owner a mail. Push the fault to a
