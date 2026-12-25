@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Every test in supabase/tests/ against a Supabase stack of its own, with all migrations applied from scratch.
 # Before them, supabase/db_functions.py check: the function files in supabase/db-functions against that database.
+# SHARD=1/2 and SHARD=2/2 run half of the files each (run-tests.sh), on two computers; the check is in the first.
 # CI runs this on every pull request (.github/workflows/database.yml). Needs Docker, Node, python3, openssl, curl.
 # The stack is the project botdle-dbtests on ports 253xx, built from a copy of supabase/ and removed at the end.
 # The tests run one at a time: http_plan_limits.py switches limits on for the whole database.
@@ -28,6 +29,15 @@ for file in supabase/tests/*; do
   esac
 done
 files=("${sql[@]}" "${sh[@]}" "${py[@]}" "${other[@]}")
+
+# The files that wait the longest go last, in an order that gives both halves about as much of them: the files are dealt
+# out in turn. This is only about time: a file that is not named here is run just the same, and a name without a file
+# does nothing. Seconds: 12, 3, 13, 39, 11 to 61 (it waits for the next full minute), 42.
+slow=(channel_budget_race.sh connect_code_race.sh bot_permission_race.sh http_mcp_events.py http_task_reassign.py http_redelivery.py)
+first=(); last=()
+for file in "${files[@]}"; do [[ " ${slow[*]} " == *" ${file##*/} "* ]] || first+=("$file"); done
+for name in "${slow[@]}"; do [ ! -f "supabase/tests/$name" ] || last+=("supabase/tests/$name"); done
+files=("${first[@]}" "${last[@]}")
 echo "test files: ${#sql[@]} sql, ${#sh[@]} sh, ${#py[@]} py, ${#other[@]} other"
 [ ${#files[@]} -gt 0 ] || { echo "::error::no test files found"; exit 1; }
 
@@ -116,7 +126,9 @@ fi
 
 # On the database as the migrations left it, before any test. The tests run also when it fails.
 functions=0
-python3 supabase/db_functions.py check || functions=$?
+if [[ "${SHARD:-1/1}" == 1/* ]]; then
+  python3 supabase/db_functions.py check || functions=$?
+fi
 [ "$functions" -eq 0 ] || echo "::error::supabase/db-functions and the database differ (db_functions.py check, above)"
 
 limit=$((SECONDS + 180))
