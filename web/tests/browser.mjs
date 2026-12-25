@@ -1051,6 +1051,42 @@ const iconButtons = (size, options) => part(`icon buttons, ${size}`, options, as
 });
 await Promise.all([iconButtons("desktop", {}), iconButtons("phone", PHONE)]);
 
+// ---- a file taken out, and put back ----
+// The five seconds don't run out while it is being measured.
+const holdUndo = (page) => page.evaluate(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 5000 ? 1e9 : ms, ...a); window.runUndo = () => { window.setTimeout = real; }; });
+await part("undo on a phone", PHONE, async (b) => {
+  const { page, $ } = b, names = () => $("#attach-list .tile").evaluateAll((all) => all.map((n) => n.title)), focus = () => page.evaluate(() => document.activeElement.id || document.activeElement.localName);
+  const box = (id) => $(id).evaluate((n) => { const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+  const long = [`${"很長的檔名".repeat(30)}.txt`, `${"averylongname".repeat(15)}.txt`];
+  await enter(b); await holdUndo(page);
+  await $("#attach-input").setInputFiles([...pick("photo.png"), ...long.map((name) => ({ ...pick("notes.txt")[0], name }))]);
+  for (const name of long) {
+    await $("#attach-list .tile").filter({ hasText: name }).locator(".x").tap();
+    const at = await box("#undo"), btn = await box("#undo-btn"), text = await $("#undo-said").evaluate((n) => ({ cut: n.scrollWidth > n.clientWidth, wide: n.clientWidth, says: n.textContent }));
+    check(`undo: a long name (${name.slice(0, 5)}) is cut short, 360 wide`, at.left >= 0 && at.right <= 360 && btn.left >= at.left && btn.right <= at.right && text.cut && text.wide > 100 && text.says.includes(name) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), { at, btn, text });
+    check("undo: a finger on × brings up no keyboard", !["body", "undo-btn"].includes(await focus()) || await page.evaluate(() => document.activeElement === document.body), await focus());
+    await fits(b, "putting a file back", "#undo", "#undo-btn");
+    await $("#undo-btn").tap();
+    check("undo: it is back in its place, and the note is gone", (await names()).join() === ["photo.png", ...long].join() && await $("#undo").isHidden() && await page.evaluate(() => document.activeElement.id !== "body"), await names());
+  }
+  await $("#attach-list .x").first().tap();
+  await $("#attach-input").setInputFiles({ name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) });
+  await $("#toast").waitFor();
+  const [one, two] = [await box("#undo"), await box("#toast")];
+  check("undo: another note shows below it, and covers none of it", two.top >= one.bottom && two.right <= 360, { one, two });
+  await $("#undo-btn").tap();
+  check("undo: also with that one there; the picture shows again", (await names())[0] === "photo.png" && await loaded($("#attach-list img")) === 640, await names());
+  await $("#attach-list .x").first().focus(); await page.keyboard.press("Enter");
+  check("undo: × with a key goes to undo", await focus() === "undo-btn", await focus());
+  await page.keyboard.press("Enter");
+  check("undo: and undo with a key to the text box", await page.evaluate(() => document.activeElement.matches("textarea#body")) && (await names()).length === 3, await focus());
+  await page.evaluate(() => window.runUndo());
+  await $("#attach-list .x").first().focus(); await page.keyboard.press("Enter");
+  const from = Date.now(); await page.waitForTimeout(4000);
+  const there = await $("#undo").isVisible(); await $("#undo").waitFor({ state: "hidden" });
+  check("undo: after five seconds it is gone, and the focus on it goes to the text box", there && Date.now() - from < 7000 && await page.evaluate(() => document.activeElement.matches("textarea#body")) && (await names()).length === 2, [there, Date.now() - from, await focus()]);
+});
+
 // ---- light and dark ----
 // Every visible text and what is typed in a field, against what is really behind it: 4.5, or 3 when it is large (WCAG 1.4.3).
 // Behind it are the grounds of all it lies in, see-through ones and faded ones worked out. What lies on a picture, is only
@@ -1156,7 +1192,9 @@ async function tour({ page, $, p }, sweep) {
   await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
   await unfold("#messages");
   await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
-  await $("#body").fill(""); await drawer();
+  await $("#body").fill(""); await holdUndo(page); await $("#attach-list .x").last().click(); await page.mouse.move(0, 0);
+  await sweep("a file taken out", "#undo", ["#undo-said", "#undo-btn"], undefined, "button"); await $("#undo-btn").hover(); await sweep("a file taken out, the mouse on undo", "#undo", ["#undo-btn"]); await $("#undo-btn").click(); await page.evaluate(() => window.runUndo());
+  await drawer();
   if (await $("#more").isHidden()) await $("#more-fold").click();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#look-open", "#audit-open", "#me"], ".face .dot", "button");
   await $("#look-open").click(); await sweep("the look", "#look-sheet", [".looks label", ".help"]); await shut("look-sheet");

@@ -916,7 +916,13 @@ label.duty-line { display: grid; gap: 6px; }
 #viewer .turn.next { right: 10px; }
 #viewer-body .notice { position: relative; padding: 10px 16px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 #toast .face { --s: 40px; --ring: var(--ink); display: inline-grid; vertical-align: middle; margin: 2px 12px 2px -4px; } #toast .face + .face { margin-left: -14px; }
-#toast { position: fixed; inset: calc(76px + env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid var(--edge); background: var(--ink); color: var(--on-ink); padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); overflow: visible; z-index: 20; text-align: center; white-space: pre-line; box-shadow: var(--shadow-md); }
+#toast, #undo { position: fixed; inset: calc(76px + env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid var(--edge); background: var(--ink); color: var(--on-ink); padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); overflow: visible; z-index: 20; text-align: center; white-space: pre-line; box-shadow: var(--shadow-md); }
+/* What × took out can come back. One line high, whatever the name, so that a toast finds its place below it. */
+#undo { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 5px 0 18px; }
+#undo-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#undo-btn { flex: none; min-width: 44px; border-color: var(--on-ink-2); background: none; color: var(--on-ink); }
+#undo-btn:hover { background: var(--ink-2); } #undo-btn:focus-visible { outline-color: var(--on-ink); }
+#undo:not([hidden]) ~ #toast { top: calc(140px + env(safe-area-inset-top)); }
 
 /* ---- search or jump ---- */
 kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--muted); font: 12px/1.5 system-ui, -apple-system, sans-serif; }
