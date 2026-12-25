@@ -4743,7 +4743,7 @@ async function pickWorkspace(id) {
     const [ws] = must(await sb.from("workspaces").select("*").eq("id", id));
     if (ws) { rememberWorkspace(id); return ws; }
   }
-  return (await hub("/owner/bootstrap")).workspace;
+  return (await hub("/owner/bootstrap", { lang })).workspace;
 }
 // Opens the page again in this workspace (null: the usual one), with something to say there.
 function openAgain(id, said) {
@@ -4921,8 +4921,8 @@ async function leaveWs() {
   try { await hub(`/owner/members/${S.session.user.id}/remove`, { workspace_id: id }); openAgain(null, t("ws.left", { name })); } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
 async function ownWorkspace() {
-  try { goToWorkspace((await hub("/owner/workspaces/own")).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own")).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
+  try { goToWorkspace((await hub("/owner/workspaces/own", { lang })).workspace.id); } catch (err) {
+    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }

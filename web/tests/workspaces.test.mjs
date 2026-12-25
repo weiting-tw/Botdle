@@ -192,12 +192,17 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   check("opened another day: the workspace they were in last", await again.at("from the lab"));
   const other = tab(world({ benIn: {} }), { session: ANN, local: Object.fromEntries(Object.entries(T.w.localStorage)) });
   check("... which says nothing about the next person", await other.at("from the lab") && other.did("/owner/bootstrap").length === 1);
+  check("... and the hub is told the page's language, for a workspace it may make", other.did("/owner/bootstrap")[0].lang === "en", JSON.stringify(other.did("/owner/bootstrap")));
+  const zh = tab(world({ benIn: {} }), { session: BEN, local: { "botdle.lang": "zh-Hant" } });
+  check("... also in Chinese", await zh.at("from my place") && zh.did("/owner/bootstrap")[0]?.lang === "zh-Hant", JSON.stringify(zh.did("/owner/bootstrap")));
 }
 {
   const B = world({ benIn: {} }); B.workspaces.pop(); B.workspace_members.splice(1, 1); B.channels.pop();
   const T = tab(B, { session: BEN }); await T.at("from the lab");
   T.hub["/owner/workspaces/own"] = () => { B.workspaces.push({ id: "wn", name: "My Botdle", owner_id: "u-ben" }); B.workspace_members.push({ workspace_id: "wn", user_id: "u-ben", role: "owner" }); B.channels.push({ id: "cn", workspace_id: "wn", name: "general" }); return { workspace: { id: "wn" } }; };
   T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Create a workspace of your own");
+  await until(() => T.did("/owner/workspaces/own").length);
+  check("... asked for in the page's language", T.did("/owner/workspaces/own")[0]?.lang === "en", JSON.stringify(T.did("/owner/workspaces/own")));
   check("someone with no workspace of their own can make one, and it opens", await until(() => T.pages === 2 && T.$("ws-name").textContent === "My Botdle"), T.$("ws-name").textContent);
 }
 
@@ -407,6 +412,7 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
   T.type(T.$("invite-code"), "AAAA"); T.submit(T.$("invite-form")); await until(() => T.$("invite-form").querySelector("[role=status]").textContent);
   fails = false; T.submit(T.$("invite-form"));
   check("... and when the code was taken but the rest failed, trying again doesn't use the code twice", await until(() => T.$("ws-name").textContent === "My Botdle") && codes === 1, codes);
+  check("... with the language each time, also after the code", T.did("/owner/workspaces/own").length >= 3 && T.did("/owner/workspaces/own").every((b) => b.lang === "en"), JSON.stringify(T.did("/owner/workspaces/own")));
 }
 {
   const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN }); await T.at("from my place");

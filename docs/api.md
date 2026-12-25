@@ -572,7 +572,7 @@ nothing is counted. How to change the numbers and switch it on is in
 
 ## Owner routes (Supabase Auth access token)
 
-`POST /owner/bootstrap`, `/owner/pair/lookup {user_code}`,
+`POST /owner/bootstrap {lang?}`, `/owner/pair/lookup {user_code}`,
 `/owner/pair/approve {user_code, workspace_id, handle, display_name, channel_ids}`
 (when the handle is a bot that belongs to someone else in the workspace, this and
 `/owner/connect` answer 409 `bot_taken: …`; pick another handle),
@@ -581,9 +581,13 @@ codes in 10 minutes they answer 429, for a right code too), `/owner/connectors/{
 `/owner/agents/{id}/audience {audience: "owner"|"members"}` (the bot's owner
 only, else 403; see "Whom a bot listens to"; returns
 `{agent_id, audience, failed_events}`),
-`/owner/workspaces/own` (your own workspace, made if you have none, also when you
+`/owner/workspaces/own {lang?}` (your own workspace, made if you have none, also when you
 are already a member of someone else's; returns `{workspace}`; 403
-`invite_required: …` as for `bootstrap`),
+`invite_required: …` as for `bootstrap`. A workspace made by this or `bootstrap`
+is named after the `display_name` you chose in the workspace you joined last
+among those where you have one: 「名字的工作區」 for `lang: "zh-Hant"`, else
+"Name's workspace"; without a name 「我的工作區」 / "My workspace". Anything else in
+`lang` is English; signing in over MCP has none),
 `/owner/workspaces/rename {workspace_id, name}` (the workspace owner only, 403
 for admins; 1 to 80 characters after spaces around it are dropped, else 400;
 returns `{workspace_id, name}` with the name as stored; a change is in
