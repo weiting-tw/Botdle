@@ -146,7 +146,7 @@ function socket(p, ws) {
 // ---- the browser ----
 const browser = await playwright[engine].launch({ proxy: { server: `http://127.0.0.1:${proxy.address().port}`, bypass: "127.0.0.1" } });
 // Not from the page: supabase-js tries for a lock and handles that it is taken, Firefox reports it all the same.
-const NOISE = /^pageerror: .*Navigator LockManager lock .* immediately failed/;
+const NOISE = { firefox: /^pageerror: .*Navigator LockManager lock .* immediately failed/, webkit: /^error: Viewport argument key "interactive-widget" not recognized and ignored\.$/ }[engine] ?? /^$/;
 const REFUSED = "securitypolicyviolation";
 const fakeWorker = [];
 // The two files a page asks for the connector's version (readVersion() in app.js). The CSP lets it ask for nothing else there.
@@ -160,7 +160,7 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
   const context = await browser.newContext({ locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options, storageState: { cookies: [], origins: [{ origin, localStorage: [
     ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
   context.setDefaultTimeout(15000);
-  const note = (text) => { if (!fine.test(text) && !(engine === "firefox" && NOISE.test(text))) log.push(text); };
+  const note = (text) => { if (!fine.test(text) && !NOISE.test(text)) log.push(text); };
   context.on("console", (m) => { if (/fake worker/.test(m.text())) fakeWorker.push(m.text()); if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, standalone]) => {
@@ -200,7 +200,11 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
       await context.close();
     } };
 }
+const ONLY = process.env.ONLY; // part of a name: only the parts that have it
+let walked = 0;
 const part = async (name, options, walk) => {
+  if (ONLY && !name.includes(ONLY)) return;
+  walked++;
   const b = await open(options);
   try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
   await b.close(name);
@@ -267,8 +271,9 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   const { page, $, call, p } = b;
   p.tables.channels.push({ ...p.tables.channels[0], id: "c-other", name: "other" });
   await page.goto(home);
-  await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
-  await $("#login-paste-go").click();
+  await $("#email").fill("demo@example.com"); await $("#login-send").click();
+  await $("#login-digits").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+  await $("#login-code-go").click();
   await $("#messages .msg").first().waitFor();
   check("app window: a pasted link signs in", call("POST", "/auth/v1/verify")[0]?.postDataJSON().token_hash === "abc123");
   const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
@@ -731,6 +736,124 @@ await part("looks", {}, async (b) => {
 // How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
+
+// While the scripts are on their way, which on a phone takes a second or more: something to see at once, and never a
+// sign-in page on the way in. The modules are held back here until the page was looked at.
+const LINK = `${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`;
+for (const [name, options, to, words, frame, end] of [
+  ["back from the mail, desktop", { signedIn: false }, LINK, "正在登入…", true, "app"],
+  ["back from the mail, phone", { signedIn: false, ...PHONE }, LINK, "正在登入…", true, "app"],
+  ["back from the mail, English, dark", { signedIn: false, ...PHONE, locale: "en-US", picked: "dark" }, LINK, "Signing you in…", true, "app"],
+  ["an expired link", { signedIn: false, ...PHONE }, `${home}#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired`, "這個登入連結已經失效", false, "login"],
+  ["opened with the button in the mail", { signedIn: false, ...PHONE }, `${home}#token_hash=abc123`, "正在打開登入…", false, "login"],
+  ["the server can't be reached", { signedIn: false, ...PHONE, answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/ }, LINK, "正在登入…", true, "login"],
+  ["signed out", { signedIn: false }, home, "載入中…", false, "login"],
+  ["signed in", {}, home, "載入中…", true, "app"],
+]) await part(`loading, ${name}`, options, async (b) => {
+  const { page, $, call } = b, EARLY = [["GET", "/auth/v1/user"], ["GET", "/rest/v1/workspace_members", "workspaces"], ["POST", "/functions/v1/api/owner/bootstrap"], ["GET", "/rest/v1/channel_members", "permission=eq.admin"]];
+  const early = () => EARLY.map(([method, path, about = ""]) => call(method, path).filter((r) => r.url().includes(about)).length).join(), say = (what, ok, detail) => check(`loading, ${name}: ${what}`, ok, detail), usual = site.answer;
+  let held = [];
+  site.answer = (path, req, res) => {
+    if (usual(path, req, res)) return true;
+    if (!held || !/\.js$/.test(path) || /\/(theme|early|boot|config)\.js$/.test(path)) return false;
+    held.push([req, res]);
+    return true;
+  };
+  await page.addInitScript(() => { // what is on the page before each picture the browser draws
+    const seen = globalThis.__seen = [], shown = (id) => { const n = document.getElementById(id); return !!n?.checkVisibility({ visibilityProperty: true }) && n.innerText.trim() !== ""; };
+    const look = () => { const now = document.body ? ["loading", "login", "app"].filter(shown).join("+") || "nothing" : "nothing"; if (seen.at(-1) !== now) seen.push(now); requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  });
+  try {
+    await page.goto(to, { waitUntil: "commit" });
+    const at = await until(() => page.evaluate(() => {
+      const text = document.getElementById("loading")?.innerText ?? "", box = (s) => { const n = document.querySelector(s), r = n?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; };
+      return document.getElementById("app") /* all of index.html is there */ && text.trim() && { text, login: box("#login"), app: document.getElementById("app").checkVisibility({ visibilityProperty: true }), head: box("#loading .f-head"), side: box("#loading .f-side"), high: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth };
+    }), 3000);
+    say("the name and what is going on are there before the scripts", !!at && at.text.includes("Botdle") && at.text.includes(words) && !at.login && !at.app, at);
+    say(frame ? "in the outline of the main page" : "without the outline of the main page", !!at && at.head === frame && at.side === (frame && !options.hasTouch) && at.high, at);
+    if (to === LINK) say("who it is and their workspace are asked for before app.js is there", await until(() => early() === "1,1,1,1", 3000), early());
+    await shot(b, `loading-${name.replace(/\W+/g, "-")}`);
+  } finally {
+    const waiting = held; held = null;
+    for (const [req, res] of waiting) server.emit("request", req, res);
+    site.answer = usual;
+  }
+  if (end === "app") await $("#messages .msg").first().waitFor(); else await $("#login").waitFor();
+  const seen = await page.evaluate(() => globalThis.__seen);
+  say(`then the ${end === "app" ? "main" : "sign-in"} page, with nothing empty and no other page on the way`, seen.filter((x) => x !== "nothing" || seen.indexOf(x) > 0).join() === `loading,${end}`, seen);
+  if (name === "an expired link") say("which says so as well", (await $("#login-msg").innerText()).startsWith(words));
+  if (name.startsWith("the server")) say("which says why, and the link can be tried again", await until(async () => (await $("#login-msg").innerText()).includes("連不到伺服器")) && page.url() === to, await $("#login-msg").innerText());
+  // What early.js asked is not asked a second time.
+  if (to === LINK && end === "app") say("and not again after that", early() === "1,1,1,1" && page.url() === home, [page.url(), early()]);
+  if (end === "app") say("the main page is not laid out behind anything after that", await $("#loading").evaluate((n) => !n.classList.contains("ahead")));
+});
+for (const [name, options, words, works] of [
+  ["the button of the mail, desktop", {}, "正在登入…", true],
+  ["the button of the mail, phone, English, dark", { ...PHONE, locale: "en-US", picked: "dark" }, "Signing you in…", true],
+  ["the button of a mail that is over", { ...PHONE, fine: /status of 403/, answers: (p, req) => /\/auth\/v1\/verify$/.test(req.url()) ? [403, { code: "otp_expired", msg: "Email link is invalid or has expired" }] : answer(p, req) }, "正在登入…", false],
+]) await part(`loading, ${name}`, { signedIn: false, ...options }, async (b) => {
+  const { page, $ } = b, say = (what, ok, detail) => check(`loading, ${name}: ${what}`, ok, detail);
+  let go; const pressed = new Promise((r) => { go = r; });
+  await page.route(/\/auth\/v1\/verify$/, async (r) => { if (r.request().method() === "POST") await pressed; await r.fallback(); });
+  await page.goto(`${home}#token_hash=abc123`);
+  await $("#login-link-go").click();
+  const at = await page.evaluate(() => ({ text: document.getElementById("loading").innerText, login: document.getElementById("login").checkVisibility(), head: !!document.querySelector("#loading .f-head")?.checkVisibility() }));
+  say("it says at once that it is signing in, in the outline of the main page", at.text.includes(words) && !at.login && at.head, at);
+  await shot(b, `loading-${name.replace(/\W+/g, "-")}`);
+  await page.evaluate(() => { const seen = globalThis.__came = []; new MutationObserver(() => { const now = ["loading", "login", "app"].filter((id) => !document.getElementById(id).hidden).join("+"); if (seen.at(-1) !== now) seen.push(now); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] }); });
+  go();
+  if (works) await $("#messages .msg").first().waitFor();
+  else say("then why not", await until(async () => (await $("#login-msg").innerText()).startsWith("這個登入連結已經失效")) && await $("#login-form").isVisible(), await $("#login-msg").innerText());
+  const came = await page.evaluate(() => globalThis.__came.filter((x) => x !== "loading"));
+  say(`and the ${works ? "main" : "sign-in"} page comes next`, came.join() === (works ? "app" : "login"), came);
+});
+await part("loading, the server takes the button of the mail and never answers", { signedIn: false, ...PHONE, fine: /ERR_ABORTED|aborted|timed out/i }, async (b) => {
+  const { page, $ } = b;
+  await page.addInitScript(() => { const after = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = (ms) => after(ms === 20000 ? 500 : ms); });
+  let deaf = true;
+  await page.route(/\/auth\/v1\/verify$/, (r) => deaf ? undefined : r.fallback());
+  await page.goto(`${home}#token_hash=abc123`);
+  await $("#login-link-go").click();
+  check("the server never answers: it says so, with the button again", await until(async () => (await $("#login-msg").innerText()).includes("連不到伺服器") && await $("#login-link-go").isEnabled(), 5000) && !await $("#loading").isVisible(), await $("#login-msg").innerText());
+  deaf = false; await $("#login-link-go").click();
+  check("and pressing it once more signs in", await $("#messages .msg").first().waitFor().then(() => true, () => false));
+});
+await part("loading, the button of the mail in a browser without AbortSignal.timeout", { signedIn: false }, async (b) => {
+  await b.page.addInitScript(() => { AbortSignal.timeout = undefined; });
+  await b.page.goto(`${home}#token_hash=abc123`); await b.$("#login-link-go").click();
+  check("signs in all the same", await b.$("#messages .msg").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
+});
+await part("loading, back from the mail to the workspace they were in", { signedIn: false }, async (b) => {
+  const { page, $, call } = b;
+  await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [`botdle.workspace.${U}`, WS]);
+  await page.goto(LINK); await $("#messages .msg").first().waitFor();
+  check("the workspace they were in is asked for once", call("GET", "/rest/v1/workspaces").filter((r) => r.url().includes("channels")).length === 1 && call("GET", "/rest/v1/channel_members").filter((r) => r.url().includes("permission=eq.admin")).length === 1, call("GET", "/rest/v1/workspaces").map((r) => r.url()));
+});
+await part("loading, answers that were asked for with another token", {}, async (b) => {
+  await b.page.addInitScript(() => { globalThis.botdleEarly = { get: () => ({ bearer: "Bearer someone.else", answer: Promise.resolve(new Response("[]", { headers: { "Content-Type": "application/json" } })) }), delete() {} }; });
+  await b.page.goto(home);
+  check("they are not used", await b.$("#messages .msg").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
+});
+for (const last of [false, true]) await part(`loading, a server that does not send what is in the workspace along${last ? ", for the one they were in" : ""}`, { fine: /status of 400/, answers: (p, req) => decodeURIComponent(req.url()).includes("channels(*)") ? [400, { code: "PGRST200", message: "no relationship" }] : answer(p, req) }, async (b) => {
+  if (last) await b.page.addInitScript(([k, v]) => localStorage.setItem(k, v), [`botdle.workspace.${U}`, WS]);
+  await b.page.goto(home); await b.$("#messages .msg").first().waitFor();
+  check("it is asked for one by one, and all there", await b.$("#channels li").count() > 0 && await b.$("#bots li.bot").count() > 0 && b.call("GET", "/rest/v1/channels").length > 0, [await b.$("#channels li").count(), await b.$("#bots li.bot").count(), b.call("GET", "/rest/v1/channels").length]);
+});
+await part("several workspaces", {}, async (b) => {
+  const { p, $, call } = b, member = (id, role, created_at) => ({ user_id: U, workspace_id: id, role, display_name: "小安", workspace: { id, name: id, owner_id: role === "owner" ? U : "u9", created_at } });
+  p.tables.workspace_members = [member("theirs", "admin", iso(9000)), member("later", "owner", iso(100)), member(WS, "owner", iso(500))];
+  await enter(b);
+  check("several workspaces: their own oldest one opens, without the function", await $("#ws-name").innerText() === WS && !call("POST", "/functions/v1/api/owner/bootstrap").length, await $("#ws-name").innerText());
+  // The real server sends what is in the workspace along, as flows.mjs has it.
+  const { channels, agents, connectors, workspace_members } = p.tables, inside = { channels, agents: agents.toSorted((a, b) => a.handle < b.handle ? -1 : 1).map((a) => ({ ...a, connectors: connectors.filter((c) => c.agent_id === a.id) })), people: workspace_members.map(({ workspace: _, ...m }) => m) };
+  for (const m of workspace_members) Object.assign(m.workspace, inside);
+  const looks = () => b.page.evaluate(() => ["channels", "bots"].map((id) => document.getElementById(id).innerText).join("|")), before = await looks();
+  const from = p.calls.length, asked = () => p.calls.slice(from).map((r) => /\/rest\/v1\/(\w+)/.exec(r.url())?.[1]).filter(Boolean);
+  await b.page.evaluate(() => localStorage.removeItem("botdle.workspace.u1"));
+  await b.page.reload(); await $("#messages .msg").first().waitFor();
+  check("several workspaces: what is in it comes with it, and is not waited for again", asked().includes("messages") && !asked().slice(0, asked().indexOf("messages")).some((x) => ["channels", "agents", "connectors"].includes(x)) && await looks() === before && before.length > 5, [asked(), before, await looks()]);
+});
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why
   [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
@@ -808,10 +931,28 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain .fail button", ".chain .cmd button", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
+  // What holds a bot up is one line, until a tap or the keyboard opens it.
+  const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
+  const told = async () => (await page.context().newCDPSession(page).then((c) => c.send("Accessibility.getFullAXTree"))).nodes.find((n) => n.name?.value?.includes("沒在線上") && n.properties.some((x) => x.name === "expanded"))?.properties.find((x) => x.name === "expanded").value.value;
+  const chromium = page.context().browser().browserType().name() === "chromium";
+  // A long reason may take two lines, by the width of the letters: what counts is that the line is all there is.
+  const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
+  check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
+  if (chromium) check("touch: a screen reader hears that it is collapsed", await told() === false, await told());
+  const arrow = () => first.locator("summary").evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
+  // At the lower edge, where it would open out of sight.
+  await first.evaluate((n) => { const box = document.getElementById("messages"); box.scrollTop += n.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4; });
+  await first.locator("summary").tap();
+  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("botdle run --profile") && await inner.locator(".cmd button").isVisible() && await arrow() !== down, await inner.innerText());
+  const over = () => inner.evaluate((n) => n.getBoundingClientRect().bottom - document.getElementById("messages").getBoundingClientRect().bottom);
+  check("touch: and what opened is in sight", await until(async () => await over() <= 1, 2000), await over());
+  if (chromium) check("touch: a screen reader hears that it is expanded", await told() === true, await told());
+  await first.locator("summary").focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
+  await page.keyboard.press("Space"); check("touch: the keyboard closes and opens it", shut && await inner.isVisible());
   await open($(".chain details")); await open($(".card details"));
-  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".quote-go", ".fold-btn[aria-expanded=true]");
+  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
   await fits(b, "the way down", "#composer-top", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
@@ -929,10 +1070,10 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   await fits(b, "searching, with none", "#search-sheet", "#search-none button");
 })]);
 // The sign-in page is one column: the form, what is written under it and the language picker.
-const column = async ({ page }, what) => {
-  const got = await page.evaluate(() => {
+const column = async ({ page }, what, step, field, texts) => {
+  const got = await page.evaluate(([step, field, under]) => {
     const $ = (s) => document.querySelector(s), edges = (s) => { const r = $(s).getBoundingClientRect(); return { left: +r.left.toFixed(1), right: +r.right.toFixed(1), width: +r.width.toFixed(1), height: +r.height.toFixed(1) }; };
-    const form = edges("#login-form"), middle = (form.left + form.right) / 2;
+    const form = edges(step), middle = (form.left + form.right) / 2;
     // Each line as it is drawn: the words themselves and an icon beside them, not the box they are in.
     const lines = (n) => {
       const rects = [...n.querySelectorAll(".i")].flatMap((i) => [...i.getClientRects()]), walk = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), range = document.createRange();
@@ -945,36 +1086,45 @@ const column = async ({ page }, what) => {
       }
       return rows.map((r) => ({ off: +((r.left + r.right) / 2 - middle).toFixed(1), left: +r.left.toFixed(1), right: +r.right.toFixed(1) }));
     };
-    const under = ["#login-form .help", "#login-about", "#login-msg", "#login-card .install", "#login-paste .help"];
-    return { form, email: edges("#email"), picker: edges("#login-card .lang select"),
+    return { form, field: edges(field), picker: edges("#login-card .lang select"),
       texts: under.map((s) => [s, [...document.querySelectorAll(s)].filter((n) => n.checkVisibility()).flatMap(lines)]),
       sideways: [document.documentElement, $("#login")].map((n) => n.scrollWidth - n.clientWidth) };
-  });
-  const { form, email, picker } = got;
-  for (const [name, box] of [["the form", form], ["the email box", email]]) check(`${what}: the language picker is as wide as ${name}`, ["left", "right", "width"].every((k) => Math.abs(picker[k] - box[k]) <= 1), { picker, [name]: box });
+  }, [step, field, texts]);
+  const { form, field: box, picker } = got;
+  for (const [name, as] of [["the form", form], [field, box]]) check(`${what}: the language picker is as wide as ${name}`, ["left", "right", "width"].every((k) => Math.abs(picker[k] - as[k]) <= 1), { picker, [name]: as });
   for (const [s, lines] of got.texts) check(`${what}: ${s} is centred under the form`, lines.length && lines.every((l) => Math.abs(l.off) <= 2 && l.left >= form.left - 1 && l.right <= form.right + 1), { form, lines });
   return got;
 };
 for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`login column, ${size}`, { ...options, signedIn: false, app: true }, async (b) => {
   const { page, $ } = b;
   await page.goto(home);
-  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg.ok-text").waitFor();
   // No browser here offers to install, and the installed app never does: shown by hand to be measured.
   await $("#login-card .install").evaluate((n) => { n.hidden = false; });
-  const got = await column(b, `login column, ${size}`);
+  const under = ["#login-about", "#login-card .install"];
+  const address = (what) => column(b, what, "#login-form", "#email", ["#login-form .help", ...under]);
+  const code = (what) => column(b, what, "#login-code", "#login-digits", ["#login-msg", "#login-code .help", ...under]);
+  const steps = [await address(`login column, ${size}`)];
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg.ok-text").waitFor();
+  steps.push(await code(`login column, ${size}, the code`));
   if (size === "phone") {
-    check("login column, phone: nothing scrolls sideways", got.sideways.every((x) => x <= 0), got.sideways);
-    check("login column, phone: the language picker is 44 high", got.picker.height >= 44, got.picker);
+    check("login column, phone: nothing scrolls sideways", steps.every((got) => got.sideways.every((x) => x <= 0)), steps.map((got) => got.sideways));
+    check("login column, phone: the language picker is 44 high", steps.every((got) => got.picker.height >= 44), steps.map((got) => got.picker));
     return;
   }
   await $("#login-card select[data-lang]").selectOption("en");
   await until(() => page.evaluate(() => document.documentElement.lang.startsWith("en")));
-  await column(b, "login column, desktop, English");
+  await code("login column, desktop, English, the code");
+  await $("#login-other").click();
+  await address("login column, desktop, English");
 });
 
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
   await b.page.goto(home); await b.$("#login").waitFor();
-  await fits(b, "signing in", "#login", "#email", "#login-send", "#login-paste-go", "#login-about", "[data-lang]");
+  await fits(b, "signing in", "#login", "#email", "#login-send", "#login-about", "[data-lang]");
+  await b.$("#email").fill("demo@example.com"); await b.$("#login-send").click(); await b.$("#login-code").waitFor(); // when the server has answered
+  await fits(b, "the code from the mail", "#login", "#login-digits", "#login-code-go", "#login-again", "#login-other", "[data-lang]");
+  await b.page.goto(`${home}?mail=en#token_hash=abc`); await b.$("#login-link").waitFor();
+  await fits(b, "the button in the mail", "#login", "#login-link-go", "#login-link-no", "[data-lang]");
 }),
 part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
   await b.page.goto(`${home}about/`); await b.$(".ab-foot a").waitFor();
@@ -1006,6 +1156,19 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
   await $("#guide .guide-fold").click(); await fits(b, "the first steps, opened", "#guide", ".guide-fold", ".guide-now button");
   await $("#guide .guide-head .icon-btn").click();
   check("phone: that they were closed goes with the account", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user")[0]?.postDataJSON().data?.guide === "off"));
+}),
+part("touch, first step of a member", { ...PHONE, guide: null }, async (b) => {
+  const { page, $, p, call } = b, messages = p.tables.messages.splice(0);
+  p.hub["/owner/bootstrap"] = () => ({ workspace: { id: WS, name: "小安的工作區", owner_id: "u2" } }); for (const m of p.tables.workspace_members) if (m.user_id === "u1") m.role = "member";
+  await page.goto(home); await $("#channel.welcome #guide .guide-bots li").first().waitFor();
+  await fits(b, "the one step, a whole page", "#guide", "button");
+  p.tables.messages.push(...messages.filter((m) => m.sender_kind === "agent").map((m) => ({ ...m, sender_user_id: null }))); // they have said nothing themselves
+  await enter(b); await $("#channel:not(.welcome) #guide .guide-fold").waitFor();
+  const high = await $("#guide").evaluate((n) => n.offsetHeight);
+  check("phone: the one step, put away, takes no more than 56 above the messages", high <= 56 && await $("#guide .guide-now").isHidden(), high);
+  await $("#guide .guide-fold").click(); await fits(b, "the one step, opened", "#guide", ".guide-fold");
+  await $("#guide .guide-head .icon-btn").click();
+  check("phone: that a member closed it goes with the account, under a name of its own", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user").at(-1)?.postDataJSON().data?.guide_member === "off"));
 })]);
 
 // ---- buttons that are only a picture ----
@@ -1465,7 +1628,7 @@ async function toEnd(page, id) {
   const at = await page.evaluate((id) => { const r = (document.getElementById(`${id}-rows`) ?? document.getElementById("side-scroll")).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
   try { await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, 20000); }
   catch { await page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); if (n && /auto|scroll/.test(getComputedStyle(n).overflowY)) n.scrollTop = n.scrollHeight; }, id); }
-  await until(() => page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); return n && n.scrollTop + n.clientHeight >= n.scrollHeight - 1; }, id), 2000);
+  await until(() => page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); return n && n.scrollTop > n.scrollHeight - n.clientHeight - .5; }, id), 2000); // all the way: WebKit glides there, and 1px before the end the last row is not all in sight
 }
 async function sideBar(b, where) {
   const { page, $, p } = b, phone = where === "phone";
@@ -1534,6 +1697,91 @@ async function sideBar(b, where) {
     const left = t.side.bottom - (t.bots?.bottom ?? NaN);
     say(`many ${much}, few ${little}: the many scroll and take the rest of the side bar`, !!big && big.high > big.room && gap >= -1 && gap <= 20 && left >= -1 && left <= 20 && t.heads.every((h) => h.shown), { gap, left, ...t });
   }
+
+  // What "More" opens gives way to the lists: it scrolls by itself where there is no room for all of it.
+  const { width, height } = page.viewportSize();
+  const more = () => page.evaluate(() => {
+    const n = document.getElementById("more"), v = n.getBoundingClientRect(), last = [...n.children].filter((x) => !x.hidden).at(-1).getBoundingClientRect();
+    const whole = (r, o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+    // Those that are really there to see: not cut off, and nothing lies over them.
+    const rows = (id) => [...document.querySelectorAll(`#${id} > li`)].filter((li) => { const r = li.getBoundingClientRect(); return whole(r, document.getElementById(`${id}-rows`).getBoundingClientRect()) && li.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 6)); }).length;
+    return { shown: !n.hidden, high: n.scrollHeight, room: n.clientHeight, last: whole(last, v), side: document.getElementById("side-scroll").scrollTop,
+      channels: rows("channels"), bots: rows("bots") };
+  });
+  const layout = (s) => JSON.stringify([s.heads, s.channels.height, s.bots.height]);
+  // With every row that can stand under the lists, so also the one to install it.
+  await show(many.channels, many.agents);
+  await page.evaluate(() => { document.querySelector("#sidebar .install").hidden = false; });
+  for (const high of [height, phone ? 667 : 720, 600]) {
+    const at = `More opened, ${high} high`;
+    await page.setViewportSize({ width, height: high });
+    await page.evaluate(() => { for (const id of ["channels-rows", "side-scroll"]) document.getElementById(id).scrollTop = 0; });
+    const closed = await sideNow(page);
+    await $("#more-fold").click();
+    const t = await sideNow(page), m = await more();
+    say(`${at}: the headings and each + stay in sight, and nothing had to be scrolled`, m.shown && m.side === 0 && t.heads.every((h) => h.shown), { m, heads: t.heads });
+    say(`${at}: so does the first bot`, m.bots >= 1, m);
+    const least = high > (phone ? 667 : 600) ? 2 : 1; // that low, there is no room for two and a bot
+    say(`${at}: so do the first channels, ${least} or more`, m.channels >= least, m);
+    await $("#more").evaluate((n) => { n.scrollTop = n.scrollHeight; });
+    say(`${at}: the last row under it can be reached`, (await more()).last && await $("#look-open").evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), await more());
+    await $("#more-fold").click();
+    const after = await sideNow(page);
+    say(`${at}: closed again, all is where it was`, layout(after) === layout(closed), { closed, after });
+  }
+
+  // A real wheel, or a real finger, over each part: the tests above would also pass where neither did anything.
+  // On a screen too low for all of it, the whole side bar scrolls, also from the rows and headings between the lists.
+  const cdp = phone && engine === "chromium" ? await page.context().newCDPSession(page) : null;
+  const roll = async (id, by) => {
+    // Drawn where it was scrolled to, WebKit goes by that; and the glide of the wheel before this one is over.
+    await until(async () => {
+      const was = JSON.stringify(await tops());
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      return JSON.stringify(await tops()) === was;
+    }, 2000);
+    const at = await $(`#${id}`).evaluate((n) => { const r = n.getBoundingClientRect(), foot = document.getElementById("side-foot").getBoundingClientRect().top, top = Math.max(r.top, 0), end = Math.min(r.bottom, foot); return { x: r.x + r.width / 2, y: (top + end) / 2, seen: end - top > 8 }; });
+    if (!at.seen) return false;
+    if (cdp) {
+      const touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: at.x, y }] });
+      await touch("touchStart", at.y);
+      for (let i = 1; i <= 8; i++) { await touch("touchMove", at.y - by * i / 8); await page.waitForTimeout(16); }
+      await touch("touchEnd");
+    } else { await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, by); }
+    return true;
+  };
+  const tops = () => page.evaluate(() => Object.fromEntries(["sidebar", "side-scroll", "channels-rows", "bots-rows", "more"].map((id) => [id, document.getElementById(id).scrollTop])));
+  const rest = () => page.evaluate(() => { for (const id of ["sidebar", "side-scroll", "channels-rows", "bots-rows", "more"]) document.getElementById(id).scrollTop = 0; });
+  const moves = async (over, what) => { const was = (await tops())[what], there = await roll(over, 60); return there && !!await until(async () => (await tops())[what] > was + 5, 2000); };
+  if (!phone || cdp) for (const high of [height, 600, 480, 400]) for (const open of [false, true]) {
+    const at = `${phone ? "a finger" : "the wheel"}, ${high} high, More ${open ? "opened" : "closed"}`;
+    await page.setViewportSize({ width, height: high });
+    if (await $("#more").isVisible() !== open) await $("#more-fold").click();
+    if (open) say(`${at}: something of what it opened is in sight`, await $("#more").evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 20)); }));
+    await rest();
+    const size = await page.evaluate(() => { const n = document.getElementById("sidebar"), m = document.getElementById("more"); return { low: n.scrollHeight > n.clientHeight + 1, more: m.scrollHeight > m.clientHeight + 6, side: document.getElementById("side-scroll").scrollHeight - document.getElementById("side-scroll").clientHeight }; });
+    say(`${at}: it moves the channels`, await moves("channels-rows", "channels-rows"), await tops());
+    if (size.low) {
+      await rest();
+      say(`${at}: from a heading it moves the whole side bar`, await moves("channels-fold", "sidebar"), await tops());
+    }
+    await $("#bots-rows").evaluate((n) => n.scrollIntoView({ block: "nearest" }));
+    say(`${at}: it moves the bots`, await moves("bots-rows", "bots-rows"), { size, ...await tops() });
+    if (open) {
+      await $("#more").evaluate((n) => n.scrollIntoView({ block: "nearest" }));
+      if (size.more) say(`${at}: it moves what is under More`, await moves("more", "more"), { size, ...await tops() });
+    }
+    say(`${at}: no list is cut off by the part around it`, size.side <= 1, size);
+    await $("#sidebar").evaluate((n) => { n.scrollTop = n.scrollHeight; });
+    const under = open ? "more" : "more-fold";
+    say(`${at}: at its end, all under the lists can be seen, and the account too`, await page.evaluate((id) => { const foot = document.getElementById("side-foot").getBoundingClientRect(), r = document.getElementById(id).getBoundingClientRect(); return r.bottom <= foot.top + 1 && foot.bottom <= innerHeight + 1; }, under));
+  }
+  if (await $("#more").isVisible()) await $("#more-fold").click();
+  await page.setViewportSize({ width, height });
+  await show(few.channels, few.agents);
+  await $("#more-fold").click();
+  const all = await more();
+  say("More opened, few of both: all of it shows, without scrolling", all.high <= all.room + 1 && all.last, all);
 }
 await Promise.all([part("side bar, desktop", {}, (b) => sideBar(b, "desktop")), part("side bar, phone", PHONE, (b) => sideBar(b, "phone"))]);
 
@@ -1624,8 +1872,9 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     check(`${what}: then the new page opens`, await until(() => after.$("#login").isVisible()) && await after.$("#only-new").count() === 1);
     await after.close(`${what}, the new page`);
     // The window from before is still there, and loads more as it goes.
-    await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
-    await $("#login-paste-go").click();
+    await $("#email").fill("demo@example.com"); await $("#login-send").click();
+  await $("#login-digits").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+    await $("#login-code-go").click();
     await $("#messages .msg").first().waitFor();
     await $("#messages .file-main", { hasText: "paper.pdf" }).click();
     check(`${what}: the window from before still previews a PDF`, await $("#viewer-body iframe").contentFrame().locator("canvas").waitFor().then(() => true, () => false));
@@ -1649,6 +1898,7 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
   });
 }
 await browser.close(); server.close(); proxy.close();
+if (ONLY) check(`a part has "${ONLY}" in its name`, walked > 0);
 const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;

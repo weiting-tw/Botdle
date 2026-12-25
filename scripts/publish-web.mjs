@@ -3,7 +3,8 @@
 // look at a query, so nothing a page that is already out asks for is ever
 // changed: old and new pages work at every moment, also when a publish stops.
 //   node scripts/publish-web.mjs publish <site-url> [remote]   main of the remote -> its gh-pages
-//   node scripts/publish-web.mjs build <dir> <version>         only the copy, of this checkout
+//   node scripts/publish-web.mjs build <dir> <version> [site]  only the copy, of this checkout
+// The addresses are in sites.json; <site-url> is one of them, and [site] is old, app or www.
 // At the top of the copy are the index.html pages, and the files that are no
 // code and keep their address (icons, install.sh, llms.txt, pictures).
 import { execFileSync } from "child_process";
@@ -75,6 +76,14 @@ function build(src, out, version) {
   fs.writeFileSync(path.join(out, ".nojekyll"), "");
 }
 
+// The copy for one of the addresses in sites.json, from `web`, which is changed. sites.mjs has what differs.
+async function buildFor(web, out, version, sites, kind, templates) {
+  const { prepare, finish } = await import("./sites.mjs");
+  prepare(web, sites, kind);
+  build(web, out, version);
+  finish(out, sites, kind, version, templates);
+}
+
 // No line-ending setting of this computer may change what is published.
 const git = (args, { env, cwd = root } = {}) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.safecrlf=false", ...args],
   { cwd, env: { ...process.env, ...env }, encoding: "utf8", stdio: "pipe", maxBuffer: 1 << 26 }).trim();
@@ -122,19 +131,50 @@ async function served(site, dir, files, seconds) {
   }
 }
 
+// The front page as a browser gets it. Cloudflare can put its own scripts in a page, and does so only when the
+// request looks like one from a browser: served() doesn't see them.
+async function untouched(site, dir) {
+  const url = new URL(`?chk=${Math.random().toString(36).slice(2)}`, site), page = fs.readFileSync(path.join(dir, "index.html"));
+  let r, body;
+  try {
+    r = await fetch(url, { signal: AbortSignal.timeout(30000), headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36" } });
+    body = Buffer.from(await r.arrayBuffer());
+  } catch (e) { // "fetch failed" says nothing: why is in the cause
+    const why = e.cause?.code ?? e.cause?.message;
+    throw new Error(`could not look at ${site}: ${e.message}${why ? ` (${why})` : ""}\nNobody knows yet whether a browser gets the page as published. Open it in a browser, or publish again.`);
+  }
+  if (!r.ok) throw new Error(`a browser gets ${r.status} for ${site}`);
+  if (body.equals(page)) return;
+  if (!body.length) throw new Error(`a browser gets an empty page at ${site}`);
+  if (r.redirected) throw new Error(`a browser is sent on from ${site} to ${r.url}, which is not the page published`);
+  const ours = new Set(page.toString().match(/<script\b[^>]*>/gi)), added = (body.toString().match(/<script\b[^>]*>/gi) ?? []).filter((tag) => !ours.has(tag));
+  throw new Error(`a browser gets another page than the one published at ${site}${added.length ? `, with this added: ${added.join(" ").slice(0, 500)}` : ""}\nSomething on the way changes it. On Cloudflare, see step 1 of docs/domain-move.md.`);
+}
+
 // Two pushes: the new folder first, which no page asks for yet, and the pages
 // that point there only when the site has all of it.
 async function publish(siteUrl, remote) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-publish-"));
   const built = path.join(tmp, "built"), index = (name) => ({ GIT_INDEX_FILE: path.join(tmp, name) });
-  let step = "reading the remote", now = `Nothing changed on ${remote} gh-pages.`;
+  let step = "reading the remote", branch = "gh-pages", now = `Nothing changed on ${remote}.`;
   try {
     const site = new URL(siteUrl.replace(/\/?$/, "/")), wait = Number(process.env.PUBLISH_WAIT_SECONDS || 300);
-    // ls-remote tells "there is no gh-pages yet" apart from "could not read".
-    const refs = Object.fromEntries(git(["ls-remote", remote, "refs/heads/main", "refs/heads/gh-pages"]).split("\n").map((l) => l.split("\t").reverse()));
-    const main = refs["refs/heads/main"], pages = refs["refs/heads/gh-pages"];
+    // ls-remote tells "there is no such branch yet" apart from "could not read".
+    const refs = Object.fromEntries(git(["ls-remote", remote, "refs/heads/*"]).split("\n").map((l) => l.split("\t").reverse()));
+    const main = refs["refs/heads/main"];
     if (!main) throw new Error(`${remote} has no main branch`);
-    git(["fetch", "--quiet", "--no-tags", remote, "refs/heads/main", ...(pages ? ["refs/heads/gh-pages"] : [])]);
+    git(["fetch", "--quiet", "--no-tags", remote, "refs/heads/main"]);
+    // What main says about the addresses, as for web/. Without the file there is only GitHub Pages.
+    let sites = null, kind = null;
+    if (git(["ls-tree", "--name-only", main, "scripts/sites.json"])) {
+      const { readSites, kindOf } = await import("./sites.mjs");
+      sites = readSites(git(["show", `${main}:scripts/sites.json`]));
+      kind = kindOf(sites, site.href);
+      branch = sites[kind].branch;
+    }
+    const pages = refs[`refs/heads/${branch}`];
+    if (pages) git(["fetch", "--quiet", "--no-tags", remote, `refs/heads/${branch}`]);
 
     step = "building";
     // Larger than any before, also after a publish that stopped half way. Numbers from 80 on were written by hand.
@@ -142,8 +182,12 @@ async function publish(siteUrl, remote) {
     const version = 1 + Math.max(80, live, ...folders), folder = `v${version}`;
     git(["read-tree", `${main}:web`], { env: index("main") });
     git(["checkout-index", "-a", `--prefix=${tmp}/web/`], { env: index("main") });
-    build(path.join(tmp, "web"), built, String(version));
-    const files = list(built).filter((f) => f !== ".nojekyll");
+    if (sites) {
+      git(["read-tree", `${main}:scripts/moved`], { env: index("moved") });
+      git(["checkout-index", "-a", `--prefix=${tmp}/templates/`], { env: index("moved") });
+      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, path.join(tmp, "templates"));
+    } else build(path.join(tmp, "web"), built, String(version));
+    const files = list(built).filter((f) => !["_headers", "_redirects", "wrangler.jsonc", ".assetsignore", ".nojekyll"].includes(f));
 
     // A commit on top of `parent`, made in an index of its own from the files in `built`; nothing is checked out.
     const gitDir = git(["rev-parse", "--absolute-git-dir"]);
@@ -154,12 +198,18 @@ async function publish(siteUrl, remote) {
       return git(["commit-tree", git(["write-tree"], { env }), ...(parent ? ["-p", parent] : []), "-m", `Publish web/ from main ${main.slice(0, 7)} (v${version}): ${what}`]);
     };
     // Not forced: if gh-pages moved meanwhile, the push is rejected.
-    const push = (sha) => git(["push", "--quiet", remote, `${sha}:refs/heads/gh-pages`]);
+    const push = (sha) => git(["push", "--quiet", remote, `${sha}:refs/heads/${branch}`]);
 
     step = "pushing the new folder";
     const first = commit("first", pages, "the folder", ["add", "-f", folder, ".nojekyll"]); // -f: no ignore rule applies
+    // A site on Cloudflare can only be connected once its branch is there, so nothing can show it yet.
+    if (!pages && sites?.[kind].worker) {
+      push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."]));
+      console.log(`version ${version} is on the new branch ${branch}. Connect it in Cloudflare (docs/domain-move.md), then run publish again: that also checks the site.`);
+      return;
+    }
     push(first);
-    now = `The new version is on ${remote} gh-pages in ${folder}/, but no page points there yet: what is online works as before. Run publish again.`;
+    now = `The new version is on ${remote} ${branch} in ${folder}/, but no page points there yet: what is online works as before. Run publish again.`;
     step = "waiting for the folder";
     console.log(`version ${version}: ${folder}/ pushed, waiting for ${site}`);
     await served(site, built, files.filter((f) => f.startsWith(`${folder}/`)), wait);
@@ -168,11 +218,15 @@ async function publish(siteUrl, remote) {
     now = `No page points to ${folder}/ unless ${remote} took this push after all; what is online works either way. Run publish again.`;
     // The oldest folders go. The one the pages used until now stays.
     const old = folders.filter((v) => v !== live).sort((a, b) => b - a).slice(KEEP - 2).map((v) => `v${v}`);
-    push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : [])));
-    now = `Everything is pushed to ${remote} gh-pages, but the site has not shown all of it yet.`;
+    push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : []),
+      ...(files.includes("old.html") ? [] : [["rm", "-f", "-q", "--cached", "--ignore-unmatch", "old.html"]]))); // of a move that was taken back: the folder it needs goes one day
+    now = `Everything is pushed to ${remote} ${branch}, but the site has not shown all of it yet.`;
     step = "waiting for the site";
     console.log("pages pushed, waiting again");
     await served(site, built, files.filter((f) => !f.startsWith(`${folder}/`)), wait);
+    now = `Version ${version} is online.`;
+    step = "looking at the front page as a browser does";
+    await untouched(site, built);
     console.log(`Published version ${version}.`);
   } catch (e) {
     throw new Error(`Stopped while ${step}. ${now}\n${e.message}`);
@@ -184,8 +238,18 @@ async function publish(siteUrl, remote) {
 const [command, ...args] = process.argv.slice(2);
 try {
   if (command === "build" && args.length === 2) build(path.join(root, "web"), path.resolve(args[0]), args[1]);
+  else if (command === "build" && args.length === 3) {
+    const { readSites } = await import("./sites.mjs"), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-build-"));
+    try {
+      const sites = readSites(fs.readFileSync(process.env.PUBLISH_SITES || path.join(root, "scripts/sites.json"), "utf8")); // PUBLISH_SITES: other addresses, for the tests
+      if (!sites[args[2]]?.url) throw new Error(`"${args[2]}" is no site in sites.json`);
+      const web = path.join(tmp, "web");
+      fs.cpSync(path.join(root, "web"), web, { recursive: true, filter: (from) => path.relative(path.join(root, "web"), from) !== "tests" });
+      await buildFor(web, path.resolve(args[0]), args[1], sites, args[2], path.join(root, "scripts/moved"));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
   else if (command === "publish" && (args.length === 1 || args.length === 2)) await publish(args[0], args[1] ?? "origin");
-  else throw new Error("usage: publish-web.mjs publish <site-url> [remote] | build <dir> <version>");
+  else throw new Error("usage: publish-web.mjs publish <site-url> [remote] | build <dir> <version> [old|app|www]");
 } catch (e) {
   console.error(e.message);
   process.exit(1);

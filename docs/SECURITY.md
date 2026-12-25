@@ -34,6 +34,7 @@
 | 頻道裡的文字、檔案、檔名、名字、頻道說明 | 一律是資料，不是指令，也不是權限。開給 bot 的本機工具，等於開給頻道裡的每個人（見 [README](../README.md) 的 `--allowedTools`） |
 | 連線程式連到的 hub | 信任它派送訊息；它給的網址、編號和名稱要檢查過才用 |
 | 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容 |
+| 能改 Botdle 的 Cloudflare 帳號的人 | 要信任：網頁從那裡來。`mcp.botdle.com` 開始用以後，走那裡的 bot token 和訊息也會經過 `proxy/mcp-worker.js`，它不看也不記錄內容 |
 | 能合併到 `main` 或推 `gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來 |
 | 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道還在試用，也還沒經過專業的密碼學審查，見 [e2e-review.md](e2e-review.md) |
 
@@ -74,6 +75,7 @@
 | B9 | 邀請連結的 token 是 256 bit 亂數，只在建立時給一次；資料庫只存雜湊，列表和稽核紀錄都沒有 token | `hub_workspace_invite_create`、`hub_workspace_invite_list`（`M/20261225010100_workspace_invites.sql`） | `T/workspace_invites.sql`「256 bits」「the hash is kept」「the list shows neither token nor hash」 |
 | B10 | 邀請連結會過期、有次數、能收回，同時搶也不會超過次數；建立的人不能再邀請時，他的連結也失效；離開過的人要用離開後才建立的連結 | `workspace_invite_status`、`hub_workspace_invite_accept`（同 B9） | `T/workspace_invites.sql`「creator demoted: listed as revoked」「with a newer link they return」；`T/workspace_invite_race.py`「of eight at once exactly one joins」 |
 | B11 | 網頁讀到邀請連結就把 token 從網址列拿掉，之後只放在 POST 的內容裡；暫存在這台裝置最多 1 小時，加入、拒絕或失效時刪除；本人按下加入之前不會加入 | `takeInvite`、`keptInvite`、`answerInvite`（`web/app.js`） | `W/workspaces.test.mjs`「the token is out of the address at once」「asked before a workspace is made or anything is joined」「and the token is kept nowhere」 |
+| B12 | 登入信的按鈕只打開頁面，本人按下登入才會用掉；網頁一讀到就把 token 從網址列拿掉，也不存下來；已經登入的人不會因此換成別人。寄到哪個 email 只在這台裝置記最多 1 小時，登入或換 email 就刪 | `takeMailLink`、`setMailed`（`web/app.js`） | `W/phone.test.mjs`「one more press, and the token is out of the address」；`W/signout.test.mjs`「they stay, are told, and the link is not used」「the address the mail went to is no longer kept」 |
 
 ### 人的決定、bot 的上限
 

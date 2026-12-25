@@ -7,8 +7,18 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
 import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js";
 import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 
+// What early.js has asked for already, once, for the same person: the answer, or undefined.
+async function askedEarly(url, { headers } = {}) {
+  const was = globalThis.botdleEarly?.get(String(url));
+  if (!was) return;
+  globalThis.botdleEarly.delete(String(url));
+  if (new Headers(headers).get("authorization") === was.bearer) return await was.answer ?? undefined;
+}
+let signingIn = /[#&]access_token=/.test(location.hash); // back from Supabase, or the code or the button of the mail was used
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
-  const r = await fetch(...args);
+  // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
+  if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
+  const r = await askedEarly(...args) ?? await fetch(...args);
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
   if (r.ok && /[#&]access_token=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
@@ -178,10 +188,10 @@ const ERRORS = [
   [/cannot post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
   [/^no answer in time$/, "err.timeout"],
-  [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
+  [/failed to fetch|networkerror|load failed|network request failed|(signal|operation) timed out|fetch is aborted|aborted a request|operation was aborted|^\{\}$/i, "err.network"],
   [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
   [/too many attempts on this code/i, "err.codeused"],
-  [/rate limit|security purposes/i, "err.rate"], // sign-in e-mails
+  [/security purposes/i, "err.toosoon"], [/rate limit/i, "err.rate"], // sign-in e-mails
   [/duplicate key|already exists/i, "err.taken"],
   [/not in (that|this) channel/i, "err.notinchannel"],
   [/default duty/i, "err.duty"],
@@ -216,11 +226,8 @@ function ago(iso) {
   return t("ago.days", { n: Math.round(s / 86400) });
 }
 async function hub(path, body = {}) {
-  const r = await fetch(HUB_API + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` },
-    body: JSON.stringify(body),
-  });
+  const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
+  const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
   return data;
@@ -266,15 +273,16 @@ function health(c) {
 const everyText = (secs) => howLong(secs, "every.");
 const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
-// What the owner should do about a connector, in one sentence, or null.
+// What the owner should do about a connector, in one sentence, or null. wait: how the
+// one line under a message says it.
 function fixFor(c, handle) {
   const h = health(c);
-  if (h.overdue) return { text: t("fix.overdue", { ago: lastSeen(c) }), cmd: null };
-  if (h.offline && isHosted(c)) return { text: t("fix.hosted"), cmd: null };
-  if (h.notStarted && !isProgram(c)) return { text: t("fix.idle.visitor"), cmd: null };
-  if (h.notStarted) return { text: t("fix.idle"), cmd: runCmd(handle) };
-  if (h.offline) return { text: t("fix.offline"), cmd: runCmd(handle) };
-  if (h.authFailed) return { text: t("fix.auth"), cmd: null };
+  if (h.overdue) return { wait: "chain.wait.overdue", text: t("fix.overdue", { ago: lastSeen(c) }), cmd: null };
+  if (h.offline && isHosted(c)) return { wait: "chain.wait.hosted", text: t("fix.hosted"), cmd: null };
+  if (h.notStarted && !isProgram(c)) return { wait: "chain.wait.idle", text: t("fix.idle.visitor"), cmd: null };
+  if (h.notStarted) return { wait: "chain.wait.idle", text: t("fix.idle"), cmd: runCmd(handle) };
+  if (h.offline) return { wait: "chain.wait.offline", text: t("fix.offline"), cmd: runCmd(handle) };
+  if (h.authFailed) return { wait: "chain.wait.auth", text: t("fix.auth"), cmd: null };
   return null;
 }
 const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
@@ -288,8 +296,8 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
 const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
-// One line per @mentioned bot: where the message is now, and what to do if
-// it is stuck. Tapping the line shows every step with its time.
+// One line per @mentioned bot: where the message is now, and if it is stuck or has
+// failed, why. Tapping the line shows what to do about it, and every step with its time.
 function chainFor(msg) {
   const entries = S.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id);
   if (!entries.length) return null;
@@ -343,11 +351,12 @@ function chainFor(msg) {
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
-        if (fix) cls = "now stuck";
-        hint = fix ? el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null, t("chain.stuck.after"))
-          : conn && isMcp(conn) ? t("chain.mcp", { ago: lastSeen(conn) })
-          : conn && isVisitor(conn) ? every ? t("chain.visits.gap", { ago: lastSeen(conn), every: howLong(every) }) : t("chain.visits", { ago: lastSeen(conn) })
-          : every ? t("chain.polls.every", { every: everyText(every) }) : t("chain.polls");
+        if (fix) {
+          cls = "now stuck"; summary = t(fix.wait);
+          hint = el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
+        } else if (conn && isMcp(conn)) { summary = t("chain.wait.mcp"); hint = t("chain.mcp", { ago: lastSeen(conn) }); }
+        else if (conn && isVisitor(conn)) { summary = t("chain.wait.visits"); hint = every ? t("chain.visits.gap", { ago: lastSeen(conn), every: howLong(every) }) : t("chain.visits", { ago: lastSeen(conn) }); }
+        else if (every) summary = t("chain.polls.every", { every: everyText(every) });
       }
     }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
@@ -355,22 +364,29 @@ function chainFor(msg) {
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t("step.read") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
-    const more = el("details", { class: "more", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
-      el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)), steps);
+    const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
+      const alone = `${key}|alone`; // open on a line of its own
+      if (!e.target.open) { S.openSteps.delete(key); S.openSteps.delete(alone); return; }
+      S.openSteps.add(key); if (!e.target.closest(".all")) S.openSteps.add(alone);
+    } },
+      el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)),
+      el("div", { class: "body" }, hint ? el("div", { class: "hint" }, hint) : null, steps));
     if (S.openSteps.has(key)) more.open = true;
     const stuck = cls === "fail" || cls === "now stuck";
     const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
       : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
-    bots.push({ stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more, hint ? el("div", { class: "hint" }, hint) : null) });
+    bots.push({ key, stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
-  // Several bots that are fine: one line for them, which opens theirs. What failed or is
-  // stuck says why and what to do, so it is never put away, nor counted among them.
+  // Several bots that are fine: one line for them, which opens theirs. One that failed or is
+  // stuck keeps a line of its own, which says why: it is never put away among them.
   const quiet = bots.filter((b) => !b.stuck);
   if (quiet.length < 2) return el("div", { class: "chain" }, bots.map((b) => b.line));
   const counts = new Map();
   for (const b of quiet) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
   const key = `${msg.id}|all`;
-  const all = el("details", { class: "all", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
+  // One that was open by itself is still in sight when it comes to be among them.
+  for (const b of quiet) if (S.openSteps.delete(`${b.key}|alone`)) S.openSteps.add(key);
+  const all = el("details", { class: "all", "data-key": key, ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, el("span", {}, t("chain.bots", { n: quiet.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
     el("div", { class: "chain" }, quiet.map((b) => b.line)));
   if (S.openSteps.has(key)) all.open = true;
@@ -516,6 +532,7 @@ function toggleMore() {
   moreOpen = !moreOpen;
   try { if (moreOpen) localStorage.setItem(MORE, "open"); else localStorage.removeItem(MORE); } catch { /* kept until the page closes */ }
   showMore();
+  if (moreOpen) $("more").scrollIntoView({ block: "nearest" }); // on a low screen it opens below what is in sight
 }
 // The channel just made here: its row slides in, and its empty conversation
 // greets once. Pages are redrawn meanwhile, so both go by the clock.
@@ -2680,7 +2697,13 @@ function renderMessages() {
   // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
   const typing = document.activeElement?.dataset.why ? document.activeElement : null;
   const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
+  // So does the line under a message that the keyboard is on.
+  const line = document.activeElement?.closest?.(".chain summary")?.parentNode.dataset.key;
   putRows(ol, rows);
+  if (line && !document.activeElement?.closest?.(".chain summary")) {
+    const at = ol.querySelector(`[data-key="${line}"]`); // put away among the others, closed: the line for all of them
+    (at?.parentNode.closest("details.all:not([open])") ?? at)?.querySelector("summary").focus({ preventScroll: true });
+  }
   if (typing && document.activeElement !== typing) {
     const box = ol.querySelector(`[data-why="${typing.dataset.why}"]`);
     box?.focus({ preventScroll: true }); box?.setSelectionRange(...picked);
@@ -3225,7 +3248,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3261,22 +3284,25 @@ async function loadAgents(ws) {
   const r = await read("*,icon");
   return must(r.error?.code === "42703" ? await read("*") : r);
 }
-async function loadWorkspace() {
+const CONNECTOR = "id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at";
+// Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
+// Without them only the buttons to archive and restore are missing.
+const readManages = () => sb.from("channel_members").select("channel_id").eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; });
+// `had`: what pickWorkspace() has read already.
+async function loadWorkspace(had = {}) {
   const ws = S.workspace.id, called = S.workspace.name;
   const [channels, agents, people, connectors, manages, name] = await Promise.all([
-    sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
+    had.channels ?? sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
-    loadAgents(ws),
+    had.agents ?? loadAgents(ws),
     // Only names: without them the page still works, with those it had.
-    readPeople(ws).catch((e) => { console.error(e); return S.people; }),
-    sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
-      .eq("workspace_id", ws).order("paired_at").then(must),
-    // Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
-    // Without them only the buttons to archive and restore are missing.
-    sb.from("channel_members").select("channel_id").eq("workspace_id", ws).eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; }),
+    had.people ?? readPeople(ws).catch((e) => { console.error(e); return S.people; }),
+    had.connectors ?? sb.from("connectors").select(CONNECTOR).eq("workspace_id", ws).order("paired_at").then(must),
+    had.manages ?? readManages(),
     // For a rename that no live event told of. Unread, the one the page has stays.
-    readWsName(ws).catch((e) => { console.error(e); }),
+    had.channels ? called : readWsName(ws).catch((e) => { console.error(e); }),
   ]);
+  if (!S.session) throw new Error("signed out meanwhile");
   stillIn(people);
   setChannels(channels);
   Object.assign(S, { people, manages: new Set(manages.map((m) => m.channel_id)),
@@ -3663,9 +3689,11 @@ async function readNow() {
     redraw();
     ensureUrls();
   } catch (e) {
-    console.error(e);
-    readFailed();
-    S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+    if (S.session) { // or they signed out while it read
+      console.error(e);
+      readFailed();
+      S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+    }
   }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
   pendingRead.startedAt = 0;
@@ -4574,11 +4602,15 @@ async function pairCancel() {
 // ("off"), or asked for again ("on"), goes with the account, in its user_metadata, so
 // that it is the same on every device. People can write that themselves: it says what
 // to show, never what someone may do.
+// A plain member can't connect a bot, so they get one step instead: which bots are here,
+// and how to call one. It has a mark of its own (guide_member): someone who is made an
+// admin later still gets the three.
 const GUIDE = "botdle.guide."; // by person: "off" on this device, until the account has it
 // hello: the built-in bot has answered. by: the id of their own bot that did.
 // again: asked for after all was done, so it stays until it is closed. open: unfolded,
-// on a phone. sent: what was just sent, until it is among the messages.
-const guide = { on: false, hello: false, by: null, again: false, open: false, drawn: "", sent: "", run: 0 };
+// on a phone. sent: what was just sent, until it is among the messages. member: it is the
+// one step, and since: only an answer to what they said after this counts as its end.
+const guide = { member: false, since: 0, on: false, hello: false, by: null, again: false, open: false, drawn: "", sent: "", run: 0 };
 const isBuiltin = (a) => S.connectors.some((c) => c.agent_id === a.id && isHosted(c));
 const hadOwnBot = () => S.connectors.some((c) => !isHosted(c) && (hasStarted(c) || c.status === "revoked"));
 // Whether an answer still counts: for the same person, and nothing was started since.
@@ -4586,11 +4618,12 @@ function guideRun() {
   const run = ++guide.run, me = S.session.user.id;
   return () => run === guide.run && S.session?.user.id === me;
 }
+const guideKey = () => GUIDE + (guide.member ? "member." : "") + S.session.user.id;
 async function markGuide(mark) {
-  const key = GUIDE + S.session.user.id;
+  const key = guideKey(), name = guide.member ? "guide_member" : "guide";
   try { if (mark === "off") localStorage.setItem(key, mark); else localStorage.removeItem(key); } catch { /* storage may be blocked */ }
   try {
-    const { error } = await sb.auth.updateUser({ data: { guide: mark } }); // the server leaves the other keys alone
+    const { error } = await sb.auth.updateUser({ data: { [name]: mark } }); // the server leaves the other keys alone
     if (!error && mark === "off") localStorage.removeItem(key);
   } catch { /* "off" is sent again when the page is loaded the next time */ }
 }
@@ -4607,24 +4640,43 @@ async function whoSpoke() {
     return { hello: !!hello, by };
   } catch (e) { console.error(e); return null; }
 }
+const fromMe = (m) => m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
+const sentAt = (m) => new Date(m.created_at).getTime();
+// What this person said last in this workspace, in any channel, and whether a bot has
+// answered it: { last, answered }. null: it can't be read.
+async function whatISaid() {
+  const read = () => sb.from("messages").select("id,created_at").eq("workspace_id", S.workspace.id);
+  try {
+    const mine = must(await read().eq("sender_user_id", S.session.user.id).order("created_at", { ascending: false }).limit(20));
+    const answers = mine.length ? must(await read().eq("sender_kind", "agent").in("reply_to_id", mine.map((m) => m.id)).limit(1)) : [];
+    return { last: mine.length ? sentAt(mine[0]) : 0, answered: answers.length > 0 };
+  } catch (e) { console.error(e); return null; }
+}
 // Signing in doesn't wait for this: supabase-js calls back while it holds its lock,
 // which the calls here need too.
 async function startGuide() {
-  if (onlyMember()) return; // it is about connecting a bot
-  const current = guideRun(), key = GUIDE + S.session.user.id;
+  Object.assign(guide, { member: onlyMember(), since: 0 });
+  const current = guideRun(), key = guideKey(), name = guide.member ? "guide_member" : "guide";
   let kept = null;
   try {
     kept = localStorage.getItem(key);
     if (kept && kept !== "off") localStorage.removeItem(key); // "on hello": the steps were kept here once
   } catch { /* storage may be blocked */ }
   if (kept === "off") { markGuide("off"); return; }
-  if (S.session.user.user_metadata?.guide === "off") return;
+  if (S.session.user.user_metadata?.[name] === "off") return;
   // The session kept here may be from before it was put away on another device.
   const latest = async () => { try { return (await sb.auth.getUser()).data.user; } catch { return null; } };
-  const [user, spoke] = await Promise.all([latest(), whoSpoke()]);
+  const [user, spoke] = await Promise.all([latest(), guide.member ? whatISaid() : whoSpoke()]);
   if (!current()) return;
-  const mark = (user ?? S.session.user).user_metadata?.guide;
+  const mark = (user ?? S.session.user).user_metadata?.[name];
   if (mark === "off") return;
+  if (guide.member) {
+    if (!spoke) return; // it can't be read: better not to welcome someone who has long been here
+    if (mark === "on" ? spoke.answered : spoke.last) { markGuide("off"); return; }
+    guide.on = true;
+    if (mark !== "on") markGuide("on"); // so that it goes on when they have said something and wait for the answer
+    renderGuide(); return;
+  }
   if (spoke?.by) { markGuide("off"); return; }
   if (!spoke && hadOwnBot()) return;
   if (mark !== "on" && S.connectors.some((c) => !isHosted(c) && c.status === "revoked")) return; // had one before
@@ -4632,8 +4684,13 @@ async function startGuide() {
   renderGuide();
 }
 async function openGuide() {
-  const current = guideRun(), spoke = await whoSpoke();
+  guide.member = onlyMember();
+  const current = guideRun(), spoke = await (guide.member ? whatISaid() : whoSpoke());
   if (!current()) return;
+  if (guide.member) { // only to look at again: what the account has stays
+    Object.assign(guide, { on: true, open: true, drawn: "", since: spoke?.last ?? Math.max(0, ...S.messages.filter(fromMe).map(sentAt)) });
+    renderGuide(); $("guide").querySelector("button:not(.guide-fold)")?.focus(); return;
+  }
   Object.assign(guide, spoke, { on: true, open: true, drawn: "" }); // drawn again: it may be there already, folded
   guide.again = guideAt().step === 3;
   if (!guide.again) markGuide("on");
@@ -4678,9 +4735,75 @@ function guideAt() {
   if (S.connect) return { step: 1, bot: { handle: S.connect.handle }, how: Date.now() > new Date(S.connect.expiresAt).getTime() ? "expired" : "waiting" };
   return left ? { step: 1, bot: left, how: "left" } : { step: 1, how: "add" };
 }
+// The one step of a plain member: { how, bot, answered, bots }. bots: everyone in this
+// channel, with why they can't be called, if so. A button is only for a bot that listens
+// to this person and has a program that comes for the message.
+function memberAt() {
+  const here = botsHere(), me = S.session.user.id;
+  const hears = (a) => a.audience !== "owner" || botOwner(a) === me;
+  const answers = (a) => { const c = liveConnector(a.id); return !!c && !a.plan_pause && !isMcp(c) && health(c).online && !fixFor(c, a.handle); };
+  const slow = (a) => pace(liveConnector(a.id)) !== "";
+  const can = here.filter((a) => hears(a) && answers(a)).sort((x, y) => slow(x) - slow(y) || readiness(botHealth(x)) - readiness(botHealth(y)));
+  const bots = [...can, ...here.filter((a) => !can.includes(a))].map((a) => ({ a, why: can.includes(a) ? null : !hears(a) ? t("guide.member.owner") : a.plan_pause ? t("task.plan_paused") : liveConnector(a.id) && isMcp(liveConnector(a.id)) ? t("health.mcp") : botHealth(a).label }));
+  const mine = S.messages.filter((m) => fromMe(m) && sentAt(m) > guide.since);
+  const stepOf = (m, a) => S.log.findLast((l) => l.message_id === m.id && (S.connectors.find((c) => c.id === l.connector_id)?.agent_id ?? l.detail?.agent_id) === a.id)?.state;
+  const everyone = [...S.agents, ...S.goneAgents];
+  // An answer says what it answers; without that, it is the next thing said by a bot they called.
+  const answered = everyone.find((a) => mine.some((m) => stepOf(m, a) === "replied"
+    || S.messages.some((r) => r.sender_agent_id === a.id && (r.reply_to_id ? r.reply_to_id === m.id : sentAt(r) > sentAt(m) && names(m.body ?? "", a.handle)))));
+  const at = (how, bot) => ({ how, bot, bots, answered, when: bot && can.includes(bot) && slow(bot) ? "slow." : "" });
+  if (!S.channelId) return at("nochannel");
+  if (channelById()?.paused_at) return at("paused");
+  if (isLocked(S.channelId)) return at(maySay(S.channelId) ? "sealed" : "locked");
+  if (!here.length) return at("none");
+  const called = (text) => can.find((a) => names(text ?? "", a.handle));
+  const written = called($("body").value), sending = !mine.some((m) => m.body === guide.sent) && called(guide.sent);
+  if (written) return at("written", written);
+  if (sending) return at("sent", sending);
+  const last = mine.findLast((m) => here.some((a) => names(m.body ?? "", a.handle))), asked = last && here.find((a) => names(last.body, a.handle));
+  if (asked && stepOf(last, asked) === "failed") return at("failed", asked);
+  if (asked && can.includes(asked)) return at("sent", asked);
+  return can.length ? at("ask", can[0]) : at(here.some(hears) ? "asleep" : "owner.only");
+}
+const MEMBER_BOTS = 4; // as many are listed; the side has them all
+function renderMemberGuide(box) {
+  if (S.shown !== S.channelId) return; // which bots are here isn't read yet
+  const { how, bot, bots, answered, when } = memberAt(), handle = (answered ?? bot)?.handle ?? "";
+  if (answered) { // what it was for; said once they are back to read it
+    if (!document.hidden) { closeGuide(); toast(t("guide.member.done", { handle }), 8000); }
+    return;
+  }
+  const full = how !== "sent" && !S.at && S.messages.every((m) => m.sender_kind === "system");
+  const listed = bots.slice(0, MEMBER_BOTS).map(({ a, why }) => ({ handle: a.handle, name: a.display_name, why, duty: S.members.find((m) => m.agent_id === a.id)?.duty || a.duty || "" }));
+  const sig = JSON.stringify([lang, full, handle, how, when, listed, bots.length, S.workspace.name]);
+  if (sig === guide.drawn) return;
+  guide.drawn = sig;
+  const waiting = how === "sent", title = t("guide.member.title", { name: S.workspace.name });
+  const line = { written: "guide.hello.written", sent: `guide.ask.${when}sent`, nochannel: "empty.nochannel.help" }[how] ?? `guide.member.${when}${how}`;
+  const now = [listed.length ? el("ul", { class: "guide-bots" }, listed.map((b) => el("li", {}, face(b.handle), el("span", {}, el("b", {}, b.name), ` @${b.handle}`, b.duty ? el("span", { class: "help" }, b.duty) : null), b.why ? el("span", { class: "pill" }, b.why) : null)),
+    bots.length > listed.length ? el("li", { class: "help" }, t("guide.member.more", { n: bots.length - listed.length })) : null) : null,
+  el("p", { class: `help${waiting ? " wait" : ""}`, role: "status" }, parts(line, { handle })),
+  how === "ask" ? el("div", { class: "row" }, el("button", { type: "button", class: "primary", onclick: () => { const a = S.agents.find((x) => x.id === bot.id); if (a) guideAsk(a, "empty.hello"); } }, t("guide.hello.go", { handle }))) : null].filter(Boolean);
+  const skip = () => { closeGuide(); toast(t("guide.skipped"), 5000); };
+  box.replaceChildren(...full ? [el("div", { class: "guide-page" }, face(handle || "botdle"), el("h2", {}, title), el("p", { class: "muted" }, t("guide.member.lead")),
+    el("div", { class: "guide-one" }, now), el("button", { type: "button", class: "link-btn", onclick: skip }, t("guide.skip")))]
+    : [guideHead(null, waiting, title, t("guide.skip"), skip), el("div", { id: "guide-now", class: "guide-now" }, el("p", { class: "help" }, t("guide.member.lead")), now)]);
+  box.classList.remove("done"); box.classList.toggle("open", guide.open);
+  $("channel").classList.toggle("welcome", full);
+  box.hidden = false;
+}
+// The strip's first line. On a phone it is all there is, and its title unfolds the rest (style.css).
+function guideHead(mark, waiting, title, away, skip) {
+  const box = $("guide"), fold = el("button", { type: "button", class: "guide-fold", "aria-labelledby": "guide-title", "aria-controls": "guide-now", "aria-expanded": String(guide.open),
+    onclick: () => { guide.open = !guide.open; fold.setAttribute("aria-expanded", String(guide.open)); box.classList.toggle("open", guide.open); } }, icon("fold"));
+  return el("div", { class: "guide-head" }, mark, waiting ? el("span", { class: "guide-wait wait" }) : null, el("b", { id: "guide-title" }, title), fold,
+    el("button", { type: "button", class: "icon-btn", "aria-label": away, title: away, onclick: skip }, icon("x")));
+}
 function renderGuide() {
   const box = $("guide");
+  if (guide.on && S.session && S.workspace && guide.member !== onlyMember()) { guide.on = false; startGuide(); } // their role changed: the other one is theirs now
   if (!guide.on || !S.session || !S.workspace || isArchived()) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
+  if (guide.member) { renderMemberGuide(box); return; }
   const { step, bot, how, when } = guideAt(), handle = bot?.handle ?? "";
   if (step === 3 && !guide.again) { // the answer they were waiting for: nothing is left to do here
     if (!document.hidden) { closeGuide(); toast(t("guide.done.toast", { handle }), 8000); } // or once they are back to read it
@@ -4703,17 +4826,13 @@ function renderGuide() {
     () => [line("guide.done.help"), el("div", { class: "row" }, button("guide.done.go", closeGuide), button("guide.done.add", () => { closeGuide(); openAdd(); }, ""), button("guide.done.channel", () => { closeGuide(); openNewChannel(); }, ""))],
   ][step]();
   const title = (i) => t(["guide.hello", "guide.add", "guide.ask", "guide.done"][i], { handle });
-  // On a phone the strip is one line, and its title unfolds the rest (style.css).
-  const fold = el("button", { type: "button", class: "guide-fold", "aria-labelledby": "guide-title", "aria-controls": "guide-now", "aria-expanded": String(guide.open),
-    onclick: () => { guide.open = !guide.open; fold.setAttribute("aria-expanded", String(guide.open)); box.classList.toggle("open", guide.open); } }, icon("fold"));
   const skip = () => { closeGuide(); if (step < 3) toast(t("guide.skipped"), 5000); };
   box.replaceChildren(...full ? [el("div", { class: "guide-page" },
     face(handle && step !== 1 ? handle : "botdle"), el("h2", {}, t("guide.title")), el("p", { class: "muted" }, t("guide.lead")),
     el("ol", {}, [0, 1, 2].map((i) => el("li", { class: i < step ? "done" : i === step ? "now" : "", "aria-current": i === step && "step" },
       el("span", { class: "num" }, i < step ? icon("check") : i + 1), el("div", {}, el("b", {}, title(i)), i < step ? el("span", { class: "sr" }, t("guide.ticked")) : null, i === step ? now : null)))),
     el("button", { type: "button", class: "link-btn", onclick: skip }, t("guide.skip")))]
-    : [el("div", { class: "guide-head" }, step < 3 ? el("span", { class: "count" }, t("guide.count", { n: step + 1 })) : icon("check"), waiting ? el("span", { class: "guide-wait wait" }) : null, el("b", { id: "guide-title" }, title(step)), fold,
-      el("button", { type: "button", class: "icon-btn", "aria-label": t(step < 3 ? "guide.skip" : "close"), title: t(step < 3 ? "guide.skip" : "close"), onclick: skip }, icon("x"))),
+    : [guideHead(step < 3 ? el("span", { class: "count" }, t("guide.count", { n: step + 1 })) : icon("check"), waiting, title(step), t(step < 3 ? "guide.skip" : "close"), skip),
     el("div", { id: "guide-now", class: "guide-now" }, now)]);
   box.classList.toggle("done", step === 3); box.classList.toggle("open", guide.open);
   $("channel").classList.toggle("welcome", full);
@@ -4751,13 +4870,29 @@ function rememberWorkspace(id) {
   const key = HERE + S.session.user.id;
   try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* storage may be blocked: their own opens */ }
 }
+// With what loadWorkspace() starts with, in the same answer: asked for one after the other, a phone waits twice.
+// early.js asks in the same words.
+const WHOLE = `*,channels(*),agents(*,icon,connectors(${CONNECTOR})),people:workspace_members(user_id,role,display_name)`;
+const inOrder = (q, at = "") => q.order("name", { referencedTable: `${at}channels` }).order("handle", { referencedTable: `${at}agents` });
+function unpack(row, manages) {
+  const { channels, agents, people, ...workspace } = row;
+  if (!channels || !people || !agents?.every((a) => a.connectors)) return { workspace: row, had: { manages } };
+  const connectors = agents.flatMap((a) => a.connectors).sort((a, b) => new Date(a.paired_at) - new Date(b.paired_at));
+  return { workspace, had: { channels, people, connectors, manages, agents: agents.map(({ connectors: _, ...a }) => a) } };
+}
 async function pickWorkspace(id) {
+  const manages = readManages();
   try { id ??= localStorage.getItem(HERE + S.session.user.id); } catch { /* storage may be blocked */ }
   if (id) {
-    const [ws] = must(await sb.from("workspaces").select("*").eq("id", id));
-    if (ws) { rememberWorkspace(id); return ws; }
+    const r = await inOrder(sb.from("workspaces").select(WHOLE).eq("id", id));
+    const [ws] = must(r.error ? await sb.from("workspaces").select("*").eq("id", id) : r);
+    if (ws) { rememberWorkspace(id); return unpack(ws, manages); }
   }
-  return (await hub("/owner/bootstrap", { lang })).workspace;
+  // Any they are in, their own first, then the oldest: as hub_bootstrap picks it, but without waiting for an edge function.
+  let mine = [];
+  try { mine = must(await inOrder(sb.from("workspace_members").select(`role,workspace:workspaces(${WHOLE})`).eq("user_id", S.session.user.id), "workspace.")).filter((m) => m.workspace); } catch { /* then the function says */ }
+  mine.sort((a, b) => (b.role === "owner") - (a.role === "owner") || new Date(a.workspace.created_at) - new Date(b.workspace.created_at));
+  return unpack(mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace, manages); // someone new gets one there
 }
 // Opens the page again in this workspace (null: the usual one), with something to say there.
 function openAgain(id, said) {
@@ -4936,7 +5071,7 @@ async function leaveWs() {
 }
 async function ownWorkspace() {
   try { goToWorkspace((await hub("/owner/workspaces/own", { lang })).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
+    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }
@@ -5000,7 +5135,7 @@ async function answerInvite() {
   const token = keptInvite();
   if (!token) return null;
   showLoading(t("join.busy"));
-  const show = (...kids) => $("loading").replaceChildren(el("div", { id: "join" }, ...kids));
+  const show = (...kids) => showInstead(el("div", { id: "join" }, ...kids));
   const button = (key, cls, onclick) => el("button", { type: "button", class: cls, onclick }, t(key));
   const failed = (err) => new Promise((go) => {
     const over = /^join_(?!rate)/.test(err.message); // it will not work later either
@@ -5036,10 +5171,20 @@ async function answerInvite() {
 // ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
+const outline = [...$("loading").children], loadingText = $("loading-text"); // as in index.html
 function showLoading(text) {
   const box = $("loading");
-  if (text === null) { box.hidden = true; return; }
-  box.hidden = false; box.replaceChildren(text);
+  if (text === null) { box.hidden = true; box.classList.remove("ahead"); return; } // laid out once is enough
+  loadingText.removeAttribute("data-i18n");
+  if (loadingText.textContent !== text) loadingText.textContent = text;
+  box.classList.remove("over"); box.classList.add("frame"); // only for who is signed in
+  box.hidden = false;
+  if (!loadingText.isConnected) box.replaceChildren(...outline);
+}
+// A question, or what went wrong, in the middle of the page instead.
+function showInstead(...nodes) {
+  $("loading").classList.remove("frame");
+  $("loading").hidden = false; $("loading").replaceChildren(...nodes);
 }
 // The bots on the sign-in page come to life when it is shown (home.js).
 let home = null;
@@ -5065,7 +5210,7 @@ function askInvite(then = () => { if (S.session) signedIn(S.session); }, back = 
       await then();
     } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
   });
-  $("loading").replaceChildren(form);
+  showInstead(form);
 }
 // The installed app moves to a new version by loading the page again (phone.js),
 // and asks here first. No, while something is on its way or would be lost. By
@@ -5078,7 +5223,7 @@ const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.v
 document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
   let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
-    || $("login-send").disabled || $("login-paste-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-link");
+    || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits");
   if (!asked) no ||= picking || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
     try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
@@ -5102,26 +5247,29 @@ async function signedIn(session) {
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume();
   showHome(false);
+  setMailed(null); clearTimeout(waiting);
+  if (mailLink) alreadyIn();
   $("login").hidden = true; $("signout").hidden = false; $("left-keys")?.remove();
   $("me-mail").textContent = session.user.email ?? "";
-  showLoading(t("load.channels"));
+  const words = () => t(signingIn ? "login.busy" : "load.channels");
+  showLoading(words());
   try {
     const id = await answerInvite();
     takeAlong(); // first: there may be no workspace to say it in
-    S.workspace = await pickWorkspace(id);
-    showLoading(t("load.channels"));
+    const { workspace, had } = await pickWorkspace(id);
+    S.workspace = workspace;
+    showLoading(words());
     $("ws-name").textContent = S.workspace.name;
     S.people = [];
-    await loadWorkspace();
+    await loadWorkspace(had);
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
     S.secretReady = loadSecret(session);
     await openChannel(S.channelId);
   } catch (e) {
-    $("loading").hidden = false;
     if (/^invite_required/.test(e.message)) { askInvite(); return; }
-    $("loading").replaceChildren(el("p", {}, t("load.failed", { why: friendly(e) })),
+    showInstead(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
   }
@@ -5177,6 +5325,8 @@ function signedOut() {
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
+  if (mailed && !mailLink && !$("login-msg").textContent) saySent();
+  showLogin();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
   offerLeftKeys();
@@ -5228,9 +5378,25 @@ if (url.searchParams.has("mail")) { // only the sign-in mail needed it, see the 
   history.replaceState(null, "", url.toString());
 }
 
+// The button in the mail opens this page with a one-time token after the #. Out of the
+// address at once; used only when they press the button here.
+let mailLink = "";
+function takeMailLink() {
+  const token = new URLSearchParams(location.hash.slice(1)).get("token_hash");
+  if (!token) return false;
+  mailLink = token;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  return true;
+}
+takeMailLink();
+
 takeInvite();
 // Opened in a tab that has the page already: only the part after # changes then.
 window.addEventListener("hashchange", () => {
+  if (takeMailLink()) {
+    if (S.session) alreadyIn(); else { say($("login-msg"), () => ""); showLogin(); }
+    return;
+  }
   if (!takeInvite()) return;
   if (!S.session) $("login-invited").hidden = false;
   else if (S.workspace) goToWorkspace(S.workspace.id); // the page asks when it opens again
@@ -5249,54 +5415,124 @@ window.addEventListener("hashchange", () => {
     history.replaceState(null, "", location.pathname + location.search);
   }
 }
-$("login-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const email = $("email").value.trim();
-  const btn = $("login-send");
-  btn.disabled = true; say(btn, () => t("login.sending"));
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } }); // the mail reads its language there
+// Three steps, one at a time: the address; then the code from the mail; or, opened with
+// the button in the mail, one more press. Mail programs that open links to check them
+// must not use up the sign-in, and the code and the link are one: either ends both.
+// Where the mail went is kept for the hour it works: an iPhone may close the app
+// while someone is in their mail.
+const MAILED = "botdle.mailed", WORKS = 3600000, AGAIN = 60000; // Supabase: Email OTP expiration, Minimum interval per user
+let mailed = null, waiting = 0;
+try { mailed = JSON.parse(localStorage.getItem(MAILED)); } catch { /* storage may be blocked */ }
+function setMailed(to) {
+  mailed = to;
+  try { if (to) localStorage.setItem(MAILED, JSON.stringify(to)); else localStorage.removeItem(MAILED); } catch { /* kept until the page closes */ }
+}
+function alreadyIn() { mailLink = ""; toast(t("login.already", { email: S.session.user.email }), 8000); }
+function showLogin() {
+  const age = Date.now() - mailed?.at;
+  if (mailed && !(age >= 0 && age < WORKS)) setMailed(null);
+  $("login-link").hidden = !mailLink; $("login-code").hidden = !!mailLink || !mailed; $("login-form").hidden = !!mailLink || !!mailed;
+  if (mailed) countAgain();
+}
+function saySent() {
+  $("login-msg").className = "ok-text";
+  const { email } = mailed;
+  say($("login-msg"), () => parts("login.sent", { email }));
+}
+function countAgain() {
+  clearTimeout(waiting);
+  if (!mailed) return;
+  const btn = $("login-again"), n = Math.ceil((mailed.at + AGAIN - Date.now()) / 1000);
+  btn.disabled = n > 0;
+  say(btn, () => n > 0 ? t("login.wait", { n }) : t("login.again"));
+  if (n > 0) waiting = setTimeout(countAgain, 1000);
+}
+async function sendMail(email) {
+  // The mail reads its language at the end of the address.
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } });
   if (error) {
     $("login-msg").className = "error";
     const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
     say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
-    btn.disabled = false; say(btn, () => t("login.send"));
     return;
   }
   home?.then((h) => h?.sent());
-  $("login-msg").className = "ok-text";
-  const ios = document.body.classList.contains("ios-app"); // a link opened in Safari signs in Safari, not the app
-  say($("login-msg"), () => parts(ios ? "login.sent.ios" : "login.sent", { email }));
-  let left = 60;
-  const tick = () => {
-    if (left <= 0) { btn.disabled = false; say(btn, () => t("login.again")); return; }
-    const n = left--;
-    say(btn, () => t("login.wait", { n })); setTimeout(tick, 1000);
-  };
-  tick();
+  setMailed({ email, at: Date.now() });
+  $("login-digits").value = ""; say($("login-code-msg"), () => "");
+  saySent(); showLogin();
+  $("login-digits").focus();
+}
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("login-send");
+  btn.disabled = true; say(btn, () => t("login.sending"));
+  await sendMail($("email").value.trim());
+  btn.disabled = false; say(btn, () => t("login.send"));
 });
-// In the installed app the link from the email can be pasted instead of opened.
-// Returns the one-time token in a sign-in link of this project, "" for anything
-// else. Some mail programs put the link inside one of their own (?url=, ?q=).
+$("login-again").addEventListener("click", async () => {
+  const btn = $("login-again");
+  btn.disabled = true; say(btn, () => t("login.sending"));
+  await sendMail(mailed.email);
+  countAgain();
+});
+$("login-other").addEventListener("click", () => {
+  setMailed(null); clearTimeout(waiting);
+  say($("login-msg"), () => ""); $("login-digits").value = "";
+  showLogin(); $("email").focus();
+});
+// The one-time token in a sign-in link of this project, "" for anything else: the link
+// in our mail, or the one in Supabase's own, which has no code. Some mail programs put
+// the link inside one of their own (?url=, ?q=).
 function linkToken(text) {
   const parse = (s) => { try { return new URL(s); } catch { return null; } };
   for (const found of text.match(/https?:\/\/[^\s<>"]+/g) ?? []) {
     const outer = parse(found);
     for (const u of [outer, ...[...outer?.searchParams.values() ?? []].map(parse)]) {
       if (u?.origin === new URL(SUPABASE_URL).origin && u.pathname === "/auth/v1/verify") return u.searchParams.get("token") ?? "";
+      if (u?.origin === location.origin && u.pathname === location.pathname) return new URLSearchParams(u.hash.slice(1)).get("token_hash") ?? "";
     }
   }
   return "";
 }
-$("login-paste").addEventListener("submit", async (e) => {
+// "email" fits new and known people, code and link. onAuthStateChange does the rest.
+async function verify(what) {
+  signingIn = true; $("login").hidden = true;
+  $("loading").classList.add("ahead"); showLoading(t("login.busy"));
+  let error;
+  try { ({ error } = await sb.auth.verifyOtp({ ...what, type: "email" })); } catch (e) { error = e; }
+  if (error && !S.session) { signingIn = false; showLoading(null); $("login").hidden = false; } // another tab may have signed in meanwhile
+  return error;
+}
+const verifyWhy = (error, over) => /over_request|rate limit/i.test(`${error.code} ${error.message}`) ? t("login.many")
+  : /expired/i.test(`${error.code} ${error.message}`) ? t(over) : t("login.code.failed", { why: friendly(error) });
+$("login-code").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const token_hash = linkToken($("login-link").value), btn = $("login-paste-go"), msg = $("login-paste-msg");
-  $("login-link").value = ""; // it is as good as a password: kept nowhere, not logged either
-  if (!token_hash) { say(msg, () => t("login.paste.wrong")); return; }
+  const typed = $("login-digits").value, btn = $("login-code-go"), msg = $("login-code-msg");
+  const token = typed.normalize("NFKC").replace(/[\s-]/g, ""), token_hash = linkToken(typed);
+  $("login-digits").value = ""; // as good as a password: kept nowhere, not logged either
+  if (!token_hash && !/^\d{6}$/.test(token)) { say(msg, () => t("login.code.short")); return; }
   say(msg, () => ""); btn.disabled = true;
-  // "email" fits the links for new and for known people. onAuthStateChange does the rest.
-  const { error } = await sb.auth.verifyOtp({ token_hash, type: "email" });
+  const error = await verify(token_hash ? { token_hash } : { email: mailed.email, token });
   btn.disabled = false;
-  if (error) say(msg, () => /expired/i.test(`${error.code} ${error.message}`) ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
+  if (error) { say(msg, () => verifyWhy(error, token_hash ? "login.expired" : "login.code.wrong")); $("login-digits").focus(); }
+});
+$("login-link").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("login-link-go"), token_hash = mailLink;
+  say($("login-msg"), () => ""); btn.disabled = true;
+  mailLink = ""; // before the answer: signedIn() asks whether one is left over
+  const error = await verify({ token_hash });
+  btn.disabled = false;
+  if (!error) return;
+  const over = /expired/i.test(`${error.code} ${error.message}`);
+  if (!over) mailLink = token_hash; // it was not used: it can be tried again
+  $("login-msg").className = "error"; say($("login-msg"), () => verifyWhy(error, "login.expired"));
+  showLogin();
+});
+$("login-link-no").addEventListener("click", () => {
+  mailLink = "";
+  say($("login-msg"), () => ""); if (mailed) saySent();
+  showLogin();
 });
 $("signout").addEventListener("click", async () => {
   if (S.secret && !await S.secret.leave()) return;
@@ -5353,7 +5589,7 @@ $("messages").addEventListener("scroll", () => { if (emojiFor) closeEmoji(); }, 
 window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
-$("side-scroll").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
+$("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
 $("archived-open").addEventListener("click", () => { renderArchived(); openSheet("archived-sheet"); });
 $("delete-form").addEventListener("submit", deleteChannel);
 $("delete-name").addEventListener("input", renderDelete);
@@ -5446,7 +5682,12 @@ function scrolled() {
 }
 $("messages").addEventListener("scroll", scrolled);
 // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
-$("messages").addEventListener("click", (e) => { if (e.target.closest("summary")) atEnd = false; });
+$("messages").addEventListener("click", (e) => {
+  const line = e.target.closest("summary"); if (!line) return;
+  atEnd = false;
+  // Under the last message it would open out of sight. The click comes before it opens.
+  if (line.closest(".chain")) setTimeout(() => { if (line.isConnected && line.parentNode.open) line.parentNode.scrollIntoView?.({ block: "nearest" }); });
+});
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
 $("mention-chips").addEventListener("scroll", chipsEdge);
@@ -5595,6 +5836,7 @@ onLang(() => {
   if (deleting) renderDelete();
 });
 
+$("loading").classList.add("ahead"); // see style.css
 let booted = false;
 sb.auth.onAuthStateChange((event, session) => {
   const last = S.session?.user.id ?? lastUser();
@@ -5606,6 +5848,14 @@ sb.auth.onAuthStateChange((event, session) => {
   } else if (session) {
     S.session = session; // token refresh
   } else {
+    const first = !booted;
     booted = true; signedOut();
+    // The link from the mail did not get them in: say why, instead of a sign-in page like any other.
+    if (first && signingIn) sb.auth.initialize().then(({ error }) => {
+      if (!error || S.session) return;
+      $("login-msg").className = "error";
+      const again = error.name === "AuthRetryableFetchError"; // the link was not looked at: it still works when the page is loaded again
+      say($("login-msg"), () => t(again ? "load.failed" : "login.error", { why: friendly(error) }));
+    });
   }
 });
