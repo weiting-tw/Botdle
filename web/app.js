@@ -131,6 +131,7 @@ function ask(title, text, yes, danger = true) {
     ask.answer = (v) => { ask.answer = null; closeSheet("ask"); done(v); };
   });
 }
+const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while sign-up is closed
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
@@ -165,7 +166,7 @@ const ERRORS = [
   [/^bot_taken/, "err.bottaken"],
   [/^bot_audience/, "why.bot_audience"],
   [/^too many open invite links/i, "err.links"],
-  [/signups? not allowed|signups? (is|are) disabled/i, "err.signup"],
+  [NO_ACCOUNT, "err.signup"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
   [/a name takes/i, "err.namelength"],
@@ -5233,7 +5234,8 @@ $("login-form").addEventListener("submit", async (e) => {
   const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
   if (error) {
     $("login-msg").className = "error";
-    say($("login-msg"), () => t("login.failed", { why: friendly(error) }));
+    const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
+    say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
     btn.disabled = false; say(btn, () => t("login.send"));
     return;
   }
