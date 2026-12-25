@@ -50,8 +50,9 @@ def main():
                     f"values ('{ws}', '{ch}', 'human', '{who}', '{kind}', '{' '.join('@' + handle[x] for x in bots)}') returning id")
 
         def woke(msg, bot):
+            # The first row: the every-minute job may already have closed the event.
             return admin.run("select coalesce(reason_code::text, state::text) from public.message_state_log "
-                             f"where message_id = '{msg}' and detail->>'agent_id' = '{bot}'")
+                             f"where message_id = '{msg}' and detail->>'agent_id' = '{bot}' order by id limit 1")
 
         # 1.
         for what, sql, want in (
