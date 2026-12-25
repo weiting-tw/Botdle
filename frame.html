@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><title>loading</title>
-<style>body{margin:0;background:#c9ced6;font:14px/1.5 sans-serif}#all{display:flex;flex-wrap:wrap}iframe{border:0;background:#fff;transform-origin:0 0;display:block}</style>
+<style>body{margin:0;overflow:hidden;background:#c9ced6;font:14px/1.5 sans-serif}#all{display:flex;flex-wrap:wrap}iframe{border:0;background:#fff;transform-origin:0 0;display:block}</style>
 <div id="all"></div><pre id="out"></pre>
 <script>
 // ?f=blue.light.chat,blue.dark.side & w & h & z (scale) & gap & top & check
@@ -15,6 +15,7 @@ const frames = q.get("f").split(",").map((f) => {
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 300 && !frames.every((f) => f.contentWindow.sampleReady); i++) await nap(100);
   const out = frames.map((f) => [f.title, f.contentWindow.sampleReady]).filter(([, r]) => r !== true).map((x) => x.join(": "));
+  if (q.has("check")) document.body.style.overflow = "auto";
   if (q.has("check")) for (const f of frames) { // the words as they are, and in the side with every row as it is under the pointer
     const win = f.contentWindow, d = win.document, side = f.title.endsWith(".side"), say = (what, got) => out.push(`${f.title} ${what}: ${got.count} read, ${got.bad.length} too faint${got.bad.map((b) => `\n    ${b}`).join("")}`);
     if (f.title.endsWith(".look")) { say("look", win.contrasts("#look-sheet")); continue; }

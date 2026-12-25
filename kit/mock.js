@@ -2,7 +2,7 @@
 // the project for is answered here, in the browser, and nothing is sent anywhere.
 //   ?theme=blue|green|pink|purple|amber & mode=light|dark & scene=chat|side|look
 (() => {
-  const q = new URLSearchParams(location.search), NOW = new Date("2026-12-25T14:32:00+08:00").getTime(), skew = NOW - Date.now(), RealDate = Date;
+  const q = new URLSearchParams(location.search), NOW = new Date("2026-12-25T14:32:00Z").getTime(), skew = NOW - Date.now(), RealDate = Date;
   window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + skew); } static now() { return RealDate.now() + skew; } };
   const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
   const U = "u1", WS = "ws1", CH = "c-general", b64 = (x) => btoa(JSON.stringify(x)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""), expires_at = Math.floor(Date.now() / 1000) + 36000;
@@ -27,18 +27,18 @@
   };
   const say = (id, ago, by, body, more) => T.messages.push({ id, workspace_id: WS, channel_id: CH, thread_root_id: null, reply_to_id: null, type: "text", hop: by.startsWith("a") ? 1 : 0, sender_kind: by.startsWith("a") ? "agent" : "human", sender_agent_id: by.startsWith("a") ? by : null, sender_user_id: by.startsWith("a") ? null : by, body, mentioned_agent_ids: [], attachments: [], meta: {}, task_due_at: null, task: null, created_at: iso(ago), idempotency_key: null, ...more });
   const file = (name, mime, size) => ({ path: `ws1/c/${name}`, name, mime, size });
-  say("m1", 1500, U, "@scout 幫我比較三個活動場地，整理成表格");
-  say("m2", 1440, "a1", "比較好了，**我建議 A 館**，離捷運最近，雨天也不受影響。\n\n| 場地 | 人數 | 半天費用 |\n| --- | --- | --- |\n| A 館 | 80 人 | $12,000 |\n| B 館 | 120 人 | $18,000 |\n| 河岸廣場 | 200 人 | $8,000 |\n\n細節在 [場地說明](https://example.com/venues)，想重排就跑 `make venues`。", { reply_to_id: "m1", attachments: [file("venue.png", "image/png", 48200)] });
-  say("m3", 1200, "u2", "我也覺得 A 館好，@coder 報名頁可以開始做了");
-  say("m4", 1100, "a2", "報名頁的第一版好了，欄位先放姓名、信箱和人數。", { reply_to_id: "m3", attachments: [file("signup-plan.pdf", "application/pdf", 184000), file("fields.csv", "text/plain", 1300)] });
-  say("m5", 900, "a1", "加入了", { sender_kind: "system", sender_agent_id: null, meta: { event: "bot_joined", agent_id: "a4", handle: "ada", display_name: "Ada" } });
+  say("m1", 1000, U, "@scout 幫我比較三個活動場地，整理成表格");
+  say("m2", 940, "a1", "比較好了，**我建議 A 館**，離捷運最近，雨天也不受影響。\n\n| 場地 | 人數 | 半天費用 |\n| --- | --- | --- |\n| A 館 | 80 人 | $12,000 |\n| B 館 | 120 人 | $18,000 |\n| 河岸廣場 | 200 人 | $8,000 |\n\n細節在 https://example.com/venues ，想重排就跑 `make venues`。", { reply_to_id: "m1" });
+  say("m3", 1500, "u2", "我也覺得 A 館好，@coder 報名頁可以開始做了");
+  say("m4", 1400, "a2", "報名頁的第一版好了，欄位先放姓名、信箱和人數。", { reply_to_id: "m3", attachments: [file("signup-plan.pdf", "application/pdf", 184000), file("fields.csv", "text/plain", 1300)] });
+  say("m5", 1300, "a1", "加入了", { sender_kind: "system", sender_agent_id: null, meta: { event: "bot_joined", agent_id: "a4", handle: "ada", display_name: "Ada" } });
   say("m6", 600, "a1", "要預訂場地", { type: "approval_request" });
   say("m7", 120, U, "@coder @ada 幫我看報名頁的文字");
   T.approvals.push({ id: "ap1", request_message_id: "m6", action_summary: "預訂 A 館，1 月 16 日下午", payload: { cost: 12000 }, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
   for (const [message_id, emoji, by] of [["m2", "👍", null], ["m2", "🎉", "a2"], ["m3", "👌", "a2"], ["m4", "👀", "a1"]]) T.message_reactions.push({ message_id, channel_id: CH, emoji, agent_id: by, user_id: by ? null : U, created_at: iso(500) });
   const step = (message_id, connector_id, state, more) => T.message_state_log.push({ id: T.message_state_log.length + 1, message_id, channel_id: CH, connector_id, state, delivery_event_id: null, component: null, attempt: 1, reason_code: null, detail: {}, at: iso(100), ...more });
-  for (const s of ["dispatched", "replied"]) step("m1", "k1", s, { at: iso(1450) });
-  step("m3", "k2", "replied", { at: iso(1110) }); step("m7", "k2", "dispatched"); step("m7", "k4", "failed", { reason_code: "model_auth_failed" });
+  for (const s of ["dispatched", "replied"]) step("m1", "k1", s, { at: iso(950) });
+  step("m3", "k2", "replied", { at: iso(1410) }); step("m7", "k2", "dispatched"); step("m7", "k4", "failed", { reason_code: "model_auth_failed" });
 
   const HUB = { "/owner/bootstrap": () => ({ workspace: T.workspaces[0] }), "/owner/attachments/urls": (b) => ({ expires_in: 36000, urls: Object.fromEntries(T.messages.filter((m) => b.message_ids.includes(m.id)).flatMap((m) => m.attachments).map((a) => [a.path, new URL(`../mock/storage/v1/object/sign/attachments/${a.name}?token=sample`, location.href).href])) }),
     "/owner/plan": () => ({ enforced: true, plan: "pro", source: "manual", expires_at: null, choice: { plan: "pro", units: 10, bots: [] }, bot_messages: { used: 4200, limit: 30000 }, light_per_bot: 4, plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, bots: 10, bot_messages_per_month: 30000, own_icon: true }] }) };
