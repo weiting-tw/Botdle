@@ -17,11 +17,11 @@
 <link rel="stylesheet" href="style.css?v=103">
 <script type="importmap">{"imports":{"https://esm.sh/@supabase/supabase-js@2.49.4":"../kit/mock.js","./config.js":"../kit/mock.js"}}</script><script>
 // Preview only: stands in for a phone. The page thinks it is installed, and the button stands for coming back to it.
-{ const q = new URLSearchParams(location.search), mm = window.matchMedia.bind(window), f = window.fetch, pic = q.get("scene") === "upd";
+{ const q = new URLSearchParams(location.search), mm = window.matchMedia.bind(window), f = window.fetch, pic = q.get("scene")?.startsWith("upd");
 window.matchMedia = (x) => (x.includes("display-mode: standalone") ? { matches: true, addEventListener() {} } : mm(x));
 window.fetch = async (u, o) => (u !== "./" ? f(u, o) : pic ? new Response("app.js?v=999") : f("index.html" + location.search, o));
 addEventListener("load", () => {
-  if (pic) { setTimeout(() => { const b = document.getElementById("body"); b.value = q.get("lang") === "en" ? "Could you also check whether" : "星期天那邊可以再幫我看看"; b.dispatchEvent(new Event("input")); document.dispatchEvent(new Event("visibilitychange")); if (q.get("press")) setTimeout(() => { document.getElementById("attach-input").dispatchEvent(new Event("x")); const d = new DataTransfer(); d.items.add(new File(["a,b"], "表格.csv", { type: "text/csv" })); const i = document.getElementById("attach-input"); i.files = d.files; i.dispatchEvent(new Event("change")); setTimeout(() => document.getElementById("update-now").click(), 300); }, 400); }, 1800); return; }
+  if (pic) { setTimeout(() => { const b = document.getElementById("body"); b.value = q.get("lang") === "en" ? "Could you also check whether" : "星期天那邊可以再幫我看看"; b.dispatchEvent(new Event("input")); document.dispatchEvent(new Event("visibilitychange")); if (q.get("scene") === "updp") setTimeout(() => { document.getElementById("attach-input").dispatchEvent(new Event("x")); const d = new DataTransfer(); d.items.add(new File(["a,b"], "表格.csv", { type: "text/csv" })); const i = document.getElementById("attach-input"); i.files = d.files; i.dispatchEvent(new Event("change")); setTimeout(() => document.getElementById("update-now").click(), 300); }, 400); }, 1800); return; }
   if (window.top !== window) return;
   const n = (+sessionStorage.getItem("loads") || 0) + 1; sessionStorage.setItem("loads", n);
   const b = document.createElement("button"); b.style.cssText = "position:fixed;top:0;left:50%;z-index:99;background:#fd6;color:#000";
