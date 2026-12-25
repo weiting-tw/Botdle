@@ -12,7 +12,9 @@ import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const KEEP = 30; // version folders left on gh-pages, for pages opened before
+// Version folders left on gh-pages, for pages opened before that still load more. About 6 MB each, and
+// Pages puts up the whole site each time. A page older than that says to reload (gone() in app.js).
+const KEEP = 30;
 
 // A relative name of a script or style in a string, as the imports have it.
 const IN_CODE = /(["'`])(\.\.?\/[^"'`\s]*?\.(?:m?js|css)(?:[?#][^"'`\s]*)?)\1/g;
@@ -114,7 +116,7 @@ async function publish(siteUrl, remote) {
     git(["fetch", "--quiet", "--no-tags", remote, "refs/heads/main", ...(pages ? ["refs/heads/gh-pages"] : [])]);
 
     step = "building";
-    // Larger than any before, also after a publish that stopped half way. 80 is the last one written by hand.
+    // Larger than any before, also after a publish that stopped half way. Numbers from 80 on were written by hand.
     const { folders, live } = published(pages);
     const version = 1 + Math.max(80, live, ...folders), folder = `v${version}`;
     git(["read-tree", `${main}:web`], { env: index("main") });
@@ -142,6 +144,7 @@ async function publish(siteUrl, remote) {
     await served(site, built, files.filter((f) => f.startsWith(`${folder}/`)), wait);
 
     step = "pushing the pages";
+    now = `No page points to ${folder}/ unless ${remote} took this push after all; what is online works either way. Run publish again.`;
     // The oldest folders go. The one the pages used until now stays.
     const old = folders.filter((v) => v !== live).sort((a, b) => b - a).slice(KEEP - 2).map((v) => `v${v}`);
     push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : [])));

@@ -608,7 +608,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   - At the top, under the same addresses as before, are the pages and the files that are no
     script, style or page (`install.sh`, `llms.txt`, `favicon.ico`, `icons/`, the pictures of
     the about page), except `vendor/`.
-  - The last 30 folders stay, for pages opened earlier. So do the files that were put at the top
+  - The last 30 folders stay, for pages opened earlier; a page older than that says to reload
+    when it asks for a file that is gone. So do the files that were put at the top
     by hand before there were folders.
   - The sources carry no version numbers. A page names a script as it is in `web/`
     (`app.js`); a script that needs a file beside it that is no import uses
@@ -693,8 +694,9 @@ python3 connector/tests/test_install.py                   # 76 checks, offline (
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 201 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
+node publish.test.mjs                                           # 46 checks: the published copy and the publisher, against a repository on disk (needs only git)
 npm install playwright && npx playwright install && node browser.mjs   # 130 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
@@ -715,7 +717,7 @@ node arrive.test.mjs                                           # 51 checks: a me
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
 node account.test.mjs                                          # 41 checks: the account row and its window: name, language, sign out
-node icon.test.mjs                                             # 39 checks: a bot's own picture, who can change it on which plan, and cutting it
+node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it

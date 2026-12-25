@@ -7,7 +7,7 @@
 // The site served is a copy as published (scripts/publish-web.mjs): the pages at the top, everything else under v81/.
 import { createServer } from "node:http";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -624,10 +624,6 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
   log.length = 0;
 });
 
-await browser.close(); server.close(); proxy.close();
-const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
-check("nothing else tried to leave this computer", !strange.length, strange);
-
 // ---- pages that are already out, while a new version is published ----
 // GitHub Pages does not look at the query: an old page gets whatever is at the path it asks for. The real
 // publisher runs here, against a remote on disk. The new version is one that an old page can't run with.
@@ -672,7 +668,7 @@ const earlier = scratch();
 execFileSync(process.execPath, [publisher, "build", earlier, "80"]);
 for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
   const what = `publishing over a page put up ${name}`;
-  await part(what, { signedIn: false, app: true }, async ({ page, $ }) => {
+  await part(what, { signedIn: false, app: true }, async ({ page, $, log }) => {
     const { bare, main } = remote(old);
     site.root = old;
     await page.goto(home);
@@ -704,8 +700,23 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     await $("#bot-body .change-icon").click();
     await $("#icon-body input[type=file]").setInputFiles(pick("photo.png"));
     check(`${what}: and still crops a bot's picture`, await $("canvas.crop").waitFor().then(() => true, () => false));
+    if (old !== earlier) return; // the files of a page put up by hand stay where they are
+    // Many publishes later its folder is gone: it says so where the file was wanted, and reloads into the new one.
+    rmSync(join(site.root, "v80", "pdf-view.html"));
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await $("#messages .file-main", { hasText: "paper.pdf" }).click();
+    check(`${what}: a file that is gone says to reload`, await $("#viewer-body .link-btn").waitFor().then(() => true, () => false));
+    await $("#viewer-body .link-btn").click();
+    check(`${what}: which opens the new page`, await $("#only-new").waitFor({ state: "attached" }).then(() => true, () => false));
+    // Those 404s are the point here; anything else still fails the part.
+    for (let i = log.length; i--;) if (/status of 404/.test(log[i])) log.splice(i, 1);
+    for (let i = site.missing.length; i--;) if (site.missing[i].includes("/v80/pdf-view.html")) site.missing.splice(i, 1);
   });
 }
+await browser.close(); server.close(); proxy.close();
+const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
+check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
 // All of one version, and one address for each, so that no module is loaded twice. app.js?v=80 is the old page of "app window".

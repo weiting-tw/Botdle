@@ -232,8 +232,23 @@ check("a rejected push stops it, and nothing changed", r.status > 0 && /pushing 
 fs.writeFileSync(hook, "#!/bin/sh\n[ -e once ] && exit 1\ntouch once\n", { mode: 0o755 });
 r = await publish();
 check("a rejected second push leaves the old pages, and says to run it again",
-  r.status > 0 && /pushing the pages/.test(r.text) && /works as before.*again/s.test(r.text) && git(bare, "rev-parse", `${head()}^`) === held && online() === 85, r.text);
+  r.status > 0 && /pushing the pages/.test(r.text) && /works either way.*again/s.test(r.text) && git(bare, "rev-parse", `${head()}^`) === held && online() === 85, r.text);
 fs.rmSync(hook);
+
+// Someone else publishes while this run waits for its folder: their commit is not pushed over.
+let theirs;
+stale = () => {
+  if (!theirs) {
+    const dir = path.join(tmp, "rival");
+    git(tmp, "clone", "-q", "-b", "gh-pages", bare, dir);
+    push(dir, "gh-pages", { "theirs.txt": "x" });
+    theirs = head();
+  }
+  return false;
+};
+r = await publish();
+check("a publish that someone else got ahead of stops, and theirs stays", r.status > 0 && /pushing the pages/.test(r.text) && head() === theirs, r.text);
+stale = () => false;
 
 // The pages still use an old folder after many publishes that stopped: it stays.
 const late2 = path.join(tmp, "late");
@@ -241,6 +256,12 @@ git(tmp, "clone", "-q", "-b", "gh-pages", bare, late2);
 push(late2, "gh-pages", { ...folders(90, 130), "index.html": `<script type="module" src="v60/app.js?v=60"></script>` });
 r = await publish();
 check("the folder the pages use is never removed", r.status === 0 && online() === 131 && kept()[0] === 60 && kept().length === 30, `${kept().join(" ")} ${r.text}`);
+
+// A page put up by hand, with a number larger than every folder.
+git(late2, "pull", "-q");
+push(late2, "gh-pages", { "index.html": `<script type="module" src="app.js?v=500"></script>` });
+r = await publish();
+check("the number is larger than the one of the page online", r.status === 0 && online() === 501, `${online()} ${r.text}`);
 
 r = await publish({ remote: "nowhere" });
 check("a remote that can't be read is an error, not an empty site", r.status > 0 && /Nothing changed/.test(r.text), r.text);
