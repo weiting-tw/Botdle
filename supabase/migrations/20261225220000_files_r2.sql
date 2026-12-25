@@ -716,4 +716,5 @@ grant execute on function public.hub_file_new(text, text, text, bigint), public.
   public.hub_file_arrived(text, text), public.hub_files_in_r2(text, text[]), public.hub_file_orphans(text),
   public.hub_file_objects(text, text[]), public.hub_files_gone(text, text[]), public.hub_file_move_next(text, text),
   public.hub_file_moved(text, text, text, text, text), public.hub_file_problem(text, text, text) to service_role;
+revoke all on function public.icon_files_for_me(text[]) from service_role;
 grant execute on function public.icon_files_for_me(text[]) to authenticated;
