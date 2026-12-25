@@ -27,6 +27,7 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  mayLock: false, // the server lets this account use 🔒 channels
   unfolded: new Set(), // the long messages that were opened
   quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
@@ -131,6 +132,7 @@ function ask(title, text, yes, danger = true) {
     ask.answer = (v) => { ask.answer = null; closeSheet("ask"); done(v); };
   });
 }
+const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while sign-up is closed
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
@@ -165,7 +167,7 @@ const ERRORS = [
   [/^bot_taken/, "err.bottaken"],
   [/^bot_audience/, "why.bot_audience"],
   [/^too many open invite links/i, "err.links"],
-  [/signups? not allowed|signups? (is|are) disabled/i, "err.signup"],
+  [NO_ACCOUNT, "err.signup"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
   [/a name takes/i, "err.namelength"],
@@ -2629,8 +2631,9 @@ const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.datase
 function renderMessages() {
   const ol = $("messages"), rows = [];
   // Go down with a new message, or with one that grows while you are right at
-  // the bottom. Everywhere else what you read stays where it is.
-  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  // the bottom. Everywhere else what you read stays where it is. A picture may
+  // just have got its height, and `grown` not be told yet: still at the bottom.
+  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4 || (atEnd && ol.scrollTop >= endTop - 1);
   if (!atBottom) settle();
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
@@ -3225,7 +3228,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3247,6 +3250,7 @@ function setConnectors(connectors) {
     newcomers.set(c.agent_id, { first: !before.some((x) => x.agent_id === c.agent_id), party });
   }
 }
+const readWsName = async (ws) => must(await sb.from("workspaces").select("name").eq("id", ws))[0]?.name;
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
 // Removed from here meanwhile: the page opens again, in the usual workspace.
 function stillIn(people) {
@@ -3261,8 +3265,8 @@ async function loadAgents(ws) {
   return must(r.error?.code === "42703" ? await read("*") : r);
 }
 async function loadWorkspace() {
-  const ws = S.workspace.id;
-  const [channels, agents, people, connectors, manages] = await Promise.all([
+  const ws = S.workspace.id, called = S.workspace.name;
+  const [channels, agents, people, connectors, manages, name] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
     loadAgents(ws),
@@ -3273,12 +3277,16 @@ async function loadWorkspace() {
     // Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
     // Without them only the buttons to archive and restore are missing.
     sb.from("channel_members").select("channel_id").eq("workspace_id", ws).eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; }),
+    // For a rename that no live event told of. Unread, the one the page has stays.
+    readWsName(ws).catch((e) => { console.error(e); }),
   ]);
   stillIn(people);
   setChannels(channels);
   Object.assign(S, { people, manages: new Set(manages.map((m) => m.channel_id)),
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
+  // A name that came while this was read, live or saved here, is the newer one.
+  if (name && S.workspace.name === called) setWsName(name);
   // One that was archived meanwhile stays open, to read.
   const before = S.channelId, gone = before && !channelById();
   if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
@@ -3438,7 +3446,7 @@ async function mayDecide() {
 // the workspace's owner and admins only, and lets nobody change them.
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
-  members: ["workspace_invite.created", "workspace_invite.revoked", "member.joined", "member.channels_changed", "member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  members: ["workspace_invite.created", "workspace_invite.revoked", "member.joined", "member.channels_changed", "member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped", "workspace.renamed"],
   bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.audience_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
@@ -3447,7 +3455,10 @@ const AUDIT_KINDS = {
   approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
   e2e: ["e2e.channel_created", "e2e.rekeyed", "e2e.identity_changed", "e2e.bot_key"],
 };
-const audit = { rows: [], people: [], run: 0, busy: false };
+const audit = { rows: [], people: [], run: 0, busy: false, sealed: false }; // sealed: an entry about 🔒 was read since signing in
+// The kinds about 🔒 are listed only where there can be any. This is for the list alone: the entries
+// always show, and "Other" goes by all of AUDIT_KINDS.
+const sealedListed = () => S.mayLock || audit.sealed || [...S.channels, ...S.archived].some((c) => isLocked(c.id));
 function auditPerson(id) {
   if (id === S.session.user.id) return t("you");
   const p = audit.people.find((x) => x.user_id === id), short = String(id).slice(0, 8);
@@ -3472,6 +3483,7 @@ const auditAsked = (x) => ({ by: x.requested_by_agent_id ? botName(x.requested_b
 // reason) is not repeated here: it is in the entry itself, one press further.
 const AUDIT_SAYS = {
   "workspace.bootstrapped": () => ["audit.is.created"],
+  "workspace.renamed": (e, x) => ["audit.is.renamed.ws", { from: x.from, to: x.to }],
   "workspace_invite.created": (e, x) => ["audit.is.link", { role: auditRole(x.role) }],
   "workspace_invite.revoked": (e, x) => x.reason === "creator_changed" ? ["audit.is.link.gone", { by: x.created_by ? auditPerson(x.created_by) : t("audit.noaccount") }] : ["audit.is.link.off"],
   "member.joined": (e, x) => ["audit.is.entered", { by: x.invited_by ? auditPerson(x.invited_by) : t("audit.noaccount") }],
@@ -3529,14 +3541,21 @@ const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted 
   el("p", { class: "audit-what" }, auditSentence(e)),
   el("details", {}, el("summary", {}, t("audit.raw")), el("pre", {}, JSON.stringify(e, null, 2))));
 function renderAuditFilters() {
+  const kind = $("audit-kind").value;
   const option = (value, text) => el("option", { value }, text);
   const fill = (id, ...kids) => { const was = $(id).value; $(id).replaceChildren(...kids); $(id).value = was; if ($(id).selectedIndex < 0) $(id).value = ""; };
   fill("audit-kind", option("", t("audit.all")),
-    ...Object.entries(AUDIT_KINDS).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
+    ...Object.entries(AUDIT_KINDS).filter(([g]) => g !== "e2e" || sealedListed()).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
     option("other", t("audit.kind.other")));
   const label = (p) => p.role ? auditPerson(p.user_id) : t("audit.former", { who: auditPerson(p.user_id) });
   fill("audit-person", option("", t("audit.all")), ...audit.people.map((p) => option(p.user_id, label(p))));
   countAuditFilters(); // someone picked may be gone from the list
+  if (kind && !$("audit-kind").value && $("audit-sheet").open) loadAudit(); // so may a kind: what shows is all again
+}
+// Drawn again only when the kinds about 🔒 come or go, not under someone's finger.
+function freshAuditKinds() {
+  const list = $("audit-kind");
+  if (list.options.length && !!list.querySelector(`[value="${AUDIT_KINDS.e2e[0]}"]`) !== sealedListed()) renderAuditFilters();
 }
 // The filters fold away, so their heading says how many are applied.
 let auditFiltersOpen = null; // what the person chose; until then only a phone starts folded
@@ -3586,12 +3605,13 @@ async function loadAudit(more = false) {
     // The filters are only drawn again for other names, not under someone's finger.
     const others = JSON.stringify(people) !== JSON.stringify(audit.people);
     audit.people = people;
-    if (others) renderAuditFilters();
     const page = rows.slice(0, AUDIT_PAGE);
     audit.rows.push(...page);
+    audit.sealed ||= page.some((e) => AUDIT_KINDS.e2e.includes(e.action));
     $("audit-list").append(...page.map(auditRow));
     $("audit-more").hidden = rows.length <= AUDIT_PAGE;
     say($("audit-note"), () => audit.rows.length ? "" : t("audit.none"));
+    if (others) renderAuditFilters(); else freshAuditKinds();
   } catch (err) {
     if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
   } finally { if (run === audit.run) audit.busy = false; }
@@ -3603,7 +3623,7 @@ function openAudit() {
   openSheet("audit-sheet"); loadAudit();
 }
 function clearAudit() {
-  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false });
+  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false, sealed: false });
   for (const id of ["list", "kind", "person"]) $(`audit-${id}`).replaceChildren();
   for (const id of ["from", "to"]) $(`audit-${id}`).value = "";
   auditFiltersOpen = null;
@@ -3726,6 +3746,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, logChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, deliveryChanged);
   sub.on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "workspaces", filter: `id=eq.${ws}` }, ({ new: row }) => { if (row?.name) setWsName(row.name); })
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     // Deletes don't pass a filter; the timed read in tick() finds those.
     .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
@@ -4512,7 +4533,7 @@ async function pairLookup(e) {
     const info = await hub("/owner/pair/lookup", { user_code: code });
     S.pending = { code, info };
     const caps = info.capabilities || [];
-    say($("pair-info"), () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
+    say($("pair-info"), S.pairSays = () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
       ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["version", info.connector_version || "?"], ["until", fmtTime(info.expires_at)]]
       .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
     $("pair-handle").value = slug(info.requested_name);
@@ -4739,7 +4760,7 @@ async function pickWorkspace(id) {
     const [ws] = must(await sb.from("workspaces").select("*").eq("id", id));
     if (ws) { rememberWorkspace(id); return ws; }
   }
-  return (await hub("/owner/bootstrap")).workspace;
+  return (await hub("/owner/bootstrap", { lang })).workspace;
 }
 // Opens the page again in this workspace (null: the usual one), with something to say there.
 function openAgain(id, said) {
@@ -4778,9 +4799,32 @@ async function goToWorkspace(id, said) {
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
 const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
-function openWs() { closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
+// The name in the side bar and in the account sheet. Only the owner is told it can be changed, here and there.
+function renderWsName() {
+  const owner = isOwner(), put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  put("ws-name", S.workspace.name); put("me-ws-name", S.workspace.name);
+  $("ws-name").title = t(owner ? "ws.rename" : "ws.title");
+  $("me-ws").hidden = !owner;
+}
+// Its name, wherever the page shows it. Someone else's rename must not cost what is being typed, or move the focus:
+// so the open sheet is changed in place, not drawn again.
+function setWsName(name) {
+  const was = S.workspace.name;
+  if (name === was) return;
+  S.workspace.name = name;
+  const mine = S.ws?.mine.find((w) => w.id === S.workspace.id);
+  if (mine) mine.name = name;
+  const line = $("ws-mine")?.querySelector(".pill")?.closest(".member"), inp = $("ws-rename");
+  if (line) { line.querySelector("b").textContent = name; line.querySelector(".person").textContent = first(name); }
+  if (inp) { if (inp.value === was) inp.value = name; inp.defaultValue = name; } // one that was typed in keeps its text
+  if (!$("pair-review").hidden && S.pairSays) say($("pair-info"), S.pairSays);
+  renderWsName();
+}
+let toRename = false; // the sheet was opened to change the name: the field gets the focus when it is there
+function renameHere() { openWs(); toRename = true; }
+function openWs() { toRename = false; closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
 async function loadWs() {
-  const ws = S.workspace.id;
+  const ws = S.workspace.id, called = S.workspace.name;
   try {
     const [mine, people, names, links, inChannels] = await Promise.all([
       sb.from("workspaces").select("id,name,owner_id").order("created_at").then(must),
@@ -4792,7 +4836,10 @@ async function loadWs() {
     stillIn(people); S.people = people;
     if (!$("ws-sheet").open) return;
     S.ws = { mine, names, links, inChannels };
+    const here = mine.find((w) => w.id === ws);
+    if (here && S.workspace.name === called) setWsName(here.name); else if (here) here.name = S.workspace.name; // as in loadWorkspace()
     renderWs();
+    if (toRename) { toRename = false; $("ws-rename")?.focus(); $("ws-rename")?.select(); }
   } catch (err) { if ($("ws-sheet").open) $("ws-body").replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
 }
 const nameOf = (id) => id === S.session.user.id ? personName(id) : person(id)?.display_name ?? S.ws.names.find((x) => x.user_id === id)?.name ?? t("member");
@@ -4803,19 +4850,20 @@ const channelPicks = (who, channels, on, change) => el("div", { class: "picks" }
   if (change) inp.addEventListener("change", () => change(inp));
   return el("label", {}, inp, el("span", {}, `# ${c.name}${c.archived_at ? ` · ${t("archived.pill")}` : ""}`));
 }));
+const first = (text) => [...text][0]?.toUpperCase() ?? "";
 const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
 function renderWs() {
   const me = S.session.user.id, open = $("ws-body").querySelector("details[open]")?.dataset.user;
   const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
-  const first = (text) => [...text][0]?.toUpperCase() ?? "";
   const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
     : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
   if (!S.ws.mine.some((w) => w.owner_id === me)) mine.push(el("button", { type: "button", class: "link-btn", onclick: ownWorkspace }, t("ws.own")));
   const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
   const said = document.activeElement?.id;
+  const old = $("ws-rename"), typed = old && old.value !== old.defaultValue ? old.value : null, at = old && [old.selectionStart, old.selectionEnd];
   const value = (n) => n.type === "checkbox" ? "checked" : "value", half = [...$("link-form")?.querySelectorAll("input, select") ?? []].map((n) => [n.id, n[value(n)]]);
   $("ws-body").replaceChildren(
-    ...(mayInvite() ? [renameWs()] : []),
+    ...(isOwner() ? [renameWs()] : []),
     el("div", { class: "section", id: "ws-people" }, el("h3", {}, t("people.title")), others.map((p) => {
       const name = nameOf(p.user_id), line = row(first(name), name, roleName(p.role));
       const acts = memberActs(p, name);
@@ -4824,20 +4872,25 @@ function renderWs() {
     ...(mayInvite() ? [linkSection()] : []),
     el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
   for (const [id, was] of half) { const n = $(id); if (n) n[value(n)] = was; } // a link that is being filled in stays as it is
+  if (typed !== null && $("ws-rename")) $("ws-rename").value = typed; // and so does a new name
   $("link-role")?.onchange();
   if (said) $(said)?.focus();
+  if (said === "ws-rename") $(said)?.setSelectionRange(...at);
 }
 function renameWs() {
   const inp = el("input", { id: "ws-rename", required: true, maxlength: 80, autocomplete: "off", value: S.workspace.name });
   const form = el("form", { class: "field-row" }, el("label", { class: "field" }, el("span", {}, t("ws.name")), inp), el("button", {}, t("brief.save")));
+  inp.addEventListener("input", () => inp.setCustomValidity(""));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const name = inp.value.trim();
-    if (!name || name === S.workspace.name) return;
+    const sent = inp.value, name = sent.trim();
+    if (!name) { inp.setCustomValidity(t("ws.name.blank")); inp.reportValidity(); return; }
+    if (name === S.workspace.name) return;
     try {
-      must(await sb.from("workspaces").update({ name }).eq("id", S.workspace.id));
-      S.workspace.name = $("ws-name").textContent = name;
-      toast(t("ws.renamed", { name })); loadWs();
+      const saved = (await hub("/owner/workspaces/rename", { workspace_id: S.workspace.id, name })).name;
+      if (inp.value === sent) inp.value = saved; // as it is stored, cleaned; not over what was typed since
+      setWsName(saved);
+      toast(t("ws.renamed", { name: saved })); loadWs();
     } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
   });
   return form;
@@ -4885,8 +4938,8 @@ async function leaveWs() {
   try { await hub(`/owner/members/${S.session.user.id}/remove`, { workspace_id: id }); openAgain(null, t("ws.left", { name })); } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
 async function ownWorkspace() {
-  try { goToWorkspace((await hub("/owner/workspaces/own")).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own")).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
+  try { goToWorkspace((await hub("/owner/workspaces/own", { lang })).workspace.id); } catch (err) {
+    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }
@@ -5083,19 +5136,24 @@ async function signedIn(session) {
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
 // The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
+let secretRun = 0;
 async function loadSecret(session) {
+  // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
+  const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
+  S.secret?.stop(); S.secret = null; // loading was tried again
   try {
-    if ((await sb.rpc("e2e_enabled")).data !== true || S.session !== session) return;
+    if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
+    S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js");
     const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
-      changed: () => { if (S.session !== session || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
+      changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       byMcp: (a) => { const c = liveConnector(a.id); return !!c && isMcp(c); },
       writer: (m, handle = false) => m.sender_kind === "agent" ? (handle ? `@${S.agents.find((a) => a.id === m.sender_agent_id)?.handle ?? "bot"}` : senderName(m)) : handle ? person(m.sender_user_id)?.display_name ?? t("member") : senderName(m),
       when: (m) => fmtTime(m.created_at), isLocked, within, goTo, goChannel: (id) => openChannel(id).catch((e) => toast(t("load.failed", { why: friendly(e) }))),
       around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, channels: S.channels, channel: S.channelId, messages: S.messages }) });
-    if (S.session !== session) made.stop(); else S.secret = made;
+    if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }
 // Signed out by the server or by time, the keys stay here on purpose: it could otherwise make
@@ -5110,7 +5168,7 @@ async function offerLeftKeys() {
   } catch { /* blocked storage, or a browser that can't list it: nothing to offer */ }
 }
 function signedOut() {
-  S.secret?.stop(); S.secret = S.secretReady = null; unsealed.clear();
+  secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
@@ -5171,6 +5229,11 @@ if (url.searchParams.get("pair")) {
   history.replaceState(null, "", url.toString());
 }
 
+if (url.searchParams.has("mail")) { // only the sign-in mail needed it, see the login form
+  url.searchParams.delete("mail");
+  history.replaceState(null, "", url.toString());
+}
+
 takeInvite();
 // Opened in a tab that has the page already: only the part after # changes then.
 window.addEventListener("hashchange", () => {
@@ -5197,10 +5260,11 @@ $("login-form").addEventListener("submit", async (e) => {
   const email = $("email").value.trim();
   const btn = $("login-send");
   btn.disabled = true; say(btn, () => t("login.sending"));
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } }); // the mail reads its language there
   if (error) {
     $("login-msg").className = "error";
-    say($("login-msg"), () => t("login.failed", { why: friendly(error) }));
+    const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
+    say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
     btn.disabled = false; say(btn, () => t("login.send"));
     return;
   }
@@ -5321,6 +5385,8 @@ $("channel-gear").addEventListener("click", async () => {
 });
 $("audit-open").addEventListener("click", openAudit);
 $("ws-open").addEventListener("click", openWs);
+$("ws-name").addEventListener("click", renameHere); // only the owner has a field there to focus
+$("me-ws-rename").addEventListener("click", () => { closeSheet("me-sheet"); renameHere(); });
 $("ws-sheet").addEventListener("close", () => { S.ws = null; $("ws-body").replaceChildren(); }); // a link that was made is shown once
 for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => { countAuditFilters(); loadAudit(); });
 // Before the box opens or closes: only a press is the person's own choice.
@@ -5385,6 +5451,8 @@ function scrolled() {
   $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
 }
 $("messages").addEventListener("scroll", scrolled);
+// What someone opens grows below the fold: they read it, so it is no late picture to go down with.
+$("messages").addEventListener("click", (e) => { if (e.target.closest("summary")) atEnd = false; });
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
 $("mention-chips").addEventListener("scroll", chipsEdge);

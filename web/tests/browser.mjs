@@ -149,6 +149,11 @@ const browser = await playwright[engine].launch({ proxy: { server: `http://127.0
 const NOISE = /^pageerror: .*Navigator LockManager lock .* immediately failed/;
 const REFUSED = "securitypolicyviolation";
 const fakeWorker = [];
+// The two files a page asks for the connector's version (readVersion() in app.js). The CSP lets it ask for nothing else there.
+const VERSIONS = {
+  "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py": 'VERSION = "botdle-py/0.12.0"\n',
+  "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed": 'VERSION = "botdle-py/0.13.0"\n',
+};
 // A person's browser of its own. log: every error and refusal in its pages, frames and workers, but what `fine` matches.
 async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", picked, ...options } = {}) {
   const p = project(), log = [], strays = [];
@@ -164,10 +169,18 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     const real = window.matchMedia.bind(window);
     window.matchMedia = (q) => q === "(display-mode: standalone)" ? { matches: true } : real(q);
   }, [REFUSED, app]);
+  // What a page asks for after its beforeunload, while the next page is on its way, can get past context.route, to the
+  // proxy. A page is let go in many ways here, also by itself, so each one stops asking for the version when it is.
+  // Only these two addresses: anything else still goes out, and the proxy has it at the end.
+  await context.addInitScript((versions) => {
+    const real = window.fetch.bind(window);
+    let leaving = false;
+    addEventListener("beforeunload", () => { leaving = true; });
+    window.fetch = (to, ...more) => leaving && versions.includes(String(to)) ? new Promise(() => {}) : real(to, ...more);
+  }, Object.keys(VERSIONS));
   await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
     const req = route.request(), url = req.url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*, authorization, apikey, content-type, x-client-info, x-upsert", "Access-Control-Allow-Methods": "*", "Access-Control-Expose-Headers": "*" };
-    if (url === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: cors, body: 'VERSION = "botdle-py/0.12.0"\n' });
-    if (url === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: cors, body: 'VERSION = "botdle-py/0.13.0"\n' });
+    if (Object.hasOwn(VERSIONS, url)) return route.fulfill({ headers: cors, body: VERSIONS[url] });
     if (url.startsWith("https://agent.example/cb") && req.isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: "<title>agent</title>" });
     if (!url.startsWith(`${SUPABASE_URL}/`)) { strays.push(url); return route.abort(); }
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
@@ -183,6 +196,7 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     async close(name) { // the end of every part: nothing refused, no error, no other host
       await page.waitForTimeout(100);
       check(`${name}: nothing refused, no error in the console, no other host`, !log.length && !strays.length, [...log, ...strays].join("\n  "));
+      await page.goto("about:blank"); // context.close() lets go of its routes before its page, in Firefox and WebKit
       await context.close();
     } };
 }
@@ -965,6 +979,15 @@ await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: t
 part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
   await b.page.goto(`${home}about/`); await b.$(".ab-foot a").waitFor();
   await fits(b, "what Botdle is", "body", ".ab-brand", ".ab-cta", ".ab-more", ".ab-foot a", "[data-lang]", "summary");
+}),
+part("the menu of the about page", { viewport: { width: 961, height: 800 }, signedIn: false }, async ({ page, $ }) => { // the narrowest that shows it
+  for (const lang of ["zh-Hant", "en"]) {
+    await page.goto(`${home}about/?lang=${lang}`); await $('.ab-top nav a[href="#privacy"]').waitFor();
+    const lines = await page.evaluate(() => [...document.querySelectorAll(".ab-top nav a, .ab-signin")].map((a) => { const r = document.createRange(); r.selectNodeContents(a); return r.getClientRects().length; }));
+    check(`about, ${lang}: each word of the menu is on one line and nothing is wider than the page`, lines.length === 5 && lines.every((n) => n === 1) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), lines.join(" "));
+  }
+  await page.setViewportSize({ width: 390, height: 780 });
+  check("about: a phone has no menu, and the part about privacy fits", await $(".ab-top nav").isHidden() && await $("#privacy").evaluate((n) => n.scrollWidth <= n.clientWidth && document.documentElement.scrollWidth <= innerWidth));
 }),
 part("touch, consent", PHONE, async (b) => {
   await b.page.goto(consent); await b.$("#details").waitFor();

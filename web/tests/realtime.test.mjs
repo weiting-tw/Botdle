@@ -39,7 +39,7 @@ globalThis.WebSocket = class {
   send(text) {
     const m = JSON.parse(text);
     if (m.event !== "phx_join") return;
-    joins.push({ topic: m.topic, token: m.payload.access_token });
+    joins.push({ topic: m.topic, token: m.payload.access_token, changes: m.payload.config.postgres_changes });
     setTimeout(() => this.say(m.topic, "phx_reply", { status: "ok", response: { postgres_changes: m.payload.config.postgres_changes.map((p, id) => ({ id, ...p })) } }, m.ref), 5);
   }
   say(topic, event, payload, ref = null) { this.onmessage?.({ data: JSON.stringify({ topic, event, payload, ref }) }); }
@@ -85,6 +85,11 @@ const before = reads; system("ok"); await wait(500);
 check("the server takes it after all: up, and what was missed is read", !S.downSince && reads > before, `${S.downSince} ${reads - before}`);
 const calm = reads; system("ok"); await wait(400);
 check("said again while it is up: nothing is read", reads === calm, reads - calm);
+const at = joins.at(-1).changes.findIndex((c) => c.table === "workspaces");
+check("the workspace's own row is listened to", joins.at(-1).changes[at]?.filter === `id=eq.${WS}`, JSON.stringify(joins.at(-1).changes));
+socket.say(joins.at(-1).topic, "postgres_changes", { ids: [at], data: { type: "UPDATE", schema: "public", table: "workspaces", commit_timestamp: new Date().toISOString(), columns: [], record: { id: WS, name: "Renamed" }, old_record: { id: WS }, errors: null } });
+await wait(100);
+check("a new name shows as the library hands it over", w.document.getElementById("ws-name").textContent === "Renamed", w.document.getElementById("ws-name").textContent);
 system("error", joins[0].topic);
 check("a word about a channel that was left changes nothing", !S.downSince);
 

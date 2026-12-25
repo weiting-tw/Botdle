@@ -47,6 +47,7 @@ let n = 0;
 const msg = (who, body, x = {}) => ({ id: `m${++n}`, channel_id: "ch1", type: "text", body, hop: 0, attachments: [], mentioned_agent_ids: [], created_at: new Date(start + n * 400000).toISOString(),
   ...(who === ME || who === "u2" ? { sender_kind: "human", sender_user_id: who } : who ? { sender_kind: "agent", sender_agent_id: who } : { sender_kind: "system", type: "status", meta: { event: "bot_joined", agent_id: "a1", handle: "coder", display_name: "Coder" } }), ...x });
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: ME }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: ["coder", "scout"].map((h, i) => ({ id: `a${i + 1}`, handle: h, display_name: h, workspace_id: WS })),
   connectors: [1, 2].map((i) => ({ id: `k${i}`, agent_id: `a${i}`, workspace_id: WS, status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.6.2", paired_at: new Date(start).toISOString(),

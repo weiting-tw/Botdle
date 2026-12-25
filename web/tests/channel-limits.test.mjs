@@ -16,6 +16,7 @@ const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", ME = "u1", BOSS = "u9", RESET = "2026-12-25T00:00:00Z";
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: BOSS }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null }],
   agents: [], connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_members: [], channel_briefs: [], messages: [],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }],

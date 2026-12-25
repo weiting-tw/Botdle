@@ -178,12 +178,13 @@ const tree = (sha) => {
   }
   return trees.get(sha);
 };
-let stale = () => false, forced = () => 0, seen = [];
+let stale = () => false, forced = () => 0, retry = "", seen = [];
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost"), sha = head(), file = decodeURIComponent(url.pathname.replace("/site/", ""));
   const no = forced(); // a status to answer with instead, or 0
   const old = stale(file), body = no ? undefined : old ? "old" : sha && url.pathname.startsWith("/site/") ? tree(sha).get(file) : undefined;
   res.statusCode = no || (body ? 200 : 404);
+  if (no === 429 && retry) res.setHeader("Retry-After", retry);
   seen.push({ file, sha, right: !old && !!body, busted: url.search.length > 1, status: res.statusCode, at: Date.now() });
   res.end(body);
 });
@@ -317,7 +318,20 @@ check("while the site has nothing yet, it asks for one file at a time", start.le
 const limited = seen.filter((s) => s.status === 429).length;
 check("after a 429 it slows down", limited >= 1 && limited <= 8, `${limited} requests answered 429`);
 check("and the publish still completes", r.status === 0 && online() === 82, `${r.status} ${online()} ${r.text}`);
-forced = () => 0;
+
+// It says how long to wait: a time, one that is far too long, and one that is no number of seconds.
+// Then it shows the first file, and the next eight, asked for at once, get two different times.
+asked = 0;
+forced = () => {
+  retry = ["7", "9999", "Wed, 21 Oct 2026 07:28:00 GMT", "", "5", "5", "5", "9", "5", "5", "5", "5"][asked++];
+  return retry ? 429 : 0;
+};
+// Every wait of the program itself, not those inside fetch, is written down and cut short.
+r = await publish({ wait: 30, preload: "const wait = setTimeout; globalThis.setTimeout = (f, ms, ...a) => { if (!new Error().stack.split('\\n')[2].includes('publish-web.mjs')) return wait(f, ms, ...a); console.log(`[wait ${ms}]`); return wait(f, 20, ...a); };" });
+const waits = [...r.text.matchAll(/\[wait (\d+)\]/g)].map((m) => Number(m[1]));
+check("after a 429 it waits as long as Retry-After says, the longest of several, but two minutes at most, and 30 s when it says no number",
+  r.status === 0 && online() === 83 && waits.slice(0, 4).join() === "7000,120000,30000,9000", `${waits.join()} ${r.status} ${online()} ${r.text}`);
+forced = () => 0; retry = "";
 server.close();
 server.closeAllConnections();
 

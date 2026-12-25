@@ -153,7 +153,8 @@ const type = async (text) => { const f = await until(() => $("e2e-body").querySe
 const read = async (all = false) => { await wait(200); refreshSoon(all); await wait(500); };
 const say = async (text) => { $("body").value = text; submit($("composer")); await wait(150); await until(() => S.outbox.every((o) => o.state !== "sending")); await wait(150); };
 const screen = () => $("messages").textContent;
-const signIn = async () => { authCb("SIGNED_IN", session); await until(() => !$("app").hidden && S.secret); await wait(300); };
+const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); // as supabase-js does
+  await until(() => !$("app").hidden && S.secret); await wait(300); };
 const sentHere = () => wire.filter(([t]) => t === "messages").map(([, row]) => row);
 
 authCb("INITIAL_SESSION", null); await signIn();

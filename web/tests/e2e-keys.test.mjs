@@ -40,7 +40,7 @@ const db = { allowed: true, identities: [], backups: [], sent: [], lose: false }
 const T = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10 }], workspace_members: [{ workspace_id: "ws1", user_id: ME, role: "owner", display_name: "weiting" }] };
 function from(t) {
   let rows = t === "e2e_identities" ? db.identities.filter((i) => !i.retired_at) : t === "e2e_backups" ? db.backups.toReversed() : T[t] ?? [];
-  const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
+  const q = { then: (ok, no) => t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
   for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in", "is"]) q[m] = () => q;
   q.eq = (k, v) => { if (k === "identity_id") rows = rows.filter((r) => r.identity_id === v); return q; };
   return q;
@@ -72,15 +72,22 @@ const d = w.document, $ = (id) => d.getElementById(id);
 const press = (text, box = $("e2e-body")) => { const b = [...box.querySelectorAll("button")].find((x) => x.textContent.includes(text)); b?.click(); return !!b; };
 const enter = async (text) => { const f = $("e2e-body").querySelector("form"); f.querySelector("input").value = text; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await until(() => !$("e2e-body").querySelector("form button[disabled]")); await wait(); };
 const said = () => $("e2e-body").querySelector(".error")?.textContent ?? "";
-const signIn = async () => { authCb("SIGNED_IN", session); await until(() => !$("app").hidden); await wait(150); };
+const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); // as supabase-js does
+  await until(() => !$("app").hidden); await wait(150); };
 
 // --- nobody else sees any of it
 db.allowed = false;
 authCb("INITIAL_SESSION", null); await signIn();
 check("an account that isn't in the trial sees nothing of it", !$("me-e2e") && !$("e2e-sheet"));
 authCb("SIGNED_OUT", null); await wait();
-db.allowed = true; await signIn();
-await until(() => $("me-e2e"));
+db.allowed = true;
+// The first messages can't be read, and by then the keys are there already.
+let fail; db.failing = new Promise((ok) => { fail = () => ok({ data: null, error: { message: "Failed to fetch" } }); });
+authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session));
+await until(() => $("me-e2e")); const early = !!$("me-e2e"); fail();
+const retry = await until(() => $("loading").querySelector("button")); db.failing = null; retry?.click();
+await until(() => !$("app").hidden && $("loading").hidden); await wait(300);
+check("loading again after an error leaves one place for the keys, not two", early && retry && d.querySelectorAll("#me-e2e").length === 1 && d.querySelectorAll("#e2e-sheet").length === 1, `${early} ${!!retry} ${d.querySelectorAll("#me-e2e").length} ${d.querySelectorAll("#e2e-sheet").length}`);
 check("one that is finds it in the account window, before signing out", $("me-e2e")?.nextElementSibling?.id === "me-out" && $("me-e2e").textContent.includes("還沒有鑰匙"), $("me-e2e")?.textContent);
 
 // --- setting up
