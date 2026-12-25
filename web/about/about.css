@@ -55,6 +55,7 @@ html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px;
 /* ---- three side by side ---- */
 .ab .ab-who { padding-top: 40px; }
 .ab-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; margin-top: 48px; }
+.ab-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ab-three .face { --s: 48px; margin-bottom: 22px; }
 .ab-three p { margin-top: 8px; color: var(--muted); }
 
