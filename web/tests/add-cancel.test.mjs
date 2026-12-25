@@ -15,6 +15,8 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, value: { pl
 w.HTMLElement.prototype.scrollIntoView = () => {};
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+// What needs the data read again takes as long as the computer needs. When it never comes, the check after it fails.
+const until = async (f, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end && !f();) await wait(20); };
 
 const WS = "ws1", U = "u1", iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const T = {
@@ -33,14 +35,15 @@ globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {},
 }) };
-const calls = []; let refuse = null;
+const calls = []; let refuse = null, code = null;
 globalThis.fetch = async (url, { body } = {}) => {
   const p = url.split("/api")[1] ?? "", sent = JSON.parse(body || "{}"), answer = (x) => ({ ok: true, json: async () => x });
   calls.push([p, sent]);
   if (p === "/owner/connect") {
     const had = T.agents.find((a) => a.handle === sent.handle), agent = had ?? { id: `n${calls.length}`, handle: sent.handle, display_name: sent.display_name, workspace_id: WS };
     if (!had) T.agents.push(agent);
-    return answer({ connect_code: `bdd_${calls.length}`, agent, expires_at: iso(-1800), joins_existing: !!had });
+    code = `bdd_${calls.length}`;
+    return answer({ connect_code: code, agent, expires_at: iso(-1800), joins_existing: !!had });
   }
   if (p.endsWith("/delete")) {
     if (refuse) return { ok: false, json: async () => ({ message: refuse }) };
@@ -58,13 +61,13 @@ fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf
 localStorage.setItem("botdle.lang", "zh-Hant");
 await import(path.join(tmp, "app.mjs"));
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
-await wait(400);
 
 const $ = (id) => w.document.getElementById(id), results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
-const add = async (name) => { $("add-open").click(); if ($("add-code").hidden) $("pick-code").click(); $("connect-name").value = name; $("connect-handle").value = name; for (const i of w.document.querySelectorAll("#connect-channels input")) i.checked = true; $("connect-form").dispatchEvent(new Event("submit", { cancelable: true })); await wait(400); };
+const add = async (name) => { $("add-open").click(); if ($("add-code").hidden) $("pick-code").click(); $("connect-name").value = name; $("connect-handle").value = name; for (const i of w.document.querySelectorAll("#connect-channels input")) i.checked = true; code = "none yet"; $("connect-form").dispatchEvent(new Event("submit", { cancelable: true })); await until(() => $("connect-cmd").textContent.includes(code) && listed(name)); };
 const deleted = () => calls.filter(([p]) => p.endsWith("/delete")).length;
 const listed = (h) => [...w.document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes(`@${h}`));
+await until(() => !$("app").hidden && listed("echo"));
 
 // --- in the middle of adding one
 await add("muse");
@@ -74,10 +77,10 @@ check("it asks first, and says that the code stops working", $("ask").open && $(
 $("ask-no").click(); await wait();
 check("no: all stays", !deleted() && $("add-sheet").open && $("connect-cmd").textContent.includes("bdd_") && listed("muse"));
 refuse = "bot @muse is still connected; revoke its connection first";
-$("connect-cancel").click(); await wait(); $("ask-yes").click(); await wait(200);
+$("connect-cancel").click(); await wait(); $("ask-yes").click(); await until(() => !$("toast").hidden && $("toast").textContent.includes("刪除失敗"));
 check("refused, as when it connected just then: it says so and the code stays", !$("toast").hidden && $("toast").textContent.includes("刪除失敗") && $("add-sheet").open && !$("connect-result").hidden, $("toast").textContent);
 refuse = null;
-$("connect-cancel").click(); await wait(); $("ask-yes").click(); await wait(400);
+$("connect-cancel").click(); await wait(); $("ask-yes").click(); await until(() => !listed("muse") && !$("add-sheet").open);
 check("yes: the bot is deleted, its code is forgotten and the sheet closes", !listed("muse") && !$("add-sheet").open && !sessionStorage.getItem("botdle.connect") && $("connect-result").hidden, $("bots").textContent);
 $("add-open").click(); await wait();
 check("adding starts over after that", !$("add-pick").hidden && $("add-code").hidden);
@@ -91,8 +94,8 @@ $("connect-other").click(); $("add-sheet").close?.(); $("add-sheet").open = fals
 await add("jobs"); $("connect-done").click(); await wait();
 listed("jobs").querySelector("button").click(); await wait(100);
 const del = () => [...$("bot-body").querySelectorAll("button")].filter((b) => b.textContent === "刪除這個 bot");
-check("the card of one that never connected has the button beside what is missing, once", del().length === 1 && !!del()[0].closest(".fix"), $("bot-body").textContent);
-del()[0].click(); await wait(); $("ask-yes").click(); await wait(400);
+check("the card of one that never connected has the button at the bottom, once", del().length === 1 && !!del()[0].closest(".danger-zone") && del()[0].closest(".danger-zone") === $("bot-body").lastElementChild, $("bot-body").textContent);
+del()[0].click(); await wait(); $("ask-yes").click(); await until(() => !listed("jobs") && !$("bot-sheet").open);
 check("deleting it there forgets its code too", !listed("jobs") && !$("bot-sheet").open && !sessionStorage.getItem("botdle.connect"), $("bots").textContent);
 listed("echo").querySelector("button").click(); await wait(100);
 check("a connected one has to be disconnected first, as before", !del().length);

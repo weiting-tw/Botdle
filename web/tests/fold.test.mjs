@@ -178,7 +178,7 @@ app.renderAll();
 check("open stays open over a render", has("long", "細節 8 行"));
 btn("long").click();
 check("and folds again", !text("long").includes("細節") && w.document.activeElement === btn("long") && btn("long").getAttribute("aria-expanded") === "false");
-li("quoting").querySelector(".quote").click();
+for (const part of ["fold", "go"]) li("quoting").querySelector(`.quote-${part}`).click();
 await wait(50);
 check("going to it from a quote opens it", has("long", "細節 8 行"));
 await app.goTo(T.messages.find((m) => m.id === "why"));
@@ -223,8 +223,9 @@ setLang("en"); await wait(50);
 check("English: button and gap", btn("table").textContent === "Show all" && li("table").querySelector(".gap").textContent.includes("hidden") && btn("long").textContent === "Show less", btn("table").textContent);
 check("English: the line for all bots", sum("three").textContent === "See 3 bots: 3 replied", sum("three")?.textContent);
 
+const quotes = app.S.quotesOpen.size;
 app.signedOut();
-check("signing out forgets what was open", app.S.unfolded.size === 0);
+check("signing out forgets what was open, quotes too", app.S.unfolded.size === 0 && quotes > 0 && app.S.quotesOpen.size === 0, quotes);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

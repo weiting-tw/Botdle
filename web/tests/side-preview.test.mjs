@@ -126,7 +126,7 @@ check("folded channels leave the one that is open", isFolded("channels") && name
 check("the button keeps the focus", focus() === "channels-fold", focus());
 await press($("new-open"));
 check("a channel can still be added, and that doesn't unfold them", $("new-sheet").open && isFolded("channels")); $("new-sheet").close(); await wait();
-check("add is named, and beside its heading", $("new-open").getAttribute("aria-label") === "建立頻道" && $("add-open").title === "新增 bot" && fold("bots").closest(".side-list") === $("add-open").parentElement);
+check("add is named, and beside its heading", $("new-open").getAttribute("aria-label") === "新增頻道" && $("new-open").textContent === "新增頻道" && $("add-open").textContent === "新增 bot" && $("add-open").title === "新增 bot" && fold("bots").closest(".side-list") === $("add-open").parentElement);
 await press(fold("bots"));
 check("both can be folded", localStorage.getItem("botdle.folded") === "channels bots" && !$("bots").children.length);
 await press(fold("bots")); await press(fold("channels"));

@@ -202,9 +202,16 @@ d.getElementById("composer").dispatchEvent(new w.Event("submit", { cancelable: t
 await wait(); await push("messages");
 check("your own message scrolls down to it", li("mine") && fromBottom() === 0, fromBottom());
 sized.forEach((fn) => fn());
+T.messages.find((m) => m.id === "m5").body += " and more".repeat(100);
 T.messages.push({ ...say(), reply_to_id: "m5" });
 await push("messages");
-[...ol.querySelectorAll(".quote")].at(-1).click(); await wait();
+const quoting = T.messages.at(-1).id, before = at(quoting);
+const quote = (part) => li(quoting).querySelector(`.quote-${part}`);
+quote("fold").click(); sized.forEach((fn) => fn());
+check("opening a quote at the bottom leaves it where it was", quote("go") && at(quoting) === before, `${before} -> ${at(quoting)}`);
+quote("fold").click(); await wait();
+check("so does folding it", !quote("go") && at(quoting) === before, `${before} -> ${at(quoting)}`);
+quote("fold").click(); quote("go").click(); await wait();
 sized.forEach((fn) => fn()); // the note came
 check("from the bottom to a message far back: it is on the screen", at("m5") === BOX + 100, `m5 is at ${at("m5")}`);
 y = at("m5"); await arrives();
