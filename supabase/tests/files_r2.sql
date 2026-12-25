@@ -150,7 +150,7 @@ begin
   return right(r::jsonb->>'path', 2);
 end $$;
 create function pg_temp.at(p_n int) returns text language sql as $$ select pg_temp.v('ws') || '/' || pg_temp.v('ch') || '/' || p_n $$;
-create function pg_temp.claim(p_got int) returns text language sql as $$ select j->>'claim' from got where n = p_got $$;
+create function pg_temp.claim(p_got int) returns text language sql as $$ select j->>'claim' from got where n = case p_got when 0 then (select max(n) from got) else p_got end $$;
 create function pg_temp.moved(p_n int, p_got int) returns text language sql as $$
   select pg_temp.hub(format('select public.hub_file_moved(''attachments'', %L, %L, ''supabase'', ''x'', null)', pg_temp.at(p_n), pg_temp.claim(p_got))) $$;
 create function pg_temp.done(p_n int, p_got int, p_problem text) returns text language sql as $$
@@ -180,6 +180,34 @@ select pg_temp.want('its hash comes along, and nothing of R2', (select concat_ws
 select pg_temp.moved(0, 4) as moved, pg_temp.done(0, 4, null) as ended \gset
 delete from private.files where path in (pg_temp.at(1), pg_temp.at(2));
 
+-- Three files, and each round is stopped.
+delete from private.files_problems;
+insert into private.files (bucket, path, mime, size, key_id, created_at, stored_at)
+select 'attachments', pg_temp.at(n), 'image/png', 100, pg_temp.v('k2')::uuid, now() - interval '1 day' + n * interval '1 minute', now() from generate_series(1, 3) n;
+create function pg_temp.stopped(p_rounds int) returns text language plpgsql as $$
+declare r text := '';
+begin
+  for i in 1..p_rounds loop
+    r := r || pg_temp.next();
+    update private.files set moving_at = moving_at - interval '8 minutes' where moving_at is not null;
+  end loop;
+  return r;
+end $$;
+select pg_temp.want('files that rounds are stopped at take turns, three times', pg_temp.stopped(10), '/1/2/3/1/2/3/1/2/3null');
+select pg_temp.want('then each is named', (select count(*)::text from private.files_problems where problem like 'the function was stopped 3 times%'), '3');
+delete from private.files where path in (pg_temp.at(1), pg_temp.at(2), pg_temp.at(3));
+
+-- Many files that can't be made ready, and one that can.
+delete from private.files_problems;
+insert into private.files (bucket, path, mime, size, key_id, created_at, stored_at)
+select 'attachments', pg_temp.v('ws') || '/bad/' || n, 'image/png', 100, pg_temp.v('k1')::uuid, now() - interval '2 days', now() from generate_series(1, 150) n
+union all select 'attachments', pg_temp.at(1), 'image/png', 100, pg_temp.v('k2')::uuid, now(), now();
+select pg_temp.want('no more than 100 bad ones in one call', pg_temp.next(), 'null');
+select pg_temp.want('which are on record', (select count(*)::text from private.files_problems), '100');
+select pg_temp.want('the next call goes on', pg_temp.next(), '/1');
+delete from private.files where path like '%/bad/%' or path = pg_temp.at(1);
+delete from private.files_problems;
+
 -- To R2: a file with no size does not stop the others; a copy under another key is named as the one that is replaced.
 select private.file_key_use(pg_temp.v('k2')::uuid);
 insert into private.files_problems (bucket, path, problem) select bucket, path, 'not of this test' from private.files_left('r2') where path <> pg_temp.at(0);
@@ -189,7 +217,7 @@ update private.files set key_id = pg_temp.v('k2')::uuid, read_from = 'supabase' 
 select pg_temp.want('a file of no size does not stop the others', pg_temp.next('r2'), '/0');
 select pg_temp.want('and is named', (select count(*)::text from private.files_problems where path = pg_temp.at(3)), '1');
 select pg_temp.want('a copy under the same key is not one to delete', (select coalesce(j->>'old', 'none') from got order by n desc limit 1), 'none');
-select pg_temp.done(0, 5, null) as ended \gset
+select pg_temp.done(0, 0, null) as ended \gset
 update private.files set key_id = pg_temp.v('k1')::uuid where path = pg_temp.at(0);
 select pg_temp.want('one that has a copy under the key from before', pg_temp.next('r2'), '/0');
 select pg_temp.want('that copy is, and no other', (select j->>'old' from got order by n desc limit 1), private.file_object(pg_temp.v('k1')::uuid, 'attachments', pg_temp.at(0)));

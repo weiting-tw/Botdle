@@ -118,7 +118,7 @@
 
 1. `select * from private.file_key_new();`，備份（第 9 節步驟 6）。
 2. `select private.file_key_use('<新的 key_id>');` 之後的新檔案用新的，舊檔案照常能開。
-3. `select private.files_move('r2');` 把舊檔案換成新金鑰加密，逐一核對後刪掉舊的密文。
+3. `select private.files_move('r2');` 把舊檔案換成新金鑰加密，逐一核對後刪掉舊的密文。刪不掉時檔案已經換好、照常能開，但舊的密文會留在 R2，不會再試；`files_report()` 通常會列出來。檔案被刪除時會一起刪，除非舊金鑰已經先刪了，那時它也沒有人打得開。
 4. `select * from private.file_key_status();` 舊的那把 `files` 是 0 之後，`select private.file_key_drop('<舊的 key_id>');`。還有檔案要用時會拒絕。
 
 ### 之後接上 🔒 頻道
@@ -207,7 +207,7 @@ SQL 都在 Supabase Dashboard → SQL Editor 執行。不要把金鑰寫進 SQL�
 
 ### 搬舊檔案
 
-9. `select private.files_move('r2');` 之後每分鐘搬一輪，頁面照常使用。59 MB 大約幾分鐘。每個檔案都會從 R2 讀回來、解密，大小和 SHA-256 都和原檔相同才算搬完。一次只搬一個檔案，一輪超過一分鐘時，下一輪會讓它搬完。一輪中途斷掉的話，7 分鐘後自動繼續，斷掉的那個檔案排到最後再試。有問題的檔案會記下原因，然後繼續搬下一個。
+9. `select private.files_move('r2');` 之後每分鐘搬一輪，頁面照常使用。59 MB 大約幾分鐘。每個檔案都會從 R2 讀回來、解密，大小和 SHA-256 都和原檔相同才算搬完。一次只搬一個檔案，一輪超過一分鐘時，下一輪會讓它搬完。一輪中途斷掉的話，7 分鐘後自動繼續，斷掉的那個檔案排到最後再試。有問題的檔案會記下原因，然後繼續搬下一個；連續三輪都在同一個檔案中斷，也算有問題。
 10. `select * from private.files_report();` 看進度。做完時 `left to move to R2` 是 0，也沒有 `problem`。有 `problem` 就再執行一次步驟 9，只會重做沒完成的。
 
 ### 之後再決定

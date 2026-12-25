@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { move } from "./move.ts";
+import { seal } from "./seal.ts";
 
 const FILE = new TextEncoder().encode("a file"), PLACE = { bucket: "attachments", path: "w/c/f" };
 const sealed = (key: string) => ({ object: `${key}/f`, mime: "text/plain", size: FILE.length, key: key.repeat(64) });
@@ -10,8 +11,8 @@ const hash = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const SETTINGS = ["R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"];
 
 // One round with one file. The R2 here is a Map; `steps` is what was done, in order.
-async function round(file: Record<string, unknown>, to: string, o: { answer?: string; original?: Uint8Array; failing?: string; settings?: boolean } = {}) {
-  const steps: string[] = [], r2 = new Map<string, Uint8Array>([["b/f", new Uint8Array(1)], ["c/f", new Uint8Array(1)]]), real = globalThis.fetch;
+async function round(file: Record<string, unknown>, to: string, o: { answer?: string; original?: Uint8Array; failing?: string; settings?: boolean; inR2?: Uint8Array } = {}) {
+  const steps: string[] = [], r2 = new Map<string, Uint8Array>([["b/f", o.inR2 ?? new Uint8Array(1)], ["c/f", new Uint8Array(1)]]), real = globalThis.fetch;
   if (o.settings !== false) SETTINGS.forEach((n) => Deno.env.set(n, n === "R2_ENDPOINT" ? "https://r2.test" : "x"));
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     const name = new URL(url).pathname.slice(3);
@@ -58,6 +59,14 @@ Deno.test("a file that was deleted meanwhile: its new copy is deleted too", asyn
 Deno.test("a file of another size, and an R2 that fails: not moved, nothing deleted, and named", async () => {
   assert.deepEqual((await round({ into: sealed("a"), old: "b/f", size: 9 }, "r2", { original: new Uint8Array(9) })).steps, ["end the original does not have 9 bytes"]);
   assert.deepEqual((await round({ into: sealed("a"), old: "b/f" }, "r2", { failing: "PUT" })).steps, ["PUT a/f", "end R2 PUT: 500"]);
+});
+
+Deno.test("a copy that reads back as another file: not moved, and named", async () => {
+  // It is in Supabase Storage already, of the same size: one that a round was stopped at, say.
+  const inR2 = (await seal([FILE], FILE.length, new Uint8Array(32).fill(0xbb), "attachments/w/c/f"))!;
+  const { steps, done } = await round({ was: sealed("b") }, "supabase", { inR2, original: new TextEncoder().encode("b file") });
+  assert.deepEqual([steps, done.moved], [["end the copy is not the same as the original"], 0]);
+  assert.deepEqual((await round({ was: sealed("b") }, "supabase", { inR2 })).steps, ["moved", "end null"]);
 });
 
 Deno.test("back to an original that is still there: without R2, and only when it is the same file", async () => {

@@ -61,6 +61,7 @@ create table private.files (
   -- also with deleting the copy that was replaced.
   moving_at timestamptz,
   moving uuid,
+  stopped integer not null default 0, -- how many rounds in a row were stopped at it
   primary key (bucket, path)
 );
 create index files_created_at_idx on private.files (created_at);
@@ -466,6 +467,7 @@ declare
   claim uuid;
   f private.files;
   here boolean;
+  bad integer := 0;
 begin
   if not exists (select 1 from vault.decrypted_secrets s
                  where s.name = 'botdle_attachment_sweep_key' and s.decrypted_secret = p_key) then
@@ -484,10 +486,11 @@ begin
   loop
     select l.*, trim(split_part(lower(l.mime), ';', 1)) as type into n from private.files_left(p_to) l
     where not exists (select 1 from private.files_problems x where x.bucket = l.bucket and x.path = l.path)
-    -- Last, one that a round was stopped at: it must not keep the others waiting.
-    order by exists (select 1 from private.files m where m.bucket = l.bucket and m.path = l.path and m.moving_at is not null), l.created_at
+    -- Those that a round was stopped at come last, and take turns: they must not keep the others waiting.
+    order by (select m.moving_at from private.files m where m.bucket = l.bucket and m.path = l.path) nulls first, l.created_at
     limit 1;
-    if n.path is null then
+    -- Not too many bad ones at once: past the time limit of a call none of them would be on record.
+    if n.path is null or bad >= 100 then
       return null;
     end if;
     begin
@@ -496,7 +499,11 @@ begin
         on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size;
       end if;
       claim := gen_random_uuid();
-      update private.files m set moving_at = now(), moving = claim where m.bucket = n.bucket and m.path = n.path returning * into f;
+      update private.files m set moving_at = now(), moving = claim, stopped = case when m.moving_at is null then 0 else m.stopped + 1 end
+      where m.bucket = n.bucket and m.path = n.path returning * into f;
+      if f.stopped >= 3 then
+        raise exception 'the function was stopped % times while it moved this file', f.stopped;
+      end if;
       here := p_to = 'supabase' and f.sha256 is not null
               and exists (select 1 from storage.objects o where o.bucket_id = n.bucket and o.name = n.path);
       return jsonb_build_object('bucket', n.bucket, 'path', n.path, 'mime', n.type, 'size', n.size, 'claim', claim,
@@ -505,6 +512,8 @@ begin
         'old', case when k is not null and f.stored_at is not null and f.key_id <> k then private.file_object(f.key_id, n.bucket, n.path) end,
         'sha256', case when here then f.sha256 end);
     exception when others then
+      bad := bad + 1;
+      update private.files m set moving_at = null, moving = null, stopped = 0 where m.bucket = n.bucket and m.path = n.path;
       insert into private.files_problems (bucket, path, problem) values (n.bucket, n.path, left(sqlerrm, 300))
       on conflict (bucket, path) do update set problem = excluded.problem, at = now();
     end;
@@ -540,7 +549,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  update private.files set moving_at = null, moving = null where bucket = p_bucket and path = p_path and moving = p_claim;
+  update private.files set moving_at = null, moving = null, stopped = 0 where bucket = p_bucket and path = p_path and moving = p_claim;
   if found and p_problem is not null then
     insert into private.files_problems (bucket, path, problem) values (p_bucket, p_path, left(p_problem, 300))
     on conflict (bucket, path) do update set problem = excluded.problem, at = now();
