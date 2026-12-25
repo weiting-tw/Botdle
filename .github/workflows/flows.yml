@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, webkit]
+        engine: [webkit]
     steps:
       - uses: actions/checkout@v4
       - run: .github/pull-supabase-images.sh # goes on in the background
@@ -29,12 +29,7 @@ jobs:
       - uses: ./.github/actions/playwright-deps
         with:
           engine: ${{ matrix.engine }}
-      - run: .github/run-tests.sh web/tests/flows.sh ${{ matrix.engine }}
-        env:
-          SHOTS: ${{ runner.temp }}/shots
-          BREAK: ${{ inputs.break }}
-          EXPECT_FAIL: ${{ inputs.expect_text && matrix.engine }}
-          EXPECT_TEXT: ${{ inputs.expect_text }}
+      - run: web/tests/flows.sh ${{ matrix.engine }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

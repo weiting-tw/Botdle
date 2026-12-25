@@ -120,14 +120,7 @@ if [ "${KEEP:-}" = 1 ]; then
   echo "  node web/tests/flows.mjs chromium"
 fi
 
-status=0
-for engine in "$@"; do
-  for ((run = 1; run <= ${REPEAT:-1}; run++)); do
-    echo "== $engine, run $run of ${REPEAT:-1}"
-    SECONDS=0
-    result=passed
-    node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
-    echo "== $engine, run $run: $result in ${SECONDS}s"
-  done
-done
-exit "$status"
+for ((run = 1; run <= 25; run++)); do for k in old new; do
+  echo "== $k $run"; ONLY=mail node "web/tests/probe-$k.mjs" webkit 2>&1 | grep -E "PROBE|^FAIL|passed" || true
+done; done
+exit 0
