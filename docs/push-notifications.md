@@ -81,7 +81,7 @@ FCM 的好處是有 Supabase 現成範例，還有一個 API 同時送 Android�
 
 - **還是要加到主畫面。** 查過到 iOS 27.3 的 Safari 發行說明和 2026 年的 WebKit 公告，沒有放寬的消息。
 - **manifest 已經可以用。** `web/icons/site.webmanifest` 有 `display: standalone`、`scope` 和 `id`，不用改。
-- **要重新登入一次。** 主畫面 app 的儲存空間[和 Safari 分開](https://developer.apple.com/videos/play/wwdc2023/10120/)。Botdle 已有在 app 裡貼登入連結的做法（`web/phone.js`），可以沿用。
+- **要重新登入一次。** 主畫面 app 的儲存空間[和 Safari 分開](https://developer.apple.com/videos/play/wwdc2023/10120/)。在 app 裡輸入信裡的 6 位數驗證碼就好。
 - **每則推播都要顯示通知。** 不顯示的話，[Safari 會收回權限](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)。所以「頁面開著就不推」要在伺服器判斷，不能送到手機才丟掉。
 - **同一頻道的通知可能不會合併。** `tag` 在 iOS 上[仍有未修的錯誤](https://bugs.webkit.org/show_bug.cgi?id=258922)，所以伺服器也要限制次數。
 - **不能自訂通知聲音**，只能選有聲或無聲。
