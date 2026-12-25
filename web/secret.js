@@ -1,11 +1,13 @@
 // "🔒 頻道" in the account window: making keys, the recovery code, and opening them on another
-// device. app.js loads this only for an account the server lets use it.
+// device; secret-rooms.js adds the channels. app.js loads this only for an account the server lets use it.
 import { t, parts, say } from "./i18n.js?v=103";
 import { Vault } from "./e2e/vault.js?v=103";
+import { roomPages, WHY } from "./secret-rooms.js?v=103";
 
 const RECOVERY = { bad_recovery_code: "e2e.code.form", recovery_failed: "e2e.code.wrong" };
 
-// From app.js: sb, user (id), el, ask, copyChip, openSheet, closeSheet, friendly, toast.
+// From app.js: sb, user (id), el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast,
+// changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around.
 export const openSecret = (app) => new Secret(app).start();
 
 // On the login page: keys that are still here, and a way to take them off this device.
@@ -24,6 +26,7 @@ export async function leftKeys({ el, ask, toast, friendly }) {
 class Secret {
   constructor(app) {
     Object.assign(this, app);
+    this.friendly = (e) => this.why(e) ?? app.friendly(e);
     this.vault = new Vault(app.sb, app.user);
     this.over = false; // signed out: nothing that was still on its way may draw
   }
@@ -31,12 +34,13 @@ class Secret {
     const { el } = this;
     this.row = el("section", { id: "me-e2e", "aria-labelledby": "me-e2e-title" });
     this.body = el("div", { class: "sheet-body", id: "e2e-body" });
+    this.heading = el("h2", { id: "e2e-title" });
     this.sheet = el("dialog", { id: "e2e-sheet", class: "sheet", "aria-labelledby": "e2e-title" },
-      el("div", { class: "sheet-head" }, el("h2", { id: "e2e-title", "data-i18n": "e2e.title" }, t("e2e.title")),
+      el("div", { class: "sheet-head" }, this.heading,
         el("button", { type: "button", class: "icon-btn sheet-close", "data-i18n-label": "close", "aria-label": t("close"), onclick: () => this.closeSheet("e2e-sheet") }, el("span", { class: "i i-x" }))),
       this.body);
     // Closed half way: the code on it is gone, and so are the keys made for it.
-    this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); });
+    this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); this.page = null; });
     document.getElementById("me-out").before(this.row);
     document.body.append(this.sheet);
     await this.reload();
@@ -45,10 +49,12 @@ class Secret {
   async reload() {
     this.failed = null;
     try { await this.vault.load(); } catch (e) { this.failed = e; }
-    if (!this.over) this.drawRow();
+    if (!this.over) { this.drawRow(); this.changed(); }
   }
+  // What a refusal of the encryption says to a person, or null for any other error.
+  why(e) { return e?.name === "E2EError" ? t(WHY[e.code] ?? "e2e.why.other") : e?.name === "StaleError" ? t("e2e.why.tab") : null; }
   stop() { this.over = true; this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
-  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && this.page !== "code") this.show(this.page); } // a code that is shown stays: nothing else has it
+  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "room_compare"].includes(this.page)) this.show(this.page); } // a code that is shown stays: nothing else has it
 
   drawRow() {
     const { el } = this, state = this.failed ? "failed" : this.vault.state;
@@ -62,13 +68,16 @@ class Secret {
   // ---- the pages of the window ----
   show(page, ...more) {
     this.page = page;
+    this.heading.textContent = page.startsWith("room_") ? `🔒 ${this.channelName(this.room)}` : t("e2e.title");
     this.body.replaceChildren(...this[`page_${page}`](...more).filter(Boolean));
     this.body.scrollTop = 0;
   }
   // A form with one box for the code. `then` gets what was typed, and the box is emptied.
-  codeForm(label, yes, then, after = null) {
+  // The other codes, those of channels, have a note of their own and small letters.
+  codeForm(label, yes, then, after = null, other = null) {
     const { el } = this;
-    const box = el("input", { type: "text", required: true, autocomplete: "off", autocapitalize: "characters", autocorrect: "off", spellcheck: "false", "aria-describedby": "e2e-never", placeholder: "XXXX-XXXX-…", class: "e2e-code-box" });
+    const box = el("input", { type: "text", required: true, autocomplete: "off", autocapitalize: other ? "off" : "characters", autocorrect: "off", spellcheck: "false", "aria-describedby": "e2e-never",
+      placeholder: other?.holder ?? "XXXX-XXXX-…", class: `e2e-code-box${other ? "" : " caps"}` });
     const msg = el("p", { class: "error", role: "alert" }), go = el("button", { class: "primary wide" }, yes);
     return el("form", { onsubmit: async (e) => {
       e.preventDefault();
@@ -76,7 +85,7 @@ class Secret {
       try { await then(box.value); box.value = ""; if (!this.over) after?.(); }
       catch (err) { const key = RECOVERY[err.code]; if (!this.over) say(msg, () => key ? t(key) : t("save.failed", { why: this.friendly(err) })); }
       go.disabled = this.busy = false;
-    } }, el("label", { class: "field" }, label, box), this.never(), msg, go);
+    } }, el("label", { class: "field" }, label, box), other?.note ?? this.never(), msg, go);
   }
   never() { return this.el("p", { class: "help", id: "e2e-never" }, t("e2e.never")); }
   protects() {
@@ -88,7 +97,7 @@ class Secret {
     e.target.disabled = true;
     try { this.show("code", await this.vault.begin()); } catch (err) { this.toast(t("save.failed", { why: this.friendly(err) })); e.target.disabled = false; }
   } }, yes); }
-  done(said) { this.drawRow(); this.toast(said); this.show(this.vault.state); }
+  done(said) { this.drawRow(); this.changed(); this.toast(said); this.show(this.vault.state); }
 
   page_new() {
     return [this.el("p", {}, t("e2e.new.lead")), this.protects(), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
@@ -129,7 +138,7 @@ class Secret {
       this.el("ul", { class: "e2e-list" }, ["e2e.renew.check", "e2e.renew.alone", "e2e.renew.old"].map((k) => this.el("li", {}, parts(k)))),
       this.start_(t("e2e.renew.yes"))];
   }
-  back() { return this.el("button", { type: "button", class: "link-btn", onclick: () => this.show(this.vault.state) }, t("e2e.back")); }
+  back(to = this.vault.state) { return this.el("button", { type: "button", class: "link-btn", onclick: () => this.show(to) }, t("e2e.back")); }
 
   // ---- signing out ----
   // False when the person stays. The keys go first: that needs no network, see docs/e2e-encryption.md.
@@ -140,3 +149,4 @@ class Secret {
     return true;
   }
 }
+Object.defineProperties(Secret.prototype, Object.getOwnPropertyDescriptors(roomPages));

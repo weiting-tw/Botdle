@@ -1,11 +1,15 @@
 // One person's keys for 🔒 channels on this device, and what the server keeps of them:
 // the public keys, and backups that only the recovery code opens. Nothing here draws.
 // docs/e2e-encryption.md, section 5 says what happens when and why.
-import { E2EError, createIdentity, createBackup, restoreBackup, fingerprint, safetyNumber, sealState } from "./e2e.js?v=103";
+import { E2EError, createIdentity, createBackup, restoreBackup, fingerprint, safetyNumber } from "./e2e.js?v=103";
 import * as device from "./store.js?v=103";
+import { Rooms } from "./rooms.js?v=103";
+export { refOf } from "./e2e.js?v=103";
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
 const sameKeys = (a, b) => a.enc === b.enc && a.sig === b.sig;
+
+export const numberOf = async (contact) => safetyNumber(await fingerprint(contact));
 
 export class Vault {
   #sb; #user; #identity = null; #current = null; #draft = null;
@@ -16,6 +20,7 @@ export class Vault {
   //   replaced  this device has keys, but the account's were changed elsewhere
   //   ready
   state = "new";
+  rooms = null; // the 🔒 channels, while the keys are here and right
 
   constructor(sb, user) { this.#sb = sb; this.#user = user; }
 
@@ -24,6 +29,7 @@ export class Vault {
     [this.#current = null] = must(await this.#sb.from("e2e_identities").select("id,enc,sig,created_at")
       .eq("user_id", this.#user).is("retired_at", null));
     this.#settle();
+    this.rooms = this.state === "ready" ? await new Rooms(this.#sb, this.#identity).load() : null;
     return this;
   }
   #settle() {
@@ -88,19 +94,17 @@ export class Vault {
   async tryCode(code) { await this.#open(code); }
 
   // 30 digits that others compare, on the phone or face to face.
-  async number() { return safetyNumber(await fingerprint(this.#identity.contact)); }
+  number() { return numberOf(this.#identity.contact); }
 
   // ---- signing out ----
   // Takes the keys off this device, also before other ones come in, and leaves what the
-  // server could lie about, see store.js. Needs no network. The state holds no channels yet: none can be made so far.
+  // server could lie about, see store.js. Needs no network.
   static async leave(user) {
     const identity = await device.loadIdentity(user);
-    if (!identity) return;
-    const state = await sealState(identity, { version: 1, pins: {}, channels: [] });
-    await device.signOut(user, { channels: [], state });
+    if (identity) await device.signOut(user, await Rooms.leaving(user, identity));
   }
   static owners() { return device.identityOwners(); }
-  forgetHere() { this.#identity = this.#draft = null; }
+  forgetHere() { this.#identity = this.#draft = this.rooms = null; }
 }
 
 // Browsers may clear a site's data when the device is full. Asking helps, and promises nothing.
