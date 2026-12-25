@@ -40,13 +40,13 @@ const db = { allowed: true, identities: [], backups: [], sent: [], lose: false }
 const T = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10 }], workspace_members: [{ workspace_id: "ws1", user_id: ME, role: "owner", display_name: "weiting" }] };
 function from(t) {
   let rows = t === "e2e_identities" ? db.identities.filter((i) => !i.retired_at) : t === "e2e_backups" ? db.backups.toReversed() : T[t] ?? [];
-  const q = { then: (ok, no) => t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
+  const q = { then: (ok, no) => t === "e2e_identities" && db.reading ? db.reading.then(() => ({ data: structuredClone(rows), error: null })).then(ok, no) : t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
   for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in", "is"]) q[m] = () => q;
   q.eq = (k, v) => { if (k === "identity_id") rows = rows.filter((r) => r.identity_id === v); return q; };
   return q;
 }
 async function rpc(name, a) {
-  if (name === "e2e_enabled") return { data: db.allowed, error: null };
+  if (name === "e2e_enabled") { const data = db.allowed; await db.asking; return { data, error: null }; }
   if (name !== "e2e_set_identity") return { data: [], error: null };
   db.sent.push(a);
   const now = db.identities.find((i) => !i.retired_at);
@@ -160,6 +160,28 @@ check("keys that were changed elsewhere: it warns, and keeps the old ones", $("e
 authCb("SIGNED_OUT", null); await until(() => $("left-keys"));
 press("刪掉鑰匙", $("left-keys")); await wait(); $("ask-yes").click(); await wait(150);
 check("deleting them from the login page", !kept.keys.size && !$("left-keys"));
+
+// --- someone else signs in, who isn't in the trial: nothing of the last person's keys may be there for them
+const NEXT = { access_token: "jwt2", user: { id: "22222222-2222-4222-8222-222222222222", email: "next@example.com" } };
+T.workspace_members.push({ workspace_id: "ws1", user_id: NEXT.user.id, role: "member", display_name: "next" });
+const next = async () => {
+  authCb("SIGNED_OUT", null); await wait(); db.allowed = false;
+  authCb("SIGNED_IN", NEXT); authCb("INITIAL_SESSION", structuredClone(NEXT));
+  await until(() => !$("app").hidden); await wait(150);
+};
+const theirs = () => [...d.querySelectorAll("#me-e2e, #e2e-sheet")].map((n) => n.id).join(" ");
+db.allowed = true; await signIn(); await until(() => $("me-e2e"));
+const had = theirs(); await next();
+check("the next person finds nothing of the last one's keys", had === "me-e2e e2e-sheet" && !theirs(), `${had} / ${theirs()}`);
+// The last person left while their keys were still loading, and that ends only now.
+for (const [what, at] of [["the server's yes", "asking"], ["their keys", "reading"]]) {
+  authCb("SIGNED_OUT", null); await wait();
+  let go; db[at] = new Promise((ok) => { go = ok; }); db.allowed = true;
+  authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session));
+  await until(() => !$("app").hidden); await wait(150);
+  const held = db[at]; db[at] = null; await next(); go(); await held; await wait(150);
+  check(`... nor when ${what} came only after they had left`, $("me-mail").textContent.includes(NEXT.user.email) && !theirs(), `${$("me-mail").textContent} ${theirs()}`);
+}
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

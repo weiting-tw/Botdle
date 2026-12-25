@@ -21,8 +21,11 @@ for (const [name, text] of [["the subject", subjects[0]], ["the mail", html]])
 
 // What mail programs take out, or fetch from elsewhere. supabase/README.md, "Sign-in mail", says where the list is from.
 check("no picture, style sheet, script, form or class", !/<(img|style|link|script|form|svg|video)\b|\bclass=|url\(/i.test(html));
-check("no address but the sign-in link", !/https?:/.test(html) && [...html.matchAll(/href="([^"]*)"/g)].every((m) => m[1] === "{{ .ConfirmationURL }}"));
-const ALLOWED = ["border-radius", "color", "display", "font-family", "font-size", "font-weight", "line-height", "max-width", "padding", "padding-left", "text-decoration", "width", "word-break", "word-wrap"];
+check("no address but the sign-in link", !/https?:/.test(html) && [...html.matchAll(/href="([^"]*)"/g)].every((m) => m[1] === "{{ .RedirectTo }}#token_hash={{ .TokenHash }}"));
+// ConfirmationURL signs in as soon as it is opened, also by a program that only checks links, and that ends the code too.
+check("the link opens the page and does not sign in by itself", !html.includes("ConfirmationURL"));
+check("the code is there once", html.split("{{ .Token }}").length === 2);
+const ALLOWED = ["border-radius", "color", "display", "font-family", "font-size", "font-weight", "letter-spacing", "line-height", "max-width", "padding", "padding-left", "text-decoration", "width", "word-break", "word-wrap"];
 const used = [...new Set([...html.matchAll(/style="([^"]*)"/g)].flatMap((m) => m[1].split(";").map((d) => d.split(":")[0].trim())))].sort();
 check("only CSS the main mail programs keep", used.length && used.every((p) => ALLOWED.includes(p)), used.filter((p) => !ALLOWED.includes(p)));
 // A colour of ours stands on a ground of ours: a mail program in dark mode changes the rest.
