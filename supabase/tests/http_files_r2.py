@@ -180,6 +180,8 @@ def run(r2):
     stored = lambda k, f, bucket="attachments": r2.object("GET", named(k, f, bucket))
     has = lambda k, f, bucket="attachments": stored(k, f, bucket)[0] == 200
 
+    place = lambda f: "attachments/" + f["path"]
+
     # ---- before a key is in use, and a person's upload ----
     before = send(owner, owner_id, lab, "before.png", "image/png", png(40, 1))
     check("without a key in use a file goes to Supabase Storage, also with the R2 settings", in_storage(before) and noted(before) == "0")
@@ -228,7 +230,6 @@ def run(r2):
     check("no part of the file is in it", not any(words[i:i + 12] in cipher for i in range(0, len(words), 12)) and b"PNG" not in first[:200])
     twin = send(owner, owner_id, lab, "secret.txt", "text/plain", words)
     check("the same file twice looks different", stored(k1, twin)[2][36:] != cipher[36:])
-    place = lambda f: "attachments/" + f["path"]
     mine, theirs = (sql(f"select private.file_key_of('{k1}', '{w}')") for w in (ws, other_ws))
     master = sql(f"select private.file_key_secret('{k1}')")
     out = opened([[cipher, k, p, n] for k, p, n in ((mine, place(memo_new), len(words)), (theirs, place(memo_new), len(words)), (master, place(memo_new), len(words)),
