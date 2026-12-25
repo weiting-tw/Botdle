@@ -106,10 +106,6 @@
 | E11 | 程式裡有發佈公鑰時，自動更新和 `botdle update` 只能換成發佈金鑰簽過、而且比較新的版本，驗不過就不動。安裝指令從 `main` 拿，見第 2 節和 [auto-update.md](auto-update.md) | `_signed_program`、`AutoUpdate`、`update_signed`（`connector/botdle.py`） | `C/test_auto_update.py`「def signed_by_another_key」「def changed_content」「def older_release」「the file stays and nothing is tried」「def update_command_that_installs_nothing」 |
 | E12 | 登出或換人後，上一個人的草稿、檔案、連線碼不留給下一個人，也不能用下一個人的名義送出 | `web/app.js` | `W/signout.test.mjs`「the next person finds their own page and nothing else」「not sent as the next person, not put back in their box」 |
 | E13 | log 和錯誤訊息不能有 token、連線碼或解密後的內容，附在錯誤裡的原始錯誤（`cause`）也算 | `web/e2e/e2e.js`、`connector/botdle_e2e.py`；`drop_error_text`（`M/20261223180000_message_encryption.sql`） | `tests/e2e/test_e2e.py`「def test_refusals_show_no_secret」；`T/routine_wake.sql`「the token must not be in the call log」；`T/message_encryption.sql`「failure text kept」（只測這幾處） |
-| E14 | 🔒 頻道不收明文、檔案、任務、說明和表情；伺服器只把信封原樣存下來 | `messages_e2e`、`not_in_e2e`、`e2e_log_detail`（`M/20261225200000_e2e_channels.sql`） | `T/e2e_channels.sql`「no plain text」「no brief, session or file」「of a failure only the code is kept」 |
-| E15 | 🔒 頻道的訊息只交給安裝在自己電腦、鑰匙在最新名單裡的連線程式；MCP、webhook、內建和舊版的都不行。進過 🔒 頻道的 bot 不能再進一般頻道 | `e2e_computers`、`hub_e2e_key`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「an older connector is not woken」「not MCP」「its bot joins no normal channel」 |
-| E16 | 🔒 頻道的成員只跟著簽過的名單變，每一期只收一份；工作區管理員能移除人，不能把自己或別人加進去 | `e2e_store_grant`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「nobody joins beside the roster」「one roster per epoch」「an admin of the workspace can''t take it over」 |
-| E17 | 試用期間，只有 `private.e2e_people` 裡的帳號能用 🔒 頻道，由資料庫擋 | `e2e_set_identity`、`e2e_create_channel`（同上） | `T/e2e_channels.sql`「nobody else in the workspace」「only who has the trial」 |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 

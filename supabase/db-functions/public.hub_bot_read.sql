@@ -10,8 +10,6 @@ begin
   if not exists (select 1 from public.channel_members m
                  where m.channel_id = p_channel_id and m.agent_id = c.agent_id and m.kind = 'agent') then
     raise exception 'this bot is not in that channel' using errcode = '42501';
-  elsif exists (select 1 from public.channels ch where ch.id = p_channel_id and ch.e2e) then
-    raise exception 'e2e_not_here: this channel is end-to-end encrypted, the server cannot read it' using errcode = '55000';
   end if;
   perform private.channel_not_archived(p_channel_id);
   return (select coalesce(jsonb_agg(jsonb_build_object(

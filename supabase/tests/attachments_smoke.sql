@@ -314,7 +314,7 @@ begin
   reset role;
   checks := checks + 1;
   if has_function_privilege('authenticated', 'public.hub_attachment_slot(text, uuid, bigint, text, text, bigint)', 'execute')
-     or has_function_privilege('anon', 'public.hub_send_message(text, uuid, text, text, bigint, text, jsonb, jsonb)', 'execute')
+     or has_function_privilege('anon', 'public.hub_send_message(text, uuid, text, text, bigint, text, jsonb)', 'execute')
      or has_function_privilege('anon', 'public.attachment_slot_for_me(uuid, text, text, bigint)', 'execute')
      or has_function_privilege('authenticated', 'public.hub_bot_attachment(text, text)', 'execute')
      or has_function_privilege('authenticated', 'public.hub_message_attachments(uuid[])', 'execute')
