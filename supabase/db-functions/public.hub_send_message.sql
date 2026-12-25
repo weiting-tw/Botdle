@@ -56,8 +56,8 @@ begin
   end if;
 
   -- The computer that signed it is the one that sends it: the trigger only knows the connector.
-  if p_e2e is not null and not private.e2e_may_hand(ch_id, p_token) then
-    raise exception 'e2e_sender: this computer is not in the channel''s roster' using errcode = '42501';
+  if p_e2e is not null and not private.e2e_may_send(ch_id, p_token, p_e2e) then
+    raise exception 'e2e_sender: this computer is not in the channel''s roster, or another one signed it' using errcode = '42501';
   end if;
 
   if p_idempotency_key is not null then
