@@ -4639,10 +4639,10 @@ async function loadWs() {
   } catch (err) { if ($("ws-sheet").open) $("ws-body").replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
 }
 const nameOf = (id) => id === S.session.user.id ? personName(id) : person(id)?.display_name ?? S.ws.names.find((x) => x.user_id === id)?.name ?? t("member");
-const channelPicks = (who, on, change) => el("div", { class: "picks" }, S.channels.map((c) => {
+const channelPicks = (who, channels, on, change) => el("div", { class: "picks" }, channels.map((c) => {
   const inp = el("input", { type: "checkbox", id: `see-${who}-${c.id}`, value: c.id, checked: on(c) }); // the id: the keyboard stays on it
   if (change) inp.addEventListener("change", () => change(inp));
-  return el("label", {}, inp, el("span", {}, `# ${c.name}`));
+  return el("label", {}, inp, el("span", {}, `# ${c.name}${c.archived_at ? ` · ${t("archived.pill")}` : ""}`));
 }));
 const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
 function renderWs() {
@@ -4704,7 +4704,9 @@ function memberActs(p, name) {
     } }, t(to === "admin" ? "people.admin" : "people.member")));
   }
   if (p.role === "member") {
-    const box = el("fieldset", {}, el("legend", {}, t("people.channels")), channelPicks(p.user_id, (c) => S.ws.inChannels.some((m) => m.user_id === p.user_id && m.channel_id === c.id),
+    const sees = (c) => S.ws.inChannels.some((m) => m.user_id === p.user_id && m.channel_id === c.id);
+    // An archived one is still read by who is in it, so that can be ended here too.
+    const box = el("fieldset", {}, el("legend", {}, t("people.channels")), channelPicks(p.user_id, [...S.channels, ...S.archived.filter(sees)], sees,
       (inp) => { box.disabled = true; wsChange(() => seeChannel(p.user_id, inp.value, inp.checked), () => t("people.channels.saved", { name })); }));
     acts.unshift(box);
   } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
@@ -4734,7 +4736,7 @@ const inviteUrl = (token) => `${location.origin}${location.pathname}#invite=${to
 function linkSection() {
   const role = el("select", { id: "link-role" }, el("option", { value: "member" }, roleName("member")), el("option", { value: "admin" }, roleName("admin")));
   const uses = el("input", { type: "number", id: "link-uses", min: 1, max: 100, value: 1, required: true, inputmode: "numeric" }), days = el("input", { type: "number", id: "link-days", min: 1, max: 30, value: 7, required: true, inputmode: "numeric" });
-  const which = el("fieldset", {}, el("legend", {}, t("link.channels")), channelPicks("link", (c) => c.id === S.channelId));
+  const which = el("fieldset", {}, el("legend", {}, t("link.channels")), channelPicks("link", S.channels, (c) => c.id === S.channelId));
   const all = el("p", { class: "help", hidden: true }, t("people.channels.all"));
   role.onchange = () => { which.hidden = role.value === "admin"; all.hidden = !which.hidden; };
   const msg = el("p", { class: "error", role: "alert" }), make = el("button", { class: "primary" }, t("link.make"));

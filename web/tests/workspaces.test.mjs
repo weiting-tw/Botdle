@@ -340,6 +340,16 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
   check("... the code comes along, and the form says which workspace", await until(() => T.pages === 2 && !T.$("pair-review").hidden) && /Ben's place/.test(T.$("pair-info").textContent), T.$("pair-info").textContent);
 }
 {
+  const B = world({ benIn: { channels: ["c1", "c2"] } }), at = new Date().toISOString();
+  B.channels[1].archived_at = at; B.channels.push({ id: "c3", workspace_id: "wa", name: "attic", archived_at: at });
+  const T = tab(B, { session: ANN }); await T.at("from the lab"); T.$("ws-open").click(); await until(() => T.$("link-form"));
+  check("an archived channel a member is in: shown as archived, so that it can be taken away; no other one, and none for a link",
+    T.$("see-u-ben-c2")?.checked && /Archived/.test(T.$("see-u-ben-c2").closest("label").textContent) && !T.$("see-u-ben-c3") && !T.$("see-link-c2"), T.$("ws-people").textContent);
+  let sets; T.hub["/owner/members/u-ben/channels"] = (b) => { sets = b.channel_ids; return {}; };
+  const box = T.$("see-u-ben-c2"); if (box) { box.checked = false; box.dispatchEvent(new T.w.Event("change")); }
+  check("... unticked, it is taken from them", await until(() => sets) && sets.join() === "c1", sets);
+}
+{
   const B = world({ benIn: {} }), T = tab(B, { session: ANN }); await T.at("from the lab");
   B.links = [{ id: "i1", role: "member", max_uses: 1, uses: 0, created_by: "u-ann", expires_at: new Date().toISOString(), status: "open", channels: [{ id: "c1", name: "general" }] }];
   T.$("ws-open").click(); await until(() => T.$("link-form"));
