@@ -459,6 +459,29 @@ def restart():
           and w.state(eid) == "replied", w.logs[-4:])
 
 
+def package_gone():
+    """The encryption package can't be loaded and can't be fetched again."""
+    w, other = World("gone"), World("gone-too", trusted=False)      # in a 🔒 channel, and in none
+    eid, plain = w.post(w.write(SECRET)), other.st.post_human("普通訊息")
+    was = {k: getattr(botdle, k) for k in ("e2e_path", "install_e2e", "e2e_module")}
+
+    def no(*_):
+        raise OSError("no such package")
+    botdle.e2e_path, botdle.install_e2e, botdle.e2e_module = (lambda *_: ""), no, no
+    try:
+        c = w.run()
+        other.run()
+    finally:
+        for k, f in was.items():
+            setattr(botdle, k, f)
+    check("the package can't be loaded: the sealed message is refused, and nobody is answered in the clear",
+          w.state(eid) == "failed" and w.reason(eid) == "no_keys" and not w.seen and not w.st.messages, (w.state(eid), w.reason(eid), w.st.messages))
+    check("nor is anything of it in the clear", not leaks(w, SECRET), leaks(w, SECRET))
+    check("it says so, and that it tries again", any("一小時後再試" in x for x in w.logs), w.logs)
+    check("and it doesn't tell the hub that it can do it", "e2e" not in c._hello()["capabilities"])
+    check("a bot in ordinary channels goes on", other.state(plain) == "replied", (other.state(plain), other.logs[-3:]))
+
+
 def broken():
     w = World("broken", trusted=False)
     eid = w.post(w.write("嗨"))
@@ -528,7 +551,7 @@ def main():
     (site / "keyring.py").write_text("import cryptography\n")
     packed()
     commands()
-    for part in (talk, failures, stops, limits, restart, broken, by_hand, claude):
+    for part in (talk, failures, stops, limits, restart, package_gone, broken, by_hand, claude):
         part()
     print(f"\n{OK} passed, {FAIL} failed")
     return 1 if FAIL else 0
