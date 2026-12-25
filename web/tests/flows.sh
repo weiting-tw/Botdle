@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The flow tests of the web page (flows.mjs) in real browsers, against a Supabase stack of their own:
+# The flow tests of the web page (flows.mjs), and those of its move to another address (move.mjs), in real browsers,
+# against a Supabase stack of their own:
 #
 #   web/tests/flows.sh                chromium and webkit
 #   web/tests/flows.sh webkit         one of them
@@ -66,9 +67,14 @@ enabled = false
 [edge_runtime]
 inspector_port = $inspector
 [auth]
-site_url = "http://127.0.0.1:3000/Botdle/"
+# Where move.mjs has the new address. flows.mjs names its own in every request.
+site_url = "http://127.0.0.1:25430/"
 # The page is served on a port that is picked at run time.
 additional_redirect_urls = ["http://127.0.0.1:*/Botdle/**"]
+[auth.oauth_server]
+enabled = true
+authorization_url_path = "/oauth/consent/"
+allow_dynamic_registration = true
 # A run signs in many times from one address.
 [auth.rate_limit]
 email_sent = 1000
@@ -111,6 +117,7 @@ if [ "${KEEP:-}" = 1 ]; then
   echo "To run the test by hand:"
   for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL; do echo "  export $name='${!name}'"; done
   echo "  node web/tests/flows.mjs chromium"
+  echo "  node web/tests/move.mjs chromium"
 fi
 
 status=0
@@ -121,6 +128,11 @@ for engine in "$@"; do
     result=passed
     node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
     echo "== $engine, run $run: $result in ${SECONDS}s"
+    [ -z "${BREAK:-}" ] || continue # a fault in a page of flows.mjs
+    SECONDS=0
+    result=passed
+    node web/tests/move.mjs "$engine" || { result=failed; status=1; }
+    echo "== $engine, run $run, the move: $result in ${SECONDS}s"
   done
 done
 exit "$status"

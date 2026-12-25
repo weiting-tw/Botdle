@@ -163,8 +163,8 @@ async function publish(siteUrl, remote) {
     git(["checkout-index", "-a", `--prefix=${tmp}/web/`], { env: index("main") });
     if (sites) {
       git(["read-tree", `${main}:scripts/moved`], { env: index("moved") });
-      git(["checkout-index", "-a", `--prefix=${tmp}/moved/`], { env: index("moved") });
-      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, path.join(tmp, "moved"));
+      git(["checkout-index", "-a", `--prefix=${tmp}/templates/`], { env: index("moved") });
+      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, path.join(tmp, "templates"));
     } else build(path.join(tmp, "web"), built, String(version));
     const files = list(built).filter((f) => !["_headers", "_redirects", "wrangler.jsonc", ".assetsignore", ".nojekyll"].includes(f));
 
