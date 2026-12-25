@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><pre id="o">...</pre><script>
+(async()=>{const h="https://weiting-tw.github.io/Botdle/",g=async(p)=>(await fetch(h+p,{cache:"no-cache"})).text();const out=[];
+for(const p of ["","oauth/consent/","about/"])out.push((p||"index")+": "+[...new Set((await g(p)).match(/\?v=\d+/g))].join(" "));
+for(const p of ["app.js","phone.js","i18n.js","locales/zh-Hant.js"])out.push(p+": "+/botdle:reload|update\.wait/.test(await g(p+"?v=103"))+" "+[...new Set((await g(p+"?v=103")).match(/\?v=\d{3}/g)??[])].join(" "));
+document.getElementById("o").textContent=out.join("\n")})()</script>
