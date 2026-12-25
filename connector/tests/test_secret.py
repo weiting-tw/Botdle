@@ -169,7 +169,8 @@ def commands():
     st.token, st.agent = "tok", {"id": str(uuid.uuid4()), "handle": "helper", "display_name": "Helper"}
     botdle.save_profile("helper", {"hub": url, "token": "tok", "agent": st.agent, "capabilities": ["chat"]})
     home = Path(ENV["BOTDLE_E2E_HOME"])
-    if not home.exists():
+    fresh = not home.exists()
+    if fresh:
         code, out = cli("key")
         check("key: asks before it installs anything", code == 1 and "--yes" in out and not home.exists() and not st.e2e_key, out)
         code, out = cli("key", "--yes", env={"PIP_INDEX_URL": "http://127.0.0.1:9/", "PIP_RETRIES": "0"})
@@ -189,6 +190,10 @@ def commands():
     was = st.e2e_key
     code, out = cli("key")
     check("key: a second time shows the same one", code == 0 and st.e2e_key == was and number[1] in out, out)
+    if fresh:
+        next(home.iterdir()).rename(home / "older")
+        code, out = cli("status", "--profile", "helper")
+        check("a package that is gone, as after an update of Python, is fetched again", code == 0 and number[1] in out, out)
     st.key_error = (403, "e2e_off: not open to this bot's owner yet")
     code, out = cli("key")
     check("key: not open to this owner", code == 1 and "還沒有開放" in out, out)
@@ -516,6 +521,11 @@ def main():
         print("SKIP the encryption package needs Python 3.9.2")
         return 0
     subprocess.run([sys.executable, "-m", "venv", str(TMP / "py")], check=True)
+    # The system has an older cryptography, and a keyring that loads it and can't be used.
+    site = next((TMP / "py" / "lib").glob("python*/site-packages"))
+    (site / "cryptography").mkdir()
+    (site / "cryptography" / "__init__.py").write_text("__version__ = '3.4'\n")
+    (site / "keyring.py").write_text("import cryptography\n")
     packed()
     commands()
     for part in (talk, failures, stops, limits, restart, broken, by_hand, claude):

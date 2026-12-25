@@ -1293,19 +1293,30 @@ def _e2e_folder() -> Path:
     return E2E_HOME / f"{sys.implementation.cache_tag}-{platform.machine() or 'any'}-{tag}"
 
 
-def e2e_path() -> None:
-    """Have `cryptography` come from there. Early: keyring may load another copy first."""
-    if E2E_HOME.is_dir():
-        folder = _e2e_folder()
-        if folder.is_dir() and str(folder) not in sys.path:
-            sys.path.insert(0, str(folder))
+def e2e_path(profile: Optional[str] = None) -> bool:
+    """Have `cryptography` come from there and from nowhere else; whether it is there. main()
+    calls this first: keyring can load the system's copy, and a process keeps the one it has.
+    For a `profile` with keys it is fetched when it is gone, as after an update."""
+    if profile and (CONFIG_DIR / f"{profile}.e2e-key.json").exists() and not _e2e_folder().is_dir():
+        print("🔒 頻道要的加密套件不在，重新安裝", file=sys.stderr)
+        try:
+            install_e2e()
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"安裝沒有成功，一般頻道照常使用：{str(e)[-300:]}", file=sys.stderr)
+    if not E2E_HOME.is_dir():
+        return False
+    folder = _e2e_folder()
+    if folder.is_dir() and str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+    return folder.is_dir()
 
 
 def e2e_module():
     """connector/botdle_e2e.py as a module. ImportError when its package isn't here."""
     name = "_botdle_e2e"
     if name not in sys.modules:
-        e2e_path()
+        if not e2e_path():
+            raise ImportError("cryptography is not installed for Botdle")
         module = sys.modules[name] = types.ModuleType(name)
         try:
             exec(compile(e2e_file("botdle_e2e.py"), "botdle_e2e.py", "exec"), module.__dict__)
@@ -1419,8 +1430,7 @@ class Secret:
         _write_private(self.keys_path, data)
 
     def refresh(self) -> bool:
-        """Load the keys if there are any and they aren't loaded. Whether the bot can use 🔒 channels.
-        The packages are fetched again when they are gone, as after an update of Python."""
+        """Load the keys if there are any and they aren't loaded. Whether the bot can use 🔒 channels."""
         try:
             made = self.keys_path.stat().st_mtime_ns
         except OSError:
@@ -1430,12 +1440,9 @@ class Secret:
             return self.me is not None
         self.me, self.loaded, self.retry_at, self.told = None, made, time.monotonic() + 3600, False
         try:
-            try:
-                self.module = e2e_module()
-            except ImportError:
-                self.log("🔒 頻道要的加密套件不在，重新安裝")
-                install_e2e()
-                self.module = e2e_module()
+            if not e2e_path():
+                install_e2e()           # main() has tried and failed, an hour ago or longer
+            self.module = e2e_module()
             keys = self.saved_keys()
             self.me = self.module.import_identity(keys["id"], "bot", keys["device"], keys["secret"])
         except Exception as e:          # ordinary channels go on without
@@ -3282,11 +3289,8 @@ def _hub_why(e: HubError) -> str:
 def cmd_key(a):
     """Make this bot's keys for 🔒 channels, on this computer, and show the digits to compare."""
     a.profile = _my_profile(a)
-    prof = load_profile(a.profile)
-    c = _listener(a)
-    s = c.secret
     try:
-        e2e_module()
+        e2e_module()                    # before load_profile: see e2e_path
     except ImportError:
         print(f"🔒 頻道要多裝一個加密套件 cryptography，約 30 MB，只放在 {E2E_HOME}，"
               "不會動到電腦上的其他程式。版本和雜湊都寫在這個程式裡。")
@@ -3303,6 +3307,9 @@ def cmd_key(a):
             elif sys.platform == "linux":
                 print("Debian 和 Ubuntu 可能要先執行：sudo apt install python3-venv")
             return 1
+    prof = load_profile(a.profile)
+    c = _listener(a)
+    s = c.secret
     s.module = e2e_module()
     try:
         keys = s.saved_keys()
@@ -3741,7 +3748,7 @@ def main(argv=None):
     pf.set_defaults(fn=cmd_forget)
 
     a = p.parse_args(argv)
-    e2e_path()
+    e2e_path(getattr(a, "profile", None))
     return a.fn(a)
 
 
