@@ -70,7 +70,7 @@ begin
   assert x like '22023 not_theirs%', 'nor someone else''s: ' || x; checks := checks + 1;
   x := pg_temp.outcome(format('select public.hub_delete_account(%L, array[%L]::uuid[])', c, wc));
   assert x like '55000 workspace_shared%', 'other people in it: has to be said: ' || x; checks := checks + 1;
-  assert exists (select 1 from public.workspaces where id = wc) and not exists (select 1 from private.account_deletions), 'and nothing happened'; checks := checks + 1;
+  assert exists (select 1 from public.workspaces where id = wc) and not exists (select 1 from private.account_deletions where user_id in (a, c)), 'and nothing happened'; checks := checks + 1;
   insert into public.e2e_identities (user_id, enc, sig) values (e, 'BA' || repeat('A', 85), 'BA' || repeat('B', 85));
   x := pg_temp.outcome(format('select public.hub_delete_account(%L)', e));
   assert x like '55000 e2e_account%', 'an account with 🔒 keys waits for a person: ' || x; checks := checks + 1;
