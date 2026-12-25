@@ -1534,6 +1534,40 @@ async function sideBar(b, where) {
     const left = t.side.bottom - (t.bots?.bottom ?? NaN);
     say(`many ${much}, few ${little}: the many scroll and take the rest of the side bar`, !!big && big.high > big.room && gap >= -1 && gap <= 20 && left >= -1 && left <= 20 && t.heads.every((h) => h.shown), { gap, left, ...t });
   }
+
+  // What "More" opens gives way to the lists: it scrolls by itself where there is no room for all of it.
+  const { width, height } = page.viewportSize();
+  const more = () => page.evaluate(() => {
+    const n = document.getElementById("more"), v = n.getBoundingClientRect(), last = [...n.children].filter((x) => !x.hidden).at(-1).getBoundingClientRect();
+    const view = document.getElementById("channels-rows").getBoundingClientRect(), whole = (r, o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+    return { shown: !n.hidden, high: n.scrollHeight, room: n.clientHeight, last: whole(last, v), side: document.getElementById("side-scroll").scrollTop,
+      channels: [...document.querySelectorAll("#channels li")].filter((li) => whole(li.getBoundingClientRect(), view)).length };
+  });
+  const layout = (s) => JSON.stringify([s.heads, s.channels.height, s.bots.height]);
+  // With every row that can stand under the lists, so also the one to install it.
+  await show(many.channels, many.agents);
+  await page.evaluate(() => { document.querySelector("#sidebar .install").hidden = false; });
+  for (const high of [height, phone ? 667 : 720, 600]) {
+    const at = `More opened, ${high} high`;
+    await page.setViewportSize({ width, height: high });
+    await page.evaluate(() => { for (const id of ["channels-rows", "side-scroll"]) document.getElementById(id).scrollTop = 0; });
+    const closed = await sideNow(page);
+    await $("#more-fold").click();
+    const t = await sideNow(page), m = await more();
+    say(`${at}: the headings and each + stay in sight, and nothing had to be scrolled`, m.shown && m.side === 0 && t.heads.every((h) => h.shown), { m, heads: t.heads });
+    const least = high > 600 ? 2 : 1; // that low, even closed there is no room for two
+    say(`${at}: so do the first channels, ${least} or more`, m.channels >= least, m);
+    await $("#more").evaluate((n) => { n.scrollTop = n.scrollHeight; });
+    say(`${at}: the last row under it can be reached`, (await more()).last && await $("#look-open").evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), await more());
+    await $("#more-fold").click();
+    const after = await sideNow(page);
+    say(`${at}: closed again, all is where it was`, layout(after) === layout(closed), { closed, after });
+  }
+  await page.setViewportSize({ width, height });
+  await show(few.channels, few.agents);
+  await $("#more-fold").click();
+  const all = await more();
+  say("More opened, few of both: all of it shows, without scrolling", all.high <= all.room + 1 && all.last, all);
 }
 await Promise.all([part("side bar, desktop", {}, (b) => sideBar(b, "desktop")), part("side bar, phone", PHONE, (b) => sideBar(b, "phone"))]);
 
