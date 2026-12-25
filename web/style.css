@@ -189,7 +189,8 @@ legend { font-size: 14px; font-weight: 550; padding: 0; margin-bottom: 8px; }
 .picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .picks label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 .picks .face { --s: 28px; } #new-channel-bots { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; } #new-channel-bots label { min-height: 52px; gap: 10px; padding: 4px 10px; font-size: 15px; } #new-channel-bots label > :last-child { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
-.picks + .help { margin-top: 8px; }
+.picks + .help { margin-top: 8px; } .picks > .help { flex-basis: 100%; }
+.picks label:has(:disabled) { color: var(--muted); cursor: default; }
 .picks label:has(:checked) { background: var(--accent-soft); border-color: var(--accent); }
 .picks label:has(:focus-visible) { outline: 2px solid var(--accent); }
 pre { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; background: var(--mist); padding: 12px 14px; border-radius: 12px; font: 13px/1.6 ui-monospace, "Roboto Mono", Menlo, "Noto Sans TC", monospace; margin: 0; }
@@ -206,6 +207,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.paused { flex: none; background: var(--warn-soft); color: var(--warn); font-size: 12px; white-space: nowrap; }
 
 /* The language picker: quiet, at the end of the sign-in card and on the about page. */
 .lang { display: flex; align-items: center; justify-self: start; max-width: 100%; color: var(--muted); }
@@ -375,6 +377,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .bot .bot-sub { display: block; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot .bot-sub.bad { color: var(--bad); } .bot .bot-sub.warn { color: var(--warn); }
 #bots .off .bot-head b { color: var(--on-sidebar-muted); font-weight: 450; }
+#channels .cname + .pill { margin-left: auto; } #sidebar .pill.paused { color: var(--warn); }
 #sidebar .pill { background: var(--sidebar-hover); color: var(--on-sidebar-muted); font-size: 12px; flex: none; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-sidebar-muted); font-size: 14px; }
 #side-scroll .side-add { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; margin: 0 9px 0 1px; padding: 0; color: var(--on-sidebar); border-radius: 8px; }
@@ -424,6 +427,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 760px) { #update-note p { flex-basis: 100%; } }
 @media (max-height: 400px) { #update-note { margin-block: 4px; padding-block: 8px; } #update-news { display: none; } } /* a small phone with its keyboard up: the text box has to fit */
 #archived-note { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--mist); color: var(--muted); }
+#paused-note { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; min-height: 44px; padding: 4px 20px; font-size: 14px; color: var(--warn); background: var(--warn-soft); }
+#paused-note[hidden] { display: none; } #paused-note button { min-height: 44px; }
 #messages { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) 24px; overscroll-behavior: contain; }
 #messages > li { margin-top: 22px; }
 #messages > li.cont { margin-top: 8px; }
@@ -678,7 +683,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #mention-chips .face { --s: 20px; }
 #mention-chips .all-chip { padding: 0 12px; }
 @media (pointer: coarse) { #mention-chips button { min-height: 40px; } #mention-chips .face { --s: 24px; } }
-#all-note { padding: 0 8px 8px; }
+#all-note { padding: 0 8px 8px; } #all-note.warn { color: var(--warn); }
 #reply-to { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding-left: 14px; border-radius: var(--r); background: var(--mist); color: var(--muted); font-size: 14px; line-height: 1.4; }
 #reply-to > div { flex: 1; min-width: 0; padding: 6px 0; }
 #reply-to b, #reply-to span:not(.i) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -88,7 +88,7 @@ export const roomPages = {
     return [line(el, "e2e.add.lead"), list];
   },
   async candidates(id) {
-    const { sb } = this, { workspace, agents, people } = this.around();
+    const { sb } = this, { workspace, agents, people, paused } = this.around(), stop = paused(id);
     const [persons, bots] = await Promise.all([
       sb.from("e2e_identities").select("user_id,enc,sig").is("retired_at", null),
       sb.from("e2e_bot_keys").select("agent_id,device,enc,sig").eq("workspace_id", workspace).is("retired_at", null)]);
@@ -97,10 +97,11 @@ export const roomPages = {
     const can = [
       ...persons.data.filter((p) => people.some((x) => x.user_id === p.user_id)).map((p) => ({ id: p.user_id, kind: "person", device: null, enc: p.enc, sig: p.sig })),
       ...bots.data.filter((b) => agents.some((a) => a.id === b.agent_id)).map((b) => ({ id: b.agent_id, kind: "bot", device: b.device, enc: b.enc, sig: b.sig }))].filter((m) => !inside(m));
+    const waits = stop ? can.filter((m) => m.kind === "bot") : []; // no new bot in a paused channel
     const known = (who) => can.some((m) => m.id === who) || here.some((m) => m.id === who);
     const cannot = [...people.filter((p) => !known(p.user_id)).map((p) => [{ id: p.user_id, kind: "person" }, "e2e.add.nokeys"]),
       ...agents.filter((a) => !known(a.id)).map((a) => [{ id: a.id, kind: "bot" }, this.byConnector(a) ? "e2e.add.oldconnector" : "e2e.add.mcp"])];
-    return { can, cannot };
+    return { can: can.filter((m) => !waits.includes(m)), cannot: [...waits.map((m) => [{ id: m.id, kind: "bot" }, "err.channel.paused"]), ...cannot] };
   },
   // The 30 digits, compared outside Botdle: the server could have handed out another key.
   page_room_compare(m) {
