@@ -60,15 +60,19 @@
     <nav id="side-scroll">
       <div class="side-list">
         <h2><button id="channels-fold" type="button" class="fold" aria-expanded="true" aria-controls="channels"><span data-i18n="side.channels"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
-        <button id="new-open" type="button" class="side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="new.title"></span></button>
+        <button id="new-open" type="button" class="side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus" aria-hidden="true"></span></button>
       </div>
-      <ul id="channels"></ul>
-      <button id="archived-open" type="button" aria-haspopup="dialog" hidden><span class="i i-archive" aria-hidden="true"></span><span></span></button>
+      <div id="channels-rows" class="side-rows">
+        <ul id="channels"></ul>
+        <button id="archived-open" type="button" aria-haspopup="dialog" hidden><span class="i i-archive" aria-hidden="true"></span><span></span></button>
+      </div>
       <div class="side-list">
         <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
-        <button id="add-open" type="button" class="side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="add.title"></span></button>
+        <button id="add-open" type="button" class="side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus" aria-hidden="true"></span></button>
       </div>
-      <ul id="bots"></ul>
+      <div id="bots-rows" class="side-rows">
+        <ul id="bots"></ul>
+      </div>
     </nav>
     <button id="ws-open" type="button" class="side-tool" aria-haspopup="dialog"><span class="i i-people" aria-hidden="true"></span><span data-i18n="ws.title"></span></button>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>

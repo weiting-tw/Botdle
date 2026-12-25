@@ -169,6 +169,8 @@ const esc = key("Escape");
 check("Esc closes it, gives the focus back, and is used up", $("channel-menu").hidden && d.activeElement === button() && esc.defaultPrevented && button().getAttribute("aria-expanded") === "false");
 await more("c-dev"); $("messages").dispatchEvent(new w.Event("pointerdown", { bubbles: true }));
 check("pressing elsewhere closes it", $("channel-menu").hidden);
+await more("c-dev"); $("channels-rows").dispatchEvent(new w.Event("scroll")); // as in a browser, it does not bubble
+check("so does scrolling the channels", $("channel-menu").hidden);
 await more("c-dev"); await more("c-dev");
 check("so does its own button", $("channel-menu").hidden);
 await more("c-dev"); await more("c-mine");

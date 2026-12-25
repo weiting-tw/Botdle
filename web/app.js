@@ -530,12 +530,21 @@ function renderChannels() {
   if (here) shelf.setAttribute("aria-current", "true"); else shelf.removeAttribute("aria-current");
   shelf.lastElementChild.textContent = t("archived.row", { n: S.archived.length });
   keepChannelMenu();
-  const li = created && !created.shown && rows.find((x) => x.classList.contains("arriving"));
-  if (!li) return;
-  created.shown = true; // once: a long list is brought to the new row
-  const box = $("side-scroll"), row = li.getBoundingClientRect(), view = box.getBoundingClientRect();
-  if (row.top < view.top || row.top + 48 > view.bottom) box.scrollTop += row.top - view.top - view.height / 2;
 }
+// A long list is brought to the row just made, and to the channel that was opened: each once, then it is the person's to
+// scroll. After all of the side bar is drawn, as the bots take from the height of the channels.
+function showRow() {
+  const box = $("channels-rows"), view = box.getBoundingClientRect(), made = created && !created.shown && box.querySelector(".arriving");
+  const li = made || (showRow.at !== S.channelId && box.querySelector("li.active"));
+  if (made) created.shown = true;
+  if (!li || !view.height) return; // the side bar is put away: when it is back
+  showRow.at = S.channelId;
+  const row = li.getBoundingClientRect(), above = row.top - view.top, below = row.top + 48 - view.bottom;
+  if (above < 0 || below > 0) box.scrollTop += made ? above - view.height / 2 : above < 0 ? above : below;
+  showRow.top = box.scrollTop;
+}
+// The plan is read later, "More" opens, a phone is turned: the list got lower, and the row stays in sight unless the person scrolled.
+if (window.ResizeObserver) new ResizeObserver(() => { if (S.session && $("channels-rows").scrollTop === showRow.top) { showRow.at = null; showRow(); } }).observe($("channels-rows"));
 // ---- pausing, archiving and deleting a channel ----
 // They stand together, in the menu of a channel's row and at the top of its
 // settings, each with the sentence that tells it apart ("option.<id>.what"); the
@@ -3146,7 +3155,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -5133,7 +5142,7 @@ $("messages").addEventListener("scroll", () => { if (emojiFor) closeEmoji(); }, 
 window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
-$("side-scroll").addEventListener("scroll", () => closeChannelMenu(), { passive: true });
+$("side-scroll").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
 $("archived-open").addEventListener("click", () => { renderArchived(); openSheet("archived-sheet"); });
 $("delete-form").addEventListener("submit", deleteChannel);
 $("delete-name").addEventListener("input", renderDelete);
