@@ -126,8 +126,12 @@ async function mailLink({ page, $, email }) {
   if (!mail) throw new Error(`no mail for ${email}: ${await $("#login-msg").innerText()}`);
   seenMail.add(mail.ID);
   const { HTML, Text } = await (await fetch(`${mailpit}/api/v1/message/${mail.ID}`)).json();
-  return /https?:\/\/[^\s"'<>()]+\/auth\/v1\/verify\?[^\s"'<>()]+/.exec(`${HTML}\n${Text}`)[0].replaceAll("&amp;", "&");
+  const link = /href="([^"]+#token_hash=[^"]+)"/.exec(HTML)?.[1].replaceAll("&amp;", "&");
+  if (!link) throw new Error(`no sign-in link in the mail: ${Text}`);
+  return link;
 }
+// The link only opens the page: signing in is the button there.
+const enter = ({ $ }) => $("#login-link-go").click();
 const inside = async ({ $ }) => { await $("#app").waitFor(); return until(async () => (await $("#channel-title").innerText()).startsWith("#"), 15000); };
 const token = ({ page }) => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)))).access_token);
 async function api(who, method, path, body) {
@@ -186,6 +190,7 @@ let code, link, invite, pc;
 await step("before the move", async () => {
   await ann.page.goto(home);
   await ann.page.goto(await mailLink(ann));
+  await enter(ann);
   check("before: signing in at the old address works", await inside(ann) && ann.page.url() === home, ann.page.url());
   const who = await token(ann), ws = (await api(who, "POST", "/functions/v1/api/owner/bootstrap", {})).workspace.id, uid = (await api(who, "GET", "/auth/v1/user")).id;
   // Ann may try 🔒 channels, and makes her keys at the old address.
@@ -223,8 +228,9 @@ await step("the old address after the move", async () => {
   check("an invite link to the old address opens the new one, which knows the invite", bob.page.url() === NEW, bob.page.url());
   await bob.page.goto(link);
   await bob.page.waitForURL((u) => u.href.startsWith(NEW));
+  await enter(bob);
   await bob.$("#join form button.primary").click();
-  check("a sign-in mail from before the move signs in at the new address, and the invite is taken there", await inside(bob) && new URL(bob.page.url()).origin === new URL(NEW).origin && !bob.page.url().includes("access_token"), bob.page.url());
+  check("a sign-in mail from before the move signs in at the new address, and the invite is taken there", await inside(bob) && new URL(bob.page.url()).origin === new URL(NEW).origin && !/access_token|token_hash/.test(bob.page.url()), bob.page.url());
 
   await bob.page.goto(`${home}about/?lang=en`);
   await bob.page.waitForURL((u) => u.href.startsWith(WWW));
@@ -260,8 +266,9 @@ await step("a browser with keys", async () => {
   await ann.$("#go").click();
   await ann.page.waitForURL(NEW);
   link = await mailLink(ann);
-  check("a sign-in mail asked for at the new address leads there", new URL(link).searchParams.get("redirect_to").split("?")[0] === NEW, link);
+  check("a sign-in mail asked for at the new address leads there", link.split(/[?#]/)[0] === NEW, link);
   await ann.page.goto(link);
+  await enter(ann);
   await inside(ann);
   await ann.$("#me").click();
   await ann.$("#me-e2e button").click();
