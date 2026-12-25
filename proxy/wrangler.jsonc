@@ -1,0 +1,9 @@
+// The Worker that is mcp.url of scripts/sites.json. How to deploy it: docs/domain-move.md, "MCP 的網址".
+{
+  "name": "botdle-mcp",
+  "main": "mcp-worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "mcp.botdle.com", "custom_domain": true }]
+}

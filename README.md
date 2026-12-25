@@ -277,10 +277,11 @@ prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 
-Some MCP clients look for the sign-in details only at the root of the server's
-address, where Supabase can't serve them. For those, `proxy/mcp-worker.js` is an
-optional Cloudflare Worker that gives the MCP server an address of its own and
-passes every call on; how to deploy it is at the top of the file.
+`proxy/mcp-worker.js` is a Cloudflare Worker that gives the MCP server an address
+of its own, `https://mcp.botdle.com/mcp`, and passes every call on. It also has the
+sign-in details at the root, the only place some MCP clients look. It is not online
+yet: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文) says how to switch.
+The address above goes on working.
 
 ## Try it with your own machine as the bot (about 5 minutes)
 
@@ -658,7 +659,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks |
 | `supabase/functions/_mail/` | The sign-in mail, one file for both languages; no function, only kept there |
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
-| `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
+| `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
@@ -731,6 +732,7 @@ node connector-update.test.mjs                                  # 82 checks: the
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
+node mcp-address.test.mjs                                       # 20 checks: the MCP server's own address: the Worker, and what the pages show (needs nothing installed)
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 173 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
