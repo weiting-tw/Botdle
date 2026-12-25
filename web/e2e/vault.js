@@ -1,10 +1,10 @@
 // One person's keys for 🔒 channels on this device, and what the server keeps of them:
 // the public keys, and backups that only the recovery code opens. Nothing here draws.
 // docs/e2e-encryption.md, section 5 says what happens when and why.
-import { E2EError, createIdentity, createBackup, restoreBackup, fingerprint, safetyNumber } from "./e2e.js?v=103";
-import * as device from "./store.js?v=103";
-import { Rooms } from "./rooms.js?v=103";
-export { refOf } from "./e2e.js?v=103";
+import { E2EError, createIdentity, createBackup, restoreBackup, fingerprint, safetyNumber } from "./e2e.js?v=104";
+import * as device from "./store.js?v=104";
+import { Rooms } from "./rooms.js?v=104";
+export { refOf } from "./e2e.js?v=104";
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
 const sameKeys = (a, b) => a.enc === b.enc && a.sig === b.sig;
