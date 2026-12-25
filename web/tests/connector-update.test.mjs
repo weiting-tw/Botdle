@@ -288,6 +288,12 @@ check("someone else's bot: a member is told to ask its owner, with no command", 
 T.workspace_members[0].role = "admin"; globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400);
 await open("theirs");
 check("an admin gets it", !!askBtn(), text());
+const listens = (audience) => { for (const x of agents) x.audience = audience; sub.status("SUBSCRIBED"); return wait(400); };
+await listens("owner");
+check("... not when the bot listens only to its owner, who is someone else", !askBtn() && text().includes("請它的主人更新"), text());
+await listens("members");
+check("... and again when it listens to the members", !!askBtn(), text());
+await listens(undefined);
 T.workspace_members[0].role = "member"; sub.status("SUBSCRIBED"); await wait(400);
 
 // --- a bad signature: nothing to install, nothing to ask

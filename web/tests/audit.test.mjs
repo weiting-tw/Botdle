@@ -158,8 +158,9 @@ check("nothing of it is read before it is opened", !asked.length && !rpcs.some((
 const folded = () => $("more-fold").getAttribute("aria-expanded") === "false" && $("more").hidden;
 check("More starts folded, and says what it folds", folded() && $("more-fold").getAttribute("aria-controls") === "more" && $("more-fold").textContent === "更多");
 // Inside a hidden box nothing can be reached with Tab; the buttons' own `hidden` is left to what they mean.
-check("both buttons are folded away by the box around them, not the install button", ["audit-open", "guide-open"].every((id) => $("more").contains(d.getElementById(id))) && !$("guide-open").hidden
+check("both buttons are folded away by the box around them, not the install button", ["audit-open", "guide-open"].every((id) => $("more").contains(d.getElementById(id)))
   && !$("more").contains(d.querySelector("#sidebar .install")) && d.querySelector("#sidebar .install").compareDocumentPosition($("more-fold")) & w.Node.DOCUMENT_POSITION_FOLLOWING);
+check("More and the first steps are for who connects bots: an owner or admin", ["more-fold", "guide-open"].every((id) => $(id).hidden === (as === "member")));
 $("more-fold").click();
 check("pressed, it opens, and the device remembers", !folded() && $("more-fold").getAttribute("aria-expanded") === "true" && localStorage.getItem("botdle.more") === "open", localStorage.getItem("botdle.more"));
 $("more-fold").click();

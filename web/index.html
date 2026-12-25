@@ -26,6 +26,7 @@
   <div id="login-card">
     <h1 data-i18n="login.title"></h1>
     <p class="muted"><span class="whole" data-i18n="login.lead1"></span><wbr><span class="whole" data-i18n="login.lead2"></span></p>
+    <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b><span data-i18n="join.signin.help"></span></div>
     <form id="login-form">
       <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
@@ -68,6 +69,7 @@
       </div>
       <ul id="bots"></ul>
     </nav>
+    <button id="ws-open" type="button" class="side-tool" aria-haspopup="dialog"><span class="i i-people" aria-hidden="true"></span><span data-i18n="ws.title"></span></button>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <button type="button" id="more-fold" class="fold" aria-expanded="false" aria-controls="more"><span data-i18n="side.more"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button>
     <div id="more" hidden>
@@ -321,6 +323,12 @@
     <div id="channel-guard"></div>
     <div id="channel-settings"></div>
   </div>
+</dialog>
+
+<!-- 工作區：成員、邀請連結、切換到別的工作區 -->
+<dialog id="ws-sheet" class="sheet" aria-labelledby="ws-title">
+  <div class="sheet-head"><h2 id="ws-title" data-i18n="ws.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div id="ws-body" class="sheet-body"></div>
 </dialog>
 
 <!-- 一個頻道的選單，從左邊那一列打開（app.js 決定位置） -->
