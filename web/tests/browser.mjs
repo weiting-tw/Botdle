@@ -966,6 +966,15 @@ part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
   await b.page.goto(`${home}about/`); await b.$(".ab-foot a").waitFor();
   await fits(b, "what Botdle is", "body", ".ab-brand", ".ab-cta", ".ab-more", ".ab-foot a", "[data-lang]", "summary");
 }),
+part("the menu of the about page", { viewport: { width: 961, height: 800 }, signedIn: false }, async ({ page, $ }) => { // the narrowest that shows it
+  for (const lang of ["zh-Hant", "en"]) {
+    await page.goto(`${home}about/?lang=${lang}`); await $('.ab-top nav a[href="#privacy"]').waitFor();
+    const lines = await page.evaluate(() => [...document.querySelectorAll(".ab-top nav a, .ab-signin")].map((a) => { const r = document.createRange(); r.selectNodeContents(a); return r.getClientRects().length; }));
+    check(`about, ${lang}: each word of the menu is on one line and nothing is wider than the page`, lines.length === 5 && lines.every((n) => n === 1) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), lines.join(" "));
+  }
+  await page.setViewportSize({ width: 390, height: 780 });
+  check("about: a phone has no menu, and the part about privacy fits", await $(".ab-top nav").isHidden() && await $("#privacy").evaluate((n) => n.scrollWidth <= n.clientWidth && document.documentElement.scrollWidth <= innerWidth));
+}),
 part("touch, consent", PHONE, async (b) => {
   await b.page.goto(consent); await b.$("#details").waitFor();
   await fits(b, "letting an app in", "main", "#approve", "#deny", "#home", "[data-lang]");
