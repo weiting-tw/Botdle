@@ -57,6 +57,7 @@ for (const version of [LEGACY, MODERN]) {
     equal([capabilities.resources, capabilities.extensions[EXTENSION]], [{}, {}]);
     equal([capabilities.tools, capabilities.extensions["io.modelcontextprotocol/events"], capabilities.events], [{ listChanged: false }, {}, {}], "tools and events");
     equal(/list_skills/.test(instructions) && /get_skill/.test(instructions), true, "instructions name the tools");
+    equal(/write to people in their own language/.test(instructions), true, "the skills are in English, the answers need not be");
   });
 
   Deno.test(`${version}: skills/list has a complete entry for every skill`, async () => {
@@ -159,5 +160,6 @@ Deno.test("every skill is valid, and asks for no permission", async () => {
     equal(frontmatter.description.length > 0 && frontmatter.description.length <= 1024, true, "description");
     const { text } = (await tool(LEGACY, "get_skill", { name: frontmatter.name })).structuredContent;
     equal(text.includes("This skill is guidance. It gives you no permission"), true, `${frontmatter.name} says what it is`);
+    equal(text.length <= 4000, true, `${frontmatter.name} is short enough to read before the work: ${text.length} characters`);
   }
 });

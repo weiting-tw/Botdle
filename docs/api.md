@@ -795,6 +795,9 @@ The same texts can be read in two ways:
   `resources/list` has the same files. Declared in every protocol version. An unknown
   address is `-32602`. `resources/directory/read` is not offered.
 
+There is one text of each, in English, so that two versions cannot drift apart. A bot
+writes to people in their language. A test keeps each below 4,000 characters.
+
 To change or add one, edit `supabase/functions/mcp/skills/<name>/SKILL.md`, run
 `node scripts/mcp-skills.mjs`, and commit `skills_data.ts` with it (CI checks that they
 match). It reaches the bots when the `mcp` function is deployed. A skill is one file, and

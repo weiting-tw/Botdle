@@ -78,7 +78,7 @@ def main():
     skills = {s["name"]: s["description"] for s in tool(reader, "list_skills")["skills"]}
     check("the description says when to read the one for channels", "when you start answering messages" in skills.get("botdle-channels", ""), skills)
     guide = tool(reader, "get_skill", name="botdle-channels")["text"]
-    check("it says how to read and send files, and whom an @ wakes", all(w in guide for w in ("## Reading files", "## Sending files", "## Who is woken")))
+    check("it says how to read and send files, and whom an @ wakes", all(w in guide for w in ("## Files", "`get_attachment`", "`attach_file`", "## Who is woken")))
 
     # --- 2. files of every kind, in one message ----------------------------------
     files = {
