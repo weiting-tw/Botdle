@@ -217,6 +217,32 @@ app.S.log = [...app.S.log, ...chain("two", "a4", "dispatched").map((l) => ({ ...
 app.redraw();
 check("a stuck one is not put away either", !sum("two") && out("two").length === 3 && out("two").some((x) => x.classList.contains("stuck") && x.textContent.includes("@away")), li("two").querySelector(".chain").textContent);
 
+// ---- what holds a bot up: one line until it is opened ----
+const lineOf = (id, handle) => out(id).find((x) => x.querySelector("b").textContent === `@${handle}`);
+const shut = (x) => !x.querySelector("details").open && x.children.length === 1 && [...x.querySelector("details").children].every((n) => n.localName === "summary" || n.classList.contains("body"));
+const says = (x) => x.querySelector("summary").textContent;
+const away = () => lineOf("two", "away"), muse = () => lineOf("two", "muse");
+check("a stuck bot is one line that says why, and that it gets this later", shut(away()) && says(away()) === "@away 沒在線上，上線後會自動收到", says(away()));
+check("why it is stuck, the command, its button and the steps are inside", ["卡在 bot 那邊", "botdle run --profile away", "複製", "已派送"].every((x) => away().querySelector("details > .body").textContent.includes(x)) && !says(away()).includes("botdle run"), away().textContent);
+check("a failure is one line with its reason, and what to do is inside", shut(muse()) && says(muse()) === "✗@muse 失敗：這個 bot 的連線已被撤銷" && muse().querySelector("details > .body > .hint").textContent.includes("怎麼辦"), muse().textContent);
+check("several that failed: a line each, all closed", out("mixed").length === 2 && out("mixed").every(shut) && out("all-bad").every(shut));
+const press = async (x) => { x.querySelector("summary").focus(); x.querySelector("summary").click(); await wait(20); };
+await press(away());
+check("the line opens it", away().querySelector("details").open && !muse().querySelector("details").open);
+app.S.log = [...app.S.log, ...chain("two", "a3", "failed")]; app.redraw(); await wait(20);
+check("open stays open when the message is drawn anew, and the others stay closed", out("two").length === 4 && away().querySelector("details").open && out("two").filter((x) => !shut(x)).length === 1, li("two").querySelector(".chain").innerHTML);
+check("and the keyboard stays on that line", w.document.activeElement === away().querySelector("summary"), w.document.activeElement?.outerHTML.slice(0, 120));
+app.S.messages = [...app.S.messages, { ...app.S.messages.at(-1), id: "newer", body: "再一則", created_at: iso(0) }]; app.redraw(); await wait(20);
+check("open stays open when a new message comes", !!li("newer") && away().querySelector("details").open);
+const seenAt = app.S.connectors[0].last_poll_at; app.S.connectors[0].last_poll_at = iso(5); app.redraw(); await wait(20);
+const joined = [...li("two").querySelectorAll("details.all .target")].find((x) => x.textContent.includes("@away"));
+check("back online it is among the others that are fine, and still open and in sight", !away() && joined && says(joined) === "@away 等它來收（約每 25 秒檢查一次）" && joined.querySelector("details").open && li("two").querySelector("details.all").open, li("two").querySelector(".chain").textContent);
+li("two").querySelector("details.all").open = false; await wait(20); app.redraw(); await wait(20);
+check("that line closed by hand stays closed too", !li("two").querySelector("details.all").open);
+app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
+await press(away()); app.redraw();
+check("closed by hand, it stays closed", shut(away()));
+
 // ---- English ----
 const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait(50);
