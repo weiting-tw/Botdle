@@ -985,6 +985,72 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
   check("phone: that they were closed goes with the account", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user")[0]?.postDataJSON().data?.guide === "off"));
 })]);
 
+// ---- buttons that are only a picture ----
+// Each says what it does to a screen reader and on hover, takes 44 by 44 with a mouse as with a finger, and takes
+// nothing of its neighbour. reaches() sees only what is on top, so the overlap is counted from each box and its ::before.
+const overlaps = (page, within, of) => page.evaluate(([pressed, within, of]) => {
+  const all = [...document.querySelector(within).querySelectorAll(pressed)].filter((n) => n.checkVisibility({ visibilityProperty: true }));
+  const area = (n) => {
+    const r = n.getBoundingClientRect(), s = getComputedStyle(n, "::before");
+    if (s.content === "none" || s.position !== "absolute" || getComputedStyle(n).position === "static") return r;
+    return { left: Math.min(r.left, r.left + parseFloat(s.left)), right: Math.max(r.right, r.right - parseFloat(s.right)), top: Math.min(r.top, r.top + parseFloat(s.top)), bottom: Math.max(r.bottom, r.bottom - parseFloat(s.bottom)) };
+  };
+  const name = (n) => n.id || `${n.className} "${(n.getAttribute("aria-label") ?? n.textContent).trim().slice(0, 20)}"`;
+  return all.filter((n) => n.matches(of)).flatMap((n) => all.filter((o) => o !== n && !n.contains(o) && !o.contains(n)).flatMap((o) => {
+    const a = area(n), b = area(o), wide = Math.min(a.right, b.right) - Math.max(a.left, b.left), high = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return wide > .5 && high > .5 ? [`${name(n)} and ${name(o)}: ${wide.toFixed(1)} x ${high.toFixed(1)}`] : [];
+  }));
+}, [PRESSED, within, of]);
+const speak = (page, code) => page.evaluate((code) => { const s = document.querySelector("[data-lang]"); s.value = code; s.dispatchEvent(new Event("change")); }, code);
+async function pictureButton({ page }, size, within, selector) {
+  const named = () => page.locator(`${within} ${selector}`).evaluateAll((all) => all.filter((n) => n.checkVisibility({ visibilityProperty: true })).map((n) => ({ label: n.getAttribute("aria-label"), title: n.title })));
+  const zh = await named(); await speak(page, "en"); const en = await named(); await speak(page, "zh-Hant");
+  check(`icons, ${size}: ${selector} has aria-label and title, in the language of the page`, zh.length && en.length === zh.length && zh.every((x, i) => x.label && x.title && en[i].label && en[i].title && en[i].label !== x.label && en[i].title !== x.title), { zh, en });
+  const found = (await reaches(page, within)).filter((x) => selector.startsWith("#") ? x.name === selector : `${x.name}.`.includes(`${selector}.`));
+  const small = found.filter((x) => Math.min(x.wide, x.high) < 43.5), over = await overlaps(page, within, selector);
+  check(`icons, ${size}: ${selector} takes 44 by 44, none of it a neighbour's`, found.length && !small.length && !over.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...over.map((x) => `\n  ${x}`)].join(""));
+}
+const iconButtons = (size, options) => part(`icon buttons, ${size}`, options, async (b) => {
+  const { page, $ } = b, phone = size === "phone", shut = (id) => $(`#${id} .sheet-close`).click(), side = async () => { if (phone && !await $("body.menu-open").count()) await $("#menu").click(); };
+  await onPhone(b);
+  await pictureButton(b, size, "#messages", ".react-btn");
+
+  // The way down has its words, on one line, and the row above the text box stays as low as it was.
+  await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
+  for (const [code, words] of [["zh-Hant", "回到最新訊息"], ["en", "Jump to latest"]]) {
+    await speak(page, code);
+    const got = await $("#to-latest").evaluate((n) => {
+      const text = n.querySelector("[data-i18n]"), chips = document.getElementById("mention-chips"), range = document.createRange(), r = n.getBoundingClientRect();
+      range.selectNodeContents(text);
+      chips.scrollLeft = 1e4; const moved = chips.scrollLeft; chips.scrollLeft = 0;
+      return { says: n.innerText.trim(), title: n.title, wide: text.getBoundingClientRect().width, lines: range.getClientRects().length, arrow: n.querySelector(".i-down").checkVisibility(), high: r.height, row: n.parentElement.offsetHeight,
+        beside: chips.getBoundingClientRect().right <= r.left, inside: r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, more: chips.scrollWidth > chips.clientWidth, moved };
+    });
+    check(`icons, ${size}: the way down says “${words}” beside its arrow, on one line, the row no higher than 50 and the page no wider`,
+      got.says === words && got.title === words && got.wide > 40 && got.lines === 1 && got.arrow && got.high >= 44 && got.row <= 50 && got.beside && got.inside && (!phone || (got.more && got.moved > 0)), got);
+    await shot(b, `latest-${size}-${code}`);
+  }
+  await speak(page, "zh-Hant");
+  await $("#to-latest").click();
+
+  await side(); await $("#add-open").click(); await $("#pick-mcp").click();
+  await pictureButton(b, size, "#add-sheet", "#add-back");
+  await shut("add-sheet");
+  if (await $("body.menu-open").count()) await $("#menu-close").click();
+  await $("#search-open").click();
+  await pictureButton(b, size, "#search-sheet", "#search-close");
+  await $("#search-close").click();
+  await $("#messages .photo").first().click(); await $("#viewer .stage img").waitFor();
+  await pictureButton(b, size, "#viewer", "#viewer-close");
+  await pictureButton(b, size, "#viewer", ".turn");
+  await $("#viewer-close").click();
+  if (!phone) await $("#menu-close").click(); // put away, so that the button that brings it back is there
+  await pictureButton(b, size, "#channel-head", "#menu");
+  await $("#menu").click();
+  await pictureButton(b, size, "#sidebar", "#menu-close");
+});
+await Promise.all([iconButtons("desktop", {}), iconButtons("phone", PHONE)]);
+
 // ---- light and dark ----
 // Every visible text and what is typed in a field, against what is really behind it: 4.5, or 3 when it is large (WCAG 1.4.3).
 // Behind it are the grounds of all it lies in, see-through ones and faded ones worked out. What lies on a picture, is only
