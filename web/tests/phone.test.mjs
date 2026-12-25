@@ -47,27 +47,31 @@ const UA = {
 };
 const logged = [];
 for (const k of ["log", "error", "warn", "info", "debug"]) { const real = console[k]; console[k] = (...a) => { logged.push(a.map((x) => x?.stack ?? String(x)).join(" ")); if (k === "log") real(...a); }; }
-let w, d, $, verify, served, sent;
-async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false, page = html } = {}) {
+let w, d, $, verify, served, sent, reloads, asks;
+async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false, page = html, newest = page, moved = null, at = HOME } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-phone-"));
   fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
   for (const f of ["i18n.js", "faces.js", "phone.js"]) fs.cpSync(dir + f, path.join(tmp, f));
   fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-  w = new JSDOM(page, { url: HOME, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);
+  w = new JSDOM(page, { url: at, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
   for (const [k, v] of Object.entries({ "botdle.lang": "zh-Hant", ...kept })) w.localStorage.setItem(k, v);
   for (const k of ["document", "location", "history", "sessionStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-  globalThis.window = w;
+  globalThis.window = w; reloads = 0; asks = 0;
+  if (moved) w.sessionStorage.setItem("botdle.moved", moved);
+  if (blocked) globalThis.sessionStorage = new Proxy({}, { get() { throw new Error("storage is blocked"); } });
+  const l = w.location; // its reload() can't be replaced, so the page gets one in front of it
+  globalThis.location = new Proxy({}, { get: (_, k) => k === "reload" ? () => { reloads++; } : typeof l[k] === "function" ? l[k].bind(l) : l[k], set: (_, k, v) => { l[k] = v; return true; } });
   globalThis.localStorage = blocked ? new Proxy({}, { get() { throw new Error("storage is blocked"); } }) : w.localStorage;
   globalThis.matchMedia = (q) => ({ matches: app === "standalone" && q.includes("display-mode: standalone"), addEventListener() {} });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: ua, platform: "", maxTouchPoints: touch, standalone: app === "ios" || undefined, language: "zh-TW", languages: ["zh-TW"] } });
-  verify = []; sent = []; served = page;
+  verify = []; sent = []; served = newest;
   globalThis.__mock = { answer: { error: null }, createClient: () => ({ auth: {
     onAuthStateChange: (cb) => cb("INITIAL_SESSION", null), signOut: async () => {},
     signInWithOtp: async (o) => { sent.push(o); return {}; }, verifyOtp: async (o) => { verify.push(o); return globalThis.__mock.answer; } } }) };
-  globalThis.fetch = async (url) => { if (url === "./" && served === null) throw new TypeError("Failed to fetch"); return new Response(url === "./" ? served : ""); };
+  globalThis.fetch = async (url) => { if (url === "./") asks++; if (url === "./" && served === null) throw new TypeError("Failed to fetch"); return new Response(url === "./" ? served : ""); };
   await import(path.join(tmp, "phone.js")); await import(path.join(tmp, "app.mjs"));
 }
 const buttons = () => [...d.querySelectorAll(".install")];
@@ -106,13 +110,32 @@ await open({ ua: UA.android, app: "standalone" }); offer(); check("in the app on
 // --- a new version
 const back = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await wait(20); };
 const newer = html.replace(/app\.js\?v=\d+/, "app.js?v=99999");
+const note = () => !$("update-note").hidden;
 await open({ app: "ios" });
-await back(); check("back in the app, nothing new: no note", $("update-note").hidden);
-served = null; await back(); check("no connection: no note and no error", $("update-note").hidden);
-served = newer; await back(); check("a newer page is out: it says so", !$("update-note").hidden && $("update-note").textContent.includes("更新"));
-await open(); served = newer; await back(); check("a browser has its own reload button: no note", $("update-note").hidden);
-await open({ app: "ios", page: fs.readFileSync(dir + "index.html", "utf8") }); await back();
-check("web/ opened as it is, with no number: no note and no error", $("update-note").hidden);
+await back(); check("back in the app, nothing new: it stays as it is", !note() && !reloads);
+served = null; await back(); check("no connection: no note and no error", !note() && !reloads);
+served = newer; await wait(4100); check("and it looks again by itself a little later, and moves", reloads === 1 && !note(), `${reloads}`);
+await open({ app: "standalone", newest: newer }); await wait(20);
+check("opened again from an old copy: it moves at once", reloads === 1 && !note(), `${reloads}`);
+await open({ app: "standalone", newest: newer, moved: "99999" }); await wait(20); await back();
+check("the old page came back anyway: it doesn't load again and again, but says so", reloads === 0 && note());
+$("update-now").click(); check("and the button still loads it", reloads === 1);
+await open({ app: "standalone", newest: newer, blocked: true }); await wait(20);
+check("blocked storage: only the note, as nothing could stop a loop", reloads === 0 && note());
+await open({ app: "standalone", newest: html.replace(/app\.js\?v=\d+/, "app.js?v=2") }); await wait(20); await back();
+check("a server that is behind: never back to an older one", reloads === 0 && !note());
+await open({ app: "standalone", newest: newer, at: `${HOME}#access_token=x` }); await wait(20);
+check("not while a sign-in link is used", reloads === 0 && note());
+await open({ app: "standalone" }); await wait(20); $("email").value = "me@example.com"; served = newer; await back();
+check("not while someone signs in", reloads === 0);
+$("email").value = ""; $("body").value = "half a sentence"; await back();
+check("a half-typed message: the note, and it stays", reloads === 0 && note() && $("body").value === "half a sentence");
+$("body").value = ""; $("ask").showModal(); await back(); check("nor over an open window", reloads === 0);
+$("ask").close(); $("attach-input").dispatchEvent(new w.Event("click")); await back(); check("nor while the phone picks a file", reloads === 0);
+$("attach-input").dispatchEvent(new w.Event("cancel")); await back(); check("the next time nothing is at stake: it moves", reloads === 1);
+await open({ newest: newer }); await wait(20); await back(); check("a browser has its own reload button: it isn't even asked", !note() && !reloads && !asks);
+await open({ app: "ios", page: fs.readFileSync(dir + "index.html", "utf8") }); await wait(20); await back();
+check("web/ opened as it is, with no number: no note, no reload and no error", !note() && !reloads);
 
 // --- signing in with a pasted link
 const paste = async (text) => { $("login-link").value = text; $("login-paste").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-paste-msg").textContent; };

@@ -16,8 +16,9 @@ const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " :
 
 const person = (who) => ({ access_token: who, user: { id: `u-${who}`, email: `${who}@example.com` } });
 const ALICE = person("alice"), BOB = person("bob");
+const more = []; // channels everyone has besides their own
 const rowsOf = (who) => ({
-  channels: [{ id: `ch-${who}`, name: `${who}-plans`, hop_limit: 10 }],
+  channels: [{ id: `ch-${who}`, name: `${who}-plans`, hop_limit: 10 }, ...more],
   agents: [{ id: `a-${who}`, handle: `${who}bot`, display_name: `${who} bot` }],
   channel_members: [{ id: "m", kind: "agent", agent_id: `a-${who}`, channel_id: `ch-${who}` }],
   messages: [{ id: `msg-${who}`, channel_id: `ch-${who}`, sender_kind: "human", sender_user_id: `u-${who}`, type: "text", body: `from ${who}`, created_at: new Date().toISOString(), hop: 0, attachments: [] }],
@@ -180,6 +181,35 @@ for (const [who, session, last] of [["someone else", BOB, "u-alice"], ["nobody",
   check("a sign-in link that could not be checked can be tried again", T.w.location.hash.includes("access_token"));
   T.hubFails = false; await T.options?.global?.fetch("/auth/v1/user");
   check("one that worked is taken out of the address, without a new step", T.w.location.href === "http://localhost:3000/?lang=en" && T.w.history.length === steps, T.w.location.href);
+}
+
+// ---- moving to a new version (phone.js asks, app.js answers) ----
+{
+  more.push({ id: "ch-2", name: "second", hop_limit: 10 });
+  const ask = (T, asked) => T.d.dispatchEvent(Object.assign(new T.w.Event("botdle:reload", { cancelable: true }), { asked }));
+  const again = (T, stored = Object.entries(T.w.sessionStorage), session = T.session) => tab({ session, stored: Object.fromEntries(stored) });
+  const title = (T) => T.$("channel-title").textContent, kept = (T) => T.w.sessionStorage.getItem("botdle.resume");
+  const T = tab({ session: ALICE }); await wait();
+  [...T.d.querySelectorAll("#channels button")].find((b) => b.textContent.includes("second")).click(); await wait();
+  check("nothing at stake: it may load again", title(T).includes("second") && ask(T, false), title(T));
+  const N = again(T); await wait();
+  check("and opens in the same channel", title(N).includes("second") && !kept(N), title(N));
+  N.$("body").value = "alice's draft\nline two"; N.$("body").dispatchEvent(new N.w.Event("input"));
+  check("half-typed: not by itself", !ask(N, false) && !kept(N));
+  check("but on their own press", ask(N, true));
+  const M = again(N); await wait();
+  check("and what was typed is there again, in its channel, and kept nowhere else", M.$("body").value === "alice's draft\nline two" && title(M).includes("second") && !kept(M), M.$("body").value);
+  const B = again(N, Object.entries(N.w.sessionStorage).filter(([k]) => k !== "botdle.user"), BOB); await wait();
+  check("someone else doesn't get it", !B.$("body").value && !kept(B) && !left(B), left(B));
+  Object.defineProperty(M.$("attach-input"), "files", { configurable: true, value: [new M.w.File(["abc"], "alice.png", { type: "image/png" })] });
+  M.$("attach-input").dispatchEvent(new M.w.Event("change")); await wait();
+  check("a file can't come along: not even on their press, and it says why", !ask(M, true) && !kept(M) && M.$("toast").textContent.includes("hasn't been sent"), M.$("toast").textContent);
+  let go; M.hold = { path: "/attachments", until: new Promise((r) => { go = r; }) };
+  M.$("composer").dispatchEvent(new M.w.Event("submit", { cancelable: true })); await wait();
+  check("nor while it is on its way", !M.$("body").value && !ask(M, true) && !ask(M, false));
+  go(); await wait(200);
+  check("once it is sent, it may", ask(M, false));
+  more.length = 0;
 }
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

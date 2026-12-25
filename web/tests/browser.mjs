@@ -229,28 +229,50 @@ await part("sign-in", { signedIn: false }, async (b) => {
   check("sign-in: the live connection is up", await until(() => p.sockets.some((s) => s.joined.length)));
 });
 
-await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async ({ page, $, call }) => {
-  // The window opens what was published before this copy, as one that has been open for days has.
-  site.change = (path, body) => path === "index.html" ? String(body).replace("app.js?v=81", "app.js?v=80") : body;
+await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async (b) => {
+  const { page, $, call, p } = b;
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-other", name: "other" });
+  await page.goto(home);
+  await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+  await $("#login-paste-go").click();
+  await $("#messages .msg").first().waitFor();
+  check("app window: a pasted link signs in", call("POST", "/auth/v1/verify")[0]?.postDataJSON().token_hash === "abc123");
+  const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
+  await back();
+  check("app window: no note while nothing is new", await $("#update-note").isHidden());
+  // Published again and again: the page says it is a newer one each time.
+  let newest = 9001, stale = 0; // stale: so many more pages come from an old copy
+  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, `$1${stale-- > 0 ? newest - 1 : newest}`) : body;
+  const asked = (v) => site.seen.filter((x) => x === `/Botdle/v81/app.js?v=${v}`).length;
+  const title = () => $("#channel-title").innerText();
   try {
-    await page.goto(home);
-    await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
-    await $("#login-paste-go").click();
-    await $("#messages .msg").first().waitFor();
-    check("app window: a pasted link signs in", call("POST", "/auth/v1/verify")[0]?.postDataJSON().token_hash === "abc123");
-    check("app window: it runs the old page", site.seen.includes("/Botdle/v81/app.js?v=80"), site.seen);
-    const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
-    await back();
-    check("app window: no note while nothing is new", await $("#update-note").isHidden());
-    site.change = (path, body) => body; // the new copy is out
+    await $("#channels button", { hasText: "other" }).evaluate((n) => n.click());
+    await until(async () => (await title()).includes("other"));
+    await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    check("app window: back in it, it moves to the new version by itself", await until(() => asked(9001)), site.seen);
+    check("app window: still signed in after that, in the same channel, without a note", await until(async () => (await title()).includes("other")) && await $("#update-note").isHidden(), await title());
+    await back(); await back();
+    check("app window: and it stays there", asked(9001) === 1, site.seen);
+
+    newest = 9002;
+    await $("#body").fill("打到一半");
     await back();
     await $("#update-note").waitFor();
-    site.seen.length = 0;
+    check("app window: half-typed text keeps it from moving, and the note says so", await $("#body").inputValue() === "打到一半" && !asked(9002));
+    await shot(b, "update-note");
+    await $("#attach-input").setInputFiles(pick("photo.png"));
     await $("#update-now").click();
-    check("app window: the note of a new version loads it", await until(() => site.seen.includes("/Botdle/v81/app.js?v=81")), site.seen);
+    check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("沒送出") && !asked(9002), await $("#toast").innerText());
+    await $("#attach-list .x").click();
+    await $("#update-now").click();
+    check("app window: without one it loads the new version", await until(() => asked(9002)), site.seen);
+    check("app window: with the text and the channel", await until(async () => await $("#body").inputValue() === "打到一半" && (await title()).includes("other")), await title());
+
+    newest = 9003; stale = 1;
+    await page.goto("about:blank"); await page.goto(home);
+    check("app window: opened from an old copy, it moves at once", await until(() => asked(9003)), site.seen);
     await $("#messages .msg").first().waitFor();
-    await back();
-    check("app window: still signed in after that, and the note is gone", await $("#update-note").isHidden());
+    check("app window: once", asked(9003) === 1 && await $("#update-note").isHidden(), site.seen);
   } finally { site.change = (path, body) => body; }
   // Not favicon.ico: Playwright refuses that name itself.
   const { icons, link } = await page.evaluate(async () => {
@@ -930,9 +952,9 @@ const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
-// All of one version, and one address for each, so that no module is loaded twice. app.js?v=80 is the old page of "app window".
+// All of one version, and one address for each, so that no module is loaded twice. app.js?v=9001 to 9003 are the newer pages of "app window".
 const code = asked.filter((u) => /\.(m?js|css)$/.test(new URL(u, origin).pathname));
-const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=8[01]$/.test(u)));
+const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=(81|900[0-3])$/.test(u)));
 check("every script and style was asked for from v81/, only app.js with a ?v=", code.length > 50 && !off.length, off.length ? off : `only ${code.length} requests`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);
