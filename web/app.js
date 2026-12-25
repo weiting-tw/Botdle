@@ -781,8 +781,14 @@ function botHealth(a) {
 const waitingFor = (c) => S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
 function unstyled(row) {
   const copy = row.cloneNode(true);
-  copy.querySelector(".face").removeAttribute("style");
+  copy.querySelector(".face")?.removeAttribute("style");
   return copy;
+}
+// Where the eyes look and how far an animation is (the face's style) make no other
+// row: a new element would break off a click, and start the animation over.
+function sameRow(list, row) {
+  const was = list.querySelector(`[data-id="${row.dataset.id}"]`);
+  return was && unstyled(was).isEqualNode(unstyled(row)) ? was : row;
 }
 function renderBots() {
   const ul = $("bots"), rows = [];
@@ -802,10 +808,7 @@ function renderBots() {
             a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
             planPill(a), update ? el("span", { class: "pill" }, t("bot.new")) : null),
           el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`))));
-    // Where the eyes look and how far an animation is (the face's style) make no other
-    // row: a new element would break off a click, and start the animation over.
-    const was = ul.querySelector(`[data-id="${a.id}"]`);
-    rows.push(was && unstyled(was).isEqualNode(unstyled(li)) ? was : li);
+    rows.push(sameRow(ul, li));
   }
   putRows(ul, rows);
   renderBotSheet();
@@ -947,10 +950,12 @@ function renderBotSheet() {
   $("bot-face").replaceChildren(face(a.handle, h));
   $("bot-state").replaceChildren(...[el("span", { class: `pill ${h.cls}` }, h.label), el("b", {}, `@${a.handle}`),
     a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null, planPill(a)].filter(Boolean));
-  const box = [mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts" }, el("button", { type: "button", class: "rename", onclick: () => renameBot(a) }, t("rename")),
+  // These buttons stay the same elements (putRows below), so what they open is looked up when pressed.
+  const asNow = (open) => () => { const now = S.agents.find((x) => x.id === a.id); if (now) open(now); };
+  const box = [mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts", "data-id": a.id }, el("button", { type: "button", class: "rename", onclick: asNow(renameBot) }, t("rename")),
       // Its own picture covers the built-in face: another one of those would not be seen.
-      a.icon ? null : el("button", { type: "button", class: "dress-open", onclick: () => dressBot(a) }, t("face.change")),
-      iconPlan() ? el("button", { type: "button", class: "change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null,
+      a.icon ? null : el("button", { type: "button", class: "dress-open", onclick: asNow(dressBot) }, t("face.change")),
+      iconPlan() ? el("button", { type: "button", class: "change-icon", "aria-haspopup": "dialog", onclick: asNow(openIcon) }, t("icon.change")) : null) : null,
     bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null].filter(Boolean);
   if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
     a.plan_pause === "rate" && !onlyMember() ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
@@ -986,7 +991,7 @@ function renderBotSheet() {
   // it was on may be gone, such as the button once the bot has been asked.
   const stops = () => [...$("bot-body").querySelectorAll(".fix.update :is(button, summary, a, [tabindex])")];
   const at = stops().indexOf(document.activeElement), kind = document.activeElement?.dataset.upd;
-  $("bot-body").replaceChildren(...box, ...(onlyMember() ? [] : [last])); // the hub takes these from an owner or admin only
+  putRows($("bot-body"), [...box, ...(onlyMember() ? [] : [last])]); // the hub takes these from an owner or admin only
   if (at < 0) return;
   const now = stops(), to = (k) => now.find((n) => n.dataset.upd === k);
   // preventScroll: a redraw must not pull the sheet back to this box.
@@ -1702,14 +1707,15 @@ function renderLimits(ch) {
   ].filter(Boolean));
 }
 function renderMentionChips(inBots) {
-  const chips = $("mention-chips"); chips.replaceChildren();
+  const chips = $("mention-chips"), rows = [];
   const all = inBots.filter((a) => !a.human_only).length;
-  if (all > 1) chips.append(el("button", { type: "button", class: "all-chip", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
+  if (all > 1) rows.push(el("button", { type: "button", class: "all-chip", "data-id": "all", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
   for (const a of inBots) {
     const h = botHealth(a);
-    chips.append(el("button", { type: "button", title: h.label, onclick: () => mention(a.handle) },
-      face(a.handle, h), `@${a.handle}`, el("span", { class: "sr" }, t("aside", { text: h.label }))));
+    rows.push(sameRow(chips, el("button", { type: "button", "data-id": a.id, title: h.label, onclick: () => mention(a.handle) },
+      face(a.handle, h), `@${a.handle}`, el("span", { class: "sr" }, t("aside", { text: h.label })))));
   }
+  putRows(chips, rows);
   chipsEdge();
   renderAllNote();
   renderPicker();
@@ -3604,6 +3610,7 @@ function clearAudit() {
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
+  if (!S.session) return; // signed out: whatever still ends, well or not, has nothing to draw
   // A bot that has gone quiet leaves the row of dots without anything new to read.
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
