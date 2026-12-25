@@ -59,6 +59,12 @@ begin
   insert into private.invite_codes (code_hash, code_prefix, kind, max_uses, expires_at) values ('test-deletion', 'T', 'trial', 9, now() + interval '1 day') returning id into code_id;
   insert into private.invite_redemptions (code_id, user_id, kind, email, email_normalized) values (code_id, a, 'trial', 'ann@deletion.example.test', 'ann@deletion.example.test');
 
+  insert into auth.audit_log_entries (id, payload, created_at)
+    select gen_random_uuid(), p::json, now() from (values
+      (jsonb_build_object('action', 'login', 'actor_id', a, 'actor_username', 'ann@deletion.example.test')),
+      (jsonb_build_object('action', 'user_deleted', 'actor_id', gen_random_uuid(), 'traits', jsonb_build_object('user_id', a, 'user_email', 'ann@deletion.example.test'))),
+      (jsonb_build_object('action', 'login', 'actor_id', b, 'actor_username', 'ben@deletion.example.test'))) v (p);
+
   -- The log is as closed as before.
   x := pg_temp.outcome(format('delete from auth.users where id = %L', b));
   assert x like '42501 audit_log is append-only%', 'an account not being deleted stays: ' || x; checks := checks + 1;
@@ -98,6 +104,8 @@ begin
   assert x like '42501%', 'other names: ' || x; checks := checks + 1;
   x := pg_temp.outcome(format($q$update public.audit_log set detail = '{"erased": true}' where action = 'member.renamed' and target_id = %L$q$, b));
   assert x like '42501%', 'someone else''s names: ' || x; checks := checks + 1;
+  x := pg_temp.outcome(format('delete from auth.users where id = %L', b));
+  assert x like '42501 audit_log is append-only%', 'someone else''s account: ' || x; checks := checks + 1;
   x := pg_temp.outcome(format('delete from public.audit_log where actor_user_id = %L', a));
   assert x like '42501%', 'a delete: ' || x; checks := checks + 1;
   x := pg_temp.outcome('update public.message_state_log set detail = ''{}''');
@@ -107,7 +115,17 @@ begin
   -- The account. Auth does this with a role of its own: http_account_deletion.py.
   delete from auth.users where id = a;
   assert not exists (select 1 from auth.users where id = a), 'the account is gone'; checks := checks + 1;
+  x := pg_temp.outcome(format('insert into storage.objects (bucket_id, name) values (''attachments'', %L); select public.hub_delete_account_done(%L)', wa || '/x/left.png', a));
+  assert x like '55000 files_left%', 'not done while a file is left: ' || x; checks := checks + 1;
   assert public.hub_delete_account_done(a)->>'state' = 'done', 'done'; checks := checks + 1;
+  assert (select count(*) from auth.audit_log_entries where payload::text like '%ben@deletion%') = 1, 'Ben''s line in Auth''s log stays'; checks := checks + 1;
+  -- Done: the log is closed for this person too, also when a backup brings the account back.
+  x := pg_temp.outcome(format($q$update public.audit_log set detail = '{"erased": true}' where action = 'member.renamed' and target_id = %L$q$, a));
+  assert x like '42501%', 'the names, after it is done: ' || x; checks := checks + 1;
+  x := pg_temp.outcome(format($q$insert into auth.users (id, email, aud, role) values (%1$L, 'back@deletion.example.test', 'authenticated', 'authenticated');
+    select private.hub_audit(%2$L, 'human', %1$L, null, null, 'member.left', 'user', %1$L, '{}'::jsonb);
+    delete from auth.users where id = %1$L$q$, a, ws));
+  assert x like '42501 audit_log is append-only%', 'who did it, after it is done: ' || x; checks := checks + 1;
   assert (select sender_user_id is null and body = 'said' from public.messages where id = msg), 'the message stays, without a name'; checks := checks + 1;
   assert not exists (select 1 from public.message_reactions where message_id = msg), 'the reaction goes'; checks := checks + 1;
   assert exists (select 1 from public.audit_log where workspace_id = ws and action = 'member.removed' and target_id = a::text and actor_user_id is null), 'the log stays, without who'; checks := checks + 1;

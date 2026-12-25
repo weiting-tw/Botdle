@@ -55,6 +55,8 @@ python3 scripts/delete-account.py someone@example.com --delete --workspace <工�
    - 已經交給 bot 和 AI 服務的內容，Botdle 刪不到
    - 備份裡的副本會在備份到期時消失
 
+Supabase 後台的 Logs 是資料庫以外的另一份紀錄，指令刪不到。裡面有沒有 email、留多久，還沒確認。
+
 **從備份還原資料庫之後**，刪掉的帳號會回來。照記下的編號，每個再刪一次：
 
 ```bash

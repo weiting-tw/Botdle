@@ -260,7 +260,8 @@ as $$
    group by f.bucket_id order by f.bucket_id limit 1;
 $$;
 
--- Closes the audit log again. Refuses while anything is left.
+-- Closes the audit log again. Refuses while anything is left. Auth's own log goes here and
+-- not before: Auth writes the address into it once more when it deletes the account.
 create function public.hub_delete_account_done(p_user_id uuid)
 returns jsonb
 language plpgsql
@@ -278,6 +279,8 @@ begin
   elsif public.hub_delete_account_files(p_user_id) is not null then
     raise exception 'files_left: files of its workspaces are still there' using errcode = '55000';
   end if;
+  delete from auth.audit_log_entries e
+   where e.payload->>'actor_id' = p_user_id::text or e.payload->'traits'->>'user_id' = p_user_id::text;
   update private.account_deletions x set state = 'done', done_at = coalesce(x.done_at, now())
    where x.user_id = p_user_id returning * into d;
   return jsonb_build_object('user_id', d.user_id, 'state', d.state, 'done_at', d.done_at);
