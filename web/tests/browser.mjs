@@ -6,44 +6,18 @@
 // Set SHOTS to a directory to keep pictures of the page.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
-import { crc32, deflateSync } from "node:zlib";
+import { join } from "node:path";
 import * as playwright from "playwright";
+import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
 
 const engine = process.argv[2] ?? "chromium";
-const results = [];
-const check = (name, ok, detail) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${typeof detail === "string" ? detail : JSON.stringify(detail) ?? ""}`}`); };
-const until = async (f, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) { const v = await f(); if (v) return v; } return null; };
-
-// ---- the site, as GitHub Pages serves it ----
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
-  ".webp": "image/webp", ".ico": "image/x-icon", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
-const site = { root: fileURLToPath(new URL("..", import.meta.url)), seen: [], missing: [], change: (path, body) => body };
-const server = createServer((req, res) => {
-  const { pathname } = new URL(req.url, "http://x"), path = normalize(decodeURIComponent(pathname)).replace(/\/$/, "/index.html");
-  site.seen.push(req.url);
-  try {
-    if (!path.startsWith("/Botdle/")) throw new Error("not the site");
-    const body = site.change(path.slice(8), readFileSync(join(site.root, path.slice(8))));
-    res.writeHead(200, { "Content-Type": TYPES[extname(path)] ?? "application/octet-stream", "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=600" }).end(body);
-  } catch { site.missing.push(req.url); res.writeHead(404).end(); }
-});
-await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-const origin = `http://127.0.0.1:${server.address().port}`, home = `${origin}/Botdle/`;
 const tried = []; // the hosts a browser asked the proxy for
 const proxy = createServer((req, res) => { tried.push(new URL(req.url).host); res.writeHead(502).end(); });
 proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", () => {}); socket.end("HTTP/1.1 502 no\r\n\r\n"); });
 await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
 
 // ---- sample files ----
-function png(w, h) { // a colour gradient
-  const raw = Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.from([0, ...Array.from({ length: w }, (_, x) => [x * 255 / w, y * 255 / h, 160]).flat()])));
-  const size = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
-  const chunk = (type, data) => { const d = Buffer.concat([Buffer.from(type), data]); return Buffer.concat([size(data.length), d, size(crc32(d))]); };
-  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", Buffer.concat([size(w), size(h), Buffer.from([8, 2, 0, 0, 0])])), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-}
 function wav() { // half a second of a tone
   const b = Buffer.alloc(4044, 128); b.write("RIFF"); b.writeUInt32LE(4036, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
   b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(4000, 40);

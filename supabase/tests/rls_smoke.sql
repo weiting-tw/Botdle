@@ -29,7 +29,14 @@ begin
     values (ws_a, 'general', 'public', alice) returning id into ch_general;
   insert into public.channels (workspace_id, name, visibility, created_by)
     values (ws_a, 'finance', 'private', alice) returning id into ch_finance;
+  checks := checks + 1; ok := false;   -- not even the owner: people join by invite
+  begin
+    insert into public.workspace_members (workspace_id, user_id, role) values (ws_a, bob, 'member');
+  exception when insufficient_privilege then ok := true; end;
+  if not ok then failures := failures || 'alice added bob without an invite'::text; end if;
+  reset role;
   insert into public.workspace_members (workspace_id, user_id, role) values (ws_a, bob, 'member');
+  set local role authenticated;
   insert into public.agents (workspace_id, handle, display_name, created_by)
     values (ws_a, 'hermes', 'Hermes', alice) returning id into ag_hermes;
   insert into public.agents (workspace_id, handle, display_name, created_by)
@@ -70,6 +77,13 @@ begin
 
   -- ===================== Bob: member of A ==================================
   perform set_config('request.jwt.claims', json_build_object('sub', bob, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+
+  checks := checks + 1;   -- in no channel yet: not even the public one
+  select (select count(*) from public.channels) + (select count(*) from public.messages) into n;
+  if n <> 0 then failures := failures || format('bob sees %s channels and messages before he is in a channel', n); end if;
+  reset role;
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws_a, ch_general, 'human', bob, 'post');
   set local role authenticated;
 
   checks := checks + 1; select count(*) into n from public.workspaces;

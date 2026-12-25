@@ -406,7 +406,10 @@ begin
      or not pg_temp.owners_agree(array[o, m, k]) then
     failures := failures || format('once they left, the bot is the workspace owner''s (%s)', got); end if;
   -- Another admin pairs it again: it is the same bot, still created_by the one who left.
+  -- Only a bot's owner may connect it now; this builds the older state, shared with someone else.
+  update public.agents set created_by = k where id = mb.id;
   mb := pg_temp.bot(k, gen3, 'mb');
+  update public.agents set created_by = m where id = mb.id;
   got := concat_ws('/', pg_temp.twice(mb.tok, mb.conn, '25 s'), pg_temp.post(mb.tok, gen3, 2));
   checks := checks + 1;
   if got <> 'ok/ok' or (select created_by from public.agents where id = mb.id) <> m or private.agent_owner(mb.id) <> o
