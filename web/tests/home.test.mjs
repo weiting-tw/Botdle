@@ -33,7 +33,7 @@ const x = (el) => parseFloat(el.style.translate) || 0;
 // The words come from the real language files, in Chinese whatever this computer speaks.
 Object.assign(globalThis, { location: w.location, localStorage: w.localStorage, history: w.history });
 localStorage.setItem("botdle.lang", "zh-Hant");
-const { setLang } = await import(dir + fs.readFileSync(dir + "home.js", "utf8").match(/i18n\.js\?v=\d+/)[0]);
+const { setLang } = await import(dir + "i18n.js"); // the same URL as home.js uses, so the same module
 const home = await import(dir + "home.js");
 check("five bots on the page, hidden from screen readers", row.length === 5 && art.getAttribute("aria-hidden") === "true");
 // The menu's list of bots uses .bot as well, and other parts .done: what is meant for this row must say so.

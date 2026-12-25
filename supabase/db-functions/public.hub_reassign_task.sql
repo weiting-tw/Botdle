@@ -38,6 +38,7 @@ begin
   due := private.task_due_at(a.channel_id, p_due_at);
 
   select * into ch from public.channels where id = a.channel_id;
+  perform private.channel_not_archived(ch.id);
   if ch.paused_at is not null then
     raise exception 'channel_paused: the channel is paused' using errcode = '55000';
   elsif m.hop >= ch.hop_limit then
@@ -59,6 +60,10 @@ begin
   select g.human_only into is_human_only from public.agents g where g.id = p_agent_id for share;
   if is_human_only and not private.is_direct_human_mention(m, p_agent_id) then
     raise exception 'human_only: the bot only takes a person''s direct @mention' using errcode = '55000';
+  end if;
+
+  if not private.bot_listens_to(p_agent_id, p_user_id) then
+    raise exception 'bot_audience: the bot only listens to its owner' using errcode = '55000';
   end if;
 
   if private.plan_block(p_agent_id) is not null then

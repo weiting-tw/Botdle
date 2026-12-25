@@ -67,8 +67,18 @@ def main():
     def code(ws, who, handle):
         return admin.run(f"select public.hub_connect_create('{who}', '{ws}', '{handle}', null, '{{}}', '[]')->>'connect_code'")
 
-    def pair(ws, who, handle):
-        return admin.run(f"select public.hub_pair_token('{code(ws, who, handle)}')->>'token'")
+    def code_of_other(ws, who, handle):
+        """Only a bot's owner may connect it now. A bot that two people are connected to comes from
+        before: make `who` its creator for the call, then switch back."""
+        bot = f"from public.agents where workspace_id = '{ws}' and handle = '{handle}'"
+        was = admin.run(f"select created_by {bot}")
+        admin.run(f"update public.agents set created_by = '{who}' where workspace_id = '{ws}' and handle = '{handle}'")
+        got = code(ws, who, handle)
+        admin.run(f"update public.agents set created_by = '{was}' where workspace_id = '{ws}' and handle = '{handle}'")
+        return got
+
+    def pair(ws, who, handle, make=code):
+        return admin.run(f"select public.hub_pair_token('{make(ws, who, handle)}')->>'token'")
 
     def alive(token):
         return not first.run(f"select public.hub_heartbeat('{token}', 'idle', null)").startswith("ERROR 28000")
@@ -99,7 +109,7 @@ def main():
 
         # 2. The same with a webhook on a bot that stays.
         owner, gone, other, ws = workspace()
-        theirs, mine = pair(ws, other, "shared"), pair(ws, gone, "shared")
+        theirs, mine = pair(ws, other, "shared"), pair(ws, gone, "shared", code_of_other)
         second.run("begin")
         second.run(remove(owner, gone, ws))
         first.send(f"select public.hub_mcp_subscribe('{mine}', 'mention.created', '{{}}', 'https://hook.test.invalid/', 'whsec_x', 3600, true)")
@@ -112,7 +122,7 @@ def main():
         # 3. The exchange has claimed the code; the removal waits for that code.
         owner, gone, other, ws = workspace()
         theirs = pair(ws, other, "shared")
-        c = code(ws, gone, "shared")
+        c = code_of_other(ws, gone, "shared")
         holder.run("begin")
         holder.run("select 1 from public.connectors c join public.agents a on a.id = c.agent_id "
                    f"where a.workspace_id = '{ws}' and a.handle = 'shared' for update of c")
@@ -128,7 +138,7 @@ def main():
         # 4. The owner revokes their connector, someone else removes them.
         owner, gone, other, ws = workspace()
         token = pair(ws, gone, "own")
-        code(ws, other, "own")
+        code_of_other(ws, other, "own")
         conn = admin.run(f"select c.id from public.connectors c join public.agents a on a.id = c.agent_id where a.workspace_id = '{ws}' and a.handle = 'own'")
         holder.run("begin")
         holder.run(f"select 1 from public.pairing_codes where workspace_id = '{ws}' and status = 'approved' for update")

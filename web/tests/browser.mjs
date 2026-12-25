@@ -4,46 +4,38 @@
 // Nothing leaves this computer: the project of config.js is answered from the sample data here, any other
 // address is refused and fails the test, and what gets past that ends at a proxy that lets nothing through.
 // Set SHOTS to a directory to keep pictures of the page.
+// The site served is a copy as published (scripts/publish-web.mjs): the pages at the top, everything else under v81/.
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
-import { extname, join, normalize } from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { crc32, deflateSync } from "node:zlib";
 import * as playwright from "playwright";
+import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
 
 const engine = process.argv[2] ?? "chromium";
-const results = [];
-const check = (name, ok, detail) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${typeof detail === "string" ? detail : JSON.stringify(detail) ?? ""}`}`); };
-const until = async (f, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) { const v = await f(); if (v) return v; } return null; };
-
-// ---- the site, as GitHub Pages serves it ----
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
-  ".webp": "image/webp", ".ico": "image/x-icon", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
-const site = { root: fileURLToPath(new URL("..", import.meta.url)), seen: [], missing: [], change: (path, body) => body };
-const server = createServer((req, res) => {
-  const { pathname } = new URL(req.url, "http://x"), path = normalize(decodeURIComponent(pathname)).replace(/\/$/, "/index.html");
-  site.seen.push(req.url);
-  try {
-    if (!path.startsWith("/Botdle/")) throw new Error("not the site");
-    const body = site.change(path.slice(8), readFileSync(join(site.root, path.slice(8))));
-    res.writeHead(200, { "Content-Type": TYPES[extname(path)] ?? "application/octet-stream", "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=600" }).end(body);
-  } catch { site.missing.push(req.url); res.writeHead(404).end(); }
-});
-await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-const origin = `http://127.0.0.1:${server.address().port}`, home = `${origin}/Botdle/`;
+const built = mkdtempSync(join(tmpdir(), "botdle-web-"));
+execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", built, "81"], { stdio: "inherit" });
+site.root = built;
+const asked = []; // every request of the run: parts empty site.seen
+site.answer = (path, req, res) => {
+  // The publisher looking at the site: under /pushed/ what gh-pages holds now, elsewhere nothing has arrived yet.
+  if (/^\/(pushed|nowhere)\//.test(path)) {
+    let body; try { if (path.startsWith("/pushed/")) body = readFileSync(join(site.pushed(), path.slice(8))); } catch { /* not there */ }
+    res.writeHead(body ? 200 : 404).end(body);
+    return true;
+  }
+  if (site.root === built) asked.push(req.url);
+  return false;
+};
 const tried = []; // the hosts a browser asked the proxy for
 const proxy = createServer((req, res) => { tried.push(new URL(req.url).host); res.writeHead(502).end(); });
 proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", () => {}); socket.end("HTTP/1.1 502 no\r\n\r\n"); });
 await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
 
 // ---- sample files ----
-function png(w, h) { // a colour gradient
-  const raw = Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.from([0, ...Array.from({ length: w }, (_, x) => [x * 255 / w, y * 255 / h, 160]).flat()])));
-  const size = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
-  const chunk = (type, data) => { const d = Buffer.concat([Buffer.from(type), data]); return Buffer.concat([size(data.length), d, size(crc32(d))]); };
-  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", Buffer.concat([size(w), size(h), Buffer.from([8, 2, 0, 0, 0])])), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-}
 function wav() { // half a second of a tone
   const b = Buffer.alloc(4044, 128); b.write("RIFF"); b.writeUInt32LE(4036, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
   b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(4000, 40);
@@ -237,7 +229,9 @@ await part("sign-in", { signedIn: false }, async (b) => {
   check("sign-in: the live connection is up", await until(() => p.sockets.some((s) => s.joined.length)));
 });
 
-await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async ({ page, $, call }) => {
+await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async (b) => {
+  const { page, $, call, p } = b;
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-other", name: "other" });
   await page.goto(home);
   await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
   await $("#login-paste-go").click();
@@ -246,16 +240,39 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
   await back();
   check("app window: no note while nothing is new", await $("#update-note").isHidden());
-  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, "$19999") : body;
+  // Published again and again: the page says it is a newer one each time.
+  let newest = 9001, stale = 0; // stale: so many more pages come from an old copy
+  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, `$1${stale-- > 0 ? newest - 1 : newest}`) : body;
+  const asked = (v) => site.seen.filter((x) => x === `/Botdle/v81/app.js?v=${v}`).length;
+  const title = () => $("#channel-title").innerText();
   try {
+    await $("#channels button", { hasText: "other" }).evaluate((n) => n.click());
+    await until(async () => (await title()).includes("other"));
+    await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    check("app window: back in it, it moves to the new version by itself", await until(() => asked(9001)), site.seen);
+    check("app window: still signed in after that, in the same channel, without a note", await until(async () => (await title()).includes("other")) && await $("#update-note").isHidden(), await title());
+    await back(); await back();
+    check("app window: and it stays there", asked(9001) === 1, site.seen);
+
+    newest = 9002;
+    await $("#body").fill("打到一半");
     await back();
     await $("#update-note").waitFor();
-    site.seen.length = 0;
+    check("app window: half-typed text keeps it from moving, and the note says so", await $("#body").inputValue() === "打到一半" && !asked(9002));
+    await shot(b, "update-note");
+    await $("#attach-input").setInputFiles(pick("photo.png"));
     await $("#update-now").click();
-    check("app window: the note of a new version loads it", await until(() => site.seen.includes("/Botdle/app.js?v=9999")), site.seen);
+    check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("沒送出") && !asked(9002), await $("#toast").innerText());
+    await $("#attach-list .x").click();
+    await $("#update-now").click();
+    check("app window: without one it loads the new version", await until(() => asked(9002)), site.seen);
+    check("app window: with the text and the channel", await until(async () => await $("#body").inputValue() === "打到一半" && (await title()).includes("other")), await title());
+
+    newest = 9003; stale = 1;
+    await page.goto("about:blank"); await page.goto(home);
+    check("app window: opened from an old copy, it moves at once", await until(() => asked(9003)), site.seen);
     await $("#messages .msg").first().waitFor();
-    await back();
-    check("app window: still signed in after that, and the note is gone", await $("#update-note").isHidden());
+    check("app window: once", asked(9003) === 1 && await $("#update-note").isHidden(), site.seen);
   } finally { site.change = (path, body) => body; }
   // Not favicon.ico: Playwright refuses that name itself.
   const { icons, link } = await page.evaluate(async () => {
@@ -285,6 +302,46 @@ await part("invite code", { signedIn: false, fine: /^error: Failed to load resou
   await send("BBBB-CCCC");
   await $("#messages .msg").first().waitFor();
   check("invite code: a good one lets the person in", call("POST", "/functions/v1/api/owner/invites/redeem").map((r) => r.postDataJSON().code).join() === "AAAA,BBBB-CCCC" && await $("#app").isVisible() && await $("#invite-form").count() === 0);
+});
+
+// Someone comes with an invite link, on a phone; and the members and links in a wide window.
+await part("invite link", { signedIn: false, viewport: { width: 390, height: 780 } }, async (b) => {
+  const { page, $, call, p } = b;
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: "u2" }];
+  p.hub = { "/owner/workspace-invites/look": () => ({ status: "ok", role: "member", workspace: { id: WS, name: "我的工作區" }, invited_by: "小安", channels: ["general", "a-channel-with-quite-a-long-name-that-has-to-break-somewhere-on-a-phone"] }),
+    "/owner/workspace-invites/accept": () => ({ status: "ok", workspace_id: WS, role: "member" }) };
+  await page.goto(`${home}#invite=tok`);
+  await $("#login-invited").waitFor();
+  check("invite link: the sign-in page says so, and the token is out of the address", !page.url().includes("tok") && await fits());
+  await shot(b, "invite-link-login");
+  await page.goto(`${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`);
+  await page.reload(); // as in the new tab that the e-mail opens
+  await $("#join form").waitFor();
+  check("invite link: who, where and which channels, before anything is joined", (await $("#join").innerText()).includes("小安") && await $("#join li").count() === 2 && !call("POST", "/functions/v1/api/owner/workspace-invites/accept").length && await fits());
+  await shot(b, "invite-link-join");
+  await $("#join form button.primary").click();
+  await $("#messages .msg").first().waitFor();
+  check("invite link: in after a yes, without a workspace of one's own", !call("POST", "/functions/v1/api/owner/bootstrap").length && await $("#app").isVisible());
+});
+for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone", { width: 390, height: 780 }]]) await part(`members, ${size}`, { viewport }, async (b) => {
+  const { page, $, p } = b;
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "ws2", name: "另一個名字很長很長很長很長很長很長的工作區", owner_id: "u2" }];
+  p.tables.workspace_members.push({ user_id: "u2", workspace_id: WS, role: "member", display_name: "阿德" });
+  p.hub = { "/owner/workspace-invites/list": () => ({ invites: [{ id: "i1", role: "member", max_uses: 1, uses: 0, created_by: U, expires_at: iso(-600000), status: "open", channels: [{ id: CH, name: "general" }] }] }),
+    "/owner/workspace-invites/create": () => ({ id: "i2", token: "x".repeat(43) }) };
+  await enter(b);
+  if (size === "phone") await $("#menu").click();
+  await $("#ws-open").click();
+  await $("#ws-people details summary").click();
+  await shot(b, `members-${size}`);
+  const fits = () => $("#ws-body").evaluate((n) => n.scrollWidth <= n.clientWidth);
+  check(`members, ${size}: everything fits`, await fits() && await $("#ws-people .member-acts button").count() === 2);
+  await $("#link-form button.primary").click();
+  await $("#link-url").waitFor();
+  check(`members, ${size}: the new link fits, and the button to copy it has the focus`, await fits() && await page.evaluate(() => document.activeElement.id) === "link-copy" && (await $("#link-url").innerText()).includes("#invite=xxx"));
+  await $("#link-made").scrollIntoViewIfNeeded();
+  await shot(b, `link-${size}`);
 });
 
 const consent = `${home}oauth/consent/?authorization_id=auth1`;
@@ -409,8 +466,8 @@ await part("previews", {}, async (b) => {
   // Inside that frame: only the folder of PDF.js may be read.
   const get = (url) => frame.evaluate((u) => fetch(u).then((r) => r.status, () => "refused"), url);
   const refusals = () => b.log.slice(before).filter((l) => l.includes(`${REFUSED}: connect-src`)).length;
-  const lib = await get(`${home}vendor/pdfjs-dist-5.4.530/LICENSE`), before = b.log.length;
-  const outside = [await get(`${home}app.js`), await get(`${home}vendor/README.md`), await get("https://other.example/x")];
+  const lib = await get(`${home}v81/vendor/pdfjs-dist-5.4.530/LICENSE`), before = b.log.length;
+  const outside = [await get(`${home}v81/app.js`), await get(`${home}v81/vendor/README.md`), await get("https://other.example/x")];
   check("refused in the PDF frame: the rest of this site, and other hosts", lib === 200 && outside.every((x) => x === "refused") && await until(() => refusals() >= 3), [lib, ...outside, ...b.log.slice(before)]);
   await page.waitForTimeout(100);
   b.log.length = before;
@@ -840,9 +897,104 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
   log.length = 0;
 });
 
+// ---- pages that are already out, while a new version is published ----
+// GitHub Pages does not look at the query: an old page gets whatever is at the path it asks for. The real
+// publisher runs here, against a remote on disk. The new version is one that an old page can't run with.
+const scratch = () => mkdtempSync(join(tmpdir(), "botdle-publish-"));
+const sources = fileURLToPath(new URL("..", import.meta.url)), publisher = fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url));
+const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.com" };
+const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { env, stdio: "pipe" });
+const copy = (from, to) => cpSync(from, to, { recursive: true, filter: (f) => f !== join(from, "tests") });
+const edit = (file, f) => writeFileSync(file, f(readFileSync(file, "utf8")));
+// A remote whose main has the new version and whose gh-pages is `old`.
+function remote(old) {
+  const bare = scratch(), main = scratch(), pages = scratch();
+  git(bare, "init", "-q", "--bare");
+  const push = (dir, branch) => { git(dir, "init", "-q"); git(dir, "add", "-A"); git(dir, "commit", "-qm", "x"); git(dir, "push", "-q", bare, `HEAD:refs/heads/${branch}`); };
+  cpSync(old, pages, { recursive: true });
+  push(pages, "gh-pages");
+  copy(sources, join(main, "web"));
+  cpSync(publisher, join(main, "scripts", "publish-web.mjs"));
+  const web = (f) => join(main, "web", f);
+  edit(web("index.html"), (s) => s.replace("</body>", '<i id="only-new" hidden></i>\n</body>'));
+  edit(web("app.js"), (s) => `document.getElementById("only-new").id;\n${s}`);
+  for (const f of ["home.js", "icon.js"]) edit(web(f), (s) => `if (!document.getElementById("only-new")) console.error("a file of the new version in an old page");\n${s}`);
+  push(main, "main");
+  git(main, "remote", "add", "origin", bare);
+  return { bare, main };
+}
+const publish = (main, url, seconds) => new Promise((done) => {
+  const p = spawn(process.execPath, [join(main, "scripts", "publish-web.mjs"), "publish", url], { env: { ...env, PUBLISH_WAIT_SECONDS: String(seconds) } });
+  let text = ""; p.stdout.on("data", (d) => (text += d)); p.stderr.on("data", (d) => (text += d));
+  p.on("close", (status) => done({ status, text }));
+});
+const checkouts = new Map(); // of gh-pages, by commit
+const checkout = (bare) => {
+  const sha = readFileSync(join(bare, "refs/heads/gh-pages"), "utf8").trim();
+  if (!checkouts.has(sha)) { const dir = scratch(); git(dir, "clone", "-q", "-b", "gh-pages", bare, "."); checkouts.set(sha, dir); }
+  return checkouts.get(sha);
+};
+// What is online before: web/ as it was put there by hand, or as the publisher left it.
+const flat = scratch(); copy(sources, flat);
+edit(join(flat, "index.html"), (s) => s.replace('src="app.js"', 'src="app.js?v=80"'));
+const earlier = scratch();
+execFileSync(process.execPath, [publisher, "build", earlier, "80"]);
+for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
+  const what = `publishing over a page put up ${name}`;
+  await part(what, { signedIn: false, app: true }, async ({ page, $, log }) => {
+    const { bare, main } = remote(old);
+    site.root = old;
+    await page.goto(home);
+    await $("#login").waitFor();
+    // Half way, and so also after a publish that failed there.
+    const half = await publish(main, `${origin}/nowhere/`, 1);
+    check(`${what}: stopped between the two pushes`, half.status === 1 && /waiting for the folder/.test(half.text), half.text);
+    site.root = checkout(bare);
+    const fresh = await open({ signedIn: false });
+    await fresh.page.goto(home);
+    check(`${what}: half way, the old page still opens to the sign-in`, await until(() => fresh.$("#login").isVisible()));
+    await fresh.close(`${what}, half way`);
+    site.pushed = () => checkout(bare);
+    const whole = await publish(main, `${origin}/pushed/`, 300);
+    check(`${what}: the next run finishes`, whole.status === 0, whole.text);
+    site.root = checkout(bare);
+    const after = await open({ signedIn: false });
+    await after.page.goto(home);
+    check(`${what}: then the new page opens`, await until(() => after.$("#login").isVisible()) && await after.$("#only-new").count() === 1);
+    await after.close(`${what}, the new page`);
+    // The window from before is still there, and loads more as it goes.
+    await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+    await $("#login-paste-go").click();
+    await $("#messages .msg").first().waitFor();
+    await $("#messages .file-main", { hasText: "paper.pdf" }).click();
+    check(`${what}: the window from before still previews a PDF`, await $("#viewer-body iframe").contentFrame().locator("canvas").waitFor().then(() => true, () => false));
+    await $("#viewer-close").click();
+    await $("#bots li.bot").filter({ hasText: "Coder" }).click();
+    await $("#bot-body .change-icon").click();
+    await $("#icon-body input[type=file]").setInputFiles(pick("photo.png"));
+    check(`${what}: and still crops a bot's picture`, await $("canvas.crop").waitFor().then(() => true, () => false));
+    if (old !== earlier) return; // the files of a page put up by hand stay where they are
+    // Many publishes later its folder is gone: it says so where the file was wanted, and reloads into the new one.
+    rmSync(join(site.root, "v80", "pdf-view.html"));
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await $("#messages .file-main", { hasText: "paper.pdf" }).click();
+    check(`${what}: a file that is gone says to reload`, await $("#viewer-body .link-btn").waitFor().then(() => true, () => false));
+    await $("#viewer-body .link-btn").click();
+    check(`${what}: which opens the new page`, await $("#only-new").waitFor({ state: "attached" }).then(() => true, () => false));
+    // Those 404s are the point here; anything else still fails the part.
+    for (let i = log.length; i--;) if (/status of 404/.test(log[i])) log.splice(i, 1);
+    for (let i = site.missing.length; i--;) if (site.missing[i].includes("/v80/pdf-view.html")) site.missing.splice(i, 1);
+  });
+}
 await browser.close(); server.close(); proxy.close();
 const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
+site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
+// All of one version, and one address for each, so that no module is loaded twice. app.js?v=9001 to 9003 are the newer pages of "app window".
+const code = asked.filter((u) => /\.(m?js|css)$/.test(new URL(u, origin).pathname));
+const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=(81|900[0-3])$/.test(u)));
+check("every script and style was asked for from v81/, only app.js with a ?v=", code.length > 50 && !off.length, off.length ? off : `only ${code.length} requests`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);

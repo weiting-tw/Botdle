@@ -42,7 +42,9 @@ begin
     return new;
   end if;
 
-  if ch.paused_at is not null then
+  if ch.archived_at is not null then
+    blocked := 'channel_archived';
+  elsif ch.paused_at is not null then
     blocked := 'channel_paused';
   elsif new.hop >= ch.hop_limit then
     blocked := 'hop_limit';
@@ -83,6 +85,14 @@ begin
       perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
         'failed', 'hub', null, 'human_only',
         jsonb_build_object('agent_id', target, 'not_woken', true, 'hop', new.hop));
+      continue;
+    end if;
+
+    if not (new.sender_kind = 'human' and new.type = 'status')
+       and not private.bot_listens_to(target, private.started_by(new.id)) then
+      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
+        'failed', 'hub', null, 'bot_audience',
+        jsonb_build_object('agent_id', target, 'not_woken', true, 'owner_id', private.bot_owner(target)));
       continue;
     end if;
 
