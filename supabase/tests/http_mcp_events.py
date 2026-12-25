@@ -392,13 +392,18 @@ def main():
     check("not sent after the subscription expired", len(events("/a")) == k and delivery("/a").startswith("abandoned 1"), delivery("/a"))
     subscribe(tok, "/a", SECRET2)
     k = queued("revoked")
-    st, r = call("POST", f"{API}/owner/connectors/{a['connector']}/revoke", {}, a["owner"])
-    check("the owner revokes the bot", st == 200, (st, r))
-    # Undo what the revoke did to the event: the send must be stopped by the connector's own state.
-    sql(f"update public.delivery_events set state = 'dispatched' where connector_id = '{a['connector']}' and state = 'failed'")
-    retry_now(a)
-    check("not sent after the revoke, though the subscription row is still there", len(events("/a")) == k
-          and delivery("/a").startswith("abandoned 1"), delivery("/a"))
+    # The minute job deletes a revoked connector's subscriptions, and this needs the row to stay: pause it.
+    sql("select cron.alter_job(jobid, active := false) from cron.job where jobname = 'botdle-mcp-webhooks'")
+    try:
+        st, r = call("POST", f"{API}/owner/connectors/{a['connector']}/revoke", {}, a["owner"])
+        check("the owner revokes the bot", st == 200, (st, r))
+        # Undo what the revoke did to the event: the send must be stopped by the connector's own state.
+        sql(f"update public.delivery_events set state = 'dispatched' where connector_id = '{a['connector']}' and state = 'failed'")
+        retry_now(a)
+        check("not sent after the revoke, though the subscription row is still there", len(events("/a")) == k
+              and delivery("/a").startswith("abandoned 1"), delivery("/a"))
+    finally:
+        sql("select cron.alter_job(jobid, active := true) from cron.job where jobname = 'botdle-mcp-webhooks'")
     say(a, "@hook are you there")
     time.sleep(2)
     check("new mentions are not sent either", len(events("/a")) == k)
