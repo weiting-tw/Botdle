@@ -14,7 +14,7 @@
   Storage.prototype.setItem = (k, v) => { kept.set(k, String(v)); }; Storage.prototype.removeItem = (k) => { kept.delete(k); };
 
   const bot = (id, handle, display_name) => ({ id, handle, display_name, icon: null, workspace_id: WS, human_only: false, created_at: iso(40000), created_by: U });
-  const conn = (id, agent_id, more) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.17.0", paired_at: iso(400000), last_heartbeat_at: iso(3), last_poll_at: iso(3), observed_poll_interval_seconds: 10, ...more });
+  const conn = (id, agent_id, more) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.17.0", paired_at: iso(400000), last_heartbeat_at: iso(-900), last_poll_at: iso(-900), observed_poll_interval_seconds: 10, ...more });
   const chan = (id, name) => ({ id, name, workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null });
   const T = {
     channels: [chan(CH, "general"), chan("c-event", "event"), chan("c-site", "website")],
