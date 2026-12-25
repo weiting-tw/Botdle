@@ -11,6 +11,7 @@ const frames = q.get("f").split(",").map((f) => {
   box.style.cssText = `width:${w * z}px;height:${h * z}px;overflow:hidden`; i.style.cssText = `width:${w}px;height:${h}px;transform:scale(${z})`; i.title = f; i.src = `page/index.html?${p}`;
   box.append(i); document.getElementById("all").append(box); return i;
 });
+let row = 0; addEventListener("keydown", (e) => { if (e.key === "n") scrollTo({ top: ++row * (h * z + gap), behavior: "instant" }); }); // the next row, for one picture each
 (async () => {
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 300 && !frames.every((f) => f.contentWindow.sampleReady); i++) await nap(100);
@@ -26,6 +27,6 @@ const frames = q.get("f").split(",").map((f) => {
       say("side, under the pointer", win.contrasts("#sidebar", ".face .dot"));
     } else say("chat", win.contrasts("#channel"));
   }
-  document.getElementById("out").textContent = out.join("\n"); document.title = out.some((x) => /waited|Error/.test(x)) ? "stuck" : "ready";
+  document.getElementById("out").textContent = out.join("\n"); window.focus(); document.title = out.some((x) => /waited|Error/.test(x)) ? "stuck" : "ready";
 })();
 </script>
