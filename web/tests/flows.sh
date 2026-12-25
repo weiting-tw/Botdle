@@ -106,7 +106,7 @@ export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL
 docker restart "supabase_auth_$project" >/dev/null
 
 limit=$((SECONDS + 180))
-until curl -fsS -m 5 -o /dev/null -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/auth/v1/health" -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/dev/null; do
+until curl -fsS --fail-early -m 5 -o /dev/null -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/auth/v1/health" -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/dev/null; do
   if [ "$SECONDS" -ge "$limit" ]; then
     tail -n 60 "$tmp/start.log"
     echo "the api function or Auth did not answer"
