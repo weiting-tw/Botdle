@@ -1,0 +1,44 @@
+name: flows
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - web/**
+      - supabase/**
+      - connector/botdle.py
+      - .github/workflows/flows.yml
+  push:
+    branches: [main]
+    paths:
+      - web/**
+      - supabase/**
+      - connector/botdle.py
+      - .github/workflows/flows.yml
+permissions:
+  contents: read
+concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  flows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install --with-deps ${{ matrix.engine }}
+        working-directory: web/tests
+      - run: web/tests/flows.sh ${{ matrix.engine }}
+        env:
+          SHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: shots-${{ matrix.engine }}
+          path: ${{ runner.temp }}/shots
