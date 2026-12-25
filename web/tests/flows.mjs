@@ -980,6 +980,14 @@ async function rename(b) {
     await api(m.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token: link });
     await member.page.evaluate(([uid, ws]) => localStorage.setItem(`botdle.workspace.${uid}`, ws), [m.uid, f.ws]);
     await loadAgain(member);
+    // What only a real server shows: that someone invited, who said nothing here, is welcomed, and that the account keeps it.
+    const welcome = await until(async () => (await member.$("#guide").isVisible()) && member.$("#guide").innerText(), 10000);
+    check("member: someone invited gets the one step, about this workspace, and not how to connect a bot", welcome && welcome.includes(await member.$("#ws-name").innerText()) && await member.$("#add-open").isHidden() && !await member.$("#guide ol").count(), welcome);
+    await member.press(member.$("#guide").getByRole("button", { name: /^(先跳過|Skip for now)$/ }));
+    const kept = await until(async () => (await api(m.token, "GET", "/auth/v1/user")).user_metadata?.guide_member === "off", 10000);
+    await member.page.evaluate((id) => localStorage.removeItem(`botdle.guide.member.${id}`), m.uid);
+    await loadAgain(member); await until(() => member.$("#messages > li").first().isVisible(), 10000);
+    check("member: put away, it stays away when only the account knows", kept && await member.$("#guide").isHidden(), kept);
     const out = await ready(outsider, `flows-outsider-${run}@example.test`);
     await until(() => member.live.has(f.general), 15000);
     await listen(member.page, m.token);

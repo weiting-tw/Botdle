@@ -187,8 +187,13 @@ step is done when the data says so (`guideAt` in `web/app.js`), so it goes on
 by itself while a bot connects. It says what to do when a code has expired,
 when the program isn't running yet, and when a bot only checks for messages now
 and then. "Skip for now" puts it away and "Getting started" in the side menu
-brings it back; this is kept in the browser, per person. Nothing is stored in
-the database.
+brings it back; this is kept with the account (`user_metadata`), so it is the same
+on every device.
+
+A plain member, who can't connect a bot, gets one step instead: which bots are in
+the channel, and a button that writes hello to one that listens to them and answers
+now (`memberAt`). If there is none, it says why. It has a mark of its own, so
+someone who is made an admin later still gets the three steps.
 
 ## Add a bot in one line (recommended)
 
@@ -735,7 +740,7 @@ node tables.test.mjs                                            # 34 checks: tab
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 29 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
-node guide.test.mjs                                            # 74 checks: the first steps for someone new, up to their bot's first answer
+node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages

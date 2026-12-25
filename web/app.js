@@ -3225,7 +3225,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -4574,11 +4574,15 @@ async function pairCancel() {
 // ("off"), or asked for again ("on"), goes with the account, in its user_metadata, so
 // that it is the same on every device. People can write that themselves: it says what
 // to show, never what someone may do.
+// A plain member can't connect a bot, so they get one step instead: which bots are here,
+// and how to call one. It has a mark of its own (guide_member): someone who is made an
+// admin later still gets the three.
 const GUIDE = "botdle.guide."; // by person: "off" on this device, until the account has it
 // hello: the built-in bot has answered. by: the id of their own bot that did.
 // again: asked for after all was done, so it stays until it is closed. open: unfolded,
-// on a phone. sent: what was just sent, until it is among the messages.
-const guide = { on: false, hello: false, by: null, again: false, open: false, drawn: "", sent: "", run: 0 };
+// on a phone. sent: what was just sent, until it is among the messages. member: it is the
+// one step, and since: only an answer to what they said after this counts as its end.
+const guide = { member: false, since: 0, on: false, hello: false, by: null, again: false, open: false, drawn: "", sent: "", run: 0 };
 const isBuiltin = (a) => S.connectors.some((c) => c.agent_id === a.id && isHosted(c));
 const hadOwnBot = () => S.connectors.some((c) => !isHosted(c) && (hasStarted(c) || c.status === "revoked"));
 // Whether an answer still counts: for the same person, and nothing was started since.
@@ -4586,11 +4590,12 @@ function guideRun() {
   const run = ++guide.run, me = S.session.user.id;
   return () => run === guide.run && S.session?.user.id === me;
 }
+const guideKey = () => GUIDE + (guide.member ? "member." : "") + S.session.user.id;
 async function markGuide(mark) {
-  const key = GUIDE + S.session.user.id;
+  const key = guideKey(), name = guide.member ? "guide_member" : "guide";
   try { if (mark === "off") localStorage.setItem(key, mark); else localStorage.removeItem(key); } catch { /* storage may be blocked */ }
   try {
-    const { error } = await sb.auth.updateUser({ data: { guide: mark } }); // the server leaves the other keys alone
+    const { error } = await sb.auth.updateUser({ data: { [name]: mark } }); // the server leaves the other keys alone
     if (!error && mark === "off") localStorage.removeItem(key);
   } catch { /* "off" is sent again when the page is loaded the next time */ }
 }
@@ -4607,24 +4612,43 @@ async function whoSpoke() {
     return { hello: !!hello, by };
   } catch (e) { console.error(e); return null; }
 }
+const fromMe = (m) => m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
+const sentAt = (m) => new Date(m.created_at).getTime();
+// What this person said last in this workspace, in any channel, and whether a bot has
+// answered it: { last, answered }. null: it can't be read.
+async function whatISaid() {
+  const read = () => sb.from("messages").select("id,created_at").eq("workspace_id", S.workspace.id);
+  try {
+    const mine = must(await read().eq("sender_user_id", S.session.user.id).order("created_at", { ascending: false }).limit(20));
+    const answers = mine.length ? must(await read().eq("sender_kind", "agent").in("reply_to_id", mine.map((m) => m.id)).limit(1)) : [];
+    return { last: mine.length ? sentAt(mine[0]) : 0, answered: answers.length > 0 };
+  } catch (e) { console.error(e); return null; }
+}
 // Signing in doesn't wait for this: supabase-js calls back while it holds its lock,
 // which the calls here need too.
 async function startGuide() {
-  if (onlyMember()) return; // it is about connecting a bot
-  const current = guideRun(), key = GUIDE + S.session.user.id;
+  Object.assign(guide, { member: onlyMember(), since: 0 });
+  const current = guideRun(), key = guideKey(), name = guide.member ? "guide_member" : "guide";
   let kept = null;
   try {
     kept = localStorage.getItem(key);
     if (kept && kept !== "off") localStorage.removeItem(key); // "on hello": the steps were kept here once
   } catch { /* storage may be blocked */ }
   if (kept === "off") { markGuide("off"); return; }
-  if (S.session.user.user_metadata?.guide === "off") return;
+  if (S.session.user.user_metadata?.[name] === "off") return;
   // The session kept here may be from before it was put away on another device.
   const latest = async () => { try { return (await sb.auth.getUser()).data.user; } catch { return null; } };
-  const [user, spoke] = await Promise.all([latest(), whoSpoke()]);
+  const [user, spoke] = await Promise.all([latest(), guide.member ? whatISaid() : whoSpoke()]);
   if (!current()) return;
-  const mark = (user ?? S.session.user).user_metadata?.guide;
+  const mark = (user ?? S.session.user).user_metadata?.[name];
   if (mark === "off") return;
+  if (guide.member) {
+    if (!spoke) return; // it can't be read: better not to welcome someone who has long been here
+    if (mark === "on" ? spoke.answered : spoke.last) { markGuide("off"); return; }
+    guide.on = true;
+    if (mark !== "on") markGuide("on"); // so that it goes on when they have said something and wait for the answer
+    renderGuide(); return;
+  }
   if (spoke?.by) { markGuide("off"); return; }
   if (!spoke && hadOwnBot()) return;
   if (mark !== "on" && S.connectors.some((c) => !isHosted(c) && c.status === "revoked")) return; // had one before
@@ -4632,8 +4656,13 @@ async function startGuide() {
   renderGuide();
 }
 async function openGuide() {
-  const current = guideRun(), spoke = await whoSpoke();
+  guide.member = onlyMember();
+  const current = guideRun(), spoke = await (guide.member ? whatISaid() : whoSpoke());
   if (!current()) return;
+  if (guide.member) { // only to look at again: what the account has stays
+    Object.assign(guide, { on: true, open: true, drawn: "", since: spoke?.last ?? Math.max(0, ...S.messages.filter(fromMe).map(sentAt)) });
+    renderGuide(); $("guide").querySelector("button:not(.guide-fold)")?.focus(); return;
+  }
   Object.assign(guide, spoke, { on: true, open: true, drawn: "" }); // drawn again: it may be there already, folded
   guide.again = guideAt().step === 3;
   if (!guide.again) markGuide("on");
@@ -4678,9 +4707,75 @@ function guideAt() {
   if (S.connect) return { step: 1, bot: { handle: S.connect.handle }, how: Date.now() > new Date(S.connect.expiresAt).getTime() ? "expired" : "waiting" };
   return left ? { step: 1, bot: left, how: "left" } : { step: 1, how: "add" };
 }
+// The one step of a plain member: { how, bot, answered, bots }. bots: everyone in this
+// channel, with why they can't be called, if so. A button is only for a bot that listens
+// to this person and has a program that comes for the message.
+function memberAt() {
+  const here = botsHere(), me = S.session.user.id;
+  const hears = (a) => a.audience !== "owner" || botOwner(a) === me;
+  const answers = (a) => { const c = liveConnector(a.id); return !!c && !a.plan_pause && !isMcp(c) && health(c).online && !fixFor(c, a.handle); };
+  const slow = (a) => pace(liveConnector(a.id)) !== "";
+  const can = here.filter((a) => hears(a) && answers(a)).sort((x, y) => slow(x) - slow(y) || readiness(botHealth(x)) - readiness(botHealth(y)));
+  const bots = [...can, ...here.filter((a) => !can.includes(a))].map((a) => ({ a, why: can.includes(a) ? null : !hears(a) ? t("guide.member.owner") : a.plan_pause ? t("task.plan_paused") : liveConnector(a.id) && isMcp(liveConnector(a.id)) ? t("health.mcp") : botHealth(a).label }));
+  const mine = S.messages.filter((m) => fromMe(m) && sentAt(m) > guide.since);
+  const stepOf = (m, a) => S.log.findLast((l) => l.message_id === m.id && (S.connectors.find((c) => c.id === l.connector_id)?.agent_id ?? l.detail?.agent_id) === a.id)?.state;
+  const everyone = [...S.agents, ...S.goneAgents];
+  // An answer says what it answers; without that, it is the next thing said by a bot they called.
+  const answered = everyone.find((a) => mine.some((m) => stepOf(m, a) === "replied"
+    || S.messages.some((r) => r.sender_agent_id === a.id && (r.reply_to_id ? r.reply_to_id === m.id : sentAt(r) > sentAt(m) && names(m.body ?? "", a.handle)))));
+  const at = (how, bot) => ({ how, bot, bots, answered, when: bot && can.includes(bot) && slow(bot) ? "slow." : "" });
+  if (!S.channelId) return at("nochannel");
+  if (channelById()?.paused_at) return at("paused");
+  if (isLocked(S.channelId)) return at(maySay(S.channelId) ? "sealed" : "locked");
+  if (!here.length) return at("none");
+  const called = (text) => can.find((a) => names(text ?? "", a.handle));
+  const written = called($("body").value), sending = !mine.some((m) => m.body === guide.sent) && called(guide.sent);
+  if (written) return at("written", written);
+  if (sending) return at("sent", sending);
+  const last = mine.findLast((m) => here.some((a) => names(m.body ?? "", a.handle))), asked = last && here.find((a) => names(last.body, a.handle));
+  if (asked && stepOf(last, asked) === "failed") return at("failed", asked);
+  if (asked && can.includes(asked)) return at("sent", asked);
+  return can.length ? at("ask", can[0]) : at(here.some(hears) ? "asleep" : "owner.only");
+}
+const MEMBER_BOTS = 4; // as many are listed; the side has them all
+function renderMemberGuide(box) {
+  if (S.shown !== S.channelId) return; // which bots are here isn't read yet
+  const { how, bot, bots, answered, when } = memberAt(), handle = (answered ?? bot)?.handle ?? "";
+  if (answered) { // what it was for; said once they are back to read it
+    if (!document.hidden) { closeGuide(); toast(t("guide.member.done", { handle }), 8000); }
+    return;
+  }
+  const full = how !== "sent" && !S.at && S.messages.every((m) => m.sender_kind === "system");
+  const listed = bots.slice(0, MEMBER_BOTS).map(({ a, why }) => ({ handle: a.handle, name: a.display_name, why, duty: S.members.find((m) => m.agent_id === a.id)?.duty || a.duty || "" }));
+  const sig = JSON.stringify([lang, full, handle, how, when, listed, bots.length, S.workspace.name]);
+  if (sig === guide.drawn) return;
+  guide.drawn = sig;
+  const waiting = how === "sent", title = t("guide.member.title", { name: S.workspace.name });
+  const line = { written: "guide.hello.written", sent: `guide.ask.${when}sent`, nochannel: "empty.nochannel.help" }[how] ?? `guide.member.${when}${how}`;
+  const now = [listed.length ? el("ul", { class: "guide-bots" }, listed.map((b) => el("li", {}, face(b.handle), el("span", {}, el("b", {}, b.name), ` @${b.handle}`, b.duty ? el("span", { class: "help" }, b.duty) : null), b.why ? el("span", { class: "pill" }, b.why) : null)),
+    bots.length > listed.length ? el("li", { class: "help" }, t("guide.member.more", { n: bots.length - listed.length })) : null) : null,
+  el("p", { class: `help${waiting ? " wait" : ""}`, role: "status" }, parts(line, { handle })),
+  how === "ask" ? el("div", { class: "row" }, el("button", { type: "button", class: "primary", onclick: () => { const a = S.agents.find((x) => x.id === bot.id); if (a) guideAsk(a, "empty.hello"); } }, t("guide.hello.go", { handle }))) : null].filter(Boolean);
+  const skip = () => { closeGuide(); toast(t("guide.skipped"), 5000); };
+  box.replaceChildren(...full ? [el("div", { class: "guide-page" }, face(handle || "botdle"), el("h2", {}, title), el("p", { class: "muted" }, t("guide.member.lead")),
+    el("div", { class: "guide-one" }, now), el("button", { type: "button", class: "link-btn", onclick: skip }, t("guide.skip")))]
+    : [guideHead(null, waiting, title, t("guide.skip"), skip), el("div", { id: "guide-now", class: "guide-now" }, el("p", { class: "help" }, t("guide.member.lead")), now)]);
+  box.classList.remove("done"); box.classList.toggle("open", guide.open);
+  $("channel").classList.toggle("welcome", full);
+  box.hidden = false;
+}
+// The strip's first line. On a phone it is all there is, and its title unfolds the rest (style.css).
+function guideHead(mark, waiting, title, away, skip) {
+  const box = $("guide"), fold = el("button", { type: "button", class: "guide-fold", "aria-labelledby": "guide-title", "aria-controls": "guide-now", "aria-expanded": String(guide.open),
+    onclick: () => { guide.open = !guide.open; fold.setAttribute("aria-expanded", String(guide.open)); box.classList.toggle("open", guide.open); } }, icon("fold"));
+  return el("div", { class: "guide-head" }, mark, waiting ? el("span", { class: "guide-wait wait" }) : null, el("b", { id: "guide-title" }, title), fold,
+    el("button", { type: "button", class: "icon-btn", "aria-label": away, title: away, onclick: skip }, icon("x")));
+}
 function renderGuide() {
   const box = $("guide");
+  if (guide.on && S.session && S.workspace && guide.member !== onlyMember()) { guide.on = false; startGuide(); } // their role changed: the other one is theirs now
   if (!guide.on || !S.session || !S.workspace || isArchived()) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
+  if (guide.member) { renderMemberGuide(box); return; }
   const { step, bot, how, when } = guideAt(), handle = bot?.handle ?? "";
   if (step === 3 && !guide.again) { // the answer they were waiting for: nothing is left to do here
     if (!document.hidden) { closeGuide(); toast(t("guide.done.toast", { handle }), 8000); } // or once they are back to read it
@@ -4703,17 +4798,13 @@ function renderGuide() {
     () => [line("guide.done.help"), el("div", { class: "row" }, button("guide.done.go", closeGuide), button("guide.done.add", () => { closeGuide(); openAdd(); }, ""), button("guide.done.channel", () => { closeGuide(); openNewChannel(); }, ""))],
   ][step]();
   const title = (i) => t(["guide.hello", "guide.add", "guide.ask", "guide.done"][i], { handle });
-  // On a phone the strip is one line, and its title unfolds the rest (style.css).
-  const fold = el("button", { type: "button", class: "guide-fold", "aria-labelledby": "guide-title", "aria-controls": "guide-now", "aria-expanded": String(guide.open),
-    onclick: () => { guide.open = !guide.open; fold.setAttribute("aria-expanded", String(guide.open)); box.classList.toggle("open", guide.open); } }, icon("fold"));
   const skip = () => { closeGuide(); if (step < 3) toast(t("guide.skipped"), 5000); };
   box.replaceChildren(...full ? [el("div", { class: "guide-page" },
     face(handle && step !== 1 ? handle : "botdle"), el("h2", {}, t("guide.title")), el("p", { class: "muted" }, t("guide.lead")),
     el("ol", {}, [0, 1, 2].map((i) => el("li", { class: i < step ? "done" : i === step ? "now" : "", "aria-current": i === step && "step" },
       el("span", { class: "num" }, i < step ? icon("check") : i + 1), el("div", {}, el("b", {}, title(i)), i < step ? el("span", { class: "sr" }, t("guide.ticked")) : null, i === step ? now : null)))),
     el("button", { type: "button", class: "link-btn", onclick: skip }, t("guide.skip")))]
-    : [el("div", { class: "guide-head" }, step < 3 ? el("span", { class: "count" }, t("guide.count", { n: step + 1 })) : icon("check"), waiting ? el("span", { class: "guide-wait wait" }) : null, el("b", { id: "guide-title" }, title(step)), fold,
-      el("button", { type: "button", class: "icon-btn", "aria-label": t(step < 3 ? "guide.skip" : "close"), title: t(step < 3 ? "guide.skip" : "close"), onclick: skip }, icon("x"))),
+    : [guideHead(step < 3 ? el("span", { class: "count" }, t("guide.count", { n: step + 1 })) : icon("check"), waiting, title(step), t(step < 3 ? "guide.skip" : "close"), skip),
     el("div", { id: "guide-now", class: "guide-now" }, now)]);
   box.classList.toggle("done", step === 3); box.classList.toggle("open", guide.open);
   $("channel").classList.toggle("welcome", full);
