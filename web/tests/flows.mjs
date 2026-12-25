@@ -281,8 +281,11 @@ const mail = (locale) => async (b) => {
   await page.goto(first.link);
   await signedIn(b);
   check(`mail ${locale}: its link signs in, and leaves nothing in the address`, page.url() === home, page.url().replace(/token=[^&]+/, "token="));
+  await page.evaluate(() => { window.beforeSignOut = true; });
   b.signingOut = b.leaving = true;
   await page.evaluate(() => document.getElementById("signout").click());
+  // The old page shows the sign-in card too, just before it is loaded again: what it was still reading is cut off then.
+  await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
   await $("#login").waitFor();
   b.signingOut = b.leaving = false;
   const again = await read("coming back", "magiclink");

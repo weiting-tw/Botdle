@@ -147,7 +147,7 @@ const invited = (B, T, x = {}) => Object.assign(T.hub, {
 {
   const T = tab(world()); await wait();
   T.otp = { message: "Signups not allowed for otp" }; T.type(T.$("email"), "new@example.com"); T.submit(T.$("login-form")); await wait();
-  check("no invite, without an account: the words are as they were", T.$("login-invited").hidden && T.$("login-msg").textContent === "Not sent: There is no Botdle account for this email, and sign-up is not open now. If you were invited, tell the person who invited you", T.$("login-msg").textContent);
+  check("no invite, without an account: the words are as they were", T.$("login-invited").hidden && T.$("login-msg").textContent === "Not sent: There is no Botdle account for this email, and sign-up is not open now. Someone has to invite you before you can join. If you were invited, tell the person who invited you", T.$("login-msg").textContent);
 }
 {
   const B = world(), T = tab(B, { hash: "#invite=tok-2", session: BEN }); invited(B, T);
