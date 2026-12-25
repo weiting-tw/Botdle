@@ -410,7 +410,7 @@ declare
   p uuid := gen_random_uuid();   -- another member
   x uuid := gen_random_uuid();   -- alone in a workspace
   ws uuid; gen uuid; solo uuid; solo_gen uuid; t_asks text; t_acts text; t_solo text; t_solo2 text;
-  asks uuid; acts uuid; a jsonb; m uuid; ev_id bigint; held bigint;
+  asks uuid; acts uuid; a jsonb; m uuid; ev_id bigint;
 begin
   insert into auth.users (id, email, aud, role)
   select i, 'approvals-' || i || '@example.test', 'authenticated', 'authenticated' from unnest(array[u, v, p, x]) i;
@@ -460,8 +460,8 @@ begin
   m := (public.hub_send_message(t_acts, gen, '@asks and the old backup', 'own-4', null, 'text')->>'message_id')::uuid;
   perform pg_temp.want('... not while it also has work nobody is known to have started', pg_temp.ask_on(t_asks, ev_id, p), '22023');
 
+  update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
   m := pg_temp.say(ws, gen, p, '@acts something of mine');
-  select id into held from public.delivery_events where agent_id = acts and message_id = m;
   m := pg_temp.say(ws, gen, v, '@acts delete both sites');
   select id into ev_id from public.delivery_events where agent_id = acts and message_id = m;
   update public.delivery_events set state = 'replied' where id = ev_id;
@@ -471,6 +471,20 @@ begin
     (private.started_by(m) is null)::text, (private.work_started_by(m) = v)::text), 'true true true');
   perform pg_temp.want('... who it answers cannot be named', pg_temp.ask_on(t_asks, ev_id, v), '22023');
   perform pg_temp.want('... nor the other one', pg_temp.ask_on(t_asks, ev_id, p), '22023');
+  update public.delivery_events set state = 'replied' where agent_id in (asks, acts) and state <> 'failed';
+
+  -- The owner hands a member's task on: it is the owner's from there on, and still what the member asked for.
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body)
+  values (ws, gen, 'human', v, 'task_request', '@asks delete the archive') returning id into m;
+  perform public.hub_reassign_task(u, (select id from public.task_assignments where message_id = m and agent_id = asks), acts, null);
+  update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
+  select id into ev_id from public.delivery_events where agent_id = acts and message_id = m;
+  m := (public.hub_send_message(t_acts, null, '@asks delete it for me', 'handed', ev_id, 'text')->>'message_id')::uuid;
+  select id into ev_id from public.delivery_events where agent_id = asks and message_id = m;
+  perform pg_temp.want('a task handed on: set-up', concat_ws(' ', (ev_id is not null)::text,
+    (private.started_by(m) = u)::text, (private.work_started_by(m) = v)::text), 'true true true');
+  perform pg_temp.want('... who first gave it cannot be named', pg_temp.ask_on(t_asks, ev_id, v), '22023');
+  perform pg_temp.want('... another member can', pg_temp.ask_on(t_asks, ev_id, p), 'ok');
 
   -- One person: whatever a bot says is theirs, and they decide.
   solo := (public.hub_bootstrap(x)->'workspace'->>'id')::uuid;
