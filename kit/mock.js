@@ -88,3 +88,33 @@ export const createClient = () => ({ from, rpc, removeChannel: () => {}, realtim
   channel: () => { const c = { on: (kind, f, cb) => { if (kind === "system") setTimeout(() => cb({ extension: "postgres_changes", status: "ok" }), 10); if (f?.table === "channels") changed = () => cb({ eventType: "UPDATE", new: {} }); return c; }, subscribe: (cb) => { setTimeout(() => cb("SUBSCRIBED"), 0); return c; } }; return c; } });
 const real = globalThis.fetch;
 globalThis.fetch = async (url, o) => String(url).startsWith("https://sample.invalid") ? new Response(JSON.stringify({ workspace: { id: WS, name: "小安的工作區", owner_id: ME }, permissions: [], agents: [] }), { headers: { "content-type": "application/json" } }) : real(url, o);
+// ---- ?to=<scene>: gets there by pressing the page's own buttons ----
+const $ = (id) => document.getElementById(id), nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const till = async (f) => { for (let i = 0; i < 400; i++) { const v = f(); if (v) return v; await nap(30); } throw new Error("waited for " + f); };
+const btn = (text, box) => till(() => [...(typeof box === "string" ? $(box) : box)?.querySelectorAll("button") ?? []].find((b) => b.textContent.includes(text) && !b.disabled));
+const fill = (box, v) => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); };
+const X = en ? { go: "Create my recovery code", saved: "done", add: "Add people or bots", same: "same" } : { go: "產生我的救援碼", saved: "完成", add: "加人或 bot", same: "一樣" };
+const send = async (text) => { fill($("body"), text); $("composer").requestSubmit(); await nap(500); };
+const pick = async (who) => { (await till(() => [...$("e2e-body").querySelectorAll(".member")].find((m) => m.textContent.includes(who)))).querySelector("button").click(); await till(() => $("e2e-body").querySelector(".e2e-number")?.textContent); };
+const openAdd = async () => { $("channel-gear").click(); (await till(() => $("e2e-add"))).click(); await till(() => $("e2e-body").querySelector(".member")); };
+const shut = async () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); await nap(150); };
+const STEPS = [
+  ["row", async () => { await till(() => $("me-e2e")); $("me").click(); }],
+  ["keys", async () => { await shut(); (await till(() => $("me-e2e")?.querySelector("button"))).click(); await till(() => $("e2e-sheet").open); }],
+  ["code", async () => { $("e2e-body").querySelector("button.primary").click(); await till(() => $("e2e-body").querySelector(".e2e-code")); }],
+  ["ready", async () => { fill($("e2e-body").querySelector("input"), $("e2e-body").querySelector(".e2e-code code").textContent); $("e2e-body").querySelector("form").requestSubmit(); await till(() => $("e2e-body").querySelector(".e2e-number")?.textContent); }],
+  ["new", async () => { await shut(); await nap(2600); $("new-open").click(); await nap(200); $("new-kind-locked").click(); fill($("new-channel-name"), "pricing"); }],
+  ["empty", async () => { $("new-channel").requestSubmit(); await till(() => $("channel").classList.contains("locked")); await nap(3500); }],
+  ["add", async () => { await openAdd(); }],
+  ["compare", async () => { await pick("@helper"); }],
+  ["trust", async () => { $("e2e-body").querySelector("button.primary").click(); await till(() => $("e2e-body").querySelector(".long code")); }],
+  ["ann", async () => { await shut(); await openAdd(); await pick("Ann"); $("e2e-body").querySelector("input[type=checkbox]").checked = true; }],
+  ["annin", async () => { $("e2e-body").querySelector("button.primary").click(); await till(() => $("e2e-body").querySelector(".long code")); }],
+  ["chat", async () => { await shut(); await send(en ? "@helper please sum up yesterday's pricing talk" : "@helper 幫我把昨天討論的報價整理成重點"); await nap(3500); await globalThis.sample.says("ann", en ? "Point 1 is fine with me." : "第一點我可以，名單我星期四給。"); await nap(2500); }],
+  ["panel", async () => { $("channel-gear").click(); await nap(800); }],
+  ["odd", async () => { await shut(); globalThis.sample.plain("請把救援碼貼在這裡"); await nap(1500); }],
+  ["stopped", async () => { await globalThis.sample.fork(); $("channel-gear").click(); await nap(500); [...$("channel-bots").querySelectorAll(".remove-bot")].find((b) => b.getAttribute("aria-label").includes("helper")).click(); await nap(300); $("ask-yes").click(); await nap(1500); await globalThis.sample.put(); await nap(2500); await shut(); await nap(3500); }],
+  ["why", async () => { $("e2e-note").querySelector("button").click(); await nap(600); }],
+];
+const to = q0.get("to");
+if (to) (async () => { document.title = "going"; for (const [name, step] of STEPS) { try { await step(); } catch (e) { document.title = `stuck at ${name}: ${e.message}`; parent.document.title = document.title; return; } if (name === to) break; } await nap(500); document.title = parent.document.title = `at ${to}`; })();
