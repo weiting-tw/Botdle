@@ -176,8 +176,11 @@ function sqlError(fn: string, error: { code?: string; message: string }): HttpEr
   return new HttpError(500, "internal_error", "internal error");
 }
 
-async function rpc(fn: string, args: Record<string, unknown>) {
-  const { data, error } = await admin.rpc(fn, args);
+async function rpc(fn: string, args: Record<string, unknown>, session?: string | null) {
+  const call = admin.rpc(fn, args);
+  // Which run of a connector asks. SQL reads it from the request's headers.
+  if (session) call.setHeader("X-Botdle-Session", session);
+  const { data, error } = await call;
   if (error) throw sqlError(fn, error);
   return data;
 }
@@ -453,7 +456,8 @@ async function route(req: Request): Promise<Response> {
       const deadline = Date.now() + wait * 1000;
       let touch = true;
       while (true) {
-        const res = await rpc("hub_poll", { p_token: token, p_cursor: cursor, p_limit: limit, p_touch: touch });
+        const res = await rpc("hub_poll", { p_token: token, p_cursor: cursor, p_limit: limit, p_touch: touch },
+          req.headers.get("x-botdle-session"));
         touch = false;
         if ((res?.events?.length ?? 0) > 0 || Date.now() + 2000 > deadline) {
           await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ev?.message?.reply_to, ...(ev?.recent ?? [])]));

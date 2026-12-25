@@ -155,6 +155,8 @@ class Hub:
         self.base = base.rstrip("/")
         self.token = token
         self.timeout = timeout
+        # Tells the hub which running program calls; never saved, so a second one has its own.
+        self.session = str(uuid.uuid4())
         self._opener = urllib.request.build_opener(_HubRedirects(self.check))
         self.sealed_only = False        # a bot in 🔒 channels: see _only_sealed
 
@@ -273,6 +275,8 @@ class Hub:
             req.add_header("apikey", apikey)   # no Authorization: the database would read it as a JWT
         elif self.token:
             req.add_header("Authorization", "Bearer " + self.token)
+        if apikey or self.token:
+            req.add_header("X-Botdle-Session", self.session)
         try:
             with self.open(req, self.timeout) as resp:
                 raw = resp.read()

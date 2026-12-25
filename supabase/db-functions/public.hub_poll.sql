@@ -7,6 +7,7 @@ declare
   c public.connectors := private.hub_connector(p_token);
   lim integer := least(greatest(coalesce(p_limit, 20), 1), 50);
   cur bigint := greatest(coalesce(p_cursor, 0), 0);
+  ses uuid := private.poll_session();
   -- Only one program can have this cursor (20261224160000_redeliver_unreceived).
   sole boolean := exists (select 1 from public.delivery_events p
                           where p.connector_id = c.id and p.event_seq = cur and not p.handed_twice
@@ -26,13 +27,16 @@ begin
   end if;
 
   with picked as (
-    select d.id, coalesce(sole and d.event_seq > cur and d.handed_cursor = cur, false) as unreceived, d.handed_at as before from public.delivery_events d
+    select d.id, coalesce(d.event_seq > cur and d.handed_cursor = cur
+             and case when ses is null then sole and d.handed_session is null else d.handed_session = ses end, false) as unreceived, d.handed_at as before from public.delivery_events d
     where d.connector_id = c.id
       and d.state = 'dispatched'
       and d.attempt < 6
       and ((d.leased_until is null or d.leased_until < now())
            and (d.next_attempt_at is null or d.next_attempt_at <= now())
-           or sole and d.event_seq > cur and d.handed_cursor = cur and d.attempt between 1 and 3
+           or d.event_seq > cur and d.handed_cursor = cur
+             and case when ses is null then sole and d.handed_session is null else d.handed_session = ses end
+              and d.attempt between 1 and 3
               and d.handed_at <= now() - interval '3 seconds')
       and (d.event_seq > cur or d.attempt > 0)
       and private.e2e_may_hand(d.channel_id, p_token)
@@ -42,7 +46,7 @@ begin
   ), leased as (
     update public.delivery_events d
        set attempt = d.attempt + 1,
-           handed_at = now(), handed_cursor = cur,
+           handed_at = now(), handed_cursor = cur, handed_session = ses,
            handed_twice = d.handed_twice or d.attempt > 0 and not picked.unreceived,
            leased_until = now() + make_interval(secs => c.lease_seconds),
            next_attempt_at = now() + make_interval(secs => c.lease_seconds)
