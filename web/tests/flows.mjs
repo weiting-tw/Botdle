@@ -1,6 +1,6 @@
 // Whole flows in a real browser against a real local Supabase stack: the sign-in mail, RLS, the live connection,
 // Storage, the edge functions and the connector as it is in this repository. flows.sh starts the stack and runs it.
-//   SUPABASE_URL=http://127.0.0.1:56321 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:56324 node web/tests/flows.mjs [chromium|webkit]
+//   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. Leaves its throwaway users in the scratch database.
 import { spawn } from "node:child_process";
@@ -129,8 +129,9 @@ async function open({ width, height, touch = false, noTick = false }) {
   const context = await browser.newContext({ locale: "zh-TW", reducedMotion: "reduce", viewport: { width, height }, isMobile: touch, hasTouch: touch });
   context.setDefaultTimeout(15000);
   const b = { context, log, strays, live, touch, width, height, leaving: false };
-  // While a page is loaded again, what it was still reading is cut off; that is not a fault.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text))) log.push(text); };
+  // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
+  // read under way while signing out is refused: the session is gone before the page is.
+  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text))) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
@@ -175,7 +176,8 @@ async function signIn(b, email) {
   if (page.url() !== home) await page.goto(home);
   await press($("#email"));
   await page.keyboard.type(email);
-  await press($("#login-send"));
+  // The mail can be there before the page has its answer, and its link before it holds: a person is slower than that.
+  await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/v1/otp" && r.request().method() === "POST"), press($("#login-send"))]);
   const mail = await until(async () => (await mailed(email)).find((m) => !seenMail.has(m.ID)), 20000);
   if (!mail) throw new Error(`no sign-in mail for ${email} in Mailpit; the page says: ${await $("#login-msg").innerText()}`);
   seenMail.add(mail.ID);
@@ -323,13 +325,13 @@ async function drafts(b) {
 
   words = await both("two");
   await page.evaluate(() => { window.beforeSignOut = true; });
-  b.leaving = true;
+  b.leaving = b.signingOut = true;
   await $("#me").click();
   await $("#signout").click();
   // The page is loaded again; where it is not, what follows looks at the one that stayed.
   await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
   await $("#login").waitFor();
-  b.leaving = false;
+  b.leaving = b.signingOut = false;
   const typed = await page.evaluate(() => [...document.querySelectorAll("input, textarea")].map((x) => x.value).join("\n"));
   check("drafts: after signing out no box of the page has them", !words.some((w) => typed.includes(w)), typed);
   check("drafts: and no storage", !(await holding(page, words)).length, await holding(page, words));

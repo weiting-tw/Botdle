@@ -707,7 +707,7 @@ node paste-drop.test.mjs                                  # 229 checks, offline 
 flows in real browsers (both without a name) against a real Supabase stack on
 this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
 `npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install --with-deps chromium webkit`.
-The stack is a project of its own (`botdle-flows`, ports 563xx), built from a
+The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
 copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 

@@ -7,7 +7,7 @@
 #   KEEP=1 web/tests/flows.sh         leave the stack up, to run flows.mjs by hand
 #
 # Needs Docker, Node, python3, curl and Playwright with its browsers (README.md, Tests).
-# The stack is the project botdle-flows on ports 563xx, built from a copy of supabase/ and removed at the end.
+# The stack is the project botdle-flows on ports 254xx, below those Linux gives to outgoing connections, built from a copy of supabase/ and removed at the end.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -46,19 +46,19 @@ trap 'exit 143' TERM
 
 mkdir "$tmp/supabase"
 cp -R supabase/config.toml supabase/migrations supabase/functions "$tmp/supabase/"
-inspector=56383
+inspector=25483
 while (: </dev/tcp/127.0.0.1/$inspector) 2>/dev/null; do inspector=$((inspector + 1)); done
 config="$tmp/supabase/config.toml"
 sed "s/^project_id *=.*/project_id = \"$project\"/" supabase/config.toml >"$config"
 cat >>"$config" <<TOML
 
 [api]
-port = 56321
+port = 25421
 [db]
-port = 56322
-shadow_port = 56320
+port = 25422
+shadow_port = 25420
 [local_smtp]
-port = 56324
+port = 25424
 [studio]
 enabled = false
 [analytics]
