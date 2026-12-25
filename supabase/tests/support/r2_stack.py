@@ -30,7 +30,7 @@ import urllib.request
 # MinIO as built by Pigsty: MinIO itself publishes no images any more.
 IMAGE = "pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372"
 HOST = "172.17.0.1"
-BUCKET, KEY_ID, SECRET = "botdle-files", "test-key-id", "test-secret-not-a-real-one"
+BUCKET, KEY_ID, SECRET = "botdle-files", "test-key-id", os.urandom(20).hex()
 
 
 def docker(*args, check=True):
