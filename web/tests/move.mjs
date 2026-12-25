@@ -20,7 +20,7 @@ const { SUPABASE_URL: stack, SUPABASE_ANON_KEY: KEY, MAILPIT_URL: mailpit, SHOTS
 for (const [name, value] of Object.entries({ SUPABASE_URL: stack, MAILPIT_URL: mailpit })) {
   if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(value ?? "")) { console.log(`set ${name}, on this computer: this makes users and messages`); process.exit(2); }
 }
-const NEW = "http://127.0.0.1:25430/", WWW = "http://127.0.0.1:25432/";
+const NEW = "http://127.0.0.1:25430/", WWW = "http://127.0.0.1:25432/", MCP = "http://127.0.0.1:25436/mcp";
 const repo = fileURLToPath(new URL("../..", import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "botdle-move-"));
 const run = `${Date.now().toString(36)}${process.pid.toString(36)}`;
 
@@ -41,7 +41,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => p
 // ---- what is published, for the addresses here ----
 function build(name, kind, version, moved) {
   const sites = join(tmp, "sites.json"), out = join(tmp, name);
-  writeFileSync(sites, JSON.stringify({ moved, old: { url: home, branch: "gh-pages" }, app: { url: NEW, branch: "a", worker: "botdle-app" }, www: { url: WWW, branch: "w", worker: "botdle-www" } }));
+  writeFileSync(sites, JSON.stringify({ moved, old: { url: home, branch: "gh-pages" }, app: { url: NEW, branch: "a", worker: "botdle-app" }, www: { url: WWW, branch: "w", worker: "botdle-www" }, mcp: { url: MCP, shown: kind !== "old" } }));
   execFileSync(process.execPath, [join(repo, "scripts/publish-web.mjs"), "build", out, String(version), kind], { env: { ...process.env, PUBLISH_SITES: sites } });
   for (const f of readdirSync(out, { recursive: true }).filter((f) => /(^|\/)(index|old)\.html$|(^|\/)config\.js$/.test(f) && !f.includes("vendor/"))) {
     const text = readFileSync(join(out, f), "utf8");
@@ -52,9 +52,9 @@ function build(name, kind, version, moved) {
   return out;
 }
 const before = build("before", "old", 81, false), moved = build("moved", "old", 82, true), back = build("back", "old", 83, false);
-const wrangler = (name, kind, url, inspector) => start("npx", ["--yes", "wrangler@4.177.0", "dev", "--ip", "127.0.0.1", "--port", new URL(url).port, "--inspector-port", String(inspector)],
-  { cwd: build(name, kind, 81, false), env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
-const clouds = [wrangler("app", "app", NEW, 25434), wrangler("www", "www", WWW, 25435)];
+const wrangler = (cwd, url, inspector) => start("npx", ["--yes", "wrangler@4.177.0", "dev", "--ip", "127.0.0.1", "--port", new URL(url).port, "--inspector-port", String(inspector)],
+  { cwd, env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
+const clouds = [wrangler(build("app", "app", 81, false), NEW, 25434), wrangler(build("www", "www", 81, false), WWW, 25435)];
 site.root = before;
 const asked = []; // who asked the old address for what
 site.answer = (path, req) => { asked.push(`${req.headers["user-agent"]} ${path}`); return false; };
@@ -63,15 +63,36 @@ site.answer = (path, req) => { asked.push(`${req.headers["user-agent"]} ${path}`
 const keyFile = join(tmp, "key");
 execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", keyFile]);
 const PUBLIC = readFileSync(`${keyFile}.pub`, "utf8").split(" ").slice(0, 2).join(" ").trim();
-let release = null, callback = null;
-const github = createServer((req, res) => {
+let release = null, callback = null, more = null;
+const passed = []; // what the Worker of the MCP address sent on: its headers
+const github = createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, "http://x");
+  if (pathname === "/functions/v1/mcp") {
+    passed.push(req.headers);
+    if (req.headers["x-test"] === "stream") { // the function has no streams today: one from here, in three parts
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      for (let i = 1; i <= 3; i++) { res.write(`data: ${i}\n\n`); if (i < 3) await new Promise((ok) => { more = ok; }); }
+      return void res.end();
+    }
+    const parts = [];
+    for await (const part of req) parts.push(part);
+    const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !/^(host|connection|content-length|transfer-encoding)$/.test(k)));
+    const r = await fetch(`${stack}${pathname}`, { method: req.method, headers, ...(parts.length && { body: Buffer.concat(parts) }) });
+    const out = Object.fromEntries([...r.headers].filter(([k]) => !/^(content-encoding|content-length|transfer-encoding|connection)$/.test(k)));
+    return void res.writeHead(r.status, out).end(Buffer.from(await r.arrayBuffer()));
+  }
   if (pathname === "/callback") { callback = searchParams; return void res.writeHead(200, { "Content-Type": "text/plain" }).end("done"); }
   const body = pathname === "/main/botdle.py" ? program(VERSION) : pathname === "/botdle.py.signed" ? release : null;
   res.writeHead(body ? 200 : 404, body ? { "Content-Length": Buffer.byteLength(body) } : {}).end(body ?? undefined);
 });
 await new Promise((ok) => github.listen(0, "127.0.0.1", ok));
 const GITHUB = `http://127.0.0.1:${github.address().port}`;
+// proxy/, as it is but for the addresses. What it sends on goes through the server above, to be looked at.
+const front = join(tmp, "mcp");
+mkdirSync(front);
+for (const f of ["wrangler.jsonc", "mcp-worker.js"]) writeFileSync(join(front, f), readFileSync(join(repo, "proxy", f), "utf8").replace("const UPSTREAM = `${SUPABASE}/", `const UPSTREAM = \`${GITHUB}/`).replaceAll(HOSTED, stack)
+  .replace(/^ +"routes": .*\n/m, "")); // with it, wrangler dev tells the Worker that it is at that host
+clouds.push(wrangler(front, MCP, 25437));
 const SOURCE = readFileSync(join(repo, "connector/botdle.py"), "utf8"), VERSION = /^VERSION = "botdle-py\/(.*)"$/m.exec(SOURCE)[1];
 // The connector as it is in this repository, with the release server and its key of this test, and shorter waits.
 function program(version) {
@@ -181,7 +202,7 @@ const shot = async ({ page, context, log }, name) => {
   if (said) log.splice(log.indexOf(own, from), 1);
 };
 
-const up = await until(async () => { for (const url of [NEW, WWW]) if (!(await fetch(url).catch(() => null))?.ok) return false; return true; }, 90000);
+const up = await until(async () => { for (const url of [NEW, WWW, new URL("/.well-known/oauth-protected-resource", MCP)]) if (!(await fetch(url).catch(() => null))?.ok) return false; return true; }, 90000);
 if (!up) { console.log(clouds.map((c) => c.said).join("\n")); throw new Error("wrangler dev did not start"); }
 
 const ann = await person("ann"), bob = await person("bob");
@@ -309,30 +330,90 @@ await step("the connector", async () => {
   check("a bot added at the new address answers", await answers(ann, "later", later) === true);
 });
 
-await step("an agent signs in", async () => {
-  const mcp = `${stack}/functions/v1/mcp`, outside = (url) => url.replace("http://kong:8000", stack); // the function knows the stack by its name inside Docker
-  const call = (method, headers = {}) => fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: {} }) });
-  const hint = /resource_metadata="([^"]+)"/.exec((await call("tools/list")).headers.get("www-authenticate"))[1];
-  const auth = outside((await (await fetch(outside(hint))).json()).authorization_servers[0]);
-  const back = `${GITHUB}/callback`;
+const outside = (url) => url.replace("http://kong:8000", stack); // the function knows the stack by its name inside Docker
+const OLD_MCP = `${stack}/functions/v1/mcp`;
+const call = (mcp, token, method, params = {}, headers = {}) => fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(token && { Authorization: `Bearer ${token}` }), ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+const hintOf = (r) => r.status === 401 && /resource_metadata="([^"]+)"/.exec(r.headers.get("www-authenticate") ?? "")?.[1];
+// As an MCP client does it: it knows only the address of the server. `consent` looks at the page in between.
+async function agent(mcp, name, consent = (first) => ann.page.goto(first)) {
+  const about = await (await fetch(outside(hintOf(await call(mcp, null, "initialize"))))).json(), auth = outside(about.authorization_servers[0]);
+  const back = `${GITHUB}/callback`, resource = about.resource;
   const client = await (await fetch(`${auth}/oauth/clients/register`, { method: "POST", headers: { "Content-Type": "application/json", apikey: KEY },
-    body: JSON.stringify({ client_name: "Move test", redirect_uris: [back], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }) })).json();
+    body: JSON.stringify({ client_name: name, redirect_uris: [back], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }) })).json();
   const verifier = randomBytes(32).toString("base64url");
-  const authorize = `${auth}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: client.client_id, redirect_uri: back, scope: "email", state: "s1",
+  const authorize = `${auth}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: client.client_id, redirect_uri: back, scope: "email", state: name, resource,
     code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" })}`;
-  const first = (await fetch(authorize, { redirect: "manual" })).headers.get("location");
-  check("the sign-in server sends an agent's person to the new address", first?.startsWith(`${NEW}oauth/consent/?authorization_id=`), first);
-  // One that was sent to the old address, just before.
-  await ann.page.goto(first.replace(NEW, home));
-  await ann.page.waitForURL((u) => u.href.startsWith(NEW));
-  check("the consent page at the old address goes on with the request, keys or not", ann.page.url() === first, ann.page.url());
+  callback = null;
+  await consent((await fetch(authorize, { redirect: "manual" })).headers.get("location"));
   await ann.$("#approve").click();
   await until(() => callback, 15000);
-  check("saying yes there goes back to the agent with a code", callback?.get("code") && callback.get("state") === "s1", `${callback} ${await ann.$("body").innerText()}`);
-  const got = await (await fetch(`${auth}/oauth/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", apikey: KEY },
-    body: new URLSearchParams({ grant_type: "authorization_code", code: callback?.get("code"), redirect_uri: back, client_id: client.client_id, code_verifier: verifier }) })).json();
-  const r = await call("tools/list", { Authorization: `Bearer ${got.access_token}` }), list = await r.json();
-  check("and the agent uses the MCP server with it", r.status === 200 && list.result?.tools.length > 0, JSON.stringify([got.error, list]).slice(0, 400));
+  check(`${name}: saying yes there goes back to the agent with a code`, callback?.get("code") && callback.get("state") === name, `${callback} ${await ann.$("body").innerText()}`);
+  const ask = async (body) => (await fetch(`${auth}/oauth/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", apikey: KEY }, body: new URLSearchParams({ client_id: client.client_id, resource, ...body }) })).json();
+  const got = await ask({ grant_type: "authorization_code", code: callback?.get("code"), redirect_uri: back, code_verifier: verifier });
+  return { token: got.access_token, resource, renew: async () => (await ask({ grant_type: "refresh_token", refresh_token: got.refresh_token })).access_token };
+}
+// Which bot a token is, asked with a tool. An error is what it says.
+const bot = async (mcp, token) => { const r = await call(mcp, token, "tools/call", { name: "list_channels", arguments: {} }), text = await r.text(); try { return JSON.parse(text).result.structuredContent.you.handle; } catch { return `${r.status} ${text.slice(0, 300)}`; } };
+
+let first, second;
+await step("an agent signs in", async () => {
+  first = await agent(OLD_MCP, "early-agent", async (to) => {
+    check("the sign-in server sends an agent's person to the new address", to?.startsWith(`${NEW}oauth/consent/?authorization_id=`), to);
+    // One that was sent to the old address, just before.
+    await ann.page.goto(to.replace(NEW, home));
+    await ann.page.waitForURL((u) => u.href.startsWith(NEW));
+    check("the consent page at the old address goes on with the request, keys or not", ann.page.url() === to, ann.page.url());
+  });
+  const list = await (await call(OLD_MCP, first.token, "tools/list")).json();
+  check("and the agent uses the MCP server with it", list.result?.tools.length > 0, JSON.stringify(list).slice(0, 400));
+});
+
+await step("the MCP server's own address", async () => {
+  const origin = new URL(MCP).origin, metadata = `${origin}/.well-known/oauth-protected-resource/mcp`;
+  check("the page to add a bot shows it", await (async () => { await ann.page.goto(NEW); await inside(ann); return ann.$("#mcp-url").textContent(); })() === MCP);
+  check("without a token it says where to sign in, at its own address", hintOf(await call(MCP, null, "initialize")) === metadata && hintOf(await fetch(MCP)) === metadata);
+  second = await agent(MCP, "new-agent");
+  check("the sign-in is for that address", second.resource === MCP, second.resource);
+  const [one, two] = [await bot(OLD_MCP, first.token), await bot(MCP, second.token)];
+  check("signed in there, an agent calls a tool", /^[\w-]+$/.test(two) && two !== one, `${one} ${two}`);
+  check("and after it renewed its token", await bot(MCP, await second.renew()) === two);
+  check("a token from the old address goes on there, and is the same bot at both", /^[\w-]+$/.test(one) && await bot(MCP, first.token) === one && await bot(OLD_MCP, second.token) === two, `${one} ${two}`);
+
+  // Ann writes to the new agent; it reads that and answers, all at the new address, and she sees the answer.
+  const tool = async (name, args = {}) => { const got = await (await call(MCP, second.token, "tools/call", { name, arguments: args })).json(); return got.result?.structuredContent ?? got; };
+  await ann.page.goto(NEW);
+  const key = await token(ann), [general] = await api(key, "GET", "/rest/v1/channels?name=eq.general&select=id,workspace_id,created_by");
+  await api(key, "POST", "/rest/v1/messages", { workspace_id: general.workspace_id, channel_id: general.id, sender_kind: "human", sender_user_id: general.created_by, body: `@${two} what is six times seven?` });
+  const { messages: [asked] = [] } = await tool("get_new_messages");
+  check("it gets a message that a person wrote to it", asked?.text.endsWith("what is six times seven?") && asked.channel === "general", JSON.stringify(asked));
+  const said = await tool("reply", { event_id: asked?.event_id, text: "six times seven is 42" }), again = await tool("reply", { event_id: asked?.event_id, text: "six times seven is 42" });
+  check("and its reply is posted, once", said.posted && !said.duplicate && again.duplicate, JSON.stringify([said, again]));
+  const answer = await ann.page.getByText("six times seven is 42").first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+  check("and appears on her page", answer, (await ann.$("body").innerText()).slice(0, 300));
+  const wrote = await tool("post_message", { channel: "general", text: "a new message of its own" }), list = await tool("read_channel", { channel: "general" });
+  check("it writes one of its own, and reads the channel", wrote.posted && ["six times seven is 42", "a new message of its own"].every((t) => JSON.stringify(list.messages).includes(t)), JSON.stringify(wrote));
+
+  const big = "x".repeat(8 << 20), r = await call(MCP, first.token, "tools/call", { name: "attach_file", arguments: { channel: "general", name: "big.txt", mime: "text/plain", data_base64: Buffer.from(big).toString("base64") } });
+  const put = await r.json();
+  check("a file of 8 MB goes through", put.result?.structuredContent?.attachment?.size === big.length, JSON.stringify(put).slice(0, 300));
+
+  // Parts of an answer arrive as they are sent: the next one is only sent once this one was here.
+  const reader = (await call(MCP, first.token, "tools/list", {}, { "x-test": "stream" })).body.getReader(), parts = [];
+  for (let part; !(part = await reader.read()).done;) { parts.push(Buffer.from(part.value).toString().trim()); await until(() => more, 5000); more?.(); more = null; if (parts.length > 3) break; }
+  check("a stream comes through part by part", parts.join() === "data: 1,data: 2,data: 3", parts.join());
+  const lie = "203.0.113.9";
+  passed.length = 0;
+  await call(MCP, first.token, "tools/list", {}, { "X-Forwarded-For": lie, "X-Real-IP": lie, "CF-Connecting-IP": lie, "True-Client-IP": lie, Forwarded: `for=${lie}` });
+  check("an address that a caller makes up is not passed on", passed.length === 1 && !JSON.stringify(passed).includes(lie), JSON.stringify(passed));
+
+  // Ann takes the new agent back.
+  await ann.page.goto(NEW);
+  const who = await token(ann), mine = (await api(who, "GET", "/rest/v1/agents?select=id,handle")).find((a) => a.handle === two);
+  const [conn] = await api(who, "GET", `/rest/v1/connectors?agent_id=eq.${mine.id}&select=id`);
+  await api(who, "POST", `/functions/v1/api/owner/connectors/${conn.id}/revoke`, { reason: "test" });
+  const no = await call(MCP, second.token, "tools/list"), there = await call(OLD_MCP, second.token, "tools/list");
+  check("revoked: 401 at both, each with the way to sign in at that address", hintOf(no) === metadata && outside(hintOf(there) || "") === `${OLD_MCP}/.well-known/oauth-protected-resource`, `${no.status} ${hintOf(no)} ${there.status} ${hintOf(there)}`);
+  check("and the other agent goes on", await bot(OLD_MCP, first.token) === one);
 });
 
 await step("what the new host serves", async () => {

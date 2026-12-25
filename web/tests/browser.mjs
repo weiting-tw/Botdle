@@ -738,6 +738,130 @@ await part("looks", {}, async (b) => {
 // How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
+
+// While the scripts are on their way, which on a phone takes a second or more: something to see at once, and never a
+// sign-in page on the way in. The modules are held back here until the page was looked at.
+const LINK = `${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`;
+for (const [name, options, to, words, frame, end] of [
+  ["back from the mail, desktop", { signedIn: false }, LINK, "正在登入…", true, "app"],
+  ["back from the mail, phone", { signedIn: false, ...PHONE }, LINK, "正在登入…", true, "app"],
+  ["back from the mail, English, dark", { signedIn: false, ...PHONE, locale: "en-US", picked: "dark" }, LINK, "Signing you in…", true, "app"],
+  ["an expired link", { signedIn: false, ...PHONE }, `${home}#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired`, "這個登入連結已經失效", false, "login"],
+  ["opened with the button in the mail", { signedIn: false, ...PHONE }, `${home}#token_hash=abc123`, "正在打開登入…", false, "login"],
+  ["the server can't be reached", { signedIn: false, ...PHONE, answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/ }, LINK, "正在登入…", true, "login"],
+  ["signed out", { signedIn: false }, home, "載入中…", false, "login"],
+  ["signed out, English", { signedIn: false, ...PHONE, locale: "en-US" }, home, "Loading…", false, "login"],
+  ["signed out, French", { signedIn: false, locale: "fr-FR" }, home, "Loading…", false, "login"],
+  ["the button in the mail, English", { signedIn: false, ...PHONE, locale: "en-US" }, `${home}#token_hash=abc123`, "Opening the sign-in…", false, "login"],
+  ["signed in", {}, home, "載入中…", true, "app"],
+]) await part(`loading, ${name}`, options, async (b) => {
+  const { page, $, call } = b, EARLY = [["GET", "/auth/v1/user"], ["GET", "/rest/v1/workspace_members", "workspaces"], ["POST", "/functions/v1/api/owner/bootstrap"], ["GET", "/rest/v1/channel_members", "permission=eq.admin"]];
+  const early = () => EARLY.map(([method, path, about = ""]) => call(method, path).filter((r) => r.url().includes(about)).length).join(), say = (what, ok, detail) => check(`loading, ${name}: ${what}`, ok, detail), usual = site.answer;
+  let held = [];
+  site.answer = (path, req, res) => {
+    if (usual(path, req, res)) return true;
+    if (!held || !/\.js$/.test(path) || /\/(theme|early|boot|config)\.js$/.test(path)) return false;
+    held.push([req, res]);
+    return true;
+  };
+  await page.addInitScript(() => { // what is on the page before each picture the browser draws
+    const seen = globalThis.__seen = [], shown = (id) => { const n = document.getElementById(id); return !!n?.checkVisibility({ visibilityProperty: true }) && n.innerText.trim() !== ""; };
+    const look = () => { const now = document.body ? ["loading", "login", "app"].filter(shown).join("+") || "nothing" : "nothing"; if (seen.at(-1) !== now) seen.push(now);
+      if (now !== "app") for (const text of [document.title, document.documentElement.lang, (document.body?.innerText ?? "").replaceAll("繁體中文", "" /* in the list of languages */)]) if (/[\u3400-\u9fff]|^zh/.test(text)) globalThis.__chinese = text; // the conversation of this test is in Chinese
+      requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  });
+  try {
+    await page.goto(to, { waitUntil: "commit" });
+    const at = await until(() => page.evaluate(() => {
+      const text = document.getElementById("loading")?.innerText ?? "", box = (s) => { const n = document.querySelector(s), r = n?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; };
+      return document.getElementById("app") /* all of index.html is there */ && text.trim() && { text, login: box("#login"), app: document.getElementById("app").checkVisibility({ visibilityProperty: true }), head: box("#loading .f-head"), side: box("#loading .f-side"), high: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth };
+    }), 3000);
+    say("the name and what is going on are there before the scripts", !!at && at.text.includes("Botdle") && at.text.includes(words) && !at.login && !at.app, at);
+    say(frame ? "in the outline of the main page" : "without the outline of the main page", !!at && at.head === frame && at.side === (frame && !options.hasTouch) && at.high, at);
+    if (to === LINK) say("who it is and their workspace are asked for before app.js is there", await until(() => early() === "1,1,1,1", 3000), early());
+    await shot(b, `loading-${name.replace(/\W+/g, "-")}`);
+  } finally {
+    const waiting = held; held = null;
+    for (const [req, res] of waiting) server.emit("request", req, res);
+    site.answer = usual;
+  }
+  if (end === "app") await $("#messages .msg").first().waitFor(); else await $("#login").waitFor();
+  const seen = await page.evaluate(() => globalThis.__seen);
+  say(`then the ${end === "app" ? "main" : "sign-in"} page, with nothing empty and no other page on the way`, seen.filter((x) => x !== "nothing" || seen.indexOf(x) > 0).join() === `loading,${end}`, seen);
+  if (options.locale) say("no Chinese in any frame on the way", !await page.evaluate(() => globalThis.__chinese), await page.evaluate(() => globalThis.__chinese));
+  if (name === "an expired link") say("which says so as well", (await $("#login-msg").innerText()).startsWith(words));
+  if (name.startsWith("the server")) say("which says why, and the link can be tried again", await until(async () => (await $("#login-msg").innerText()).includes("連不到伺服器")) && page.url() === to, await $("#login-msg").innerText());
+  // What early.js asked is not asked a second time.
+  if (to === LINK && end === "app") say("and not again after that", early() === "1,1,1,1" && page.url() === home, [page.url(), early()]);
+  if (end === "app") say("the main page is not laid out behind anything after that", await $("#loading").evaluate((n) => !n.classList.contains("ahead")));
+});
+for (const [name, options, words, works] of [
+  ["the button of the mail, desktop", {}, "正在登入…", true],
+  ["the button of the mail, phone, English, dark", { ...PHONE, locale: "en-US", picked: "dark" }, "Signing you in…", true],
+  ["the button of a mail that is over", { ...PHONE, fine: /status of 403/, answers: (p, req) => /\/auth\/v1\/verify$/.test(req.url()) ? [403, { code: "otp_expired", msg: "Email link is invalid or has expired" }] : answer(p, req) }, "正在登入…", false],
+]) await part(`loading, ${name}`, { signedIn: false, ...options }, async (b) => {
+  const { page, $ } = b, say = (what, ok, detail) => check(`loading, ${name}: ${what}`, ok, detail);
+  let go; const pressed = new Promise((r) => { go = r; });
+  await page.route(/\/auth\/v1\/verify$/, async (r) => { if (r.request().method() === "POST") await pressed; await r.fallback(); });
+  await page.goto(`${home}#token_hash=abc123`);
+  await $("#login-link-go").click();
+  const at = await page.evaluate(() => ({ text: document.getElementById("loading").innerText, login: document.getElementById("login").checkVisibility(), head: !!document.querySelector("#loading .f-head")?.checkVisibility() }));
+  say("it says at once that it is signing in, in the outline of the main page", at.text.includes(words) && !at.login && at.head, at);
+  await shot(b, `loading-${name.replace(/\W+/g, "-")}`);
+  await page.evaluate(() => { const seen = globalThis.__came = []; new MutationObserver(() => { const now = ["loading", "login", "app"].filter((id) => !document.getElementById(id).hidden).join("+"); if (seen.at(-1) !== now) seen.push(now); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] }); });
+  go();
+  if (works) await $("#messages .msg").first().waitFor();
+  else say("then why not", await until(async () => (await $("#login-msg").innerText()).startsWith("這個登入連結已經失效")) && await $("#login-form").isVisible(), await $("#login-msg").innerText());
+  const came = await page.evaluate(() => globalThis.__came.filter((x) => x !== "loading"));
+  say(`and the ${works ? "main" : "sign-in"} page comes next`, came.join() === (works ? "app" : "login"), came);
+});
+await part("loading, the server takes the button of the mail and never answers", { signedIn: false, ...PHONE, fine: /ERR_ABORTED|aborted|timed out/i }, async (b) => {
+  const { page, $ } = b;
+  await page.addInitScript(() => { const after = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = (ms) => after(ms === 20000 ? 500 : ms); });
+  let deaf = true;
+  await page.route(/\/auth\/v1\/verify$/, (r) => deaf ? undefined : r.fallback());
+  await page.goto(`${home}#token_hash=abc123`);
+  await $("#login-link-go").click();
+  check("the server never answers: it says so, with the button again", await until(async () => (await $("#login-msg").innerText()).includes("連不到伺服器") && await $("#login-link-go").isEnabled(), 5000) && !await $("#loading").isVisible(), await $("#login-msg").innerText());
+  deaf = false; await $("#login-link-go").click();
+  check("and pressing it once more signs in", await $("#messages .msg").first().waitFor().then(() => true, () => false));
+});
+await part("loading, the button of the mail in a browser without AbortSignal.timeout", { signedIn: false }, async (b) => {
+  await b.page.addInitScript(() => { AbortSignal.timeout = undefined; });
+  await b.page.goto(`${home}#token_hash=abc123`); await b.$("#login-link-go").click();
+  check("signs in all the same", await b.$("#messages .msg").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
+});
+await part("loading, back from the mail to the workspace they were in", { signedIn: false }, async (b) => {
+  const { page, $, call } = b;
+  await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [`botdle.workspace.${U}`, WS]);
+  await page.goto(LINK); await $("#messages .msg").first().waitFor();
+  check("the workspace they were in is asked for once", call("GET", "/rest/v1/workspaces").filter((r) => r.url().includes("channels")).length === 1 && call("GET", "/rest/v1/channel_members").filter((r) => r.url().includes("permission=eq.admin")).length === 1, call("GET", "/rest/v1/workspaces").map((r) => r.url()));
+});
+await part("loading, answers that were asked for with another token", {}, async (b) => {
+  await b.page.addInitScript(() => { globalThis.botdleEarly = { get: () => ({ bearer: "Bearer someone.else", answer: Promise.resolve(new Response("[]", { headers: { "Content-Type": "application/json" } })) }), delete() {} }; });
+  await b.page.goto(home);
+  check("they are not used", await b.$("#messages .msg").first().waitFor({ timeout: 5000 }).then(() => true, () => false));
+});
+for (const last of [false, true]) await part(`loading, a server that does not send what is in the workspace along${last ? ", for the one they were in" : ""}`, { fine: /status of 400/, answers: (p, req) => decodeURIComponent(req.url()).includes("channels(*)") ? [400, { code: "PGRST200", message: "no relationship" }] : answer(p, req) }, async (b) => {
+  if (last) await b.page.addInitScript(([k, v]) => localStorage.setItem(k, v), [`botdle.workspace.${U}`, WS]);
+  await b.page.goto(home); await b.$("#messages .msg").first().waitFor();
+  check("it is asked for one by one, and all there", await b.$("#channels li").count() > 0 && await b.$("#bots li.bot").count() > 0 && b.call("GET", "/rest/v1/channels").length > 0, [await b.$("#channels li").count(), await b.$("#bots li.bot").count(), b.call("GET", "/rest/v1/channels").length]);
+});
+await part("several workspaces", {}, async (b) => {
+  const { p, $, call } = b, member = (id, role, created_at) => ({ user_id: U, workspace_id: id, role, display_name: "小安", workspace: { id, name: id, owner_id: role === "owner" ? U : "u9", created_at } });
+  p.tables.workspace_members = [member("theirs", "admin", iso(9000)), member("later", "owner", iso(100)), member(WS, "owner", iso(500))];
+  await enter(b);
+  check("several workspaces: their own oldest one opens, without the function", await $("#ws-name").innerText() === WS && !call("POST", "/functions/v1/api/owner/bootstrap").length, await $("#ws-name").innerText());
+  // The real server sends what is in the workspace along, as flows.mjs has it.
+  const { channels, agents, connectors, workspace_members } = p.tables, inside = { channels, agents: agents.toSorted((a, b) => a.handle < b.handle ? -1 : 1).map((a) => ({ ...a, connectors: connectors.filter((c) => c.agent_id === a.id) })), people: workspace_members.map(({ workspace: _, ...m }) => m) };
+  for (const m of workspace_members) Object.assign(m.workspace, inside);
+  const looks = () => b.page.evaluate(() => ["channels", "bots"].map((id) => document.getElementById(id).innerText).join("|")), before = await looks();
+  const from = p.calls.length, asked = () => p.calls.slice(from).map((r) => /\/rest\/v1\/(\w+)/.exec(r.url())?.[1]).filter(Boolean);
+  await b.page.evaluate(() => localStorage.removeItem("botdle.workspace.u1"));
+  await b.page.reload(); await $("#messages .msg").first().waitFor();
+  check("several workspaces: what is in it comes with it, and is not waited for again", asked().includes("messages") && !asked().slice(0, asked().indexOf("messages")).some((x) => ["channels", "agents", "connectors"].includes(x)) && await looks() === before && before.length > 5, [asked(), before, await looks()]);
+});
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why
   [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
@@ -816,10 +940,28 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
   await $("#toast").evaluate((n) => { n.hidden = true; }); // it goes by itself, and lies over what is measured here
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain .fail button", ".chain .cmd button", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
+  // What holds a bot up is one line, until a tap or the keyboard opens it.
+  const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
+  const told = async () => (await page.context().newCDPSession(page).then((c) => c.send("Accessibility.getFullAXTree"))).nodes.find((n) => n.name?.value?.includes("沒在線上") && n.properties.some((x) => x.name === "expanded"))?.properties.find((x) => x.name === "expanded").value.value;
+  const chromium = page.context().browser().browserType().name() === "chromium";
+  // A long reason may take two lines, by the width of the letters: what counts is that the line is all there is.
+  const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
+  check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
+  if (chromium) check("touch: a screen reader hears that it is collapsed", await told() === false, await told());
+  const arrow = () => first.locator("summary").evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
+  // At the lower edge, where it would open out of sight.
+  await first.evaluate((n) => { const box = document.getElementById("messages"); box.scrollTop += n.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4; });
+  await first.locator("summary").tap();
+  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("botdle run --profile") && await inner.locator(".cmd button").isVisible() && await arrow() !== down, await inner.innerText());
+  const over = () => inner.evaluate((n) => n.getBoundingClientRect().bottom - document.getElementById("messages").getBoundingClientRect().bottom);
+  check("touch: and what opened is in sight", await until(async () => await over() <= 1, 2000), await over());
+  if (chromium) check("touch: a screen reader hears that it is expanded", await told() === true, await told());
+  await first.locator("summary").focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
+  await page.keyboard.press("Space"); check("touch: the keyboard closes and opens it", shut && await inner.isVisible());
   await open($(".chain details")); await open($(".card details"));
-  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".quote-go", ".fold-btn[aria-expanded=true]");
+  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
   await fits(b, "the way down", "#composer-top", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
@@ -996,7 +1138,7 @@ for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: 
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
   await b.page.goto(home); await b.$("#login").waitFor();
   await fits(b, "signing in", "#login", "#email", "#login-send", "#login-about", "[data-lang]");
-  await b.$("#email").fill("demo@example.com"); await b.$("#login-send").click();
+  await b.$("#email").fill("demo@example.com"); await b.$("#login-send").click(); await b.$("#login-code").waitFor(); // when the server has answered
   await fits(b, "the code from the mail", "#login", "#login-digits", "#login-code-go", "#login-again", "#login-other", "[data-lang]");
   await b.page.goto(`${home}?mail=en#token_hash=abc`); await b.$("#login-link").waitFor();
   await fits(b, "the button in the mail", "#login", "#login-link-go", "#login-link-no", "[data-lang]");
@@ -1091,7 +1233,9 @@ await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { sig
     check(`device ${device}: ${name} is ${code}`, asked === device && lang === code, { asked, lang });
     check(`device ${device}: ${name} has no other language on it`, words.length > 10 && !mixed(code, words).length, mixed(code, words));
     if (!opened) return;
-    const first = engine === "firefox" ? frames.find((f) => f.lang) : frames[0]; // Firefox draws before the script, with no words and no language
+    // Before the first words: nothing yet, or the outline of the main page, a moment before boot.js says what is going on.
+    const wordless = (f) => !f.said.length && !f.blank.length || f.said.join() === "Botdle" && f.blank.join() === "loading";
+    const first = frames.find((f) => (engine !== "firefox" || f.lang) && !wordless(f)); // Firefox draws before the script, with no words and no language
     check(`device ${device}: ${name} is right as it is first drawn`, first?.lang === code && first.said.length && !first.blank.length, first);
     check(`device ${device}: ${name} never shows another language`, frames.every((f) => (f.lang === code || engine === "firefox" && !f.lang) && !mixed(code, f.said).length), frames.map((f) => [f.lang, ...mixed(code, f.said)]));
   };
