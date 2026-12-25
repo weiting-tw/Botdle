@@ -118,7 +118,7 @@ const invited = (B, T, x = {}) => Object.assign(T.hub, {
 // ---- coming with a link ----
 {
   const B = world(), T = tab(B, { hash: "#invite=tok-1" }); invited(B, T); await wait();
-  check("signed out: the page says that an invite waits and what happens next", !T.$("login").hidden && !T.$("login-invited").hidden && /account/.test(T.$("login-invited").textContent));
+  check("signed out: the page says that an invite waits, in one sentence", !T.$("login").hidden && !T.$("login-invited").hidden && T.$("login-invited").textContent === "You're invited to a Botdle workspace", T.$("login-invited").textContent);
   check("the token is out of the address at once", !T.w.location.href.includes("tok-1") && !T.w.location.hash, T.w.location.href);
   check("... and nothing was asked yet", !T.calls.some(([p]) => p.startsWith("/owner")));
   T.otp = { message: "Signups not allowed for otp" }; T.type(T.$("email"), "new@example.com"); T.submit(T.$("login-form")); await wait();

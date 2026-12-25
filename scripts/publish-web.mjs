@@ -87,26 +87,35 @@ function published(pages) {
   return { folders: top.flatMap((n) => /^v(\d+)$/.exec(n)?.[1] ?? []).map(Number), live: Number(/app\.js\?v=(\d+)/.exec(page)?.[1] ?? 0) };
 }
 
-// Until the site has every one of these files exactly as in `dir`.
+// Until the site has every one of these files exactly as in `dir`. It asks for one
+// file until that is there, and only then for the others: GitHub Pages takes minutes,
+// and answers 429 to everything for a while when it is asked for all of them again and again.
 async function served(site, dir, files, seconds) {
   const deadline = Date.now() + seconds * 1000;
   for (let left = files; ;) {
-    const queue = [...left], missing = [];
-    await Promise.all(Array.from({ length: 8 }, async () => {
-      for (let file; (file = queue.pop());) {
-        const url = new URL(file.split("/").map(encodeURIComponent).join("/"), site);
-        url.search = `chk=${Math.random().toString(36).slice(2)}`; // past any cache
-        try {
-          const r = await fetch(url, { signal: AbortSignal.timeout(Math.max(1000, Math.min(30000, deadline - Date.now()))) });
-          const body = Buffer.from(await r.arrayBuffer()); // read it also when not ok, to free the connection
-          if (r.ok && body.equals(fs.readFileSync(path.join(dir, file)))) continue;
-        } catch {} // not there yet
-        missing.push(file);
+    let limited = false;
+    const there = async (file) => {
+      const url = new URL(file.split("/").map(encodeURIComponent).join("/"), site);
+      url.search = `chk=${Math.random().toString(36).slice(2)}`; // past any cache
+      try {
+        const r = await fetch(url, { signal: AbortSignal.timeout(Math.max(1000, Math.min(30000, deadline - Date.now()))) });
+        const body = Buffer.from(await r.arrayBuffer()); // read it also when not ok, to free the connection
+        if (r.status === 429) limited = true;
+        return r.ok && body.equals(fs.readFileSync(path.join(dir, file)));
+      } catch {
+        return false; // not there yet
       }
-    }));
+    };
+    const [first, ...queue] = left, missing = [];
+    if (await there(first)) {
+      await Promise.all(Array.from({ length: 8 }, async () => {
+        for (let file; !limited && (file = queue.pop());) if (!await there(file)) missing.push(file);
+      }));
+    } else missing.push(first);
+    missing.push(...queue);
     if (!(left = missing).length) return;
     if (!(Date.now() < deadline)) throw new Error(`after ${seconds} s the site does not show ${left.length} files, such as ${left.slice(0, 3).join(", ")}`);
-    await new Promise((done) => setTimeout(done, 2000));
+    await new Promise((done) => setTimeout(done, limited ? 30000 : 2000));
   }
 }
 
