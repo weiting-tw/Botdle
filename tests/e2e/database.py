@@ -164,7 +164,7 @@ def main():
     early = ben("seal", fields=fields([bot_id]), content=text("not open to Ben yet"))
     sql(POST, ws, channel, ben_id, early, user=ben_id)
     same("in here too a bot listens to its owner only, until the owner opens it",
-         [e for e in sql("select public.hub_poll(%s, 0, 20, true)", token)["events"] if e["message"].get("id") == message_id(early)], [])
+         sql("select public.hub_poll(%s, 0, 20, true)", token)["events"], [])
     sql("select public.hub_set_bot_audience(%s, %s, 'members')", ann_id, bot_id)
     hello = ben("seal", fields=fields([bot_id]), content=text("hello from Ben"))
     sql(POST, ws, channel, ben_id, hello, user=ben_id)
