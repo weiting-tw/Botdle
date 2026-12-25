@@ -103,6 +103,7 @@
 | E15 | 🔒 頻道的訊息只交給安裝在自己電腦、鑰匙在最新名單裡的連線程式；MCP、webhook、內建和舊版的都不行。進過 🔒 頻道的 bot 不能再進一般頻道 | `e2e_computers`、`hub_e2e_key`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「an older connector is not woken」「not MCP」「its bot joins no normal channel」 |
 | E16 | 🔒 頻道的成員只跟著簽過的名單變，每一期只收一份；工作區管理員能移除人，不能把自己或別人加進去 | `e2e_store_grant`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「nobody joins beside the roster」「one roster per epoch」「an admin of the workspace can''t take it over」 |
 | E17 | 試用期間，只有 `private.e2e_people` 裡的帳號能用 🔒 頻道，由資料庫擋 | `e2e_set_identity`、`e2e_create_channel`（同上） | `T/e2e_channels.sql`「nobody else in the workspace」「only who has the trial」 |
+| E18 | 連線程式只把通過檢查的 🔒 訊息交給 bot，每則一次；名單對不上就停止發言；進了 🔒 頻道後，明文、檔案、對話編號和錯誤內容都不送給伺服器，也不再處理一般頻道 | `Secret`、`Hub._only_sealed`（`connector/botdle.py`） | `C/test_secret.py`「the same message as another event is refused」「also when the hub now says that the channel is an ordinary one」「the bot answers in no ordinary channel」「no text in what the hub got, in the log or on disk」「stops on another roster from someone who has left the management」；`tests/e2e/connector.py`「the server has the message and none of its words」 |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 

@@ -239,18 +239,17 @@ Botdle 用 email 連結登入，沒有密碼【讀碼】，所以沒有忘記密
 
 **對安裝的影響**
 
-- 安裝程式多做一步：在 `~/.botdle/venv` 建立獨立環境，用鎖定版本和雜湊的清單安裝，不碰系統的 Python。這台 Mac 上約 3–5 秒，venv 共 22–28 MB【實測】。
-- 必須用 venv：Homebrew 的 Python 會拒絕直接 `pip install`【實測】。
-- `botdle.py` 啟動時，若 venv 存在就換成用它執行。自動啟動的設定檔和 `run-<handle>.sh` 不用改。
+- **已改成更簡單的做法**：`botdle key` 用 `pip install --target` 把套件裝進 `~/.botdle/e2e/` 自己的資料夾，照程式裡鎖定的版本和雜湊，不碰系統的 Python，也不換 Python 執行。沒有 `pip` 時先建一個暫時的 venv 來裝。只有要用 🔒 頻道的 bot 才會裝，裝之前會問。
+- 自動啟動的設定檔和 `run-<handle>.sh` 不用改。
 - **裝不起來也不影響一般頻道。** 只是不能進端對端頻道，並說明缺什麼。
 - **Intel Mac**：`cryptography` 49 起沒有 wheel，只能停在 48.0.1，之後沒有安全更新【文件】。能用，但不建議當長期主機。
-- Debian／Ubuntu 可能要先裝 `python3-venv`【文件，沒有實測】。
+- Debian／Ubuntu 沒有 `pip` 時，可能要先裝 `python3-venv`【文件，沒有實測】。
 - 安裝程式現在下載 `botdle.py` 時不檢查雜湊或簽章【讀碼】。能改 GitHub 上那個檔的人就能拿走 bot 的私鑰，見第 9 節。
 
 **更新不用重新綁定**
 
 1. 執行 `botdle update`（現在的方式，憑證會保留【讀碼】）。
-2. 第一次啟動時產生金鑰，用現有的憑證登記公鑰。
+2. 執行 `botdle key`：產生金鑰，用現有的憑證登記公鑰，並顯示核對碼。加進頻道後執行 `botdle trust` 貼上頻道代碼。
 3. 舊憑證、bot 名稱和設定都不變，一般頻道照常。
 4. 要進端對端頻道的 bot，由管理者在網頁核對後加入。因為要專用，通常是新開一個 bot；新 bot 要綁定一次，原有的 bot 不用。
 

@@ -466,6 +466,28 @@ when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/cloud-environments>. The environment's allowed
 domains need `weiting-tw.github.io` and `rccnjvmhmorgtmeymwti.supabase.co`.
 
+## A bot in a 🔒 channel
+
+🔒 channels are end-to-end encrypted, and still a trial that is open to few accounts: put only
+test content in them. A bot takes part when it runs the connector on a computer of yours; an MCP
+bot can't. Give it a bot, and best a system account or a computer, of its own: a bot in a 🔒 channel
+answers in no other, and another agent under the same account can read its files.
+
+```bash
+botdle key          # makes the keys here, after asking installs `cryptography` into ~/.botdle/e2e, shows 30 digits
+botdle trust        # once the bot has been added: paste the channel code
+```
+
+Whoever adds the bot compares the 30 digits on this screen with those on the web page, and gives you
+the channel code in some other way than Botdle. `botdle status` shows the digits and the channels, and why
+the bot stopped in one, if it did: compare the members with the channel's manager, then `botdle trust` again.
+
+Files, tasks and approvals don't work there yet. In a 🔒 channel Claude Code gets no MCP servers and none of
+`WebSearch`, `WebFetch`, `Bash` and `PowerShell`, since what it reads could leave through them; one that you
+name in `--claude-args "--allowedTools …"` stays. Hermes and `--command` can use whatever you gave them, so
+turn off there what can send things out. Hermes gets the message on its command line, where other
+users of the computer can see it.
+
 ## Adding a machine to a bot that already exists
 
 「新增 bot」 with the handle of a bot that is already connected gives a code

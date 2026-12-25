@@ -10,6 +10,8 @@ on:
       - supabase/tests/e2e_channels.sql
       - web/e2e/**
       - connector/botdle_e2e.py
+      - connector/botdle.py
+      - supabase/functions/api/**
       - tests/e2e/**
       - supabase/config.toml
       - .github/workflows/database.yml
@@ -23,6 +25,8 @@ on:
       - supabase/tests/e2e_channels.sql
       - web/e2e/**
       - connector/botdle_e2e.py
+      - connector/botdle.py
+      - supabase/functions/api/**
       - tests/e2e/**
       - supabase/config.toml
       - .github/workflows/database.yml
@@ -49,3 +53,5 @@ jobs:
           python3 -m venv /tmp/e2e
           /tmp/e2e/bin/pip install --quiet --require-hashes --only-binary :all: -r connector/requirements-e2e.txt
           /tmp/e2e/bin/python tests/e2e/database.py
+      - name: 🔒 channels with the connector as it is installed
+        run: python3 tests/e2e/connector.py

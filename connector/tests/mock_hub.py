@@ -74,6 +74,12 @@ class State:
         self.padded = set()     # paths served with more bytes than their size
         self.file_gets = []     # (path, Authorization header) per download
         self.resigned = 0       # calls to /v1/events/:id/attachments
+        self.agent = {"id": "a1", "handle": "echo", "display_name": "Echo"}
+        self.e2e_key = None     # what the bot registered: {"device", "enc", "sig"}
+        self.key_error = None   # (status, message) for POST /v1/e2e/key
+        self.grants = {}        # channel id -> [{"epoch", "h", "s", "w"}]: signed rosters, for this bot
+        self.grant_epoch = {}   # channel id -> the newest epoch the hub speaks of, when it isn't the last of those
+        self.send_errors = []   # (status, message, function to run first) for the next calls of POST /v1/messages
 
     def put_file(self, name, data, mime):
         """Store a file the way an upload would; returns its attachment dict."""
@@ -274,6 +280,16 @@ def make_handler(st: State):
                     if out or time.time() >= deadline:
                         return self._send(200, {"events": out, "next_cursor": nxt, "lease_seconds": st.lease})
                     time.sleep(0.1)
+            if route == "/v1/e2e/grants":
+                if not self._auth():
+                    return
+                q = parse_qs(u.query)
+                cid, after = q["channel_id"][0], int(q["after"][0])
+                grants = st.grants.get(cid)
+                if grants is None:
+                    return self._send(403, {"error": "forbidden", "message": "this bot is not in that channel"})
+                epoch = st.grant_epoch.get(cid, grants[-1]["epoch"])
+                return self._send(200, {"epoch": epoch, "grants": [g for g in grants if g["epoch"] > after][:50]})
             self._send(404, {"error": "not_found"})
 
         def do_POST(self):
@@ -316,7 +332,7 @@ def make_handler(st: State):
                 if self._drop(p):
                     return
                 return self._send(200, {"status": "ok", "token": st.token, "connector_id": f"conn-{st.conn}",
-                                        "workspace_id": "ws-1", "agent": {"id": "a1", "handle": "echo", "display_name": "Echo"}})
+                                        "workspace_id": "ws-1", "agent": st.agent})
             if p == "/v1/pair/cancel":
                 return self._send(200, {"cancelled": True})
             if not self._auth():
@@ -380,7 +396,16 @@ def make_handler(st: State):
                         e["state"] = b["state"]
                         st.log.append((i, b["state"]))
                 return self._send(200, {"event_id": i, "state": e["state"]})
+            if p == "/v1/e2e/key":
+                if st.key_error:
+                    return self._send(st.key_error[0], {"error": "forbidden", "message": st.key_error[1]})
+                changed, st.e2e_key = st.e2e_key != b, b
+                return self._send(200, {"agent_id": st.agent["id"], "device": b["device"], "changed": changed})
             if p == "/v1/messages":
+                if st.send_errors:
+                    status, message, first = st.send_errors.pop(0)
+                    first()
+                    return self._send(status, {"error": "conflict", "message": message})
                 with st.lock:
                     if b.get("reply_to_event_id") and not st.event(b["reply_to_event_id"]):
                         return self._send(404, {"error": "not_found", "message": "event not found"})
@@ -391,7 +416,7 @@ def make_handler(st: State):
                     for a in b.get("attachments") or []:
                         if a.get("path") not in st.files:
                             return self._send(404, {"error": "not_found", "message": "attachment was not uploaded"})
-                    m = {"id": f"r{len(st.messages) + 1}", "key": key, "body": b["body"],
+                    m = {"id": f"r{len(st.messages) + 1}", "key": key, "body": b.get("body"), "e2e": b.get("e2e"),
                          "event": b.get("reply_to_event_id"), "type": b.get("type") or "text", "attachments": b.get("attachments") or []}
                     st.messages.append(m)
                     e = st.events.get(b.get("reply_to_event_id"))
