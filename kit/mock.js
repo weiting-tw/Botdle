@@ -119,7 +119,7 @@ const STEPS = [
 ];
 const shareIt = async () => {
   const li = [...$("messages").children].find((x) => x.querySelector(".share-record") === null && x.textContent.includes("第一點我可以")); (await btn("分享", li)).click();
-  await till(() => $("e2e-body").querySelector("select option")?.textContent.includes("@"));
+  await till(() => $("e2e-body").querySelector("select")?.options.length > 1);
   const row = [...$("e2e-body").querySelectorAll(".share-pick")].find((x) => x.textContent.includes("整理成三點")); row.querySelector("input").click();
   const sel = $("e2e-body").querySelector("select"), i = [...sel.options].findIndex((o) => o.textContent.includes("@google")); sel.selectedIndex = i; sel.dispatchEvent(new Event("change"));
   fill($("e2e-body").querySelector("textarea"), "幫我做成一張報價表"); await nap(200); $("e2e-body").scrollTop = 0; $("e2e-sheet").scrollTop = 0; };
