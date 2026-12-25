@@ -665,6 +665,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
@@ -710,6 +711,7 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 46 checks: the published copy and the publisher, against a repository on disk (needs only git)
+node move.test.mjs                                              # 37 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
@@ -744,7 +746,9 @@ flows in real browsers (both without a name) against a real Supabase stack on
 this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
 `npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install --with-deps chromium webkit`.
 The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
-copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
+copy of `supabase/` and removed with its data at the end. After the flows it walks
+through the move to botdle.com (`move.mjs`: this needs ssh-keygen too, and gets
+Cloudflare's `wrangler` with npx); `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 
 On GitHub, `ci.yml` runs all of these on a pull request and on `main`; its last
