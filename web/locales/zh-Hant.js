@@ -2,7 +2,7 @@
 // {name} is filled in, **x** is bold, `x` is code.
 export default {
   name: "繁體中文",
-  matches: /^zh\b/i, // also 简体, which this page has no translation for
+  matches: /^(zh|yue|cmn)\b/i, // also 简体, which this page has no translation for, and 粵語 (yue-Hant-HK on an iPhone)
   dates: () => "zh-TW",
   hour: "2-digit",
   text: {
@@ -1145,6 +1145,7 @@ export default {
     "approval.done.approved": "已核准",
     "approval.done.rejected": "已拒絕",
     "approval.failed": "沒有完成：{why}",
+    "message.unreadable": "（這則訊息無法解密）",
     "approval.said.approved": "核准了這個請求",
     "approval.said.rejected": "拒絕了這個請求",
 
@@ -1279,6 +1280,18 @@ export default {
     "err.admin": "只有工作區的擁有者和管理員能做這件事",
     "err.handle": "@ 後面的名字只能用英文小寫、數字、- 或 _，開頭要是英數",
     "err.email": "Email 格式不對",
+    "err.emptyfile": "這個檔案是空的，不能傳",
+    "err.botowner": "只有 bot 的主人能改這個設定",
+    "err.botgone": "找不到這個 bot，可能已經被刪除了",
+    "err.gone": "找不到，可能剛被移除或收回了。請重新整理頁面",
+    "err.left": "你已經不在這個工作區了",
+    "err.owner": "只有工作區的擁有者能做這件事",
+    "err.lastowner": "工作區至少要有一位擁有者",
+    "err.seesall": "擁有者和管理員本來就看得到所有頻道，不用另外選",
+    "err.reactions": "一則訊息最多按 10 個 emoji",
+    "err.toolong": "內容太長了，縮短後再試一次",
+    "err.denied": "你沒有權限做這件事",
+    "err.server": "伺服器現在有問題，等一下再試",
     "err.unknown": "發生錯誤，請再試一次",
 
     // ---- letting an MCP agent in (oauth/consent/) ----
@@ -1302,8 +1315,7 @@ export default {
     "oauth.denied": "已拒絕，正在回到 agent…",
     "oauth.failed": "沒辦法完成連線",
     "oauth.noid": "網址裡沒有授權編號。請回到 agent 那邊重新開始連線。",
-    "oauth.invalid": "授權要求無效或已過期：{why}。請回到 agent 那邊重新開始連線。",
-    "oauth.nodata": "沒有資料",
+    "oauth.invalid": "授權要求無效或已過期。請回到 agent 那邊重新開始連線。",
     "oauth.notdone": "沒有完成：{why}",
     "oauth.nourl": "沒有回傳網址",
     "oauth.home": "回到 Botdle",
@@ -1456,6 +1468,9 @@ export default {
     "err.e2e.epoch": "剛好有人也改了成員，請再試一次",
     "err.e2e.member": "對方的鑰匙換過，或已經不在工作區了",
     "err.e2e.notyet": "🔒 頻道還不能傳檔案、交辦任務或用表情符號",
+    "err.e2e.off": "這個帳號還不能用 🔒 頻道",
+    "err.e2e.limit": "換新鑰匙太多次了，明天再試",
+    "err.e2e.keys": "你的鑰匙在別的裝置換過了，請重新整理頁面再試一次",
     "search.e2e": "🔒 頻道的訊息，只找得到這次打開頁面後讀過的",
     "search.seen": "找全部頻道時，伺服器看得到你打的字。",
     "search.seen.not": "只在這台裝置上找，你打的字不會送出去。",

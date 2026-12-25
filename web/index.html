@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -15,6 +15,10 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
 <script src="theme.js"></script>
+<!-- Nothing is drawn before the words are there, so the page is in the right language from the start.
+     The language is picked in i18n.js alone: none is written on <html>. A browser that does not know
+     blocking="render" shows no words until then. -->
+<script type="module" blocking="render" src="i18n.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -447,7 +451,6 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js"></script>
 <script type="module" src="phone.js"></script>
 <script type="module" src="sound.js"></script>
 <script type="module" src="app.js"></script>
