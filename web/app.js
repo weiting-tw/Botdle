@@ -3818,7 +3818,7 @@ async function findMessages() {
     if (id !== searching) return; // something else was typed meanwhile
     // The server can't look into 🔒 channels; what was opened here can be found here.
     const own = [...unsealed.values()].filter((m) => hasAll(m.body, words) && (!search.here || m.channel_id === S.channelId));
-    const all = [...rows.filter((m) => !isLocked(m.channel_id)), ...own].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+    const all = [...rows.filter((m) => !isLocked(m.channel_id)), ...own].sort((a, b) => a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0); // of one moment: as the server has them
     S.hits = all.slice(0, MAX_HITS);
     Object.assign(search, { state: "done", more: all.length > MAX_HITS });
   } catch (err) {
