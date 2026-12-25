@@ -8,7 +8,7 @@ AS $function$
     select ch.id, ch.workspace_id, private.channel_closed(ch) as why
       from public.channels ch
      where (p_channel_id is null or ch.id = p_channel_id)
-       and (ch.paused_at is not null or ch.daily_message_budget is not null)
+       and (ch.archived_at is not null or ch.paused_at is not null or ch.daily_message_budget is not null)
        and exists (select 1 from public.delivery_events e
                     where e.workspace_id = ch.workspace_id and e.channel_id = ch.id and e.state = 'dispatched')
   ), waiting as (

@@ -205,7 +205,7 @@ begin
   delete from public.channel_members where channel_id = mine_ch and user_id = mn;
   perform pg_temp.want('taken out of the channel they made, they no longer see it',
     pg_temp.q(mn, format('select count(*) from public.channels where id = %L', mine_ch)), '0');
-  perform pg_temp.want('... nor delete it', pg_temp.q(mn, format('delete from public.channels where id = %L returning name', mine_ch)), null);
+  perform pg_temp.want('... nor delete it', pg_temp.q(mn, format('delete from public.channels where id = %L returning name', mine_ch)), '42501'); -- nobody does directly (20261225090000_channel_archive)
   perform pg_temp.want('... nor add themselves again', pg_temp.q(mn, format(
     'insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission, added_by) values (%L, %L, ''human'', %L, ''admin'', %L) returning ''ok''', ws, mine_ch, mn, mn)), '42501');
   perform pg_temp.want('a removed member cannot make a channel', pg_temp.q(rm, format(

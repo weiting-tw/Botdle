@@ -157,8 +157,8 @@ begin
   -- 12. Deleting a channel or a whole workspace is not blocked by the lines.
   insert into public.channels (workspace_id, name, created_by) values (ws, 'tmp', u) returning id into tmp;
   insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission, added_by) values (ws, tmp, 'agent', bot, 'post', u);
+  perform set_config('role', 'none', true); -- people delete channels through the hub
   delete from public.channels where id = tmp;
-  perform set_config('role', 'none', true);
   assert not exists (select 1 from public.messages where channel_id = tmp), 'channel gone';
   delete from public.workspaces where id = ws;
   assert not exists (select 1 from public.messages where workspace_id = ws), 'workspace gone';
