@@ -3496,15 +3496,17 @@ let searching = 0;
 // state: how far the messages are ("" nothing to look for, "busy", "done" or
 // "failed"). on: the id of the row that Enter chooses. keep: the panel was left
 // for one of several messages, so the next time it still shows them.
-const search = { here: false, state: "", more: false, why: null, on: null, keep: false, caret: null, rows: new Map() };
+const search = { here: false, state: "", more: false, why: null, on: null, keep: false, at: null, caret: null, rows: new Map() };
 const typed = () => $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
 const channelName = (id = S.channelId) => S.channels.find((c) => c.id === id)?.name ?? "";
 // A finger presses the row it wants; the keyboard's search key then only
 // searches, so nothing is chosen before the arrow keys are used.
 const touch = !!globalThis.matchMedia?.("(hover: none)").matches;
+// In a 🔒 channel it starts with that channel only, which is looked through on this device. What
+// was typed for one is not kept for another channel, where the server would get it.
 function openSearch() {
-  if (!search.keep) clearSearch();
-  search.keep = false;
+  if (!search.keep || (search.at !== S.channelId && isLocked(search.at))) { clearSearch(); search.here = isLocked(S.channelId); }
+  Object.assign(search, { keep: false, at: S.channelId });
   const box = $("body");
   search.caret = document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
   openSheet("search-sheet");
@@ -3544,7 +3546,8 @@ async function findMessages() {
   const id = ++searching, words = S.words;
   if (!words.length) return;
   try {
-    const rows = must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
+    // Never the words to the server when only a 🔒 channel is meant: it has nothing to look in.
+    const rows = search.here && isLocked(S.channelId) ? [] : must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
     if (id !== searching) return; // something else was typed meanwhile
     // The server can't look into 🔒 channels; what was opened here can be found here.
     const own = [...unsealed.values()].filter((m) => hasAll(m.body, words) && (!search.here || m.channel_id === S.channelId));
@@ -3681,6 +3684,9 @@ function renderHits() {
   $("search-here").textContent = t("search.here", { channel: channelName() });
   $("search-here").setAttribute("aria-pressed", String(here));
   $("search-all").setAttribute("aria-pressed", String(!here));
+  const only = here && isLocked(S.channelId);
+  $("search-seen").hidden = !only && (here || !S.channels.some((c) => isLocked(c.id)));
+  $("search-seen").textContent = t(only ? "search.seen.not" : "search.seen");
   // Said once the messages are in, not at every key.
   if (state !== "busy") $("search-note").textContent = !state ? "" : nothing ? $("search-none").querySelector("p").textContent
     : state === "failed" ? note : [t("search.count", { n: hitRows().length }), search.more ? note : ""].join(" ").trim();

@@ -1265,6 +1265,8 @@ export default {
     "err.e2e.member": "Their keys changed, or they left the workspace",
     "err.e2e.notyet": "Files, tasks and emoji don't work in 🔒 channels yet",
     "search.e2e": "Of 🔒 channels, only messages read since this page was opened can be found",
+    "search.seen": "When you search all channels, the server can see what you type.",
+    "search.seen.not": "This searches on this device only. What you type isn't sent.",
     "new.kind": "Which kind",
     "new.kind.open": "Normal channel",
     "new.kind.open.help": "Every bot can join, also those that use MCP. Messages are stored encrypted, but the server can read them.",
