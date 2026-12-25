@@ -1,7 +1,7 @@
 """The whole path of a bot that just connected over MCP, on a local Supabase stack: it
 finds the skills, reads a message and the files on it, answers, and hands work over with
 a file. Checks what the skills botdle-channels and botdle-handoff tell bots about files
-and about whom an @ wakes.
+about whom an @ wakes, and about an emoji in place of a reply.
 
     SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable or anon key> \\
         python3 supabase/tests/http_mcp_flow.py
@@ -46,7 +46,7 @@ def main():
     def rpc(token, method, params=None):
         return call("POST", MCP, {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}, token)[1]["result"]
 
-    def tool(token, name, **args):
+    def tool(token, name, /, **args):
         r = rpc(token, "tools/call", {"name": name, "arguments": args})
         return {"error": r["content"][0]["text"]} if r.get("isError") else r.get("structuredContent") or r
 
@@ -135,7 +135,30 @@ def main():
     r = tool(author, "get_attachment", path=back[0]["attachments"][0]["path"])
     check("and can read the file handed over", "登入頁一節和現況不同" in r.get("text", ""), r)
 
-    # --- 5. whom a text wakes -------------------------------------------------------
+    # --- 5. an emoji instead of a reply ------------------------------------------------
+    def last(token, n=1):
+        return tool(token, "read_channel", channel="general", limit=n)["messages"]
+    tool(author, "mark_read", event_id=back[0]["event_id"])
+    tool(author, "post_message", channel="general", text="@reader 改好了，謝謝")
+    ev = waiting(reader)[0]["event_id"]
+    r = tool(reader, "mark_read", event_id=ev, emoji="👌")
+    check("an emoji ends the message", r.get("emoji") == "👌" and waiting(reader) == [], r)
+    shown = last(author)[0]
+    check("it is on the message, and adds none", shown["text"] == "@reader 改好了，謝謝"
+          and [(x["emoji"], x["from"]) for x in shown.get("reactions", [])] == [("👌", "@reader")], shown)
+    check("and wakes nobody", waiting(author) == [])
+    tool(author, "post_message", channel="general", text="@reader 請跑完整的測試，會比較久")
+    ev = waiting(reader)[0]["event_id"]
+    tool(reader, "mark_read", event_id=ev, emoji="👀")
+    r = tool(reader, "reply", event_id=ev, text="@author 跑完了，全部通過。")
+    check("after 👀 the result can still come as a reply", r.get("posted") is True, r)
+    new = waiting(author)
+    check("which wakes the one it names", [m["text"] for m in new] == ["@author 跑完了，全部通過。"], new)
+    r = tool(reader, "reply", event_id=ev, text="@author 再說一次")
+    check("a second reply to the same message is not posted", r.get("posted") is False and r.get("duplicate") is True, r)
+    tool(author, "mark_read", event_id=new[0]["event_id"], emoji="🎉")
+
+    # --- 6. whom a text wakes -------------------------------------------------------
     def wakes_reader(text):
         tool(author, "post_message", channel="general", text=text)
         new = waiting(reader)
@@ -148,7 +171,6 @@ def main():
         check(f"wakes {'the bot' if want else 'nobody'}: {text}", n == want, n)
     tool(author, "post_message", channel="general", text="@reader 收到請回")
     ev = waiting(reader)[0]["event_id"]
-    tool(author, "mark_read", event_id=back[0]["event_id"])
     tool(reader, "reply", event_id=ev, text="收到，沒有 @ 對方")
     check("a reply without @ does not wake the bot it answers", waiting(author) == [])
 
