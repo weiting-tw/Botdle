@@ -17,9 +17,9 @@
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
 <link rel="manifest" href="../icons/site.webmanifest">
-<script src="../v113/theme.js"></script>
-<link rel="stylesheet" href="../v113/style.css">
-<link rel="stylesheet" href="../v113/about/about.css">
+<script src="../v114/theme.js"></script>
+<link rel="stylesheet" href="../v114/style.css">
+<link rel="stylesheet" href="../v114/about/about.css">
 </head>
 <body class="ab">
 <header class="ab-top">
@@ -196,8 +196,8 @@
 </footer>
 
 <script type="module">
-import { lang, onLang, say, t } from "../v113/i18n.js";
-import { drawStill, liven } from "../v113/faces.js";
+import { lang, onLang, say, t } from "../v114/i18n.js";
+import { drawStill, liven } from "../v114/faces.js";
 
 // The screens are pictures of the real page, one set for each language.
 const SHOTS = { wide: "about.shot.wide", phone: "about.shot.wide", add: "about.shot.add", talk: "about.shot.talk", files: "about.shot.files" };
@@ -210,7 +210,7 @@ function draw() {
 }
 drawStill(); liven();
 draw(); onLang(draw);
-// What the channel says under a message when a bot's program has stopped.
+// What a line under a message opens to in the channel when a bot's program has stopped.
 say(document.getElementById("stuck"), () => {
   const run = document.createElement("code");
   run.textContent = "botdle run --profile coder";
