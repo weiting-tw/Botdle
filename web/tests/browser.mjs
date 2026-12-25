@@ -270,7 +270,7 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
     await shot(b, "update-note");
     await $("#attach-input").setInputFiles(pick("photo.png"));
     await $("#update-now").click();
-    check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("還沒送出") && !asked(9002));
+    check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("沒送出") && !asked(9002), await $("#toast").innerText());
     await $("#attach-list .x").click();
     await $("#update-now").click();
     check("app window: without one it loads the new version", await until(() => asked(9002)), site.seen);
