@@ -1,11 +1,12 @@
 """R2 for tests: MinIO, which speaks the same S3 API, and a second entrance to a running local
 stack whose functions have the R2 settings. Same database, same accounts, same files; only what
-goes through the second address uses R2, so the other tests notice nothing.
+goes through the second address can reach R2. New files go there once a key is in use (use_key()),
+which counts for the first address too: it has no R2 settings and then refuses files.
 
     from support.r2_stack import R2Stack
     with R2Stack("botdle-dbtests") as r2:     # the project of the stack that is up
         r2.url        # in place of SUPABASE_URL
-        r2.functions(R2_NEW_FILES="off")      # start the functions again with other settings
+        r2.functions(R2_BUCKET=None)          # start the functions again with other settings
 
     python3 supabase/tests/support/r2_stack.py botdle-flows      # keeps it up until Ctrl-C, for work by hand
 
@@ -17,6 +18,7 @@ import hashlib
 import hmac
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -80,9 +82,9 @@ class R2Stack:
         self.healthy()
 
     def functions(self, **settings):
-        """(Re)starts the functions. R2_NEW_FILES is on unless told otherwise; None leaves a setting out."""
+        """(Re)starts the functions. None leaves a setting out."""
         env = {"SUPABASE_URL": self.url, "R2_ENDPOINT": self.s3, "R2_BUCKET": BUCKET, "R2_ACCESS_KEY_ID": KEY_ID,
-               "R2_SECRET_ACCESS_KEY": SECRET, "R2_NEW_FILES": "on", **settings}
+               "R2_SECRET_ACCESS_KEY": SECRET, **settings}
         again = docker("ps", "-aq", "--filter", f"name=^{self.edge}$")
         docker("rm", "-f", self.edge, check=False)
         flags = [x for k, v in env.items() if v is not None for x in ("-e", f"{k}={v}")]
@@ -131,15 +133,6 @@ class R2Stack:
         except urllib.error.HTTPError as e:
             return e.code, e.headers, e.read()
 
-    def link(self, method, key, seconds):
-        """A signed link of this bucket that ends so soon that a test can wait for it."""
-        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        scope, path = f"{now[:8]}/auto/s3/aws4_request", f"/{BUCKET}/{key}"
-        query = urllib.parse.urlencode(sorted({"X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": f"{KEY_ID}/{scope}", "X-Amz-Date": now,
-                                               "X-Amz-Expires": str(seconds), "X-Amz-SignedHeaders": "host"}.items()), quote_via=urllib.parse.quote, safe="")
-        request = f"{method}\n{path}\n{query}\nhost:{HOST}:{self.s3_port}\n\nhost\nUNSIGNED-PAYLOAD"
-        return f"{self.s3}{path}?{query}&X-Amz-Signature={self.sign(now, scope, request)}"
-
     @staticmethod
     def sign(now, scope, request):
         k = ("AWS4" + SECRET).encode()
@@ -147,15 +140,29 @@ class R2Stack:
             k = hmac.new(k, part.encode(), hashlib.sha256).digest()
         return k.hex()
 
-    def has(self, bucket, path):
-        return self.object("HEAD", f"{bucket}/{path}")[0] == 200
+    # ---- the key ----
+    def sql(self, q):
+        return docker("exec", f"supabase_db_{self.project}", "psql", "-U", "postgres", "-d", "postgres", "-qtAX", "-v", "ON_ERROR_STOP=1", "-c", q)
+
+    def use_key(self):
+        """A new key, in use from now on, as the owner does it."""
+        key = self.sql("select key_id from private.file_key_new()")
+        self.sql(f"select private.file_key_use('{key}')")
+        return key
+
+    def forget(self):
+        """The bucket goes, so what the database says about it goes too, and the keys."""
+        self.sql("select private.files_move(null)")
+        self.sql("select private.file_key_stop(); delete from private.files; delete from private.files_problems")
+        self.sql("select private.file_key_drop(id) from private.file_keys")
 
 
 if __name__ == "__main__":
+    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGINT, signal.SIGTERM])
     with R2Stack(sys.argv[1]) as stack:
-        print(json.dumps({"SUPABASE_URL": stack.url, "FILES_URL": f"{stack.s3}/{BUCKET}/"}), flush=True)
+        stack.use_key()
+        print(json.dumps({"SUPABASE_URL": stack.url}), flush=True)
         try:
-            while True:
-                time.sleep(3600)
-        except KeyboardInterrupt:
-            pass
+            signal.sigwait([signal.SIGINT, signal.SIGTERM])
+        finally:
+            stack.forget()

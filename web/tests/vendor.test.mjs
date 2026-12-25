@@ -75,10 +75,7 @@ check("the page loads nothing from other hosts", pages.includes("app.js") && !lo
 const read = (f) => fs.readFileSync(path.join(web, f), "utf8");
 const hub = /SUPABASE_URL = "([^"]+)"/.exec(read("config.js"))[1], connector = /CONNECTOR_SRC = "([^"]+)"/.exec(read("app.js"))[1],
   release = /RELEASE_URL = "([^"]+)"/.exec(read("app.js"))[1];
-// Files in R2, when config.js says where they are: only that bucket.
-const r2 = /FILES_URL = "([^"]*)"/.exec(read("config.js"))[1], inR2 = r2 && ` ${r2}`;
-check("config.js: files are in Supabase Storage, or in one R2 bucket", !r2 || /^https:\/\/[0-9a-f]{32}(\.(eu|us))?\.r2\.cloudflarestorage\.com\/[a-z0-9-]+\/$/.test(r2), r2);
-const KNOWN = [...(r2 ? [r2] : []), hub, hub.replace("https:", "wss:"), connector, release, "https://weiting-tw.github.io/Botdle/", "https://github.com/", "http://www.w3.org/"];
+const KNOWN = [hub, hub.replace("https:", "wss:"), connector, release, "https://weiting-tw.github.io/Botdle/", "https://github.com/", "http://www.w3.org/"];
 const EXACT = ["https://", String.raw`https:\/\/\S+|bdd_\S+|--[a-z]+`, String.raw`https:\/\/[^/]+\/`]; // the start of an address to type (index.html), and what showCopyable looks for
 const strange = (text) => [...text.matchAll(/(?:(?:https?|wss?):[\\/]|["'\x60(=]\s*(?:\/\/|\\{2,})(?=[\w[]))[^\s"'\x60)<>;]*|<base\b|["']?importmap\b/gi)].map((m) => m[0]).filter((a) => !EXACT.includes(a) && !KNOWN.some((k) => a === k || a.startsWith(k.replace(/\/?$/, "/"))));
 const hidden = ['s.src = "https://x.test/a.js"', 'import(/* c */ "https://x.test/a.js")', 'import("HTTPS://x.test/a.js")', 'const LIB = "https://x.test/pdfjs/";', 's.src = "//x.test/a.js"', 's.src = "https:/x.test/a.js"',
@@ -95,8 +92,9 @@ check("pdf-view.html: only PDF.js's own folder is left before anything is loaded
 
 // --- the CSP of the pages where someone is signed in
 const sameEverywhere = { "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "manifest-src": "'self'", "object-src": "'none'", "base-uri": "'none'", "form-action": "'none'" };
+const stored = `${hub}/storage/v1/ ${hub}/functions/v1/api/files/`;
 for (const [page, own] of Object.entries({
-  "index.html": { "img-src": `'self' data: blob: ${hub}/storage/v1/${inR2}`, "media-src": `blob: ${hub}/storage/v1/${inR2}`, "connect-src": `'self' ${hub}${inR2} ${hub.replace("https:", "wss:")} ${connector} ${release}`, "frame-src": "'self'" },
+  "index.html": { "img-src": `'self' data: blob: ${stored}`, "media-src": `blob: ${stored}`, "connect-src": `'self' ${hub} ${hub.replace("https:", "wss:")} ${connector} ${release}`, "frame-src": "'self'" },
   "oauth/consent/index.html": { "img-src": "'self' data:", "connect-src": hub },
 })) {
   const html = read(page), csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html);

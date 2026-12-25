@@ -1273,7 +1273,7 @@ export default {
     "err.admin": "Only owners and admins of the workspace can do this",
     "err.handle": "The @name can only have lowercase letters, numbers, - or _, and must start with a letter or number",
     "err.email": "That email address doesn't look right",
-    "err.upload": "The file didn't get through. Try again",
+    "err.files": "Files can't be sent right now. Tell whoever runs this Botdle",
     "err.unknown": "Something went wrong. Try again",
 
     // ---- letting an MCP agent in (oauth/consent/) ----

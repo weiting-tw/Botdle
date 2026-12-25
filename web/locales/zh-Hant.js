@@ -1273,7 +1273,7 @@ export default {
     "err.admin": "只有工作區的擁有者和管理員能做這件事",
     "err.handle": "@ 後面的名字只能用英文小寫、數字、- 或 _，開頭要是英數",
     "err.email": "Email 格式不對",
-    "err.upload": "檔案沒有傳上去，請再試一次",
+    "err.files": "現在不能傳檔案，請通知管理這個 Botdle 的人",
     "err.unknown": "發生錯誤，請再試一次",
 
     // ---- letting an MCP agent in (oauth/consent/) ----

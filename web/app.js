@@ -3,7 +3,7 @@
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
 import { createClient } from "./supabase.js";
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API, FILES_URL } from "./config.js";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
 import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js";
 import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 
@@ -86,7 +86,7 @@ const TEXT_EXT = new Set(("txt md markdown csv tsv log json jsonl xml yaml yml t
 const BLOCKED_EXT = new Set(("exe msi msp msix appx com scr pif cpl hta lnk vbs vbe jse wsf wsh apk apks xapk aab ipa "
   + "dmg pkg deb rpm appimage jar").split(" "));
 const TEXT_PREVIEW = 512 * 1024; // bytes of a text file shown
-const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`;
+const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`, HUB_FILES = `${HUB_API}/files/`;
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -151,7 +151,7 @@ const ERRORS = [
   [/^plan_choice/, "err.planchoice"],
   [/^plan_icon/, "err.planicon"],
   [/^icon_/, "err.icon"],
-  [/^upload_failed/, "err.upload"],
+  [/^files_(key|off)/, "err.files"],
   [/^invite_required/, "invite.needed"],
   [/^invite_rate_limited/, "err.invite.wait"],
   [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
@@ -464,7 +464,7 @@ function ownIcon(handle) {
   if (!((S.icons.get(path)?.until ?? 0) > Date.now())) loadIcon(path);
   return S.icons.get(path).url ?? null;
 }
-// With files in R2 the hub says where a picture is, if this person may see it.
+// "r2/" before the path: the hub gives the link, if this person may see the picture.
 async function linkedIcon(path) {
   const url = signedUrl({ url: (await hub("/owner/icons/urls", { paths: [path] })).urls[path] });
   const r = url && await fetch(url);
@@ -477,7 +477,7 @@ async function loadIcon(path) {
   let store, blob;
   try { store = await globalThis.caches?.open(ICON_STORE); blob = await (await store?.match(key))?.blob(); } catch { /* storage may be blocked */ }
   if (!blob) {
-    try { blob = FILES_URL ? await linkedIcon(path) : must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
+    try { blob = path.startsWith("r2/") ? await linkedIcon(path.slice(3)) : must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
     if (blob) store?.put(key, new Response(blob, { headers: { "Content-Type": blob.type } })).catch(() => { /* it is full: downloaded again next time */ });
   }
   S.icons.set(path, blob ? { url: URL.createObjectURL(blob), until: Infinity } : { until: Date.now() + 300000 });
@@ -2735,11 +2735,10 @@ globalThis.ImageDecoder?.isTypeSupported?.("image/heic").then((ok) => { noHeic =
 // A video whose picture can't be decoded still "plays", as sound on black.
 const noPicture = (v) => v.videoWidth === 0;
 const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
-// Storage answers this address with Content-Disposition: attachment, so the
-// browser saves the file instead of opening it. R2 does so for every file, with the name it came with.
-const downloadUrl = (url, name) => inR2(url) ? url : `${url}&download=${encodeURIComponent(name)}`;
-const inR2 = (url) => !!FILES_URL && url.startsWith(FILES_URL);
-const signedUrl = (u) => u?.url && (u.url.startsWith(SIGNED_PREFIX) || inR2(u.url)) ? u.url : null;
+// Storage and the hub answer this address with Content-Disposition: attachment, so the
+// browser saves the file instead of opening it.
+const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
+const signedUrl = (u) => [SIGNED_PREFIX, HUB_FILES].some((x) => u?.url?.startsWith(x)) ? u.url : null;
 
 // One attachment: an image (opens in the viewer), a video or audio player, a card
 // with preview and download, or a name chip while its link is on the way. A picture or
@@ -4136,11 +4135,11 @@ function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
   queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
 }
-async function uploadToR2(slot, f) {
+// A slot without a token is for the hub, which encrypts the file.
+async function uploadToHub(slot, f) {
   const r = await fetch(slot.upload_url, { method: slot.method, headers: slot.headers, body: f });
-  if (!r.ok) throw new Error(`upload_failed: ${r.status}`);
-  await hub("/owner/attachments/uploaded", { paths: [slot.path] }); // the database can't look into R2 itself
-  return {};
+  if (r.ok) return {};
+  throw new Error((await r.json().catch(() => null))?.message ?? `upload did not finish: ${r.status}`);
 }
 async function carry(out) {
   if (!waits(out)) return;
@@ -4156,7 +4155,7 @@ async function carry(out) {
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
       const { error } = await within(uploadTime(f), slot.token
-        ? sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }) : uploadToR2(slot, f));
+        ? sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }) : uploadToHub(slot, f));
       if (error) throw error;
       if (!waits(out)) return;
       out.uploaded.push(slot.attachment);
