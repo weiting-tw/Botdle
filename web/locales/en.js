@@ -854,6 +854,12 @@ export default {
     "why.lease_expired": "picked up but not confirmed, so it was sent again",
     "why.other": "the bot reported a failure",
     "why.other.fix": "check the bot's logs",
+    "why.e2e_join": "the bot's computer hasn't joined this 🔒 channel yet",
+    "why.e2e_join.fix": "on the bot's computer run botdle key, then botdle trust",
+    "why.e2e_again": "this message is too old, or the members changed after it, so the bot did nothing",
+    "why.e2e_again.fix": "send it again",
+    "why.e2e_check": "a check on the bot's computer failed, so it did nothing",
+    "why.e2e_check.fix": "run botdle status on the bot's computer to see why",
 
     // ---- messages ----
     "you": "You",

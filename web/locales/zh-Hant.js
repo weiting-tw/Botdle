@@ -854,6 +854,12 @@ export default {
     "why.lease_expired": "上次取走後沒確認，重新送一次",
     "why.other": "bot 回報失敗",
     "why.other.fix": "看 bot 那邊的日誌",
+    "why.e2e_join": "bot 的電腦還沒有加入這個 🔒 頻道",
+    "why.e2e_join.fix": "在 bot 的電腦執行 botdle key，再執行 botdle trust",
+    "why.e2e_again": "這則訊息太舊，或成員名單後來換過，所以 bot 沒有照做",
+    "why.e2e_again.fix": "再發一次",
+    "why.e2e_check": "bot 的電腦檢查沒有通過，所以沒有照做",
+    "why.e2e_check.fix": "在 bot 的電腦執行 botdle status 看原因",
 
     // ---- messages ----
     "you": "你",
