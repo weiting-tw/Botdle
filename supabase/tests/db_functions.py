@@ -123,7 +123,7 @@ def main():
         old, new = psql(rights), psql(sql + rights)
         assert old.returncode == 0 == new.returncode, old.stderr + new.stderr
         old, new = (json.loads(x.stdout[x.stdout.index('[{"acl"'):]) for x in (old, new))  # hub_poll, messages_dispatch
-        check("... both functions changed", all(a.pop("body") != b.pop("body") for a, b in zip(old, new, strict=True)))
+        check("... both functions changed", all(a.pop("body") != b.pop("body") for a, b in zip(old, new)))
         check("... owners, grants and settings did not", old == new, (old, new))
         check("... only service_role may execute hub_poll", new[0]["can"] == [False, False, True], new[0]["can"])
         check("... messages_dispatch is still security definer", new[1]["definer"] is True, new[1])
