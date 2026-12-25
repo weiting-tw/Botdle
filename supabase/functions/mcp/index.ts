@@ -21,7 +21,7 @@
 // returns an upload URL); get_attachment returns an image as MCP image content
 // and a text file as text, so a model that can't fetch URLs can still read it.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
-import { r2 } from "../_shared/r2.ts";
+import { hubFiles } from "../_shared/files.ts";
 import { EVENT_CAPABILITIES, handleEvents, RpcError, sendDue } from "./events.ts";
 import { isModern, MODERN, modernError, modernResult } from "./protocol.ts";
 
@@ -41,7 +41,7 @@ const admin = createClient(SUPABASE_URL, serviceKey(), {
 });
 
 const BUCKET = "attachments";
-const API = `${SUPABASE_URL}/functions/v1/api`; // serves links to files in R2, see functions/_shared/r2.ts
+const API = `${SUPABASE_URL}/functions/v1/api`; // serves the files Botdle encrypts, see functions/_shared/files.ts
 const URL_TTL = 3600; // seconds a download URL works
 const VIEW_MAX = 5 * 1024 * 1024; // largest image get_attachment returns inline
 const VIEW_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]); // what models can look at
@@ -100,10 +100,8 @@ async function signAttachments(lists: unknown[]): Promise<void> {
     if (Array.isArray(l)) items.push(...l.filter((a) => a && typeof a.path === "string"));
   }
   if (!items.length) return;
-  const files = r2(rpc), urls = new Map<string, string>();
   const all = [...new Set(items.map((a) => a.path as string))];
-  const here = await files?.urls(BUCKET, all, URL_TTL).catch((e) => void console.error("links, R2", e));
-  for (const [p, u] of here ?? []) urls.set(p, files!.viaHub(u, API));
+  const urls = await files.urls(BUCKET, all, URL_TTL);
   const paths = all.filter((p) => !urls.has(p));
   if (paths.length) {
     const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, URL_TTL);
@@ -133,7 +131,7 @@ async function withAttachments(msgs: any[]): Promise<void> {
 
 // The bytes of an attachment this bot may read, from where it is.
 async function download(path: string): Promise<Uint8Array | null> {
-  const here = await r2(rpc)?.readIfHere(BUCKET, path).catch((e) => void console.error("download, R2", e));
+  const here = await files.read(BUCKET, path).catch((e) => void console.error("download, R2", e));
   if (here) return here;
   const { data, error } = await admin.storage.from(BUCKET).download(path);
   if (!error && data) return new Uint8Array(await data.arrayBuffer());
@@ -141,10 +139,9 @@ async function download(path: string): Promise<Uint8Array | null> {
   return null;
 }
 
-async function attachmentsArg(args: any): Promise<unknown[]> {
+function attachmentsArg(args: any): unknown[] {
   const a = args?.attachments ?? [];
   if (!Array.isArray(a)) throw new ToolError("attachments must be a list of the `attachment` objects attach_file returns");
-  await r2(rpc)?.arrived(BUCKET, a.map((x) => x?.path)); // SQL knows what is in R2 only from here
   return a;
 }
 
@@ -167,6 +164,13 @@ async function rpc(fn: string, args: Record<string, unknown>) {
     throw new ToolError("internal error");
   }
   return data;
+}
+const files = hubFiles(rpc, API, serviceKey());
+// Never on to Supabase Storage from here: that would store the file in the clear.
+function refused(e: unknown): never {
+  if (e instanceof ToolError || e instanceof Unauthorized) throw e;
+  console.error("upload, R2", e);
+  throw new ToolError("the hub can't take files right now, its owner has to look at it");
 }
 
 function jwtPayload(token: string): Record<string, unknown> {
@@ -475,7 +479,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
     case "reply": {
       const id = Number(args?.event_id);
       const text = String(args?.text ?? "");
-      const attachments = await attachmentsArg(args);
+      const attachments = attachmentsArg(args);
       if (!Number.isInteger(id) || id <= 0) throw new ToolError("event_id must be the number from get_new_messages");
       if (!text.trim() && !attachments.length) throw new ToolError("text is empty");
       await rpc("hub_report_status", { p_token: token, p_event_id: id, p_state: "processing", p_reason: null, p_detail: {} });
@@ -506,7 +510,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
     case "post_message": {
       const { id } = await channelOf(token, args?.channel);
       const text = String(args?.text ?? "");
-      const attachments = await attachmentsArg(args);
+      const attachments = attachmentsArg(args);
       if (!text.trim() && !attachments.length) throw new ToolError("text is empty");
       const key = args?.idempotency_key ? `mcp:${String(args.idempotency_key).slice(0, 150)}` : `mcp:${crypto.randomUUID()}`;
       const r = await rpc("hub_send_message", {
@@ -559,17 +563,13 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
         p_size: bytes ? bytes.length : Number(args?.size) || null,
       });
       const attachment = { path: slot.path, name: slot.name, mime: slot.mime, size: slot.size };
-      const files = r2(rpc);
       if (bytes) {
-        const { error } = files?.newFiles
-          ? await files.store(BUCKET, attachment, bytes).then(() => ({ error: null }), (error) => ({ error }))
-          : await admin.storage.from(BUCKET).upload(slot.path, bytes, { contentType: slot.mime, upsert: false });
+        const { error } = await files.store(BUCKET, slot.path, slot.mime, bytes).catch(refused) ? { error: null } : await admin.storage.from(BUCKET).upload(slot.path, bytes, { contentType: slot.mime, upsert: false });
         if (error) throw new ToolError(`upload failed: ${error.message}`);
         return { attachment, uploaded: true, next: "pass `attachment` in `attachments` of post_message or reply" };
       }
-      const { data, error } = files?.newFiles
-        ? { data: { signedUrl: (await files.slot(BUCKET, attachment, 7200, API)).url }, error: null }
-        : await admin.storage.from(BUCKET).createSignedUploadUrl(slot.path);
+      const link = await files.slot(BUCKET, attachment, 7200).catch(refused);
+      const { data, error } = link ? { data: { signedUrl: link }, error: null } : await admin.storage.from(BUCKET).createSignedUploadUrl(slot.path);
       if (error || !data) throw new ToolError("could not prepare the upload, try again");
       return {
         attachment, uploaded: false, upload_url: data.signedUrl, method: "PUT",

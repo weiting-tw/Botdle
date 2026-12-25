@@ -1,35 +1,60 @@
--- Files may be in Cloudflare R2 instead of Supabase Storage (docs/files-r2.md).
+-- Files can be encrypted by Botdle and kept in Cloudflare R2 (docs/files-r2.md).
 --
--- storage.objects knows only what is in Supabase Storage. For files in R2,
--- private.files says the same: that the file is there, its type, size and age.
--- The api and mcp functions write it, from what R2 itself answers after an
--- upload. No row: the file is in Supabase Storage, as before. So nothing
--- changes until the functions have the R2 settings.
+-- As with messages (20261223180000_message_encryption) this turns nothing on:
+-- files go to Supabase Storage in the clear, as before, until the owner puts a key
+-- in use with private.file_key_use(). From then on every new file is encrypted by
+-- the api or mcp function and put in R2, and refused when that is not possible.
 --
--- Path, checks and who may read are the same for both. New here:
---   * private.file_stored   is a file there, and what is it (either place)
---   * hub_file_*            what the functions write and ask about files in R2
---   * private.files_move()  copies files between the two places, for the owner
+--   Keys      private.file_keys, the keys themselves in Vault: not where the files
+--             are, so access to R2 alone shows only ciphertext. Each workspace has
+--             its own key, made from the one in use and the workspace's id, and each
+--             file its own, made from that (functions/_shared/seal.ts). The functions
+--             get a workspace's key for one file at a time, never the key in Vault.
+--   Files     storage.objects knows only Supabase Storage. For files in R2
+--             private.files says the same: that the file is there, type, size, age.
+--             No row: the file is in Supabase Storage.
+--   Rules     path, checks and who may read are the same for both places.
+--   Moving    private.files_move() copies files between the places, for the owner.
+
+-- ---------------------------------------------------------------------------
+-- 1. Keys, as for messages
+-- ---------------------------------------------------------------------------
+create table private.file_keys (
+  id uuid primary key default gen_random_uuid(),
+  -- The Vault secret with the key. It can be another one after a restore.
+  secret_id uuid not null unique,
+  -- Tells whether a saved copy is this key, without telling the key.
+  fingerprint text not null check (fingerprint ~ '^[0-9a-f]{16}$'),
+  -- New files are encrypted with the active key. The others only decrypt.
+  active boolean not null default false,
+  -- Since when: no file stored in the clear after that is taken.
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create unique index file_keys_one_active_idx on private.file_keys (active) where active;
+alter table private.file_keys enable row level security;
+revoke all on private.file_keys from public, anon, authenticated, service_role;
 
 create table private.files (
   bucket text not null check (bucket in ('attachments', 'bot-icons')),
   path text not null,
   mime text not null,
-  size bigint not null check (size > 0),
+  size bigint not null check (size > 0), -- before encryption
+  key_id uuid not null references private.file_keys (id) on delete restrict,
   created_at timestamptz not null default now(),
-  -- When R2 was seen to have it, with this type and size. Null: an upload was allowed, no more.
+  -- When R2 had it, whole and of the size and type that were allowed. Null: an upload was allowed, no more.
   stored_at timestamptz,
   -- 'supabase': moved back. The copy in R2 is still there, and is deleted with the file.
   read_from text not null default 'r2' check (read_from in ('r2', 'supabase')),
-  -- Of a file that was moved: its hash, the same in both places at that time.
+  -- Of a file that was moved: the hash of the file as people get it, the same in both places at that time.
   sha256 text,
   checked_at timestamptz,
   primary key (bucket, path)
 );
-create index files_age on private.files (created_at);
+create index files_created_at_idx on private.files (created_at);
+create index files_key_id_idx on private.files (key_id);
 alter table private.files enable row level security;
-revoke all on private.files from public, anon, authenticated;
-grant select, insert, update, delete on private.files to service_role;
+revoke all on private.files from public, anon, authenticated, service_role;
 
 -- What went wrong with a file while moving. It is left out until files_move is called again.
 create table private.files_problems (
@@ -40,13 +65,55 @@ create table private.files_problems (
   primary key (bucket, path)
 );
 alter table private.files_problems enable row level security;
-revoke all on private.files_problems from public, anon, authenticated;
-grant select, insert, update, delete on private.files_problems to service_role;
+revoke all on private.files_problems from public, anon, authenticated, service_role;
+
+-- The key itself, checked against its fingerprint; null when Vault can't give it.
+-- One secret at a time: after a restore, reading another one of the view's rows can fail.
+create function private.file_key_secret(p_key uuid)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  k private.file_keys;
+  s text;
+begin
+  select * into k from private.file_keys where id = p_key;
+  select v.decrypted_secret into s from vault.decrypted_secrets v where v.id = k.secret_id;
+  if left(encode(extensions.digest(s, 'sha256'), 'hex'), 16) = k.fingerprint then
+    return s;
+  end if;
+  return null;
+exception when others then
+  return null;
+end;
+$$;
+
+-- A workspace's own key under this one, in hex. Raises when the key can't be had.
+create function private.file_key_of(p_key uuid, p_workspace_id text)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  k text := private.file_key_secret(p_key);
+begin
+  if k is null then
+    raise exception 'files_key: file key % is missing or is not the right one', p_key using errcode = '55000';
+  end if;
+  return encode(extensions.hmac(convert_to('botdle workspace files 1:' || p_workspace_id, 'UTF8'), decode(k, 'hex'), 'sha256'), 'hex');
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
--- 1. Is the file there
+-- 2. Is the file there
 -- ---------------------------------------------------------------------------
--- One row with the type and size the storage recorded, or none.
+-- One row with type and size, or none. While a key is in use, a file that was put in
+-- Supabase Storage since then does not count: nothing in the clear is taken any more.
 create function private.file_stored(p_bucket text, p_path text)
 returns table (mime text, size bigint)
 language sql
@@ -58,11 +125,10 @@ as $$
     where f.bucket = p_bucket and f.path = p_path and f.stored_at is not null)
   union all
   (select o.metadata->>'mimetype', (o.metadata->>'size')::bigint from storage.objects o
-    where o.bucket_id = p_bucket and o.name = p_path)
+    where o.bucket_id = p_bucket and o.name = p_path
+      and not exists (select 1 from private.file_keys k where k.active and o.created_at >= k.used_at))
   limit 1;
 $$;
-revoke all on function private.file_stored(text, text) from public, anon, authenticated;
-grant execute on function private.file_stored(text, text) to service_role;
 
 -- As in 20261222054639_general_files, but asks private.file_stored.
 create or replace function private.attachments_check(p_workspace_id uuid, p_channel_id uuid, p_items jsonb)
@@ -141,7 +207,19 @@ begin
 end;
 $$;
 
--- As in 20261224150936_bot_icons, but asks private.file_stored.
+-- A picture as the page is told of it: "r2/" before the path when the hub has to be asked for a link.
+create function private.icon_place(p_path text)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when exists (select 1 from private.files f where f.bucket = 'bot-icons' and f.path = p_path
+                             and f.stored_at is not null and f.read_from = 'r2') then 'r2/' else '' end || p_path;
+$$;
+
+-- As in 20261224150936_bot_icons, but with private.file_stored and private.icon_place.
 create or replace function public.hub_set_icon(p_user_id uuid, p_agent_id uuid, p_path text)
 returns jsonb
 language plpgsql
@@ -169,38 +247,87 @@ begin
     perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
       case when p_path is null then 'agent.icon_removed' else 'agent.icon_changed' end, 'agent', a.id::text, '{}'::jsonb);
   end if;
-  return jsonb_build_object('agent_id', a.id, 'icon', p_path, 'old', nullif(old, p_path));
+  return jsonb_build_object('agent_id', a.id, 'icon', private.icon_place(p_path), 'old', nullif(old, p_path));
 end;
 $$;
 
--- ---------------------------------------------------------------------------
--- 2. For the api and mcp functions
--- ---------------------------------------------------------------------------
--- An upload to R2 is about to be allowed. A path is made for one upload, so a second row is an error.
-create function public.hub_file_new(p_bucket text, p_path text, p_mime text, p_size bigint)
-returns void
-language sql
+create or replace function public.icon(public.agents)
+returns text
+language plpgsql
+stable
 set search_path = ''
 as $$
-  insert into private.files (bucket, path, mime, size) values (p_bucket, p_path, p_mime, p_size);
+begin
+  return (select private.icon_place(private.icon_shown(a.id)) from public.agents a where a.id = $1.id);
+end;
 $$;
 
--- Of these paths, the uploads that were allowed and not yet seen in R2: [{path, mime, size}].
-create function public.hub_files_waiting(p_bucket text, p_paths text[])
-returns jsonb
+-- Of these pictures, those the signed-in person may see now: the rule of the Storage policy bot_icons_read.
+create function public.icon_files_for_me(p_paths text[])
+returns text[]
 language sql
 stable
 set search_path = ''
 as $$
-  select coalesce(jsonb_agg(jsonb_build_object('path', f.path, 'mime', f.mime, 'size', f.size)), '[]'::jsonb)
-  from private.files f
-  where f.bucket = p_bucket and f.path = any (p_paths[1:10]) and f.stored_at is null;
+  select coalesce(array_agg(p), '{}') from unnest(p_paths[1:100]) p where private.icon_readable(p);
 $$;
 
--- R2 has the file, with the type and size that were allowed.
+-- ---------------------------------------------------------------------------
+-- 3. For the api and mcp functions. Definer, as service_role has no right on the
+--    tables: it gets one file at a time, and never a key of Vault's
+-- ---------------------------------------------------------------------------
+-- A new file is about to be taken. True: it goes to R2, encrypted. False: no key is in use, it goes
+-- to Supabase Storage as before. Raises when the key in use can't be had. A path is made for one
+-- upload, so a second row is an error.
+create function public.hub_file_new(p_bucket text, p_path text, p_mime text, p_size bigint)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  k uuid;
+begin
+  select id into k from private.file_keys where active;
+  if k is null then
+    return false;
+  end if;
+  perform private.file_key_of(k, split_part(p_path, '/', 1));
+  insert into private.files (bucket, path, mime, size, key_id) values (p_bucket, p_path, p_mime, p_size, k);
+  return true;
+end;
+$$;
+
+create function private.file_sealed(p_bucket text, p_path text, p_mime text, p_size bigint, p_key uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object('object', p_key || '/' || p_bucket || '/' || p_path, 'mime', p_mime, 'size', p_size,
+                            'key', private.file_key_of(p_key, split_part(p_path, '/', 1)));
+$$;
+
+-- One file in R2: its name there, type, size and its workspace's key. p_new: an upload that was allowed
+-- and has not come yet; otherwise a file to read. Null when there is none. Who may have it was checked
+-- when the link was made.
+create function public.hub_file(p_bucket text, p_path text, p_new boolean)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select private.file_sealed(f.bucket, f.path, f.mime, f.size, f.key_id) from private.files f
+  where f.bucket = p_bucket and f.path = p_path
+    and case when p_new then f.stored_at is null else f.stored_at is not null and f.read_from = 'r2' end;
+$$;
+
 create function public.hub_file_arrived(p_bucket text, p_path text)
 returns void
 language sql
+security definer
 set search_path = ''
 as $$
   update private.files set stored_at = now() where bucket = p_bucket and path = p_path and stored_at is null;
@@ -211,6 +338,7 @@ create function public.hub_files_in_r2(p_bucket text, p_paths text[])
 returns jsonb
 language sql
 stable
+security definer
 set search_path = ''
 as $$
   select coalesce(jsonb_agg(f.path), '[]'::jsonb) from private.files f
@@ -223,6 +351,7 @@ create function public.hub_file_orphans(p_key text)
 returns jsonb
 language plpgsql
 stable
+security definer
 set search_path = ''
 as $$
 begin
@@ -248,47 +377,50 @@ begin
 end;
 $$;
 
--- These files are deleted from R2.
-create function public.hub_files_gone(p_bucket text, p_paths text[])
-returns void
-language sql
-set search_path = ''
-as $$
-  delete from private.files where bucket = p_bucket and path = any (p_paths);
-$$;
-
--- Of these pictures, those the signed-in person may see now: the rule of the Storage policy bot_icons_read.
-create function public.icon_files_for_me(p_paths text[])
-returns text[]
-language sql
-stable
-set search_path = ''
-as $$
-  select coalesce(array_agg(p), '{}') from unnest(p_paths[1:100]) p where private.icon_readable(p);
-$$;
-
--- ---------------------------------------------------------------------------
--- 3. Moving files from one place to the other
--- ---------------------------------------------------------------------------
--- What is left to move, oldest first.
-create function private.files_left(p_to text)
-returns table (bucket text, path text, mime text, size bigint, created_at timestamptz, name text)
+-- Every name these files can have in R2: while a key is changed there can be two.
+create function public.hub_file_objects(p_bucket text, p_paths text[])
+returns jsonb
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select l.*, (select a->>'name' from public.messages m, jsonb_array_elements(m.attachments) a
-               where l.bucket = 'attachments' and m.channel_id::text = split_part(l.path, '/', 2) and a->>'path' = l.path limit 1)
-  from (
-    select o.bucket_id, o.name, o.metadata->>'mimetype', (o.metadata->>'size')::bigint, o.created_at
+  select coalesce(jsonb_agg(k.id || '/' || f.bucket || '/' || f.path), '[]'::jsonb)
+  from private.files f cross join private.file_keys k
+  where f.bucket = p_bucket and f.path = any (p_paths);
+$$;
+
+-- They are deleted from R2.
+create function public.hub_files_gone(p_bucket text, p_paths text[])
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from private.files where bucket = p_bucket and path = any (p_paths);
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 4. Moving files from one place to the other
+-- ---------------------------------------------------------------------------
+-- What is left to move, oldest first. key_id: it is in R2 under this key now.
+create function private.files_left(p_to text)
+returns table (bucket text, path text, mime text, size bigint, created_at timestamptz, key_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select l.* from (
+    select o.bucket_id, o.name, o.metadata->>'mimetype', (o.metadata->>'size')::bigint, o.created_at, null::uuid
     from storage.objects o left join private.files f on f.bucket = o.bucket_id and f.path = o.name
     where p_to = 'r2' and o.bucket_id in ('attachments', 'bot-icons')
       and (f.path is null or f.stored_at is null or f.read_from = 'supabase')
     union all
-    select f.bucket, f.path, f.mime, f.size, f.created_at from private.files f
-    where p_to = 'supabase' and f.stored_at is not null and f.read_from = 'r2'
-  ) l (bucket, path, mime, size, created_at)
+    select f.bucket, f.path, f.mime, f.size, f.created_at, f.key_id from private.files f
+    where f.stored_at is not null and f.read_from = 'r2'
+      and case p_to when 'supabase' then true when 'r2' then f.key_id <> (select k.id from private.file_keys k where k.active) end
+  ) l (bucket, path, mime, size, created_at, key_id)
   order by l.created_at;
 $$;
 
@@ -297,40 +429,46 @@ $$;
 create function public.hub_file_move_next(p_key text, p_to text)
 returns jsonb
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
   n record;
+  k uuid;
 begin
   if not exists (select 1 from vault.decrypted_secrets s
                  where s.name = 'botdle_attachment_sweep_key' and s.decrypted_secret = p_key) then
     raise exception 'invalid key' using errcode = '28000';
   end if;
-  if coalesce(p_to, '') not in ('r2', 'supabase') then
-    raise exception 'to must be r2 or supabase' using errcode = '22023';
-  end if;
-  select l.* into n from private.files_left(p_to) l
+  perform private.files_move_check(p_to);
+  select l.*, trim(split_part(lower(l.mime), ';', 1)) as type into n from private.files_left(p_to) l
   where not exists (select 1 from private.files_problems x where x.bucket = l.bucket and x.path = l.path)
   limit 1;
   if n.path is null then
     return null;
   end if;
   if p_to = 'r2' then
-    insert into private.files (bucket, path, mime, size, created_at) values (n.bucket, n.path, n.mime, n.size, n.created_at)
+    select id into k from private.file_keys where active;
+    insert into private.files (bucket, path, mime, size, created_at, key_id) values (n.bucket, n.path, n.type, n.size, n.created_at, k)
     on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size;
   end if;
-  return to_jsonb(n);
+  return jsonb_build_object('bucket', n.bucket, 'path', n.path, 'mime', n.type, 'size', n.size,
+    'was', case when n.key_id is not null then private.file_sealed(n.bucket, n.path, n.type, n.size, n.key_id) end,
+    'into', case when k is not null then private.file_sealed(n.bucket, n.path, n.type, n.size, k) end);
 end;
 $$;
 
--- Both places have the file, with this hash: from now on it is read from p_to. False when it was deleted meanwhile.
-create function public.hub_file_moved(p_bucket text, p_path text, p_to text, p_sha256 text)
+-- Both places have the file, with this hash: from now on it is read from p_to. p_object: its name in R2,
+-- which says the key. False when it was deleted meanwhile.
+create function public.hub_file_moved(p_bucket text, p_path text, p_to text, p_sha256 text, p_object text)
 returns boolean
 language plpgsql
+security definer
 set search_path = ''
 as $$
 begin
-  update private.files set read_from = p_to, stored_at = coalesce(stored_at, now()), sha256 = p_sha256, checked_at = now()
+  update private.files set read_from = p_to, stored_at = coalesce(stored_at, now()), sha256 = p_sha256, checked_at = now(),
+         key_id = coalesce(split_part(p_object, '/', 1)::uuid, key_id)
   where bucket = p_bucket and path = p_path;
   return found;
 end;
@@ -339,10 +477,37 @@ $$;
 create function public.hub_file_problem(p_bucket text, p_path text, p_problem text)
 returns void
 language sql
+security definer
 set search_path = ''
 as $$
   insert into private.files_problems (bucket, path, problem) values (p_bucket, p_path, left(p_problem, 300))
   on conflict (bucket, path) do update set problem = excluded.problem, at = now();
+$$;
+
+-- Into R2 only with a key in use, out of it only without: otherwise one undoes the other.
+create function private.files_move_check(p_to text)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  k uuid;
+begin
+  if p_to is null or p_to not in ('r2', 'supabase') then
+    raise exception 'say r2, supabase, or null to stop' using errcode = '22023';
+  end if;
+  select id into k from private.file_keys where active;
+  if p_to = 'r2' then
+    if k is null then
+      raise exception 'no file key is in use: first select private.file_key_use(...)' using errcode = '55000';
+    end if;
+    perform private.file_key_of(k, '');
+  elsif k is not null then
+    raise exception 'first select private.file_key_stop()' using errcode = '55000';
+  end if;
+end;
 $$;
 
 -- One round, every minute while there is something left: the api function moves files for up to 40 seconds.
@@ -373,8 +538,114 @@ begin
 end;
 $$;
 
--- For the owner, in the SQL editor: select private.files_move('r2'), or 'supabase' for the way back, or null to stop.
--- Copies, never deletes. Safe to call again at any time: what is done stays done, what failed is tried again.
+-- ---------------------------------------------------------------------------
+-- 5. For the project's owner, in the SQL editor. No key is ever an argument or a
+--    result: those would end up in saved queries and logs.
+-- ---------------------------------------------------------------------------
+-- A new key, not in use yet: first save a copy of it from Vault.
+create function private.file_key_new()
+returns table (key_id uuid, vault_name text, fingerprint text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  kid uuid := gen_random_uuid();
+  k text := encode(extensions.gen_random_bytes(32), 'hex');
+  sid uuid;
+begin
+  sid := vault.create_secret(k, 'botdle_file_key_' || kid, 'Botdle: decrypts files. Keep a copy outside Supabase and outside Cloudflare.');
+  return query
+    insert into private.file_keys (id, secret_id, fingerprint)
+    values (kid, sid, left(encode(extensions.digest(k, 'sha256'), 'hex'), 16))
+    returning id, 'botdle_file_key_' || id, fingerprint;
+end;
+$$;
+
+-- From now on new files are encrypted with this key and go to R2. Also how to change the key:
+-- use a new one, then files_move('r2'), then file_key_drop() the old one.
+create function private.file_key_use(p_key uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.file_key_of(p_key, '');
+  update private.file_keys set active = false where active and id <> p_key;
+  update private.file_keys set active = true, used_at = now() where id = p_key and not active;
+end;
+$$;
+
+-- New files go to Supabase Storage in the clear again. Encrypted ones stay readable.
+create function private.file_key_stop()
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update private.file_keys set active = false where active;
+$$;
+
+-- After a restore into a project whose Vault can't read the old secret: save the
+-- copy of the key as a new secret in the dashboard (Vault), then name it here.
+-- False when that is another key; nothing is changed then.
+create function private.file_key_relink(p_key uuid, p_vault_name text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  sid uuid;
+  copy text;
+begin
+  select id into sid from vault.secrets where name = p_vault_name;
+  select btrim(decrypted_secret, E' \t\r\n') into copy from vault.decrypted_secrets where id = sid;
+  if not exists (select 1 from private.file_keys
+                 where id = p_key and fingerprint = left(encode(extensions.digest(copy, 'sha256'), 'hex'), 16)) then
+    return false;
+  end if;
+  perform vault.update_secret(sid, copy); -- without the line break of a pasted copy
+  update private.file_keys set secret_id = sid where id = p_key;
+  return true;
+end;
+$$;
+
+-- Deletes an old key for good, from Vault too. Refused while a file needs it.
+create function private.file_key_drop(p_key uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  sid uuid;
+begin
+  if exists (select 1 from private.file_keys where id = p_key and active)
+     or exists (select 1 from private.files where key_id = p_key) then
+    raise exception 'file key % is still needed', p_key using errcode = '55000';
+  end if;
+  delete from private.file_keys where id = p_key returning secret_id into sid;
+  delete from vault.secrets where id = sid;
+end;
+$$;
+
+create function private.file_key_status()
+returns table (key_id uuid, fingerprint text, active boolean, readable boolean, files bigint)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select k.id, k.fingerprint, k.active, private.file_key_secret(k.id) is not null,
+         (select count(*) from private.files f where f.key_id = k.id)
+    from private.file_keys k;
+$$;
+
+-- select private.files_move('r2'), or 'supabase' for the way back, or null to stop. Copies, and never deletes
+-- in Supabase Storage. Safe to call again at any time: what is done stays done, what failed is tried again.
 create function private.files_move(p_to text)
 returns text
 language plpgsql
@@ -382,8 +653,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if p_to is not null and p_to not in ('r2', 'supabase') then
-    raise exception 'say r2, supabase, or null to stop' using errcode = '22023';
+  if p_to is not null then
+    perform private.files_move_check(p_to);
   end if;
   perform cron.unschedule(j.jobid) from cron.job j where j.jobname = 'botdle-files-move';
   if p_to is null then
@@ -396,7 +667,7 @@ begin
 end;
 $$;
 
--- How it stands. Moved: the copy was read back and has the same size and hash.
+-- How it stands. Moved: the copy was read back, decrypted, and has the same size and hash.
 create function private.files_report()
 returns table (what text, files bigint, bytes numeric, detail text)
 language sql
@@ -407,13 +678,13 @@ as $$
   select 'in Supabase Storage', count(*), coalesce(sum((o.metadata->>'size')::bigint), 0), null
     from storage.objects o where o.bucket_id in ('attachments', 'bot-icons')
   union all
-  select 'read from R2', count(*), coalesce(sum(f.size), 0), null
+  select 'read from R2, encrypted', count(*), coalesce(sum(f.size), 0), null
     from private.files f where f.stored_at is not null and f.read_from = 'r2'
   union all
-  select 'moved, same size and hash in both', count(*), coalesce(sum(f.size), 0), 'last ' || max(f.checked_at)
+  select 'moved, same size and hash', count(*), coalesce(sum(f.size), 0), 'last ' || max(f.checked_at)
     from private.files f where f.sha256 is not null
   union all
-  select 'not in R2 yet', count(*), coalesce(sum(l.size), 0), null from private.files_left('r2') l
+  select 'left to move to R2', count(*), coalesce(sum(l.size), 0), null from private.files_left('r2') l
   union all
   select 'only in R2', count(*), coalesce(sum(f.size), 0), null
     from private.files f where f.stored_at is not null
@@ -425,17 +696,24 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
--- 4. Grants
+-- 6. Grants
 -- ---------------------------------------------------------------------------
-revoke all on function public.hub_file_new(text, text, text, bigint), public.hub_files_waiting(text, text[]),
+revoke all on function
+  private.file_key_secret(uuid), private.file_key_of(uuid, text), private.file_stored(text, text), private.icon_place(text),
+  private.file_sealed(text, text, text, bigint, uuid), private.files_left(text), private.files_move_check(text),
+  private.files_move_step(text), private.file_key_new(), private.file_key_use(uuid), private.file_key_stop(),
+  private.file_key_relink(uuid, text), private.file_key_drop(uuid), private.file_key_status(), private.files_move(text),
+  private.files_report()
+from public, anon, authenticated, service_role;
+grant execute on function private.file_stored(text, text), private.icon_place(text) to service_role;
+grant execute on function private.icon_place(text) to authenticated;
+revoke all on function public.hub_file_new(text, text, text, bigint), public.hub_file(text, text, boolean),
   public.hub_file_arrived(text, text), public.hub_files_in_r2(text, text[]), public.hub_file_orphans(text),
-  public.hub_files_gone(text, text[]), public.hub_file_move_next(text, text), public.hub_file_moved(text, text, text, text),
-  public.hub_file_problem(text, text, text), public.icon_files_for_me(text[]) from public, anon, authenticated;
-grant execute on function public.hub_file_new(text, text, text, bigint), public.hub_files_waiting(text, text[]),
+  public.hub_file_objects(text, text[]), public.hub_files_gone(text, text[]), public.hub_file_move_next(text, text),
+  public.hub_file_moved(text, text, text, text, text), public.hub_file_problem(text, text, text),
+  public.icon_files_for_me(text[]) from public, anon, authenticated;
+grant execute on function public.hub_file_new(text, text, text, bigint), public.hub_file(text, text, boolean),
   public.hub_file_arrived(text, text), public.hub_files_in_r2(text, text[]), public.hub_file_orphans(text),
-  public.hub_files_gone(text, text[]), public.hub_file_move_next(text, text), public.hub_file_moved(text, text, text, text),
-  public.hub_file_problem(text, text, text) to service_role;
+  public.hub_file_objects(text, text[]), public.hub_files_gone(text, text[]), public.hub_file_move_next(text, text),
+  public.hub_file_moved(text, text, text, text, text), public.hub_file_problem(text, text, text) to service_role;
 grant execute on function public.icon_files_for_me(text[]) to authenticated;
-revoke all on function private.files_left(text), private.files_move_step(text), private.files_move(text), private.files_report()
-  from public, anon, authenticated;
-grant execute on function private.files_left(text) to service_role;

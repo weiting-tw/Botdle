@@ -60,9 +60,7 @@ class R2Stack:
         self.stop()
         docker("run", "-d", "--name", self.minio, "-p", f"{HOST}:{self.s3_port}:9000", "-e", f"MINIO_ROOT_USER={KEY_ID}",
                "-e", f"MINIO_ROOT_PASSWORD={SECRET}", "-e", "MINIO_REGION=auto", IMAGE, "server", "/data")
-        self.wait(lambda: urllib.request.urlopen(self.s3 + "/minio/health/live", timeout=2).status == 200, "MinIO")
-        status = self.object("PUT", "")[0]
-        assert status == 200, f"no bucket: {status}"
+        self.wait(lambda: self.object("PUT", "")[0] == 200, "MinIO")  # 503 until it is up; this makes the bucket
         for image, name in zip(self.images, ("edge_runtime", "kong")):
             docker("commit", f"supabase_{name}_{self.project}", image)
         self.functions()
