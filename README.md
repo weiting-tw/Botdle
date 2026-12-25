@@ -671,6 +671,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
+| `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
 | `connector/release.sh` | Signs `botdle.py` on `main` and publishes it to the `connector-release` branch |
@@ -731,6 +732,8 @@ node connector-update.test.mjs                                  # 82 checks: the
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
+node loading.test.mjs                                           # what is there before app.js is, and that every module is named in the head of the page
+node sign-in-speed.mjs                                          # no test: measures how long signing in takes, against a local stack (its first lines say how)
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 173 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @

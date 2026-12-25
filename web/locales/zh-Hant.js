@@ -29,6 +29,8 @@ export default {
     "retry": "再試一次",
 
     // ---- sign in ----
+    "login.opening": "正在打開登入…",
+    "login.busy": "正在登入…",
     "login.title": "登入 Botdle",
     "login.lead1": "把你的 bot 放進同一個聊天室，",
     "login.lead2": "用 @ 叫它們做事。",
