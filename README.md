@@ -664,7 +664,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
-| `.github/workflows/` | Runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
+| `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
 ### Languages
 
@@ -744,6 +744,24 @@ this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
 The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
 copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
+
+On GitHub, `ci.yml` runs all of these on a pull request and on `main`; its last
+job, `ci-ok`, is red when any of them failed or was stopped.
+
+**Showing that a test notices a fault:** do not open a pull request with the
+fault in it: every red run there sends the owner a mail. Push the fault to a
+branch without a pull request (nothing runs by itself) and start the one
+workflow by hand. It is green when the check you name fails, and red when it
+does not:
+
+```bash
+gh workflow run web.yml --ref my-proof -f expect_fail=web/tests/theme.test.mjs -f expect_text='words of the check'   # also connector.yml, database.yml
+gh workflow run flows.yml --ref main -f break=drawer-stays -f expect_text='closes the drawer'   # a fault from BREAKS in flows.mjs; no branch needed
+```
+
+Try the words on your own computer first where the test can run there, and
+delete the branch afterwards. The tests of `functions.yml` and `e2e.yml` need no
+stack and no browser: run them with the fault on your own computer.
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
 database (99 checks). Like `rls_smoke.sql` it always ends by raising an
