@@ -2,7 +2,8 @@
 // Storage, the edge functions and the connector as it is in this repository. flows.sh starts the stack and runs it.
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
-// must end with 1; BREAK=list prints the names. Leaves its throwaway users in the scratch database.
+// must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: channel, drafts, switch, phone or
+// bots. Leaves its throwaway users in the scratch database.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -61,6 +62,8 @@ const stop = (why) => { console.log(why); process.exit(2); };
 if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.exit(0); }
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
+const only = broken ? BREAKS[broken][0] : process.env.ONLY;
+if (only && !["channel", "drafts", "switch", "phone", "bots"].includes(only)) stop(`no such ONLY: ${only} (channel, drafts, switch, phone or bots)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -387,6 +390,41 @@ function walker({ page, width, height, press }, say) {
     check(`${say}: ${step}: nothing runs off the side, and what to tap next is on the screen`, ok, got);
   };
   return { fits, tap: async (step, next) => { await fits(step, next); await press(next); } };
+}
+
+// ---- the product from end to end: sign in, make a channel with a bot in it, talk, and be answered ----
+async function channel(b) {
+  const { page, $ } = b;
+  const f = await ready(b, `flows-channel-${run}@example.test`);
+  check("channel: signed in through the mail, in #general", await $("#channel-title").innerText() === "# general", await $("#channel-title").innerText());
+  const { connect_code } = await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "flowbot", channel_ids: [f.general], capabilities: ["echo"] });
+  const bot = startBot(connect_code);
+  const up = await until(async () => bot.child.exitCode !== null || (await api(f.token, "GET", `/rest/v1/connectors?workspace_id=eq.${f.ws}&select=last_poll_at`)).some((c) => c.last_poll_at), 30000);
+  if (!up || bot.child.exitCode !== null) throw new Error(`the connector did not come up:\n${bot.said}`);
+  await loadAgain(b);
+
+  await $("#new-open").click();
+  await $("#new-channel-name").click();
+  await page.keyboard.type("launch");
+  await $("#new-channel-bots label", { hasText: "flowbot" }).click();
+  await $("#new-channel-submit").click();
+  check("channel: the new channel opens", await until(async () => await $("#channel-title").innerText() === "# launch", 15000), [await $("#channel-title").innerText(), await $("#new-channel-msg").textContent()]);
+  const [made] = await api(f.token, "GET", `/rest/v1/channels?workspace_id=eq.${f.ws}&name=eq.launch&select=id`);
+  if (!made) throw new Error("the new channel is not in the database");
+  // Sent before the server listens, a reply could be missed by the live connection.
+  await until(() => b.live.has(made.id), 15000);
+
+  const say = async (text) => { await $("#body").click(); await page.keyboard.type(text); await $("#send-btn").click(); };
+  const plain = word("plain"), asked = word("asked");
+  await say(`good morning ${plain}`);
+  check("channel: a message without a name shows", await until(() => $("#messages .msg.human").filter({ hasText: plain }).count(), 15000));
+  await say(`@flowbot ${asked}`);
+  check("channel: the message to the bot shows", await until(() => $("#messages .msg.human").filter({ hasText: asked }).count(), 15000));
+  // Without the page's timed re-read, only the live connection brings this in.
+  const reply = $("#messages .msg.agent").filter({ hasText: "echo（收到" });
+  const inDatabase = async () => (await f.messages()).filter((m) => m.channel_id === made.id && m.body?.includes("echo（收到")).map((m) => m.body);
+  check("channel: the bot's reply shows, without a reload", await until(() => reply.filter({ hasText: asked }).filter({ visible: true }).count(), 30000), { "replies in the database": await inDatabase(), live: [...b.live], bot: bot.said });
+  check("channel: it answered once, and only what was said to it", await reply.count() === 1 && !(await reply.allInnerTexts()).join().includes(plain), await reply.allInnerTexts());
 }
 
 // ---- a phone ----
@@ -762,7 +800,7 @@ async function several(b) {
   await walk.fits("at the end", $("#send-btn"));
 }
 
-const only = broken && BREAKS[broken][0];
+if (!only || only === "channel") await part("channel", { width: 1440, height: 900, noTick: true }, channel);
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
 for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
   if (!only || only === "switch") await part(`switch ${width}`, { width, height, touch, motion: "no-preference" }, switching);
