@@ -1228,6 +1228,7 @@ export default {
     "err.links": "There are too many open invite links. Take some back first",
     "err.bottaken": "That handle belongs to someone else's bot here. Pick another one",
     "err.signup": "There is no Botdle account for this email, and sign-up is not open now. If you were invited, tell the person who invited you",
+    "err.signup.invited": "There is no Botdle account for this email, and sign-up is not open now. Ask the person who invited you to set up your account",
     "err.nametaken": "Someone or a bot in this workspace already has this name, try another one",
     "err.namekept": "This name is kept for Botdle itself, try another one",
     "err.namelength": "A name can't be empty or too long",
