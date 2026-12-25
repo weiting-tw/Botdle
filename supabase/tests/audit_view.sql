@@ -47,7 +47,7 @@ insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_
 select pg_temp.id('ws'), pg_temp.id('general'), 'human', pg_temp.id(k), 'hi' from unnest(array['owner', 'member', 'gone']) k;
 -- What the hub writes, by the hub itself.
 do $$ begin
-  perform public.hub_set_member_role(pg_temp.id('admin'), pg_temp.id('ws'), pg_temp.id('quiet'), 'admin');
+  perform public.hub_set_member_role(pg_temp.id('owner'), pg_temp.id('ws'), pg_temp.id('quiet'), 'admin');   -- only an owner can
   perform public.hub_set_member_role(pg_temp.id('admin'), pg_temp.id('ws'), pg_temp.id('quiet'), 'member');
   perform public.hub_set_member_role(pg_temp.id('owner'), pg_temp.id('ws'), pg_temp.id('gone'), 'member');
   perform public.hub_remove_member(pg_temp.id('owner'), pg_temp.id('ws'), pg_temp.id('gone'));
@@ -97,8 +97,9 @@ select pg_temp.want('setting and clearing it doesn''t give the address away', pg
 -- Anyone can own a workspace and add a colleague's id to it: that gives no name.
 insert into ids select 'ws_m', gen_random_uuid();
 insert into public.workspaces (id, name, owner_id) values (pg_temp.id('ws_m'), 'mine', pg_temp.id('member'));
-select pg_temp.want('a member can add the owner of this workspace to their own', pg_temp.run('authenticated', 'member',
-  $$insert into public.workspace_members (workspace_id, user_id, role) values ({ws_m}, {owner}, 'member')$$), 'ok:1');
+select pg_temp.want('a member cannot add the owner of this workspace to their own: people join by invite', pg_temp.run('authenticated', 'member',
+  $$insert into public.workspace_members (workspace_id, user_id, role) values ({ws_m}, {owner}, 'member')$$), '42501');
+insert into public.workspace_members (workspace_id, user_id, role) values (pg_temp.id('ws_m'), pg_temp.id('owner'), 'member');
 select pg_temp.want('but learns no part of their address, and only the role they have there', pg_temp.name_of('member', 'ws_m', 'owner'), '?:member');
 do $$ begin
   perform public.hub_set_member_role(pg_temp.id('member'), pg_temp.id('ws_m'), pg_temp.id('owner'), 'admin');

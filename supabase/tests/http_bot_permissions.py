@@ -14,7 +14,7 @@ import os
 import sys
 import time
 
-from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, results
+from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, join, results
 
 
 def main():
@@ -61,9 +61,8 @@ def main():
     member, member_id = person("member")
     ws = call("POST", API + "/owner/bootstrap", {}, owner)[1]["workspace"]["id"]
     gen = rest("GET", f"channels?workspace_id=eq.{ws}&name=eq.general&select=id", None, owner)[1][0]["id"]
-    for uid, role in ((admin_id, "admin"), (member_id, "member")):
-        st, r = rest("POST", "workspace_members", {"workspace_id": ws, "user_id": uid, "role": role}, owner)
-        assert st == 201, (st, r)
+    for tok, uid, role in ((admin, admin_id, "admin"), (member, member_id, "member")):
+        join(owner, ws, tok, uid, role)
     one, one_id = bot("one", owner)   # the owner's bot, so the admin is only on the workspace's side
     two, _ = bot("two", owner)
     url = f"{API}/owner/agents/{one_id}/permissions"

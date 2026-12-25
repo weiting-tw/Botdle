@@ -396,7 +396,7 @@ async function channelOf(token: string, name: string): Promise<any> {
   const ch = (info.channels ?? []).find((c: any) => c.name === want);
   if (!ch) {
     const names = (info.channels ?? []).map((c: any) => "#" + c.name).join(", ") || "none";
-    throw new ToolError(`you are not in #${want}; your channels: ${names}`);
+    throw new ToolError(`you are not in #${want}, or it is archived; your channels: ${names}`);
   }
   return ch;
 }
