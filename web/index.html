@@ -117,6 +117,7 @@
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
+    <div id="paused-note" role="status" hidden></div>
     <form id="composer">
       <div id="composer-top">
         <div id="mention-chips"></div>
@@ -200,7 +201,7 @@
       <p class="lead" data-i18n="add.lead"></p>
       <button id="pick-code" type="button" class="choice"><span class="choice-icon"><span class="i i-term"></span></span><span><b data-i18n="add.code"></b><small data-i18n="add.code.help"></small></span></button>
       <button id="pick-mcp" type="button" class="choice"><span class="choice-icon"><span class="i i-link"></span></span><span><b data-i18n="add.mcp"></b><small data-i18n="add.mcp.help"></small></span></button>
-      <button id="add-hosted-echo" type="button" class="choice" hidden><span class="choice-icon"><span class="i i-chat"></span></span><span><b data-i18n="add.echo"></b><small data-i18n="add.echo.help"></small></span></button>
+      <button id="add-hosted-echo" type="button" class="choice" hidden><span class="choice-icon"><span class="i i-chat"></span></span><span><b data-i18n="add.echo"></b><small id="add-echo-help" data-i18n="add.echo.help"></small><small id="add-echo-paused" data-i18n="limits.paused.nobot" hidden></small></span></button>
       <button id="pick-pair" type="button" class="link-btn" data-i18n="add.pair"></button>
       <p class="help" data-i18n="add.update"></p>
     </div>

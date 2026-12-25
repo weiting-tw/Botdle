@@ -7,7 +7,7 @@ import { roomPages, WHY } from "./secret-rooms.js";
 const RECOVERY = { bad_recovery_code: "e2e.code.form", recovery_failed: "e2e.code.wrong" };
 
 // From app.js: sb, user (id), el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast,
-// changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around.
+// changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around, isPaused.
 export const openSecret = (app) => new Secret(app).start();
 
 // On the login page: keys that are still here, and a way to take them off this device.

@@ -77,16 +77,20 @@ export const roomPages = {
 
   // ---- adding someone ----
   page_room_add() {
-    const { el } = this, id = this.room, list = el("div", { class: "e2e-pick" }, el("p", { class: "muted" }, t("loading")));
+    const { el } = this, id = this.room, off = this.addPaused = this.isPaused(id), list = el("div", { class: "e2e-pick" }, el("p", { class: "muted" }, t("loading")));
     this.candidates(id).then(({ can, cannot }) => {
       if (this.page !== "room_add" || this.room !== id) return;
+      // The hub lets no new bot into a paused channel; another computer of one that is in may come.
+      const stays = (m) => off && m.kind === "bot" && !this.rooms.roster(id).some((x) => x.id === m.id);
       const row = (m, more) => el("div", { class: "member" }, this.faceOf(m), el("div", { class: "bot-text" }, el("b", {}, this.nameOf(m)), el("span", {}, more)),
-        m.enc ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => this.show("room_compare", m) }, t("members.add")) : null);
-      list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind === "bot" ? "e2e.member.bot" : "e2e.member.person"))) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
+        m.enc && !stays(m) ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => this.show("room_compare", m) }, t("members.add")) : null);
+      list.replaceChildren(...(can.length ? can.map((m) => row(m, stays(m) ? t("limits.paused.nobot") : t(m.kind === "bot" ? "e2e.member.bot" : "e2e.member.person"))) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
         ...(cannot.length ? [el("h3", {}, t("e2e.add.cannot")), ...cannot.map(([m, why]) => row(m, t(why)))] : []));
     }, (e) => list.replaceChildren(el("p", { class: "error" }, this.friendly(e))));
     return [line(el, "e2e.add.lead"), list];
   },
+  // Paused or resumed while the list is open.
+  pauseSeen() { if (this.page === "room_add" && this.sheet.open && this.addPaused !== this.isPaused(this.room)) this.show("room_add"); },
   async candidates(id) {
     const { sb } = this, { workspace, agents, people } = this.around();
     const [persons, bots] = await Promise.all([
