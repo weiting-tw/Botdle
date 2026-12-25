@@ -21,14 +21,13 @@ check("one title and at most four points, each a short title with one text", sec
 
 for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
   const said = [...(section?.querySelectorAll("[data-i18n]") ?? [])].map((n) => text[n.dataset.i18n]).join("\n"), kept = text["about.faq.data.text"];
-  // Botdle encrypts the text of messages, not the files, and holds the key itself. 🔒 channels are on trial.
-  check(`${name}: only the text of messages is said to be encrypted, the files are said not to be`, /訊息文字加密存放，檔案沒有另外加密/.test(said) || /Message text is stored encrypted, files are not/.test(said), said);
-  check(`${name}: whoever runs Botdle can still read both`, /經營者技術上都讀得到|whoever runs Botdle can technically read both/.test(said), said);
+  // Botdle encrypts the text of messages, and the storage service encrypts the files. Both can be opened by whoever runs Botdle.
+  check(`${name}: messages and files are said to be encrypted on the way and in storage`, /訊息和檔案在傳送和存放時都會加密/.test(said) || /Messages and files are encrypted on the way and where they are stored/.test(said), said);
+  check(`${name}: the answer about where messages are says that whoever runs Botdle can still read both`, /不是端對端加密，所以經營 Botdle 的人技術上讀得到/.test(kept) || /not end-to-end encryption, so whoever runs Botdle can technically read them/.test(kept), kept);
   check(`${name}: nothing about 🔒 channels, which not everyone can use`, said && !/🔒|端對端|end-to-end/i.test(said), said);
   // The built-in @echo has no AI behind it, and a program someone wrote need not have one.
   check(`${name}: a bot may pass what it reads to an AI service, not that it always does`, /也可能交給它背後的 AI 服務/.test(said) || /may pass it to the AI service/.test(said), said);
   check(`${name}: owners and admins see every channel`, /擁有者和管理員看得到全部|owners and admins see (all|every)/i.test(said), said);
-  check(`${name}: the answer about where messages are says the same`, /沒有端對端加密|without end-to-end encryption/.test(kept) && kept.includes(text["about.nav.privacy"]), kept);
   // There is no privacy policy in force to point to.
   check(`${name}: no policy is referred to`, !/政策|policy/i.test(said + kept) && !section?.querySelector("a"));
 }
