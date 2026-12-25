@@ -39,6 +39,7 @@ begin
               and d.attempt between 1 and 3
               and d.handed_at <= now() - interval '3 seconds')
       and (d.event_seq > cur or d.attempt > 0)
+      and private.e2e_may_hand(d.channel_id, p_token)
     order by d.event_seq
     limit lim
     for update skip locked
@@ -70,7 +71,7 @@ begin
            'attempt', l.attempt,
            'leased_until', l.leased_until,
            'channel', jsonb_build_object('id', ch.id, 'name', ch.name, 'topic', ch.topic,
-             'hop_limit', ch.hop_limit,
+             'hop_limit', ch.hop_limit, 'e2e', ch.e2e,
              'bots', private.channel_roster(ch.id, l.agent_id)),
            'you', jsonb_build_object('handle', ya.handle, 'display_name', ya.display_name,
              'permissions', private.bot_permissions(ya.id, ch.id)),
@@ -78,7 +79,7 @@ begin
                          'id', r.id, 'hop', r.hop, 'created_at', r.created_at,
                          'body', left(private.message_text(r.m), 600), 'truncated', char_length(private.message_text(r.m)) > 600,
                          'sender', private.hub_sender(r.workspace_id, r.sender_kind, r.sender_user_id,
-                                                      ra.handle, ra.display_name))
+                                                      ra.handle, ra.display_name)) || private.e2e_message(r.m)
                        order by r.created_at), '[]'::jsonb)
                       from (select rm as m, rm.* from public.messages rm
                             where rm.channel_id = m.channel_id and rm.created_at < m.created_at and rm.sender_kind <> 'system'
@@ -101,7 +102,7 @@ begin
              'approval', private.approval_result(m.id),
              'created_at', m.created_at,
              'sender', private.hub_sender(m.workspace_id, m.sender_kind, m.sender_user_id,
-                                          sa.handle, sa.display_name)))
+                                          sa.handle, sa.display_name)) || private.e2e_message(m))
          order by l.event_seq), '[]'::jsonb),
          max(l.event_seq)
     into events, next_cursor

@@ -57,6 +57,12 @@ export const loadIdentity = (userId) => transact("readonly", (store) => {
   return () => found.result ?? null;
 });
 
+// Whose keys are here: for the login page, where nobody is signed in.
+export const identityOwners = () => transact("readonly", (store) => {
+  const found = store(IDENTITIES).getAllKeys();
+  return () => found.result;
+});
+
 // revision: what loadChannels() or the last saveChannel() gave, null for a new channel.
 // Gives the next one, a random one: numbers would start again after signing out, and
 // then an old tab could have the right one. Two tabs would otherwise each sign a roster for the same epoch, or
