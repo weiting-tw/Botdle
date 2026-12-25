@@ -26,7 +26,7 @@ const T = {
   connectors: [conn("k2", "a2", { last_poll_at: iso(5) }), conn("k3", "a3", { status: "revoked", last_poll_at: iso(900) }),
     conn("k4", "a4", { last_poll_at: iso(5), self_status: "model_auth_failed" }), conn("k5", "a5", { last_poll_at: iso(9000) })], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
   channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1" }],
-  workspace_members: [{ workspace_id: WS, user_id: ME, role: "member", display_name: null }, { workspace_id: WS, user_id: BOSS, role: "owner", display_name: "<i>Boss</i>" },
+  workspace_members: [{ workspace_id: WS, user_id: ME, role: "admin", display_name: null }, { workspace_id: WS, user_id: BOSS, role: "owner", display_name: "<i>Boss</i>" },
     { workspace_id: WS, user_id: ANN, role: "member", display_name: null }],
   messages: [human("h1", ME, 900), human("h2", BOSS, 800), human("h3", ANN, 700), human("h4", LEFT, 600), said("b1", { sender_kind: "agent", sender_agent_id: "a2" }, 500)],
 };
@@ -98,9 +98,13 @@ q(".rename").click();
 check("renaming: the form comes first and the group is hidden", sheet.firstElementChild.matches("form") && /#bot-body:has\(form\) \.hero-acts \{ display: none; \}/.test(css));
 q("form .row button").click();
 
+T.workspace_members[0].role = "member"; await settle(); // so far an admin
+await open("gone");
+check("a plain member's own bot: nothing about deleting, which the hub refuses", !q(".danger-zone") && !del().length, sheet.textContent);
 await open("scout");
 check("someone else's bot, as a plain member: no group", !group() && !q(".rename"), sheet.textContent);
 check("that it takes people only is on the state row too", $("bot-state").querySelector(".pill.only")?.textContent === "只聽真人");
+T.workspace_members[0].role = "admin"; await settle();
 
 await open("quiet");
 check("asleep: said quietly, briefly, with the command", q(".fix.quiet")?.firstElementChild.textContent === "它的程式停了，或那台電腦睡著了。重新啟動：" && q(".fix.quiet code")?.textContent === "botdle run --profile quiet", sheet.textContent);
@@ -118,7 +122,7 @@ check("it asks first", $("ask").open && $("ask-title").textContent.includes("@go
 $("ask-no").click(); await wait(100);
 check("cancel: nothing is sent", !hubCalls.length && $("bot-sheet").open);
 
-const { setLang } = await import(path.join(tmp, "i18n.js") + fs.readFileSync(dir + "app.js", "utf8").match(/\.\/i18n\.js(\?v=\d+)/)[1]);
+const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait(100);
 await open("gone");
 check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again, get a new connect code in “Add a bot” with the same @name.", sheet.textContent);

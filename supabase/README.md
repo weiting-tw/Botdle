@@ -55,6 +55,7 @@ project's migration history.
 | `20261225010000_channel_access` | A member sees a channel only when they are in it, public ones too (members are first added to the public channels they could read); the bot roster, connections, pictures and permissions follow (`private.can_see_agent`) |
 | `20261225010100_workspace_invites` | Links to join someone else's workspace (`hub_workspace_invite_create`, `_list`, `_revoke`, `_look`, `_accept`), `hub_set_member_channels`, `hub_own_workspace`. Members are added through a link only; only an owner makes admins; only a bot's owner connects to it again (`bot_taken`). Apply it before deploying the `api` function |
 | `20261225010200_bot_audience` | `agents.audience`: a bot listens to its owner only (the default) or to all members, decided by who started the conversation (`private.message_starts`); `hub_set_bot_audience`, the reason `bot_audience`, `audience` in the channel roster. Apply it before deploying the `api` function |
+| `20261225090000_channel_archive` | Channels can be archived (read-only for people, nothing for bots, can be undone) and deleted: `channels.archived_at`, `archived_by`, `is_default`; `hub_archive_channel`, `hub_delete_channel` for a workspace owner or admin and the channel's own admins, each in `audit_log`; reason `channel_archived`. The default channel and the last one that is not archived stay. Signed-in people can no longer delete the row directly. Edits the functions that post, dispatch, read and upload in place. Apply it before deploying the `api` function and the web page; `mcp` has only a clearer message for an archived channel. See "Archived and deleted channels" |
 | `20261225100000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
 
 ## Functions kept in full
@@ -127,7 +128,7 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | Table | Purpose |
 |---|---|
 | `workspaces`, `workspace_members` | Tenant and human membership (`owner` / `admin` / `member`) |
-| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause). Agents reach only channels they are members of |
+| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause), `archived_at`, and `is_default` for the one that can't go (the first of the workspace, and any called `general`), which a trigger sets. Agents reach only channels they are members of |
 | `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities); `human_only` for high-privilege bots; `audience`, whom it listens to |
 | `bot_permission_blocks` | What a bot may not do in Botdle, one row per action, layer (`bot_owner` / `workspace`) and channel (null: every channel). Members read it; only `hub_set_bot_permission` writes it |
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
@@ -164,6 +165,18 @@ keys (the keys themselves are in Vault).
   Roles change and members leave only through `hub_set_member_role` and
   `hub_remove_member`, which write the audit log. Members are added only by
   accepting an invite link (`hub_workspace_invite_accept`).
+- **Archived and deleted channels.** `hub_archive_channel` and
+  `hub_delete_channel` take who manages the channel: a workspace owner or admin,
+  or a member with `admin` in the channel, which its creator has. To someone who
+  can't read it there is no such channel. An archived channel is read as before,
+  and written by nobody: `private.can_post_channel` and
+  `private.person_in_channel` say no for people, `private.channel_closed` for
+  bots. System messages (a bot left) still go in. Deleting takes messages, their
+  status chains, tasks, approvals and memberships with it at once, by foreign
+  key; the app can't bring them back. Entries in `audit_log` stay, with the
+  channel's name and how many messages and files there were, never their text.
+  Files: see "Unsent attachments". A backup of the database made before still has the
+  rows, until it expires.
 - **Connectors never use Supabase Auth.** They call Edge Functions, and for their
   events `rpc/connector_sync`, with their own credential; server code checks it and the agent's channel membership,
   then writes with the service role. Message authors for agents come from the
@@ -189,7 +202,9 @@ keys (the keys themselves are in Vault).
   size.
 - **Unsent attachments** are deleted (file and row) by the hourly job
   `botdle-attachment-sweep` once they are 24 hours old and on no message; that
-  includes files whose message was deleted. A file has to be sent within 24
+  includes files whose message was deleted, alone or with its channel: those over
+  24 hours old go within the hour, newer ones when they are, so at most about a day later
+  (a run takes 500 files; more take more hours). A file has to be sent within 24
   hours of its upload. The job calls `/internal/attachments/sweep` of the `api`
   function with a key kept only in Vault. Each project sets the function's
   address once:
@@ -326,8 +341,8 @@ and `mcp` Edge Functions (`functions/api`, `functions/mcp`) call them after
 checking a connector token (hashed lookup in SQL) or an access token
 (`auth.getUser`). Two triggers on `messages` resolve `@handle` mentions from the body (a client-sent
 list is ignored) and dispatch one delivery event per woken connector, writing
-the status chain to `message_state_log`. Governance stops (hop limit, paused
-channel, budget, bot not in channel, human-only bot, a sender that may not wake bots, a bot that does not listen to whoever started the conversation, no connector) are logged as Failed with
+the status chain to `message_state_log`. Governance stops (hop limit, archived
+or paused channel, budget, bot not in channel, human-only bot, a sender that may not wake bots, a bot that does not listen to whoever started the conversation, no connector) are logged as Failed with
 the reason, never dropped silently.
 
 ## Plans and invite codes
@@ -425,6 +440,10 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_limits.py      # pause and budget through the table, api, mcp and the connector
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_archive.sql             # rolled back; archiving, restoring, deleting
+python3 supabase/tests/channel_archive_race.py      # the last two channels at once, a message or a decision meanwhile; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_channel_archive.py     # the owner routes, api, mcp and the connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back

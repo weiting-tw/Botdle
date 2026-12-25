@@ -24,6 +24,7 @@ begin
   ) then
     raise exception 'agent is not allowed to post in this channel' using errcode = '42501';
   end if;
+  perform private.channel_not_archived(ch_id, case when p_reply_to_event_id is null then '55000' else '42501' end);
   perform private.bot_require(c.agent_id, ch_id, 'attach_files');
   return private.attachment_slot(c.workspace_id, ch_id, p_name, p_mime, p_size)
          || jsonb_build_object('channel_id', ch_id);

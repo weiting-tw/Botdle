@@ -42,7 +42,9 @@ begin
     return new;
   end if;
 
-  if ch.paused_at is not null then
+  if ch.archived_at is not null then
+    blocked := 'channel_archived';
+  elsif ch.paused_at is not null then
     blocked := 'channel_paused';
   elsif new.hop >= ch.hop_limit then
     blocked := 'hop_limit';

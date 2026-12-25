@@ -13,9 +13,11 @@ export const until = async (f, ms = 8000) => { for (const end = Date.now() + ms;
 // ---- the site, as GitHub Pages serves it ----
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
   ".webp": "image/webp", ".ico": "image/x-icon", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
-export const site = { root: fileURLToPath(new URL("..", import.meta.url)), seen: [], missing: [], change: (path, body) => body };
+// answer: takes a request before the site does when it returns true.
+export const site = { root: fileURLToPath(new URL("..", import.meta.url)), seen: [], missing: [], change: (path, body) => body, answer: () => false };
 export const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, "http://x"), path = normalize(decodeURIComponent(pathname)).replace(/\/$/, "/index.html");
+  if (site.answer(path, req, res)) return;
   site.seen.push(req.url);
   try {
     if (!path.startsWith("/Botdle/")) throw new Error("not the site");

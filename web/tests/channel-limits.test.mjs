@@ -65,7 +65,9 @@ const toast = () => $("toast").hidden ? "" : $("toast").textContent;
 const text = () => $("channel-limits")?.textContent ?? "";
 const open = async (as) => { d.activeElement?.blur(); T.workspace_members[0].role = as; $("channel-sheet").open = false; $("channel-gear").click(); await wait(400); };
 const type = async (value) => { const inp = $("channel-budget"); if (!inp) return; inp.focus(); inp.value = value; inp.dispatchEvent(new w.Event("change")); await wait(400); };
-const press = async () => { $("channel-pause")?.click(); await wait(400); };
+const option = () => $("channel-pause")?.querySelector("b").textContent;
+// Pausing asks first, resuming doesn't.
+const press = async () => { $("channel-pause")?.click(); await wait(50); if ($("ask").open) $("ask-yes").click(); await wait(400); };
 
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
 await wait(); sub.status("SUBSCRIBED"); await wait();
@@ -74,7 +76,7 @@ await wait(); sub.status("SUBSCRIBED"); await wait();
 await open("member");
 check("a member sees today's count", text().includes("今天已發 3 則，不限制"), text());
 check("and when it starts over, in which zone and by their own clock", text().includes("UTC 00:00") && text().includes(new Date(RESET).toLocaleTimeString("zh-Hant", { hour: "2-digit", minute: "2-digit", hour12: false })), text());
-check("but has nothing to change it with, and is told who can", $("channel-limits") && !$("channel-limits").querySelector("input, button") && text().includes("只有 workspace 的擁有者和管理員"), text());
+check("but has nothing to change it with, and is told who can", $("channel-limits") && !$("channel-limits").querySelector("input, button") && !$("channel-pause") && text().includes("只有 workspace 的擁有者和管理員"), text());
 
 // --- an admin sets the number
 await open("admin");
@@ -99,11 +101,17 @@ check("empty takes the limit away", JSON.stringify(updates.at(-1)) === '["channe
 
 // --- pausing
 d.activeElement?.blur();
+const before = updates.length;
+$("channel-pause").click(); await wait();
+check("pausing asks first, and says what happens and what bots miss", $("ask").open && updates.length === before && $("ask-text").textContent.includes("bot 先不回應，頻道和訊息都還在，隨時可以恢復。") && $("ask-text").textContent.includes("暫停期間的訊息，恢復後不會補送給 bot"), $("ask-text").textContent);
+$("ask-no").click(); await wait();
+check("not pausing after all changes nothing", !$("ask").open && updates.length === before && !$("channel-paused") && option() === "暫停", option());
+check("the settings say what bots miss, too, and have one button for it, outside the daily limit", $("channel-options").textContent.includes("暫停期間的訊息，恢復後不會補送給 bot") && !$("channel-limits").querySelector("button") && d.querySelectorAll("#channel-pause").length === 1);
 await press();
 check("pausing is saved", updates.at(-1)?.[1].paused_at, JSON.stringify(updates.at(-1)));
-check("and shown: in the settings, on the button, and at the top of the channel", $("channel-paused")?.textContent.includes("已暫停") && $("channel-pause")?.textContent === "恢復頻道" && $("channel-sub").textContent.startsWith("已暫停"), $("channel-sub").textContent);
+check("and shown: in the settings, on the button, and at the top of the channel", $("channel-paused")?.textContent.includes("已暫停") && option() === "恢復" && $("channel-sub").textContent.startsWith("已暫停"), $("channel-sub").textContent);
 check("since when: just now", $("channel-paused")?.textContent === "已暫停 · 剛剛", $("channel-paused")?.textContent);
-check("and what it means for the messages meanwhile", text().includes("不會補送給 bot"), text());
+check("and what it means for the messages meanwhile", $("channel-options").textContent.includes("不會補送給 bot"), $("channel-options").textContent);
 T.channels[0].paused_at = new Date(Date.now() - 300000).toISOString(); sub.status("SUBSCRIBED"); await wait(400);
 check("or how long ago", $("channel-paused")?.textContent === "已暫停 · 5 分鐘前", $("channel-paused")?.textContent);
 const speak = async (lang) => { const box = [...d.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === lang)); box.value = lang; box.dispatchEvent(new w.Event("change", { bubbles: true })); await wait(300); };
@@ -113,10 +121,12 @@ T.channels[0].paused_at = new Date().toISOString(); sub.status("SUBSCRIBED"); aw
 check("and just now", $("channel-paused")?.textContent === "Paused just now", $("channel-paused")?.textContent);
 await speak("zh-Hant");
 await open("member");
-check("a member sees that it is paused", $("channel-paused") && !$("channel-pause"), text());
+check("a member sees that it is paused", $("channel-paused") && !$("channel-pause"), $("channel-options").textContent);
 await open("admin");
-await press();
-check("resuming is saved and shown", updates.at(-1)?.[1].paused_at === null && !$("channel-paused") && $("channel-pause")?.textContent === "暫停頻道" && !$("channel-sub").textContent.includes("已暫停"), text());
+$("channel-pause").click(); await wait(50);
+check("resuming doesn't ask", !$("ask").open);
+await wait(400);
+check("resuming is saved and shown", updates.at(-1)?.[1].paused_at === null && !$("channel-paused") && option() === "暫停" && !$("channel-sub").textContent.includes("已暫停"), text());
 
 // --- the hub says no
 refuse = "workspace owner or admin required";
