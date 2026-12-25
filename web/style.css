@@ -227,7 +227,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar :focus-visible { outline-color: #9ba6ff; outline-offset: -2px; }
 #channels button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 12px; font-weight: 450; color: #dcddec; text-align: left; border-radius: 10px; }
 #channels button span:first-child { color: var(--on-ink-2); width: 14px; text-align: center; }
-#channels .active button, #channels .active button:hover { background: #fff; color: var(--ink); font-weight: 650; }
+#channels .active button, #channels .active button:hover { position: relative; isolation: isolate; background: none; color: var(--ink); font-weight: 650; }
+#channels .active button::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: #fff; }
 #channels .active button span:first-child { color: var(--accent); }
 #channels .active :focus-visible { outline-color: var(--accent); }
 #channels .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -285,6 +286,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #messages > li { margin-top: 22px; }
 #messages > li.cont { margin-top: 8px; }
 #messages > li:first-child { margin-top: 0; }
+#messages > .wait { color: var(--muted); text-align: center; animation: wait .6s; }
+@keyframes wait { 0%, 99% { opacity: 0; } }
 .day { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .notice-line { color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
