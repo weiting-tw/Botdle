@@ -2,8 +2,8 @@
 // Storage, the edge functions and the connector as it is in this repository. flows.sh starts the stack and runs it.
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
-// must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: channel, drafts, switch, phone or
-// bots. Leaves its throwaway users in the scratch database.
+// must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: channel, drafts, switch, phone,
+// bots or rename. Leaves its throwaway users in the scratch database.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -54,6 +54,7 @@ const BREAKS = {
   "no-steps": ["bots", "app.js", "if (hit) steps.append(", "if (0) steps.append("],
   "failed-hidden": ["bots", "app.js", "const quiet = bots.filter((b) => !b.stuck);", "const quiet = bots;", "all, bots.filter((b) => b.stuck).map((b) => b.line));", "all);"],
   "no-reason": ["bots", "app.js", "why: t(`why.${code}`) }", 'why: "" }'],
+  "rename-not-live": ["rename", "app.js", "if (row?.name) setWsName(row.name);", ";"],
 };
 
 const engine = process.argv[2] ?? "chromium";
@@ -63,7 +64,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["channel", "drafts", "switch", "phone", "bots"].includes(only)) stop(`no such ONLY: ${only} (channel, drafts, switch, phone or bots)`);
+if (only && !["channel", "drafts", "switch", "phone", "bots", "rename"].includes(only)) stop(`no such ONLY: ${only} (channel, drafts, switch, phone, bots or rename)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -800,11 +801,87 @@ async function several(b) {
   await walk.fits("at the end", $("#send-btn"));
 }
 
+// ---- the workspace's name: its owner changes it, a member sees it at once, nobody outside hears of it ----
+// A subscription of its own to the whole table, with no filter: what Row Level Security alone lets this person hear.
+const listen = (page, token) => page.evaluate(async ([url, key, token]) => {
+  const { createClient } = await import("./supabase.js");
+  const sb = createClient(url, key, { accessToken: async () => token });
+  await sb.realtime.setAuth();
+  window.heard = [];
+  await new Promise((ok, no) => sb.channel(`flows-${crypto.randomUUID()}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "workspaces" }, (c) => window.heard.push(c.new))
+    .on("system", {}, ({ extension, status, message }) => { if (extension === "postgres_changes") (status === "ok" ? ok : no)(message); })
+    .subscribe((status) => { if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") no(status); }));
+}, [stack, KEY, token]);
+const heard = (page) => page.evaluate(() => window.heard.map(({ id, name }) => ({ id, name })));
+// In the middle of a walk. WebKit refuses the style that Playwright puts in the page to take a picture, under the
+// page's CSP; what is said about that while taking it is not the page's fault.
+async function picture(b, name) {
+  if (!SHOTS) return;
+  const from = b.log.length;
+  await b.page.screenshot({ path: join(SHOTS, `${engine}-rename-${name}.png`) }).catch((e) => console.log(`no picture: ${e.message}`));
+  await b.page.waitForTimeout(300);
+  b.log.push(...b.log.splice(from).filter((line) => !/Refused to apply a stylesheet|securitypolicyviolation: style-src/.test(line)));
+}
+
+async function rename(b) {
+  const { page, $, press } = b;
+  const f = await ready(b, `flows-owner-${run}@example.test`);
+  await loadAgain(b);
+  // noTick: without the page's timed re-read, only the live connection can bring the new name to the member.
+  const size = { width: b.width, height: b.height, noTick: true }, member = await open(size), outsider = await open(size);
+  try {
+    const m = await ready(member, `flows-member-${run}@example.test`);
+    const { token: link } = await api(f.token, "POST", "/functions/v1/api/owner/workspace-invites/create", { workspace_id: f.ws, role: "member", channel_ids: [f.general], max_uses: 1, valid_days: 1 });
+    await api(m.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token: link });
+    await member.page.evaluate(([uid, ws]) => localStorage.setItem(`botdle.workspace.${uid}`, ws), [m.uid, f.ws]);
+    await loadAgain(member);
+    const out = await ready(outsider, `flows-outsider-${run}@example.test`);
+    await until(() => member.live.has(f.general), 15000);
+    await listen(member.page, m.token);
+    await listen(outsider.page, out.token);
+    await member.page.evaluate(() => { window.stayed = true; });
+    const before = await member.$("#ws-name").innerText();
+
+    const name = word("Renamed ");
+    await press($("#ws-name"));
+    const focused = await until(() => page.evaluate(() => { const n = document.activeElement; return n?.id === "ws-rename" && n.selectionStart === 0 && n.selectionEnd === n.value.length; }), 8000);
+    check("rename: the name in the side bar opens the form, focused, with the name selected", focused);
+    await picture(b, "owner-form");
+    await page.keyboard.type(name);
+    const sent = Date.now();
+    await page.keyboard.press("Enter");
+    const seen = await until(async () => await member.$("#ws-name").innerText() === name, 10000);
+    if (seen) console.log(`     the member saw the new name after ${((Date.now() - sent) / 1000).toFixed(1)} s`);
+    check("rename: the member's side bar changes by itself", seen && before !== name && await member.page.evaluate(() => window.stayed === true), [before, await member.$("#ws-name").innerText(), [...member.live]]);
+    check("rename: and the owner's", await until(async () => await $("#ws-name").innerText() === name));
+    await picture(member, "member");
+    const got = await until(async () => (await heard(member.page)).find((w) => w.id === f.ws && w.name === name), 10000);
+    check("rename: a member who listens to the whole table hears of it", got, await heard(member.page));
+    await new Promise((ok) => setTimeout(ok, 2000));
+    // Their own workspace was made a moment ago, and Realtime may hand that to them still: only another's counts.
+    const others = (await heard(outsider.page)).filter((w) => w.id !== out.ws);
+    check("rename: an outsider who listens the same way hears nothing of it", !others.length, others);
+    // The control for the outsider's own subscription: it does hear of their own workspace.
+    const mine = word("Outside ");
+    await api(out.token, "POST", "/functions/v1/api/owner/workspaces/rename", { workspace_id: out.ws, name: mine });
+    const own = await until(async () => (await heard(outsider.page)).some((w) => w.name === mine), 10000);
+    const all = await heard(outsider.page);
+    check("rename: and that subscription does work: their own, and only that", own && all.every((w) => w.id === out.ws), all);
+  } finally {
+    for (const [who, other] of [["member", member], ["outsider", outsider]]) {
+      check(`rename: the ${who}'s page: nothing refused, no error in the console, no other host`, !other.log.length && !other.strays.length, [...other.log, ...other.strays].join("\n  "));
+      await other.context.close();
+    }
+  }
+}
+
 if (!only || only === "channel") await part("channel", { width: 1440, height: 900, noTick: true }, channel);
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
 for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
   if (!only || only === "switch") await part(`switch ${width}`, { width, height, touch, motion: "no-preference" }, switching);
 }
+if (!only || only === "rename") await part("rename", { width: 1280, height: 800 }, rename);
 for (const [width, height] of [[360, 740], [390, 844]]) {
   if (only && (only !== "phone" || width !== 390)) continue;
   await part(`phone ${width}`, { width, height, touch: true, noTick: true }, phone);
