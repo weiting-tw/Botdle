@@ -244,7 +244,7 @@ async function walk() {
   const video = b.said("a video").locator("video");
   await video.waitFor({ timeout: 30000 });
   const state = () => video.evaluate((v) => ({ src: v.src, width: v.videoWidth, length: v.duration, at: v.currentTime, ready: v.readyState, seeking: v.seeking, error: v.error?.message }));
-  await until(async () => (await state()).width);
+  await until(async () => { const s = await state(); return s.width && s.length; }); // webkit has the size first
   let now = await state();
   check("a video knows its size and length", address(now.src) && now.width === 160 && Math.round(now.length) === 30 && !now.error, now);
   await video.evaluate((v) => { v.muted = true; return v.play(); });
