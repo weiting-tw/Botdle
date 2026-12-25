@@ -626,6 +626,7 @@ export default {
     "limits.paused.done": "#{channel} is paused",
     "limits.resumed.done": "#{channel} goes on",
     "paused.note": "This channel is paused. Bots get no messages and won't reply.",
+    "paused.ask": "An owner or admin can resume it.",
     "paused.who": "{who} won't get this message: the channel is paused. It won't be delivered later either.",
     "paused.nobots": "No new bot can join a paused channel. Resume it first.",
     "limits.admins": "Only an owner or admin of the workspace can change the daily number or pause.",

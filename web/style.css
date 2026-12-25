@@ -343,7 +343,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar button:hover, #sidebar li button:hover { background: var(--sidebar-hover); }
 #sidebar :focus-visible { outline-color: var(--on-sidebar); outline-offset: -2px; }
 #channels button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 12px; font-weight: 450; color: var(--on-sidebar); text-align: left; border-radius: 10px; }
-#channels button span:first-child { color: var(--on-sidebar-muted); width: 14px; text-align: center; }
+#channels button span:first-child { color: var(--on-sidebar-muted); flex: none; width: 14px; text-align: center; }
 #channels .active button:first-child, #channels .active button:first-child:hover { position: relative; isolation: isolate; background: none; color: var(--on-sidebar-active); font-weight: 650; }
 #channels .active button:first-child::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--sidebar-active); }
 #channels .active button:first-child span:first-child { color: var(--accent-text); }
@@ -428,7 +428,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-height: 400px) { #update-note { margin-block: 4px; padding-block: 8px; } #update-news { display: none; } } /* a small phone with its keyboard up: the text box has to fit */
 #archived-note { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--mist); color: var(--muted); }
 #paused-note { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; min-height: 44px; padding: 4px 20px; font-size: 14px; color: var(--warn); background: var(--warn-soft); }
-#paused-note[hidden] { display: none; } #paused-note button { min-height: 44px; }
+#paused-note button { min-height: 44px; }
 #messages { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) 24px; overscroll-behavior: contain; }
 #messages > li { margin-top: 22px; }
 #messages > li.cont { margin-top: 8px; }

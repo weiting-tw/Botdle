@@ -64,6 +64,7 @@ globalThis.fetch = async (url, o) => {
   calls.push([p, body]);
   if (p === "/owner/pair/lookup") return yes({ requested_name: "Robin", requested_mode: "polling", capabilities: [], expires_at: iso(-300) });
   if (p === "/owner/connect") return yes({ connect_code: "bdd_x", agent: { id: "new", handle: body.handle, display_name: body.display_name }, expires_at: iso(-1800) });
+  if (p === "/owner/workspace-invites/list") return yes({ invites: [] });
   return { ok: false, status: 404, json: async () => ({}) };
 };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
@@ -111,7 +112,7 @@ for (const role of ["owner", "member"]) {
   // ---- in the channel ----
   await go("c-dev"); say("");
   check(`${role}: over the message box it says that bots get nothing and won't answer`, says("paused-note").startsWith("頻道已暫停，bot 收不到訊息，也不會回覆。") && $("paused-note").nextElementSibling === $("composer"), says("paused-note"));
-  check(`${role}: ${runs ? "with a button to resume" : "without a button they may not use"}`, !!$("paused-resume") === runs);
+  check(`${role}: ${runs ? "with a button to resume" : "told who can resume it, without a button"}`, !!$("paused-resume") === runs && says("paused-note").includes("擁有者或管理員可以恢復") === !runs, says("paused-note"));
   check(`${role}: people still write`, !$("composer").hidden && !$("body").disabled);
   say("大家早");
   check(`${role}: a message to people needs no more words`, !says("all-note"), says("all-note"));
@@ -141,6 +142,15 @@ check("resumed from the list while another channel is open: the list says so at 
 await again("owner", "c-dev", (t) => { Object.assign(t.channels.find((c) => c.id === "c-dev"), { archived_at: iso(60) }); }).catch(() => {});
 $("archived-open").click(); await wait(10); $("archived-list").querySelector(".archived-name").click(); await wait(100);
 check("one that is archived as well is only archived", says("archived-note") && !says("paused-note") && !$("archived-list").textContent.includes("已暫停"), says("paused-note"));
+
+// ---- letting people in: they may go into a paused one, and see that it is ----
+await again("owner", "c-home"); T.workspaces = [{ id: WS, name: "W", owner_id: BOSS }];
+$("ws-open").click(); await wait(150);
+const people = () => [...$("ws-body").querySelectorAll('input[value="c-dev"]')].map((i) => [i.disabled, !!i.closest("label").querySelector(".pill.paused:not([hidden])")].join()).join(" ");
+check("the channels a person can be let into say it, and can be picked", /^false,true( false,true)*$/.test(people()), people());
+dev().paused_at = null; await reread();
+check("resumed while that is open: it goes at once", /^false,false( false,false)*$/.test(people()), people());
+$("ws-sheet").close();
 
 // ---- a new bot ----
 // Ticks stay from one bot to the next, and so did one on a channel paused since.
@@ -187,10 +197,18 @@ check("a member who doesn't manage it is offered no bot, as before", !adds().len
 fs.writeFileSync(path.join(tmp, "e2e.mjs"), fs.readFileSync(dir + "secret-rooms.js", "utf8").replace(/^import .*e2e.*$/gm, "").replace(/^/, "const refOf = (m) => m.id, MAY_COMPARE = [], numberOf = null;\n"));
 const { roomPages } = await import(path.join(tmp, "e2e.mjs"));
 const keys = { e2e_identities: [{ user_id: PAL, enc: "e", sig: "s" }], e2e_bot_keys: [{ agent_id: "a2", device: "d", enc: "e", sig: "s" }] };
-const candidates = async (paused) => { const r = await roomPages.candidates.call({ sb: { from: (tb) => { const q = { select: () => q, eq: () => q, is: async () => ({ data: keys[tb] }) }; return q; } }, rooms: { roster: () => [] }, byConnector: () => true,
+let inRoom = [];
+const candidates = async (paused) => { const r = await roomPages.candidates.call({ sb: { from: (tb) => { const q = { select: () => q, eq: () => q, is: async () => ({ data: keys[tb] }) }; return q; } }, rooms: { roster: () => inRoom }, byConnector: () => true,
   around: () => ({ workspace: WS, agents: [{ id: "a2" }], people: [{ user_id: PAL }], paused: () => paused }) }, "c-x"); return [r.can.map((m) => m.id).join(), r.cannot.map(([m, why]) => `${m.id} ${m.enc} ${why}`).join()]; };
 check("a 🔒 channel offers its person and its bot", (await candidates(false)).join("|") === `${PAL},a2|`, await candidates(false));
 check("while it is paused the bot is there with the reason, and can't be added", (await candidates(true)).join("|") === `${PAL}|a2 undefined err.channel.paused`, await candidates(true));
+
+inRoom = [{ id: "a2", kind: "bot", device: "d0", enc: "e0", sig: "s0" }];
+check("another computer of a bot that is in already can come in", (await candidates(true)).join("|") === `${PAL},a2|`, await candidates(true));
+{
+  const seen = [], at = (page, open, was, now) => { seen.length = 0; roomPages.pauseSeen.call({ page, room: "c-x", sheet: { open }, pausedThen: was, around: () => ({ paused: () => now }), show: (x) => seen.push(x) }); return seen.join(); };
+  check("the open list of a 🔒 channel is drawn again when it is paused or goes on, and only then", at("room_add", true, true, false) === "room_add" && at("room_add", true, false, true) === "room_add" && !at("room_add", true, true, true) && !at("room_add", false, true, false) && !at("room_compare", true, true, false));
+}
 
 // ---- in English ----
 $("channel-sheet").close(); setLang("en"); await wait(50); say("@orca hi");

@@ -77,6 +77,7 @@ export const roomPages = {
 
   // ---- adding someone ----
   page_room_add() {
+    this.pausedThen = this.around().paused(this.room);
     const { el } = this, id = this.room, list = el("div", { class: "e2e-pick" }, el("p", { class: "muted" }, t("loading")));
     this.candidates(id).then(({ can, cannot }) => {
       if (this.page !== "room_add" || this.room !== id) return;
@@ -87,6 +88,8 @@ export const roomPages = {
     }, (e) => list.replaceChildren(el("p", { class: "error" }, this.friendly(e))));
     return [line(el, "e2e.add.lead"), list];
   },
+  // Paused or resumed while the list is open.
+  pauseSeen() { if (this.page === "room_add" && this.sheet.open && this.pausedThen !== this.around().paused(this.room)) this.show("room_add"); },
   async candidates(id) {
     const { sb } = this, { workspace, agents, people, paused } = this.around(), stop = paused(id);
     const [persons, bots] = await Promise.all([
@@ -97,7 +100,7 @@ export const roomPages = {
     const can = [
       ...persons.data.filter((p) => people.some((x) => x.user_id === p.user_id)).map((p) => ({ id: p.user_id, kind: "person", device: null, enc: p.enc, sig: p.sig })),
       ...bots.data.filter((b) => agents.some((a) => a.id === b.agent_id)).map((b) => ({ id: b.agent_id, kind: "bot", device: b.device, enc: b.enc, sig: b.sig }))].filter((m) => !inside(m));
-    const waits = stop ? can.filter((m) => m.kind === "bot") : []; // no new bot in a paused channel
+    const waits = stop ? can.filter((m) => m.kind === "bot" && !here.some((x) => x.id === m.id)) : []; // no new bot in a paused channel; another computer of one that is in may come
     const known = (who) => can.some((m) => m.id === who) || here.some((m) => m.id === who);
     const cannot = [...people.filter((p) => !known(p.user_id)).map((p) => [{ id: p.user_id, kind: "person" }, "e2e.add.nokeys"]),
       ...agents.filter((a) => !known(a.id)).map((a) => [{ id: a.id, kind: "bot" }, this.byConnector(a) ? "e2e.add.oldconnector" : "e2e.add.mcp"])];
