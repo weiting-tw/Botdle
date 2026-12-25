@@ -100,7 +100,6 @@
     <div id="live-note" role="status" data-i18n="live.lost" hidden></div>
     <div id="update-note" role="status" hidden><span data-i18n="update.note"></span><button id="update-now" type="button" class="link-btn" data-i18n="update.now"></button></div>
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
-    <div id="e2e-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
@@ -151,7 +150,6 @@
     <button id="search-all" type="button" aria-pressed="true" data-i18n="search.all"></button>
     <button id="search-here" type="button" aria-pressed="false"></button>
   </div>
-  <p id="search-seen" hidden></p>
   <div id="search-body">
     <div id="search-list" role="listbox" data-i18n-label="search.list">
       <div id="search-jumps" role="presentation"></div>
@@ -170,10 +168,6 @@
     <label class="field"><span data-i18n="new.name"></span>
       <span class="prefixed"><span aria-hidden="true">#</span><input id="new-channel-name" data-i18n-placeholder="new.name.placeholder" maxlength="80" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="new-channel-help"></span></label>
     <p id="new-channel-help" class="help" data-i18n="new.name.help"></p>
-    <fieldset id="new-channel-kind" hidden><legend data-i18n="new.kind"></legend>
-      <label class="kind"><input type="radio" name="kind" value="open" checked><span><b data-i18n="new.kind.open"></b><span class="help" data-i18n="new.kind.open.help"></span></span></label>
-      <label class="kind"><input type="radio" name="kind" value="locked" id="new-kind-locked"><span><b data-i18n="new.kind.locked"></b><span class="help" data-i18n="new.kind.locked.help"></span></span></label>
-      <button type="button" class="link-btn" id="new-kind-keys" data-i18n="new.kind.keys"></button></fieldset>
     <fieldset id="new-channel-pick"><legend data-i18n="new.pick"></legend><div id="new-channel-bots" class="picks"></div>
       <p class="help" data-i18n="new.pick.help"></p></fieldset>
     <p id="new-channel-msg" class="error" role="alert"></p>
