@@ -2,34 +2,8 @@ name: database
 on:
   pull_request:
     branches: [main]
-    paths:
-      - supabase/migrations/**
-      - supabase/db-functions/**
-      - supabase/db_functions.py
-      - supabase/tests/db_functions.py
-      - supabase/tests/e2e_channels.sql
-      - web/e2e/**
-      - connector/botdle_e2e.py
-      - connector/botdle.py
-      - supabase/functions/api/**
-      - tests/e2e/**
-      - supabase/config.toml
-      - .github/workflows/database.yml
   push:
     branches: [main]
-    paths:
-      - supabase/migrations/**
-      - supabase/db-functions/**
-      - supabase/db_functions.py
-      - supabase/tests/db_functions.py
-      - supabase/tests/e2e_channels.sql
-      - web/e2e/**
-      - connector/botdle_e2e.py
-      - connector/botdle.py
-      - supabase/functions/api/**
-      - tests/e2e/**
-      - supabase/config.toml
-      - .github/workflows/database.yml
 permissions:
   contents: read
 concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
@@ -41,17 +15,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: npx --yes supabase@3.8.0 db start
-      - run: python3 supabase/db_functions.py check
-      - run: python3 supabase/tests/db_functions.py
-      - run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: 🔒 channels with real keys, web and connector
-        run: |
+      - run: .github/run-supabase-tests.sh
+  sealed: # 🔒 channels with real keys: the modules of the web page and the connector against the real functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx --yes supabase@3.8.0 db start
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: |
           python3 -m venv /tmp/e2e
           /tmp/e2e/bin/pip install --quiet --require-hashes --only-binary :all: -r connector/requirements-e2e.txt
           /tmp/e2e/bin/python tests/e2e/database.py
-      - name: 🔒 channels with the connector as it is installed
+      - name: with the connector as it is installed
         run: python3 tests/e2e/connector.py

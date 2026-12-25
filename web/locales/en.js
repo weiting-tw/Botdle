@@ -58,6 +58,7 @@ export default {
     "install.done": "Don't show again",
     "update.note": "There's a new version of Botdle.",
     "update.now": "Update",
+    "update.wait": "Something here hasn't been sent yet. Send it or take it out, then update.",
     // What the bots beside it say. Short: each fits in one bubble on a phone.
     "home.trip.ask": "Where to this weekend?",
     "home.trip.answer": "The science museum, go early",

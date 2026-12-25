@@ -24,7 +24,8 @@ PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@1
 WRITE = "python3 supabase/db_functions.py write"
 MIGRATION = "python3 supabase/db_functions.py migration >> supabase/migrations/<new file>.sql"
 # What a migration must find unchanged: the body and what the header says about running it.
-STAMP = "md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text))"
+STAMP = ("md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, "
+         "proparallel, procost, prorows, proleakproof))")
 # The empty search_path makes pg_get_functiondef and regprocedure spell out every schema.
 QUERY = f"""set search_path = '';
 select json_build_object(
