@@ -172,7 +172,16 @@ async function answers({ $ }, handle, pc) {
 // Each step goes on from the one before, so nothing is walked after one that broke off.
 let broke = false;
 const step = async (name, f) => { if (!broke) try { await f(); } catch (e) { broke = true; check(`${name}: walked to the end`, false, `${e.stack}\n${[...ann.log, ...bob.log].join("\n")}`); } };
-const shot = async ({ page }, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${engine}-move-${name}.png`) }); } };
+// WebKit refuses the style that Playwright puts in the page to take a picture, under the page's CSP. That one
+// refusal is waited for and taken out of the log; any other stays in it.
+const shot = async ({ page, context, log }, name) => {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const own = "refused: style-src-elem inline", from = log?.length;
+  const said = log && engine === "webkit" && context.waitForEvent("console", (m) => m.text() === own);
+  await Promise.all([said, page.screenshot({ path: join(SHOTS, `${engine}-move-${name}.png`) })]);
+  if (said) log.splice(log.indexOf(own, from), 1);
+};
 
 const up = await until(async () => { for (const url of [NEW, WWW]) if (!(await fetch(url).catch(() => null))?.ok) return false; return true; }, 90000);
 if (!up) { console.log(clouds.map((c) => c.said).join("\n")); throw new Error("wrangler dev did not start"); }
