@@ -1,0 +1,34 @@
+name: database
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/**
+      - supabase/db-functions/**
+      - supabase/db_functions.py
+      - supabase/tests/db_functions.py
+      - supabase/config.toml
+      - .github/workflows/database.yml
+  push:
+    branches: [main]
+    paths:
+      - supabase/migrations/**
+      - supabase/db-functions/**
+      - supabase/db_functions.py
+      - supabase/tests/db_functions.py
+      - supabase/config.toml
+      - .github/workflows/database.yml
+permissions:
+  contents: read
+concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx --yes supabase@3.8.0 db start
+      - run: python3 supabase/db_functions.py check
+      - run: python3 supabase/tests/db_functions.py

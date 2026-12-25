@@ -93,7 +93,8 @@ const EYES = [
   { s: both((x) => `M${x - 9} 5Q${x} -12 ${x + 9} 5`) },
   { s: "M-24 -9L-10 0L-24 9M24 -9L10 0L24 9" },
 ];
-const SHUT = both((x) => `M${x - 10} 0Q${x} 9 ${x + 10} 0`), SHUT_ONE = "M-15 0Q0 11 15 0";
+// a little further apart than open eyes, or the two heavy lines run into one
+const SHUT = both((x) => `M${x * 1.125 - 11} -2Q${x * 1.125} 14 ${x * 1.125 + 11} -2`), SHUT_ONE = "M-21 -3Q0 19 21 -3";
 const PEEK = both((x) => `M${x - 9} -1h18a9 7 0 0 1 -18 0z`), PEEK_ONE = "M-15 -1h30a15 10 0 0 1 -30 0z";
 const GLAD = both((x) => `M${x - 10} 5Q${x} -13 ${x + 10} 5`), GLAD_ONE = "M-16 6Q0 -15 16 6";
 const MOUTHS = {
@@ -113,7 +114,7 @@ const SINCE = Date.parse("2026-12-24T10:22:50Z"); // when the faces made of part
 const bars = (x, w, h, r) => box(-x - w / 2, -h / 2, w, h, r) + box(x - w / 2, -h / 2, w, h, r);
 const drawFirst = (kind) => `<path class="fa-head fa-nub" d="M42 6V-2a8 8 0 0 1 16 0V6z"/><path class="fa-head" d="${box(0, 0, 100, 100, 32)}"/>`
   + `<g class="fa-look"><g transform="translate(50 50)"><g class="fa-eyes"><path class="fa-fill" d="${bars(...FIRST[kind])}"/></g>`
-  + `<path class="fa-fill fa-shut" d="${bars(18, 20, 6, 3)}"/><path class="fa-fill fa-peek" d="${PEEK}"/><path class="fa-line fa-glad" d="${GLAD}"/></g></g>`;
+  + `<path class="fa-line fa-shut" d="${SHUT}"/><path class="fa-fill fa-peek" d="${PEEK}"/><path class="fa-line fa-glad" d="${GLAD}"/></g></g>`;
 
 // The parts of a bot's face. made: when the bot was made. The kind of eyes is the one it has always had. Some
 // parts are kept apart: they would cover each other, or together look like a

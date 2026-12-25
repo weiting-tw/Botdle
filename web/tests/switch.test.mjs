@@ -151,6 +151,27 @@ slow = () => 100; click("many"); await wait(10); click("few"); slow = () => 0; a
 check("those old ones are not kept as the latest", !li("m5"), on().slice(0, 40)); await wait(300);
 check("the latest are there", li("m119") && !li("m5")); await settle();
 
+// --- from a quote to an older message, with pictures near it that are not here yet
+const pic5 = { path: "p/pic.png", name: "pic.png", mime: "image/png", size: 9 };
+T.messages.find((m) => m.id === "m4").attachments = [pic5]; T.messages.find((m) => m.id === "m30").attachments = [pic5];
+T.messages.push(msg("far", "ch6", 2, { reply_to_id: "m5" }), msg("near", "ch6", 1, { reply_to_id: "m31" }));
+w.HTMLElement.prototype.scrollIntoView = function () { if (this.parentNode === box) top = 2000; }; // the browser tells of it later than of a picture's height
+const follow = async (id) => { const go = () => li(id).querySelector(".quote-go"); if (!go()) li(id).querySelector(".quote-fold").click(); go().click(); await wait(300); };
+const loads = () => { tall += 600; const seen = grown.filter(([n]) => n.isConnected && n.dataset.file); seen.at(-1)[1](); return seen.length; };
+for (const [from, to, what] of [["near", "m31", "one that is loaded"], ["far", "m5", "one from further back"]]) {
+  click("few"); await wait(200); click("many"); await wait(300); await settle();
+  const bottom = top === 4500; await follow(from);
+  check(`a quote leads to ${what}; once a picture near it has its height, the page is still there`, bottom && li(to)?.classList.contains("found") && loads() && top === 2000, `${bottom} ${!!li(to)} ${top}`); tall = 5000;
+}
+click("few"); await wait(200); click("many"); await wait(300); await settle();
+await follow("near"); top = 1500; loads();
+check("a picture above it doesn't push it away either", top === 2000, top);
+w.document.dispatchEvent(new w.Event("wheel")); top = 1500; loads();
+check("but who scrolls on is not taken back", top === 1500, top); tall = 5000;
+await follow("near"); click("many");
+check("the open channel pressed again: at its newest, nothing marked", top === 4500 && !box.querySelector(".found") && !S.found, `${top} ${S.found}`); await wait(300); await settle();
+w.HTMLElement.prototype.scrollIntoView = () => {};
+
 // --- what waits for a bot counts for all channels
 T.delivery_events = [{ id: "e1", message_id: "g1", connector_id: "k1", state: "dispatched", attempt: 1, workspace_id: WS }]; S.refreshedAt = 0; tick(); await wait(400);
 slow = () => 100; click("general"); check("a change of channel leaves it as it is", S.deliveries.length === 1); await wait(300); slow = () => 0; await settle();

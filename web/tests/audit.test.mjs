@@ -134,6 +134,8 @@ fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
 fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
+let phone = false; // a phone, or else a wide desk screen
+globalThis.matchMedia = (q) => ({ get matches() { return q.includes("max-width: 760px") ? phone : !phone; }, addEventListener() {} });
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
 
@@ -151,7 +153,40 @@ await wait(); sub.status("SUBSCRIBED"); await wait();
 
 check("there is a button for it, which only owners and admins see", d.getElementById("audit-open") && $("audit-open").hidden === (as === "member"));
 check("nothing of it is read before it is opened", !asked.length && !rpcs.some(([fn]) => fn === "audit_people"));
-if (as === "member") done();
+
+// --- "More" at the bottom of the side
+const folded = () => $("more-fold").getAttribute("aria-expanded") === "false" && $("more").hidden;
+check("More starts folded, and says what it folds", folded() && $("more-fold").getAttribute("aria-controls") === "more" && $("more-fold").textContent === "更多");
+// Inside a hidden box nothing can be reached with Tab; the buttons' own `hidden` is left to what they mean.
+check("both buttons are folded away by the box around them, not the install button", ["audit-open", "guide-open"].every((id) => $("more").contains(d.getElementById(id))) && !$("guide-open").hidden
+  && !$("more").contains(d.querySelector("#sidebar .install")) && d.querySelector("#sidebar .install").compareDocumentPosition($("more-fold")) & w.Node.DOCUMENT_POSITION_FOLLOWING);
+$("more-fold").click();
+check("pressed, it opens, and the device remembers", !folded() && $("more-fold").getAttribute("aria-expanded") === "true" && localStorage.getItem("botdle.more") === "open", localStorage.getItem("botdle.more"));
+$("more-fold").click();
+check("pressed again, it folds, and that is remembered too", folded() && localStorage.getItem("botdle.more") !== "open");
+const find = async (text) => { $("search-open").click(); $("search-text").value = text; $("search-text").dispatchEvent(new w.Event("input", { bubbles: true })); await wait(450); return d.getElementById("hit-f-audit"); };
+if (as === "member") {
+  check("who may not read it doesn't find it by searching either", !await find("稽核"));
+  done();
+}
+const hit = await find("history");
+check("found by searching, also by a word of the other language", hit?.textContent.includes("稽核紀錄"), hit?.textContent);
+hit?.click(); await wait();
+check("and it opens from there while More is folded", $("audit-sheet").open && folded());
+$("audit-sheet").open = false; asked.length = 0; rpcs.length = 0;
+
+// --- the filters fold away
+const box = () => $("audit-filter-box"), press = async () => { box().querySelector("summary")?.click(); await wait(20); };
+const title = () => $("audit-filter-title").textContent;
+phone = true; await open();
+check("on a phone the filters start folded", !box().open && box().contains(d.getElementById("audit-filters")) && title() === "篩選", title());
+phone = false; await open();
+check("on a desk screen they start open", box().open);
+await press(); await open();
+check("folded by hand, they stay folded the next time", !box().open);
+phone = true; await press(); await open();
+check("opened by hand on a phone, they stay open", box().open);
+phone = false;
 
 // --- it can't be read the first time
 logError = "canceling statement due to statement timeout"; await open();
@@ -175,6 +210,7 @@ check("there is nothing to change or delete an entry with", rows().length > 0 &&
 // --- filters
 const options = (id) => [...$(id).querySelectorAll("option")].map((o) => o.textContent);
 await pick("audit-kind", "member.role_changed");
+check("the heading says one filter is applied", title() === "篩選 · 已套用 1 個", title());
 check("by kind", says().length === 2 && says().every((s) => s.includes("改成")), says().join(" | "));
 await pick("audit-kind", "other");
 check("kinds the page doesn't know can be picked too", says().length === 4 && says().every((s) => s.includes("做了")), says().join(" | "));
@@ -183,11 +219,14 @@ check("people to pick from, removed ones too", ["你", "ann", "gone"].every((n) 
 await pick("audit-person", GONE);
 check("by person: what they did, and what was done to them", says().join(" | ") === "gone 離開了工作區 | ann 把 gone 移出工作區", says().join(" | "));
 await pick("audit-kind", "agent.deleted");
+check("two are counted", title() === "篩選 · 已套用 2 個", title());
 check("nothing fits: it says so", !rows().length && $("audit-note").textContent.includes("沒有"), $("audit-note").textContent);
 await pick("audit-kind", ""); await pick("audit-person", "");
+check("none: only the name of the box", title() === "篩選", title());
 T.audit_log = [entry("member.removed", { ...user(GONE), at: "2026-12-19T15:59:59+00:00" }), entry("workspace.bootstrapped", { at: "2026-12-19T16:00:00+00:00" }), entry("connector.connected", byBot({ at: "2026-12-20T15:59:59+00:00" })), entry("connector.disconnected", byBot({ at: "2026-12-20T16:00:00+00:00" }))];
 await pick("audit-from", "2026-12-20"); await pick("audit-to", "2026-12-20");
 check("by day, both days included, in the person's own time zone", says().join(" | ") === "@scout 上線了 | ann 建立了工作區", says().join(" | "));
+check("the days count one each", title() === "篩選 · 已套用 2 個", title());
 await pick("audit-from", ""); await pick("audit-to", "");
 
 // --- page by page
@@ -238,9 +277,25 @@ people = named; T.audit_log = cases.map(([e]) => e);
 people = [...people, { user_id: LOST, name: "ann", role: "member" }]; await open();
 check("two people with the same name are told apart", says().at(-1) === "ann (22222222) 建立了工作區" && options("audit-person").includes("ann (44444444)"), says().at(-1));
 
+await pick("audit-from", "2026-12-01");
 const other = d.querySelector("[data-lang]"); other.value = "en"; other.dispatchEvent(new w.Event("change")); await wait();
+check("the heading changes language, with one filter in the singular", title() === "Filters · 1 filter applied", title());
+await pick("audit-to", "2026-12-31");
+check("and two in the plural", title() === "Filters · 2 filters applied", title());
+const speak = async (code) => { other.value = code; other.dispatchEvent(new w.Event("change")); await wait(); };
+$("audit-sheet").open = false; await speak("zh-Hant");
+check("also when the language changes while the log is closed", title() === "篩選 · 已套用 2 個", title());
+$("audit-sheet").open = true; await speak("en");
 check("another language words it anew", says().at(-1) === "ann (22222222) created the workspace", says().at(-1));
 check("and what it doesn't know, without a long id", says().includes("ann (22222222) took another action (approval.expired)") && says().includes("ann (22222222) took another action (agent.moved) on @scout"), says().join(" | "));
 authCb("SIGNED_OUT", null); await wait();
 check("signed out: no names or entries are left for the next person", !rows().length && !$("audit-person").textContent.includes("ann"), $("audit-person").textContent);
+check("nor the days picked, nor a count of them", !$("audit-from").value && !$("audit-to").value && title() === "Filters", `${$("audit-from").value} ${title()}`);
+phone = true; box().open = true; await open();
+check("nor what they chose about the box: a phone starts folded again", !box().open);
+
+// --- the page loaded again on a device where More was opened
+$("more-fold").click(); $("more-fold").setAttribute("aria-expanded", "false"); $("more").hidden = true; // as in the file
+await import(path.join(tmp, "app.mjs") + "?again");
+check("opened More is still open after loading again", !folded() && $("more-fold").getAttribute("aria-expanded") === "true");
 done();
