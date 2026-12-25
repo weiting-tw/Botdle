@@ -756,7 +756,7 @@ does not:
 
 ```bash
 gh workflow run web.yml --ref my-proof -f expect_fail=web/tests/theme.test.mjs -f expect_text='words of the check'   # also connector.yml, database.yml
-gh workflow run flows.yml --ref main -f break=no-live -f expect_text='words of the check'                            # a fault from BREAKS in flows.mjs; no branch needed
+gh workflow run flows.yml --ref main -f break=drawer-stays -f expect_text='closes the drawer'   # a fault from BREAKS in flows.mjs; no branch needed
 ```
 
 Try the words on your own computer first where the test can run there, and
