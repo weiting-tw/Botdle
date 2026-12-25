@@ -23,6 +23,10 @@ const skills = fs.readdirSync(path.join(mcp, "skills")).sort().map((name) => {
   }));
   if (Object.keys(frontmatter).join() !== "name,description") fail("name and description, in this order, and nothing else");
   if (frontmatter.name !== name) fail(`is called "${frontmatter.name}" inside; the two have to be the same`);
+  // A file of this repository that a skill sends its reader to has to be there.
+  for (const [, file] of text.matchAll(/`((?:connector|docs|scripts|supabase|web)\/[\w./-]*|[\w-]+\.md)`/g)) {
+    if (!fs.existsSync(path.join(mcp, "..", "..", "..", file))) fail(`names ${file}, which does not exist`);
+  }
   const bytes = Buffer.from(text, "utf8");
   return { name, description: frontmatter.description, digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"), size: bytes.length, text };
 });

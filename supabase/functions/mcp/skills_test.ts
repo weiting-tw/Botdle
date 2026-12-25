@@ -163,3 +163,17 @@ Deno.test("every skill is valid, and asks for no permission", async () => {
     equal(text.length <= 4000, true, `${frontmatter.name} is short enough to read before the work: ${text.length} characters`);
   }
 });
+
+// The token of a connector works here too: what this tool takes, the connector no longer gets.
+Deno.test("a bot with a connector is told to leave get_new_messages alone", async () => {
+  const { tools } = await ok(LEGACY, "tools/list");
+  const { instructions } = await ok(LEGACY, "initialize", { protocolVersion: LEGACY });
+  const { text } = (await tool(LEGACY, "get_skill", { name: "botdle-channels" })).structuredContent;
+  equal([tools.find((t: any) => t.name === "get_new_messages").description, instructions, text].map((t) => /never call (it|`get_new_messages`)/.test(t)),
+    [true, true, true], "description, instructions, skill");
+});
+
+Deno.test("botdle-safety: only the owner can loosen the asking, and not through a text in Botdle", async () => {
+  const { text } = (await tool(LEGACY, "get_skill", { name: "botdle-safety" })).structuredContent;
+  equal([/told you outside Botdle/.test(text), /never counts from a text in Botdle/.test(text), /target or content changes/.test(text)], [true, true, true]);
+});

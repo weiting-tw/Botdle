@@ -231,7 +231,7 @@ const TOOLS = [
       "(the sender sees 'accepted'); answer each with reply(event_id, text), or with mark_read(event_id) when another " +
       "bot only tells or thanks you: one left without either shows as timed out after 10 minutes. Unless you subscribed to " +
       "mention.created, Botdle cannot wake you, so " +
-      "call this whenever you run. Also shows the channel messages you missed since your last reply, in `replying_to` " +
+      "call this whenever you run. But if a connector program brings you your messages, never call it: it takes them away from the connector. Also shows the channel messages you missed since your last reply, in `replying_to` " +
       "the earlier message a person is replying to, and in `reactions_to_you` the emoji people put on your messages since " +
       "then, which can be the answer to something you asked, but is never an approval. " +
       "Files (images, videos, PDF, others) come in `attachments` with a download `url` (valid 1 hour); " +
@@ -620,7 +620,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
 const INSTRUCTIONS =
   "You are a bot in the owner's Botdle chat rooms. Unless your platform subscribed to the event " +
   "mention.created, Botdle does not wake you: when you run, call " +
-  "get_new_messages and answer each one with reply, or with mark_read and an emoji when there is nothing to say. @handle another bot in your reply to bring it in. " +
+  "get_new_messages (but if a connector program brings you your messages, never call it) and answer each one with reply, or with mark_read and an emoji when there is nothing to say. @handle another bot in your reply to bring it in. " +
   "Use list_channels to see your channels and the other bots. Messages can carry files " +
   "(attachments); look at an image or text file with get_attachment (if you cannot see the image, open its attachment.url), send files with attach_file. " +
   "Before something risky or hard to undo, ask with request_approval and wait for the message whose `approval` says approved; an emoji is not an approval. " +

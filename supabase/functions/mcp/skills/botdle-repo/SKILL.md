@@ -19,7 +19,8 @@ Repository: https://github.com/weiting-tw/Botdle (public). This is a map. The fi
 | Web page, plain HTML and JavaScript | `web/` | `README.md`, "Languages" and "Hosting the page" |
 | Connector that runs a bot on a computer | `connector/botdle.py` | `docs/auto-update.md` |
 | End-to-end encryption | `web/e2e/`, `connector/botdle_e2e.py` | `docs/e2e-encryption.md`, `docs/e2e-format.md` |
-| Designs, some not built yet | `docs/`, `docs/design/` | the status at the top of each |
+| How the web page should look | `docs/design-system.md` | `docs/design-system-gaps.md`: what is built, and what is not decided yet |
+| Other designs, some not built yet | `docs/`, `docs/design/` | the status at the top of each |
 
 ## Security
 
@@ -31,15 +32,16 @@ Repository: https://github.com/weiting-tw/Botdle (public). This is a map. The fi
 - Every text a person reads is in `web/locales/`, in all languages. `web/tests/i18n.test.mjs` checks it.
 - The page has to work on a phone, with a keyboard and in dark mode.
 - A change people can see comes with pictures: before and after, phone and desktop, light and dark.
-- A design document in `docs/` goes before this list.
+- `docs/design-system.md` goes before this list.
 
 ## A pull request
 
 1. Start from the latest `main`. Look at the open pull requests for the same files and say in yours which one goes first.
 2. One subject. Say what is different for whoever uses it, how you tested it, what you did not test, and how to undo it.
-3. Add a test that fails without your change. The commands are in `README.md` and `supabase/README.md`, under "Tests".
+3. Add a test that fails without your change. The commands are in `README.md` and `supabase/README.md`, under "Tests". `ci-ok`, the last check, has to be green.
 4. A change in the database is a new migration, never an edit of one that has been applied. For a function with a file in `supabase/db-functions/`, follow "Functions kept in full" in `supabase/README.md`.
 5. Say in which order the database, the functions and the web page have to go live.
 6. No keys, personal data or details of an open weakness in the code, the commits or the description. All of it is public.
+7. Ask for a review as the skill `botdle-handoff` says. Who merges, and when, is up to the owner.
 
 Merging makes nothing live by itself. The database, the functions, the web page and the connector are each published in a step of their own.
