@@ -259,6 +259,8 @@ const stepLabel = (state) => t(`step.${state}`);
 const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "plan_paused", "channel_paused",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
+// Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
+const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // One line per @mentioned bot: where the message is now, and what to do if
@@ -295,7 +297,9 @@ function chainFor(msg) {
     for (const s of STEPS) if (reached.has(s)) current = s;
     let cls, icon, summary, hint = "";
     if (terminal) {
-      const code = REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
+      const sealed = terminal.detail?.e2e;
+      const code = sealed && terminal.reason_code === "other" ? (Object.hasOwn(SEALED, sealed) ? SEALED[sealed] : "e2e_check")
+        : REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
       cls = "fail"; icon = "✗"; summary = t("chain.failed", { state: stepLabel(terminal.state), why: t(`why.${code}`) });
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: t(`why.${code}.fix`) });
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
