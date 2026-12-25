@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.expect_fail && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}
+        shard: ${{ fromJSON(inputs.expect_fail && '["1/1"]' || '["1/2", "2/2"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v6

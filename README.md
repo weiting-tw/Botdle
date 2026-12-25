@@ -749,8 +749,8 @@ browser five times, `KEEP=1` leaves the stack up.
 
 On GitHub, `ci.yml` runs all of these on a pull request and on `main`; its last
 job, `ci-ok`, is red when any of them failed or was stopped. The files of
-`web/tests/` are dealt out to three jobs and those of `supabase/tests/` to two,
-by themselves, a new file too (`SHARD` in `.github/run-tests.sh`). The jobs of
+`web/tests/` and those of `supabase/tests/` are dealt out to two jobs each, by
+themselves, a new file too (`SHARD` in `.github/run-tests.sh`). The jobs of
 `web/tests/` and `connector/tests/` run two files at a time (`JOBS`), so a test
 there must not count on a fixed port or a fixed place for its files.
 
