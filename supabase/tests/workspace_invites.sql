@@ -212,7 +212,7 @@ begin
   s := pg_temp.person('looker');
   r := pg_temp.look(s, l);
   perform pg_temp.want('look: what it is an invitation to', concat_ws('|', r->>'status', r->>'role', r->'workspace'->>'id' = ws::text, r->'workspace'->>'name', r->>'channels'),
-    'ok|member|t|My Botdle|["one", "two"]');
+    'ok|member|t|My workspace|["one", "two"]');
   perform pg_temp.want('look: who invites, without the address', (r->>'invited_by' like 'admin-%' and position('@' in r::text) = 0)::text, 'true');
   perform pg_temp.look(s, l); perform pg_temp.look(s, l);
   perform pg_temp.want('look takes no use and lets nobody in', (select uses::text from private.workspace_invites where id = (l->>'id')::uuid) || ' ' || pg_temp.role_of(ws, s), '0 none');
