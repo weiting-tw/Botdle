@@ -180,7 +180,7 @@ const ERRORS = [
   [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
   [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
   [/too many attempts on this code/i, "err.codeused"],
-  [/rate limit|security purposes/i, "err.rate"], // sign-in e-mails
+  [/security purposes/i, "err.toosoon"], [/rate limit/i, "err.rate"], // sign-in e-mails
   [/duplicate key|already exists/i, "err.taken"],
   [/not in (that|this) channel/i, "err.notinchannel"],
   [/default duty/i, "err.duty"],
@@ -5065,7 +5065,7 @@ const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.v
 document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
   let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
-    || $("login-send").disabled || $("login-paste-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-link");
+    || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits");
   if (!asked) no ||= picking || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
     try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
@@ -5089,6 +5089,8 @@ async function signedIn(session) {
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume();
   showHome(false);
+  setMailed(null); clearTimeout(waiting);
+  if (mailLink) alreadyIn();
   $("login").hidden = true; $("signout").hidden = false; $("left-keys")?.remove();
   $("me-mail").textContent = session.user.email ?? "";
   showLoading(t("load.channels"));
@@ -5159,6 +5161,8 @@ function signedOut() {
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
+  if (mailed && !mailLink && !$("login-msg").textContent) saySent();
+  showLogin();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
   offerLeftKeys();
@@ -5210,9 +5214,25 @@ if (url.searchParams.has("mail")) { // only the sign-in mail needed it, see the 
   history.replaceState(null, "", url.toString());
 }
 
+// The button in the mail opens this page with a one-time token after the #. Out of the
+// address at once; used only when they press the button here.
+let mailLink = "";
+function takeMailLink() {
+  const token = new URLSearchParams(location.hash.slice(1)).get("token_hash");
+  if (!token) return false;
+  mailLink = token;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  return true;
+}
+takeMailLink();
+
 takeInvite();
 // Opened in a tab that has the page already: only the part after # changes then.
 window.addEventListener("hashchange", () => {
+  if (takeMailLink()) {
+    if (S.session) alreadyIn(); else { say($("login-msg"), () => ""); showLogin(); }
+    return;
+  }
   if (!takeInvite()) return;
   if (!S.session) $("login-invited").hidden = false;
   else if (S.workspace) goToWorkspace(S.workspace.id); // the page asks when it opens again
@@ -5231,54 +5251,117 @@ window.addEventListener("hashchange", () => {
     history.replaceState(null, "", location.pathname + location.search);
   }
 }
-$("login-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const email = $("email").value.trim();
-  const btn = $("login-send");
-  btn.disabled = true; say(btn, () => t("login.sending"));
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } }); // the mail reads its language there
+// Three steps, one at a time: the address; then the code from the mail; or, opened with
+// the button in the mail, one more press. Mail programs that open links to check them
+// must not use up the sign-in, and the code and the link are one: either ends both.
+// Where the mail went is kept for the hour it works: an iPhone may close the app
+// while someone is in their mail.
+const MAILED = "botdle.mailed", WORKS = 3600000, AGAIN = 60000; // Supabase: Email OTP expiration, Minimum interval per user
+let mailed = null, waiting = 0;
+try { mailed = JSON.parse(localStorage.getItem(MAILED)); } catch { /* storage may be blocked */ }
+function setMailed(to) {
+  mailed = to;
+  try { if (to) localStorage.setItem(MAILED, JSON.stringify(to)); else localStorage.removeItem(MAILED); } catch { /* kept until the page closes */ }
+}
+function alreadyIn() { mailLink = ""; toast(t("login.already", { email: S.session.user.email }), 8000); }
+function showLogin() {
+  const age = Date.now() - mailed?.at;
+  if (mailed && !(age >= 0 && age < WORKS)) setMailed(null);
+  $("login-link").hidden = !mailLink; $("login-code").hidden = !!mailLink || !mailed; $("login-form").hidden = !!mailLink || !!mailed;
+  if (mailed) countAgain();
+}
+function saySent() {
+  $("login-msg").className = "ok-text";
+  const { email } = mailed;
+  say($("login-msg"), () => parts("login.sent", { email }));
+}
+function countAgain() {
+  clearTimeout(waiting);
+  if (!mailed) return;
+  const btn = $("login-again"), n = Math.ceil((mailed.at + AGAIN - Date.now()) / 1000);
+  btn.disabled = n > 0;
+  say(btn, () => n > 0 ? t("login.wait", { n }) : t("login.again"));
+  if (n > 0) waiting = setTimeout(countAgain, 1000);
+}
+async function sendMail(email) {
+  // The mail reads its language at the end of the address.
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } });
   if (error) {
     $("login-msg").className = "error";
     const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
     say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
-    btn.disabled = false; say(btn, () => t("login.send"));
     return;
   }
   home?.then((h) => h?.sent());
-  $("login-msg").className = "ok-text";
-  const ios = document.body.classList.contains("ios-app"); // a link opened in Safari signs in Safari, not the app
-  say($("login-msg"), () => parts(ios ? "login.sent.ios" : "login.sent", { email }));
-  let left = 60;
-  const tick = () => {
-    if (left <= 0) { btn.disabled = false; say(btn, () => t("login.again")); return; }
-    const n = left--;
-    say(btn, () => t("login.wait", { n })); setTimeout(tick, 1000);
-  };
-  tick();
+  setMailed({ email, at: Date.now() });
+  $("login-digits").value = ""; say($("login-code-msg"), () => "");
+  saySent(); showLogin();
+  $("login-digits").focus();
+}
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("login-send");
+  btn.disabled = true; say(btn, () => t("login.sending"));
+  await sendMail($("email").value.trim());
+  btn.disabled = false; say(btn, () => t("login.send"));
 });
-// In the installed app the link from the email can be pasted instead of opened.
-// Returns the one-time token in a sign-in link of this project, "" for anything
-// else. Some mail programs put the link inside one of their own (?url=, ?q=).
+$("login-again").addEventListener("click", async () => {
+  const btn = $("login-again");
+  btn.disabled = true; say(btn, () => t("login.sending"));
+  await sendMail(mailed.email);
+  countAgain();
+});
+$("login-other").addEventListener("click", () => {
+  setMailed(null); clearTimeout(waiting);
+  say($("login-msg"), () => ""); $("login-digits").value = "";
+  showLogin(); $("email").focus();
+});
+// The one-time token in a sign-in link of this project, "" for anything else: the link
+// in our mail, or the one in Supabase's own, which has no code. Some mail programs put
+// the link inside one of their own (?url=, ?q=).
 function linkToken(text) {
   const parse = (s) => { try { return new URL(s); } catch { return null; } };
   for (const found of text.match(/https?:\/\/[^\s<>"]+/g) ?? []) {
     const outer = parse(found);
     for (const u of [outer, ...[...outer?.searchParams.values() ?? []].map(parse)]) {
       if (u?.origin === new URL(SUPABASE_URL).origin && u.pathname === "/auth/v1/verify") return u.searchParams.get("token") ?? "";
+      if (u?.origin === location.origin && u.pathname === location.pathname) return new URLSearchParams(u.hash.slice(1)).get("token_hash") ?? "";
     }
   }
   return "";
 }
-$("login-paste").addEventListener("submit", async (e) => {
+// "email" fits new and known people, code and link. onAuthStateChange does the rest.
+const verify = async (what) => (await sb.auth.verifyOtp({ ...what, type: "email" })).error;
+const verifyWhy = (error, over) => /over_request|rate limit/i.test(`${error.code} ${error.message}`) ? t("login.many")
+  : /expired/i.test(`${error.code} ${error.message}`) ? t(over) : t("login.code.failed", { why: friendly(error) });
+$("login-code").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const token_hash = linkToken($("login-link").value), btn = $("login-paste-go"), msg = $("login-paste-msg");
-  $("login-link").value = ""; // it is as good as a password: kept nowhere, not logged either
-  if (!token_hash) { say(msg, () => t("login.paste.wrong")); return; }
+  const typed = $("login-digits").value, btn = $("login-code-go"), msg = $("login-code-msg");
+  const token = typed.normalize("NFKC").replace(/[\s-]/g, ""), token_hash = linkToken(typed);
+  $("login-digits").value = ""; // as good as a password: kept nowhere, not logged either
+  if (!token_hash && !/^\d{6}$/.test(token)) { say(msg, () => t("login.code.short")); return; }
   say(msg, () => ""); btn.disabled = true;
-  // "email" fits the links for new and for known people. onAuthStateChange does the rest.
-  const { error } = await sb.auth.verifyOtp({ token_hash, type: "email" });
+  const error = await verify(token_hash ? { token_hash } : { email: mailed.email, token });
   btn.disabled = false;
-  if (error) say(msg, () => /expired/i.test(`${error.code} ${error.message}`) ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
+  if (error) { say(msg, () => verifyWhy(error, token_hash ? "login.expired" : "login.code.wrong")); $("login-digits").focus(); }
+});
+$("login-link").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("login-link-go"), token_hash = mailLink;
+  say($("login-msg"), () => ""); btn.disabled = true;
+  mailLink = ""; // before the answer: signedIn() asks whether one is left over
+  const error = await verify({ token_hash });
+  btn.disabled = false;
+  if (!error) return;
+  const over = /expired/i.test(`${error.code} ${error.message}`);
+  if (!over) mailLink = token_hash; // it was not used: it can be tried again
+  $("login-msg").className = "error"; say($("login-msg"), () => verifyWhy(error, "login.expired"));
+  showLogin();
+});
+$("login-link-no").addEventListener("click", () => {
+  mailLink = "";
+  say($("login-msg"), () => ""); if (mailed) saySent();
+  showLogin();
 });
 $("signout").addEventListener("click", async () => {
   if (S.secret && !await S.secret.leave()) return;

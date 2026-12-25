@@ -98,7 +98,8 @@ if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$MAILPIT_URL" 
   echo "supabase status gave no API_URL, key or MAILPIT_URL" >&2
   exit 1
 fi
-export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL
+PSQL="docker exec -i supabase_db_$project psql -U postgres -d postgres"
+export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL
 
 # Auth reads the mail template from Kong as it starts, and the CLI starts it before Kong listens: then it sends Supabase's
 # own mail until it looks again. Started now, it finds the template.
@@ -116,7 +117,7 @@ done
 echo "the stack started in ${SECONDS}s"
 if [ "${KEEP:-}" = 1 ]; then
   echo "To run the test by hand:"
-  for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL; do echo "  export $name='${!name}'"; done
+  for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL; do echo "  export $name='${!name}'"; done
   echo "  node web/tests/flows.mjs chromium"
 fi
 

@@ -4,6 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
+<meta name="format-detection" content="telephone=no">
 <meta name="color-scheme" content="light dark">
 <title>{{ if $zh }}登入 Botdle{{ else }}Sign in to Botdle{{ end }}</title>
 </head>
@@ -21,15 +22,17 @@
     <td style="padding-left:12px;font-size:20px;font-weight:bold">Botdle</td>
   </tr></table>
 </td></tr>
-<tr><td style="padding:24px 16px 0">{{ if $zh }}按下面的按鈕，就會登入 Botdle：你和 bot 一起用的聊天室。{{ else }}Press the button to sign in to Botdle, the chat room for you and your bots.{{ end }}</td></tr>
-<tr><td style="padding:24px 16px 0">
+<tr><td style="padding:24px 16px 0">{{ if $zh }}登入 Botdle，你和 bot 一起用的聊天室。<br>驗證碼：{{ else }}Sign in to Botdle, the chat room for you and your bots.<br>Your code:{{ end }}</td></tr>
+<tr><td style="padding:8px 16px 0;font-size:32px;font-weight:bold;line-height:40px;letter-spacing:4px">{{ .Token }}</td></tr>
+<tr><td style="padding:16px 16px 0">{{ if $zh }}或在這台裝置的瀏覽器登入：{{ else }}Or sign in with the browser on this device:{{ end }}</td></tr>
+<tr><td style="padding:8px 16px 0">
   <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-    <td width="260" height="48" align="center" valign="middle" bgcolor="#3A4FE0" style="border-radius:10px"><a href="{{ .ConfirmationURL }}" style="display:block;color:#FFFFFF;font-weight:bold;line-height:48px;text-decoration:none">{{ if $zh }}登入 Botdle{{ else }}Sign in to Botdle{{ end }}</a></td>
+    <td width="260" height="48" align="center" valign="middle" bgcolor="#3A4FE0" style="border-radius:10px"><a href="{{ .RedirectTo }}#token_hash={{ .TokenHash }}" style="display:block;color:#FFFFFF;font-weight:bold;line-height:48px;text-decoration:none">{{ if $zh }}登入 Botdle{{ else }}Sign in to Botdle{{ end }}</a></td>
   </tr></table>
 </td></tr>
-<tr><td style="padding:16px 16px 0">{{ if $zh }}1 小時內有效，只能用一次。{{ else }}It works once, within 1 hour.{{ end }}</td></tr>
-<tr><td style="padding:24px 16px 0;font-size:13px;line-height:20px">{{ if $zh }}按鈕不能按，或要貼到 iPhone 的 app？複製這個連結：{{ else }}Button not working, or pasting into the iPhone app? Copy this link:{{ end }}</td></tr>
-<tr><td style="padding:4px 16px 0;font-size:13px;line-height:20px;word-break:break-all;word-wrap:break-word"><a href="{{ .ConfirmationURL }}">{{ .ConfirmationURL }}</a></td></tr>
+<tr><td style="padding:16px 16px 0">{{ if $zh }}1 小時內有效，用其中一個就好。別把驗證碼告訴任何人。{{ else }}Use either one, within 1 hour. Don't tell anyone the code.{{ end }}</td></tr>
+<tr><td style="padding:24px 16px 0;font-size:13px;line-height:20px">{{ if $zh }}按鈕不能按？複製這個連結，用瀏覽器打開：{{ else }}Button not working? Copy this link and open it in a browser:{{ end }}</td></tr>
+<tr><td style="padding:4px 16px 0;font-size:13px;line-height:20px;word-break:break-all;word-wrap:break-word"><a href="{{ .RedirectTo }}#token_hash={{ .TokenHash }}">{{ .RedirectTo }}#token_hash={{ .TokenHash }}</a></td></tr>
 <tr><td style="padding:24px 16px;font-size:13px;line-height:20px">{{ if $zh }}不是你要登入的？不用理這封信。{{ else }}Didn't ask for this? Ignore this email.{{ end }}</td></tr>
 </table>
 </body>

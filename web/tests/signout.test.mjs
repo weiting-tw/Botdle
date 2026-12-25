@@ -142,11 +142,18 @@ for (const [way, go] of [
 
 {
   const T = await busyAlice(); T.$("signout").click(); await wait();
-  const pages = T.pages, paste = async () => { T.$("login-link").value = "https://x.supabase.co/auth/v1/verify?token=abc"; T.$("login-paste").dispatchEvent(new T.w.Event("submit", { cancelable: true })); await wait(); };
+  const pages = T.pages, paste = async () => { T.$("login-digits").value = "https://x.supabase.co/auth/v1/verify?token=abc"; T.$("login-code").dispatchEvent(new T.w.Event("submit", { cancelable: true })); await wait(); };
   T.badLink = true; await paste();
-  check("a pasted sign-in link that was used: it says so, and the page stays", T.pages === pages && /used|expired/.test(T.$("login-paste-msg").textContent), `${T.pages} ${T.$("login-paste-msg").textContent}`);
+  check("a pasted sign-in link that was used: it says so, and the page stays", T.pages === pages && /no longer works/.test(T.$("login-code-msg").textContent), `${T.pages} ${T.$("login-code-msg").textContent}`);
   T.badLink = false; await paste();
   check("one that works signs the next person in, without loading the page again", T.pages === pages && isBobs(T) && !left(T), `${T.pages} ${left(T)}`);
+}
+
+{
+  const T = tab({ session: ALICE, query: "?lang=en#token_hash=bobs" }); await wait();
+  check("the button in a mail, by someone who is signed in already: they stay, are told, and the link is not used", !T.$("app").hidden && !/bobs/.test(T.w.location.href) && /already signed in/.test(T.$("toast").textContent), T.$("toast")?.textContent);
+  T.$("toast").textContent = ""; T.w.location.hash = "token_hash=bobs"; await wait(20);
+  check("the same in the tab they have open", !T.$("app").hidden && !/bobs/.test(T.w.location.href) && /already signed in/.test(T.$("toast").textContent), T.$("toast").textContent);
 }
 
 // ---- answers that come late ----
