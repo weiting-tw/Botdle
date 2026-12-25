@@ -2830,9 +2830,9 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
           if (att && !again) show(true).catch(() => { if (id === viewing) note(t("viewer.image.failed")); });
           else note(t(att ? "file.cannot.image" : "viewer.cannot"));
         } });
-        const arrow = (d, label, icon) => set[at + d] && el("button", { type: "button", class: `icon-btn turn ${icon}`, "aria-label": label, onclick: () => go(d) }, el("span", { class: `i i-${icon}` }));
+        const arrow = (d, label, icon) => set[at + d] && el("button", { type: "button", class: `icon-btn turn ${icon}`, "aria-label": t(label), title: t(label), "data-i18n-label": label, "data-i18n-title": label, onclick: () => go(d) }, el("span", { class: `i i-${icon}` }));
         const stage = el("div", { class: "stage" }, img);
-        box.replaceChildren(...[stage, arrow(-1, t("viewer.prev"), "back"), arrow(1, t("viewer.next"), "next")].filter(Boolean));
+        box.replaceChildren(...[stage, arrow(-1, "viewer.prev", "back"), arrow(1, "viewer.next", "next")].filter(Boolean));
         if (turned) (box.querySelector(`.turn.${turned}`) ?? box.querySelector(".turn"))?.focus?.();
         zoomable(stage, img, go);
       };
@@ -3225,7 +3225,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -5066,7 +5066,6 @@ async function signedIn(session) {
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
-    mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
     S.secretReady = loadSecret(session);
     await openChannel(S.channelId);
   } catch (e) {
