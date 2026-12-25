@@ -1,5 +1,10 @@
 # Botdle 設計規範（Design System v1.3）
 
+> **先讀這段（和下文不同時，以這段為準）**
+> - **現況**以 [design-system-gaps.md](design-system-gaps.md) 為準；下文的狀態（包括第 11 節）是定稿當時的，有些已經過期。
+> - **對比度**以 `web/tests/theme.test.mjs` 為準，它讀 `web/style.css` 的實際值，每個 PR 的 CI 都會跑。`scripts/check_contrast.py` 不是 CI 關卡，只在改規範色碼時手動跑。
+> - 差距表[「要先決定的事」](design-system-gaps.md#要先決定的事)定案前，先不要照規範改那幾項。
+
 > 狀態：完整定稿（可直接放入 repo `docs/design-system.md` 作為單一設計規格來源）
 > 變更摘要（自 v1.2）：補齊 **§9 動態特效、緩動曲線與微互動規範**（按鈕回饋、Modal/Toast 進出、引用高亮淡出、捲動底部漸層提示、骨架屏 shimmer 與無障礙降級），並同步更新第 11 節 MUST 檢查清單。
 > 適用範圍：`web/` 所有畫面（桌面版、手機 360px+、PWA 已安裝模式、淺色／深色／五色主題）
