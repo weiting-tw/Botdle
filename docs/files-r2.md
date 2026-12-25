@@ -66,7 +66,8 @@
 | **MCP 讀附件** | `get_attachment` 直接解開，把圖片或文字放進回答 | `hub_bot_attachment`：bot 要在那個頻道 |
 | **bot 圖示** | 上傳時 `api` 檢查圖片後加密存起來。頁面看到圖示路徑前面有 `r2/`，就向 `api` 要網址，抓一次後留在裝置上 | `icon_files_for_me`，和現在的 Storage 規則是同一個函式（`private.icon_readable`） |
 | **刪除** | 換圖示時馬上刪；附件跟著訊息或頻道刪除後，由定期清理刪 | 只有伺服器能刪 |
-| **定期清理** | 每小時一次，和現在同一個工作。24 小時內沒有掛在訊息上的附件、1 小時內沒有 bot 在用的圖示都會刪，R2 和 Supabase Storage 都清 | Vault 裡的工作金鑰 |
+| **刪除帳號** | [`delete-account.py`](account-deletion.md) 直接刪 Supabase Storage 裡的；R2 裡的交給定期清理，並寫出還有幾個在等 | service role key |
+| **定期清理** | 每小時一次，和現在同一個工作。24 小時內沒有掛在訊息上的附件、1 小時內沒有 bot 在用的圖示都會刪，R2 和 Supabase Storage 都清。工作區刪掉後，它在 R2 的檔案下一次就清，不等 24 小時 | Vault 裡的工作金鑰 |
 | **搜尋** | 只搜尋訊息文字，和檔案放哪裡無關 | 不變 |
 
 ## 5. 原本查 `storage.objects` 的地方改查什麼

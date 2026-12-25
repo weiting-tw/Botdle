@@ -61,6 +61,7 @@ project's migration history.
 | `20261225200000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
 | `20261225205000_workspace_rename` | `hub_rename_workspace`: only a workspace's owner renames it, each change in `audit_log` (`workspace.renamed`). The direct UPDATE policy and grant, which let admins do it without a trace, are gone. `workspaces` in the Realtime publication. Apply it before deploying the `api` function and the web page; a page from before can no longer rename, and says so |
 | `20261225210000_workspace_default_name` | A new workspace is named after its maker, in the language of their page (`hub_own_workspace` and `hub_bootstrap` take `p_lang`), not `My Botdle`. Existing ones keep their names. Apply it before deploying the `api` function, which sends `p_lang`; the one from before keeps working |
+| `20261226010000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, for `service_role` only. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; no function or page needs a deploy |
 | `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 
 ## Functions kept in full
@@ -521,6 +522,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/pair_lockout.sql                # rolled back; wrong pairing codes are counted and then refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_deletion.sql            # rolled back; what goes with an account and what stays
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -588,6 +590,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_workspace_default_name.py  # lang through the owner routes, and calls without it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_account_deletion.py    # scripts/delete-account.py with Auth and Storage; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

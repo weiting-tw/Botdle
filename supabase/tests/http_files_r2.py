@@ -31,6 +31,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from http_account_deletion import run as delete_account
 from http_connect_and_revoke import BASE, KEY, call, check, join, results
 from support.r2_stack import docker, R2Stack
 
@@ -501,6 +502,23 @@ def run(r2):
     st, r = call("POST", f"{API}/owner/members/{member_id}/channels", {"workspace_id": ws, "channel_ids": [gen]}, owner)
     check("out of the channel: no new link, neither to a new file nor to a moved one", st == 200 and links(member, sent, memo) == {}, (st, r))
     check("and no upload link", slot(member, lab, "x.png", "image/png", 9)[0] == 403)
+
+    # ---- an account is deleted ----
+    leaver, leaver_id = person("leaver")
+    left_ws = call("POST", OLD + "/owner/bootstrap", {}, leaver)[1]["workspace"]["id"]
+    left_gen = rest("GET", f"channels?workspace_id=eq.{left_ws}&name=eq.general&select=id", token=leaver)[1][0]["id"]
+    st, theirs = slot(leaver, left_gen, "mine.png", "image/png", len(PIC))
+    put(theirs, PIC)
+    st, r = rest("POST", "messages", {"workspace_id": left_ws, "channel_id": left_gen, "sender_kind": "human", "sender_user_id": leaver_id,
+                                      "body": "mine", "attachments": [theirs["attachment"]]}, leaver)
+    code, out = delete_account(leaver_id)
+    check("before an account is deleted its files in R2 are counted", st == 201 and code == 0 and "1 files" in out and has(k2, theirs), (st, r, out))
+    code, out = delete_account(leaver_id, "--delete", "--workspace", left_ws)
+    check("the operator is told how many are left for the clean-up, not that it is done", code == 0 and "Not finished: 1 files in R2" in out and "Done." not in out, out)
+    st, r = call("POST", API + "/internal/attachments/sweep", {}, key)
+    check("the next clean-up deletes them, and no others", st == 200 and not has(k2, theirs) and noted(theirs) == "0" and has(k2, sent), (st, r))
+    code, out = delete_account(leaver_id, "--delete")
+    check("then it is done", code == 0 and "Done." in out and "Not finished" not in out, out)
 
     # ---- the way back ----
     check("files can't be moved back while new ones still go to R2", "file_key_stop" in fails("select private.files_move('supabase')"))

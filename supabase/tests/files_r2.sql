@@ -72,7 +72,7 @@ select pg_temp.want('two workspaces have two keys, neither the one in Vault', (s
 
 -- ---- who can reach them ----------------------------------------------------
 select pg_temp.want(format('%s can''t read %s', r, t), pg_temp.run(r, 'owner', 'select count(*) from private.' || t), '42501')
-  from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['file_keys', 'files', 'files_problems']) t;
+  from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['file_keys', 'files', 'files_problems', 'files_encrypted']) t;
 select pg_temp.want('who may run ' || f.name, (select string_agg(r, ',' order by r) from unnest(array['anon', 'authenticated', 'service_role']) r where has_function_privilege(r, f.oid, 'execute')), f.who)
   from (select p.oid, n.nspname || '.' || p.proname as name,
           case when p.proname in ('icon_files_for_me') then 'authenticated' when p.proname = 'icon_place' then 'authenticated,service_role'
@@ -94,6 +94,23 @@ select pg_temp.want('and is not taken again', pg_temp.hub(format('select public.
 select pg_temp.want('a file from before the key can still be named', pg_temp.say(pg_temp.v('before')), 'ok');
 select pg_temp.in_storage(pg_temp.v('late'));
 select pg_temp.want('one stored in the clear since then can''t', pg_temp.say(pg_temp.v('late')), 'P0002');
+
+-- ---- a file in the clear, whatever happens to the keys ---------------------
+-- Encrypted since an hour ago; one file from before that, one from after.
+update private.files_encrypted set since = now() - interval '1 hour' where until is null;
+insert into v values ('earlier', pg_temp.path()), ('clear', pg_temp.path());
+select pg_temp.in_storage(pg_temp.v('earlier'), now() - interval '2 hours'), pg_temp.in_storage(pg_temp.v('clear'), now() - interval '30 minutes');
+select private.file_key_use(pg_temp.v('k2')::uuid);
+select pg_temp.want('another key: one in the clear still can''t be named', pg_temp.say(pg_temp.v('clear')), 'P0002');
+select pg_temp.want('one from before can', pg_temp.say(pg_temp.v('earlier')), 'ok');
+select private.file_key_stop();
+select pg_temp.want('no key: the same', pg_temp.say(pg_temp.v('clear')) || pg_temp.say(pg_temp.v('earlier')), 'P0002ok');
+insert into v values ('between', pg_temp.path());
+update private.files_encrypted set since = least(since, now() - interval '1 hour'), until = now() - interval '20 minutes';
+select pg_temp.in_storage(pg_temp.v('between'), now() - interval '10 minutes');
+select private.file_key_use(pg_temp.v('k1')::uuid);
+select pg_temp.want('a key again: the same', pg_temp.say(pg_temp.v('clear')) || pg_temp.say(pg_temp.v('earlier')), 'P0002ok');
+select pg_temp.want('one from while there was no key can', pg_temp.say(pg_temp.v('between')), 'ok');
 
 -- ---- the key is wrong or gone ----------------------------------------------
 select vault.update_secret(secret_id, repeat('0', 64)) from private.file_keys where id = pg_temp.v('k1')::uuid;

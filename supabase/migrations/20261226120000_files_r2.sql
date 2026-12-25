@@ -27,13 +27,21 @@ create table private.file_keys (
   fingerprint text not null check (fingerprint ~ '^[0-9a-f]{16}$'),
   -- New files are encrypted with the active key. The others only decrypt.
   active boolean not null default false,
-  -- Since when: no file stored in the clear after that is taken.
-  used_at timestamptz,
   created_at timestamptz not null default now()
 );
 create unique index file_keys_one_active_idx on private.file_keys (active) where active;
 alter table private.file_keys enable row level security;
 revoke all on private.file_keys from public, anon, authenticated, service_role;
+
+-- When new files were encrypted, whichever key was in use: until is null while they are. No file that was
+-- stored in the clear in such a time is taken.
+create table private.files_encrypted (
+  since timestamptz not null default now(),
+  until timestamptz check (until >= since)
+);
+create unique index files_encrypted_one_open_idx on private.files_encrypted ((true)) where until is null;
+alter table private.files_encrypted enable row level security;
+revoke all on private.files_encrypted from public, anon, authenticated, service_role;
 
 create table private.files (
   bucket text not null check (bucket in ('attachments', 'bot-icons')),
@@ -116,8 +124,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 2. Is the file there
 -- ---------------------------------------------------------------------------
--- One row with type and size, or none. While a key is in use, a file that was put in
--- Supabase Storage since then does not count: nothing in the clear is taken any more.
+-- One row with type and size, or none. A file that was put in Supabase Storage while new files
+-- were encrypted does not count.
 create function private.file_stored(p_bucket text, p_path text)
 returns table (mime text, size bigint)
 language sql
@@ -130,7 +138,7 @@ as $$
   union all
   (select o.metadata->>'mimetype', (o.metadata->>'size')::bigint from storage.objects o
     where o.bucket_id = p_bucket and o.name = p_path
-      and not exists (select 1 from private.file_keys k where k.active and o.created_at >= k.used_at))
+      and not exists (select 1 from private.files_encrypted e where o.created_at >= e.since and (e.until is null or o.created_at < e.until)))
   limit 1;
 $$;
 
@@ -385,6 +393,8 @@ begin
           and not exists (select 1 from private.bot_icons i join public.agents a on a.id = i.agent_id
                           where i.path = f.path and a.deleted_at is null)
         end
+        -- Of a workspace that was deleted: at once.
+        or not exists (select 1 from public.workspaces w where w.id::text = split_part(f.path, '/', 1))
       order by f.created_at
       limit 500
     ) o);
@@ -628,7 +638,9 @@ as $$
 begin
   perform private.file_key_of(p_key, '');
   update private.file_keys set active = false where active and id <> p_key;
-  update private.file_keys set active = true, used_at = now() where id = p_key and not active;
+  update private.file_keys set active = true where id = p_key and not active;
+  -- Another key does not start this anew.
+  insert into private.files_encrypted (since) select now() where not exists (select 1 from private.files_encrypted where until is null);
 end;
 $$;
 
@@ -640,6 +652,7 @@ security definer
 set search_path = ''
 as $$
   update private.file_keys set active = false where active;
+  update private.files_encrypted set until = now() where until is null;
 $$;
 
 -- After a restore into a project whose Vault can't read the old secret: save the
@@ -775,3 +788,81 @@ grant execute on function public.hub_file_new(text, text, text, bigint), public.
   public.hub_file_moved(text, text, uuid, text, text, text), public.hub_file_move_end(text, text, uuid, text) to service_role;
 revoke all on function public.icon_files_for_me(text[]) from service_role;
 grant execute on function public.icon_files_for_me(text[]) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 7. Deleting an account (20261226010000_account_deletion)
+-- ---------------------------------------------------------------------------
+-- As before, but files in R2 are counted too. The hourly clean-up deletes those; files_waiting
+-- says how many are left for it.
+create or replace function public.hub_delete_account_look(p_email text default null, p_user_id uuid default null)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  u uuid;
+  d private.account_deletions;
+begin
+  if (p_email is null) = (p_user_id is null) then
+    raise exception 'an address or an id' using errcode = '22023';
+  end if;
+  select a.id into u from auth.users a
+   where a.id = p_user_id or (p_email <> '' and lower(a.email) = lower(p_email));
+  select * into d from private.account_deletions x where x.user_id = coalesce(u, p_user_id);
+  if u is null and d.user_id is null then
+    raise exception 'no such account' using errcode = 'P0002';
+  end if;
+  return jsonb_build_object(
+    'user_id', coalesce(u, p_user_id),
+    'email', (select a.email from auth.users a where a.id = u),
+    'exists', u is not null,
+    'state', d.state,
+    'e2e', private.used_e2e(u),
+    'owns', (select coalesce(jsonb_agg(jsonb_build_object(
+               'id', w.id, 'name', w.name,
+               'others', (select count(*) from public.workspace_members m where m.workspace_id = w.id and m.user_id <> u),
+               'messages', (select count(*) from public.messages m where m.workspace_id = w.id),
+               'files', (select count(*) from (
+                  select o.name from storage.objects o where o.bucket_id = 'attachments' and o.name like w.id || '/%'
+                  union
+                  select f.path from private.files f
+                   where f.bucket = 'attachments' and f.path like w.id || '/%' and f.stored_at is not null) x))
+               order by w.created_at), '[]') from public.workspaces w where w.owner_id = u),
+    'member_of', (select coalesce(jsonb_agg(jsonb_build_object(
+               'id', w.id, 'name', w.name,
+               'bots', (select count(*) from public.connectors c
+                         where c.workspace_id = w.id and c.paired_by = u and c.status <> 'revoked'))
+               order by m.created_at), '[]')
+             from public.workspace_members m join public.workspaces w on w.id = m.workspace_id
+            where m.user_id = u and w.owner_id <> u),
+    'messages_kept', (select count(*) from public.messages m join public.workspaces w on w.id = m.workspace_id
+                       where m.sender_user_id = u and w.owner_id <> u));
+end;
+$$;
+
+create or replace function public.hub_delete_account_done(p_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  d private.account_deletions;
+begin
+  select * into d from private.account_deletions x where x.user_id = p_user_id for update;
+  if d.user_id is null then
+    raise exception 'this account is not being deleted' using errcode = 'P0002';
+  elsif exists (select 1 from auth.users u where u.id = p_user_id) then
+    raise exception 'account_left: the account still exists' using errcode = '55000';
+  elsif public.hub_delete_account_files(p_user_id) is not null then
+    raise exception 'files_left: files of its workspaces are still there' using errcode = '55000';
+  end if;
+  update private.account_deletions x set state = 'done', done_at = coalesce(x.done_at, now())
+   where x.user_id = p_user_id returning * into d;
+  return jsonb_build_object('user_id', d.user_id, 'state', d.state, 'done_at', d.done_at,
+    'files_waiting', (select count(*) from unnest(d.workspace_ids) w (id) join private.files f on f.path like w.id || '/%'
+                       where not exists (select 1 from public.workspaces x where x.id = w.id)));
+end;
+$$;
