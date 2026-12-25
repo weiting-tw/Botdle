@@ -46,11 +46,13 @@ const T = {
   ],
   message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
 };
-const inserts = [], searches = [], selected = [];
+const inserts = [], searches = [], selected = [], askedFor = []; // askedFor: ids of messages that were read one by one
 let refuse = null, delays = [], signedOut = 0;
+let reads = null, answersOnly = false; // what the next reads of messages wait for, or fail with; only of those that others answer
 function from(t) {
   let test = [], sort = null, max = Infinity;
   const q = { then: async (ok, no) => {
+    if (t === "messages" && reads && (q.asked || !answersOnly)) try { await reads; } catch (error) { return Promise.resolve({ data: null, error }).then(ok, no); }
     let rows = structuredClone(T[t]).filter((r) => test.every((f) => f(r)));
     if (sort) rows.sort((a, b) => (a[sort[0]] < b[sort[0]] ? -1 : a[sort[0]] > b[sort[0]] ? 1 : 0) * (sort[1] ? 1 : -1));
     return Promise.resolve({ data: rows.slice(0, max), error: null }).then(ok, no);
@@ -59,7 +61,7 @@ function from(t) {
   q.select = (columns) => { if (t === "messages") selected.push(columns); return q; };
   q.eq = (k, v) => { test.push(has(k, (x) => x === v)); return q; };
   q.neq = (k, v) => { test.push(has(k, (x) => x !== v)); return q; };
-  q.in = (k, v) => { test.push(has(k, (x) => v.includes(x))); return q; };
+  q.in = (k, v) => { if (t === "messages") { askedFor.push(...v); q.asked = true; } test.push(has(k, (x) => v.includes(x))); return q; };
   q.gte = (k, v) => { test.push(has(k, (x) => x >= v)); return q; };
   q.gt = (k, v) => { test.push(has(k, (x) => x > v)); return q; };
   q.lte = (k, v) => { test.push(has(k, (x) => x <= v)); return q; };
@@ -96,8 +98,8 @@ fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
 fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+fs.writeFileSync(path.join(tmp, "app.mjs"), `${src}\nexport { S, renderAll, loadChannel };\n`);
+const app = await import(path.join(tmp, "app.mjs"));
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
 
@@ -157,12 +159,123 @@ check("a person's reply shows what it answers", quote("q3")?.textContent.include
 check("a bot's answer right under the question shows no quote", !quote("r1"));
 check("one further down does", quote("r2")?.textContent.includes("什麼時候上線"), li("r2").textContent);
 check("a message that is no longer loaded is quoted too", quote("q2")?.textContent.includes("部署計畫"), li("q2").textContent);
+const fold = (id) => quote(id).querySelector(".quote-fold");
+const jump = (id) => { if (!quote(id).querySelector(".quote-go")) fold(id).click(); quote(id).querySelector(".quote-go").click(); };
+const reread = async () => { w.dispatchEvent(new w.Event("online")); await wait(500); };
+const LONG = `第一行 **粗體** ${"很長的內容 ".repeat(100)}\n第二行 ${EVIL} 結尾`;
+const fixed = structuredClone(T.messages);
+T.messages.push(bot("long", "a2", LONG, 1), human("files", "", 1, { attachments: [{ path: "ws1/x.zip", name: "x.zip", mime: "application/octet-stream", size: 9 }] }),
+  human("mine", "看這段", 0, { reply_to_id: "long" }), human("to-files", "收到", 0, { reply_to_id: "files" }), human("to-lost", "那個呢", 0, { reply_to_id: "lost" }));
+await reread();
+const when = (id) => quote(id).querySelector(".when").textContent;
+check("a quote says who and when: only the time of today, the day too of another day", quote("mine").textContent.includes("@muse") && when("mine") === li("long").querySelector(".msg-head .when").textContent && /^\d+\/\d+ .*\d:\d\d$/.test(when("q2")), `${when("mine")} | ${when("q2")}`);
+check("folded: words without marks, the page cuts them after two lines, and nothing to go to yet", quote("mine").querySelector(".quote-gist").textContent.startsWith("第一行 粗體 很長") && !quote("mine").querySelector(".quote-all, .quote-go") && fold("mine").getAttribute("aria-expanded") === "false", quote("mine").textContent);
+check("a message without words is quoted by its files", quote("to-files").querySelector(".quote-gist").textContent === "x.zip", quote("to-files").textContent);
 scrolledTo.length = 0;
-quote("r2").click(); await wait(50);
-check("tapping a quote goes to that message and marks it", scrolledTo.at(-1) === "q1" && li("q1").classList.contains("found") && $("old-note").hidden, scrolledTo.join());
+fold("mine").focus(); fold("mine").click();
+const all = () => quote("mine").querySelector(".quote-all");
+check("a tap opens all of it in place, and goes nowhere", fold("mine").getAttribute("aria-expanded") === "true" && all().textContent.endsWith("結尾") && all().textContent.includes("\n第二行") && !scrolledTo.length && !quote("mine").querySelector(".quote-gist"), quote("mine").textContent.slice(-80));
+check("only ever text, also when open", all().textContent.includes(EVIL) && !all().children.length);
+check("by keyboard: buttons, none in another, the focus stays, and the long text can be scrolled", w.document.activeElement === fold("mine") && !quote("mine").querySelector("button button") && [...quote("mine").querySelectorAll("button")].length === 2 && all().tabIndex === 0 && !all().closest("button"));
+fold("r2").click();
+check("a short one opens too, with the way to the original", quote("r2").querySelector(".quote-go")?.textContent === "跳到原訊息");
+all().scrollTop = 90;
+const row = li("mine");
+await reread();
+check("open stays open when the page is read again, the row untouched", li("mine") === row && fold("mine").getAttribute("aria-expanded") === "true");
+T.messages.find((m) => m.id === "mine").body = "看這段，改過"; T.messages.push(human("later", "新的", 0));
+await reread();
+check("and in a row that is drawn anew, at the line that was read", li("later") && li("mine") !== row && all()?.scrollTop === 90, all()?.scrollTop);
+fold("mine").click();
+check("a second tap folds it, the focus stays", !all() && fold("mine").getAttribute("aria-expanded") === "false" && w.document.activeElement === fold("mine"));
+fold("mine").click(); all().click();
+check("a tap on the text folds it as well", !all());
+fold("mine").click(); await go("dev"); await go("general");
+check("another channel, and back: folded again", !all() && !quote("r2").querySelector(".quote-go"));
+
+check("an original that is not there: said so, nothing to press", quote("to-lost")?.textContent === "原訊息已刪除或看不到了" && !quote("to-lost").querySelector("button") && li("to-lost").classList.contains("quoted"), quote("to-lost")?.textContent);
+askedFor.length = 0;
+await reread(); await reread();
+check("and not asked for again at every read", !askedFor.includes("lost"), askedFor.join());
+const known = app.S.quoted;
+app.S.quoted = new Map(); app.renderAll();
+check("not read yet is not called deleted", !quote("to-lost") && !quote("q2"));
+app.S.quoted = known; app.renderAll();
+{
+  T.messages.push(human("to-lost-2", "還有這個", 0, { reply_to_id: "lost-2" }));
+  let release; const gate = new Promise((r) => { release = r; });
+  reads = gate; answersOnly = true; // the messages come, those they answer are on the way
+  const pending = app.loadChannel(); await wait(20); app.S.quoted = new Map(); // another read was faster
+  reads = null; answersOnly = false; release(); await pending; app.renderAll();
+  check("nor is one that was known when another read comes in between", askedFor.includes("lost-2") && quote("to-lost-2")?.classList.contains("gone") && quote("q2")?.textContent.includes("部署計畫"), quote("q2")?.textContent);
+}
+
+reply("long"); type("body", "@muse 送出中"); await submit();
+const sent = inserts.at(-1), out = `out-${sent.idempotency_key}`;
+check("a message on its way has the same card", quote(out)?.querySelector(".quote-gist")?.textContent.startsWith("第一行") && fold(out).getAttribute("aria-expanded") === "false", li(out)?.textContent);
+fold(out).click();
+check("which opens", quote(out).querySelector(".quote-all").textContent.endsWith("結尾") && !!quote(out).querySelector(".quote-go"));
+T.messages.push(human("sent", sent.body, 0, { reply_to_id: "long", idempotency_key: sent.idempotency_key }));
+await reread();
+check("and stays open once it is there", !li(out) && fold("sent").getAttribute("aria-expanded") === "true");
+
+// ---- the mark ----
+const clock = Date.now; let ahead = 0; Date.now = () => clock() + ahead;
+const act = (kind, on = $("messages")) => on.dispatchEvent(new w.Event(kind, { bubbles: true }));
+const lit = () => [...$("messages").querySelectorAll(".found")].map((x) => x.dataset.id).join();
+jump("r2"); await wait(50);
+act("wheel"); act("pointerdown"); act("keydown");
+check("the mark stays for some seconds, whatever is done", lit() === "q1", lit());
+ahead += 60000; act("scroll"); app.renderAll(); await reread();
+check("then until the person does something: the page's own scrolling and drawing don't count", lit() === "q1", lit());
+act("pointerdown", li("q1").querySelector(".text"));
+check("nor does pressing the message itself", lit() === "q1", lit());
+w.document.dispatchEvent(new w.Event("visibilitychange")); act("wheel");
+check("back from another tab it is seen for some seconds first", lit() === "q1", lit());
+for (const [kind, on] of [["wheel"], ["touchmove", li("q1").querySelector(".text")], ["pointerdown"], ["keydown", $("body")]]) {
+  jump("r2"); await wait(20); ahead += 3100;
+  const marked = li("q1"), before = lit(); act(kind, on?.isConnected === false ? marked.querySelector(".text") : on);
+  const after = lit(); app.renderAll();
+  check(`${kind} ends it, on the very row, and drawing again doesn't bring it back`, before === "q1" && after === "" && lit() === "" && li("q1") === marked, `${before} | ${after} | ${lit()}`);
+}
+jump("r2"); jump("mine"); await wait(50);
+check("two in a row: only the last is marked", lit() === "long", lit());
+{
+  ahead += 3100;
+  let release; reads = new Promise((r) => { release = r; }); jump("q2"); await wait(20);
+  act("wheel"); reads = null; release(); await wait(300);
+  check("what is done while it is being read doesn't end it", lit() === "old-plan", lit());
+  $("old-latest").click(); await wait(400);
+  reads = new Promise((r) => { release = r; }); $("toast").hidden = true; jump("q2"); await wait(20);
+  $("to-latest").click(); reads = null; release(); await wait(400);
+  check("going to the latest meanwhile wins, without a word", li("q1") && !li("old-plan") && $("toast").hidden && lit() === "", `${lit()} ${$("toast").textContent}`);
+}
+reads = Promise.reject(new Error("Failed to fetch")); reads.catch(() => {}); jump("q2"); await wait(100); reads = null;
+check("a jump that fails says so", !$("toast").hidden && $("toast").textContent.includes("連不到") && lit() === "", $("toast").textContent);
+await reread();
+check("and the next read stays where the person is", li("q1") && !li("old-plan") && $("old-note").hidden);
+const plan = T.messages.splice(T.messages.findIndex((m) => m.id === "old-plan"), 1)[0]; $("toast").hidden = true;
+jump("q2"); await wait(400);
+check("a message that is gone by now: that is said too", !$("toast").hidden && $("toast").textContent === "原訊息已刪除或看不到了" && lit() === "", $("toast").textContent);
+Date.now = clock; T.messages = fixed; await go("dev"); await go("general");
+
+// Heights and colours need a browser; the rules they come from are here.
+const css = fs.readFileSync(dir + "style.css", "utf8"), rule = (s) => css.split("\n").find((l) => l.startsWith(`${s} {`)) ?? "";
+const colour = (s, name) => { const v = new RegExp(`[; {]${name}: ([^;]+);`).exec(s)?.[1] ?? ""; return /^var\((--[\w-]+)\)$/.test(v) ? new RegExp(`${v.slice(4, -1)}: (#\\w+)`).exec(css)[1] : v; };
+const light = (hex) => { const h = hex.length === 4 ? hex.replace(/\w/g, "$&$&") : hex; return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((n, c, i) => n + c * [.2126, .7152, .0722][i], 0); };
+const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+const card = colour(rule(".quote"), "background");
+check("the card has a colour of its own, and its words 4.5:1 on it", ![colour(rule("body"), "background"), colour(rule(".msg.me > .text"), "background"), colour(rule(".msg:not(.me) > .text"), "background")].includes(card)
+  && [colour(rule(".quote"), "color"), colour(rule(".quote-all"), "color"), colour(rule(".quote .quote-go"), "color")].every((c) => contrast(c, card) >= 4.5), card);
+check("folded it is two lines, open it is only so high and scrolls", /-webkit-line-clamp: 2;/.test(rule(".quote-gist")) && /max-height: /.test(rule(".quote-all")) && /overflow-y: auto/.test(rule(".quote-all")));
+check("the mark fades", /transition: outline-color/.test(rule(".msg > :is(.text, .card, .attachments)")));
+
+scrolledTo.length = 0;
+jump("r2"); await wait(50);
+check("the button in a quote goes to that message and marks it", scrolledTo.at(-1) === "q1" && li("q1").classList.contains("found") && $("old-note").hidden, scrolledTo.join());
 check("before: the old message is not on the page", !li("old-plan"));
-quote("q2").click(); await wait(400);
-check("tapping the quote of an old message loads it with what followed", li("old-plan")?.classList.contains("found") && li("fill-0") && !li("q1") && scrolledTo.at(-1) === "old-plan", scrolledTo.join());
+jump("q2"); await wait(400);
+check("going there from the quote of an old message loads it with what followed", li("old-plan")?.classList.contains("found") && li("fill-0") && !li("q1") && scrolledTo.at(-1) === "old-plan", scrolledTo.join());
 check("and says that these are older messages", !$("old-note").hidden && !$("to-latest").hidden);
 $("old-latest").click(); await wait(400);
 check("back to the latest", li("q1") && !li("old-plan") && $("old-note").hidden);
@@ -206,6 +319,8 @@ await find("dev 這邊");
 reply("r1");
 found()[0].click(); await wait(400);
 check("tapping a hit opens its channel at the message", !$("search-sheet").open && $("channel-title").textContent === "# dev" && li("dev-1")?.classList.contains("found"), $("channel-title").textContent);
+Date.now = () => clock() + 3100; act("keydown", $("body")); Date.now = clock;
+check("and that mark ends the same way", lit() === "", lit());
 check("a reply begun in the other channel is dropped, its @ too", $("reply-to").hidden && !$("body").value.includes("@orca"), $("body").value);
 
 // ---- @all ----

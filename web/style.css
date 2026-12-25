@@ -351,11 +351,22 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #emoji-pick[hidden] { display: none; }
 #emoji-pick button { flex: 0 1 42px; min-width: 0; height: 42px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 23px; line-height: 1; }
 #emoji-pick button:hover { background: var(--mist); } #emoji-pick button[aria-pressed="true"] { background: var(--accent-soft); }
-@media (max-width: 760px) { .react-btn, .reaction { min-height: 36px; font-size: 14px; } .react-btn { min-width: 40px; } }
-.quote { justify-self: start; display: block; max-width: 100%; min-height: 0; margin: 4px 0; padding: 5px 12px; border: 0; border-left: 3px solid var(--edge); border-radius: 4px 10px 10px 4px; background: none; color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.45; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quote b { color: var(--text); font-weight: 600; }
+@media (pointer: coarse), (max-width: 760px) { :is(.reply-btn, .react-btn, .reaction) { min-height: 36px; font-size: 14px; } .react-btn { min-width: 40px; } }
+/* Its own colour, warmer than the page, both kinds of bubbles and the bots' frames. */
+.quote { justify-self: start; width: fit-content; max-width: min(100%, 560px); margin: 4px 0; border-left: 3px solid #b5a88c; border-radius: 4px 12px 12px 4px; background: #f5f0e4; color: var(--muted); font-size: 14px; line-height: 1.45; overflow: hidden; }
+.quote.gone { padding: 8px 12px; }
+.quote button { display: block; width: 100%; border: 0; border-radius: 0; background: none; font-size: inherit; line-height: inherit; text-align: left; }
+.quote button:hover { background: #ede6d6; } .quote button:focus-visible, .quote-all:focus-visible { outline-offset: -3px; }
+.quote-fold { padding: 7px 12px 8px; color: inherit; font-weight: 400; }
+.quote-head { display: flex; align-items: center; gap: 8px; } .quote-head b { min-width: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.quote-head .when { flex: none; } .quote-head .i { width: 18px; height: 18px; margin-left: auto; } .quote.open .quote-head .i { rotate: 180deg; }
+.quote-gist { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.quote-all { max-height: min(240px, 40vh); overflow-y: auto; padding: 0 12px 8px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+.quote .quote-go { padding: 0 12px; border-top: 1px solid #e3dac5; color: var(--accent-press); }
 .msg.me > .quote { max-width: min(86%, 560px); }
-.msg.found > .text, .msg.found > .card, .msg.found > .attachments { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* It comes at once and fades. No width without it: forced colours would show a transparent one. */
+.msg > :is(.text, .card, .attachments) { outline: 0 solid transparent; outline-offset: 2px; transition: outline-color .6s, outline-width 0s .6s; }
+.msg.found > :is(.text, .card, .attachments) { outline: 3px solid var(--accent); }
 .msg.found > .text { position: relative; z-index: 2; } /* its line stays above the cover of .msg.cont */
 #messages .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); padding: 24px 8px; }
 #messages .empty .face { --s: 84px; margin-bottom: 8px; }
@@ -379,8 +390,19 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .guide-page li.now { background: var(--mist); color: var(--text); }
 .guide-page .num { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 99px; background: var(--chip); font-size: 14px; font-weight: 650; }
 .guide-page .now .num { background: var(--accent); color: #fff; } .guide-page .done .num { background: var(--ok-soft); color: var(--ok); } .guide-page .num .i { width: 16px; height: 16px; }
-/* The keyboard is open: the conversation needs the room. */
-@media (max-height: 520px) { #channel:not(.welcome) .guide-now { display: none; } #channel:not(.welcome) #guide { padding-bottom: 6px; } #channel.welcome :is(.guide-page > .face, .guide-page > .muted) { display: none; } }
+/* On a phone the strip is one line. The button lies over the title, up to the ✕, and unfolds the rest. */
+.guide-fold, .guide-wait { display: none; }
+@media (max-width: 760px) {
+  #channel:not(.welcome) #guide { padding: 4px 4px 4px 16px; }
+  .guide-head { position: relative; } .guide-head b { padding-right: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .guide-head .guide-fold { position: absolute; inset: 0 44px 0 0; display: flex; align-items: center; justify-content: flex-end; padding: 0 6px 0 0; border: 0; background: none; }
+  .guide-fold .i { transition: transform .15s ease; } .guide-fold[aria-expanded="true"] .i { transform: rotate(180deg); }
+  #guide:not(.open) .guide-now { display: none; } #guide:not(.open) .guide-wait { display: block; flex: none; } #guide .guide-wait::before { margin: 0; }
+  .guide-now { gap: 6px; padding: 0 12px 8px 0; }
+}
+/* The keyboard is open: the conversation needs the room. On a phone it is folded already, unless someone asked for it. */
+@media (max-height: 520px) and (min-width: 761px) { #channel:not(.welcome) .guide-now { display: none; } #channel:not(.welcome) #guide { padding-bottom: 6px; } }
+@media (max-height: 520px) { #channel.welcome :is(.guide-page > .face, .guide-page > .muted) { display: none; } }
 
 /* Beside the bots, not over the messages. */
 #to-latest { flex: none; display: grid; place-items: center; width: 44px; margin-bottom: 4px; padding: 0; border-radius: 99px; color: var(--accent); }
@@ -630,8 +652,12 @@ label.duty-line { display: grid; gap: 6px; }
 #sidebar :is(#audit-open, .side-tool) { color: #dcddec; } #audit-open .i { width: 18px; height: 18px; flex: none; }
 /* The rows above the account line up with it: their icons under the faces, their words under the names. */
 #sidebar :is(#audit-open, .install, .side-tool) { gap: 12px; font-weight: 450; } #sidebar :is(#audit-open, .install, .side-tool) .i { margin: 0 9px; }
+#more-fold { flex: none; width: auto; margin: 4px 10px 0; } #sidebar #more-fold { color: var(--on-ink-2); }
+#more { flex: none; display: flex; flex-direction: column; } /* a press anywhere in their rows */
 #audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
-#audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+#audit-filter-box { margin: 8px 0; } #audit-filter-box > summary { min-height: 44px; padding: 10px 0; line-height: 24px; font-weight: 600; cursor: pointer; }
+#audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 12px; }
+@media (max-width: 760px) { #audit-filters { grid-template-columns: minmax(0, 1fr); } }
 #audit-list { list-style: none; margin: 0; padding: 0; } #audit-list > li { padding: 12px 0; border-top: 1px solid var(--line); }
 .audit-what { margin: 2px 0 0; overflow-wrap: anywhere; } #audit-list summary { padding: 4px 0; font-size: 13px; color: var(--muted); }
 #audit-list pre { margin: 4px 0 0; padding: 12px; border-radius: 12px; background: var(--mist); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -768,7 +794,6 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 @media (max-width: 760px) {
   body { font-size: 16px; }
   .help, .small, .notice-line, .chain, .day { font-size: 14px; }
-  .reply-btn { min-height: 36px; font-size: 14px; }
   #login-art .bot:nth-child(1), #login-art .bot:nth-child(5) { display: none; }
   #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: 0 1 44%; }
   #channels button { min-height: 48px; }
@@ -786,6 +811,36 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   .sheet-head { padding-left: 20px; } .sheet-body { padding-inline: 20px; }
 }
 @keyframes rise { from { transform: translateY(40px); opacity: .4; } }
+
+/* ---- fingers ----
+   What can be pressed takes 44 by 44, and stays as small as it looks: ::before is the rest of it, unseen. How far it
+   goes is what lies free around it, so that no two meet; where that is too little there is a bit more room.
+   web/tests/browser.mjs measures it on a phone. */
+@media (pointer: coarse), (max-width: 760px) {
+  :is(.small-btn, .btn, .reply-btn, .react-btn, .reaction, .fold-btn, summary), #plan-line button { position: relative; }
+  :is(.small-btn, .btn, .reply-btn, .react-btn, .reaction, .fold-btn, summary)::before, .tile .x::before { content: ""; position: absolute; inset: -5px 0; }
+  .btn::before { inset: -2px 0; }
+  .bot-hero .hero-acts { gap: 8px; }
+  /* A message: its name and face, then what is under it. */
+  .msg .name-btn::before { inset: -17px -4px -6px; } .msg .face-btn::before { inset: -12px -4px -4px -12px; }
+  :is(.reply-btn, .react-btn)::before { inset: -4px -2px; }
+  .acts { row-gap: 8px; } .msg:not(.me) > .acts { margin-top: 4px; } .msg.me > .acts:not(:empty) { margin-bottom: 5px; }
+  .fold-btn::before { inset: -6px -2px; }
+  .attachments .photo { min-width: 44px; min-height: 44px; }
+  .chain summary { min-height: 38px; } .chain summary::before { inset: -3px 0; } .msg > .chain { margin-top: 7px; }
+  .card summary::before { inset: -6px 0; }
+  .self > summary::before { inset: -10px 0 -12px; } #audit-list summary::before { inset: -8px 0; }
+  .guards { gap: 0; } .guards .switch { min-height: 44px; padding-block: 9px; }
+  .tile .x::before { inset: -4px -4px -8px -8px; } /* the corner, as far as .tile lets it show */
+  #emoji-pick { padding: 4px 0; gap: 0; } #emoji-pick button { flex: 1 0 44px; height: 44px; }
+  #plan-line button, .link-btn, #search-close { min-width: 44px; }
+  #search-close, #search-open { min-height: 44px; } #search-scope button { min-height: 44px; margin-block: -2px; }
+  .hit { min-height: 48px; } .hit-view { min-height: 44px; }
+}
+/* The row above the text box stays as low as it is: this goes to its edges. */
+@media (pointer: coarse) { #mention-chips button::before { content: ""; position: absolute; inset: -3px 0; } }
+/* Eight of them have no room side by side: two rows. */
+@media (max-width: 369px) { #emoji-pick { flex-wrap: wrap; width: 200px; border-radius: 28px; } }
 @media (min-width: 761px) {
   #login { flex-direction: row; } #login-art { --s1: clamp(76px, 10vw, 132px); --s2: clamp(60px, 8vw, 106px); --s3: clamp(46px, 6vw, 80px); max-height: none; gap: clamp(10px, 2.4vw, 36px); padding: 0 0 max(60px, 38vh); }
   #login-card { width: min(480px, 46%); align-self: flex-start; min-height: 100%; padding: 56px; border-radius: 0; align-content: center; }
