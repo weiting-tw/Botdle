@@ -294,8 +294,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-card { flex: none; width: 100%; padding: 32px 24px max(32px, env(safe-area-inset-bottom)); background: var(--paper); border-radius: 26px 26px 0 0; display: grid; gap: 14px; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
 #login-form, #invite-form { display: grid; gap: 14px; margin-top: 8px; }
-#login-invited { margin: 16px 0; text-align: left; }
-#login-invited:not([hidden]) ~ #login-form .help { display: none; } /* it says that an account is needed */
+#login-invited { margin: 16px 0 8px; text-align: left; }
+#login-invited:not([hidden]) ~ #login-form .help { display: none; } /* "nothing to register first" is not true for an invited person while sign-up is closed */
 #join { width: min(420px, 100%); text-align: left; color: var(--text); } #join form { display: grid; gap: 14px; } #join :is(h2, p, ul) { margin: 0; overflow-wrap: anywhere; } #join ul { max-height: 30dvh; overflow: auto; padding-left: 20px; } #join > .row { margin-top: 16px; }
 #login-paste { display: none; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
 .in-app #login-paste { display: grid; }

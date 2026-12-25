@@ -1,22 +1,25 @@
 name: web
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_call: # from ci.yml
+  workflow_dispatch: # shows that a test notices a fault, and is green when it does (README.md, Tests)
+    inputs:
+      expect_fail:
+        description: The test file that must fail, such as web/tests/theme.test.mjs
+        required: true
+      expect_text:
+        description: Words of the check in it that must fail
+        required: true
 permissions:
   contents: read
-concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 jobs:
   web:
+    if: inputs.expect_fail != 'web/tests/browser.mjs'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/3, 2/3, 3/3]
+        shard: ${{ fromJSON(inputs.expect_fail && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v6
@@ -27,7 +30,10 @@ jobs:
       - run: .github/run-tests.sh node web/tests/*.test.mjs
         env:
           SHARD: ${{ matrix.shard }}
+          EXPECT_FAIL: ${{ inputs.expect_fail }}
+          EXPECT_TEXT: ${{ inputs.expect_text }}
   browser:
+    if: ${{ !inputs.expect_fail || inputs.expect_fail == 'web/tests/browser.mjs' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,6 +41,12 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm install --no-save --no-package-lock playwright@1 && npx playwright install --with-deps chromium
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install chromium
         working-directory: web/tests
+      - uses: ./.github/actions/playwright-deps
+        with:
+          engine: chromium
       - run: .github/run-tests.sh node web/tests/browser.mjs
+        env:
+          EXPECT_FAIL: ${{ inputs.expect_fail }}
+          EXPECT_TEXT: ${{ inputs.expect_text }}
