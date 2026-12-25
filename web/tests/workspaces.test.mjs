@@ -147,7 +147,7 @@ const invited = (B, T, x = {}) => Object.assign(T.hub, {
 {
   const T = tab(world()); await wait();
   T.otp = { message: "Signups not allowed for otp" }; T.type(T.$("email"), "new@example.com"); T.submit(T.$("login-form")); await wait();
-  check("no invite, without an account: the words are as they were", T.$("login-invited").hidden && T.$("login-msg").textContent === "Not sent: There is no Botdle account for this email, and sign-up is not open now. If you were invited, tell the person who invited you", T.$("login-msg").textContent);
+  check("no invite, without an account: the words are as they were", T.$("login-invited").hidden && T.$("login-msg").textContent === "Not sent: There is no Botdle account for this email, and sign-up is not open now. Someone has to invite you before you can join. If you were invited, tell the person who invited you", T.$("login-msg").textContent);
 }
 {
   const B = world(), T = tab(B, { hash: "#invite=tok-2", session: BEN }); invited(B, T);
@@ -221,7 +221,7 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
 // ---- what a member gets ----
 {
   const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa", "botdle.guide.u-ben": null } }); await T.at("from the lab");
-  check("a member isn't offered to connect a bot, or a guide about it", T.$("add-open").hidden && T.$("guide-open").hidden && T.$("guide").hidden);
+  check("a member isn't offered to connect a bot; the guide is about calling one", await until(() => !T.$("guide").hidden) && T.$("add-open").hidden && !T.$("guide-open").hidden && /Welcome to “Ann's lab”/.test(T.$("guide").textContent) && !/connect/i.test(T.$("guide").textContent), T.$("guide").textContent);
   [...T.$("bots").querySelectorAll("button")][0].click(); await until(() => T.$("bot-body").textContent);
   check("a bot's sheet: no revoking or deleting; it says whom the bot listens to", !T.$("bot-body").querySelector(".manage") && /listens only to Ann/.test(T.$("bot-body").textContent) && !T.$("bot-body").querySelector("input.audience"), T.$("bot-body").textContent);
   T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait();
@@ -508,26 +508,26 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
     T.$("search-sheet").close();
     return found.join();
   };
-  const ALL = "audit-open,guide-open,look-open";
+  const ALL = "audit-open,guide-open,look-open", MEMBER = "guide-open,look-open";
   const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
   const ben = B.workspace_members.find((m) => m.workspace_id === "wa" && m.user_id === "u-ben");
-  check("More, a member: only how the page looks, also in the search panel", under(T) === "look-open" && await searched(T) === "look-open", under(T));
+  check("More, a member: the first steps and how the page looks, also in the search panel", under(T) === MEMBER && await searched(T) === MEMBER, under(T));
   const become = async (role, want) => { ben.role = role; T.w.dispatchEvent(new T.w.Event("focus")); await until(() => under(T) === want); };
   await become("admin", ALL);
-  check("... made an admin: the audit log and the first steps are there at the next read, and found", under(T) === ALL && await searched(T) === ALL && T.pages === 1, `${under(T)} | ${await searched(T)}`);
-  await become("member", "look-open");
-  check("... and a member again: they are gone", under(T) === "look-open" && await searched(T) === "look-open", `${under(T)} | ${await searched(T)}`);
+  check("... made an admin: the audit log is there at the next read, and found", under(T) === ALL && await searched(T) === ALL && T.pages === 1, `${under(T)} | ${await searched(T)}`);
+  await become("member", MEMBER);
+  check("... and a member again: it is gone", under(T) === MEMBER && await searched(T) === MEMBER, `${under(T)} | ${await searched(T)}`);
   T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ben's place”"); await T.at("from my place");
   check("... in their own workspace they are the owner: all three", under(T) === ALL && T.pages === 2, under(T));
   T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ann's lab”"); await T.at("from the lab");
-  check("... and back in the other one, only the looks", under(T) === "look-open", under(T));
+  check("... and back in the other one, all but the audit log", under(T) === MEMBER, under(T));
 }
 {
   const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
   check("More, an admin of someone else's workspace: all three", !T.$("audit-open").hidden && !T.$("guide-open").hidden && !T.$("look-open").hidden);
   B.workspace_members.find((m) => m.workspace_id === "wa" && m.user_id === "u-ben").role = "member";
   T.w.dispatchEvent(new T.w.Event("focus"));
-  check("... who is made a member loses the audit log", await until(() => T.$("audit-open").hidden && T.$("guide-open").hidden), T.$("audit-open").hidden);
+  check("... who is made a member loses the audit log", await until(() => T.$("audit-open").hidden) && !T.$("guide-open").hidden, T.$("audit-open").hidden);
 }
 {
   const B = world({ benIn: {} }); B.unreadable = "workspace_members";
