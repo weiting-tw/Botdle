@@ -267,8 +267,9 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   const { page, $, call, p } = b;
   p.tables.channels.push({ ...p.tables.channels[0], id: "c-other", name: "other" });
   await page.goto(home);
-  await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
-  await $("#login-paste-go").click();
+  await $("#email").fill("demo@example.com"); await $("#login-send").click();
+  await $("#login-digits").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+  await $("#login-code-go").click();
   await $("#messages .msg").first().waitFor();
   check("app window: a pasted link signs in", call("POST", "/auth/v1/verify")[0]?.postDataJSON().token_hash === "abc123");
   const back = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); return new Promise((r) => setTimeout(r, 300)); });
@@ -929,10 +930,10 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   await fits(b, "searching, with none", "#search-sheet", "#search-none button");
 })]);
 // The sign-in page is one column: the form, what is written under it and the language picker.
-const column = async ({ page }, what) => {
-  const got = await page.evaluate(() => {
+const column = async ({ page }, what, step, field, texts) => {
+  const got = await page.evaluate(([step, field, under]) => {
     const $ = (s) => document.querySelector(s), edges = (s) => { const r = $(s).getBoundingClientRect(); return { left: +r.left.toFixed(1), right: +r.right.toFixed(1), width: +r.width.toFixed(1), height: +r.height.toFixed(1) }; };
-    const form = edges("#login-form"), middle = (form.left + form.right) / 2;
+    const form = edges(step), middle = (form.left + form.right) / 2;
     // Each line as it is drawn: the words themselves and an icon beside them, not the box they are in.
     const lines = (n) => {
       const rects = [...n.querySelectorAll(".i")].flatMap((i) => [...i.getClientRects()]), walk = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), range = document.createRange();
@@ -945,36 +946,45 @@ const column = async ({ page }, what) => {
       }
       return rows.map((r) => ({ off: +((r.left + r.right) / 2 - middle).toFixed(1), left: +r.left.toFixed(1), right: +r.right.toFixed(1) }));
     };
-    const under = ["#login-form .help", "#login-about", "#login-msg", "#login-card .install", "#login-paste .help"];
-    return { form, email: edges("#email"), picker: edges("#login-card .lang select"),
+    return { form, field: edges(field), picker: edges("#login-card .lang select"),
       texts: under.map((s) => [s, [...document.querySelectorAll(s)].filter((n) => n.checkVisibility()).flatMap(lines)]),
       sideways: [document.documentElement, $("#login")].map((n) => n.scrollWidth - n.clientWidth) };
-  });
-  const { form, email, picker } = got;
-  for (const [name, box] of [["the form", form], ["the email box", email]]) check(`${what}: the language picker is as wide as ${name}`, ["left", "right", "width"].every((k) => Math.abs(picker[k] - box[k]) <= 1), { picker, [name]: box });
+  }, [step, field, texts]);
+  const { form, field: box, picker } = got;
+  for (const [name, as] of [["the form", form], [field, box]]) check(`${what}: the language picker is as wide as ${name}`, ["left", "right", "width"].every((k) => Math.abs(picker[k] - as[k]) <= 1), { picker, [name]: as });
   for (const [s, lines] of got.texts) check(`${what}: ${s} is centred under the form`, lines.length && lines.every((l) => Math.abs(l.off) <= 2 && l.left >= form.left - 1 && l.right <= form.right + 1), { form, lines });
   return got;
 };
 for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`login column, ${size}`, { ...options, signedIn: false, app: true }, async (b) => {
   const { page, $ } = b;
   await page.goto(home);
-  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg.ok-text").waitFor();
   // No browser here offers to install, and the installed app never does: shown by hand to be measured.
   await $("#login-card .install").evaluate((n) => { n.hidden = false; });
-  const got = await column(b, `login column, ${size}`);
+  const under = ["#login-about", "#login-card .install"];
+  const address = (what) => column(b, what, "#login-form", "#email", ["#login-form .help", ...under]);
+  const code = (what) => column(b, what, "#login-code", "#login-digits", ["#login-msg", "#login-code .help", ...under]);
+  const steps = [await address(`login column, ${size}`)];
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg.ok-text").waitFor();
+  steps.push(await code(`login column, ${size}, the code`));
   if (size === "phone") {
-    check("login column, phone: nothing scrolls sideways", got.sideways.every((x) => x <= 0), got.sideways);
-    check("login column, phone: the language picker is 44 high", got.picker.height >= 44, got.picker);
+    check("login column, phone: nothing scrolls sideways", steps.every((got) => got.sideways.every((x) => x <= 0)), steps.map((got) => got.sideways));
+    check("login column, phone: the language picker is 44 high", steps.every((got) => got.picker.height >= 44), steps.map((got) => got.picker));
     return;
   }
   await $("#login-card select[data-lang]").selectOption("en");
   await until(() => page.evaluate(() => document.documentElement.lang.startsWith("en")));
-  await column(b, "login column, desktop, English");
+  await code("login column, desktop, English, the code");
+  await $("#login-other").click();
+  await address("login column, desktop, English");
 });
 
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
   await b.page.goto(home); await b.$("#login").waitFor();
-  await fits(b, "signing in", "#login", "#email", "#login-send", "#login-paste-go", "#login-about", "[data-lang]");
+  await fits(b, "signing in", "#login", "#email", "#login-send", "#login-about", "[data-lang]");
+  await b.$("#email").fill("demo@example.com"); await b.$("#login-send").click();
+  await fits(b, "the code from the mail", "#login", "#login-digits", "#login-code-go", "#login-again", "#login-other", "[data-lang]");
+  await b.page.goto(`${home}?mail=en#token_hash=abc`); await b.$("#login-link").waitFor();
+  await fits(b, "the button in the mail", "#login", "#login-link-go", "#login-link-no", "[data-lang]");
 }),
 part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
   await b.page.goto(`${home}about/`); await b.$(".ab-foot a").waitFor();
@@ -1658,8 +1668,9 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     check(`${what}: then the new page opens`, await until(() => after.$("#login").isVisible()) && await after.$("#only-new").count() === 1);
     await after.close(`${what}, the new page`);
     // The window from before is still there, and loads more as it goes.
-    await $("#login-link").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
-    await $("#login-paste-go").click();
+    await $("#email").fill("demo@example.com"); await $("#login-send").click();
+  await $("#login-digits").fill(`${SUPABASE_URL}/auth/v1/verify?token=abc123&type=magiclink&redirect_to=x`);
+    await $("#login-code-go").click();
     await $("#messages .msg").first().waitFor();
     await $("#messages .file-main", { hasText: "paper.pdf" }).click();
     check(`${what}: the window from before still previews a PDF`, await $("#viewer-body iframe").contentFrame().locator("canvas").waitFor().then(() => true, () => false));

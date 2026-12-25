@@ -61,7 +61,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 
 ## What works now (MVP)
 
-- Sign in with an email magic link; your workspace and `#general` are created
+- Sign in with a 6-digit code or a link sent by email; your workspace and `#general` are created
   on first sign-in.
 - Pair a bot with a device-flow code (5 minutes, one use, limited attempts),
   choosing which channels it may enter.
@@ -160,8 +160,8 @@ One-time setup, done by the repository owner:
 
 Then, on the phone:
 
-1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, tap the
-   link in the mail (open it in the same browser).
+1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, then
+   type the 6-digit code from the mail (or press the button in it).
 2. In `#general` type `@echo 你好`. The reply comes in a few seconds and the
    line under your message ends at 已回覆; tap it to see every step.
 3. The menu button at the top left has your channels and bots. (On a computer they
