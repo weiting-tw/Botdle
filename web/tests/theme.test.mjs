@@ -1,5 +1,6 @@
 // The colours of the page: every one is a token at the top of style.css, and what is
 // read or told apart by them has enough contrast (WCAG 2.1) in light and dark, with every set of colours.
+// This is the contrast check that stops a merge: it reads style.css. scripts/check_contrast.py only counts the table in docs/design-system.md.
 //   cd web/tests && node theme.test.mjs       (needs nothing installed)
 import fs from "fs";
 import path from "path";
@@ -78,8 +79,7 @@ const RAISED = [ // sheets and menus
 const SIDE = [
   ...pairs(TEXT, ["--bg-sidebar", "--sidebar-hover"], "--on-sidebar", "--on-sidebar-muted"), ["--on-sidebar-active", "--sidebar-active", TEXT], ["--accent-text", "--sidebar-active", TEXT],
   // The ring around what the keyboard is at, and how a bot is: words and dots.
-  ["--on-sidebar", "--bg-sidebar", SHAPE], ...pairs(TEXT, ["--bg-sidebar"], "--ok", "--idle"), ...pairs(SHAPE, ["--sidebar-hover"], "--ok", "--idle"),
-  ...pairs(TEXT, ["--bg-sidebar", "--sidebar-hover"], "--bad", "--warn", "--busy"), // also words, and a row under the pointer has the other ground
+  ["--on-sidebar", "--bg-sidebar", SHAPE], ...pairs(TEXT, ["--bg-sidebar", "--sidebar-hover"], "--ok", "--idle", "--bad", "--warn", "--busy"), // a row under the pointer has the other ground
   ["--on-busy", "--busy", SHAPE], ["--face-asleep", "--bg-sidebar", SHAPE],
 ];
 const inputs = [...read("index.html").matchAll(/name="theme" value="(\w+)"/g)].map((m) => m[1]);
