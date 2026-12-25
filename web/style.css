@@ -50,7 +50,6 @@ b, strong { font-weight: 650; }
 .i-lock { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%225%22 y=%2210.5%22 width=%2214%22 height=%229.5%22 rx=%222.5%22/%3E%3Cpath d=%22M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3%22/%3E%3C/svg%3E"); }
 .i-globe { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 9h17M3.5 15h17M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18%22/%3E%3C/svg%3E"); }
 .i-search { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.500 4.500%22/%3E%3C/svg%3E"); }
-.i-share { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 15V4M8 7.5 12 3.5l4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5%22/%3E%3C/svg%3E"); }
 .i-reply { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10 7l-5 5 5 5M5 12h9a5 5 0 0 1 5 5v1%22/%3E%3C/svg%3E"); }
 .i-side { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM9.5 5v14%22/%3E%3C/svg%3E"); }
 .i-right { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM14 5v14%22/%3E%3C/svg%3E"); }
@@ -81,7 +80,7 @@ input:focus, textarea:focus, select:focus { outline: 0; border-color: var(--acce
 input[type="checkbox"] { width: 20px; min-height: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
 input::placeholder, textarea::placeholder { color: #686a75; }
 .field { display: block; font-size: 14px; font-weight: 550; }
-.field > input, .field > select, .prefixed { margin-top: 6px; font-weight: 400; }
+.field > input, .field > select, .field > textarea, .prefixed { margin-top: 6px; font-weight: 400; }
 .prefixed { display: flex; align-items: center; border: 1px solid var(--edge); border-radius: 12px; padding-left: 14px; font-size: 16px; color: var(--muted); }
 .prefixed input { border: 0; padding-left: 4px; box-shadow: none !important; background: none; }
 .prefixed:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -831,7 +830,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 /* 🔒 頻道的鑰匙 (secret.js) */
 #me-e2e { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); display: grid; gap: 10px; justify-items: start; }
 #me-e2e h3, #e2e-body h3 { margin: 0; font-size: 14px; font-weight: 550; } #me-e2e h3 .pill { margin-left: 8px; } #me-e2e p, #e2e-body p { margin: 0; }
-#e2e-body { display: grid; gap: 16px; align-content: start; } #e2e-body > button.link-btn { justify-self: start; min-height: 44px; }
+#e2e-body { display: grid; gap: 16px; align-content: start; grid-auto-rows: max-content; } #e2e-body > button.link-btn { justify-self: start; min-height: 44px; }
 .e2e-facts { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); }
 .e2e-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.5; } .e2e-facts .e2e-list + h3 { margin-top: 8px; }
 .e2e-code { display: grid; gap: 12px; justify-items: center; padding: 18px 12px; border-radius: 14px; background: var(--mist); }
@@ -928,7 +927,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 .e2e-code.long code { display: block; font-size: 15px; letter-spacing: 0; overflow-wrap: anywhere; text-align: center; }
 .e2e-pick { display: grid; gap: 12px; } #channel-bots .e2e-more { margin: 12px 0 4px; } #channel-bots .e2e-more button { width: auto; }
 #e2e-body .check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 14px; }
-.share-list { display: grid; gap: 2px; max-height: 38vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; }
+.share-list { display: grid; gap: 2px; max-height: 34vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; }
 .share-pick { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 9px; font-size: 14px; cursor: pointer; } .share-pick:hover { background: var(--mist); }
 .share-pick input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; } .share-pick > span { min-width: 0; } .share-pick b { font-weight: 600; } .share-pick .muted { font-size: 12px; }
 .share-gist { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
