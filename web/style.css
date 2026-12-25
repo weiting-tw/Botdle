@@ -488,6 +488,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* A long answer, folded: where something is left out, and the button that shows all. */
 .msg .text .gap { color: var(--muted); font-size: 13px; }
 .fold-btn { display: flex; min-height: 32px; margin: 4px 0 -4px -8px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--accent-text); font-size: 13px; font-weight: 600; align-items: center; }
+/* The main point of a long message, above it: the button, then what came of it. The face stays beside the message. */
+.point { justify-self: start; max-width: min(100%, 560px); margin: 6px 0; overflow-wrap: anywhere; }
+.point .small-btn { border-color: var(--edge); }
+.point[tabindex] { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--mist); }
+.point b { display: block; color: var(--muted); font-size: 13px; font-weight: 600; } .point p { margin: 0; }
+.point:is(.busy, .failed, .used) p { color: var(--muted); font-size: 14px; } .point.failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.msg.me > .point { max-width: min(86%, 560px); }
+.msg.talk.pointed > .avatar { grid-row: 3; } .msg.talk.quoted.pointed > .avatar { grid-row: 4; }
+.msg.cont.talk.pointed > .avatar, .msg.cont.talk.pointed:not(.me)::before { grid-row: 2; }
+.msg.cont.talk.quoted.pointed > .avatar, .msg.cont.talk.quoted.pointed:not(.me)::before { grid-row: 3; }
 /* What you say yourself: a bubble on the right. */
 .msg.me { display: flex; flex-direction: column; align-items: flex-end; }
 .msg.me > .text { max-width: min(86%, 560px); background: var(--accent-soft); padding: 10px 15px; border-radius: 20px 20px 6px 20px; }
@@ -1038,7 +1048,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   #channel-head { min-height: 60px; padding: 4px 6px; } #menu { margin: 0; }
   #messages { padding: 16px 16px 20px; }
   .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
-  .msg:not(.me) > .text { padding-inline: 12px; }
+  .msg:not(.me) > .text, .point[tabindex] { padding-inline: 12px; }
   /* Without a frame the face stands beside the name, and cards and files get the whole width. */
   .msg:not(.me, .talk) > .msg-head { align-self: center; margin-bottom: 0; }
   .msg:not(.me) > :is(.card, .attachments, .chain) { grid-column: 1 / -1; }
@@ -1064,6 +1074,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   :is(.reply-btn, .react-btn)::before { inset: -4px -2px; }
   .acts { row-gap: 10px; } .msg:not(.me) > .acts { margin-top: 4px; } .msg.me > .acts:not(:empty) { margin-bottom: 5px; }
   .fold-btn::before { inset: -6px -2px; }
+  .msg-head + .point:not([tabindex]) { margin-top: 12px; } /* clear of the name */
   .attachments .photo { min-width: 44px; min-height: 44px; }
   .chain summary { min-height: 38px; } .chain summary::before { inset: -3px 0; } .msg > .chain { margin-top: 7px; }
   .card summary::before { inset: -6px 0; }

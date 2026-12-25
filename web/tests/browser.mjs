@@ -763,6 +763,9 @@ async function fits({ page }, where, within, ...must) {
   check(`touch: ${where}, each of ${all.length} is 44 by 44 or more`, all.length && !small.length && !none.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...none.map((s) => `\n  not there: ${s}`)].join(""));
 }
 const LONG = Array.from({ length: 9 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下，所以會先摺起來。`).join("\n\n");
+const LONGER = Array.from({ length: 14 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下。`).join("\n\n");
+const SHORT = "行程排好了，**星期五**前要決定訂哪一家。";
+const POINTS = { "/owner/summary": () => ({ enabled: true }), "/owner/messages/m14/summary": () => ({ summary: SHORT }), "/owner/messages/m15/summary": () => ({ summary: SHORT }), "/owner/messages/m16/summary": () => [502, { message: "summary_refused: no" }] };
 // A channel with all there is to press in it: people, bots in every state, quotes, emoji, files, a folded text.
 function busy(p) {
   const { agents, connectors, channel_members, messages, message_reactions, approvals, workspace_members, message_state_log, audit_log, channels } = Object.assign(p.tables, { message_state_log: [], audit_log: [] });
@@ -786,6 +789,8 @@ function busy(p) {
   say("m11", 45, "Ada 加入了", { sender_kind: "system", sender_agent_id: null, meta: { event: "bot_joined", agent_id: "a4", handle: "ada", display_name: "Ada" } });
   say("m12", 40, "要訂票", { type: "approval_request" });
   say("m13", 30, "@coder @ada 幫我看", mine);
+  // Long enough for a button that shows the main point: after a name, after one's own, and one that then fails.
+  say("m14", 28, LONGER); say("m15", 26, LONGER, mine); say("m16", 24, LONGER); say("m17", 22, LONGER);
   approvals.push({ id: "ap1", request_message_id: "m12", action_summary: "訂票", payload: { cost: 1200 }, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
   for (const [message_id, emoji, by] of [["m4", "👌", "a1"], ["m4", "🎉", "a2"], ["m4", "👀", "a3"], ["m5", "👍", "a1"], ["m7", "👀", "a2"], ["m7", "👌", "a1"], ["m8", "👍", null]]) message_reactions.push({ message_id, channel_id: CH, emoji, agent_id: by, user_id: by ? null : U, created_at: iso() });
   const step = (message_id, connector_id, state, more) => message_state_log.push({ id: message_state_log.length + 1, message_id, channel_id: CH, connector_id, state, reason_code: null, detail: {}, at: iso(50), ...more });
@@ -795,11 +800,37 @@ function busy(p) {
   step("m13", "k2", "dispatched"); step("m10", "k1", "replied");
   for (let i = 0; i < 51; i++) audit_log.push({ id: i + 1, workspace_id: WS, at: iso(i * 60), actor_kind: "user", actor_user_id: U, action: "channel.paused", target_type: "channel", target_id: CH, detail: {} });
   Object.assign(p.rpc, { audit_people: [{ user_id: U, role: "owner", name: "小安" }], channel_roster: ["a1", "a2"].map((agent_id) => ({ agent_id, connection: { replies: "at_once" }, owner: { user_id: U }, last_seen_at: iso(3), human_only: false, open_task_count: 0, open_tasks: [] })) });
-  p.hub = { "/owner/connect": (b) => ({ agent: { handle: b.handle, display_name: b.display_name }, connect_code: "bdc_sample", expires_at: iso(-1800) }),
+  p.hub = { ...POINTS, "/owner/connect": (b) => ({ agent: { handle: b.handle, display_name: b.display_name }, connect_code: "bdc_sample", expires_at: iso(-1800) }),
     "/owner/pair/lookup": () => ({ requested_name: "Helper", requested_mode: "polling", capabilities: [], connector_version: "botdle-py/0.12.0", expires_at: iso(-600) }) };
 }
 const onPhone = async (b) => { busy(b.p); await enter(b); await b.$("#mention-chips button").first().waitFor(); };
-const CHAT = { ...PHONE, fine: /^error: Failed to load resource: .* status of 500/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
+const CHAT = { ...PHONE, fine: /^error: Failed to load resource: .* status of 50[02]/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
+
+// ---- the main point of a long message ----
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`main point, ${size}`, { ...options, fine: CHAT.fine }, async (b) => {
+  const { page, $, p, call } = b, list = $("#messages"), point = (id) => $(`[data-id="${id}"] .point`);
+  busy(p);
+  p.tables.messages = p.tables.messages.filter((m) => ["m1", "m14", "m15", "m16", "m17"].includes(m.id));
+  await enter(b); await point("m17").waitFor();
+  const top = (s) => $(s).evaluate((n) => Math.round(n.getBoundingClientRect().top));
+  check(`main point, ${size}: the buttons come above their text, and the newest message is still in sight`, await list.evaluate((n) => n.scrollHeight - n.scrollTop - n.clientHeight < 4 && [...n.querySelectorAll(".point")].every((x) => x.getBoundingClientRect().bottom <= x.nextElementSibling.getBoundingClientRect().top)));
+  const faces = await list.evaluate((n) => [...n.querySelectorAll(".pointed:not(.me)")].map((li) => { const [f, x] = [".avatar", ".text"].map((s) => li.querySelector(s).getBoundingClientRect()); return Math.abs(f.top - x.top); }));
+  check(`main point, ${size}: the face stays beside the text`, faces.length === 3 && faces.every((d) => d <= 4), faces);
+  await point("m14").evaluate((n) => n.scrollIntoView({ block: "center" })); await page.waitForTimeout(100);
+  const was = await top('[data-id="m14"]');
+  await point("m14").locator("button").focus(); await page.keyboard.press("Enter"); await $(".point.done").waitFor(); await page.waitForTimeout(100);
+  check(`main point, ${size}: it shows as plain text, the row stays in place and the keyboard is at it`, await $(".point.done p").textContent() === SHORT && Math.abs(await top('[data-id="m14"]') - was) <= 1 && await page.evaluate(() => document.activeElement.matches(".point.done")), [was, await top('[data-id="m14"]')]);
+  check(`main point, ${size}: only that message was asked for`, p.calls.filter((r) => /\/messages\/.*\/summary$/.test(r.url()) && r.method() === "POST").length === 1 && call("POST", "/functions/v1/api/owner/summary").length === 1);
+  // The answer comes while the text below is being read: that stays where it is.
+  let give; const late = new Promise((ok) => { give = ok; });
+  await b.context.route("**/messages/m15/summary", async (route) => { await late; await route.fallback(); });
+  await point("m15").locator("button").click(); await $(".point.busy").waitFor();
+  await list.evaluate((n) => { n.scrollTop += n.querySelector('[data-id="m15"] .text').getBoundingClientRect().top - n.getBoundingClientRect().top + 60; }); await page.waitForTimeout(100);
+  const read = await top('[data-id="m15"] .text');
+  give(); await $('[data-id="m15"] .point.done').waitFor(); await page.waitForTimeout(100);
+  check(`main point, ${size}: what is being read below it stays in place`, Math.abs(await top('[data-id="m15"] .text') - read) <= 1, [read, await top('[data-id="m15"] .text')]);
+  await shot(b, `point-${size}`);
+});
 
 // Three at a time: they have nothing to do with each other.
 await Promise.all([part("touch, the conversation", CHAT, async (b) => {
@@ -808,10 +839,13 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain .fail button", ".chain .cmd button", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain .fail button", ".chain .cmd button", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
+  const near = await overlaps(page, "#messages", ".point button");
+  check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
+  await $('[data-id="m16"] .point button').click(); await $(".point.failed").waitFor();
   await open($(".chain details")); await open($(".card details"));
-  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".quote-go", ".fold-btn[aria-expanded=true]");
+  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".quote-go", ".fold-btn[aria-expanded=true]", ".point.failed button");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
   await fits(b, "the way down", "#composer-top", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
@@ -1011,7 +1045,7 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
 // ---- buttons that are only a picture ----
 // Each says what it does to a screen reader and on hover, takes 44 by 44 with a mouse as with a finger, and takes
 // nothing of its neighbour. reaches() sees only what is on top, so the overlap is counted from each box and its ::before.
-const overlaps = (page, within, of) => page.evaluate(([pressed, within, of]) => {
+function overlaps(page, within, of) { return page.evaluate(([pressed, within, of]) => {
   const all = [...document.querySelector(within).querySelectorAll(pressed)].filter((n) => n.checkVisibility({ visibilityProperty: true }));
   const area = (n) => {
     const r = n.getBoundingClientRect(), s = getComputedStyle(n, "::before");
@@ -1023,7 +1057,7 @@ const overlaps = (page, within, of) => page.evaluate(([pressed, within, of]) => 
     const a = area(n), b = area(o), wide = Math.min(a.right, b.right) - Math.max(a.left, b.left), high = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
     return wide > .5 && high > .5 ? [`${name(n)} and ${name(o)}: ${wide.toFixed(1)} x ${high.toFixed(1)}`] : [];
   }));
-}, [PRESSED, within, of]);
+}, [PRESSED, within, of]); }
 const speak = (page, code) => page.evaluate((code) => { const s = document.querySelector("[data-lang]"); s.value = code; s.dispatchEvent(new Event("change")); }, code);
 async function pictureButton({ page }, size, within, selector) {
   const named = () => page.locator(`${within} ${selector}`).evaluateAll((all) => all.filter((n) => n.checkVisibility({ visibilityProperty: true })).map((n) => ({ label: n.getAttribute("aria-label"), title: n.title })));
@@ -1173,12 +1207,13 @@ async function tour({ page, $, p }, sweep) {
   coder.self_status = "busy"; ada.self_status = "model_auth_failed"; Object.assign(planner, { last_heartbeat_at: iso(150), last_poll_at: iso(150) });
   p.tables.channel_briefs = [];
   await enter({ page, $ }); await $("#mention-chips button").first().waitFor();
+  for (const [id, state] of [["m14", "done"], ["m16", "failed"]]) { await $(`[data-id="${id}"] .point button`).click(); await $(`.point.${state}`).waitFor(); }
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
   p.down = false;
   await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
   await unfold("#messages");
-  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
+  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
   await $("#body").fill(""); await drawer();
   if (await $("#more").isHidden()) await $("#more-fold").click();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#look-open", "#audit-open", "#me"], ".face .dot", "button");
