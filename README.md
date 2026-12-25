@@ -650,7 +650,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
 | `docs/design-system.md`, `docs/design-system-gaps.md` | The design rules of the web page, and where the page does not meet them yet (繁體中文) |
 | `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
-| `docs/design/account-deletion.md` | Design, not built yet: how an account is deleted, and what stays behind (繁體中文) |
+| `docs/account-deletion.md`, `docs/design/account-deletion.md` | Deleting an account: the operator's steps, and the design (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
@@ -664,6 +664,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 

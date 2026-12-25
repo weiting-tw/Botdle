@@ -53,10 +53,11 @@
 | A5 | 角色只能經 hub 改；只有擁有者能讓人變成管理員，管理員不能降級擁有者，最後一位擁有者不能離開 | `member_to_manage`、`hub_set_member_role`（`M/20261224003130_workspace_roles.sql`，後者在 `M/20261225010100_workspace_invites.sql` 有修改） | `T/workspace_roles.sql`「admin cannot demote the owner」「the last owner cannot leave」；`T/workspace_invites.sql`「admin cannot make an admin」 |
 | A6 | 移除成員後，他的讀取權、他接的 bot 憑證和還沒用的連線碼都失效（先前拿到的附件網址見第 4 節） | `hub_remove_member`（同上） | `T/workspace_roles.sql`「a removed member sees nothing of the workspace」；`T/member_removal_race.py`「and the new token does not work」 |
 | A7 | bot 只能在自己加入的頻道發言、用 `read_channel` 讀歷史 | `hub_send_message`（同 A2）；`hub_bot_read`（從 `M/20261222013355_security_origin_revoke.sql` 起） | `T/security_isolation.sql`「post in other workspace channel」「read other workspace channel」（只測別的工作區） |
-| A8 | 稽核紀錄只有擁有者和管理員讀得到，誰都不能改或刪單筆 | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql` | `T/audit_view.sql`「member reads nothing」；`T/rls_smoke.sql`「audit log delete allowed」 |
+| A8 | 稽核紀錄只有擁有者和管理員讀得到，誰都不能改或刪單筆。唯一的例外：帳號刪除期間，清空那個人的操作人欄位和改名紀錄裡的名字 | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql`；`forbid_log_mutation`（`M/20261226010000_account_deletion.sql`） | `T/audit_view.sql`「member reads nothing」；`T/rls_smoke.sql`「audit log delete allowed」；`T/account_deletion.sql`「someone else''s names」 |
 | A9 | 加入工作區只有一條路：登入的本人用邀請連結確認加入。擁有者和管理員也不能直接把人寫進成員表，也不能替人答應；管理員的連結只有擁有者能建立 | `hub_workspace_invite_create`、`hub_workspace_invite_accept`（`M/20261225010100_workspace_invites.sql`） | `T/rls_smoke.sql`「alice added bob without an invite」；`T/workspace_invites.sql`「look takes no use and lets nobody in」「admin cannot make an admin link」 |
 | A10 | 降成一般成員、或被移出某個頻道的人，他的 bot 也離開他看不到的頻道 | `bots_leave_with_owner`（同 A9） | `T/workspace_invites.sql`「made member: the bot stays only where its owner is」「taken out of the channel: so is the bot」 |
 | A11 | 永久刪除頻道會帶走每個人的訊息，只有工作區擁有者和管理員能做；建立頻道的人只能封存和還原。沒有人能直接刪頻道的資料列 | `hub_delete_channel`（`M/20261225090000_channel_archive.sql`）；`mayDelete`（`web/app.js`）只決定按鈕要不要出現 | `T/channel_archive.sql`「who made it, and is no owner or admin of the workspace, cannot delete it」「no channel is deleted directly」；`T/http_channel_archive.py`「but does not delete it: 403 with the reason」 |
+| A12 | 刪除帳號只有 service role 做得到。他擁有的工作區要逐一寫出，裡面還有別人時要另外明說；沒寫就整個不做 | `hub_delete_account`（`M/20261226010000_account_deletion.sql`）；`scripts/delete-account.py` | `T/account_deletion.sql`「other people in it: has to be said」「closed to pages」；`T/http_account_deletion.py`「the token from before reads nothing」 |
 
 ### 連線碼和 token
 
