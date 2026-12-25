@@ -3534,6 +3534,7 @@ function clearAudit() {
 // under a finger and open panels stay as they are. Polls touch last_poll_at
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
+  if (!S.session) return; // signed out: whatever still ends, well or not, has nothing to draw
   // A bot that has gone quiet leaves the row of dots without anything new to read.
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }

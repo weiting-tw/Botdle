@@ -1272,6 +1272,23 @@ for (const table of ["channels", "messages", "message_state_log"]) {
     check(`sign-out during a read of ${table}: the sign-in page is there`, await until(() => $("#login").isVisible()));
   });
 }
+// Such a read can also fail, cut off or refused. The page must not draw itself to say so.
+await part("sign-out during a read that fails", { fine: /Failed to load resource|Failed to fetch|Load failed|NetworkError/, answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
+  const { page, $ } = b;
+  await enter(b);
+  let open, held = 0;
+  const shut = new Promise((ok) => (open = ok));
+  await page.route(`${SUPABASE_URL}/rest/v1/messages?*`, async (route) => { held++; await shut; await route.abort(); });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  check("sign-out during a read that fails: the read is under way", await until(() => held));
+  await $("#me").click();
+  await $("#signout").click();
+  check("sign-out during a read that fails: the page is about to be loaded again", await until(() => page.evaluate(() => !!window.loadAgain)));
+  open();
+  await page.waitForTimeout(500); // what the old page does with the failure
+  await page.evaluate(() => window.loadAgain());
+  check("sign-out during a read that fails: the sign-in page is there", await until(() => $("#login").isVisible()));
+});
 // A read waits a moment before it starts. One that was wanted just before signing out must not start after it.
 await part("sign-out before a read that waits", { answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
   const { page, $ } = b;
