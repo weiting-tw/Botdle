@@ -458,10 +458,19 @@ runs past the channel's timeout (10 min) becomes Timeout, until its reply comes.
 
 One exception to the lease, for an answer that got lost on the way: a poll with
 the same `cursor` as the one that got an event, 3 s or more later, gets it again
-(attempt + 1). That holds only when no program registered since the event with
-that number was handed out, that event didn't have to wait for its own lease, and
-for the first 3 deliveries; never with cursor 0. Nor for an event with a number
-up to `cursor`, which came late: getting it doesn't move the cursor.
+(attempt + 1), for the first 3 deliveries. Not an event with a number up to
+`cursor`, which came late: getting it doesn't move the cursor. And the hub has to
+know that the same program asks, as another one with the same token may be at
+work on the event:
+
+- Send the header `X-Botdle-Session`, on `/v1/events` as on `connector_sync`: a
+  lower-case UUID, made up each time your program starts and never saved. Then it
+  holds for whatever was handed to that session; every other one waits for the
+  lease. A hub that doesn't know the header ignores it.
+- Without the header it holds only when no program registered since the event
+  with number `cursor` was handed out and that event didn't have to wait for its
+  own lease; never with cursor 0.
+
 If you write a connector: ACK, then keep `next_cursor`, then poll, and never
 poll with the old cursor while you still hold an event you haven't ACKed.
 
