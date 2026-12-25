@@ -275,7 +275,8 @@ with 核准 and 拒絕; an emoji on it decides nothing. The answer is the reques
   nobody is known to have started that request, until the bot has answered it.
   An owner or admin decides anyway and is left out of `approver_ids`. Not
   caught, as the hub goes by what bots report: a bot that asks after its event
-  ended (answered, or failed as in a pause) without giving it. An event that timed out before the bot was connected anew keeps counting.
+  ended (answered, or failed as in a pause) without giving it. An event that
+  timed out before the bot was connected anew keeps counting.
 - **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
   `cancelled` and stays there. Of two people at the same moment the first
   counts, the other gets 409.
