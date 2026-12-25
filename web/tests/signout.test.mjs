@@ -19,6 +19,7 @@ const ALICE = person("alice"), BOB = person("bob");
 const more = []; // channels everyone has besides their own
 const rowsOf = (who) => ({
   channels: [{ id: `ch-${who}`, name: `${who}-plans`, hop_limit: 10 }, ...more],
+  workspace_members: [{ user_id: `u-${who}`, role: "owner", display_name: who }],
   agents: [{ id: `a-${who}`, handle: `${who}bot`, display_name: `${who} bot` }],
   channel_members: [{ id: "m", kind: "agent", agent_id: `a-${who}`, channel_id: `ch-${who}` }],
   messages: [{ id: `msg-${who}`, channel_id: `ch-${who}`, sender_kind: "human", sender_user_id: `u-${who}`, type: "text", body: `from ${who}`, created_at: new Date().toISOString(), hop: 0, attachments: [] }],
@@ -39,7 +40,7 @@ let leaving = false; // the page is on its way out
 process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
 // One tab: its storage and the page in it now.
 function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
-  const T = { pages: 0, sent: [], hold: null, session };
+  const T = { pages: 0, sent: [], errors: [], hold: null, session };
   T.open = (address, local, tabOnly, values) => {
     T.pages++; leaving = false;
     const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
@@ -59,7 +60,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
       } };
     const from = (t) => {
       const who = T.session?.access_token; let insert = null;
-      const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
+      const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); if (T.reads?.table === t) { T.reads.asked = true; await T.reads.until; } return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
       for (const m of ["select", "order", "limit", "gte", "lte", "gt", "in", "eq"]) q[m] = () => q;
       q.insert = (x) => { insert = x; return q; };
       return q;
@@ -69,7 +70,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
       T.options = options;
       const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
       return { from, channel, removeChannel() {}, rpc: async () => ({ data: [], error: null }), storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-        auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
+        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
     };
     const fetch = async (address, { headers = {}, body } = {}) => {
       const who = headers.Authorization?.split(" ")[1], p = String(address);
@@ -82,7 +83,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
     };
     const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" },
       URL: Object.assign(class extends URL {}, { createObjectURL: () => "blob:alice", revokeObjectURL() {} }), fetch, createClient, setInterval: () => 0,
-      console: { ...console, error: (...x) => { if (T.w === w && !leaving) console.error(...x); } } };
+      console: { ...console, error: (...x) => { T.errors.push(x.map(String).join(" ")); if (T.w === w && !leaving) console.error(...x); } } };
     Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
     new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
   };
@@ -168,6 +169,16 @@ for (const [when, fails] of [["", false], [", which then fails", true], [", whic
   await wait(); T.auth("SIGNED_IN", BOB); await wait();
   T.hubFails = fails; go(); await wait(); T.hubFails = false;
   check(`leaving while a file goes up${when}: not sent as the next person, not put back in their box`, isBobs(T) && !T.sent.length && !left(T), JSON.stringify(T.sent) + left(T));
+}
+
+{
+  const T = await busyAlice(); let go;
+  T.reads = { table: "channels", until: new Promise((r) => { go = r; }) };
+  T.w.document.dispatchEvent(new T.w.Event("visibilitychange"));
+  for (let i = 0; i < 50 && !T.reads.asked; i++) await wait(20);
+  const asked = T.reads.asked; T.reads = null; T.errors.length = 0;
+  T.auth("SIGNED_OUT", null); go(); await wait();
+  check("leaving while the page reads its channels again: no error from that", asked && !T.errors.length, `${asked} ${T.errors.join(" | ")}`);
 }
 
 // ---- a page the browser opens again with the text that was in it ----

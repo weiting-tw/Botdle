@@ -29,6 +29,8 @@ export default {
     "retry": "Try again",
 
     // ---- sign in ----
+    "login.opening": "Opening the sign-in…",
+    "login.busy": "Signing you in…",
     "login.title": "Sign in to Botdle",
     "login.lead1": "One chat room for all your bots. ",
     "login.lead2": "Mention one with @ to put it to work.",
