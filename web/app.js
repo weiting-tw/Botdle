@@ -3296,19 +3296,22 @@ async function loadWorkspace() {
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
 const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at,idempotency_key";
-// `e2e` is there from 20261225030000_e2e_channels: a page that is published before goes on without.
+// `e2e` is there from 20261225200000_e2e_channels: a page that is published before goes on without.
 const messageColumns = () => S.channels.some((c) => "e2e" in c) ? `${MESSAGE},e2e` : MESSAGE;
+// Those written in one transaction have the same time: by id too, or two reads could give them in two orders and move
+// what is being read.
 async function readMessages(ch, at, from) {
   const some = () => sb.from("messages").select(messageColumns()).eq("channel_id", ch);
+  const sorted = (q, ascending) => q.order("created_at", { ascending }).order("id", { ascending });
   if (at) {
     const [before, after] = await Promise.all([
-      some().lte("created_at", at).order("created_at", { ascending: false }).limit(50).then(must),
-      some().gt("created_at", at).order("created_at", { ascending: true }).limit(50).then(must),
+      sorted(some().lte("created_at", at), false).limit(50).then(must),
+      sorted(some().gt("created_at", at), true).limit(50).then(must),
     ]);
     if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
   }
   const latest = from ? some().gte("created_at", from).limit(200) : some().limit(100);
-  return { at: null, messages: (await latest.order("created_at", { ascending: false }).then(must)).reverse() };
+  return { at: null, messages: (await sorted(latest, false).then(must)).reverse() };
 }
 // Messages that loaded ones answer, from further back.
 async function readQuoted(messages) {
@@ -3692,7 +3695,8 @@ async function applyNews() {
   } catch (e) { console.error(e); fresh = []; } finally { for (const id of ids) news.coming.delete(id); }
   if (S.realtime !== sub) return; // another channel, or a new connection: that one reads everything
   if (fresh.length < ids.length || S.at || loads || reading() || pendingRead.wanted) { refreshSoon(); return; } // a read that runs may have begun before this
-  const messages = add(S.messages, fresh, (a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+  const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const messages = add(S.messages, fresh, (a, b) => less(a.created_at, b.created_at) || less(a.id, b.id)); // as readMessages() sorts them
   if (fresh.length) noteArrivals(S.channelId, null, messages, Date.now(), true);
   Object.assign(S, { messages, quoted: new Map([...S.quoted, ...quoted]) });
   emptyOutbox();
