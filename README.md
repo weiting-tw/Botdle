@@ -735,7 +735,7 @@ node bot-permissions.test.mjs                                 # 18 checks: what 
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
-node attach-undo.test.mjs                                 # 39 checks, offline (taking a file out and putting it back; same folder)
+node attach-undo.test.mjs                                 # 46 checks, offline (taking a file out and putting it back; same folder)
 ```
 
 `web/tests/flows.sh [chromium] [webkit]` walks through the web page's main

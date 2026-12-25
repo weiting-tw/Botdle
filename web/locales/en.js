@@ -1150,6 +1150,7 @@ export default {
     "file.removed": "Removed {name}",
     "file.removed.many": { one: "Removed {n} attachment", other: "Removed {n} attachments" },
     "file.undo": "Undo",
+    "file.undo.toomany": { one: "{n} attachment wasn't put back: you can attach up to 10 files to a message", other: "{n} attachments weren't put back: you can attach up to 10 files to a message" },
     "file.program": "{name}: programs and installers can't be sent",
     "file.empty": "{name} is empty, so it can't be sent",
     "file.toobig": "{name} is too big. The limit for this type is {n} MB",

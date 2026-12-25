@@ -1081,10 +1081,14 @@ await part("undo on a phone", PHONE, async (b) => {
   await page.keyboard.press("Enter");
   check("undo: and undo with a key to the text box", await page.evaluate(() => document.activeElement.matches("textarea#body")) && (await names()).length === 3, await focus());
   await page.evaluate(() => window.runUndo());
-  await $("#attach-list .x").first().focus(); await page.keyboard.press("Enter");
-  const from = Date.now(); await page.waitForTimeout(4000);
+  await $("#attach-list .x").first().focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(5500);
+  check("undo: with the focus on it, it waits longer than five seconds", await $("#undo").isVisible() && await focus() === "undo-btn", await focus());
+  const from = Date.now(); await $("textarea#body").focus(); await page.waitForTimeout(4000);
   const there = await $("#undo").isVisible(); await $("#undo").waitFor({ state: "hidden" });
-  check("undo: after five seconds it is gone, and the focus on it goes to the text box", there && Date.now() - from < 7000 && await page.evaluate(() => document.activeElement.matches("textarea#body")) && (await names()).length === 2, [there, Date.now() - from, await focus()]);
+  check("undo: five seconds after the focus left it is gone, the focus where it was put", there && Date.now() - from < 7000 && await page.evaluate(() => document.activeElement.matches("textarea#body")) && (await names()).length === 2, [there, Date.now() - from, await focus()]);
+  await $("#attach-list .x").first().tap(); await page.waitForTimeout(3000); await $("#undo-said").hover(); await page.waitForTimeout(3000);
+  const waits = await $("#undo").isVisible(), off = Date.now(); await page.mouse.move(180, 400); await $("#undo").waitFor({ state: "hidden" });
+  check("undo: with the mouse on it, it waits, and then has what was left", waits && Date.now() - off > 1000 && Date.now() - off < 3000, [waits, Date.now() - off]);
 });
 
 // ---- light and dark ----

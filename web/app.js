@@ -3082,13 +3082,25 @@ function renderFiles() {
   }));
 }
 // What × took out, for as long as it can come back: each with its channel and what stood before and after it.
-// It is offered in a box of its own, so that no other toast takes its place.
-let removed = [];
+// It is offered in a box of its own, so that no other toast takes its place. Its time stands still
+// while the mouse or the focus is on it (resting); left is what remains of it.
+let removed = [], left = 0, since = 0;
+const resting = new Set();
+function countDown() {
+  clearTimeout(takeOut.t);
+  if (removed.length && !resting.size) { since = Date.now(); takeOut.t = setTimeout(forgetRemoved, left); }
+}
+function rest(what, on) {
+  if (!removed.length || resting.has(what) === on) return;
+  if (!resting.size) left = Math.max(0, left - (Date.now() - since));
+  if (on) resting.add(what); else resting.delete(what);
+  countDown();
+}
 function takeOut(f, byKey) {
   const i = S.files.indexOf(f);
   removed.push({ f, channel: S.channelId, before: S.files.slice(0, i), after: S.files.slice(i + 1) });
   S.files = S.files.filter((x) => x !== f); renderFiles();
-  clearTimeout(takeOut.t); takeOut.t = setTimeout(forgetRemoved, 5000);
+  left = 5000; countDown();
   offerUndo();
   if (byKey) $("undo-btn").focus();
 }
@@ -3097,7 +3109,7 @@ function offerUndo() {
   const box = $("undo"), n = removed.length, name = removed[0]?.f.name;
   if (!n) {
     const had = box.contains(document.activeElement);
-    clearTimeout(takeOut.t); box.hidden = true; say($("undo-said"), () => "");
+    clearTimeout(takeOut.t); resting.clear(); box.hidden = true; say($("undo-said"), () => "");
     if (had) $("body").focus();
     return;
   }
@@ -3109,17 +3121,17 @@ function offerUndo() {
 }
 function putBack() {
   const back = [];
-  let full = false;
+  let over = 0;
   for (const { f, channel, before, after } of [...removed].reverse()) { // the last one first: then its neighbours are there
     const here = channel === S.channelId, draft = S.drafts.get(channel), files = here ? S.files : draft?.files ?? [];
-    if (files.length >= 10) { full = true; continue; }
+    if (files.length >= 10) { over++; continue; }
     const next = files.findIndex((x) => after.includes(x)), at = next < 0 ? Math.max(-1, ...before.map((x) => files.indexOf(x))) + 1 : next;
     const all = [...files.slice(0, at), f, ...files.slice(at)];
     if (here) { S.files = all; back.unshift(f.name); } else S.drafts.set(channel, { body: "", replyTo: null, ...draft, files: all });
   }
   forgetRemoved(); renderFiles();
   if (back.length) { const n = S.files.length; say($("attach-said"), () => t("attach.said", { names: back.join(t("list.comma")), n })); }
-  if (full) toast(t("file.toomany"));
+  if (over) toast(t("file.undo.toomany", { n: over }));
 }
 // `why`: refusals there already are; one toast says them all, a line each.
 function addFiles(list, refocus = true, why = []) {
@@ -5292,6 +5304,8 @@ $("signout").addEventListener("click", async () => {
 });
 $("composer").addEventListener("submit", send);
 $("undo-btn").addEventListener("click", putBack);
+for (const [type, on] of [["pointerenter", true], ["pointerleave", false]]) $("undo").addEventListener(type, (e) => { if (e.pointerType === "mouse") rest("mouse", on); });
+for (const [type, on] of [["focusin", true], ["focusout", false]]) $("undo").addEventListener(type, () => rest("focus", on));
 $("undo-btn").addEventListener("mousedown", (e) => e.preventDefault()); // a mouse or a finger leaves the focus where it is
 $("attach-input").addEventListener("click", () => { picking = true; });
 $("attach-input").addEventListener("cancel", () => { picking = false; });

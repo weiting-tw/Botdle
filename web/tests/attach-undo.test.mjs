@@ -22,6 +22,7 @@ URL.revokeObjectURL = (u) => { urls.delete(u); };
 // Timers of a second or more only run when pass() says that so much time went by.
 const soon = globalThis.setTimeout, notSoon = globalThis.clearTimeout, late = new Map();
 let now = 0;
+const clock = Date.now; Date.now = () => clock() + now;
 globalThis.setTimeout = (f, ms = 0, ...a) => { if (ms < 1000) return soon(f, ms, ...a); const id = Symbol(); late.set(id, { at: now + ms, run: () => f(...a) }); return id; };
 globalThis.clearTimeout = (id) => { if (!late.delete(id) && typeof id !== "symbol") notSoon(id); };
 const pass = (ms) => { now += ms; for (const [id, x] of [...late].sort((a, b) => a[1].at - b[1].at)) if (x.at <= now && late.delete(id)) x.run(); };
@@ -145,10 +146,10 @@ sent = async () => null; await empty();
 // ---- no more than ten ----
 const ten = Array.from({ length: 10 }, (_, i) => `f${i}.pdf`);
 pick(...ten); out("f0.pdf", "f1.pdf"); pick("new.pdf"); undo();
-check("over ten: only as many as fit, and the usual words say why", files() === `${ten.slice(1).join()},new.pdf` && toast() === "一則訊息最多 10 個附件" && $("undo")?.hidden, [files(), toast(), offer()]);
+check("over ten: only as many as fit, and how many didn't", files() === `${ten.slice(1).join()},new.pdf` && toast() === "有 1 個沒放回：一則訊息最多 10 個附件" && $("undo")?.hidden, [files(), toast(), offer()]);
 await empty();
-pick(...ten); out("f3.pdf"); pick("new.pdf"); await go("dev"); undo(); const said = toast(); await go("general");
-check("the same for a channel that isn't open", files().split(",").length === 10 && !files().includes("f3.pdf") && said === "一則訊息最多 10 個附件", [files(), said]);
+pick(...ten); out("f3.pdf", "f4.pdf", "f5.pdf"); pick("new.pdf", "newer.pdf"); await go("dev"); undo(); const said = toast(); await go("general");
+check("the same for a channel that isn't open", files().split(",").length === 10 && said === "有 2 個沒放回：一則訊息最多 10 個附件", [files(), said]);
 await empty();
 
 // ---- other notes, and the new version ----
@@ -168,14 +169,30 @@ cross("b.pdf")?.focus(); press(cross("b.pdf"), 0);
 check("and again with the second", focus() === "undo-btn" && offer() === "已移除 2 個附件", focus());
 undo(0);
 check("undo with a key: it goes to the text box", focus() === "body" && files() === "a.pdf,b.pdf", focus());
-press(cross("a.pdf"), 0); pass(5100);
-check("when the offer ends with the focus on it: too", focus() === "body" && $("undo")?.hidden, focus());
+press(cross("a.pdf"), 0); pass(60000);
+check("the focus on undo: it waits", focus() === "undo-btn" && offer() === "已移除 a.pdf", [focus(), offer()]);
+$("search-open").focus(); pass(4800); const waits = offer(); pass(300);
+check("and goes on once the focus is elsewhere", waits === "已移除 a.pdf" && $("undo")?.hidden && focus() === "search-open", [waits, offer(), focus()]);
 $("search-open").focus(); out("b.pdf");
 check("with a mouse or a finger the focus stays", focus() === "search-open" && !!offer(), focus());
 const down = new w.MouseEvent("mousedown", { bubbles: true, cancelable: true }); $("undo-btn")?.dispatchEvent(down); undo();
 check("also on undo: no keyboard comes up", down.defaultPrevented && focus() === "search-open" && files() === "b.pdf", focus());
 out("b.pdf"); pass(5100);
 check("nor does its end take it", focus() === "search-open" && $("undo")?.hidden, focus());
+
+// ---- the mouse on it ----
+const mouse = (type, pointerType = "mouse") => $("undo").dispatchEvent(Object.assign(new w.Event(type), { pointerType }));
+pick("a.pdf", "c.pdf"); out("a.pdf"); pass(3000); mouse("pointerenter"); pass(60000);
+check("the mouse on the offer: it waits", offer() === "已移除 a.pdf", offer());
+mouse("pointerleave"); pass(1800); const left = offer(); pass(300);
+check("and has what was left of its time when the mouse goes", left === "已移除 a.pdf" && $("undo").hidden, [left, offer()]);
+out("c.pdf"); mouse("pointerenter"); $("undo-btn").focus(); mouse("pointerleave"); pass(60000); const both = offer(); $("search-open").focus(); pass(5100);
+check("the mouse gone but the focus still there: it waits for both", both === "已移除 c.pdf" && $("undo").hidden, [both, offer()]);
+pick("a.pdf"); out("a.pdf"); mouse("pointerenter"); undo(); out("a.pdf"); pass(5100);
+check("the next offer doesn't wait for the last one's mouse", $("undo").hidden, offer());
+pick("a.pdf"); out("a.pdf"); mouse("pointerenter", "touch"); pass(5100);
+check("a finger leaves nothing resting there", $("undo").hidden, offer());
+await empty();
 
 // ---- the channel goes ----
 await go("ops"); pick("ops.pdf"); out("ops.pdf"); await go("general");
@@ -190,6 +207,11 @@ pick("a.pdf", "b.pdf", "c.pdf"); out("a.pdf");
 const lang = d.querySelector("select[data-lang]"); lang.value = "en"; lang.dispatchEvent(new Event("change", { bubbles: true })); await wait();
 const one = [offer(), $("undo-btn")?.textContent, cross("b.pdf")?.title]; out("b.pdf");
 check("in English, also when it is changed meanwhile", one.join() === "Removed a.pdf,Undo,Remove attachment b.pdf" && offer() === "Removed 2 attachments", [one, offer()]);
+
+await empty(); pick(...ten); out("f0.pdf", "f1.pdf"); pick("x.pdf"); undo(); const single = toast();
+await empty(); pick(...ten); out("f0.pdf", "f1.pdf"); pick("x.pdf", "y.pdf"); undo();
+check("in English: how many didn't fit", single === "1 attachment wasn't put back: you can attach up to 10 files to a message" && toast() === "2 attachments weren't put back: you can attach up to 10 files to a message", [single, toast()]);
+await empty();
 
 // ---- someone else, somewhere else ----
 authCb("SIGNED_OUT", null);

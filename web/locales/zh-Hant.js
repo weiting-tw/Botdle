@@ -1150,6 +1150,7 @@ export default {
     "file.removed": "已移除 {name}",
     "file.removed.many": "已移除 {n} 個附件",
     "file.undo": "復原",
+    "file.undo.toomany": "有 {n} 個沒放回：一則訊息最多 10 個附件",
     "file.program": "{name}：不能傳程式或安裝檔",
     "file.empty": "{name} 是空的檔案，不能傳",
     "file.toobig": "{name} 太大：這種檔案最多 {n} MB",
