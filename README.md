@@ -584,8 +584,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 - **Auth redirect URL** and **public repo + Pages**: see "Try it on your
   phone" above.
 - **Email sending.** Supabase's built-in mail only sends to members of your
-  Supabase organization and a few mails per hour. For anyone else, add your
+  Supabase organization, 2 mails per hour. For anyone else, add your
   own SMTP in Authentication → Emails.
+- **The sign-in mail.** The hosted project keeps its own copy: after a change to
+  `supabase/functions/_mail/sign-in.html`, paste it into Authentication → Emails
+  → Templates, as [supabase/README.md](supabase/README.md#sign-in-mail) says.
 - **Google sign-in** is not wired yet (needs your Google OAuth client).
 - **Sign-in for MCP agents (OAuth).** In Dashboard → Authentication →
   OAuth Server: turn on the OAuth server, set **Authorization Path** so that
@@ -645,12 +648,14 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks |
+| `supabase/functions/_mail/` | The sign-in mail, one file for both languages; no function, only kept there |
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
 | `docs/design-system.md`, `docs/design-system-gaps.md` | The design rules of the web page, and where the page does not meet them yet (繁體中文) |
+| `docs/design/login-code.md` | Proposal, not built: signing in with a 6-digit code (繁體中文) |
 | `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |

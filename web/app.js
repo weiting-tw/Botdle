@@ -5223,6 +5223,11 @@ if (url.searchParams.get("pair")) {
   history.replaceState(null, "", url.toString());
 }
 
+if (url.searchParams.has("mail")) { // only the sign-in mail needed it, see the login form
+  url.searchParams.delete("mail");
+  history.replaceState(null, "", url.toString());
+}
+
 takeInvite();
 // Opened in a tab that has the page already: only the part after # changes then.
 window.addEventListener("hashchange", () => {
@@ -5249,7 +5254,7 @@ $("login-form").addEventListener("submit", async (e) => {
   const email = $("email").value.trim();
   const btn = $("login-send");
   btn.disabled = true; say(btn, () => t("login.sending"));
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } }); // the mail reads its language there
   if (error) {
     $("login-msg").className = "error";
     const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
