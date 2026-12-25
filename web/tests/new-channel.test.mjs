@@ -108,7 +108,7 @@ const css = fs.readFileSync(dir + "style.css", "utf8");
 check("what moves is a keyframe animation, without one all is in sight", ["row-in", "row-lit", "pop", "come", "breathe"].every((k) => css.includes(`@keyframes ${k} {`)) && /#channels li\.arriving \{[^}]*animation: row-in [^;]*var\(--in\)/.test(css) && !/\.empty\.fresh[^{]*\{[^}]*(opacity|display|visibility|transform):/.test(css));
 check("a sleeping face keeps its own movement", css.includes("#messages .empty .face:not(.asleep) { animation: breathe"));
 check("reduced motion stops them all", /@media \(prefers-reduced-motion: reduce\) \{ \*, ::before, ::after \{ animation: none !important;/.test(css));
-check("the buttons are 44px high, on a ground of their own, on one line", /#side-scroll \.side-add \{[^}]*height: 44px;[^}]*white-space: nowrap/.test(css) && /#sidebar \.side-list \.side-add \{[^}]*background: #[^}]*background-clip: padding-box/.test(css));
+check("the buttons are 44px high, on a ground of their own, on one line", /#side-scroll \.side-add \{[^}]*height: 44px;[^}]*white-space: nowrap/.test(css) && /#sidebar \.side-list \.side-add \{[^}]*background: var\(--sidebar-hover\)[^}]*background-clip: padding-box/.test(css));
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
