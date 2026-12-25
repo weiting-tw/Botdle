@@ -179,14 +179,18 @@ const tree = (sha) => {
   return trees.get(sha);
 };
 let stale = () => false, forced = () => 0, retry = "", seen = [];
+let addIn = (page) => page; // what something on the way does to a page, only for a browser
+let fault = null; // what a browser gets instead; true when it has answered, or never will
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, "http://localhost"), sha = head(), file = decodeURIComponent(url.pathname.replace("/site/", ""));
+  const url = new URL(req.url, "http://localhost"), sha = head(), file = decodeURIComponent(url.pathname.replace("/site/", "")) || "index.html";
   const no = forced(); // a status to answer with instead, or 0
   const old = stale(file), body = no ? undefined : old ? "old" : sha && url.pathname.startsWith("/site/") ? tree(sha).get(file) : undefined;
   res.statusCode = no || (body ? 200 : 404);
   if (no === 429 && retry) res.setHeader("Retry-After", retry);
   seen.push({ file, sha, right: !old && !!body, busted: url.search.length > 1, status: res.statusCode, at: Date.now() });
-  res.end(body);
+  const browser = /^Mozilla\//.test(req.headers["user-agent"] ?? "") && /text\/html/.test(req.headers.accept ?? "");
+  if (browser && fault?.(res)) return;
+  res.end(browser && body ? addIn(String(body)) : body);
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 // Settings that would change or leave out files, if the program let them.
@@ -332,6 +336,36 @@ const waits = [...r.text.matchAll(/\[wait (\d+)\]/g)].map((m) => Number(m[1]));
 check("after a 429 it waits as long as Retry-After says, the longest of several, but two minutes at most, and 30 s when it says no number",
   r.status === 0 && online() === 83 && waits.slice(0, 4).join() === "7000,120000,30000,9000", `${waits.join()} ${r.status} ${online()} ${r.text}`);
 forced = () => 0; retry = "";
+
+// Something on the way that changes the page, and only for a browser: Cloudflare's Web Analytics does so.
+const BEACON = `<script defer src="https://static.example/beacon.min.js" data-token="x"></script>`;
+addIn = (page) => page.replace(/<\/body>|$/, (end) => BEACON + end);
+r = await publish();
+check("a script that only a browser gets in the page fails the publish, and it says which one, and that the version is online", r.status > 0 && online() === 84 && r.text.includes(BEACON.slice(0, -9)) && /Version 84 is online/.test(r.text) && !/Published version/.test(r.text), r.text);
+addIn = (page) => page.replace("<title>", "<title> ");
+r = await publish();
+check("and so does any other change", r.status > 0 && online() === 85 && /another page than the one published/.test(r.text) && !/with this added/.test(r.text), r.text);
+addIn = (page) => page;
+r = await publish();
+check("without it the next one succeeds", r.status === 0 && /Published version 86/.test(r.text), r.text);
+
+// The outside does not answer a browser, or with something else: that is never taken for a page that is all right.
+const QUICK = "const limit = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = (ms) => limit(ms === 30000 ? 3000 : ms);";
+let at = 86;
+for (const [name, what, said] of [
+  ["drops the connection", (res) => { res.destroy(); return true; }, /could not look at .*\((ECONNRESET|UND_ERR_SOCKET)\)/],
+  ["breaks off in the middle", (res) => { res.writeHead(200, { "Content-Length": 9999 }); res.write("<!doctype html>"); setTimeout(() => res.destroy(), 50); return true; }, /could not look at .*\((ECONNRESET|UND_ERR_SOCKET)\)/],
+  ["never answers", () => true, /could not look at .*timeout/],
+  ["says 403, with the right page", (res) => { res.statusCode = 403; }, /a browser gets 403/],
+  ["says 503, with the right page", (res) => { res.statusCode = 503; }, /a browser gets 503/],
+  ["gives an empty page", (res) => { res.end(); return true; }, /an empty page/],
+  ["sends it on to another page", (res) => !/llms/.test(res.req.url) && !!res.writeHead(302, { Location: "/site/llms.txt" }).end(), /sent on from .*llms\.txt/],
+]) {
+  fault = what;
+  r = await publish({ preload: QUICK });
+  check(`a site that ${name}, to a browser, fails the publish, and it says so`, r.status > 0 && online() === ++at && said.test(r.text) && new RegExp(`Version ${at} is online`).test(r.text) && !/Published version/.test(r.text), r.text);
+}
+fault = null;
 server.close();
 server.closeAllConnections();
 

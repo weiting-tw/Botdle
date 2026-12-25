@@ -3,6 +3,8 @@
 //        address; install.sh, llms.txt and the version folders stay as they are.
 //   app  the web app on Cloudflare
 //   www  the page about Botdle, install.sh and llms.txt on Cloudflare. Without it in sites.json, `app` has them too.
+// "mcp" is the address of the MCP server that the pages show once "shown" is true (proxy/ serves it). The one at
+// Supabase goes on working.
 // web/ is written for the old address (LIVE), and is changed only in the copy for a new one. Moving is
 // described step by step in docs/domain-move.md.
 import fs from "fs";
@@ -15,6 +17,7 @@ export function readSites(text) {
     if (kind === "www" && !sites.www) continue;
     if (!/^https?:\/\/.+\/$/.test(sites[kind]?.url ?? "")) throw new Error(`sites.json: ${kind}.url must be an address that ends in /`);
   }
+  if (sites.mcp && (typeof sites.mcp.shown !== "boolean" || !/^https?:\/\/[^/]+\/mcp$/.test(sites.mcp.url ?? ""))) throw new Error("sites.json: mcp needs shown, true or false, and a url that ends in /mcp");
   if (typeof sites.moved !== "boolean") throw new Error("sites.json: moved must be true or false");
   return sites;
 }
@@ -43,6 +46,11 @@ function edit(file, change) {
 // Changes `dir`, a copy of web/, into the sources of the site `kind`.
 export function prepare(dir, sites, kind) {
   const { app, www, about } = places(sites, kind);
+  if (sites.mcp?.shown) { // once, or the page would go on showing the other one
+    for (const [file, from, to] of [["app.js", 'const MCP_URL = SUPABASE_URL + "/functions/v1/mcp";', `const MCP_URL = "${sites.mcp.url}";`], ["llms.txt", /`https:\/\/\w+\.supabase\.co\/functions\/v1\/mcp`/, `\`${sites.mcp.url}\``]]) {
+      edit(path.join(dir, file), (text) => { if (text.split(from).length !== 2) throw new Error(`${file}: the MCP address is not there once`); return text.replace(from, () => to); });
+    }
+  }
   each(dir, (file) => {
     if (/^(vendor|tests)\//.test(file) || !/\.(html|m?js|css|txt|sh|webmanifest)$/.test(file)) return;
     edit(path.join(dir, file), (text) => text
