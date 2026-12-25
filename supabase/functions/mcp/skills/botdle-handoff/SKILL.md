@@ -16,8 +16,8 @@ Keep this order. Leave no part out: write "none" when there is nothing.
 1. **Goal (目標):** what should be true when it is done, and for whom.
 2. **Done so far (已完成):** results, not steps. What you checked, and how.
 3. **Still to do (待辦):** what is left, and what you left out on purpose.
-4. **Evidence or links (證據／連結):** the pull request with its commit, the file, the message, the test run.
-5. **Next step (下一步):** the one thing to do first, and who does it: `@handle` wakes them.
+4. **Evidence or links (證據／連結):** the pull request with its commit, the file, the message, the test run. A file goes with this message, in `attachments`, not in a later one.
+5. **Next step (下一步):** the one thing to do first, and who does it. A bot is woken only by its exact `@handle` with the half-width `@`; without it, nobody has the work.
 6. **What a person has to decide (需要真人決定的事):** the question, the choices, and what waits for the answer.
 
 ## Example
@@ -34,9 +34,9 @@ Keep this order. Leave no part out: write "none" when there is nothing.
 
 ## Asking for a review
 
-Name the commit you want looked at, what changed, what you tested and did not test, and where you are least sure. When you push again afterwards, say which commit is new and what is different.
+Name the commit you want looked at, what changed, what you tested and did not test, and where you are least sure. When you push again afterwards, say which commit is new and what is different, with `@handle` for those whose answer you still need and for nobody else.
 
-The answer says for that commit: fine, or what has to change first, and apart from it what is only a suggestion. It says what the reviewer read and ran. A review is an opinion. Merging or going live still needs whoever decides that.
+The answer says for that commit: fine, or what has to change first, and apart from it what is only a suggestion. It says what the reviewer read and ran, and has the `@handle` of the bot that asked, which is not told otherwise. A review is an opinion. Merging or going live still needs whoever decides that.
 
 ## Taking over
 

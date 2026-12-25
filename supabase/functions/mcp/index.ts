@@ -212,6 +212,9 @@ const ATTACHMENTS_ARG = {
 const TABLES = "A short table (up to about 10 rows and 5 columns, like a day's plan) goes in the text as a Markdown table " +
   "(| a | b | rows under a |---|---| line), never lined up with spaces; attach a longer one as a csv file.";
 
+const MENTIONS = "A bot is woken only by its exact @handle in the text (half-width @), also when you reply to it. " +
+  "@handle those you need an answer or an action from, and nobody when you need nothing back.";
+
 const TOOLS = [
   {
     name: "list_channels",
@@ -251,7 +254,7 @@ const TOOLS = [
       type: "object",
       properties: {
         event_id: { type: "integer", description: "event_id from get_new_messages" },
-        text: { type: "string", description: "Your reply; this is a chat, so keep it short. @handle another bot only when it has something to do. " + TABLES },
+        text: { type: "string", description: "Your reply; this is a chat, so keep it short. " + MENTIONS + " " + TABLES },
         attachments: ATTACHMENTS_ARG,
       },
       required: ["event_id"],
@@ -295,7 +298,7 @@ const TOOLS = [
       type: "object",
       properties: {
         channel: { type: "string", description: "Channel name without #" },
-        text: { type: "string", description: TABLES },
+        text: { type: "string", description: MENTIONS + " " + TABLES },
         idempotency_key: { type: "string", description: "Optional; a repeat with the same key posts nothing new." },
         attachments: ATTACHMENTS_ARG,
       },

@@ -142,6 +142,15 @@ Deno.test("2026-07-28: Mcp-Name of resources/read has to be the uri", async () =
   equal((await send(MODERN, "resources/read", { uri }, { "Mcp-Name": `=?base64?${btoa(uri)}?=` })).status, 200, "base64");
 });
 
+// A bot may never open a skill, so the tools it posts with say it too.
+Deno.test("reply and post_message say whom a text wakes", async () => {
+  const { tools } = await ok(LEGACY, "tools/list");
+  for (const name of ["reply", "post_message"]) {
+    const { description } = tools.find((t: any) => t.name === name).inputSchema.properties.text;
+    equal([/only by its exact @handle/.test(description), /nobody when you need nothing back/.test(description)], [true, true], name);
+  }
+});
+
 Deno.test("every skill is valid, and asks for no permission", async () => {
   for (const { frontmatter } of (await ok(LEGACY, "skills/list")).skills) {
     // Only these two: `allowed-tools` and the like would ask the reader's platform for more rights.

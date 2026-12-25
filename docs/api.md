@@ -755,7 +755,7 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
 | `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, with `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
-| `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 0) |
+| `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0) |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |
 | `cancel_approval {approval_id}` | take back one that nobody has decided |
