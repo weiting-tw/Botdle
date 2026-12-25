@@ -470,6 +470,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/m
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_access.sql              # rolled back; what a member sees
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/wake_block.sql                  # rolled back; every combination of the rules that keep a message from a bot, for a new message and a reassigned task
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
 tests/e2e/.venv/bin/python tests/e2e/database.py    # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection. tests/e2e/run.sh makes .venv
