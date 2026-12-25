@@ -158,7 +158,7 @@ def main():
     import json
     sp = Path(tmp) / "state" / "t.state.json"
     j = json.loads(sp.read_text())
-    j["done"].remove(e2)
+    j["done"] = [i for i in j["done"] if i != e2]  # not there when the kill came before the write
     j["pending"][str(e2)] = {"event_id": e2, "attempt": 1, "channel": {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"},
                              "session_id": None, "message": {"id": f"m{e2}", "body": "@echo second", "hop": 0, "sender": {"kind": "human"}}}
     sp.write_text(json.dumps(j))
