@@ -233,9 +233,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar :focus-visible { outline-color: #9ba6ff; outline-offset: -2px; }
 #channels button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 12px; font-weight: 450; color: #dcddec; text-align: left; border-radius: 10px; }
 #channels button span:first-child { color: var(--on-ink-2); width: 14px; text-align: center; }
-#channels .active button, #channels .active button:hover { position: relative; isolation: isolate; background: none; color: var(--ink); font-weight: 650; }
-#channels .active button::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: #fff; }
-#channels .active button span:first-child { color: var(--accent); }
+#channels .active button:first-child, #channels .active button:first-child:hover { position: relative; isolation: isolate; background: none; color: var(--ink); font-weight: 650; }
+#channels .active button:first-child::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: #fff; }
+#channels .active button:first-child span:first-child { color: var(--accent); }
 #channels .active :focus-visible { outline-color: var(--accent); }
 #channels .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The menu of a row lies over its right end; the name keeps out of its way. */
@@ -256,7 +256,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 :is(#channel-menu, .options) b { display: block; font-weight: 600; } :is(#channel-menu, .options) small { display: block; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
 /* A channel just made: its row slides in, then lights up once. --in is how long ago, below zero. */
 #channels li.arriving { overflow: hidden; animation: row-in .42s ease-out var(--in) backwards; }
-#channels li.arriving button { animation: row-lit .6s ease-out calc(var(--in) + .42s); }
+#channels li.arriving button:first-child { animation: row-lit .6s ease-out calc(var(--in) + .42s); }
 @keyframes row-in { from { max-height: 0; translate: -24px 0; opacity: 0; } to { max-height: 48px; } }
 @keyframes row-lit { from { background: #aab4ff; color: var(--ink); } }
 .bot button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px 8px 10px; text-align: left; border-radius: 10px; }
@@ -907,6 +907,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   :is(.small-btn, .btn, .reply-btn, .react-btn, .reaction, .fold-btn, summary), #plan-line button { position: relative; }
   :is(.small-btn, .btn, .reply-btn, .react-btn, .reaction, .fold-btn, summary)::before, .tile .x::before { content: ""; position: absolute; inset: -5px 0; }
   .btn::before { inset: -2px 0; }
+  #channels .channel-more { width: 44px; min-height: 44px; }
   /* A message: its name and face, then what is under it. */
   .msg .name-btn::before { inset: -17px -4px -6px; } .msg .face-btn::before { inset: -12px -4px -4px -12px; }
   :is(.reply-btn, .react-btn)::before { inset: -4px -2px; }
