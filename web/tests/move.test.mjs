@@ -120,7 +120,7 @@ const show = (branch, file) => { try { return execFileSync("git", ["-C", bare, "
 // /old/, /app/ and /www/ each show their branch, as GitHub Pages and Cloudflare do.
 const BRANCH = { old: "gh-pages", app: "site-app", www: "site-www" };
 const server = http.createServer((req, res) => {
-  const [, kind, file] = /^\/(\w+)\/(.*)$/.exec(decodeURIComponent(new URL(req.url, "http://x").pathname)) ?? [], body = BRANCH[kind] && show(BRANCH[kind], file);
+  const [, kind, file] = /^\/(\w+)\/(.*)$/.exec(decodeURIComponent(new URL(req.url, "http://x").pathname)) ?? [], body = BRANCH[kind] && show(BRANCH[kind], file || "index.html");
   res.writeHead(body ? 200 : 404).end(body ?? undefined);
 });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
