@@ -396,6 +396,7 @@ export default {
     "archived.pill": "Archived",
     "archived.empty": "There are no messages in this channel.",
     "live.lost": "Live updates are down. Reconnecting… Until then, this page updates about every 15 seconds.",
+    "stale.note": "Couldn't get the latest. What you see may be out of date. Trying again automatically.",
     "latest": "Jump to latest",
     "attach": "Attach files",
     "attach.title": "Attach files, or paste or drag them in (images up to 10 MB, videos 50 MB, PDFs and other files 25 MB)",
