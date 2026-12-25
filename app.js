@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=101";
+import { createClient } from "./supabase.js?v=102";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=101";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=101";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=102";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=102";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -36,6 +36,8 @@ const S = {
   replyTo: null, // the message being replied to, and the @ put in the box for it: { m, at }
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves; null: asked for and not there
   at: null, // reading around this time instead of the latest messages
+  shown: null, // the channel these messages are of; not the open one while its first read runs
+  filling: false, // the messages are here, how far they are and their emoji not yet
   found: null, // the message a quote or a search hit led to, marked until it was seen
   reactions: null, // emoji on the shown messages; null: the database doesn't have them yet
   hits: [], words: [], // what the search found, and the words it looked for
@@ -471,22 +473,23 @@ function toggleMore() {
 const ROW_IN = 1100, GREET = 700;
 let created = null; // { id, at, shown: scrolled to, greeted: when its empty view was first drawn }
 function renderChannels() {
-  const ul = $("channels"); ul.replaceChildren();
-  const folded = showFold("channels", S.channels.length);
+  const rows = [], folded = showFold("channels", S.channels.length);
   for (const c of S.channels) {
     const on = c.id === S.channelId;
     if (folded && !on) continue; // where you are stays in sight
-    const li = el("li", { class: on ? "active" : "", onclick: () => { closeMenu(); openChannel(c.id); } },
+    const li = el("li", { class: on ? "active" : "", "data-id": c.id, onclick: () => { closeMenu(); openChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }); } },
       el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name)));
-    ul.append(li);
+    rows.push(li);
     if (c.id !== created?.id || Date.now() - created.at >= ROW_IN) continue;
     li.classList.add("arriving");
     li.style.setProperty("--in", `${created.at - Date.now()}ms`);
-    if (created.shown) continue;
-    created.shown = true; // once: a long list is brought to the new row
-    const box = $("side-scroll"), row = li.getBoundingClientRect(), view = box.getBoundingClientRect();
-    if (row.top < view.top || row.top + 48 > view.bottom) box.scrollTop += row.top - view.top - view.height / 2;
   }
+  putRows($("channels"), rows); // the mark may be on its way
+  const li = created && !created.shown && rows.find((x) => x.classList.contains("arriving"));
+  if (!li) return;
+  created.shown = true; // once: a long list is brought to the new row
+  const box = $("side-scroll"), row = li.getBoundingClientRect(), view = box.getBoundingClientRect();
+  if (row.top < view.top || row.top + 48 > view.bottom) box.scrollTop += row.top - view.top - view.height / 2;
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "command"));
 function copyChip(text, what) {
@@ -762,7 +765,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=101"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=102"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -1248,7 +1251,7 @@ function renderChannelHead() {
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
   const bots = inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
-  $("channel-sub").textContent = !ch ? "" : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
+  $("channel-sub").textContent = !ch ? "" : S.shown !== ch.id ? "\u00a0" : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
@@ -1722,7 +1725,7 @@ function cardView(m) {
       ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
       .filter((id) => id !== m.sender_agent_id);
     if (!ids.length) return card(pill([t("task.nobot"), "bad"]), null, ...body);
-    return card(ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join(t("list.comma")), ...body);
+    return card(S.filling ? null : ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join(t("list.comma")), ...body);
   }
   if (m.type === "task_result") {
     const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
@@ -1731,7 +1734,7 @@ function cardView(m) {
     return card(pill(notUsed(m) ? notUsedPill() : taskPill("result")), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
   }
   const a = S.approvals.find((x) => x.request_message_id === m.id);
-  if (!a) return card(pill([t("approval.unknown"), ""]), t("approval.to"), text);
+  if (!a) return card(S.filling ? null : pill([t("approval.unknown"), ""]), t("approval.to"), text);
   // Nothing marks an approval expired when its time passes, so check the time too.
   const status = a.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a.status;
   if (status !== "pending") { S.reasons.delete(a.id); S.deciding.delete(a.id); } // it has its answer
@@ -2025,7 +2028,7 @@ function toggleText(btn, key, opened = S.unfolded) {
   if (!again) return;
   again.focus({ preventScroll: true });
   ol.scrollTop += (open ? li : again).getBoundingClientRect().top - before;
-  stick = nearBottom();
+  stick = nearBottom(); atEnd = false;
 }
 // @all means something only when a person writes it.
 // A decision is told in this page's language; the note is under the hub's first line.
@@ -2220,7 +2223,7 @@ function greetNew() {
   }
   if (here.some((x) => x.first)) window.dispatchEvent(new Event("botdle:joined"));
 }
-function toBottom() { $("messages").scrollTop = $("messages").scrollHeight; $("to-latest").hidden = !S.at; }
+function toBottom() { const box = $("messages"); box.scrollTop = box.scrollHeight; atEnd = true; endTop = box.scrollTop; $("to-latest").hidden = !S.at; }
 async function toLatest() {
   if (S.at) { S.at = S.found = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
   toBottom();
@@ -2244,18 +2247,20 @@ async function goTo({ id, channel_id, created_at }) {
   const li = [...$("messages").children].find((x) => x.dataset.id === id);
   if (!li) { unmark(); toast(t("reply.gone")); return; }
   li.scrollIntoView({ block: "center" });
-  stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
-  foundAt = Date.now();
+  atEnd = false; stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
+  foundAt = Date.now(); held = true;
 }
 // The mark stays for some seconds, and then until the person does something. What
 // they do is asked for, not "scroll": the page scrolls by itself too.
 const MARKED = 3000;
+let held = false; // the page keeps to it while pictures near it get their height, until the person does something
 let foundAt = 0; // since when the marked message is seen; 0: still on the way there
 function unmark() {
-  S.found = null; foundAt = 0;
+  S.found = null; foundAt = 0; held = false;
   $("messages").querySelector(".found")?.classList.remove("found"); // the very row, so that it fades
 }
 function acted(e) {
+  held = false;
   if (foundAt && Date.now() - foundAt >= MARKED && !(e.type === "pointerdown" && e.target.closest?.(".msg.found"))) unmark();
 }
 // Put the new rows in place of the old ones. A row that says the same stays the
@@ -2292,7 +2297,7 @@ function renderMessages() {
   const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
   // Only bots coming and going so far: still say how to start.
   const all = S.at ? S.messages : [...S.messages, ...S.outbox.filter((o) => o.channel_id === S.channelId).map(outMessage)];
-  const empty = all.every((m) => m.sender_kind === "system") ? welcome(emptyView()) : null;
+  const here = S.shown === S.channelId, empty = here && all.every((m) => m.sender_kind === "system") ? welcome(emptyView()) : null;
   let last = null, above = null; // above: the last message that is no notice
   for (const m of all) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
@@ -2328,6 +2333,7 @@ function renderMessages() {
     rows.push(li);
   }
   if (empty) rows.push(empty);
+  if (!here) rows.push(el("li", { class: "wait" }, t("loading")));
   const busy = typingRow();
   if (busy) rows.push(busy);
   // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
@@ -2341,7 +2347,7 @@ function renderMessages() {
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
   if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
-    toBottom(); renderMessages.first = false;
+    toBottom(); renderMessages.first &&= !here;
     if (arriving.size) moveIn(ol, end?.dataset.id, was);
     return;
   }
@@ -2423,7 +2429,7 @@ function attachmentView(a, _i, all) {
       ? el("button", { type: "button", class: "photo", title: a.name, "data-file": a.path, onclick: () => openPhoto(a, all) },
           el("img", { src: href, alt: a.name, loading: "lazy", onload: works, onerror }))
       : el(kind, { src: href, controls: true, preload: "metadata", playsinline: kind === "video", title: a.name, onerror, onloadedmetadata });
-    S.media.set(a.path, node);
+    S.media.set(a.path, node); grown?.observe(node);
   }
   if (kind === "image") node.setAttribute("aria-label", t("file.enlarge", { name: a.name })); // kept across a change of language
   return kind === "audio" ? el("div", { class: "audio-card" }, fileCard(a, kind, href), node) : node;
@@ -2912,8 +2918,10 @@ async function loadWorkspace() {
   Object.assign(S, { channels, people,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
+  const before = S.channelId;
   if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; keepDraft(); shutViewer(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
+  if (before && before !== S.channelId) { takeChannel(); renderMessages.first = true; }
   bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
@@ -2954,9 +2962,32 @@ async function readReactions(ch, messages) {
     return data.reverse();
   } catch (e) { console.error(e); return S.reactions; }
 }
+// ---- the channels that were open stay in memory ----
+// Going back to one shows it at once, as it was left, and it is read again meanwhile.
+const NOTHING = () => ({ members: [], messages: [], quoted: new Map(), log: [], approvals: [], decides: false, assignments: [], reactions: S.reactions && [] });
+const kept = new Map(); // channel id -> what NOTHING() lists, of its latest messages
+function keepChannel() {
+  if (!S.channelId || S.shown !== S.channelId || S.at || S.filling || follow.channel !== S.shown || !follow.latest) return; // the latest ones may not be here yet
+  kept.set(S.shown, { ...Object.fromEntries(Object.keys(NOTHING()).map((k) => [k, S[k]])), messages: S.messages.slice(-100) });
+}
+// Another channel is the open one now: what is known of it, and nothing of the one before.
+function takeChannel() {
+  const had = S.at ? null : kept.get(S.channelId);
+  Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false });
+  Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
+}
+let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
+  loads++;
+  try { await readChannel(); } finally { loads--; }
+}
+const LOG = "id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at", DELIVERY = "id,message_id,connector_id,state,attempt";
+async function readChannel() {
   if (!S.channelId) return;
-  const ch = S.channelId, wanted = S.at, began = Date.now(), up = !S.downSince;
+  let wanted = S.at;
+  const ch = S.channelId, began = Date.now(), up = !S.downSince, turn = readChannel.turn = (readChannel.turn ?? 0) + 1;
+  // Something else was opened meanwhile, or a later read was faster.
+  const gone = () => S.channelId !== ch || S.at !== wanted || turn < (readChannel.done ?? 0);
   // New messages push the oldest out of the latest 100. While you read further up
   // it reads from the oldest one shown, until you are back at the bottom.
   const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
@@ -2965,28 +2996,42 @@ async function loadChannel() {
     readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
     ($("channel-sheet").open || $("bot-card").open) && loadAbout().catch(console.error),
   ]);
+  if (gone()) return;
+  if (S.shown !== ch) { // opened for the first time: the messages at once, the rest when it is here
+    Object.assign(S, NOTHING(), { shown: ch, filling: true, at, members, messages });
+    wanted = at; // too few newer ones for a view of older messages: these are the latest
+    renderMessages.first = !at;
+    emptyOutbox(); redraw(); ensureUrls();
+    if (follow.channel) comeIn(); // not when the page has just been loaded
+  }
   const since = messages[0]?.created_at ?? new Date().toISOString();
-  const [quoted, log, deliveries, assignments, reactions] = await Promise.all([
+  const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
+  const [quoted, log, deliveries, assignments, reactions, approvals, admin] = await Promise.all([
     readQuoted(messages),
-    sb.from("message_state_log").select("id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at")
+    sb.from("message_state_log").select(LOG)
       .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
-    sb.from("delivery_events").select("id,message_id,connector_id,state,attempt").eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
+    sb.from("delivery_events").select(DELIVERY).eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
     sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
     readReactions(ch, messages),
+    asks.length ? sb.from("approvals")
+      .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids")
+      .in("request_message_id", asks).then(must) : [],
+    asks.length > 0 && mayDecide(),
   ]);
-  const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
-  const approvals = asks.length ? await sb.from("approvals")
-    .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids")
-    .in("request_message_id", asks).then(must) : [];
-  const decides = approvals.some((a) => a.status === "pending") && await mayDecide();
-  if (S.channelId !== ch || S.at !== wanted) return; // something else was opened meanwhile
+  const decides = admin && approvals.some((a) => a.status === "pending");
+  if (gone()) return;
   noteArrivals(ch, at, messages, began, up);
-  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions });
-  // The real one is here, whether this read or the answer to sending it came first.
+  readChannel.done = turn;
+  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false });
   // One that was sent before this read and is not in it was deleted again.
-  const keys = new Set(messages.map((m) => m.idempotency_key));
-  S.outbox = S.outbox.filter((o) => !keys.has(o.key) && !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
+  S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
+  emptyOutbox();
+}
+// The real one is here, whether this or the answer to sending it came first.
+function emptyOutbox() {
+  const keys = new Set(S.messages.map((m) => m.idempotency_key));
+  S.outbox = S.outbox.filter((o) => !keys.has(o.key));
   sweepThumbs();
 }
 // The brief and the roster: only read while the channel's settings or a bot's card are open.
@@ -3178,7 +3223,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -3208,6 +3253,54 @@ async function readNow() {
   pendingRead.startedAt = 0;
   if (pendingRead.wanted) refreshSoon();
 }
+// ---- one change, without reading the channel again ----
+// An ordinary message, how far it is with a bot and what waits for a bot are put in
+// place as the event tells them. Only the text is read, for that message alone: it can
+// be stored encrypted. Whatever touches more than that (cards, tasks, approvals, notices,
+// a message that changed, an event that doesn't fit) still reads everything, and so does
+// tick() once a minute, for what no event told.
+const news = { timer: null, ids: new Set(), log: [], deliveries: [], coming: new Set() }; // coming: messages whose text is being read
+const applies = ({ new: row, errors }) => !!row?.id && row.channel_id === S.shown && S.shown === S.channelId && !errors?.length && !S.at && !S.downSince && !loads && !reading() && !pendingRead.wanted;
+const columns = (row, names) => Object.fromEntries(names.split(",").map((k) => [k, row[k] ?? null]));
+const isPlain = (id) => news.coming.has(id) || S.messages.find((m) => m.id === id)?.type === "text";
+const applySoon = () => { news.timer ??= setTimeout(applyNews, 50); };
+function messageChanged(change) {
+  const { eventType, new: m } = change;
+  if (!applies(change) || eventType !== "INSERT" || m.type !== "text" || m.sender_kind === "system" || m.meta?.event
+    || (S.messages.some((x) => x.id === m.reply_to_id) && !isPlain(m.reply_to_id))) { refreshSoon(); return; }
+  news.ids.add(m.id); news.coming.add(m.id); applySoon();
+}
+function logChanged(change) {
+  if (!applies(change) || change.eventType !== "INSERT" || !isPlain(change.new.message_id)) { refreshSoon(); return; }
+  news.log.push(columns(change.new, LOG)); applySoon();
+}
+function deliveryChanged(change) {
+  if (!applies(change) || !isPlain(change.new.message_id)) { refreshSoon(); return; }
+  news.deliveries.push(columns(change.new, DELIVERY)); applySoon();
+}
+async function applyNews() {
+  const { log, deliveries } = news, ids = [...news.ids], sub = S.realtime;
+  Object.assign(news, { timer: null, ids: new Set(), log: [], deliveries: [] });
+  const add = (old, more, order) => [...old.filter((x) => !more.some((y) => y.id === x.id)), ...more].sort(order);
+  // At once, in the order they came: a later one must not be undone by one that waits for its text.
+  Object.assign(S, { log: add(S.log, log, (a, b) => a.id - b.id),
+    deliveries: add(S.deliveries, [...new Map(deliveries.map((x) => [x.id, x])).values()], () => 0).filter((x) => x.state === "dispatched") });
+  let fresh = [], quoted = [];
+  try {
+    if (ids.length) {
+      fresh = must(await sb.from("messages").select(MESSAGE).in("id", ids));
+      quoted = await readQuoted([...S.messages, ...fresh]);
+    }
+  } catch (e) { console.error(e); fresh = []; } finally { for (const id of ids) news.coming.delete(id); }
+  if (S.realtime !== sub) return; // another channel, or a new connection: that one reads everything
+  if (fresh.length < ids.length || S.at || loads || reading() || pendingRead.wanted) { refreshSoon(); return; } // a read that runs may have begun before this
+  const messages = add(S.messages, fresh, (a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+  if (fresh.length) noteArrivals(S.channelId, null, messages, Date.now(), true);
+  Object.assign(S, { messages, quoted: new Map([...S.quoted, ...quoted]) });
+  emptyOutbox();
+  redraw();
+  if (fresh.some((m) => m.attachments?.length)) ensureUrls();
+}
 // A connection changed. The event carries the whole row (what this person may
 // select), so a check-in shows at once and needs no reading.
 function connectorChanged({ new: row }) {
@@ -3227,9 +3320,9 @@ function subscribe() {
   const sub = sb.channel(`botdle-${ch}-${crypto.randomUUID()}`);
   S.realtime = sub;
   if (old) sb.removeChannel(old);
-  sub.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
-    .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
-    .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, () => refreshSoon())
+  sub.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, messageChanged)
+    .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, logChanged)
+    .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, deliveryChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     // Deletes don't pass a filter; the timed read in tick() finds those.
@@ -3269,20 +3362,41 @@ function tick() {
   }
 }
 // `at`: open it at the messages from around then.
+// One that was open before is there at once, at its newest message, also when it was
+// left further up. Of several opened quickly after each other the last one counts.
 async function openChannel(id, at = null) {
-  if (id !== S.channelId) { keepDraft(); shutViewer(); S.quotesOpen.clear(); } // what was typed stays in its channel, and so does a file
+  const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
+  if (other) { keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id;
-  bringBack();
-  renderChannels(); $("channel-title").textContent = `# ${channelName()}`; // what is in the box goes there, also while it is still being read
   S.at = at;
-  if (!at) S.found = null; // not on the way to a message (anymore)
+  if (!at) unmark(); // not on the way to a message (anymore)
+  if (other) takeChannel();
+  bringBack();
   renderMessages.first = !at;
   closeEmoji();
-  await loadChannel();
-  renderAll();
+  redraw(); // what is in the box goes there, also while it is still being read
+  if (other) { slideTo(was); if (S.shown) comeIn(); }
+  if (S.shown && !at) { toBottom(); ensureUrls(); }
+  try { await loadChannel(); } catch (e) {
+    if (turn === openChannel.turn) { S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
+    throw e;
+  }
+  if (turn !== openChannel.turn) return;
+  redraw();
   subscribe();
-  if (!at) toBottom();
   ensureUrls();
+}
+const TURN = 200; // ms, for a change of channel. What moves is there from the start and can be read
+function comeIn() {
+  comeIn.now?.cancel();
+  comeIn.now = calm() ? null : $("messages").animate?.([{ opacity: .4, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: TURN, easing: OUT });
+}
+// The mark of the open channel in the list goes from the one before to this one.
+function slideTo(was) {
+  const btn = $("channels").querySelector(".active button"), now = btn?.getBoundingClientRect();
+  if (!was?.height || !now?.height || was.top === now.top || calm() || !btn.animate) return;
+  btn.animate([{ transform: `translateY(${was.top - now.top}px)` }, { transform: "none" }], { duration: TURN, easing: OUT, pseudoElement: "::before" });
+  btn.animate([{ color: "#dcddec" }, {}], { duration: TURN, easing: OUT });
 }
 
 // ---------------------------------------------------------------------------
@@ -3631,7 +3745,9 @@ async function carry(out) {
   if (!waits(out)) return;
   Object.assign(out, { state: "sent", doing: null, sentAt: Date.now() });
   if (S.channelId !== out.channel_id) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
-  renderMessages(); refreshSoon();
+  renderMessages();
+  // While the connection is up its event brings the real one; if not, a read does.
+  if (S.downSince) refreshSoon(); else setTimeout(() => { if (S.outbox.includes(out)) refreshSoon(); }, 1500);
 }
 async function arrived(out) {
   const rows = must(await within(10000, sb.from("messages").select("idempotency_key").eq("sender_user_id", out.me).eq("idempotency_key", out.key).limit(1)));
@@ -4111,7 +4227,7 @@ function renderGuide() {
     return;
   }
   // The whole page while nothing was said yet, a strip above the messages afterwards.
-  const full = step < 3 && !S.at && S.messages.every((m) => m.sender_kind === "system");
+  const full = step < 3 && !S.at && S.shown === S.channelId && S.messages.every((m) => m.sender_kind === "system");
   const sig = JSON.stringify([lang, full, step, handle, how, when]);
   if (sig === guide.drawn) return; // buttons stay under the finger, and the focus where it is
   guide.drawn = sig;
@@ -4176,7 +4292,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=101").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=102").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -4234,7 +4350,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji();
-  S.reactions = null; S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
+  kept.clear(); Object.assign(S, NOTHING(), { shown: null, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
   S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
@@ -4452,11 +4568,20 @@ $("search-open").setAttribute("aria-keyshortcuts", mac ? "Meta+K" : "Control+K")
 // Stay at the newest message when the keyboard opens or the box grows; offer
 // the way back when reading further up.
 let stick = true, size = null;
+// Whether someone is right at the newest message. A picture that gets its height once it
+// is here moves the end away; only going up leaves it.
+let atEnd = true, endTop = 0;
+const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
+  if (atEnd) toBottom();
+  else if (held) $("messages").querySelector(".found")?.scrollIntoView({ block: "center" });
+});
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled() {
   const box = $("messages");
   if (size && size !== sizeOf(box)) return; // the browser, fitting the text to another width: not someone reading
-  stick = nearBottom();
+  atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 4 || (atEnd && box.scrollTop >= endTop - 1);
+  endTop = box.scrollTop;
+  stick = atEnd || nearBottom();
   $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
 }
 $("messages").addEventListener("scroll", scrolled);
