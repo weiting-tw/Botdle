@@ -608,6 +608,10 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   the folder, which no page asks for yet, and once the site serves all of it, the `index.html`
   pages that point there. Old and new pages work at every moment, also when it stops half way:
   it says where, and you run it again.
+  To say what changed in the "new version" banner of open pages, give one sentence, about 36
+  Chinese characters at most: `PUBLISH_NEWS='…' node scripts/publish-web.mjs publish …`. It is
+  public in `index.html`, so put no secret in it and no details of a weakness that is not fixed.
+  Without it the banner shows only the version number. Give it again when you run publish again.
   - At the top, under the same addresses as before, are the pages and the files that are no
     script, style or page (`install.sh`, `llms.txt`, `favicon.ico`, `icons/`, the pictures of
     the about page), except `vendor/`.

@@ -229,6 +229,26 @@ await part("sign-in", { signedIn: false }, async (b) => {
   check("sign-in: the live connection is up", await until(() => p.sockets.some((s) => s.joined.length)));
 });
 
+// The card about a new version, as it is drawn. Colours go through a canvas: each over what lies under it.
+const updateCard = (page) => page.evaluate(() => {
+  const $ = (s) => document.querySelector(s), box = (s) => $(s).getBoundingClientRect(), note = $("#update-note"), pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const paint = (colors) => { for (const c of ["#fff", ...colors]) { pen.fillStyle = c; pen.fillRect(0, 0, 1, 1); } return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+  const under = (n) => n ? [...under(n.parentElement), getComputedStyle(n).backgroundColor] : [];
+  const light = (rgb) => rgb.map((v) => v / 255).map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const parts = [note, ...note.querySelectorAll("*")].filter((n) => n.checkVisibility()), words = parts.filter((n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()));
+  const n = note.getBoundingClientRect(), text = (s) => $(s)?.checkVisibility() ? $(s).textContent.trim() : null;
+  return {
+    version: text("#update-version"), news: text("#update-news"), buttons: note.querySelectorAll("button").length,
+    background: String(paint(under(note))), page: String(paint(under($("#messages")))),
+    faint: words.map((e) => ({ says: e.textContent.trim().slice(0, 20), contrast: +contrast(paint([...under(e), getComputedStyle(e).color]), paint(under(e))).toFixed(2) })).filter((x) => x.contrast < 4.5),
+    ring: document.activeElement.closest("#update-note") ? +contrast(paint([...under(note), getComputedStyle(document.activeElement).outlineColor]), paint(under(note))).toFixed(2) : 0,
+    onTop: words.every((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }),
+    high: n.top < box("#messages").top + box("#messages").height / 2, clear: n.bottom <= box("#composer").top && box("#composer").bottom <= innerHeight + 1,
+    within: document.documentElement.scrollWidth <= innerWidth && ($("#update-news")?.scrollHeight ?? 0) <= ($("#update-news")?.clientHeight ?? 0) + 1 && parts.every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === "inline"; }),
+  };
+});
+
 await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async (b) => {
   const { page, $, call, p } = b;
   p.tables.channels.push({ ...p.tables.channels[0], id: "c-other", name: "other" });
@@ -241,8 +261,9 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   await back();
   check("app window: no note while nothing is new", await $("#update-note").isHidden());
   // Published again and again: the page says it is a newer one each time.
-  let newest = 9001, stale = 0; // stale: so many more pages come from an old copy
-  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, `$1${stale-- > 0 ? newest - 1 : newest}`) : body;
+  let newest = 9001, stale = 0, news = ""; // stale: so many more pages come from an old copy
+  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, `$1${stale-- > 0 ? newest - 1 : newest}`)
+    .replace("</head>", () => news ? `<meta name="botdle-news" content="${encodeURIComponent(news)}"></head>` : "</head>") : body;
   const asked = (v) => site.seen.filter((x) => x === `/Botdle/v81/app.js?v=${v}`).length;
   const title = () => $("#channel-title").innerText();
   try {
@@ -259,20 +280,64 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
     await back();
     await $("#update-note").waitFor();
     check("app window: half-typed text keeps it from moving, and the note says so", await $("#body").inputValue() === "打到一半" && !asked(9002));
+    check("app window: the note leaves the focus in the text box", await page.evaluate(() => document.activeElement.id) === "body");
+    let card = await updateCard(page);
+    check("app window: the card shows the version, and without a sentence only that", card.version === "v9002" && card.news === null, card);
+    newest = 9003; news = '封存的頻道可以從側邊欄找回來，邀請連結也能直接在網頁上建立。"100%"的<b>字</b>照原樣顯示喔'.padEnd(60, "。");
+    await back(); await until(async () => await $("#update-version").textContent() === "v9003"); // 300 ms may not be enough on a slow computer
+    card = await updateCard(page);
+    check("app window: with a sentence, it shows that as written", card.version === "v9003" && card.news === news, card);
+    check("app window: the card stands out from the page", card.background !== card.page, card);
+    check("app window: its text and buttons can be read", card.buttons === 2 && card.faint.length === 0, card);
+    check("app window: it lies above the messages and leaves the composer free", card.onTop && card.high && card.clear, card);
+    await page.setViewportSize({ width: 360, height: 740 });
+    card = await updateCard(page);
+    check("app window: 360 wide with 60 characters, nothing sticks out or is cut off", news.length === 60 && card.news === news && card.within && card.clear, card);
     await shot(b, "update-note");
+    await page.setViewportSize({ width: 375, height: 330 });
+    card = await updateCard(page);
+    check("app window: with the keyboard up on a small phone the text box still fits below it", card.version === "v9003" && card.clear, card);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const id of ["update-now", "update-later"]) {
+      if (await $(`#${id}`).count()) await $(`#${id}`).hover();
+      await page.waitForTimeout(300); // a colour may fade in
+      card = await updateCard(page);
+      check(`app window: and with the pointer on #${id}`, card.buttons === 2 && card.faint.length === 0, card);
+    }
+    await page.mouse.move(0, 0);
+    await $("#channel-gear").focus();
+    const rings = {};
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press("Tab");
+      const [id, ring] = await page.evaluate(() => { const n = document.activeElement, s = getComputedStyle(n); return [n.id, s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth)]; });
+      if (id.startsWith("update-")) rings[id] = { ring, seen: (await updateCard(page)).ring };
+    }
+    if (engine !== "webkit") // there Tab passes over buttons, a setting of the Mac
+      check("app window: Tab reaches both buttons, each with an outline of 2px or more that shows on the card", ["update-now", "update-later"].every((id) => rings[id]?.ring >= 2 && rings[id].seen >= 3), rings);
+    await $("#body").focus();
+    await page.clock.install(); // timers asked for from here on can be run ahead
+    const later = await $("#update-later").count();
+    if (later) await $("#update-later").click();
+    check("app window: \"later\" puts the note away, the text stays", later && await $("#update-note").isHidden() && await $("#body").inputValue() === "打到一半");
+    await back();
+    check("app window: coming back doesn't bring it up again", later && await $("#update-note").isHidden() && !asked(9003));
+    await page.clock.fastForward("09:00"); await back();
+    check("app window: nor nine minutes on", later && await $("#update-note").isHidden());
+    await page.clock.fastForward("01:01");
+    check("app window: after ten minutes it is back", later && await until(() => $("#update-note").isVisible()));
     await $("#attach-input").setInputFiles(pick("photo.png"));
     await $("#update-now").click();
-    check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("沒送出") && !asked(9002), await $("#toast").innerText());
+    check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("沒送出") && !asked(9003), await $("#toast").innerText());
     await $("#attach-list .x").click();
     await $("#update-now").click();
-    check("app window: without one it loads the new version", await until(() => asked(9002)), site.seen);
+    check("app window: without one it loads the new version", await until(() => asked(9003)), site.seen);
     check("app window: with the text and the channel", await until(async () => await $("#body").inputValue() === "打到一半" && (await title()).includes("other")), await title());
 
-    newest = 9003; stale = 1;
+    newest = 9004; stale = 1;
     await page.goto("about:blank"); await page.goto(home);
-    check("app window: opened from an old copy, it moves at once", await until(() => asked(9003)), site.seen);
+    check("app window: opened from an old copy, it moves at once", await until(() => asked(9004)), site.seen);
     await $("#messages .msg").first().waitFor();
-    check("app window: once", asked(9003) === 1 && await $("#update-note").isHidden(), site.seen);
+    check("app window: once", asked(9004) === 1 && await $("#update-note").isHidden(), site.seen);
   } finally { site.change = (path, body) => body; }
   // Not favicon.ico: Playwright refuses that name itself.
   const { icons, link } = await page.evaluate(async () => {
@@ -736,9 +801,9 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
   await fits(b, "the way down", "#composer-top", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
-  for (const [note, button] of [["#update-note", "#update-now"], ["#old-note", "#old-latest"]]) {
+  for (const [note, ...buttons] of [["#update-note", "#update-now", "#update-later"], ["#old-note", "#old-latest"]]) {
     await $(note).evaluate((n) => { n.hidden = false; }); // right before: the page puts it away when it draws itself anew
-    await fits(b, `${note} above it`, note, button);
+    await fits(b, `${note} above it`, note, ...buttons);
   }
   // Room for a finger, but the row above the text box stays as low as it was.
   const { row, faces } = await page.evaluate(() => { const c = document.getElementById("mention-chips"); return { row: c.offsetHeight, faces: c.scrollWidth > c.clientWidth }; });
@@ -1196,9 +1261,9 @@ const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
-// All of one version, and one address for each, so that no module is loaded twice. app.js?v=9001 to 9003 are the newer pages of "app window".
+// All of one version, and one address for each, so that no module is loaded twice. app.js?v=9001 to 9004 are the newer pages of "app window".
 const code = asked.filter((u) => /\.(m?js|css)$/.test(new URL(u, origin).pathname));
-const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=(81|900[0-3])$/.test(u)));
+const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=(81|900[0-4])$/.test(u)));
 check("every script and style was asked for from v81/, only app.js with a ?v=", code.length > 50 && !off.length, off.length ? off : `only ${code.length} requests`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);

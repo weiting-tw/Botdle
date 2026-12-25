@@ -57,8 +57,10 @@ export default {
     "install.step2": "Scroll down, tap “Add to Home Screen”, then “Add”.",
     "install.after": "From then on, open Botdle from its icon. The first time, you sign in once more inside the app. If you're seeing this page inside another app, such as a chat app, open it in Safari first.",
     "install.done": "Don't show again",
-    "update.note": "There's a new version of Botdle.",
-    "update.now": "Update",
+    "update.note": "New version of Botdle",
+    "update.stale": "There's a new version of Botdle.",
+    "update.now": "Update now",
+    "update.later": "Remind me later",
     "update.wait": "Something here hasn't been sent yet. Send it or take it out, then update.",
     // What the bots beside it say. Short: each fits in one bubble on a phone.
     "home.trip.ask": "Where to this weekend?",
