@@ -280,6 +280,11 @@ s  = 寄件者的 sig 簽 framed("…/message-sig", 標頭 byte, n, ct)
 - `text`：字串。
 - `task`：`task_request` 一定是 `{"goal","done_when"}`，兩個字串都可以是空的；其他類型一定是 `null`。
 - `files`：見 4.4。
+- `share`：分享紀錄，**沒有分享時整個欄位不寫**，不寫成 `null`。它記的是一個人把哪些訊息送去一般頻道，`text` 是實際送出的全文。`{"channel","name","messages","key"}`：
+  - `channel`：送到哪個頻道的 id。`name`：當時的頻道名稱，最多 100 字。
+  - `messages`：分享了哪幾則的 id，1 到 20 則，不重複。超過 → `too_large`。
+  - `key`：UUID，送到一般頻道那則訊息的重送鍵，用來找到那一則。
+  - 只有人能寫（`device` 是 `null`）、只用在 `text`、`mentions` 一定是空的，否則 `malformed`。所以 bot 不能產生，也不會被它喚醒。伺服器分不出它和一般訊息。
 
 內容格式不對 → `malformed`。這時簽名和解密都已通過，代表是寄件者的程式有問題。
 

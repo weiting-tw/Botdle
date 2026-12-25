@@ -299,12 +299,12 @@ export class Rooms {
 
   // ---- messages ----
   // The id is the same however often it is sent, so it arrives once.
-  async seal(id, { key, text, mentions, replyTo }) {
+  async seal(id, { key, text, mentions, replyTo, share = null }) {
     for (let again = false; ; again = true) {
       await this.sync(id);
       if (this.status(id).state !== "ready") throw new Error("e2e_stopped");
       const { channel, revision } = this.#rooms.get(id);
-      const envelope = await channel.seal({ id: key, type: "text", mentions, reply_to: replyTo }, { text });
+      const envelope = await channel.seal({ id: key, type: "text", mentions, reply_to: replyTo }, share ? { text, share } : { text });
       if (await device.isCurrent(this.#user, id, revision)) return envelope;
       if (again) throw new device.StaleError();
       await this.#reread(id);
@@ -344,7 +344,7 @@ export class Rooms {
     try {
       const { header, content, stale, verified } = await channel.open(row, m.e2e);
       const marks = [stale && this.#late(id, header.epoch, m) && "late", verified === false && "keys"].filter(Boolean);
-      return { body: content.text, closed: null, marks };
+      return { body: content.text, share: content.share ?? null, closed: null, marks };
     } catch (e) {
       // A member goes by another roster for the newest epoch: someone may have been given another half.
       if (code(e) === "grant_mismatch" && JSON.parse(atob(m.e2e.h.replaceAll("-", "+").replaceAll("_", "/"))).epoch === channel.latest) {

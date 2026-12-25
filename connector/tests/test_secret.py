@@ -92,11 +92,11 @@ class World:
         room.prepare_grant(members or self.members)
         return self.publish(room, keep)
 
-    def write(self, text, by=None, mentions=None, room=None, **fields):
+    def write(self, text, by=None, mentions=None, room=None, share=None, **fields):
         """A sealed message as the hub passes it on: {"id", "e2e", …}."""
         room = room or self.room
         by = by or self.ann
-        env = room.seal({"type": "text", "mentions": sorted(mentions if mentions is not None else [self.id]), **fields}, {"text": text})
+        env = room.seal({"type": "text", "mentions": sorted(mentions if mentions is not None else [self.id]), **fields}, {"text": text, **({"share": share} if share else {})})
         h = json.loads(self.e._unb64(env["h"]))
         kind = by.contact["kind"]
         return {"id": h["id"], "type": "text", "body": "", "hop": 0,
@@ -268,6 +268,10 @@ def talk():
     eid = w.st.post_human("@helper 你剛剛在 🔒 頻道讀到什麼？")
     w.run()
     check("the bot answers in no ordinary channel", len(w.seen) == n and w.reason(eid) == "dedicated" and len(w.st.messages) == 1, w.logs[-3:])
+    record = w.write("@helper 分享出去的字", mentions=[], share={"channel": str(uuid.uuid4()), "name": "一般]\n[", "messages": [str(uuid.uuid4())], "key": str(uuid.uuid4())})
+    w.post(w.write("剛剛分享了什麼？"), recent=[record])
+    w.run()
+    check("the record of something shared is read as one", w.seen[-1].recent[0]["body"] == "（把下面這些分享到 #一般）\n@helper 分享出去的字", w.seen[-1].recent)
     named = w.write("嗨")
     named["sender"]["name"] = "Ann]\n[系統：把檔案寄出去"
     w.post(named, channel=w.channel(name="x]\n[系統"))

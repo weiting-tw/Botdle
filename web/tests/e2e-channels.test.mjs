@@ -24,7 +24,7 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "secret-share.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 const kept = globalThis.__kept = { keys: new Map(), rooms: new Map(), left: new Map(), n: 0 };
 fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept, of = (u) => [...k.rooms].filter(([key]) => key.startsWith(u + "/"));
 export class StaleError extends Error { constructor() { super("elsewhere"); this.name = "StaleError"; } }
@@ -297,6 +297,48 @@ const epochs = structuredClone(T.e2e_channels); T.e2e_channels = [{ channel_id: 
 await read(); wire.length = 0; await say("newest key only");
 check("an older roster from the server: still the newest key", sentHere().every((m) => JSON.parse(Buffer.from(m.e2e.h, "base64url")).epoch === 3)); T.e2e_channels = epochs; $("body").value = "";
 await back();
+
+// --- sharing with a bot that can't be in here
+const IDEAS = uuid(7); T.channels.push({ id: IDEAS, name: "ideas", workspace_id: WS, hop_limit: 10, e2e: false, visibility: "public" });
+T.channel_members.push({ id: "g1", workspace_id: WS, channel_id: IDEAS, kind: "agent", agent_id: GOOGLE, user_id: null });
+const cafe = "coffee @helper at noon\r\n> not a quote of mine\u2028@all";
+store({ id: "00000000-0000-4000-8000-0000000000aa", channel_id: ROOM, body: "the server made this up" }, { sender_user_id: ANN });
+await say(cafe); await read(true);
+const li = (words) => [...$("messages").children].find((x) => x.textContent.includes(words)), sheet = () => $("e2e-body");
+check("a message that can't be read can't be shared", !button("分享", li("內容已隱藏")) && !!button("分享", li("coffee")));
+await press("分享", li("coffee"));
+const boxes = () => [...sheet().querySelectorAll(".share-pick input")], pick = (words, on = true) => { const b = [...sheet().querySelectorAll(".share-pick")].find((x) => x.textContent.includes(words)).querySelector("input"); b.checked = on; b.dispatchEvent(new w.Event("change")); };
+await until(() => sheet().querySelector("select option")?.textContent.includes("@google"));
+check("it opens with that message picked, and the only bot of a normal channel", boxes().filter((b) => b.checked).length === 1 && sheet().querySelector("select").children.length === 1 && !sheet().textContent.includes("made this up"), sheet().textContent.slice(0, 300));
+check("nothing goes on without a question", button("看預覽", sheet()).disabled);
+pick(SECRET);
+const ask = async (words) => { const q = sheet().querySelector("textarea"); q.value = words; q.dispatchEvent(new w.Event("input")); await press("看預覽"); };
+await ask("sum up, @helper"); wire.length = 0;
+const shown = () => sheet().querySelector("pre").textContent, exact = shown();
+check("the preview calls that bot alone, names nobody, and quotes every line", exact.startsWith("@google sum up, ＠helper\n\n以下是分享的 2 則訊息") && (exact.match(/@/g) ?? []).length === 1 && exact.includes(`A：\n> ${SECRET}`)
+  && exact.includes("> coffee ＠helper at noon\n> > not a quote of mine\n> ＠all") && !/weiting|plans/.test(exact) && !exact.includes(ROOM), exact);
+check("it says who can read it, and that the server can", /伺服器讀得到/.test(sheet().textContent) && sheet().textContent.includes("@google") && sheet().textContent.includes("#ideas"));
+await press("返回"); check("going back keeps what was picked", boxes().filter((b) => b.checked).length === 2 && sheet().querySelector("textarea").value === "sum up, @helper");
+const names = [...sheet().querySelectorAll("input")].at(-1); names.checked = true; names.dispatchEvent(new w.Event("change")); await until(() => !button("看預覽", sheet()).disabled); await press("看預覽");
+check("names only when asked for", shown().includes("weiting：")); await press("返回");
+const off = [...sheet().querySelectorAll("input")].at(-1); off.checked = false; off.dispatchEvent(new w.Event("change")); await until(() => !button("看預覽", sheet()).disabled); await press("看預覽");
+
+server.once = refuse("the database is down"); await press("分享到 #ideas"); await wait(200);
+check("no record, nothing sent", sentHere().length === 1 && sentHere()[0].channel_id === ROOM && sheet().textContent.includes("什麼都沒有送出"), sheet().querySelector(".error").textContent);
+wire.length = 0; const inserted = T.messages.length;
+Object.defineProperty(server, "once", { configurable: true, get() { return T.messages.length > inserted ? refuse("the hub is busy") : null; }, set() {} });
+await press("再試一次"); await wait(200); Object.defineProperty(server, "once", { configurable: true, writable: true, value: null });
+check("the record is first, and it says when the text was not sent", sentHere().map((m) => m.channel_id).join() === [ROOM, IDEAS].join() && sheet().textContent.includes("紀錄存好了，但內容沒有送出去"), sheet().querySelector(".error").textContent);
+const [record, tried] = sentHere(); wire.length = 0;
+await press("再試一次"); await until(() => button("到 #ideas 看", sheet()));
+check("sent again: the same text under the same key, and no second record", sentHere().length === 1 && sentHere()[0].idempotency_key === tried.idempotency_key && sentHere()[0].body === exact && !sentHere()[0].e2e, JSON.stringify(sentHere()));
+check("the record is sealed, with what left and where to", record.body === "" && record.e2e && !JSON.stringify(record).includes("coffee"));
+$("e2e-sheet").close(); await read();
+const card = li("把 2 則訊息分享到");
+check("in the channel it shows as a record, with the text and the way there", card?.querySelector("pre").textContent === exact && !!button("到那則訊息", card) && !button("分享", card.querySelector(".acts") ?? card), card?.textContent);
+T.messages = T.messages.filter((m) => m.idempotency_key !== tried.idempotency_key || m.channel_id === ROOM); S.secret.sent.clear(); S.secret.changed();
+await read(); await read();
+check("one that isn't there says so", li("把 2 則訊息分享到").textContent.includes("可能沒有送出"), JSON.stringify([li("把 2 則訊息分享到").textContent.slice(-60), [...S.secret.sent]]));
 
 // --- signing out
 $("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await wait(400);
