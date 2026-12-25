@@ -163,7 +163,7 @@ check("More starts folded, and says what it folds", folded() && $("more-fold").g
 // Inside a hidden box nothing can be reached with Tab; the buttons' own `hidden` is left to what they mean.
 check("both buttons are folded away by the box around them, not the install button", ["audit-open", "guide-open"].every((id) => $("more").contains(d.getElementById(id)))
   && !$("more").contains(d.querySelector("#sidebar .install")) && d.querySelector("#sidebar .install").compareDocumentPosition($("more-fold")) & w.Node.DOCUMENT_POSITION_FOLLOWING);
-check("the first steps are for who connects bots: an owner or admin. More is for everyone: how the page looks is there", $("guide-open").hidden === (as === "member") && !$("more-fold").hidden && !$("look-open").hidden && $("more").contains($("look-open")));
+check("More is for everyone: the first steps and how the page looks are there", !$("guide-open").hidden && !$("more-fold").hidden && !$("look-open").hidden && $("more").contains($("look-open")));
 $("more-fold").click();
 check("pressed, it opens, and the device remembers", !folded() && $("more-fold").getAttribute("aria-expanded") === "true" && localStorage.getItem("botdle.more") === "open", localStorage.getItem("botdle.more"));
 $("more-fold").click();

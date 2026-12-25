@@ -23,7 +23,7 @@ const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle[0].toU
 const conn = (id, agent_id, x = {}) => ({ id, agent_id, workspace_id: WS, status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.10.0", paired_at: iso(5), last_poll_at: iso(), last_heartbeat_at: iso(), observed_poll_interval_seconds: 10, ...x });
 const member = (agent_id, channel_id = "ch1") => ({ id: `m-${agent_id}-${channel_id}`, kind: "agent", agent_id, channel_id });
 let n = 0;
-const msg = (who, body, x = {}) => ({ id: `msg${++n}`, channel_id: "ch1", type: "text", body, hop: 0, attachments: [], mentioned_agent_ids: [], created_at: iso(-n),
+const msg = (who, body, x = {}) => ({ id: `msg${++n}`, channel_id: "ch1", type: "text", body, hop: 0, attachments: [], mentioned_agent_ids: [], sender_user_id: null, reply_to_id: null, created_at: iso(-n),
   ...(who === ME ? { sender_kind: "human", sender_user_id: ME } : { sender_kind: "agent", sender_agent_id: who }), ...x });
 // What a new person has: #general with the built-in bot in it.
 const fresh = () => ({ channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
@@ -54,7 +54,7 @@ async function load(user = ME, stale) {
     const eq = [], among = []; let made = null, max = Infinity;
     const q = { then: (ok, no) => { const rows = made ?? structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v) && among.every(([k, v]) => v.includes(r[k])));
       const answer = () => ({ data: (["messages", "message_state_log"].includes(t) ? rows.reverse() : rows).slice(0, max), error: null });
-      return (among.some(([k]) => k === "sender_agent_id") ? request("spoke", answer).catch((error) => ({ data: null, error })) : Promise.resolve(answer())).then(ok, no); } };
+      return (t === "messages" && (among.some(([k]) => k === "sender_agent_id") || eq.some(([k]) => k === "sender_user_id")) ? request("spoke", answer).catch((error) => ({ data: null, error })) : Promise.resolve(answer())).then(ok, no); } };
     for (const m of ["select", "order", "gte", "gt", "lte"]) q[m] = () => q;
     q.eq = (k, v) => { eq.push([k, v]); return q; };
     q.in = (k, v) => { among.push([k, v]); return q; };
@@ -67,7 +67,7 @@ async function load(user = ME, stale) {
   globalThis.fetch = async (url, o) => {
     await held.hub;
     const b = JSON.parse(o?.body || "{}");
-    if (!String(url).endsWith("/owner/connect")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }), text: async () => "" };
+    if (!String(url).endsWith("/owner/connect")) return { ok: true, json: async () => ({ workspace: T.workspaces?.[0] ?? { id: WS, name: "W", owner_id: ME } }), text: async () => "" };
     if (!T.agents.some((a) => a.handle === b.handle)) { T.agents.push(agent("a2", b.handle, { display_name: b.display_name })); T.channel_members.push(member("a2")); }
     return { ok: true, json: async () => ({ connect_code: "bdd_code", agent: { handle: b.handle, display_name: b.display_name }, expires_at: iso(-expires) }) };
   };
@@ -229,6 +229,100 @@ for (const [x, what] of [[{ capabilities: ["mcp"], version: "botdle-mcp/1" }, "�
 reset(); await load(); T.agents.push(agent("a2", "orca")); T.connectors.push(conn("k2", "a2")); T.channel_members.push(member("a2", "ch2")); await again();
 await press("請 @orca 介紹自己"); await wait(300);
 check("a bot in another channel: goes there first", $("channel-title").textContent.includes("dev") && $("body").value.startsWith("@orca"), $("channel-title").textContent);
+
+// --- a plain member: one step, about calling the bots that are here
+// The owner is someone else; `x` is what is different about the bot.
+const joinAs = (x = {}, c = {}, role = "member") => { reset();
+  T.workspaces = [{ id: WS, name: "Lab", owner_id: "u0" }];
+  T.workspace_members = [{ workspace_id: WS, user_id: "u0", role: "owner", display_name: "Ann" }, { workspace_id: WS, user_id: ME, role }];
+  T.agents = [agent("a2", "orca", { created_by: "u0", audience: "members", ...x })]; T.connectors = [conn("k2", "a2", c)]; T.channel_members = [member("a2")];
+  T.messages = [msg("x", "", { sender_kind: "system", type: "status", meta: { event: "bot_joined", agent_id: "a2", handle: "orca", display_name: "Orca" } })]; };
+const memberMark = () => account[ME]?.guide_member, go = () => $("guide").querySelector("button.primary"), listed = () => [...$("guide").querySelectorAll(".guide-bots li")].map((li) => li.textContent);
+const HELLO = "跟 @orca 打招呼";
+joinAs({ duty: "查資料" }); await load();
+check("member: someone new sees one step, in the same place", shown() && page() && !$("guide").querySelector("ol") && text().includes("歡迎來到「Lab」") && text().includes("用 @ 加名字就能叫它"), text());
+check("member: with the bots of this channel and what they are for", listed().length === 1 && /Orca @orca.*查資料/.test(listed()[0]), listed().join());
+check("member: nothing about connecting a bot", shown() && !text().includes("接") && !text().includes("三步"), text());
+check("member: 新手引導 is in the menu", !$("guide-open").hidden);
+await press(HELLO);
+check("member: the button writes the words and leaves sending to the person", $("body").value.startsWith("@orca 你好") && T.messages.length === 1 && text().includes("按右下角的 ↑ 送出") && !go(), text());
+$("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
+check("member: at once, what they sent is to be seen, not a whole page over it", !page() && text().includes("等 @orca 回你"), text());
+await wait(300);
+check("member: sent, it waits above the messages, with no count of steps", text().includes("等 @orca 回你") && !page() && $("guide").querySelector(".guide-head .wait") && !$("guide").querySelector(".count") && !go(), text());
+await load();
+check("member: loaded again, it still waits", text().includes("等 @orca 回你"), text());
+T.messages.push(msg("a2", "Hi Ann", { reply_to_id: "someone-elses" })); await again();
+check("member: an answer to someone else is not the end", shown() && text().includes("等 @orca 回你"), text());
+T.messages.push(msg("a2", "Hi", { reply_to_id: T.messages.find((m) => m.sender_user_id === ME).id })); await again();
+check("member: the answer to them is: it goes away, and a note says so", !shown() && $("toast").textContent.includes("@orca 回你了"), text() || $("toast").textContent);
+check("member: the account has it, apart from the mark of the three steps", memberMark() === "off" && !mark() && !store.local.has("botdle.guide.member.u1"), JSON.stringify(account));
+await device(); check("member: gone on another device too, without asking anything", !shown() && memberMark() === "off" && asked.length === 0, asked.join());
+$("guide-open").click(); await wait();
+check("member: the menu brings the one step back, with its button, though they talked before", shown() && go()?.textContent === HELLO && !text().includes("取個名字"), text());
+await again(); check("member: and what was said before doesn't close it", shown() && go()?.textContent === HELLO);
+await press(HELLO); $("composer").dispatchEvent(new w.Event("submit", { cancelable: true }));
+check("member: the same words again: it waits at once, though they were said before", text().includes("等 @orca 回你") && !go(), text());
+await wait(300); T.messages.push(msg("a2", "Hi again")); await again();
+check("member: a new answer does, also one that doesn't say what it answers", !shown() && memberMark() === "off", text());
+joinAs(); await load(); await press("先跳過"); T.agents = []; T.connectors = []; T.workspace_members[1].role = "admin"; await load();
+check("member: made an admin after putting it away, the three steps are there all the same", memberMark() === "off" && shown() && $("guide").querySelectorAll("ol li").length === 3, text());
+
+joinAs(); await load(); await press("先跳過");
+check("member: skipping says where to find it, and the account has it", !shown() && $("toast").textContent.includes("新手引導") && memberMark() === "off" && !mark());
+await device(); check("member: skipped stays skipped on another device", !shown() && memberMark() === "off" && asked.length === 0, asked.join());
+joinAs(); await load(); check("member: only looked at, it is there the next time", memberMark() === "on"); await device(); check("member: ... on another device too", shown());
+joinAs(); T.messages.push(msg(ME, "Hi all", { channel_id: "ch2", workspace_id: WS })); await load();
+check("member: someone who has long been talking here, in any channel, isn't bothered", !shown() && $("toast").hidden && memberMark() === "off" && !$("guide-open").hidden, text());
+joinAs(); T.messages.push(msg(ME, "@orca hi", { channel_id: "ch2", id: "mine" }), msg("a2", "Hi", { channel_id: "ch2", reply_to_id: "mine" })); account[ME] = { guide_member: "on" }; await load();
+check("member: answered in another channel while the page was closed: that is the end too", !shown() && memberMark() === "off", text());
+joinAs(); broken = { getUser: true, spoke: true }; await load();
+check("member: it can't be read whether they talked: not shown, and not put away, but in the menu", !shown() && !memberMark() && !$("guide-open").hidden);
+joinAs(); broken.updateUser = true; await load(); await press("先跳過"); const keptOff = store.local.get("botdle.guide.member.u1");
+broken = {}; await load(); check("member: put away without a network is kept here, and sent the next time", keptOff === "off" && !shown() && memberMark() === "off" && !store.local.has("botdle.guide.member.u1"));
+
+// What is so is said, and no button leads nowhere.
+for (const [name, x, c, says, row] of [
+  ["listens only to its owner", { audience: "owner" }, {}, "這裡的 bot 只聽擁有者的", "只聽擁有者"],
+  ["asleep", {}, { last_poll_at: iso(4000), last_heartbeat_at: iso(4000) }, "現在都沒辦法馬上回應", "睡著了"],
+  ["revoked", {}, { status: "revoked" }, "現在都沒辦法馬上回應", "已撤銷"],
+  ["never started", {}, { last_poll_at: null, last_heartbeat_at: null }, "現在都沒辦法馬上回應", "還沒啟動"],
+  ["its model doesn't let it in", {}, { self_status: "model_auth_failed" }, "現在都沒辦法馬上回應", "模型認證失敗"],
+  ["paused by the plan", { plan_pause: "quota" }, {}, "現在都沒辦法馬上回應", "暫停"],
+  ["with MCP, which an @ doesn't wake", {}, { capabilities: ["mcp"], version: "botdle-mcp/1" }, "現在都沒辦法馬上回應", "MCP 待命"],
+]) {
+  joinAs(x, c); await load();
+  check(`member: a bot that can't be called says so, without a button (${name})`, shown() && text().includes(says) && listed()[0].includes(row) && !go(), text());
+}
+joinAs(); T.channels[0].paused_at = iso(60); await load();
+check("member: a paused channel says so, without a button", shown() && text().includes("這個頻道暫停了") && !go(), text());
+T.channels[0].paused_at = null; await again(); check("member: ... and has it once it goes on", go()?.textContent === HELLO, text());
+joinAs(); T.channel_members = []; await load();
+check("member: no bot in this channel: says so, without a button", shown() && text().includes("這個頻道還沒有 bot") && !go() && !listed().length, text());
+joinAs(); T.channels[0].e2e = true; await load();
+check("member: a 🔒 channel: says so, without a button", shown() && text().includes("🔒") && !go(), text());
+joinAs(); T.channels = []; await load();
+check("member: no channel yet: says so, without a button", shown() && text().includes("把你加進頻道") && !go(), text());
+joinAs({}, { version: "claude-cloud/1", observed_poll_interval_seconds: 3600 }); await load();
+check("member: a bot that comes by once an hour: says that it takes a while", text().includes("隔一段時間才來收訊息") && go()?.textContent === HELLO, text());
+joinAs({ audience: "owner", created_by: ME }); await load(); check("member: a bot of their own listens to them", go()?.textContent === HELLO, text());
+joinAs({ human_only: true }); await load(); check("member: one that takes people only does too", go()?.textContent === HELLO, text());
+joinAs({ audience: "owner" });
+for (const [i, h] of ["seal", "crab", "fish", "whale"].entries()) { T.agents.push(agent(`b${i}`, h, { created_by: "u0", audience: "members" })); T.connectors.push(conn(`c${i}`, `b${i}`, i === 3 ? {} : { last_poll_at: iso(9000), last_heartbeat_at: iso(9000) })); T.channel_members.push(member(`b${i}`)); }
+T.channel_members.at(-1).duty = "只在這裡做的事"; await load();
+check("member: of several, the button is for the one that listens and is there, listed first", go()?.textContent === "跟 @whale 打招呼" && listed()[0].includes("whale") && listed()[0].includes("只在這裡做的事"), text());
+check("member: a long list is cut, and says how many more", listed().length === 5 && listed()[4] === "還有 1 個", listed().join("|"));
+joinAs(); await load(); await press(HELLO); await send();
+T.message_state_log.push({ id: 1, channel_id: "ch1", message_id: T.messages.at(-1).id, connector_id: null, state: "failed", reason_code: "budget_exceeded", detail: { agent_id: "a2" }, at: iso() }); await again();
+check("member: what they sent failed: says so instead of waiting", text().includes("原因寫在你那則訊息下面") && !$("guide").querySelector(".wait") && !go(), text());
+T.message_state_log.push({ id: 2, channel_id: "ch1", message_id: T.messages.at(-1).id, connector_id: "k2", state: "replied", detail: { reaction: "👍" }, at: iso() }); await again();
+check("member: answered with only an emoji: that is an answer", !shown() && memberMark() === "off", text());
+joinAs(); await load(); T.workspace_members[1].role = "admin"; await again(); await wait();
+check("member: made an admin while it is open: the three steps instead", shown() && !text().includes("歡迎來到「Lab」") && text().includes("叫它做第一件事"), text());
+T.workspace_members[1].role = "member"; await again(); await wait();
+check("member: and the other way round", text().includes("歡迎來到「Lab」") && !text().includes("叫它做第一件事"), text());
+joinAs({ duty: "查資料" }); store.local.set("botdle.lang", "en"); await load();
+check("member: in English", text().includes("Welcome to “Lab”") && text().includes("Say hello to @orca") && !/[\u4e00-\u9fff]/.test(text().replace("查資料", "")), text());
 
 // --- nothing is left for the next person
 reset(); store.session.set("botdle.connect", JSON.stringify({ user: "u2", handle: "theirs", code: "bdd_theirs", expiresAt: iso(-900) })); await load();

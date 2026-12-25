@@ -1006,6 +1006,19 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
   await $("#guide .guide-fold").click(); await fits(b, "the first steps, opened", "#guide", ".guide-fold", ".guide-now button");
   await $("#guide .guide-head .icon-btn").click();
   check("phone: that they were closed goes with the account", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user")[0]?.postDataJSON().data?.guide === "off"));
+}),
+part("touch, first step of a member", { ...PHONE, guide: null }, async (b) => {
+  const { page, $, p, call } = b, messages = p.tables.messages.splice(0);
+  p.hub["/owner/bootstrap"] = () => ({ workspace: { id: WS, name: "小安的工作區", owner_id: "u2" } }); for (const m of p.tables.workspace_members) if (m.user_id === "u1") m.role = "member";
+  await page.goto(home); await $("#channel.welcome #guide .guide-bots li").first().waitFor();
+  await fits(b, "the one step, a whole page", "#guide", "button");
+  p.tables.messages.push(...messages.filter((m) => m.sender_kind === "agent").map((m) => ({ ...m, sender_user_id: null }))); // they have said nothing themselves
+  await enter(b); await $("#channel:not(.welcome) #guide .guide-fold").waitFor();
+  const high = await $("#guide").evaluate((n) => n.offsetHeight);
+  check("phone: the one step, put away, takes no more than 56 above the messages", high <= 56 && await $("#guide .guide-now").isHidden(), high);
+  await $("#guide .guide-fold").click(); await fits(b, "the one step, opened", "#guide", ".guide-fold");
+  await $("#guide .guide-head .icon-btn").click();
+  check("phone: that a member closed it goes with the account, under a name of its own", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user").at(-1)?.postDataJSON().data?.guide_member === "off"));
 })]);
 
 // ---- buttons that are only a picture ----
