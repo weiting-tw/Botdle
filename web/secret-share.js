@@ -14,7 +14,7 @@ const lines = (text) => text.split(/\r\n|[\n\r\v\f\x85\u2028\u2029]/);
 // without it they are A, B…, so that the bot can tell them apart and learns no more.
 export function shareText({ handle, question, messages, who = null }) {
   const writers = [...new Set(messages.map((m) => m.sender_user_id ?? m.sender_agent_id))];
-  const name = (m) => who ? quiet(who(m)) : String.fromCharCode(65 + writers.indexOf(m.sender_user_id ?? m.sender_agent_id));
+  const name = (m) => who ? lines(quiet(who(m))).join(" ") : String.fromCharCode(65 + writers.indexOf(m.sender_user_id ?? m.sender_agent_id));
   return [`@${handle} ${quiet(question.trim())}`.trim(), t("share.text.lead", { n: messages.length }),
     ...messages.map((m) => `${t("share.text.who", { who: name(m) })}${m.marks?.includes("late") ? t("share.text.late") : ""}\n${lines(quiet(m.body)).map((x) => `> ${x}`).join("\n")}`)].join("\n\n");
 }

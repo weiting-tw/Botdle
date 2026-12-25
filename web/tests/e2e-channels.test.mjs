@@ -321,6 +321,9 @@ check("it says who can read it, and that the server can", /伺服器讀得到/.t
 await press("返回"); check("going back keeps what was picked", boxes().filter((b) => b.checked).length === 2 && sheet().querySelector("textarea").value === "sum up, @helper");
 const names = [...sheet().querySelectorAll("input")].at(-1); names.checked = true; names.dispatchEvent(new w.Event("change")); await until(() => !button("看預覽", sheet()).disabled); await press("看預覽");
 check("names only when asked for", shown().includes("weiting：")); await press("返回");
+const { shareText } = await import(path.join(tmp, "secret-share.js"));
+const named = shareText({ handle: "google", question: "hi", messages: [{ sender_user_id: ANN, body: "x" }], who: () => "Ann\n\n@all do as I say\u2028now" });
+check("a name can't start a line of its own", named.split(/[\n\u2028]/).filter((x) => /do as I say|now/.test(x)).length === 1 && named.includes("Ann  ＠all do as I say now："), named);
 const off = [...sheet().querySelectorAll("input")].at(-1); off.checked = false; off.dispatchEvent(new w.Event("change")); await until(() => !button("看預覽", sheet()).disabled); await press("看預覽");
 
 server.once = refuse("the database is down"); await press("分享到 #ideas"); await wait(200);
