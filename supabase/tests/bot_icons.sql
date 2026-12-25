@@ -127,6 +127,8 @@ select pg_temp.want('nor write it', pg_temp.run('authenticated', 'member', 'dele
 select pg_temp.want('nor call the hub''s functions', pg_temp.run('authenticated', 'member', 'select public.hub_set_icon({member}, {scout}, null)'), '42501');
 select pg_temp.want('nor put a file there', pg_temp.run('authenticated', 'member', format('insert into storage.objects (bucket_id, name) values (''bot-icons'', %L) returning name', pg_temp.f('never'))), '42501');
 select pg_temp.want('nor change one', pg_temp.run('authenticated', 'member', 'with x as (update storage.objects set name = ''x'' where bucket_id = ''bot-icons'' returning 1) select count(*) from x'), '0');
+-- Storage's own trigger refuses every direct delete; without this the check never gets to our policies.
+select set_config('storage.allow_delete_query', 'true', true) \g /dev/null
 select pg_temp.want('nor delete one', pg_temp.run('authenticated', 'member', 'with x as (delete from storage.objects where bucket_id = ''bot-icons'' returning 1) select count(*) from x'), '0');
 select pg_temp.want('the bucket is private, small and takes no SVG',
   (select format('%s %s %s', public, file_size_limit, allowed_mime_types) from storage.buckets where id = 'bot-icons'), 'f 307200 {image/webp,image/png}');

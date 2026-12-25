@@ -67,12 +67,13 @@ bot("multi", ["os:macos"], { offline: true }); second("multi", "0.11.0");
 bot("multi2", ["os:macos", "update_manual:clone"], { offline: true }); second("multi2", "0.9.0"); connectors.at(-1).capabilities = [];
 bot("frozen", NEW("update_failed::write"), { channels: ["ch9"] });
 bot("thawed", NEW("update_failed::write"), { channels: ["ch9", "ch1"] });
+bot("stored", NEW("update_failed::write"), { channels: ["ch8", "ch2"] });
 bot("planned", NEW("update_failed::write")); agents.at(-1).plan_pause = "quota";
 bot("autooff", NEW("auto_update"), { offline: true });
 for (const h of ["slow", "quick", "unread", "keys"]) bot(h, NEW("update_failed::write"));
 
 const T = {
-  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "lab", workspace_id: WS, hop_limit: 10 }, { id: "ch3", name: "ops", workspace_id: WS, hop_limit: 10 }, { id: "ch9", name: "frozen", workspace_id: WS, hop_limit: 10, paused_at: "2026-01-01T00:00:00Z" }],
+  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "lab", workspace_id: WS, hop_limit: 10 }, { id: "ch3", name: "ops", workspace_id: WS, hop_limit: 10 }, { id: "ch9", name: "frozen", workspace_id: WS, hop_limit: 10, paused_at: "2026-01-01T00:00:00Z" }, { id: "ch8", name: "attic", workspace_id: WS, hop_limit: 10, archived_at: "2026-01-01T00:00:00Z" }],
   agents, connectors, channel_members: members, messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }, { workspace_id: WS, user_id: BOSS, role: "owner" }],
   agent_permission_blocks: [],
@@ -320,6 +321,8 @@ await open("frozen");
 check("only in a paused channel: no button", !askBtn() && !folded() && codes().length > 0, text());
 await open("thawed");
 check("a paused channel is passed over", !!askBtn() && text().includes("#general") && !text().includes("#frozen"), text());
+await open("stored");
+check("an archived one, too", !!askBtn() && text().includes("#lab") && !text().includes("#attic"), text());
 await open("planned");
 check("paused by the plan: straight to doing it yourself", !askBtn() && !!mine() && !folded() && codes().length > 0, text());
 
@@ -364,6 +367,9 @@ localStorage.setItem("botdle.update.a-crash", JSON.stringify({ version: "0.10.0"
 await open("crash");
 const then = new Date(Date.now() - 3 * 86400000);
 check("asked on another day: the date is there", text().includes(`${then.getMonth() + 1}/${then.getDate()}`), text());
+localStorage.setItem("botdle.update.a-crash", JSON.stringify({ version: "0.10.0", at: Date.now(), channel: "ch8", slash: true }));
+await open("write"); await open("crash");
+check("asked in a channel that is archived now: still by its name", text().includes("#attic"), text());
 
 // --- what a bot reports is not trusted
 await open("evil");

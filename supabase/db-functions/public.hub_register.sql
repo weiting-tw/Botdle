@@ -35,7 +35,7 @@ begin
     'channels', coalesce((
       select jsonb_agg(jsonb_build_object('id', ch.id, 'name', ch.name, 'permission', cm.permission) order by ch.name)
       from public.channel_members cm join public.channels ch on ch.id = cm.channel_id
-      where cm.kind = 'agent' and cm.agent_id = c.agent_id), '[]'::jsonb),
+      where cm.kind = 'agent' and cm.agent_id = c.agent_id and ch.archived_at is null), '[]'::jsonb),
     'pending_events', (select count(*) from public.delivery_events d
                        where d.connector_id = c.id and d.state = 'dispatched'));
 end;

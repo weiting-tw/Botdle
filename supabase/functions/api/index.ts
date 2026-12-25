@@ -39,6 +39,8 @@
 //     POST /api/owner/agents/:id/duty    {duty}  bot owner only: what the bot is there for, in a few words
 //     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
 //     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
+//     POST /api/owner/channels/:id/archive  {archived: true|false}  who manages the channel: only reading is left in it, or back
+//     POST /api/owner/channels/:id/delete   {name}  who manages the channel: gone for good; name: the channel's, exactly
 //     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
@@ -734,6 +736,14 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_set_channel_brief", {
         p_user_id: uid, p_channel_id: br[1], p_brief: brief, p_version: version ?? null,
       }));
+    }
+    const cd = path.match(/^\/owner\/channels\/([0-9a-f-]{36})\/(archive|delete)$/);
+    if (cd && UUID.test(cd[1])) {
+      if (cd[2] === "delete") {
+        return json(await rpc("hub_delete_channel", { p_user_id: uid, p_channel_id: cd[1], p_name: text(b, "name") }));
+      }
+      if (typeof b.archived !== "boolean") throw new HttpError(400, "bad_request", "archived must be true or false");
+      return json(await rpc("hub_archive_channel", { p_user_id: uid, p_channel_id: cd[1], p_archived: b.archived }));
     }
     const pm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/permissions$/);
     if (pm) {

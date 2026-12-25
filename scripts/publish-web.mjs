@@ -1,0 +1,171 @@
+// The copy of web/ that goes to gh-pages. Every publish puts web/ in a folder of
+// its own, v<N>/, and only then points the pages there. GitHub Pages does not
+// look at a query, so nothing a page that is already out asks for is ever
+// changed: old and new pages work at every moment, also when a publish stops.
+//   node scripts/publish-web.mjs publish <site-url> [remote]   main of the remote -> its gh-pages
+//   node scripts/publish-web.mjs build <dir> <version>         only the copy, of this checkout
+// At the top of the copy are the index.html pages, and the files that are no
+// code and keep their address (icons, install.sh, llms.txt, pictures).
+import { execFileSync } from "child_process";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { fileURLToPath } from "url";
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Version folders left on gh-pages, for pages opened before that still load more. About 6 MB each, and
+// Pages puts up the whole site each time. A page older than that says to reload (gone() in app.js).
+const KEEP = 30;
+
+// A relative name of a script or style in a string, as the imports have it.
+const IN_CODE = /(["'`])(\.\.?\/[^"'`\s]*?\.(?:m?js|css)(?:[?#][^"'`\s]*)?)\1/g;
+// In a page: comments (left alone), <script> with what is inside, and <link>.
+const ATTRS = `(?:"[^"]*"|'[^']*'|[^"'>])*>`;
+const IN_PAGE = new RegExp(`<!--[\\s\\S]*?-->|(<script\\b${ATTRS})([\\s\\S]*?)(?=</script)|<link\\b${ATTRS}`, "gi");
+const isLocal = (ref) => /^[^?#]*\.(m?js|css)([?#]|$)/.test(ref) && !/^([a-z][\w+.-]*:|\/\/)/i.test(ref);
+const list = (dir) => fs.readdirSync(dir, { recursive: true }).map((f) => f.split(path.sep).join("/"))
+  .filter((f) => fs.statSync(path.join(dir, f)).isFile());
+
+// A page at its own address, `file` of web/, with its scripts and styles taken from `folder`.
+function pointed(text, file, web, folder) {
+  const dir = path.posix.dirname(file);
+  const to = (ref) => {
+    if (/[?#]/.test(ref)) throw new Error(`${file}: "${ref}" must have no ?v= or other query, publishing adds it`);
+    const name = path.posix.join(dir, ref);
+    if (!fs.existsSync(path.join(web, name))) throw new Error(`${file}: "${ref}" is not in web/`);
+    // Open pages look for app.js?v=N in the page that is online, to say there is a new one.
+    return path.posix.relative(dir, `${folder}/${name}`) + (name === "app.js" ? `?v=${folder.slice(1)}` : "");
+  };
+  const code = (js) => js.replace(IN_CODE, (all, q, ref) => q + to(ref).replace(/^(?!\.)/, "./") + q);
+  const tag = (html, name) => html.replace(new RegExp(`(\\s${name}\\s*=\\s*)(["'])(.*?)\\2`, "i"),
+    (all, before, q, ref) => isLocal(ref) ? before + q + to(ref) + q : all);
+  return text.replace(IN_PAGE, (all, script, body) => script ? tag(script, "src") + code(body) : all.startsWith("<!--") ? all : tag(all, "href"));
+}
+
+// web/ from `src` into `out`: all of it under v<version>/, and at the top what keeps its address.
+function build(src, out, version) {
+  if (!/^[1-9]\d*$/.test(version)) throw new Error(`the version must be a positive integer, not "${version}"`);
+  if (fs.existsSync(out) && fs.readdirSync(out).length) throw new Error(`${out} is not empty`);
+  const folder = `v${version}`, web = path.join(out, folder);
+  const skip = (from) => path.relative(src, from) === "tests" || path.basename(from).startsWith(".");
+  fs.cpSync(src, web, { recursive: true, filter: (from) => from === src || !skip(from) });
+  const pages = [];
+  for (const file of list(web)) {
+    if (file.startsWith("vendor/")) continue; // only in the folder, as it is
+    const code = /\.(html|m?js|css)$/.test(file);
+    // latin1 keeps every byte as it is; the names we look for are ASCII.
+    const text = code ? fs.readFileSync(path.join(web, file), "latin1") : "";
+    // A number written by hand would give one module two addresses.
+    if (/\.(m?js|css)\?v=/.test(text)) throw new Error(`${file}: take the ?v= off, the folder carries the version`);
+    fs.mkdirSync(path.join(out, path.dirname(file)), { recursive: true });
+    if (path.basename(file) === "index.html") {
+      pages.push(file);
+      fs.writeFileSync(path.join(out, file), pointed(text, file, web, folder), "latin1");
+    } else if (!code) fs.copyFileSync(path.join(web, file), path.join(out, file));
+  }
+  for (const file of pages) fs.rmSync(path.join(web, file)); // one address for each page
+  fs.writeFileSync(path.join(out, ".nojekyll"), "");
+}
+
+// No line-ending setting of this computer may change what is published.
+const git = (args, { env, cwd = root } = {}) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.safecrlf=false", ...args],
+  { cwd, env: { ...process.env, ...env }, encoding: "utf8", stdio: "pipe", maxBuffer: 1 << 26 }).trim();
+
+// What gh-pages has: its version folders, and the number the page online says.
+function published(pages) {
+  if (!pages) return { folders: [], live: 0 };
+  const top = git(["ls-tree", "--name-only", pages]).split("\n");
+  const page = top.includes("index.html") ? git(["show", `${pages}:index.html`]) : "";
+  return { folders: top.flatMap((n) => /^v(\d+)$/.exec(n)?.[1] ?? []).map(Number), live: Number(/app\.js\?v=(\d+)/.exec(page)?.[1] ?? 0) };
+}
+
+// Until the site has every one of these files exactly as in `dir`.
+async function served(site, dir, files, seconds) {
+  const deadline = Date.now() + seconds * 1000;
+  for (let left = files; ;) {
+    const queue = [...left], missing = [];
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let file; (file = queue.pop());) {
+        const url = new URL(file.split("/").map(encodeURIComponent).join("/"), site);
+        url.search = `chk=${Math.random().toString(36).slice(2)}`; // past any cache
+        try {
+          const r = await fetch(url, { signal: AbortSignal.timeout(Math.max(1000, Math.min(30000, deadline - Date.now()))) });
+          const body = Buffer.from(await r.arrayBuffer()); // read it also when not ok, to free the connection
+          if (r.ok && body.equals(fs.readFileSync(path.join(dir, file)))) continue;
+        } catch {} // not there yet
+        missing.push(file);
+      }
+    }));
+    if (!(left = missing).length) return;
+    if (!(Date.now() < deadline)) throw new Error(`after ${seconds} s the site does not show ${left.length} files, such as ${left.slice(0, 3).join(", ")}`);
+    await new Promise((done) => setTimeout(done, 2000));
+  }
+}
+
+// Two pushes: the new folder first, which no page asks for yet, and the pages
+// that point there only when the site has all of it.
+async function publish(siteUrl, remote) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-publish-"));
+  const built = path.join(tmp, "built"), index = (name) => ({ GIT_INDEX_FILE: path.join(tmp, name) });
+  let step = "reading the remote", now = `Nothing changed on ${remote} gh-pages.`;
+  try {
+    const site = new URL(siteUrl.replace(/\/?$/, "/")), wait = Number(process.env.PUBLISH_WAIT_SECONDS || 300);
+    // ls-remote tells "there is no gh-pages yet" apart from "could not read".
+    const refs = Object.fromEntries(git(["ls-remote", remote, "refs/heads/main", "refs/heads/gh-pages"]).split("\n").map((l) => l.split("\t").reverse()));
+    const main = refs["refs/heads/main"], pages = refs["refs/heads/gh-pages"];
+    if (!main) throw new Error(`${remote} has no main branch`);
+    git(["fetch", "--quiet", "--no-tags", remote, "refs/heads/main", ...(pages ? ["refs/heads/gh-pages"] : [])]);
+
+    step = "building";
+    // Larger than any before, also after a publish that stopped half way. Numbers from 80 on were written by hand.
+    const { folders, live } = published(pages);
+    const version = 1 + Math.max(80, live, ...folders), folder = `v${version}`;
+    git(["read-tree", `${main}:web`], { env: index("main") });
+    git(["checkout-index", "-a", `--prefix=${tmp}/web/`], { env: index("main") });
+    build(path.join(tmp, "web"), built, String(version));
+    const files = list(built).filter((f) => f !== ".nojekyll");
+
+    // A commit on top of `parent`, made in an index of its own from the files in `built`; nothing is checked out.
+    const gitDir = git(["rev-parse", "--absolute-git-dir"]);
+    const commit = (name, parent, what, ...changes) => {
+      const env = index(name);
+      if (parent) git(["read-tree", parent], { env });
+      for (const args of changes) git([`--git-dir=${gitDir}`, `--work-tree=${built}`, ...args], { env, cwd: built });
+      return git(["commit-tree", git(["write-tree"], { env }), ...(parent ? ["-p", parent] : []), "-m", `Publish web/ from main ${main.slice(0, 7)} (v${version}): ${what}`]);
+    };
+    // Not forced: if gh-pages moved meanwhile, the push is rejected.
+    const push = (sha) => git(["push", "--quiet", remote, `${sha}:refs/heads/gh-pages`]);
+
+    step = "pushing the new folder";
+    const first = commit("first", pages, "the folder", ["add", "-f", folder, ".nojekyll"]); // -f: no ignore rule applies
+    push(first);
+    now = `The new version is on ${remote} gh-pages in ${folder}/, but no page points there yet: what is online works as before. Run publish again.`;
+    step = "waiting for the folder";
+    console.log(`version ${version}: ${folder}/ pushed, waiting for ${site}`);
+    await served(site, built, files.filter((f) => f.startsWith(`${folder}/`)), wait);
+
+    step = "pushing the pages";
+    now = `No page points to ${folder}/ unless ${remote} took this push after all; what is online works either way. Run publish again.`;
+    // The oldest folders go. The one the pages used until now stays.
+    const old = folders.filter((v) => v !== live).sort((a, b) => b - a).slice(KEEP - 2).map((v) => `v${v}`);
+    push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : [])));
+    now = `Everything is pushed to ${remote} gh-pages, but the site has not shown all of it yet.`;
+    step = "waiting for the site";
+    console.log("pages pushed, waiting again");
+    await served(site, built, files.filter((f) => !f.startsWith(`${folder}/`)), wait);
+    console.log(`Published version ${version}.`);
+  } catch (e) {
+    throw new Error(`Stopped while ${step}. ${now}\n${e.message}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+const [command, ...args] = process.argv.slice(2);
+try {
+  if (command === "build" && args.length === 2) build(path.join(root, "web"), path.resolve(args[0]), args[1]);
+  else if (command === "publish" && (args.length === 1 || args.length === 2)) await publish(args[0], args[1] ?? "origin");
+  else throw new Error("usage: publish-web.mjs publish <site-url> [remote] | build <dir> <version>");
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}

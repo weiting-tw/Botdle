@@ -122,7 +122,7 @@ check("it asks first", $("ask").open && $("ask-title").textContent.includes("@go
 $("ask-no").click(); await wait(100);
 check("cancel: nothing is sent", !hubCalls.length && $("bot-sheet").open);
 
-const { setLang } = await import(path.join(tmp, "i18n.js") + fs.readFileSync(dir + "app.js", "utf8").match(/\.\/i18n\.js(\?v=\d+)/)[1]);
+const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait(100);
 await open("gone");
 check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again, get a new connect code in “Add a bot” with the same @name.", sheet.textContent);
