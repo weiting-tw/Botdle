@@ -93,14 +93,17 @@ function published(pages) {
 async function served(site, dir, files, seconds) {
   const deadline = Date.now() + seconds * 1000;
   for (let left = files; ;) {
-    let limited = false;
+    let limited = 0; // seconds to leave the site alone
     const there = async (file) => {
       const url = new URL(file.split("/").map(encodeURIComponent).join("/"), site);
       url.search = `chk=${Math.random().toString(36).slice(2)}`; // past any cache
       try {
         const r = await fetch(url, { signal: AbortSignal.timeout(Math.max(1000, Math.min(30000, deadline - Date.now()))) });
         const body = Buffer.from(await r.arrayBuffer()); // read it also when not ok, to free the connection
-        if (r.status === 429) limited = true;
+        if (r.status === 429) { // as long as it says, within reason; it may say nothing, or a date
+          const after = Number(r.headers.get("retry-after"));
+          limited = Math.max(limited, after > 0 ? Math.min(after, 120) : 30);
+        }
         return r.ok && body.equals(fs.readFileSync(path.join(dir, file)));
       } catch {
         return false; // not there yet
@@ -115,7 +118,7 @@ async function served(site, dir, files, seconds) {
     missing.push(...queue);
     if (!(left = missing).length) return;
     if (!(Date.now() < deadline)) throw new Error(`after ${seconds} s the site does not show ${left.length} files, such as ${left.slice(0, 3).join(", ")}`);
-    await new Promise((done) => setTimeout(done, limited ? 30000 : 2000));
+    await new Promise((done) => setTimeout(done, Math.max(limited, 2) * 1000));
   }
 }
 
