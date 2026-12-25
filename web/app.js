@@ -2627,8 +2627,9 @@ const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.datase
 function renderMessages() {
   const ol = $("messages"), rows = [];
   // Go down with a new message, or with one that grows while you are right at
-  // the bottom. Everywhere else what you read stays where it is.
-  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  // the bottom. Everywhere else what you read stays where it is. A picture may
+  // just have got its height, and `grown` not be told yet: still at the bottom.
+  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4 || (atEnd && ol.scrollTop >= endTop - 1);
   if (!atBottom) settle();
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
@@ -5422,6 +5423,8 @@ function scrolled() {
   $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
 }
 $("messages").addEventListener("scroll", scrolled);
+// What someone opens grows below the fold: they read it, so it is no late picture to go down with.
+$("messages").addEventListener("click", (e) => { if (e.target.closest("summary")) atEnd = false; });
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
 $("mention-chips").addEventListener("scroll", chipsEdge);

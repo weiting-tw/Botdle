@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Two exchanges of one connect code at the same time: exactly one gets a token.
 #
-# Session A exchanges the code and keeps its transaction open for 3 seconds.
-# Session B asks for the same code meanwhile: it must wait for A's row lock
-# (checked in pg_stat_activity) and, once A commits, fail with 55000 (HTTP
+# Session A exchanges the code and keeps its transaction open until
+# session B, asking for the same code, waits for A's row lock (checked in
+# pg_stat_activity). Once A commits, B must fail with 55000 (HTTP
 # 409). Two sessions need committed rows, so this creates a throwaway owner
 # and deletes it (and its workspace) at the end. Scratch database only.
 #
@@ -25,34 +25,33 @@ select public.hub_connect_create(:'uid', :'ws', 'race-check', 'Race Check', arra
 SQL
 )
 cleanup() {
+  rm -rf "$tmp" # first: this also lets go of a transaction that is still open
   q -c "delete from public.workspaces where id = '$ws'; delete from auth.users where id = '$uid';" >/dev/null || true
-  rm -rf "$tmp"
 }
 trap cleanup EXIT
 
-q > "$tmp/a.out" 2>&1 <<SQL &
-begin;
-select public.hub_pair_token('$code')->>'token';
-select pg_sleep(3);
-commit;
-SQL
-a=$!
-sleep 1
-q > "$tmp/b.out" 2>&1 <<SQL &
-\set VERBOSITY verbose
-set application_name = 'race-check-b';
-select public.hub_pair_token('$code');
-SQL
-b=$!
-sleep 1
-waiting=$(q -c "select wait_event_type from pg_stat_activity where application_name = 'race-check-b' and state = 'active'")
-wait $a || fail "session A: $(cat "$tmp/a.out")"
-wait $b && fail "session B got a token too: $(cat "$tmp/b.out")"
+# No fixed times here, so a slow machine only makes it slower.
+# first <name> <sql>: runs it, says so with its application_name, and keeps the transaction open until let_go.
+first() { : > "$tmp/open"
+  { echo "begin; $2"; echo "set application_name = '$1';"; while [ -e "$tmp/open" ]; do sleep 0.1; done; echo "commit;"; } | q > "$tmp/$1" 2>&1 & a=$!
+  until [ "$(q -c "select count(*) from pg_stat_activity where application_name = '$1'")" = "1" ]; do
+    kill -0 $a 2>/dev/null || fail "$1: $(cat "$tmp/$1")"; done; }
+let_go() { rm "$tmp/open"; wait $a || fail "$1: $(cat "$tmp/$1")"; }
+# second <name> <sql>: runs it meanwhile, until it waits for a lock or is over; $waiting says which.
+second() { { echo "set application_name = '$1';"; echo "$2"; } | q > "$tmp/$1" 2>&1 & b=$!; waiting=
+  while [ "$waiting" != "Lock" ] && kill -0 $b 2>/dev/null; do
+    waiting=$(q -c "select wait_event_type from pg_stat_activity where application_name = '$1' and state = 'active'"); done; }
 
-tok=$(grep -o 'bdl_[A-Za-z0-9_-]*' "$tmp/a.out" | head -1)
-[ -n "$tok" ] || fail "session A got no token: $(cat "$tmp/a.out")"
+first race-check-a "select public.hub_pair_token('$code')->>'token';"
+second race-check-b "\\set VERBOSITY verbose
+select public.hub_pair_token('$code');"
+let_go race-check-a
+wait $b && fail "session B got a token too: $(cat "$tmp/race-check-b")"
+
+tok=$(grep -o 'bdl_[A-Za-z0-9_-]*' "$tmp/race-check-a" | head -1)
+[ -n "$tok" ] || fail "session A got no token: $(cat "$tmp/race-check-a")"
 [ "$waiting" = "Lock" ] || fail "session B was not waiting for A's lock (wait_event_type='$waiting')"
-grep -q '55000' "$tmp/b.out" || fail "session B: want 55000, got: $(cat "$tmp/b.out")"
+grep -q '55000' "$tmp/race-check-b" || fail "session B: want 55000, got: $(cat "$tmp/race-check-b")"
 n=$(q -c "select count(*) from public.connector_credentials k join public.connectors c on c.id = k.connector_id
           join public.agents ag on ag.id = c.agent_id where ag.workspace_id = '$ws' and ag.handle = 'race-check'")
 [ "$n" = "1" ] || fail "want 1 credential, got $n"

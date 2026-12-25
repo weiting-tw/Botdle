@@ -431,6 +431,23 @@ async function channel(b) {
 // ---- a phone ----
 async function phone(b) {
   const { page, $, press, width, height } = b, say = `phone ${width}`;
+  // What a bot said that the live connection told the page of, and the page's reads of messages: `gate` holds them back.
+  const told = new Set(), reads = { open: new Set(), gate: null };
+  page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => {
+    if (!String(payload).includes('"postgres_changes"')) return;
+    const frame = JSON.parse(payload), { type, table, record } = (frame.payload ?? frame[4])?.data ?? {};
+    if (type !== "INSERT" || table !== "messages" || record.sender_kind !== "agent") return;
+    told.add(record.id);
+    reads.gate?.release();
+  }));
+  for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => reads.open.delete(r));
+  page.on("framenavigated", () => reads.open.clear()); // what the page before was still reading may never be said to end
+  await page.route((url) => url.href.startsWith(`${stack}/rest/v1/messages?`), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await reads.gate?.held;
+    reads.open.add(route.request());
+    await route.fallback().catch(() => {}); // the page may have been loaded again meanwhile
+  });
   const f = await ready(b, `flows-phone${width}-${run}@example.test`);
   const needle = word("needle");
   await api(f.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id: f.general, sender_kind: "human", sender_user_id: f.uid, body: `keep ${needle} here` });
@@ -451,7 +468,10 @@ async function phone(b) {
   check(`${say}: and the title is that channel's`, await until(async () => await title.innerText() === "# lab", 5000), await title.innerText());
 
   // Sent before the server listens, a reply could be missed by the live connection.
-  await until(() => b.live.has(f.lab), 15000);
+  check(`${say}: the live connection of the channel is up`, await until(() => b.live.has(f.lab), 15000), [...b.live]);
+  // The page reads again by itself after sending, and a quick bot's reply can be in that. So the bot sleeps until those
+  // reads are answered, and any later one waits until the live connection has told of the reply: without that, never.
+  bot.child.kill("SIGSTOP");
   const said = word("hello");
   await tap("in the channel", $("#body"));
   await page.keyboard.type(`@flowbot ${said}`);
@@ -460,11 +480,15 @@ async function phone(b) {
   const sent = Date.now();
   const mine = $("#messages .msg.human").filter({ hasText: said });
   check(`${say}: the message shows`, await until(() => mine.count(), 15000));
-  // Without the page's timed re-read, only the live connection brings this in.
+  if (!await until(() => mine.and($(':not([data-id^="out-"])')).count(), 15000)) throw new Error("the page never read its own message back");
+  reads.gate = hold();
+  if (!await until(() => !reads.open.size, 15000)) throw new Error("a read of the messages was never answered");
+  bot.child.kill("SIGCONT");
   const reply = $("#messages .msg.agent").filter({ hasText: "echo（收到" }).filter({ hasText: said });
   const replied = await until(() => reply.count(), 30000);
   if (replied) console.log(`     the bot's reply showed after ${((Date.now() - sent) / 1000).toFixed(1)} s`);
-  check(`${say}: the bot's reply shows without a reload, over the live connection`, replied, { live: [...b.live], bot: bot.said });
+  check(`${say}: the bot's reply shows without a reload, over the live connection`, replied && told.has(await reply.getAttribute("data-id")), { live: [...b.live], told: [...told], bot: bot.said });
+  reads.gate.release();
   const loaded = () => mine.locator("img").evaluateAll((n, from) => n.map((i) => i.src.startsWith(from) ? i.naturalWidth : 0), `${stack}/storage/v1/`);
   check(`${say}: its picture loads from Storage`, await until(async () => (await loaded()).includes(64), 15000), [await loaded(), await mine.innerHTML().catch(() => "")]);
 
