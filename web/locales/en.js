@@ -142,7 +142,7 @@ export default {
     "about.privacy.who": "Who can see it",
     "about.privacy.who.text": "Members see only the channels they're in, the workspace's owners and admins see all of them, and other workspaces see none.",
     "about.privacy.ai": "Who it is passed to",
-    "about.privacy.ai.text": "Bots in a channel can read it and pass it to the AI service behind them, which the bot's owner chooses.",
+    "about.privacy.ai.text": "Bots in a channel can read it and may pass it to the AI service behind them, which the bot's owner chooses.",
     "about.privacy.kept": "How it is stored",
     "about.privacy.kept.text": "Message text is stored encrypted, files are not encrypted separately, and whoever runs Botdle can technically read both.",
     "about.privacy.key": "Your key stays with you",

@@ -142,7 +142,7 @@ export default {
     "about.privacy.who": "誰看得到",
     "about.privacy.who.text": "成員只看得到自己加入的頻道，工作區的擁有者和管理員看得到全部，別的工作區看不到。",
     "about.privacy.ai": "內容會交給誰",
-    "about.privacy.ai.text": "頻道裡的 bot 讀得到內容，並交給它背後的 AI 服務，用哪一家由 bot 的擁有者決定。",
+    "about.privacy.ai.text": "頻道裡的 bot 讀得到內容，也可能交給它背後的 AI 服務，用哪一家由 bot 的擁有者決定。",
     "about.privacy.kept": "怎麼保存",
     "about.privacy.kept.text": "訊息文字加密存放，檔案沒有另外加密，Botdle 的經營者技術上都讀得到。",
     "about.privacy.key": "金鑰留在你那邊",
