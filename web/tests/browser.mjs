@@ -1538,28 +1538,54 @@ async function sideBar(b, where) {
   // What "More" opens gives way to the lists: it scrolls by itself where there is no room for all of it.
   const { width, height } = page.viewportSize();
   const more = () => page.evaluate(() => {
-    const n = document.getElementById("more"), v = n.getBoundingClientRect(), last = [...n.children].filter((x) => !x.hidden).at(-1).getBoundingClientRect();
-    const view = document.getElementById("channels-rows").getBoundingClientRect(), whole = (r, o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
-    return { shown: !n.hidden, high: n.scrollHeight, room: n.clientHeight, last: whole(last, v), side: document.getElementById("side-scroll").scrollTop,
-      channels: [...document.querySelectorAll("#channels li")].filter((li) => whole(li.getBoundingClientRect(), view)).length };
+    const get = (id) => document.getElementById(id), n = get("more"), v = n.getBoundingClientRect(), last = [...n.children].filter((x) => !x.hidden).at(-1).getBoundingClientRect(), side = get("side-scroll").getBoundingClientRect();
+    const whole = (r, ...boxes) => boxes.every((o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1);
+    const rows = (id) => [...get(id).children].filter((li) => whole(li.getBoundingClientRect(), get(`${id}-rows`).getBoundingClientRect(), side)).length;
+    return { shown: !n.hidden, high: n.scrollHeight, room: n.clientHeight, last: whole(last, v), side: get("side-scroll").scrollTop, channels: rows("channels"), bots: rows("bots") };
   });
   const layout = (s) => JSON.stringify([s.heads, s.channels.height, s.bots.height]);
-  // With every row that can stand under the lists, so also the one to install it.
+  const BOXES = ["side-scroll", "channels-rows", "bots-rows", "more"];
+  const tops = () => page.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, document.getElementById(id).scrollTop])), BOXES);
+  const back = () => page.evaluate((ids) => { for (const id of ids) document.getElementById(id).scrollTop = 0; }, BOXES);
+  // As a person does it, over the middle of the box: the wheel, or a finger going up. Only Chromium can be given a finger.
+  const finger = phone && engine === "chromium" && await page.context().newCDPSession(page);
+  const scrolls = async (id) => {
+    await back();
+    const r = await $(`#${id}`).boundingBox(), x = r.x + r.width / 3, y = r.y + r.height / 2;
+    if (finger) {
+      const touch = (type, at) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: at === undefined ? [] : [{ x, y: at }] });
+      await touch("touchStart", y);
+      for (let d = 10; d <= 60; d += 10) await touch("touchMove", y - d);
+      await page.waitForTimeout(100); // held still, so that it does not roll on into the next look
+      await touch("touchEnd");
+    } else { await page.mouse.move(x, y); await page.mouse.wheel(0, 60); }
+    await until(async () => (await tops())[id] > 0, 2000);
+    const at = await tops();
+    return at[id] > 0 && BOXES.every((o) => o === id || at[o] === 0) || at;
+  };
   await show(many.channels, many.agents);
-  await page.evaluate(() => { document.querySelector("#sidebar .install").hidden = false; });
-  for (const high of [height, phone ? 667 : 720, 600]) {
-    const at = `More opened, ${high} high`;
+  // How high, with the row to install it or not, and how many whole rows of each list there have to be. With 0 bots
+  // there is no room for both lists at their smallest.
+  for (const [high, install, channels, bots] of phone ? [[740, false, 2, 2], [667, true, 1, 1], [600, true, 1, 0]] : [[900, true, 2, 2], [720, false, 2, 2], [720, true, 2, 1], [600, false, 1, 1], [600, true, 1, 0]]) {
+    const at = `More opened, ${high} high${install ? ", with the row to install it" : ""}`;
     await page.setViewportSize({ width, height: high });
-    await page.evaluate(() => { for (const id of ["channels-rows", "side-scroll"]) document.getElementById(id).scrollTop = 0; });
+    await page.evaluate((on) => { document.querySelector("#sidebar .install").hidden = !on; }, install);
+    await back();
     const closed = await sideNow(page);
     await $("#more-fold").click();
+    await back();
     const t = await sideNow(page), m = await more();
     say(`${at}: the headings and each + stay in sight, and nothing had to be scrolled`, m.shown && m.side === 0 && t.heads.every((h) => h.shown), { m, heads: t.heads });
-    const least = high > 600 ? 2 : 1; // that low, even closed there is no room for two
-    say(`${at}: so do the first channels, ${least} or more`, m.channels >= least, m);
+    say(`${at}: so do the first channels (${channels}) and bots (${bots})`, m.channels >= channels && m.bots >= bots, m);
+    if (bots) say(`${at}: the side bar as a whole does not scroll`, still(t.side), t.side);
+    if (bots && (!phone || finger)) for (const id of ["channels-rows", "bots-rows", ...(m.high > m.room + 1 ? ["more"] : [])]) {
+      const moved = await scrolls(id);
+      say(`${at}: ${finger ? "a finger" : "the wheel"} over #${id} scrolls it, and nothing else`, moved === true, moved);
+    }
     await $("#more").evaluate((n) => { n.scrollTop = n.scrollHeight; });
     say(`${at}: the last row under it can be reached`, (await more()).last && await $("#look-open").evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), await more());
     await $("#more-fold").click();
+    await back();
     const after = await sideNow(page);
     say(`${at}: closed again, all is where it was`, layout(after) === layout(closed), { closed, after });
   }
