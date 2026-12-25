@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>loading</title>
+<style>body{margin:0;background:#e6e9ef;font:600 20px/1.4 system-ui,sans-serif;color:#1c2333}#all{display:flex;gap:32px;padding:20px 28px;justify-content:center}figure{margin:0}figcaption{margin:0 0 10px;text-align:center}div.f{overflow:hidden;border-radius:22px;box-shadow:0 2px 14px rgba(20,30,60,.18)}iframe{border:0;background:#fff;display:block}</style>
+<div id="all"></div>
+<script>
+// ?w=390&h=760&p=<page>?<query>~<title>|<page>?<query>~<title>
+const q = new URLSearchParams(location.search), w = q.get("w") ?? 390, h = q.get("h") ?? 760;
+const frames = q.get("p").split("|").map((x) => { const [src, title] = x.split("~"), [page, query = ""] = src.split("?");
+  const fig = document.createElement("figure"), cap = document.createElement("figcaption"), box = document.createElement("div"), i = document.createElement("iframe");
+  cap.textContent = title; box.className = "f"; box.style.cssText = i.style.cssText = `width:${w}px;height:${h}px`; i.src = `${page}/index.html?${query}`; box.append(i); fig.append(cap, box); document.getElementById("all").append(fig); return i; });
+(async () => { for (let i = 0; i < 300 && !frames.every((f) => f.contentWindow.sampleReady); i++) await new Promise((r) => setTimeout(r, 100)); document.title = frames.map((f) => String(f.contentWindow.sampleReady)).join(); })();
+</script>
