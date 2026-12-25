@@ -121,8 +121,15 @@ const invited = (B, T, x = {}) => Object.assign(T.hub, {
   check("signed out: the page says that an invite waits, in one sentence", !T.$("login").hidden && !T.$("login-invited").hidden && T.$("login-invited").textContent === "You're invited to a Botdle workspace", T.$("login-invited").textContent);
   check("the token is out of the address at once", !T.w.location.href.includes("tok-1") && !T.w.location.hash, T.w.location.href);
   check("... and nothing was asked yet", !T.calls.some(([p]) => p.startsWith("/owner")));
+  const says = () => T.$("login-msg").textContent, speak = async (code) => { const n = T.d.querySelector("[data-lang]"); n.value = code; n.dispatchEvent(new T.w.Event("change")); await wait(); };
+  check("invited, before anything is sent: nothing about an account", !says() && !/account/.test(T.$("login-card").textContent), T.$("login-card").textContent);
   T.otp = { message: "Signups not allowed for otp" }; T.type(T.$("email"), "new@example.com"); T.submit(T.$("login-form")); await wait();
-  check("without an account it says so", /no Botdle account/.test(T.$("login-msg").textContent), T.$("login-msg").textContent);
+  check("invited, without an account: it says so, and whom to ask for one", /no Botdle account/.test(says()) && /Ask the person who invited you to set up your account/.test(says()), says());
+  await speak("zh-Hant");
+  check("... in the other language too", /還沒有 Botdle 帳號/.test(says()) && /請聯絡邀請你的人，幫你開通帳號/.test(says()), says());
+  await speak("en");
+  T.otp = { message: "email rate limit exceeded" }; T.submit(T.$("login-form")); await wait();
+  check("invited, another error: only that one", /too many|wait|later/i.test(says()) && !/invited you/.test(says()), says());
   // The link in the e-mail opens another tab: only localStorage goes with it.
   const local = Object.fromEntries(Object.entries(T.w.localStorage)), M = tab(B, { session: BEN, local }); invited(B, M);
   await until(() => M.$("join")?.querySelector("form"));
@@ -134,6 +141,11 @@ const invited = (B, T, x = {}) => Object.assign(T.hub, {
   check("... with one accept, the name given, and no workspace of their own made", M.did(ACCEPT).length === 1 && M.did("/owner/me/name")[0]?.name === "Benny" && !M.did("/owner/bootstrap").length);
   check("... and the token is kept nowhere", !JSON.stringify([...Object.entries(M.w.localStorage), ...Object.entries(M.w.sessionStorage)]).includes("tok-1"));
   check("... only the channels they were given", M.$("channels").textContent.includes("general") && !M.$("channels").textContent.includes("secret"));
+}
+{
+  const T = tab(world()); await wait();
+  T.otp = { message: "Signups not allowed for otp" }; T.type(T.$("email"), "new@example.com"); T.submit(T.$("login-form")); await wait();
+  check("no invite, without an account: the words are as they were", T.$("login-invited").hidden && T.$("login-msg").textContent === "Not sent: There is no Botdle account for this email, and sign-up is not open now. If you were invited, tell the person who invited you", T.$("login-msg").textContent);
 }
 {
   const B = world(), T = tab(B, { hash: "#invite=tok-2", session: BEN }); invited(B, T);
