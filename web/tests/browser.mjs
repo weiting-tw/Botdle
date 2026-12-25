@@ -122,8 +122,8 @@ function answer(p, req) { // -> [status, body, headers]
   }
   if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
   let rows = (p.tables[table] ?? []).filter(kept);
-  const [by, way] = (url.searchParams.get("order") ?? "").split(".");
-  if (by) rows = rows.toSorted((a, b) => (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1));
+  const keys = (url.searchParams.get("order") ?? "").split(",").filter(Boolean).map((k) => k.split("."));
+  if (keys.length) rows = rows.toSorted((a, b) => { for (const [by, way] of keys) if (a[by] !== b[by]) return (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1); return 0; });
   return [200, rows];
 }
 // A new or changed row in messages: the live connection says so, as Supabase does.
