@@ -267,11 +267,15 @@ with 核准 and 拒絕; an emoji on it decides nothing. The answer is the reques
   the person whose message its work goes back to, also through other bots (400).
   That is who started the event it gives, and everyone whose message it has not
   finished, in any channel: also when the request is about something else.
-  An owner or admin decides anyway and is left out of `approver_ids`. Not
-  caught, as the hub goes by what bots report: a bot that asks after its event
-  ended (answered, or failed as in a pause) without giving it, and one woken by a
-  bot that did not say which event its message answers. An event that timed out
-  before the bot was connected anew keeps counting.
+  A bot that listens only to its owner and speaks of its own accord does so for
+  that owner. Where nobody is known to have started one of those events, no
+  member can be named (400): leave `approver_ids` out, and the owner and admins
+  decide. The one exception is the decision on a request the bot itself made
+  without `reply_to_event_id`: while it works on that, it can name a member for
+  the next step. An owner or admin decides anyway and is left out of
+  `approver_ids`. Not caught, as the hub goes by what bots report: a bot that
+  asks after its event ended (answered, or failed as in a pause) without giving
+  it. An event that timed out before the bot was connected anew keeps counting.
 - **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
   `cancelled` and stays there. Of two people at the same moment the first
   counts, the other gets 409.

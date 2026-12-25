@@ -402,6 +402,87 @@ begin
   perform pg_temp.want('and the workspace', pg_temp.outcome(format('delete from public.workspaces where id = %L', ws)), 'ok');
 end $test$;
 
+-- 12. What a bot set going of its own accord ------------------------------------
+do $test$
+declare
+  u uuid := gen_random_uuid();   -- owner of ws
+  v uuid := gen_random_uuid();   -- a member with a bot, an admin when they connected it
+  p uuid := gen_random_uuid();   -- another member
+  x uuid := gen_random_uuid();   -- alone in a workspace
+  ws uuid; gen uuid; solo uuid; solo_gen uuid; t_asks text; t_acts text; t_solo text; t_solo2 text;
+  asks uuid; acts uuid; a jsonb; m uuid; ev_id bigint; held bigint;
+begin
+  insert into auth.users (id, email, aud, role)
+  select i, 'approvals-' || i || '@example.test', 'authenticated', 'authenticated' from unnest(array[u, v, p, x]) i;
+  ws := (public.hub_bootstrap(u)->'workspace'->>'id')::uuid;
+  insert into public.workspace_members (workspace_id, user_id, role) values (ws, v, 'admin'), (ws, p, 'member');
+  select id into gen from public.channels where workspace_id = ws and name = 'general';
+  delete from public.channel_members where channel_id = gen and kind = 'agent';   -- the built-in echo
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission)
+  select ws, gen, 'human', i, 'post' from unnest(array[v, p]) i;
+  t_asks := public.hub_pair_token(public.hub_connect_create(u, ws, 'asks', 'Asks', array[gen], '[]')->>'connect_code')->>'token';
+  t_acts := public.hub_pair_token(public.hub_connect_create(v, ws, 'acts', 'Acts', array[gen], '[]')->>'connect_code')->>'token';
+  select id into asks from public.agents where workspace_id = ws and handle = 'asks';
+  select id into acts from public.agents where workspace_id = ws and handle = 'acts';
+  update public.agents set audience = 'members' where id = asks;
+  update public.workspace_members set role = 'member' where workspace_id = ws and user_id = v;
+
+  m := (public.hub_send_message(t_acts, gen, '@asks delete the old site', 'own-1', null, 'text')->>'message_id')::uuid;
+  select id into ev_id from public.delivery_events where agent_id = asks and message_id = m;
+  perform pg_temp.want('a bot that listens only to a member speaks for them: another cannot name that member', pg_temp.ask_on(t_asks, ev_id, v), '22023');
+  perform pg_temp.want('... nor leaving out which message it is on', pg_temp.outcome(
+    format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_asks, gen, v)), '22023');
+  perform pg_temp.want('... another member can be named', pg_temp.ask_on(t_asks, ev_id, p), 'ok');
+  update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
+
+  update public.agents set audience = 'members' where id = acts;
+  m := (public.hub_send_message(t_acts, gen, '@asks delete the new site', 'own-2', null, 'text')->>'message_id')::uuid;
+  select id into ev_id from public.delivery_events where agent_id = asks and message_id = m;
+  perform pg_temp.want('nobody known to have started it: the bot''s owner cannot be named', pg_temp.ask_on(t_asks, ev_id, v), '22023');
+  perform pg_temp.want('... nor any other member', pg_temp.ask_on(t_asks, ev_id, p), '22023');
+  a := public.hub_request_approval(t_asks, null, null, ev_id, 'Do it', array[u], null, null);
+  perform pg_temp.want('... an owner who is named is left out, as they decide anyway', a->'approver_ids'#>>'{}', '[]');
+  a := public.hub_request_approval(t_asks, null, null, ev_id, 'Do it', null, null, null);
+  perform pg_temp.want('... without names it may ask', a->>'status', 'pending');
+  perform pg_temp.want('... a member does not decide that', pg_temp.decide(p, a, 'approved'), '42501');
+  perform pg_temp.want('... the owner does', pg_temp.decide(u, a, 'approved'), 'ok');
+  update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
+  select d.id into ev_id from public.delivery_events d where d.agent_id = asks and d.message_id = pg_temp.result_of(a);
+  perform pg_temp.want('... and its result, of a request about a message, does not make a member nameable', pg_temp.ask_on(t_asks, ev_id, p), '22023');
+  update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
+
+  a := pg_temp.ask(t_asks, gen, 'The first step');
+  perform public.hub_decide_approval(u, (a->>'approval_id')::uuid, 'approved', null);
+  select d.id into ev_id from public.delivery_events d where d.agent_id = asks and d.message_id = pg_temp.result_of(a);
+  perform pg_temp.want('the result of a request about no message: set-up',
+    (select concat_ws(' ', state not in ('replied', 'failed'), private.started_by(message_id) is null) from public.delivery_events where id = ev_id), 't t');
+  perform pg_temp.want('... a member can be named for the next step', pg_temp.ask_on(t_asks, ev_id, p), 'ok');
+  m := (public.hub_send_message(t_acts, gen, '@asks and the old backup', 'own-4', null, 'text')->>'message_id')::uuid;
+  perform pg_temp.want('... not while it also has work nobody is known to have started', pg_temp.ask_on(t_asks, ev_id, p), '22023');
+
+  m := pg_temp.say(ws, gen, p, '@acts something of mine');
+  select id into held from public.delivery_events where agent_id = acts and message_id = m;
+  m := pg_temp.say(ws, gen, v, '@acts delete both sites');
+  select id into ev_id from public.delivery_events where agent_id = acts and message_id = m;
+  update public.delivery_events set state = 'replied' where id = ev_id;
+  m := (public.hub_send_message(t_acts, null, '@asks delete both', 'both', ev_id, 'text')->>'message_id')::uuid;
+  select id into ev_id from public.delivery_events where agent_id = asks and message_id = m;
+  perform pg_temp.want('a bot with work of several people: set-up', concat_ws(' ', (ev_id is not null)::text,
+    (private.started_by(m) is null)::text, (private.work_started_by(m) = v)::text), 'true true true');
+  perform pg_temp.want('... who it answers cannot be named', pg_temp.ask_on(t_asks, ev_id, v), '22023');
+  perform pg_temp.want('... nor the other one', pg_temp.ask_on(t_asks, ev_id, p), '22023');
+
+  -- One person: whatever a bot says is theirs, and they decide.
+  solo := (public.hub_bootstrap(x)->'workspace'->>'id')::uuid;
+  select id into solo_gen from public.channels where workspace_id = solo and name = 'general';
+  t_solo := public.hub_pair_token(public.hub_connect_create(x, solo, 'asks', 'Asks', array[solo_gen], '[]')->>'connect_code')->>'token';
+  t_solo2 := public.hub_pair_token(public.hub_connect_create(x, solo, 'acts', 'Acts', array[solo_gen], '[]')->>'connect_code')->>'token';
+  m := (public.hub_send_message(t_solo2, solo_gen, '@asks delete it', 'own-3', null, 'text')->>'message_id')::uuid;
+  select d.id into ev_id from public.delivery_events d where d.message_id = m;
+  a := public.hub_request_approval(t_solo, null, null, ev_id, 'Do it', array[x], null, null);
+  perform pg_temp.want('one person alone: may be named, and decides', pg_temp.decide(x, a, 'approved'), 'ok');
+end $test$;
+
 select case when ok then 'PASS ' || name else 'FAIL ' || name || '  (' || detail || ')' end from results order by n;
 do $$
 declare bad int; total int;
