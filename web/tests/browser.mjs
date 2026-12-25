@@ -1121,7 +1121,7 @@ for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: 
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
   await b.page.goto(home); await b.$("#login").waitFor();
   await fits(b, "signing in", "#login", "#email", "#login-send", "#login-about", "[data-lang]");
-  await b.$("#email").fill("demo@example.com"); await b.$("#login-send").click();
+  await b.$("#email").fill("demo@example.com"); await b.$("#login-send").click(); await b.$("#login-code").waitFor(); // when the server has answered
   await fits(b, "the code from the mail", "#login", "#login-digits", "#login-code-go", "#login-again", "#login-other", "[data-lang]");
   await b.page.goto(`${home}?mail=en#token_hash=abc`); await b.$("#login-link").waitFor();
   await fits(b, "the button in the mail", "#login", "#login-link-go", "#login-link-no", "[data-lang]");
