@@ -67,7 +67,7 @@ check("every text the preview frames ask for exists", frames.length > 20 && !fra
 // Text written straight into the page would show in one language only.
 // (Link previews read <meta> without running the page, so there it has to be.)
 const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
-const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("home.js"), read("phone.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
+const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("home.js"), read("phone.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
 
 // --- which language
@@ -76,6 +76,9 @@ for (const [d, want] of [[["zh-TW"], "zh-Hant"], [["zh-Hant-HK", "en"], "zh-Hant
   const got = await lang({ device: d });
   check(`a device in ${d.join(", ") || "no language"} gets ${want}`, got === want, got);
 }
+check("Cantonese and Mandarin under their own codes are Chinese too", await lang({ device: ["yue-Hant-HK", "en-HK"] }) === "zh-Hant" && await lang({ device: ["cmn-Hans-CN"] }) === "zh-Hant");
+const start = pages.map((f) => [f, read(f)]);
+check("no page says a language by itself, and none is drawn before i18n.js has picked it", start.every(([, s]) => /<html>/.test(s) && /<script type="module" blocking="render" src="[./]*i18n\.js"><\/script>[\s\S]*<\/head>/.test(s)), start.map(([f]) => f).join(" "));
 check("the choice made here comes before the device", await lang({ device: ["zh-TW"], store: { "botdle.lang": "en" } }) === "en");
 check("a choice this page no longer has is ignored", await lang({ device: ["zh-TW"], store: { "botdle.lang": "xx" } }) === "zh-Hant" && await lang({ device: ["zh-TW"], store: { "botdle.lang": "toString" } }) === "zh-Hant");
 check("?lang= in the address comes first and is not kept", await lang({ device: ["zh-TW"], store: { "botdle.lang": "zh-Hant" }, href: "https://example.com/?lang=en" }) === "en" && store["botdle.lang"] === "zh-Hant");

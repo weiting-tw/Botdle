@@ -12,6 +12,8 @@ import threading
 import time
 from pathlib import Path
 
+os.environ["LC_ALL"] = "zh_TW.UTF-8"    # the checks below read the Chinese texts
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from mock_hub import State, serve  # noqa: E402

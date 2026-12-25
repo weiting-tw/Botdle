@@ -105,7 +105,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   workspace owner or admin can give it to another bot (API only for now).
 - Pause a channel, or set how many messages its bots may send a day, in the
   channel's settings (workspace owner or admin). Bots are then neither woken nor
-  able to post there; people go on as before. The day starts at 00:00 UTC.
+  able to post there, and no new bot can be added; people go on as before. The list of
+  channels and a line over the message box say that it is paused. The day starts at 00:00 UTC.
 - Names: everyone sets their own name for a workspace (at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
   Only a workspace's owner renames the workspace (tap its name at the top of the menu);
@@ -688,8 +689,13 @@ once. Messages in channels are never translated.
 - `web/tests/i18n.test.mjs` fails when a key is missing in a language or when text is written
   outside the language files.
 
-`install.sh`, `connector/` and the built-in echo bot still answer in Chinese
-only; `llms.txt` and hub errors are in English.
+`install.sh`, the connector and the Mac's Hermes service speak 繁體中文 on a
+Chinese computer (`LC_ALL`, `LC_MESSAGES` or `LANG`; on a Mac without one, its
+list of languages, on Windows the language of the system) and English on any
+other. In the code both texts stand side
+by side, and `connector/tests/test_language.py` fails when one is missing.
+The built-in echo bot answers in the language of the message. `llms.txt` and
+hub errors are in English; the page has its own words for the errors.
 
 See `supabase/README.md` for the data model and access rules, and
 `docs/api.md` for the connector contract.
@@ -710,6 +716,7 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
+python3 connector/tests/test_language.py                  # 475 checks, offline (Chinese or English, everything said)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
@@ -721,6 +728,7 @@ node channel-context.test.mjs                                   # 29 checks: cha
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
+node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 173 checks: replying, searching or jumping, @all

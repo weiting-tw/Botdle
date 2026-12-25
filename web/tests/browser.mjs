@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
+import zhHant from "../locales/zh-Hant.js";
+import en from "../locales/en.js";
 
 const engine = process.argv[2] ?? "chromium";
 const built = mkdtempSync(join(tmpdir(), "botdle-web-"));
@@ -804,7 +806,7 @@ function busy(p) {
     "/owner/pair/lookup": () => ({ requested_name: "Helper", requested_mode: "polling", capabilities: [], connector_version: "botdle-py/0.12.0", expires_at: iso(-600) }) };
 }
 const onPhone = async (b) => { busy(b.p); await enter(b); await b.$("#mention-chips button").first().waitFor(); };
-const CHAT = { ...PHONE, fine: /^error: Failed to load resource: .* status of 50[02]/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
+const CHAT = { ...PHONE, fine: /^error: (Failed to load resource: .* status of 50[02]|no words for this error: +down$)/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
 
 // ---- the main point of a long message ----
 for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`main point, ${size}`, { ...options, fine: CHAT.fine }, async (b) => {
@@ -839,6 +841,7 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
+  await $("#toast").evaluate((n) => { n.hidden = true; }); // it goes by itself, and lies over what is measured here
   await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain .fail button", ".chain .cmd button", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
   const near = await overlaps(page, "#messages", ".point button");
@@ -926,6 +929,14 @@ part("touch, bots and channels", PHONE, async (b) => {
   await page.evaluate(() => { document.getElementById("connect-cancel").hidden = false; });
   await fits(b, "adding a bot, what to tell it", "#add-sheet", "[role=tab]", "#connect-prompt", "#connect-other", "#connect-cancel");
   await $("#way-cmd-tab").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-cmd", "#connect-copy");
+  await page.keyboard.press("Escape");
+  p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor(); await $("#body").fill("@scout");
+  await fits(b, "a paused channel", "#paused-note", "#paused-resume");
+  check("phone: over the message box of a paused channel: that it is, and who won't get this", (await $("#paused-note").innerText()).includes("已暫停") && (await $("#all-note").innerText()).includes("@scout"), await $("#all-note").innerText());
+  await menu(); check("phone: the list says that it is paused", (await $("#channels .active").innerText()).includes("已暫停"));
+  await fits(b, "the list with a paused channel", "#channels", "button");
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-long", name: "a-channel-with-quite-a-long-name-that-has-to-be-cut" }); await page.reload(); await $("#paused-resume").waitFor(); await menu();
+  check("phone: next to a long name that word is whole", await $("#channels .pill.paused").evaluateAll((all) => all.length === 2 && all.every((n) => n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().right <= n.closest("li").querySelector(".channel-more").getBoundingClientRect().left)));
 }),
 part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" }, async (b) => { // an iPhone has no install button of its own
   const { page, $, p } = b, free = { ...PLAN, plan: "free", source: "default", plans: [{ ...PLAN.plans[0], bots: 1 }, PLAN.plans[1]], choice: { plan: "free", units: 1, from: null, made: true, bots: p.tables.agents.map((a, i) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: !i })) } };
@@ -1041,6 +1052,79 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
   await $("#guide .guide-head .icon-btn").click();
   check("phone: that they were closed goes with the account", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user")[0]?.postDataJSON().data?.guide === "off"));
 })]);
+
+// ---- the language of the device ----
+// A page opened for the first time is in the right language as it is first drawn, all of it, and never shows another.
+const DEVICES = [["zh-TW", "zh-Hant"], ["zh-HK", "zh-Hant"], ["zh-CN", "zh-Hant"], ["en-US", "en"], ["ja-JP", "en"], ["ja-JP,zh-TW", "zh-Hant"], ["ja-JP,en-US,zh-TW", "en"]];
+const TEXTS = { "zh-Hant": zhHant.text, en: en.text }, CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+const plain = (v) => (typeof v === "string" ? [v] : Object.values(v)).map((s) => s.replace(/\*\*|`/g, "").trim());
+const only = (a, b) => { const others = new Set(Object.values(b).flatMap(plain)); return new Set(Object.values(a).flatMap(plain).filter((s) => !others.has(s))); };
+const FOREIGN = { "zh-Hant": only(en.text, zhHant.text), en: only(zhHant.text, en.text) };
+// What of these words belongs to the other language: one of its texts, and Chinese or a run of English words that no table has.
+// The names of the languages are written in their own, and ＋ is a sign.
+const mixed = (code, words) => words.filter((s) => ![zhHant.name, en.name, "＋"].includes(s)).filter((s) => FOREIGN[code].has(s) || (code === "en" ? CJK.test(s) : /[a-z]{2,}(?: [a-z']{2,}){2,}/.test(s)));
+// Every word there is, also in what is not open yet, and what a screen reader or the mouse is told.
+const wordsOf = () => {
+  const found = [document.title], walk = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    if (n.nodeType === 3) { if (!n.parentElement.closest("script, style, code, title, option:not([value=''])")) found.push(n.data); } else for (const a of ["aria-label", "title", "placeholder", "alt"]) found.push(n.getAttribute(a) ?? "");
+  }
+  return [...new Set(found.map((s) => s.trim()).filter(Boolean))];
+};
+// Before each time the page is drawn: its language, and what can be read on it.
+const watchFrames = () => {
+  window.frames0 = [];
+  const look = () => {
+    const root = document.documentElement;
+    if (document.body) {
+      const said = document.body.innerText.trim(), now = JSON.stringify([root.lang, said]);
+      const blank = [...document.querySelectorAll("[data-i18n]")].filter((n) => n.checkVisibility() && !n.textContent.trim()).map((n) => n.dataset.i18n);
+      if (now !== look.last) window.frames0.push({ lang: root.lang, said: said.split("\n").map((s) => s.trim()).filter(Boolean), blank });
+      look.last = now;
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { signedIn: false, locale: device.split(",")[0] }, async (b) => {
+  const { page, $, p, context } = b, tags = device.split(",");
+  if (engine === "chromium") await (await context.newCDPSession(page)).send("Emulation.setUserAgentOverride", { userAgent: await page.evaluate(() => navigator.userAgent), acceptLanguage: device });
+  else await context.addInitScript((tags) => Object.defineProperty(Navigator.prototype, "languages", { get: () => tags }), tags);
+  await context.addInitScript(watchFrames);
+  // The words come late, as on a slow line: whatever is drawn before them is seen.
+  await context.route(/\/locales\//, async (route) => { await until(() => page.evaluate(() => window.frames0?.length).catch(() => 0), 300); await route.continue(); });
+  const look = async (name, opened) => {
+    const { lang, asked, words, frames } = await page.evaluate(`({ lang: document.documentElement.lang, asked: navigator.languages.join(), words: (${wordsOf})(), frames: window.frames0 })`);
+    check(`device ${device}: ${name} is ${code}`, asked === device && lang === code, { asked, lang });
+    check(`device ${device}: ${name} has no other language on it`, words.length > 10 && !mixed(code, words).length, mixed(code, words));
+    if (!opened) return;
+    const first = engine === "firefox" ? frames.find((f) => f.lang) : frames[0]; // Firefox draws before the script, with no words and no language
+    check(`device ${device}: ${name} is right as it is first drawn`, first?.lang === code && first.said.length && !first.blank.length, first);
+    check(`device ${device}: ${name} never shows another language`, frames.every((f) => (f.lang === code || engine === "firefox" && !f.lang) && !mixed(code, f.said).length), frames.map((f) => [f.lang, ...mixed(code, f.said)]));
+  };
+  await page.goto(home); await $("#login").waitFor(); await look("the sign-in page", true);
+  await shot(b, `lang-${device}-signin`);
+  await page.goto(`${home}about/`); await $("#stuck code").waitFor(); await look("the about page", true);
+  await shot(b, `lang-${device}-about`);
+  await page.goto(`${home}oauth/consent/`); await $("#msg:not(:empty)").waitFor(); await look("the consent page", true);
+  // Signed in, among people who write no language of ours, so that every word is the page's own.
+  Object.assign(p.tables, { messages: p.tables.messages.map((m) => ({ ...m, body: "1 2 3" })), workspace_members: [{ ...p.tables.workspace_members[0], display_name: "Ann" }] });
+  Object.assign(p.hub, { "/owner/bootstrap": () => ({ workspace: { id: WS, name: "Botdle", owner_id: U } }), "/owner/workspace-invites/list": () => ({ invites: [] }) });
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, JSON.stringify(session)]);
+  await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await look("the main page", true);
+  await shot(b, `lang-${device}-main`);
+  for (const [name, press, there, close] of [["the account", "#me", "#me-sheet", "#me-sheet .sheet-close"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-open", "#ws-sheet", "#ws-sheet .sheet-close"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
+    await $(press).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(close).click();
+  }
+})));
+// What was picked by hand comes before the device, and the about page and the main page keep one choice.
+await part("a picked language", { signedIn: false, locale: "zh-TW" }, async ({ page, $ }) => {
+  const lang = () => page.evaluate(() => document.documentElement.lang);
+  await page.goto(`${home}about/`); await $("[data-lang]").selectOption("en"); await page.goto(home); await $("#login").waitFor();
+  check("a picked language: from the about page to the main page", await lang() === "en" && !mixed("en", await page.evaluate(wordsOf)).length, await lang());
+  await $("#login [data-lang]").selectOption(""); await page.goto(`${home}about/`); await $("#stuck code").waitFor();
+  check("a picked language: back to the device's, from the main page to the about page", await lang() === "zh-Hant" && !mixed("zh-Hant", await page.evaluate(wordsOf)).length, await lang());
+});
 
 // ---- buttons that are only a picture ----
 // Each says what it does to a screen reader and on hover, takes 44 by 44 with a mouse as with a finger, and takes

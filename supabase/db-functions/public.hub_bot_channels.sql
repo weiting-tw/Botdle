@@ -11,7 +11,7 @@ begin
   return jsonb_build_object(
     'you', jsonb_build_object('handle', me.handle, 'display_name', me.display_name),
     'channels', (select coalesce(jsonb_agg(jsonb_build_object(
-        'id', ch.id, 'name', ch.name, 'topic', ch.topic, 'hop_limit', ch.hop_limit,
+        'id', ch.id, 'name', ch.name, 'topic', ch.topic, 'hop_limit', ch.hop_limit, 'paused', ch.paused_at is not null,
         'permissions', private.bot_permissions(me.id, ch.id),
         'channel_context', private.channel_context(ch.id), 'roster', private.channel_roster(ch.id, me.id),
         'bots', (select coalesce(jsonb_agg(a.handle order by a.handle), '[]'::jsonb)
