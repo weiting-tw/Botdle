@@ -85,7 +85,10 @@ Rules:
 }
 
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/g;
-const LINK = /(?:https?:\/\/|www\.)[^\s<>"'`，。、；：！？（）「」]+/gi;
+// Up to the first Chinese letter or mark: Chinese goes on right after a link, without a space.
+const LINK = /(?:https?:\/\/|www\.)[^\s<>"'`\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]+/gi;
+// Names of code, branches, files and the like, which stay as they are in every language.
+const NAME = /[\w@#./:-]*[\d_@#./:-][\w@#./:-]*/g;
 // Where a sentence ends. A full stop only after a word of three letters or a number,
 // and before a capital: not in "Dr. Lin", "v1.2" or "e.g. this".
 const END = /(?<=[。！？][」』）]*)\s*(?=[^。！？」』）\s])|(?<=(?:[a-z]{3}|[0-9%)\]"'])[.!?]["')]*)\s+(?=[A-Z0-9"'(])/;
@@ -105,7 +108,8 @@ export function clean(answer: unknown, source: string, lang: Lang): string {
   if (s.length < 4 || !/\p{L}/u.test(s)) throw no("empty");
   if (s.length > MOST[lang]) throw no("too long");
   if (/([^\d\s]\D{0,39}?)\1{5,}/u.test(s)) throw no("repeats itself");
-  const cjk = (s.match(CJK) ?? []).length / s.replace(/\s/g, "").length;
+  const words = s.replace(LINK, "").replace(NAME, "").replace(/\s/g, "");
+  const cjk = (words.match(CJK) ?? []).length / (words.length || 1);
   if (lang === "en" ? cjk > 0.3 : cjk < 0.15) throw no("another language");
   if ((s.match(LINK) ?? []).some((l) => !source.includes(l.replace(/[.,;:!?)\]]+$/, "")))) throw no("a link that is not in the message");
   return s;

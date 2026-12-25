@@ -65,6 +65,8 @@ const GOOD: [string, string, "en" | "zh-Hant", string][] = [
   ["marks and a label go", "**重點**：請核准 `PR 12`。", "zh-Hant", "請核准 PR 12。"],
   ["a list becomes text", "- Approve the deploy.\n- Tests pass.", "en", "Approve the deploy. Tests pass."],
   ["thoughts go", "<think>hmm</think>\nApprove the deploy.", "en", "Approve the deploy."],
+  ["a link with Chinese right after it", "請先看https://example.com/pr/12的說明。", "zh-Hant", "請先看https://example.com/pr/12的說明。"],
+  ["mostly names of code", "核准 weiting-tw/botdle#216 的 feature/message-summaries-cloudflare 分支", "zh-Hant", "核准 weiting-tw/botdle#216 的 feature/message-summaries-cloudflare 分支"],
   ["a link of the message", "Read https://example.com/pr/12.", "en", "Read https://example.com/pr/12."],
   ["HTML stays the text it is", "The page shows <b>x</b> to everyone.", "en", "The page shows <b>x</b> to everyone."],
 ];
@@ -86,6 +88,8 @@ const BAD: [string, unknown, "en" | "zh-Hant"][] = [
   ["an essay", "很長的一句話沒有句號，" + Array.from({ length: 80 }, (_, i) => `第${i}項`).join("、"), "zh-Hant"],
   ["English for a reader of Chinese", "Please approve the deploy.", "zh-Hant"],
   ["Chinese for a reader of English", "請核准這次部署。", "en"],
+  ["another link with Chinese right after it", "請先看https://evil.example/login的說明。", "zh-Hant"],
+  ["nothing but names of code", "weiting-tw/botdle#216 feature/x-1", "zh-Hant"],
   ["a link that is not in the message", "Go to https://evil.example/login now.", "en"],
 ];
 for (const [name, answer, lang] of BAD) {

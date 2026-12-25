@@ -33,6 +33,8 @@ declare
   s private.message_summaries; r text; n int; who record;
   checks int := 0; failures text[] := '{}';
 begin
+  -- What other tests left is not looked at below; the rollback brings it back.
+  delete from private.message_summaries; delete from private.summary_uses;
   insert into auth.users (id, email, aud, role)
     select u, 'sum-' || u || '@example.test', 'authenticated', 'authenticated' from unnest(array[owner_, admin_, inside, beside, outsider]) u;
   ws := (public.hub_bootstrap(owner_)->'workspace'->>'id')::uuid;
