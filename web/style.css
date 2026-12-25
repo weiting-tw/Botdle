@@ -312,7 +312,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* The left side, the conversation, and a file on the right (#viewer.beside).
    app.js, layout, decides what is a column and what lies over the page. */
 #app { flex: 1 1 auto; min-height: 0; display: flex; }
-#sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; background: var(--bg-sidebar); color: var(--on-sidebar); }
+#sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scroll-padding-bottom: 80px; scrollbar-color: var(--on-sidebar-muted) transparent; background: var(--bg-sidebar); color: var(--on-sidebar); }
 #side-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 12px 12px 20px; }
 #side-head > div { flex: 1; min-width: 0; line-height: 1.3; }
 #side-head strong { display: block; font-size: 19px; }
@@ -323,9 +323,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #menu-close { color: var(--on-sidebar-muted); }
 #sound { margin-right: -12px; } #sound .i { width: 20px; height: 20px; } /* close to the next one */
 /* Channels and bots scroll each on their own. The grid shares the height between the two: a short list takes only
-   its own, the other gets the rest. The whole scrolls only on a screen too low for both at their smallest. */
-#side-scroll { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(auto, max-content) auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px 8px; scrollbar-color: var(--on-sidebar-muted) transparent; }
-.side-rows { min-height: 44px; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; }
+   its own, the other gets the rest. Both keep a row in sight (217px with their headings): on a screen too low for that the
+   whole side bar scrolls, wherever the wheel or the finger is, and only the account stays at its foot. */
+#side-scroll { flex: 1; min-height: 217px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(auto, max-content) auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px 8px; scrollbar-color: var(--on-sidebar-muted) transparent; }
+.side-rows { min-height: 48px; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; }
 #bots-rows { min-height: 56px; }
 #bots-rows:has(#bots:empty) { min-height: 0; } /* folded: no blank left */
 .side-rows + .side-list { border-top: 1px solid var(--sidebar-hover); } /* where the channels are cut off */
@@ -383,7 +384,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .side-add .i { width: 18px; height: 18px; }
 #plan-line { flex: none; padding: 8px 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); }
 #plan-line button { min-height: 44px; margin: -8px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; }
-#side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); }
+#side-foot { flex: none; position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); background: var(--bg-sidebar); }
 #me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
 #me .person { font-size: 15px; }
 #me .me-who { flex: 1; min-width: 0; }
@@ -869,8 +870,8 @@ label.duty-line { display: grid; gap: 6px; }
 #more:has(> :not([hidden]) ~ :not([hidden])) { flex: 0 1000 auto; min-height: 72px; }
 #side-scroll:has(~ #more:not([hidden])) { flex-basis: 280px; container-type: size; }
 #side-scroll:has(~ #more:not([hidden])):has(ul:empty) { flex-basis: 200px; } /* one is folded */
-/* Two channels at least, but never so many that the heading of the bots (105px with the other one) is pushed out. */
-#side-scroll:has(~ #more:not([hidden])) #channels-rows:has(li:nth-child(3)) { min-height: clamp(44px, 100cqh - 105px, 96px); }
+/* Two channels, on a low screen one, but never so many that the first bot (169px with both headings) is pushed out. */
+#side-scroll:has(~ #more:not([hidden])) #channels-rows:has(li:nth-child(3)) { min-height: clamp(48px, 100cqh - 169px, 96px); }
 #audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
 #audit-filter-box { margin: 8px 0; } #audit-filter-box > summary { min-height: 44px; padding: 10px 0; line-height: 24px; font-weight: 600; cursor: pointer; }
 #audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 12px; }
