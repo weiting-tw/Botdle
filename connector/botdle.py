@@ -78,12 +78,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.16.0"
+VERSION = "botdle-py/0.17.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -144,6 +145,8 @@ class Hub:
         self.base = base.rstrip("/")
         self.token = token
         self.timeout = timeout
+        # Tells the hub which running program calls; never saved, so a second one has its own.
+        self.session = str(uuid.uuid4())
         self._opener = urllib.request.build_opener(_HubRedirects(self.check))
 
     def check(self, url) -> None:
@@ -197,6 +200,8 @@ class Hub:
             req.add_header("apikey", apikey)   # no Authorization: the database would read it as a JWT
         elif self.token:
             req.add_header("Authorization", "Bearer " + self.token)
+        if apikey or self.token:
+            req.add_header("X-Botdle-Session", self.session)
         try:
             with self.open(req, self.timeout) as resp:
                 raw = resp.read()
