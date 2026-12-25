@@ -73,7 +73,7 @@ function tab(B, { session = null, hash = "", local = {} } = {}) {
       const q = { then: (ok, no) => Promise.resolve().then(() => {
         const rows = seen(B, T.session?.user.id, t).filter((r) => tests.every((f) => f(r)));
         if (change) { T.updates.push([t, change]); for (const r of rows) Object.assign(r, change); return { data: [], error: null }; }
-        return { data: structuredClone(rows), error: null };
+        return B.unreadable === t ? { data: null, error: { message: "unreadable" } } : { data: structuredClone(rows), error: null };
       }).then(ok, no) };
       for (const m of ["select", "order", "limit", "gte", "lte", "gt"]) q[m] = () => q;
       q.insert = (row) => { T.inserts.push([t, row]); return T.insert?.(t, row) ?? q; };
@@ -388,6 +388,46 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
   check("... then the page switches", await T.at("from the lab") && T.pages === 2);
   T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ben's place”"); await T.at("from my place");
   check("... and one that did not go is in its box", T.$("body").value === "on its way", T.$("body").value);
+}
+
+// ---- what is under More follows the role, without loading the page again ----
+{
+  const under = (T) => ["audit-open", "guide-open", "look-open"].filter((id) => !T.$(id).hidden).join();
+  const searched = async (T) => {
+    T.$("search-open").click(); await wait();
+    const found = [];
+    for (const [word, id] of [["audit", "audit"], ["guide", "guide"], ["appearance", "look"]]) {
+      T.type(T.$("search-text"), word); await wait(450);
+      if (T.$(`hit-f-${id}`)) found.push(`${id}-open`);
+    }
+    T.$("search-sheet").close();
+    return found.join();
+  };
+  const ALL = "audit-open,guide-open,look-open";
+  const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
+  const ben = B.workspace_members.find((m) => m.workspace_id === "wa" && m.user_id === "u-ben");
+  check("More, a member: only how the page looks, also in the search panel", under(T) === "look-open" && await searched(T) === "look-open", under(T));
+  const become = async (role, want) => { ben.role = role; T.w.dispatchEvent(new T.w.Event("focus")); await until(() => under(T) === want); };
+  await become("admin", ALL);
+  check("... made an admin: the audit log and the first steps are there at the next read, and found", under(T) === ALL && await searched(T) === ALL && T.pages === 1, `${under(T)} | ${await searched(T)}`);
+  await become("member", "look-open");
+  check("... and a member again: they are gone", under(T) === "look-open" && await searched(T) === "look-open", `${under(T)} | ${await searched(T)}`);
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ben's place”"); await T.at("from my place");
+  check("... in their own workspace they are the owner: all three", under(T) === ALL && T.pages === 2, under(T));
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ann's lab”"); await T.at("from the lab");
+  check("... and back in the other one, only the looks", under(T) === "look-open", under(T));
+}
+{
+  const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
+  check("More, an admin of someone else's workspace: all three", !T.$("audit-open").hidden && !T.$("guide-open").hidden && !T.$("look-open").hidden);
+  B.workspace_members.find((m) => m.workspace_id === "wa" && m.user_id === "u-ben").role = "member";
+  T.w.dispatchEvent(new T.w.Event("focus"));
+  check("... who is made a member loses the audit log", await until(() => T.$("audit-open").hidden && T.$("guide-open").hidden), T.$("audit-open").hidden);
+}
+{
+  const B = world({ benIn: {} }); B.unreadable = "workspace_members";
+  const T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
+  check("More, the role can't be read: no audit log", T.$("audit-open").hidden && !T.$("look-open").hidden);
 }
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
