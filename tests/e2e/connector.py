@@ -33,6 +33,10 @@ def botdle(*args, code=0, stdin=""):
     return out
 
 
+def says(what, words, out):
+    same(what, out if words not in out else words, words)
+
+
 def main():
     hub = subprocess.Popen(["node", "--no-warnings", "--experimental-transform-types", str(HERE / "hub.mjs")], stdout=subprocess.PIPE,
                            text=True, env={**os.environ, "PSQL": " ".join(PSQL)})
@@ -48,7 +52,7 @@ def walk(url):
     ws = sql("select public.hub_bootstrap(%s)", ann_id)["workspace"]["id"]
     code = sql("select public.hub_connect_create(%s, %s, 'helper', null, '{}', '[]')", ann_id, ws)["connect_code"]
     botdle("connect", code, "--hub", url, "--capabilities", "echo", "--profile-file", str(TMP / "name"))
-    same("no keys for a bot whose owner can't try it yet", "還沒有開放" in botdle("key", "--yes", code=1), True)
+    says("no keys for a bot whose owner can't try it yet", "還沒有開放", botdle("key", "--yes", code=1))
     sql("insert into private.e2e_people (user_id) values (%s)", ann_id)
     number = re.search(r"\n    ([\d ]{35,})\n", botdle("key", "--yes"))[1]
 
@@ -65,7 +69,7 @@ def walk(url):
     upload = ann("create", channel=channel, roster=roster, pins={f"{bot['id']}/{bot['device']}": fp})
     sql("select public.e2e_create_channel(%s, %s, 'vault', %s)", ws, channel, upload, user=ann_id)
     ann("accept", delivery=ann("for_member", upload=upload, ref=ann_id))
-    same("the bot joins with the channel code", "1 人和 1 個 bot" in botdle("trust", stdin=ann("code") + "\n"), True)
+    says("the bot joins with the channel code", "1 人和 1 個 bot", botdle("trust", stdin=ann("code") + "\n"))
 
     def ask(words, *run, exit=0):
         envelope = ann("seal", fields=fields([bot["id"]]), content=text(words))
@@ -97,7 +101,7 @@ def walk(url):
 
     upload = ann("prepare", roster=roster[:1])
     sql("select public.e2e_grant(%s, %s)", channel, upload, user=ann_id)
-    same("taken out of the channel: a new code gets it nowhere", "還不在" in botdle("trust", stdin=ann("code") + "\n", code=1), True)
+    says("taken out of the channel: a new code gets it nowhere", "還不在", botdle("trust", stdin=ann("code") + "\n", code=1))
     print("all checks passed")
 
 
