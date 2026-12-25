@@ -387,14 +387,15 @@ def main():
     sql(f"insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission) "
         f"values ('{a['ws']}', '{a['general']}', 'agent', '{a['agent']}', 'post')")
     k = queued("expired")
-    sql(f"update private.mcp_subscriptions set expires_at = now() - interval '1 second' where id = '{s1['id']}'")
-    retry_now(a)
-    check("not sent after the subscription expired", len(events("/a")) == k and delivery("/a").startswith("abandoned 1"), delivery("/a"))
-    subscribe(tok, "/a", SECRET2)
-    k = queued("revoked")
-    # The minute job deletes a revoked connector's subscriptions, and this needs the row to stay: pause it.
+    # The minute job deletes the subscriptions that expired or whose bot is revoked, and the two checks
+    # below need the row to stay: pause it.
     sql("select cron.alter_job(jobid, active := false) from cron.job where jobname = 'botdle-mcp-webhooks'")
     try:
+        sql(f"update private.mcp_subscriptions set expires_at = now() - interval '1 second' where id = '{s1['id']}'")
+        retry_now(a)
+        check("not sent after the subscription expired", len(events("/a")) == k and delivery("/a").startswith("abandoned 1"), delivery("/a"))
+        subscribe(tok, "/a", SECRET2)
+        k = queued("revoked")
         st, r = call("POST", f"{API}/owner/connectors/{a['connector']}/revoke", {}, a["owner"])
         check("the owner revokes the bot", st == 200, (st, r))
         # Undo what the revoke did to the event: the send must be stopped by the connector's own state.
@@ -430,4 +431,14 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["setup"]:
         setup(*sys.argv[2:4])
         sys.exit(0)
-    sys.exit(main())
+    # retry_now takes the next answer in pg_net's table as its own, so the hourly attachment clean-up must not call now.
+    job = "select cron.alter_job(jobid, active := %s) from cron.job where jobname = 'botdle-attachment-sweep'"
+    local = BASE.startswith(("http://127.0.0.1", "http://localhost"))
+    try:
+        if local:
+            sql(job % "false")
+        code = main()
+    finally:
+        if local:
+            sql(job % "true")
+    sys.exit(code)
