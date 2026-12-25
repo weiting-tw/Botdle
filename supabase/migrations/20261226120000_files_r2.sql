@@ -49,7 +49,7 @@ create table private.files (
   -- Of a file that was moved: the hash of the file as people get it, the same in both places at that time.
   sha256 text,
   checked_at timestamptz,
-  -- When a round of moving took this file; other rounds leave it alone for as long as that one can still be at it.
+  -- When a round of moving took this file. Emptied when it is done with it.
   moving_at timestamptz,
   primary key (bucket, path)
 );
@@ -453,12 +453,16 @@ begin
     raise exception 'invalid key' using errcode = '28000';
   end if;
   perform private.files_move_check(p_to);
-  -- A round can take longer than the minute until the next one: two must not get the same file.
+  -- A round can take longer than the minute until the next one. One file at a time in all: two of 50 MB are
+  -- more than a function has memory for. A function is stopped after 400 seconds at the latest.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('botdle-files-move'));
+  if exists (select 1 from private.files f where f.moving_at > now() - interval '7 minutes') then
+    return null;
+  end if;
   select l.*, trim(split_part(lower(l.mime), ';', 1)) as type into n from private.files_left(p_to) l
   where not exists (select 1 from private.files_problems x where x.bucket = l.bucket and x.path = l.path)
-    -- A function is stopped after 400 seconds at the latest.
-    and not exists (select 1 from private.files f where f.bucket = l.bucket and f.path = l.path and f.moving_at > now() - interval '7 minutes')
+  -- Last, one that a round was stopped at: it must not keep the others waiting.
+  order by exists (select 1 from private.files f where f.bucket = l.bucket and f.path = l.path and f.moving_at is not null), l.created_at
   limit 1;
   if n.path is null then
     return null;

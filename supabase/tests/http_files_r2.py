@@ -509,10 +509,11 @@ def run(r2):
     check("no key in use: new files go to Supabase Storage, those in R2 are still read", in_storage(later) and noted(later) == "0" and reads(owner, sent) and reads(owner, later))
     start("supabase")
     many = report()["read from R2, encrypted"]
-    # A round can take longer than the minute until the next one.
+    # A round can take longer than the minute until the next one. Two files of 50 MB at once are more than a function has memory for.
     with ThreadPoolExecutor(3) as pool:
-        rounds = [json.loads(a.split(" ", 1)[1]) for a in pool.map(step, ["supabase"] * 3)]
-    check("rounds at the same time don't take the same file", sum(r["moved"] for r in rounds) == many and not any(r["problems"] for r in rounds), (many, rounds))
+        answers = list(pool.map(step, ["supabase"] * 3))
+    rounds = [json.loads(a[4:]) for a in answers if a and a.startswith("200 ")]
+    check("rounds at the same time don't get in each other's way", len(rounds) == 3 and sum(r["moved"] for r in rounds) > 0 and not any(r["problems"] for r in rounds), answers)
     while step("supabase"):
         pass
     now = report()

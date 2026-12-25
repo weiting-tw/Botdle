@@ -115,6 +115,28 @@ select pg_temp.in_storage(pg_temp.v('back'));
 select pg_temp.want('and can be named', pg_temp.say(pg_temp.v('back')), 'ok');
 select pg_temp.want('the job''s functions need its key', pg_temp.hub('select public.hub_file_move_next(''wrong'', ''supabase'')') || pg_temp.hub('select public.hub_file_orphans(''wrong'')'), '2800028000');
 
+-- ---- moving, one file at a time --------------------------------------------
+-- The key of the job is made up here, and goes with the rest.
+delete from vault.secrets where name = 'botdle_attachment_sweep_key';
+select vault.create_secret('files-r2-test', 'botdle_attachment_sweep_key') is not null as made \gset
+-- Files that are there already are out of the way, and two are there to move.
+update private.files set read_from = 'supabase' where read_from = 'r2';
+insert into private.files (bucket, path, mime, size, key_id, created_at, stored_at)
+select 'attachments', pg_temp.v('ws') || '/' || pg_temp.v('ch') || '/' || n, 'image/png', 100, pg_temp.v('k2')::uuid, now() - interval '1 day' + n * interval '1 minute', now()
+from generate_series(1, 2) n;
+create function pg_temp.next() returns text language sql volatile as $$
+  select right(pg_temp.hub('select public.hub_file_move_next(''files-r2-test'', ''supabase'')->>''path'''), 2) $$;
+create function pg_temp.at(p_n int) returns text language sql as $$ select pg_temp.v('ws') || '/' || pg_temp.v('ch') || '/' || p_n $$;
+select pg_temp.want('the oldest file is moved first', pg_temp.next(), '/1');
+select pg_temp.want('another round gets none meanwhile', pg_temp.next(), 'll');
+update private.files set moving_at = now() - interval '8 minutes' where moving_at is not null;
+select pg_temp.want('a round was stopped at it: later the others go first', pg_temp.next(), '/2');
+select pg_temp.want('one is moved', pg_temp.hub(format('select public.hub_file_moved(''attachments'', %L, ''supabase'', ''x'', null)', pg_temp.at(2))), 'true');
+select pg_temp.want('then that one again', pg_temp.next(), '/1');
+select pg_temp.hub(format('select public.hub_file_problem(''attachments'', %L, ''x'')', pg_temp.at(1))) as said \gset
+select pg_temp.want('a problem ends its turn', (select count(*)::text from private.files where moving_at is not null), '0');
+select pg_temp.want('and it is left out', pg_temp.next(), 'll');
+
 select case when ok then 'PASS ' || name else 'FAIL ' || name || ': ' || detail end from results order by n;
 do $$
 declare bad int; total int;
