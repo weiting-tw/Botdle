@@ -49,6 +49,8 @@ create table private.files (
   -- Of a file that was moved: the hash of the file as people get it, the same in both places at that time.
   sha256 text,
   checked_at timestamptz,
+  -- When a round of moving took this file; other rounds leave it alone for as long as that one can still be at it.
+  moving_at timestamptz,
   primary key (bucket, path)
 );
 create index files_created_at_idx on private.files (created_at);
@@ -451,8 +453,12 @@ begin
     raise exception 'invalid key' using errcode = '28000';
   end if;
   perform private.files_move_check(p_to);
+  -- A round can take longer than the minute until the next one: two must not get the same file.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('botdle-files-move'));
   select l.*, trim(split_part(lower(l.mime), ';', 1)) as type into n from private.files_left(p_to) l
   where not exists (select 1 from private.files_problems x where x.bucket = l.bucket and x.path = l.path)
+    -- A function is stopped after 400 seconds at the latest.
+    and not exists (select 1 from private.files f where f.bucket = l.bucket and f.path = l.path and f.moving_at > now() - interval '7 minutes')
   limit 1;
   if n.path is null then
     return null;
@@ -462,6 +468,7 @@ begin
     insert into private.files (bucket, path, mime, size, created_at, key_id) values (n.bucket, n.path, n.type, n.size, n.created_at, k)
     on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size;
   end if;
+  update private.files f set moving_at = now() where f.bucket = n.bucket and f.path = n.path;
   return jsonb_build_object('bucket', n.bucket, 'path', n.path, 'mime', n.type, 'size', n.size,
     'was', case when n.key_id is not null then private.file_sealed(n.bucket, n.path, n.type, n.size, n.key_id) end,
     'into', case when k is not null then private.file_sealed(n.bucket, n.path, n.type, n.size, k) end);
@@ -477,7 +484,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  update private.files set read_from = p_to, stored_at = coalesce(stored_at, now()), sha256 = p_sha256, checked_at = now(),
+  update private.files set read_from = p_to, stored_at = coalesce(stored_at, now()), sha256 = p_sha256, checked_at = now(), moving_at = null,
          key_id = coalesce(split_part(p_object, '/', 1)::uuid, key_id)
   where bucket = p_bucket and path = p_path;
   return found;
@@ -490,6 +497,7 @@ language sql
 security definer
 set search_path = ''
 as $$
+  update private.files set moving_at = null where bucket = p_bucket and path = p_path;
   insert into private.files_problems (bucket, path, problem) values (p_bucket, p_path, left(p_problem, 300))
   on conflict (bucket, path) do update set problem = excluded.problem, at = now();
 $$;

@@ -62,8 +62,14 @@ async function api(who, method, path, body, at = hub) {
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : null;
 }
-// The session as supabase-js keeps it. Signing in on the page itself is in flows.mjs.
-const person = (name) => api(null, "POST", "/auth/v1/signup", { email: `r2-${name}-${run}@example.test`, password: `r2-${run}` });
+// The session as supabase-js keeps it. This stack wants an address confirmed first; the mail for that, and signing in on
+// the page itself, are in flows.mjs.
+async function person(name) {
+  const who = { email: `r2-${name}-${run}@example.test`, password: `r2-${run}` };
+  await api(null, "POST", "/auth/v1/signup", who);
+  sql(`update auth.users set email_confirmed_at = coalesce(email_confirmed_at, now()) where email = '${who.email}'`);
+  return api(null, "POST", "/auth/v1/token?grant_type=password", who);
+}
 
 // ---- the browser ----
 const tried = []; // the hosts a browser asked the proxy for: none should

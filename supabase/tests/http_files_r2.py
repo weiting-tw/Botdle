@@ -442,12 +442,17 @@ def run(r2):
             return None
         return until(lambda: sql(f"select coalesce(status_code::text, error_msg) || ' ' || coalesce(content, '') from net._http_response where id = {n}"))
 
+    def start(to):
+        """files_move, with its job made but not running by itself: a round at a moment the test didn't pick
+        would take files from under it."""
+        return sql(f"select private.files_move('{to}'); select cron.alter_job(jobid, active := false) from cron.job where jobname = 'botdle-files-move'")
+
     job = lambda: sql("select count(*) from cron.job where jobname = 'botdle-files-move'")
     report = lambda: {k: int(n) for k, n in (x.split("|") for x in sql("select what, sum(files) from private.files_report() group by 1").splitlines())}
     # One file whose record says another size than it has: a damaged original must not pass.
     sql(f"update storage.objects set metadata = metadata || '{{\"size\": 7}}' where name = '{hurt['path']}'")
     total = report()["left to move to R2"]
-    print("    ", sql("select private.files_move('r2')"))
+    print("    ", start("r2"))
     check("moving is a job that runs every minute", job() == "1")
     check("moving needs the key of the job", call("POST", API + "/internal/files/move", {"to": "r2"}, "wrong")[0] == 401)
     answer = step("r2")
@@ -469,7 +474,7 @@ def run(r2):
     sql(f"update storage.objects set metadata = metadata || '{{\"size\": {len(hurt['body'])}}}' where name = '{hurt['path']}'")
     r2.object("PUT", named(k1, hurt), b"a broken copy")
     at = sql(f"select checked_at from private.files where path = '{memo['path']}'")
-    sql("select private.files_move('r2')")
+    start("r2")
     answer = step("r2")
     check("called again, it does only what is left, and replaces a bad copy", '"moved":1' in answer and reads(owner, hurt)
           and links(owner, hurt)[hurt["path"]].startswith(FILES) and sql(f"select checked_at from private.files where path = '{memo['path']}'") == at, answer)
@@ -481,7 +486,7 @@ def run(r2):
     fresh = send(owner, owner_id, lab, "fresh.png", "image/png", png(33, 8))
     check("after a change of key new files have the new one, and the others still open", has(k2, fresh) and not has(k1, fresh) and reads(owner, fresh) and reads(owner, memo))
     check("a key that files need can't be dropped", "still needed" in fails(f"select private.file_key_drop('{k1}')") and "still needed" in fails(f"select private.file_key_drop('{k2}')"))
-    sql("select private.files_move('r2')")
+    start("r2")
     while step("r2"):
         pass
     check("moving again encrypts everything with the new key", sql(f"select count(*) from private.files where key_id = '{k1}' and stored_at is not null") == "0" and "problem" not in report()
@@ -502,7 +507,12 @@ def run(r2):
     sql("select private.file_key_stop()")
     later = send(owner, owner_id, lab, "later.png", "image/png", png(45, 8))
     check("no key in use: new files go to Supabase Storage, those in R2 are still read", in_storage(later) and noted(later) == "0" and reads(owner, sent) and reads(owner, later))
-    sql("select private.files_move('supabase')")
+    start("supabase")
+    many = report()["read from R2, encrypted"]
+    # A round can take longer than the minute until the next one.
+    with ThreadPoolExecutor(3) as pool:
+        rounds = [json.loads(a.split(" ", 1)[1]) for a in pool.map(step, ["supabase"] * 3)]
+    check("rounds at the same time don't take the same file", sum(r["moved"] for r in rounds) == many and not any(r["problems"] for r in rounds), (many, rounds))
     while step("supabase"):
         pass
     now = report()
