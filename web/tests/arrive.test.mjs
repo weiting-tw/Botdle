@@ -34,7 +34,7 @@ w.HTMLElement.prototype.getBoundingClientRect = function () {
 };
 // --- what moves
 let moves = [], less = false;
-w.Element.prototype.animate = function (frames, options) { const m = { node: this, frames, options, cancelled: false, cancel() { this.cancelled = true; } }; if (!this.closest(".face")) moves.push(m); return m; }; // what the faces do is in faces.test.mjs
+w.Element.prototype.animate = function (frames, options) { const m = { node: this, frames, options, cancelled: false, cancel() { this.cancelled = true; } }; if (!this.closest(".face, #channels") && this.id !== "messages") moves.push(m); return m; }; // what the faces do is in faces.test.mjs
 globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("reduced-motion") ? less : false, addEventListener() {} });
 let sounds = 0;
 w.addEventListener("botdle:message", () => sounds++);

@@ -69,7 +69,7 @@ const FILES = Object.fromEntries([
   ["photo.png", "image/png", png(640, 400)], ["second.png", "image/png", png(300, 500)], ["tone.wav", "audio/wav", wav()],
   ["film.webm", "video/webm", Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAASsEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggEiTbuMU6uEHFO7a1OsggSW7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiECPQAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhDuaygDgkLCBILqBIJqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn0HNzzWPAi2PFiAAAAAAAAAABZ8iYRaOHRU5DT0RFUkSHi0xhdmMgbGlidnB4Z8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMS4wMDAwMDAwMDAAH0O2dUMZ54EAo0MTgQAAgFAWAJ0BKiAAIAAABwiFhYiZhIgCAgJ1uiTBvi/4A/rNzDOzfYH9K8oJ4T/gP4KboD/R/wB4AP8B/jH9s/wHv/9ID+kXqefwHrAf0B9ID9q/gB/Tz+7e4f/Hf49dq3yD8Ev2x6af0X/WbLkPIPxi/bH/HbwD6gf4b+I/5R5gH+N/iX+M3oA8SN+QHqQcJT/Aedh+V/k1/QOsE/Q/+qfk1/VfkB6i/9HPbHPYi95Z248pPjA2Pn8597FBoMDA/v//E40npEqerrJGjbErECf6NPDHCFcW5VFf//5zEB/oj7hV7AF7h9qW3EU0kLG9wG4JrU6ohn4uv1IqvfoQ8prpMgAfhoz7v3if6hA1bTW7I6x//8u6/S9gt6SgtaUY7rgzGfyD9kcMEccFYUa/G5v9kH/6FFfZNa1VCVMvZaHC8cit9+F9rQ2jZIX8weijKCNVl2tHEd4fuj//tMPNDDOv613RkCvVX+UQNCb5GX30tIwm5AlNMM+IdAAYpCOHLHHwJf6NzlwHGtg+ZGRzP8s6a/TNaFewSCpgcJ3mfbTmpIK3Cuvennmu7pn+sF27e6cpRkV95koHBWy9KdiZ/sBcFWyIQLN9s0d8ZF1OG7qT090r4q9D3J8SPvB4UY3MGZzEJqOkezjI9yjHFxv7FLOLTb1NbwNV19Dkd1zEStOzndj5DOjDw3dOYJoYqXLzrKUVuRpHKgefHRL8DEz+FVIh1SY6289XLj3bb3o/9h3TcP/8sKnlqiS+x2DcXJVf9lllpMfyJdKQk4cd/RYra7EXQK1fnPLobxIpi1oBJsq4IlbilSuGvJ8nWO78PLp3+lwWJKFdP/1UrVlcd9e/u5UYmTIWCS+YpOgya54g79bIghH4FLKjlMgaSlFnpZc+zikrTzS5MqzhYbgA4zO2zGlfvTHc+0f+lpSf0TTS6pVH4RL/7KJ45n/59UFdFYPJbLeL7CcwvvqlIxLGsX0YATxUd/BMMWSo85X1H3LHW1I1lwq9ct1INdJ5bivSrT+wG8arcBB0h9jNtsF2QzFP8lSOABxTu2uRu4+zgQC3iveBAfGCAXfwgQM=", "base64")],
   ["paper.pdf", "application/pdf", pdf()], ["plan.csv", "text/plain", Buffer.from("時間,地點\n09:30,科博館\n")], ["notes.txt", "text/plain", Buffer.from("第一行\n<b>not bold</b>\n")],
-  ["a.docx", OFFICE, office("docx")], ["b.xlsx", OFFICE, office("xlsx")], ["c.pptx", OFFICE, office("pptx")], ["bot.png", "image/png", png(256, 256)],
+  ["a.docx", OFFICE, office("docx")], ["b.xlsx", OFFICE, office("xlsx")], ["c.pptx", OFFICE, office("pptx")], ["bot.png", "image/png", png(256, 256)], ["dot.png", "image/png", png(12, 12)],
 ].map(([name, mime, body]) => [name, { name, mime, body }]));
 const pick = (...names) => names.map((name) => ({ name, mimeType: FILES[name].mime, buffer: FILES[name].body }));
 
@@ -85,7 +85,7 @@ function project() {
     attachments: files.map((name) => ({ path: `ws1/c/${name}`, name, mime: FILES[name].mime, size: FILES[name].body.length })) });
   const bot = (id, handle, display_name, icon = null) => ({ id, handle, display_name, icon, workspace_id: WS, human_only: false, created_at: iso(40000), created_by: U });
   const conn = (id, agent_id) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(40000), last_heartbeat_at: iso(3), last_poll_at: iso(3), observed_poll_interval_seconds: 10 });
-  return { calls: [], sockets: [], hub: {}, tables: { // hub: what a part answers itself, before HUB
+  return { calls: [], sockets: [], hub: {}, rpc: {}, tables: { // hub, rpc: what a part answers itself, before HUB
     message_reactions: [], approvals: [],
     channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null }],
     agents: [bot("a1", "scout", "Scout", "ws1/a1/bot.png"), bot("a2", "coder", "Coder")], connectors: [conn("k1", "a1"), conn("k2", "a2")],
@@ -118,7 +118,7 @@ function answer(p, req) { // -> [status, body, headers]
   if (path.startsWith("/storage/v1/object/upload/sign/")) return [200, { Key: "attachments/x" }];
   if (path.startsWith("/storage/v1/object/sign/attachments/")) return file(path.split("/").pop(), url.searchParams.has("download") && { "Content-Disposition": `attachment; filename="${url.searchParams.get("download")}"` });
   if (path === "/storage/v1/object/bot-icons/ws1/a1/bot.png") return file("bot.png");
-  if (path.startsWith("/rest/v1/rpc/")) return [200, []];
+  if (path.startsWith("/rest/v1/rpc/")) return [200, p.rpc[path.slice(13)] ?? []];
   const table = /^\/rest\/v1\/(\w+)$/.exec(path)?.[1];
   if (!table) return [404, { message: `nothing here for ${method} ${path}` }];
   const kept = (r) => [...url.searchParams].every(([k, v]) => !(k in r) || !/^(eq|in)\./.test(v) || (v.startsWith("eq.") ? v === `eq.${r[k]}` : v.slice(4, -1).split(",").includes(String(r[k]))));
@@ -158,10 +158,10 @@ const NOISE = /^pageerror: .*Navigator LockManager lock .* immediately failed/;
 const REFUSED = "securitypolicyviolation";
 const fakeWorker = [];
 // A person's browser of its own. log: every error and refusal in its pages, frames and workers, but what `fine` matches.
-async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, ...options } = {}) {
+async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", ...options } = {}) {
   const p = project(), log = [], strays = [];
   const context = await browser.newContext({ locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options, storageState: { cookies: [], origins: [{ origin, localStorage: [
-    { name: "botdle.guide.u1", value: "off" }, ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
+    ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
   context.setDefaultTimeout(15000);
   const note = (text) => { if (!fine.test(text) && !(engine === "firefox" && NOISE.test(text))) log.push(text); };
   context.on("console", (m) => { if (/fake worker/.test(m.text())) fakeWorker.push(m.text()); if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
@@ -325,7 +325,7 @@ await part("messages", {}, async (b) => {
   check("messages: one that arrives shows without a reload", await until(() => $("#messages .msg", ).filter({ hasText: "剛到的訊息" }).count()));
   await $("#body").fill("@scout 你好");
   await $("#send-btn").click();
-  check("messages: one that is sent shows", await until(() => $("#messages .msg").filter({ hasText: "你好" }).count()) && b.call("POST", "/rest/v1/messages")[0]?.postDataJSON().body === "@scout 你好");
+  check("messages: one that is sent shows", await until(() => $("#messages .msg").filter({ hasText: "你好" }).count()) && await until(() => b.call("POST", "/rest/v1/messages")[0]?.postDataJSON().body === "@scout 你好")); // it shows before it is sent
   // The copy button, with the Clipboard API and without it (a hidden text field with styles of its own).
   await $("#add-open").click(); await $("#pick-mcp").click();
   for (const way of ["the clipboard", "the old way"]) {
@@ -380,7 +380,7 @@ await part("files", { acceptDownloads: true }, async (b) => {
   await $("#viewer-close").click();
   await $("#send-btn").click();
   const sent = await until(() => b.call("POST", "/rest/v1/messages")[0]), up = b.call("PUT", "/storage/v1/object/upload/sign/attachments/ws1/c/photo.png")[0];
-  check("files: they are uploaded and named in the message", sent?.postDataJSON().attachments.length === 5 && up?.url().includes("token=uptoken") && /multipart/.test(up.headers()["content-type"]) && b.p.calls.filter((r) => r.method() === "PUT").length === 5, up?.url());
+  check("files: they are uploaded and named in the message", sent?.postDataJSON().attachments.length === 5 && up?.url().includes("token=uptoken") && /multipart/.test(up.headers()["content-type"]) && b.p.calls.filter((r) => r.method() === "PUT" && r.url().includes("/storage/")).length === 5, up?.url());
   check("files: the sent message shows its picture", await loaded($("#messages [data-id^=sent] .photo img")) === 640);
 });
 
@@ -590,6 +590,234 @@ await part("looks", {}, async (b) => {
     }
   }
 });
+
+// ---- on a phone ----
+// How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
+// says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
+const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
+const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
+const SMALLER = [ // the only ones that may be, each with why
+  [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
+  [".msg.cont.talk .face-btn", "behind the cover of .msg.cont until it is scrolled to; the bot's name above opens the same"],
+];
+const reaches = (page, within) => page.evaluate(([pressed, smaller, within]) => {
+  const root = document.querySelector(within), hand = (n) => getComputedStyle(n).cursor === "pointer";
+  // Also what only looks like it can be pressed: a script may listen there.
+  const all = [...root.querySelectorAll("*")].filter((n) => n.matches(pressed) || (hand(n) && !hand(n.parentElement) && !n.closest(`label, ${pressed}`) && !n.querySelector(pressed)));
+  const at = (n) => { for (; n; n = n.parentElement) { if (all.includes(n)) return n; if (n.matches("label") && n.control) return n.control; } };
+  return all.flatMap((n) => {
+    const box = n.matches("[type=checkbox], [type=file]") && n.labels[0] || n;
+    if (!box.checkVisibility({ visibilityProperty: true })) return [];
+    box.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    const r = [...box.getClientRects()].sort((a, b) => b.width - a.width)[0];
+    if (!r?.width) return [];
+    const x = r.x + r.width / 2, y = r.y + r.height / 2, hit = (dx, dy) => at(document.elementFromPoint(x + dx, y + dy)) === n;
+    const far = (dx, dy) => { let d = 0; for (let step = 4; step >= .25; step /= 2) while (d < 60 && hit(dx * (d + step), dy * (d + step))) d += step; return d; };
+    const name = n.id ? `#${n.id}` : `${n.parentElement.id ? `#${n.parentElement.id} > ` : ""}${n.localName}${[...n.classList].map((c) => `.${c}`).join("")}`;
+    const [wide, high] = hit(0, 0) ? [far(-1, 0) + far(1, 0), far(0, -1) + far(0, 1)] : [0, 0];
+    return [{ name, says: (n.getAttribute("aria-label") ?? box.textContent).trim().slice(0, 20), wide, high, why: smaller.find(([s]) => n.matches(s))?.[1] }];
+  });
+}, [PRESSED, SMALLER, within]);
+const touched = [];
+// must: what has to be among them, or the check would pass on a page that shows too little.
+async function fits({ page }, where, within, ...must) {
+  const all = await reaches(page, within), small = all.filter((x) => !x.why && Math.min(x.wide, x.high) < 43.5);
+  const none = await page.evaluate(([within, must]) => must.filter((s) => ![...document.querySelector(within).querySelectorAll(s)].some((n) => n.checkVisibility({ visibilityProperty: true }))), [within, must]);
+  touched.push(...all.map((x) => ({ where, ...x })));
+  check(`touch: ${where}, each of ${all.length} is 44 by 44 or more`, all.length && !small.length && !none.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...none.map((s) => `\n  not there: ${s}`)].join(""));
+}
+const LONG = Array.from({ length: 9 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下，所以會先摺起來。`).join("\n\n");
+// A channel with all there is to press in it: people, bots in every state, quotes, emoji, files, a folded text.
+function busy(p) {
+  const { agents, connectors, channel_members, messages, message_reactions, approvals, workspace_members, message_state_log, audit_log, channels } = Object.assign(p.tables, { message_state_log: [], audit_log: [] });
+  channels.push({ ...channels[0], id: "c-trip", name: "trip" });
+  workspace_members.push({ user_id: "u2", workspace_id: WS, role: "member", display_name: "阿明" });
+  for (const [i, name] of ["Writer", "Ada", "Planner", "Newcomer"].entries()) {
+    const id = `a${i + 3}`;
+    agents.push({ ...agents[1], id, handle: name.toLowerCase(), display_name: name });
+    if (name !== "Newcomer") connectors.push({ ...connectors[1], id: `k${i + 3}`, agent_id: id });
+    if (i < 2) channel_members.push({ ...channel_members[1], id: `g-${id}`, agent_id: id });
+  }
+  Object.assign(connectors[0], { capabilities: ["os:macos", "update_command", "update_manual:off"] });
+  Object.assign(connectors[2], { last_heartbeat_at: iso(9000), last_poll_at: iso(9000) }); // Writer is offline
+  const say = (id, ago, body, more) => messages.push({ ...messages[0], id, body, created_at: iso(ago), ...more }), mine = { sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 };
+  say("m5", 80, "我看可以，@scout 你覺得呢？", { ...mine, sender_user_id: "u2" });
+  say("m6", 78, "再加一站", { ...mine, sender_user_id: "u2", attachments: [{ path: "ws1/c/dot.png", name: "dot.png", mime: "image/png", size: 99 }] }); // as small as a picture gets
+  say("m7", 70, "@all 誰有空？", mine);
+  say("m8", 60, LONG, { reply_to_id: "m1" });
+  say("m9", 58, "資料在 https://example.com/a 請看", { reply_to_id: "m5" });
+  say("m10", 50, "好，就這樣", { ...mine, reply_to_id: "m1" });
+  say("m11", 45, "Ada 加入了", { sender_kind: "system", sender_agent_id: null, meta: { event: "bot_joined", agent_id: "a4", handle: "ada", display_name: "Ada" } });
+  say("m12", 40, "要訂票", { type: "approval_request" });
+  say("m13", 30, "@coder @ada 幫我看", mine);
+  approvals.push({ id: "ap1", request_message_id: "m12", action_summary: "訂票", payload: { cost: 1200 }, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
+  for (const [message_id, emoji, by] of [["m4", "👌", "a1"], ["m4", "🎉", "a2"], ["m4", "👀", "a3"], ["m5", "👍", "a1"], ["m7", "👀", "a2"], ["m7", "👌", "a1"], ["m8", "👍", null]]) message_reactions.push({ message_id, channel_id: CH, emoji, agent_id: by, user_id: by ? null : U, created_at: iso() });
+  const step = (message_id, connector_id, state, more) => message_state_log.push({ id: message_state_log.length + 1, message_id, channel_id: CH, connector_id, state, reason_code: null, detail: {}, at: iso(50), ...more });
+  for (const k of ["k1", "k2"]) for (const s of ["dispatched", "replied"]) step("m7", k, s);
+  step("m7", "k5", "failed", { reason_code: "not_in_channel" }); // a button that adds it
+  step("m7", "k3", "dispatched"); // a command to copy
+  step("m13", "k2", "dispatched"); step("m10", "k1", "replied");
+  for (let i = 0; i < 51; i++) audit_log.push({ id: i + 1, workspace_id: WS, at: iso(i * 60), actor_kind: "user", actor_user_id: U, action: "channel.paused", target_type: "channel", target_id: CH, detail: {} });
+  Object.assign(p.rpc, { audit_people: [{ user_id: U, role: "owner", name: "小安" }], channel_roster: ["a1", "a2"].map((agent_id) => ({ agent_id, connection: { replies: "at_once" }, owner: { user_id: U }, last_seen_at: iso(3), human_only: false, open_task_count: 0, open_tasks: [] })) });
+  p.hub = { "/owner/connect": (b) => ({ agent: { handle: b.handle, display_name: b.display_name }, connect_code: "bdc_sample", expires_at: iso(-1800) }),
+    "/owner/pair/lookup": () => ({ requested_name: "Helper", requested_mode: "polling", capabilities: [], connector_version: "botdle-py/0.12.0", expires_at: iso(-600) }) };
+}
+const onPhone = async (b) => { busy(b.p); await enter(b); await b.$("#mention-chips button").first().waitFor(); };
+const CHAT = { ...PHONE, fine: /^error: Failed to load resource: .* status of 500/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
+
+// Three at a time: they have nothing to do with each other.
+await Promise.all([part("touch, the conversation", CHAT, async (b) => {
+  const { page, $, p } = b, open = (all) => all.evaluateAll((list) => list.forEach((n) => { n.open = true; }));
+  await onPhone(b);
+  p.down = true;
+  await $("#body").fill("送不出去的"); await $("#send-btn").click();
+  await $(".out-failed").waitFor();
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain .fail button", ".chain .cmd button", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
+  await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
+  await open($(".chain details")); await open($(".card details"));
+  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".quote-go", ".fold-btn[aria-expanded=true]");
+  await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
+  await fits(b, "the way down", "#composer-top", "#to-latest");
+  await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
+  for (const [note, button] of [["#update-note", "#update-now"], ["#old-note", "#old-latest"]]) {
+    await $(note).evaluate((n) => { n.hidden = false; }); // right before: the page puts it away when it draws itself anew
+    await fits(b, `${note} above it`, note, button);
+  }
+  // Room for a finger, but the row above the text box stays as low as it was.
+  const { row, faces } = await page.evaluate(() => { const c = document.getElementById("mention-chips"); return { row: c.offsetHeight, faces: c.scrollWidth > c.clientWidth }; });
+  check("touch: the row of @ buttons is no higher than 50", row <= 50 && faces, { row, faces });
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await fits(b, "the conversation on a tablet", "#channel", ".reply-btn", ".reaction", ".face-btn", "#search-open");
+  await page.setViewportSize(PHONE.viewport);
+  await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf", "notes.txt", "tone.wav"));
+  await $("#messages .reply-btn").last().click();
+  await fits(b, "files picked and an answer begun", "#composer", ".tile .x", ".tile .open", "#reply-to button");
+  await $("#body").fill("@"); await $("#body").press("End");
+  await fits(b, "the list of bots to mention", "#mention-list", "[role=option]");
+  await $("#body").fill("");
+  for (const width of [375, 360]) { // in one row, and in two
+    await page.setViewportSize({ width, height: 740 });
+    // It closes at any scroll, also one that comes late: it has to stay for a while.
+    await until(async () => { if (await $("#emoji-pick").isHidden()) await $("#messages .react-btn").last().click(); await page.waitForTimeout(300); return $("#emoji-pick").isVisible(); });
+    await fits(b, `the emoji to pick, ${width} wide`, "#emoji-pick", "button");
+  }
+  await $("#body").click();
+  await $("#messages .photo").first().click(); await $("#viewer .stage img").waitFor();
+  await fits(b, "a picture", "#viewer", ".turn", "#viewer-close", "#viewer-download");
+  await $("#viewer-close").click();
+  for (const [name, ready, ...must] of [["paper.pdf", "canvas", "#in"], ["b.xlsx", "table.grid td", ".tabs button"]]) {
+    await $("#messages .file-main", { hasText: name }).click();
+    const frame = await (await $("#viewer-body iframe").elementHandle()).contentFrame();
+    await frame.locator(ready).first().waitFor();
+    await fits(b, name, "#viewer", "#viewer-download"); await fits({ page: frame }, `${name}, its own page`, "body", ...must);
+    await $("#viewer-close").click();
+  }
+}),
+part("touch, bots and channels", PHONE, async (b) => {
+  const { page, $, p } = b, menu = async () => { if (!await $("body.menu-open").count()) await $("#menu").click(); };
+  const shut = (id) => $(`#${id} .sheet-close`).click(), bot = async (name) => { await menu(); await $("#bots li.bot").filter({ hasText: name }).click(); };
+  p.tables.channel_briefs = [];
+  await onPhone(b);
+  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor(); await $("#channel-pause").waitFor();
+  await $("#channel-guard details").first().evaluate((n) => { n.open = true; });
+  await fits(b, "the channel's settings", "#channel-sheet", ".remove-bot", ".add-bot", "#channel-guard summary", "#channel-guard input", ".stepper button", "#brief-edit", "#channel-budget");
+  await $("#brief-edit").click(); await fits(b, "the channel's brief", "#channel-brief", "textarea", ".row button");
+  await shut("channel-sheet");
+  await $("#messages .name-btn").first().click(); await $("#bot-card .duty-here button").waitFor();
+  await fits(b, "a bot's card", "#bot-card", ".duty-here button", ".row button");
+  await $("#bot-card .duty-here button").click(); await fits(b, "a bot's card, writing", "#bot-card", "textarea");
+  await shut("bot-card");
+  await bot("Scout"); await $("#bot-body .fix.update").waitFor(); await $("#bot-body .guard").waitFor();
+  await until(async () => { await $("#bot-body details.self").evaluate((n) => { n.open = true; }); return $("#bot-body .cmd button").first().isVisible(); }); // it may be drawn anew just then
+  await fits(b, "a bot", "#bot-sheet", ".rename", ".change-icon", ".fix summary", ".cmd button", ".human-only", ".guards input", ".duty", ".conn button");
+  await $("#bot-body .rename").click(); await fits(b, "a bot's name", "#bot-sheet", ".rename-form input");
+  await shut("bot-sheet");
+  await bot("Coder"); await $("#bot-body .dress-open").click();
+  await fits(b, "a bot's face", "#bot-sheet", ".dress-any", ".dress-tabs button", ".dress-options button");
+  await $("form.dress .row button").first().click();
+  await $("#bot-body .change-icon").click(); await $("#icon-body .primary").waitFor();
+  await fits(b, "a bot's picture", "#icon-sheet", ".primary");
+  await $("#icon-body input[type=file]").setInputFiles(pick("photo.png")); await $("canvas.crop").waitFor();
+  await fits(b, "a bot's picture, cropping", "#icon-sheet", "input[type=range]");
+  await shut("icon-sheet"); await shut("bot-sheet");
+  await bot("Newcomer"); await $("#bot-body .danger").first().click(); await $("#ask").waitFor();
+  await fits(b, "a question", "#ask", "#ask-no", "#ask-yes");
+  await $("#ask-no").click(); await shut("bot-sheet");
+  await menu(); await $("#new-open").click();
+  await fits(b, "a new channel", "#new-sheet", "#new-channel-bots input", "#new-channel-submit"); await shut("new-sheet");
+  await menu(); await $("#add-open").click();
+  await fits(b, "adding a bot", "#add-sheet", ".choice", "#pick-pair");
+  await $("#pick-mcp").click(); await fits(b, "adding a bot, MCP", "#add-sheet", "#add-back", "#mcp-url", "#mcp-copy"); await $("#add-back").click();
+  await $("#pick-pair").click(); await $("#pair-code").fill("ABCD-EFGH"); await $("#pair-lookup button").click(); await $("#pair-review").waitFor();
+  await fits(b, "adding a bot, a code", "#add-sheet", "#pair-code", "#pair-channels input", "#pair-approve"); await $("#add-back").click();
+  await $("#pick-code").click(); await $("#connect-name").fill("Newcomer");
+  await fits(b, "adding a bot, its name", "#add-sheet", "#connect-channels input", "#connect-submit");
+  await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
+  await page.evaluate(() => { document.getElementById("connect-cancel").hidden = false; });
+  await fits(b, "adding a bot, what to tell it", "#add-sheet", "[role=tab]", "#connect-prompt", "#connect-other", "#connect-cancel");
+  await $("#way-cmd-tab").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-cmd", "#connect-copy");
+}),
+part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" }, async (b) => { // an iPhone has no install button of its own
+  const { page, $, p } = b, free = { ...PLAN, plan: "free", source: "default", plans: [{ ...PLAN.plans[0], bots: 1 }, PLAN.plans[1]], choice: { plan: "free", units: 1, from: null, made: true, bots: p.tables.agents.map((a, i) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: !i })) } };
+  await onPhone(b);
+  const more = () => $("#side-scroll ~ * [aria-expanded=false], #side-scroll ~ [aria-expanded=false]");
+  await $("#menu").click();
+  await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#sound", "#menu-close", "#plan-line button", "#me");
+  if (await more().count()) await more().first().click();
+  check("phone: what is under More takes the whole row, as its heading does", await $("#more").evaluate((n) => [...n.children].every((x) => Math.abs(x.offsetWidth - document.getElementById("more-fold").offsetWidth) < 2)));
+  await fits(b, "the side, all of it", "#sidebar", "#audit-open", "#guide-open", ".install");
+  await $("#sidebar .install").click(); await fits(b, "installing it", "#install-sheet", "#install-done"); await $("#install-sheet .sheet-close").click();
+  await $("#me").click(); await fits(b, "the account", "#me-sheet", "#me-input", "#me-save", "[data-lang]", "#signout"); await $("#me-sheet .sheet-close").click();
+  await $("#audit-open").click(); await $("#audit-list li").first().waitFor();
+  const audit = await page.evaluate(() => ({ open: document.querySelector("details#audit-filter-box")?.open, wide: [...document.querySelectorAll("#audit-sheet, #audit-sheet .sheet-body")].some((n) => n.scrollWidth > n.clientWidth) }));
+  check("phone: the audit log starts with its filters put away, and is no wider than the screen", audit.open === false && !audit.wide, audit);
+  await $("#audit-filter-box > summary").click();
+  const filters = await $("#audit-filters").evaluate((n) => ({ columns: new Set([...n.children].map((x) => Math.round(x.getBoundingClientRect().left))).size, rows: n.children.length, wide: [n, n.closest(".sheet-body")].some((x) => x.scrollWidth > x.clientWidth) }));
+  check("phone: the filters of the audit log are one below the other", filters.columns === 1 && filters.rows === 4 && !filters.wide, filters);
+  await fits(b, "the audit log", "#audit-sheet", "#audit-filter-box > summary", "#audit-kind", "#audit-to", "#audit-list summary", "#audit-more");
+  await $("#audit-sheet .sheet-close").click();
+  p.hub["/owner/plan"] = () => free;
+  await $("#menu").click(); await $("#plan-line button").click(); await $("#plan-body .picks input").first().waitFor();
+  await fits(b, "the plans", "#plan-sheet", ".picks input", ".row button"); await $("#plan-sheet .sheet-close").click();
+  await $("body.menu-open #scrim").click({ position: { x: 350, y: 300 } });
+  free.choice.made = false; // the question above the conversation
+  await page.reload(); await $("#plan-note button").waitFor(); await fits(b, "a question about the plan", "#plan-note", "button");
+  await $("#search-open").click(); await $("#search-jumps .hit").first().waitFor();
+  await fits(b, "searching, before a word", "#search-sheet", "#search-close", "#search-all", "#search-here", ".hit");
+  p.rpc.search_messages = p.tables.messages.slice(0, 3); await $("#search-text").fill("a"); await $("#search-results .hit").first().waitFor();
+  await fits(b, "searching, with hits", "#search-sheet", "#search-clear", ".hit-pair .hit-view", "#search-jumps .hit", "#search-results .hit");
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await fits(b, "searching on a tablet", "#search-sheet", "#search-close", "#search-here", ".hit-pair .hit-view", "#search-results .hit");
+  await page.setViewportSize(PHONE.viewport);
+  p.rpc.search_messages = []; await $("#search-here").click(); await $("#search-text").fill("沒有這個"); await $("#search-none button").waitFor();
+  await fits(b, "searching, with none", "#search-sheet", "#search-none button");
+})]);
+await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
+  await b.page.goto(home); await b.$("#login").waitFor();
+  await fits(b, "signing in", "#login", "#email", "#login-send", "#login-paste-go", "#login-about", "[data-lang]");
+}),
+part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
+  await b.page.goto(`${home}about/`); await b.$(".ab-foot a").waitFor();
+  await fits(b, "what Botdle is", "body", ".ab-brand", ".ab-cta", ".ab-more", ".ab-foot a", "[data-lang]", "summary");
+}),
+part("touch, consent", PHONE, async (b) => {
+  await b.page.goto(consent); await b.$("#details").waitFor();
+  await fits(b, "letting an app in", "main", "#approve", "#deny", "#home", "[data-lang]");
+}),
+part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone who never put them away, whose own bot never came
+  const { page, $, p, call } = b, messages = p.tables.messages.splice(0);
+  Object.assign(p.tables.connectors[0], { capabilities: ["hosted"] }); p.tables.connectors.pop();
+  await page.goto(home); await $("#channel.welcome #guide button").first().waitFor();
+  await fits(b, "the first steps, a whole page", "#guide", "button");
+  p.tables.messages.push(...messages);
+  await enter(b); await $("#channel:not(.welcome) #guide button").first().waitFor();
+  await fits(b, "the first steps, a strip", "#guide", ".guide-fold");
+  const high = await $("#guide").evaluate((n) => n.offsetHeight);
+  check("phone: the first steps, put away, take no more than 56 above the messages", high <= 56 && await $("#guide .guide-now").isHidden(), high);
+  await $("#guide .guide-fold").click(); await fits(b, "the first steps, opened", "#guide", ".guide-fold", ".guide-now button");
+  await $("#guide .guide-head .icon-btn").click();
+  check("phone: that they were closed goes with the account", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user")[0]?.postDataJSON().data?.guide === "off"));
+})]);
 
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
