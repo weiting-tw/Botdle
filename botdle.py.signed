@@ -2,9 +2,9 @@
 U1NIU0lHAAAAAQAAAI0AAAAic2stZWNkc2Etc2hhMi1uaXN0cDI1NkBvcGVuc3NoLmNvbQ
 AAAAhuaXN0cDI1NgAAAEEE9sen0QDF8fKJfS/EIU+qhAf+hxiu8DrZlL8iGpHAJ8II1w1g
 rzLvvsxcU9G2xX+IeTgtTVrrL2btwwLThnREVAAAABJzc2g6Ym90ZGxlLXJlbGVhc2UAAA
-AQYm90ZGxlLWNvbm5lY3RvcgAAAAAAAAAGc2hhNTEyAAAAdwAAACJzay1lY2RzYS1zaGEy
-LW5pc3RwMjU2QG9wZW5zc2guY29tAAAASAAAACAvDTbw+cp0v+hH8A45i214sV+wpPE02d
-gLW+CMex4HLgAAACA9kY09EUBoVryB0YhgiwWzAeb05L3eHm79wBfrj445oQEAAAAH
+AQYm90ZGxlLWNvbm5lY3RvcgAAAAAAAAAGc2hhNTEyAAAAeAAAACJzay1lY2RzYS1zaGEy
+LW5pc3RwMjU2QG9wZW5zc2guY29tAAAASQAAACA6jT2xQ3DZYJ4iJKsI9YBgf6HXDUMIyk
+RHuI9iBjX4LwAAACEAx0YK/t1tEhC30C9nDFsZ6jweSR1d6ATXkf9N2/kmkPMBAAAACA==
 -----END SSH SIGNATURE-----
 #!/usr/bin/env python3
 """Botdle reference connector and SDK (Python 3.9+, standard library only).
@@ -86,12 +86,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.16.0"
+VERSION = "botdle-py/0.17.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -152,6 +153,8 @@ class Hub:
         self.base = base.rstrip("/")
         self.token = token
         self.timeout = timeout
+        # Tells the hub which running program calls; never saved, so a second one has its own.
+        self.session = str(uuid.uuid4())
         self._opener = urllib.request.build_opener(_HubRedirects(self.check))
 
     def check(self, url) -> None:
@@ -205,6 +208,8 @@ class Hub:
             req.add_header("apikey", apikey)   # no Authorization: the database would read it as a JWT
         elif self.token:
             req.add_header("Authorization", "Bearer " + self.token)
+        if apikey or self.token:
+            req.add_header("X-Botdle-Session", self.session)
         try:
             with self.open(req, self.timeout) as resp:
                 raw = resp.read()
