@@ -269,10 +269,11 @@ prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 
-Some MCP clients look for the sign-in details only at the root of the server's
-address, where Supabase can't serve them. For those, `proxy/mcp-worker.js` is an
-optional Cloudflare Worker that gives the MCP server an address of its own and
-passes every call on; how to deploy it is at the top of the file.
+`proxy/mcp-worker.js` is a Cloudflare Worker that gives the MCP server an address
+of its own, `https://mcp.botdle.com/mcp`, and passes every call on. It also has the
+sign-in details at the root, the only place some MCP clients look. It is not online
+yet: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文) says how to switch.
+The address above goes on working.
 
 ## Try it with your own machine as the bot (about 5 minutes)
 
@@ -650,7 +651,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks |
 | `supabase/functions/_mail/` | The sign-in mail, one file for both languages; no function, only kept there |
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
-| `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
+| `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
@@ -717,6 +718,7 @@ cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, off
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 46 checks: the published copy and the publisher, against a repository on disk (needs only git)
 node move.test.mjs                                              # 42 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node mcp-address.test.mjs                                       # 19 checks: the MCP server's own address: the Worker, and what the pages show (needs nothing installed)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
