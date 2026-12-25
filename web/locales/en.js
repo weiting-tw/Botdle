@@ -1168,7 +1168,7 @@ export default {
     "e2e.left.go": "Delete the keys",
     "e2e.left.ask": "Delete the keys on this device?",
     "e2e.left.done": "The keys are deleted",
-    "e2e.sub": "End-to-end encrypted, people: {people}, bots: {bots}",
+    "e2e.sub": "Encrypted, people: {people}, bots: {bots}",
     "e2e.channel": "🔒 channel",
     "e2e.bar.none": "🔒 channels aren't open to this account, or their code couldn't be loaded, so nothing can be read or sent here.",
     "e2e.bar.nokeys": "This device doesn't have your keys, so it can't open this channel.",
