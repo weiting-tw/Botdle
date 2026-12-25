@@ -116,7 +116,7 @@ const STEPS = [
   ["stopped", async () => { await globalThis.sample.fork(); $("channel-gear").click(); await nap(500); [...$("channel-bots").querySelectorAll(".remove-bot")].find((b) => b.getAttribute("aria-label").includes("helper")).click(); await nap(300); $("ask-yes").click(); await nap(1500); await globalThis.sample.put(); await nap(2500); await shut(); await nap(3500); }],
   ["why", async () => { $("e2e-note").querySelector("button").click(); await nap(600); }],
 ];
-const EXTRA = { chat: async () => {}, "new": STEPS.find(([n]) => n === "new")[1], panel: STEPS.find(([n]) => n === "panel")[1], why: STEPS.find(([n]) => n === "why")[1],
+const EXTRA = { stopped: async () => { await STEPS.find(([n]) => n === "odd")[1](); await STEPS.find(([n]) => n === "stopped")[1](); }, chat: async () => {}, "new": STEPS.find(([n]) => n === "new")[1], panel: STEPS.find(([n]) => n === "panel")[1], why: STEPS.find(([n]) => n === "why")[1],
   code: async () => { (await till(() => $("me-e2e")?.querySelector("button"))).click(); [...$("e2e-body").querySelectorAll(".e2e-more button")].at(-1).click(); await nap(100); $("e2e-body").querySelector("button.primary").click(); await till(() => $("e2e-body").querySelector(".e2e-code")); },
   add: openAdd, compare: async () => { D.T.agents.length; await openAdd(); const m = $("e2e-body").querySelector(".member button"); m.click(); await till(() => $("e2e-body").querySelector(".e2e-number")?.textContent); }, chcode: async () => { $("channel-gear").click(); await nap(500); [...$("channel-bots").querySelectorAll("button")].at(-1).click(); await till(() => $("e2e-body").querySelector(".long code")); } };
 const only = q0.get("only");

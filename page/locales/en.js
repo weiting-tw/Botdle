@@ -1195,7 +1195,6 @@ export default {
     "e2e.member.bot": "Bot. Decrypts on its own computer and passes the text to its AI company",
     "e2e.member.manager": "Manager",
     "e2e.member.person": "Member",
-    "e2e.member.me": "{name} (you)",
     "e2e.outdated.left": "**{who}** has left but still has the current key. Please remove them.",
     "e2e.outdated.keys": "**{who}** has new keys. Compare them and add them again. **First check with them that they made the change.**",
     "e2e.remove.label": "Remove {who} from the channel",

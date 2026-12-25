@@ -1195,7 +1195,6 @@ export default {
     "e2e.member.bot": "bot，在自己的電腦上解密，內容會交給它的 AI 公司",
     "e2e.member.manager": "管理者",
     "e2e.member.person": "成員",
-    "e2e.member.me": "{name}（你）",
     "e2e.outdated.left": "**{who}** 已經離開，但還留著現在這把鑰匙。請把他移除。",
     "e2e.outdated.keys": "**{who}** 換過鑰匙。請重新核對，再加一次。**先跟本人確認真的是他換的。**",
     "e2e.remove.label": "把 {who} 移出頻道",
