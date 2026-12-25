@@ -47,7 +47,7 @@ let authCb, still = false; const subs = [], moves = [], grown = [];
 w.Element.prototype.animate = function (frames, options) { moves.push({ node: this, frames, options }); return { cancel() {} }; };
 w.matchMedia = globalThis.matchMedia = (q) => ({ matches: still && q.includes("reduce"), addEventListener() {}, removeEventListener() {} });
 globalThis.ResizeObserver = w.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe(node, o) { if (!o) grown.push([node, this.cb]); } unobserve() {} disconnect() {} };
-w.HTMLElement.prototype.getBoundingClientRect = function () { const i = [...w.document.querySelectorAll("#channels button")].indexOf(this); return { top: i < 0 ? 0 : 100 + i * 44, height: i < 0 ? 0 : 44, bottom: 0, left: 0, width: 0 }; };
+w.HTMLElement.prototype.getBoundingClientRect = function () { const i = [...w.document.querySelectorAll("#channels li > :first-child")].indexOf(this); return { top: i < 0 ? 0 : 100 + i * 44, height: i < 0 ? 0 : 44, bottom: 0, left: 0, width: 0 }; };
 globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
   channel: (name) => { const c = { name, heard: {}, on: (_e, f, cb) => { if (f.table) c.heard[f.table] = cb; return c; }, subscribe: (cb) => { c.status = cb; return c; } }; subs.push(c); return c; }, removeChannel: (c) => { c.removed = true; },

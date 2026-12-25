@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=103";
+import { createClient } from "./supabase.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=103";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=103";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -17,7 +17,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetc
 const $ = (id) => document.getElementById(id);
 drawStill(); liven();
 const S = {
-  session: null, workspace: null, channels: [], agents: [], goneAgents: [], connectors: [],
+  session: null, workspace: null, channels: [], archived: [], agents: [], goneAgents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
   pending: null, connect: null,
   // The live connection: the current subscription, when it was started, and
@@ -27,6 +27,8 @@ const S = {
   unfolded: new Set(), // the long messages that were opened
   quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
+  ws: null, // what the open workspace sheet shows: the person's workspaces, names, links
+  newLink: null, // the invite link that was just made: its address is shown this once
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
   outbox: [], // what was sent and is not among the messages yet, see send()
@@ -113,8 +115,9 @@ function closeSheet(id) {
 }
 // Asks before something that can't be undone, or that stops a bot. False
 // when closed any other way than with the button that says what happens.
+// text: one paragraph, or a list of them.
 function ask(title, text, yes, danger = true) {
-  $("ask-title").textContent = title; $("ask-text").textContent = text;
+  $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => el("p", {}, x)));
   $("ask-yes").textContent = yes; $("ask-yes").classList.toggle("danger", danger);
   ask.answer?.(false); // one question at a time
   openSheet("ask");
@@ -125,6 +128,12 @@ function ask(title, text, yes, danger = true) {
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/^default_channel/, "err.channel.default"],
+  [/^last_channel/, "err.channel.last"],
+  [/^name_mismatch/, "err.channel.name"],
+  [/^channel_archived/, "err.channel.archived"],
+  [/^channel not found/i, "err.channel.gone"],
+  [/or an admin of the channel, can do this/i, "err.channel.manage"],
   [/^human_rate/, "err.humanrate"],
   [/^plan_limit/, "err.plan"],
   [/^plan_choice/, "err.planchoice"],
@@ -136,6 +145,16 @@ const ERRORS = [
   [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
   [/^invite_no_email/, "err.invite.email"],
   [/^invite_/, "err.invite.unknown"],
+  [/^join_invalid/, "err.join.invalid"],
+  [/^join_revoked/, "err.join.revoked"],
+  [/^join_expired/, "err.join.expired"],
+  [/^join_used_up/, "err.join.used"],
+  [/^join_left/, "err.join.left"],
+  [/^join_rate_limited/, "err.invite.wait"],
+  [/^bot_taken/, "err.bottaken"],
+  [/^bot_audience/, "why.bot_audience"],
+  [/^too many open invite links/i, "err.links"],
+  [/signups? not allowed|signups? (is|are) disabled/i, "err.signup"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
   [/a name takes/i, "err.namelength"],
@@ -143,7 +162,7 @@ const ERRORS = [
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
   [/was not uploaded|upload did not finish/i, "err.upload"],
   [/at most 10 attachments/i, "err.toomany"],
-  [/cannot post in this channel|policy for table "message_reactions"/i, "err.nopost"],
+  [/cannot post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
   [/^no answer in time$/, "err.timeout"],
   [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
@@ -247,7 +266,7 @@ const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const stepLabel = (state) => t(`step.${state}`);
 // Why a delivery ended: "why.<code>" says what happened, "why.<code>.fix" what
 // to do about it. These have nothing to do about them.
-const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "plan_paused", "channel_paused",
+const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_audience", "bot_permission", "plan_paused", "channel_paused", "channel_archived",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
@@ -288,10 +307,12 @@ function chainFor(msg) {
     if (terminal) {
       const code = REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
       cls = "fail"; icon = "✗"; summary = t("chain.failed", { state: stepLabel(terminal.state), why: t(`why.${code}`) });
-      if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: t(`why.${code}.fix`) });
+      if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
-      } else if (terminal.reason_code === "not_in_channel" && agent) {
+      } else if (terminal.reason_code === "not_in_channel" && agent && !isArchived() && !managesChannel()) {
+        hint = t("chain.addit.ask");
+      } else if (terminal.reason_code === "not_in_channel" && agent && !isArchived()) {
         hint = el("span", {}, t("chain.addit"),
           el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
       }
@@ -454,6 +475,15 @@ function toggleFold(id) {
   try { if (foldedLists.size) localStorage.setItem(FOLDED, [...foldedLists].join(" ")); else localStorage.removeItem(FOLDED); } catch { /* kept until the page closes */ }
   if (id === "channels") renderChannels(); else renderBots();
 }
+// Any channel this person can read. S.channels has only the ones in use, for
+// everything that leads somewhere; one that is archived can still be open.
+const channelById = (id = S.channelId) => S.channels.find((c) => c.id === id) ?? S.archived.find((c) => c.id === id);
+const isArchived = (id = S.channelId) => !!channelById(id)?.archived_at;
+function setChannels(all) {
+  S.channels = all.filter((c) => !c.archived_at);
+  S.archived = all.filter((c) => c.archived_at).sort((a, b) => new Date(b.archived_at) - new Date(a.archived_at));
+}
+const homeChannel = () => S.channels.find((c) => c.is_default) ?? S.channels.find((c) => c.name === "general") ?? S.channels[0];
 // The rows at the bottom that are rarely needed, under "More". Unlike the lists
 // these start out folded, so what is remembered is that they were opened.
 const MORE = "botdle.more"; // "open", on this device
@@ -473,23 +503,198 @@ function toggleMore() {
 const ROW_IN = 1100, GREET = 700;
 let created = null; // { id, at, shown: scrolled to, greeted: when its empty view was first drawn }
 function renderChannels() {
+  const ul = $("channels"), had = ul.contains(document.activeElement) && document.activeElement;
+  const back = had && [had.closest("li").dataset.id, had.className];
   const rows = [], folded = showFold("channels", S.channels.length);
   for (const c of S.channels) {
     const on = c.id === S.channelId;
     if (folded && !on) continue; // where you are stays in sight
     const li = el("li", { class: on ? "active" : "", "data-id": c.id, onclick: () => { closeMenu(); openChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }); } },
-      el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name)));
+      el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name)),
+      el("button", { type: "button", class: "channel-more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("channel.more", { channel: c.name }), title: t("channel.more", { channel: c.name }),
+        onclick: (e) => { e.stopPropagation(); if (channelMenu.id === c.id) closeChannelMenu(true); else openChannelMenu(c.id); } }, icon("more")));
     rows.push(li);
     if (c.id !== created?.id || Date.now() - created.at >= ROW_IN) continue;
     li.classList.add("arriving");
     li.style.setProperty("--in", `${created.at - Date.now()}ms`);
   }
-  putRows($("channels"), rows); // the mark may be on its way
+  putRows(ul, rows); // the mark may be on its way
+  if (back && !ul.contains(document.activeElement)) [...ul.querySelectorAll("button")].find((b) => b.closest("li").dataset.id === back[0] && b.className === back[1])?.focus({ preventScroll: true });
+  const shelf = $("archived-open"), here = isArchived();
+  shelf.hidden = !S.archived.length;
+  shelf.classList.toggle("active", here);
+  if (here) shelf.setAttribute("aria-current", "true"); else shelf.removeAttribute("aria-current");
+  shelf.lastElementChild.textContent = t("archived.row", { n: S.archived.length });
+  keepChannelMenu();
   const li = created && !created.shown && rows.find((x) => x.classList.contains("arriving"));
   if (!li) return;
   created.shown = true; // once: a long list is brought to the new row
   const box = $("side-scroll"), row = li.getBoundingClientRect(), view = box.getBoundingClientRect();
   if (row.top < view.top || row.top + 48 > view.bottom) box.scrollTop += row.top - view.top - view.height / 2;
+}
+// ---- pausing, archiving and deleting a channel ----
+// They stand together, in the menu of a channel's row and at the top of its
+// settings, each with the sentence that tells it apart ("option.<id>.what"); the
+// question before it says the same. Here people only see what they may do: the
+// hub and the database decide.
+const runsWorkspace = () => S.workspace.owner_id === S.session.user.id || ["owner", "admin"].includes(person(S.session.user.id)?.role);
+// Without `archived_at` the database is one from before 20261225090000_channel_archive.
+const mayArchive = (c) => "archived_at" in c && (runsWorkspace() || c.created_by === S.session.user.id);
+function channelOptions(c) {
+  const manage = mayArchive(c) && !c.is_default;
+  return [
+    c.archived_at || !runsWorkspace() ? null : c.paused_at ? { id: "resume", run: () => savePause(c, false) } : { id: "pause", run: () => pauseChannel(c) },
+    !manage ? null : c.archived_at ? { id: "restore", run: () => restoreChannel(c) } : { id: "archive", run: () => archiveChannel(c) },
+    manage && { id: "delete", danger: true, run: () => openDelete(c) },
+  ].filter(Boolean);
+}
+const mustStay = (c) => mayArchive(c) && c.is_default;
+async function pauseChannel(c) {
+  if (await ask(t("option.pause.ask", { channel: c.name }), [t("option.pause.what"), t("limits.pause.help")], t("option.pause"), false)) await savePause(c, true);
+}
+async function archiveChannel(c) {
+  if (!await ask(t("option.archive.ask", { channel: c.name }), [t("option.archive.what"), t("option.archive.more")], t("option.archive"), false)) return;
+  try { await hub(`/owner/channels/${c.id}/archive`, { archived: true }); } catch (err) { toast(t("option.archive.failed", { why: friendly(err) })); return; }
+  await channelChanged(c, { archived_at: new Date().toISOString(), archived_by: S.session.user.id });
+  toast(t("option.archive.done", { channel: c.name }));
+}
+const restoring = new Set(); // ids on their way: a second press waits for the first
+async function restoreChannel(c) {
+  if (restoring.has(c.id)) return;
+  restoring.add(c.id);
+  try {
+    await hub(`/owner/channels/${c.id}/archive`, { archived: false });
+    await channelChanged(c, { archived_at: null, archived_by: null });
+    toast(t("option.restore.done", { channel: c.name }));
+  } catch (err) { toast(t("option.restore.failed", { why: friendly(err) })); } finally { restoring.delete(c.id); }
+}
+// Shown at once, and read again. change: null when the channel is deleted. Who
+// had it open goes to the default channel, unless it is only back in the list.
+async function channelChanged(c, change) {
+  setChannels([...S.channels, ...S.archived].flatMap((x) => x.id !== c.id ? [x] : change ? [{ ...x, ...change }] : []).sort((a, b) => a.name < b.name ? -1 : 1));
+  refreshSoon(true);
+  if (c.id === S.channelId && (!change || change.archived_at)) { closeSheet("channel-sheet"); closeMenu(); await openChannel(homeChannel()?.id ?? null).catch(console.error); }
+  else renderAll();
+  // Its row had the focus and is gone.
+  if (document.activeElement === document.body) ($("menu").hidden ? $("channels").querySelector("li.active button") : $("menu"))?.focus();
+}
+let deleting = null; // the channel whose name is being typed: { c, busy }
+const typedName = () => $("delete-name").value.trim().replace(/^#/, "");
+function renderDelete() {
+  const { c, busy } = deleting;
+  $("delete-title").textContent = t("option.delete.ask", { channel: c.name });
+  $("delete-label").replaceChildren(...parts("option.delete.type", { channel: c.name }));
+  $("delete-instead").hidden = isArchived(c.id);
+  $("delete-name").readOnly = busy;
+  $("delete-yes").disabled = busy || typedName() !== c.name;
+  $("delete-yes").textContent = t(busy ? "option.delete.busy" : "option.delete");
+}
+function openDelete(c) {
+  deleting = { c, busy: false };
+  $("delete-form").reset(); $("delete-msg").textContent = "";
+  renderDelete(); openSheet("delete-sheet"); $("delete-name").focus();
+}
+async function deleteChannel(e) {
+  e.preventDefault();
+  const now = deleting;
+  if (!now || now.busy || typedName() !== now.c.name) return;
+  now.busy = true; $("delete-msg").textContent = ""; renderDelete();
+  try {
+    await hub(`/owner/channels/${now.c.id}/delete`, { name: now.c.name });
+    if (deleting === now) closeSheet("delete-sheet");
+    await channelChanged(now.c, null);
+    S.drafts.delete(now.c.id);
+    toast(t("option.delete.done", { channel: now.c.name }));
+  } catch (err) {
+    now.busy = false;
+    const why = t("option.delete.failed", { why: friendly(err) });
+    if (deleting === now) { $("delete-msg").textContent = why; renderDelete(); } else toast(why); // the question was closed meanwhile
+  }
+}
+// ---- the menu of a channel's row ----
+// Outside the list, which scrolls and would cut it off.
+const channelMenu = { id: null, drawn: "" };
+const moreButton = (id) => [...$("channels").children].find((li) => li.dataset.id === id)?.querySelector(".channel-more");
+function openChannelMenu(id) {
+  closeChannelMenu();
+  channelMenu.id = id;
+  drawChannelMenu();
+  $("channel-menu").firstChild.focus({ preventScroll: true });
+}
+const menuSays = (c) => JSON.stringify([lang, c.name, channelOptions(c).map((o) => o.id), mustStay(c)]);
+function drawChannelMenu() {
+  const c = channelById(channelMenu.id), box = $("channel-menu");
+  const item = (id, run, ...kids) => el("button", { type: "button", role: "menuitem", tabindex: "-1", "data-do": id, class: id === "delete" ? "danger" : "", "aria-labelledby": `menu-${id}`, "aria-describedby": kids.length > 1 && `menu-${id}-what`,
+    onclick: () => { closeChannelMenu(true); run(); } }, kids);
+  channelMenu.drawn = menuSays(c);
+  box.setAttribute("aria-label", t("channel.more", { channel: c.name }));
+  box.replaceChildren(item("settings", () => channelSettings(c.id), el("b", { id: "menu-settings" }, t("channel.settings"))),
+    ...channelOptions(c).map((o) => item(o.id, o.run, el("b", { id: `menu-${o.id}` }, t(`option.${o.id}`)), el("small", { id: `menu-${o.id}-what` }, t(`option.${o.id}.what`)))),
+    ...(mustStay(c) ? [el("div", { role: "menuitem", tabindex: "-1", "aria-disabled": "true" }, t("option.default"))] : []));
+  box.hidden = false;
+  placeChannelMenu();
+}
+// Under the button, or above it where there is more room, and never off the screen.
+function placeChannelMenu() {
+  const button = moreButton(channelMenu.id), box = $("channel-menu"), at = button.getBoundingClientRect(), gap = 8;
+  button.setAttribute("aria-expanded", "true");
+  box.style.maxHeight = "";
+  const tall = box.offsetHeight, below = window.innerHeight - at.bottom - gap - 4, above = at.top - gap - 4, under = tall <= below || below >= above;
+  box.style.maxHeight = `${Math.max(120, under ? below : above)}px`;
+  box.style.left = `${Math.max(gap, Math.min(at.left, window.innerWidth - box.offsetWidth - gap))}px`;
+  box.style.top = `${under ? at.bottom + 4 : Math.max(gap, at.top - 4 - box.offsetHeight)}px`;
+}
+// The list was drawn again: the menu stays, unless its row is gone or it would say something else.
+function keepChannelMenu() {
+  if (!channelMenu.id) return;
+  const c = S.channels.find((x) => x.id === channelMenu.id);
+  if (!c || !moreButton(c.id) || menuSays(c) !== channelMenu.drawn) closeChannelMenu(true); else placeChannelMenu();
+}
+function closeChannelMenu(back = false) {
+  if (!channelMenu.id) return;
+  const button = moreButton(channelMenu.id), box = $("channel-menu");
+  back &&= box.contains(document.activeElement);
+  channelMenu.id = null;
+  box.hidden = true;
+  button?.setAttribute("aria-expanded", "false");
+  if (back) button?.focus({ preventScroll: true });
+}
+function channelMenuKey(e) {
+  const all = [...$("channel-menu").children], at = all.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
+  if (to !== undefined) { e.preventDefault(); all.at(to % all.length).focus(); }
+  else if (e.key === "Escape") { e.preventDefault(); closeChannelMenu(true); }
+  else if (e.key === "Tab") closeChannelMenu(true); // and on from its button
+}
+async function channelSettings(id) {
+  closeMenu();
+  try { if (id !== S.channelId) await openChannel(id); } catch (err) { toast(t("load.failed", { why: friendly(err) })); return; }
+  if (id === S.channelId) $("channel-gear").click();
+}
+// ---- the archived channels ----
+function renderArchived() {
+  const list = $("archived-list"), at = list.contains(document.activeElement) && document.activeElement.dataset.key;
+  list.replaceChildren(...S.archived.map((c) => el("li", {},
+    el("button", { type: "button", class: "archived-name", "data-key": `${c.id} open`, onclick: () => { closeSheet("archived-sheet"); closeMenu(); openChannel(c.id); } }, el("b", {}, `# ${c.name}`),
+      el("small", {}, c.archived_by ? t("archived.by", { who: personName(c.archived_by), ago: ago(c.archived_at) }) : t("archived.at", { ago: ago(c.archived_at) }))),
+    mayArchive(c) ? el("div", { class: "row" },
+      el("button", { type: "button", class: "small-btn", "data-key": `${c.id} restore`, "aria-label": t("archived.restore.label", { channel: c.name }), onclick: () => restoreChannel(c) }, t("option.restore")),
+      el("button", { type: "button", class: "small-btn danger", "data-key": `${c.id} delete`, "aria-label": t("archived.delete.label", { channel: c.name }), onclick: () => openDelete(c) }, t("archived.delete"))) : null)));
+  $("archived-none").hidden = S.archived.length > 0;
+  // The keyboard stays in the list, also when the row it was on has left it.
+  if (at) ([...list.querySelectorAll("button")].find((b) => b.dataset.key === at) ?? list.querySelector("button") ?? $("archived-sheet").querySelector(".sheet-close")).focus({ preventScroll: true });
+}
+// What stands where the message box was. The draft in the box stays there, out
+// of sight, and is back when the channel is.
+function renderReadOnly(ch) {
+  const off = !!ch?.archived_at, box = $("archived-note");
+  if (off) closeEmoji();
+  $("composer").hidden = off || !S.channelId;
+  box.hidden = !off;
+  const says = off ? JSON.stringify([lang, ch.id, mayArchive(ch)]) : "";
+  if (says === renderReadOnly.says) return;
+  renderReadOnly.says = says;
+  box.replaceChildren(...(off ? [el("span", {}, t("archived.note")), mayArchive(ch) ? el("button", { type: "button", onclick: () => restoreChannel(channelById(ch.id) ?? ch) }, t("option.restore")) : ""] : []));
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "command"));
 function copyChip(text, what) {
@@ -669,16 +874,18 @@ function renderBotSheet() {
       iconPlan() ? el("button", { type: "button", class: "change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null,
     bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null].filter(Boolean);
   if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
-    a.plan_pause === "rate" ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
-    a.plan_pause === "choice" && (person(a.created_by) ? a.created_by : S.workspace.owner_id) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
+    a.plan_pause === "rate" && !onlyMember() ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
+    a.plan_pause === "choice" && botOwner(a) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
   // Yellow is for what needs someone now; the rest only says how things are.
   if (fix) box.push(el("div", { class: main && health(main).authFailed ? "fix" : "fix quiet" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const stale = botUpdate(a);
-  if (stale) box.push(updateBox(a, ...stale, mine || owner || person(S.session.user.id)?.role === "admin"));
+  if (stale) box.push(updateBox(a, ...stale, (mine || owner || person(S.session.user.id)?.role === "admin")
+    && (a.audience !== "owner" || botOwner(a) === S.session.user.id))); // it would not hear them ask
   if (mine || a.duty) box.push(el("div", { class: "section" }, el("h3", {}, t("duty.title")),
     mine ? dutyInput(a, a.duty, t("duty.hint"), `/owner/agents/${a.id}/duty`) : dutyText(a.duty), el("p", { class: "help" }, t(mine ? "duty.help" : "duty.note"))));
   if (owner) box.push(el("div", { class: "section" }, humanOnlySetting(a)));
+  if (a.audience && (S.people.length > 1 || a.audience === "members")) box.push(el("div", { class: "section" }, audienceSetting(a)));
   if (S.guard) box.push(guardSection(a));
   const manage = el("div", { class: "section manage" }, el("h3", {}, t("bot.connection")));
   for (const c of live) {
@@ -700,7 +907,7 @@ function renderBotSheet() {
   // it was on may be gone, such as the button once the bot has been asked.
   const stops = () => [...$("bot-body").querySelectorAll(".fix.update :is(button, summary, a, [tabindex])")];
   const at = stops().indexOf(document.activeElement), kind = document.activeElement?.dataset.upd;
-  $("bot-body").replaceChildren(...box, last);
+  $("bot-body").replaceChildren(...box, ...(onlyMember() ? [] : [last])); // the hub takes these from an owner or admin only
   if (at < 0) return;
   const now = stops(), to = (k) => now.find((n) => n.dataset.upd === k);
   // preventScroll: a redraw must not pull the sheet back to this box.
@@ -765,9 +972,10 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=103"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
-    return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
+    const why = !tool && await gone(new URL("icon.js", import.meta.url).href) ? reloadNote() : t("icon.unreadable");
+    return S.iconId === a.id && showIcon(a, state, why);
   }
   if (S.iconId !== a.id) return;
   const canvas = el("canvas", { class: "crop", tabindex: "0", role: "img", "aria-label": t("icon.crop.label") });
@@ -911,11 +1119,11 @@ async function openBotCard(id) {
 // The description is the duty: the one written for this channel, else the
 // default of the bot's owner. The same text the channel's roster has.
 function renderBotCard() {
-  const a = S.agents.find((x) => x.id === S.cardId), ch = S.channels.find((c) => c.id === S.channelId), body = $("bot-card-body");
+  const a = S.agents.find((x) => x.id === S.cardId), ch = channelById(), body = $("bot-card-body");
   if (!a || !ch) { if (S.cardId) closeSheet("bot-card"); return; }
   if (body.querySelector("form")) return; // someone is writing
   const m = S.members.find((x) => x.agent_id === a.id && x.channel_id === ch.id), about = aboutHere(), r = about?.roster.find((x) => x.agent_id === a.id);
-  const h = botHealth(a), duty = m?.duty || a.duty, canWrite = m && about?.admin;
+  const h = botHealth(a), duty = m?.duty || a.duty, canWrite = m && about?.admin && !ch.archived_at;
   // The pill above says that it takes people only, and that it is offline: then "answers when mentioned" would mislead.
   const facts = r ? rosterLines({ ...r, human_only: false }).filter((x) => h.online || x !== t("roster.at_once")) : [];
   $("bot-card-title").textContent = a.display_name;
@@ -925,14 +1133,14 @@ function renderBotCard() {
       el("div", {}, el("b", {}, `@${a.handle}`)))),
     el("div", { class: "section duty-here" }, el("h3", {}, m ? t("botcard.here", { channel: ch.name }) : t("botcard.anywhere")),
       el("p", { class: duty ? "duty" : "muted" }, duty || t("botcard.none")),
-      duty ? el("p", { class: "help" }, t(m?.duty ? "botcard.by.channel" : "botcard.by.owner")) : m && about && !canWrite ? el("p", { class: "help" }, t("botcard.none.who")) : null,
+      duty ? el("p", { class: "help" }, t(m?.duty ? "botcard.by.channel" : "botcard.by.owner")) : m && about && !canWrite && !ch.archived_at ? el("p", { class: "help" }, t("botcard.none.who")) : null,
       canWrite ? el("button", { type: "button", class: "small-btn", onclick: () => writeDuty(a, m, ch) }, t(duty ? "botcard.edit" : "botcard.write")) : null),
     ...(m ? [el("div", { class: "section" }, el("h3", {}, t("botcard.now")),
       r && !cardWhy ? el("ul", { class: "facts" }, facts.map((x) => el("li", {}, x)))
         : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: cardWhy }) : t("loading")))]
       : [el("p", { class: "help" }, t("botcard.away", { channel: ch.name }))]),
     el("div", { class: "row" }, el("button", { type: "button", onclick: () => { closeSheet("bot-card"); openBot(a.id); } }, t("botcard.manage")),
-      m ? el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-card"); mention(a.handle); } }, t("search.mention")) : null));
+      m && !ch.archived_at ? el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-card"); mention(a.handle); } }, t("search.mention")) : null));
 }
 function writeDuty(a, m, ch) {
   const box = el("textarea", { rows: 3, maxlength: 120, placeholder: a.duty ? t("duty.default", { duty: a.duty }) : t("duty.hint"), "aria-label": t("duty.label", { handle: a.handle }) });
@@ -962,6 +1170,28 @@ function humanOnlySetting(a) {
   inp.addEventListener("change", () => saveHumanOnly(a, inp));
   return el("label", { class: "switch" }, inp, el("span", {}, el("b", {}, t("bot.humanonly.set")),
     el("span", { class: "help" }, t("bot.humanonly.help"))));
+}
+// Whose bot it is, as the hub decides it: who connected it, while they are still here.
+const botOwner = (a) => person(a.created_by) ? a.created_by : S.workspace.owner_id;
+// In someone else's workspace, and neither owner nor admin there.
+const onlyMember = () => S.workspace.owner_id !== S.session.user.id && person(S.session.user.id)?.role === "member";
+// Who may change the open channel: an owner or admin of the workspace, and who made it.
+const managesChannel = () => !onlyMember() || S.members.some((m) => m.user_id === S.session.user.id && m.permission === "admin");
+// Whom the bot listens to. Its owner changes it; the others see how it is.
+function audienceSetting(a) {
+  if (botOwner(a) !== S.session.user.id) return el("p", { class: "help audience" }, a.audience === "members" ? t("bot.audience.members") : t("bot.audience.owner", { who: personName(botOwner(a)) }));
+  const inp = el("input", { type: "checkbox", class: "audience", checked: a.audience === "members" });
+  inp.addEventListener("change", async () => {
+    inp.disabled = true;
+    try {
+      const { audience, failed_events: n } = await hub(`/owner/agents/${a.id}/audience`, { audience: inp.checked ? "members" : "owner" });
+      for (const x of S.agents) if (x.id === a.id) x.audience = audience;
+      toast(audience === "members" ? t("bot.audience.on", { handle: a.handle }) : n ? t("bot.audience.off.failed", { handle: a.handle, n }) : t("bot.audience.off", { handle: a.handle }));
+      refreshSoon(true);
+    } catch (err) { inp.checked = !inp.checked; toast(t("save.failed", { why: friendly(err) })); }
+    inp.disabled = false;
+  });
+  return el("label", { class: "switch" }, inp, el("span", {}, el("b", {}, t("bot.audience.set")), el("span", { class: "help" }, t("bot.audience.help"))));
 }
 // What a bot may do in Botdle. Only the hub enforces it; here people see and
 // change the two layers, each its own: the bot's owner, and the workspace's
@@ -1021,10 +1251,10 @@ function guardSection(a) {
 }
 // The same for the channel whose settings are open, one line per bot.
 function renderChannelGuard() {
-  const box = $("channel-guard"), ch = S.channels.find((c) => c.id === S.channelId);
+  const box = $("channel-guard"), ch = channelById();
   const open = new Set([...box.querySelectorAll("details[open]")].map((x) => x.dataset.agent));
   const bots = S.agents.filter((a) => S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId));
-  if (!S.guard || !ch || !bots.length) return box.replaceChildren();
+  if (!S.guard || !ch || ch.archived_at || !bots.length) return box.replaceChildren();
   if (S.guard.failed) return box.replaceChildren(el("h3", {}, t("guard.channel.title")), guardFailed());
   box.replaceChildren(el("h3", {}, t("guard.channel.title")), ...bots.map((a) => {
     const no = GUARDED.filter((x) => cannot(a, x, ch.id));
@@ -1209,7 +1439,7 @@ function updateBox(a, c, u, may) {
   const ch = seats && online && !stopped ? channelToAsk(a) : null;
   const asked = askedFor(a, u.version);
   const ignored = !!asked && Date.now() - asked.at >= ASK_WAIT;
-  const where = asked && (S.channels.find((x) => x.id === asked.channel)?.name ?? "?");
+  const where = asked && (channelById(asked.channel)?.name ?? "?");
   if (asked) {
     box.append(el("p", { class: "help", tabindex: "-1", "data-upd": "asked" }, t("upd.asked", { channel: where, time: dayTime(asked.at) })));
   }
@@ -1242,23 +1472,24 @@ function updateBox(a, c, u, may) {
 function renderHostedButton() {
   const live = S.connectors.find((c) => isHosted(c) && c.status !== "revoked");
   const inChannel = live && S.members.some((m) => m.kind === "agent" && m.agent_id === live.agent_id);
-  $("add-hosted-echo").hidden = !!inChannel || !S.channelId;
+  $("add-hosted-echo").hidden = !!inChannel || !S.channelId || isArchived();
 }
 function renderChannelHead() {
-  const ch = S.channels.find((c) => c.id === S.channelId);
+  const ch = channelById();
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const inBots = S.agents.filter((a) => inIds.has(a.id));
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").textContent = ch ? `# ${ch.name}` : "";
   const bots = inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
-  $("channel-sub").textContent = !ch ? "" : S.shown !== ch.id ? "\u00a0" : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
+  $("channel-sub").textContent = !ch ? "" : S.shown !== ch.id ? "\u00a0" : ch.archived_at ? t("archived.sub") : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
+  renderReadOnly(ch);
   renderChannelGuard();
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
-  if (!busy) renderChannelPanel(ch, inIds, inBots);
+  if (!busy || ch?.archived_at) renderChannelPanel(ch, inIds, inBots);
   renderMentionChips(inBots);
 }
 // What the hub answered about this channel's brief and roster, or null.
@@ -1274,7 +1505,7 @@ function renderBrief(ch) {
     written.length ? el("dl", { class: "brief" }, written.flatMap((k) => [el("dt", {}, t(`brief.${k}`)), el("dd", {}, b[k])]))
       : el("p", { class: "muted small" }, t("brief.none")));
   if (b) box.append(el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) })));
-  if (about.admin) box.append(el("button", { type: "button", id: "brief-edit", onclick: () => editBrief(ch, b) }, t("brief.edit")));
+  if (about.admin && !ch.archived_at) box.append(el("button", { type: "button", id: "brief-edit", onclick: () => editBrief(ch, b) }, t("brief.edit")));
 }
 function editBrief(ch, b) {
   let version = b?.version ?? 0;
@@ -1330,35 +1561,48 @@ function dutyInput(a, value, placeholder, path) {
 function memberMore(a, m) {
   const about = aboutHere(), r = about?.roster.find((x) => x.agent_id === a.id);
   return r ? el("div", { class: "member-more" }, rosterFacts(r),
-    about.admin ? dutyInput(a, m.duty, a.duty ? t("duty.default", { duty: a.duty }) : t("duty.hint"), `/owner/channels/${S.channelId}/bots/${a.id}/duty`)
+    about.admin && !isArchived() ? dutyInput(a, m.duty, a.duty ? t("duty.default", { duty: a.duty }) : t("duty.hint"), `/owner/channels/${S.channelId}/bots/${a.id}/duty`)
       : r.duty ? dutyText(r.duty.text) : null) : null;
 }
 function renderChannelPanel(ch, inIds, inBots) {
   renderBrief(ch);
+  renderOptions(ch);
   if (!ch) { $("channel-bots").replaceChildren(); $("channel-settings").replaceChildren(); return; }
   $("channel-sheet-title").textContent = `# ${ch.name}`;
   const line = (a, button, more) => { const h = botHealth(a); return el("div", {}, el("div", { class: "member" }, face(a.handle, h),
     el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button), more); };
-  const others = S.agents.filter((a) => !inIds.has(a.id));
+  const manages = managesChannel() && !ch.archived_at;
+  const others = manages ? S.agents.filter((a) => !inIds.has(a.id)) : [];
   $("channel-bots").replaceChildren(el("h3", {}, t("members.in")),
     ...(inBots.length ? [] : [el("p", { class: "muted small" }, t("members.none"))]),
     ...inBots.map((a) => {
       const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
-      return line(a, el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
+      return line(a, manages && el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
     }),
     ...(others.length ? [el("h3", {}, t("members.others")), ...others.map((a) =>
       line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), onclick: () => addBot(a.id) }, t("members.add"))))] : []));
+  if (ch.archived_at) { $("channel-settings").replaceChildren(); return; }
   const inp = el("input", { type: "number", min: "1", max: "20", inputmode: "numeric", value: String(ch.hop_limit ?? 10), class: "hop-limit", "aria-label": t("hops.label") });
   inp.addEventListener("change", () => saveHopLimit(ch, inp));
   const step = (by) => () => { const n = Number(inp.value) + by; if (n >= 1 && n <= 20) { inp.value = String(n); saveHopLimit(ch, inp); } };
   $("channel-settings").replaceChildren(el("h3", {}, t("hops.title")),
     el("p", { class: "help" }, t("hops.help")),
-    el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
+    !manages ? el("p", {}, `${ch.hop_limit ?? 10} ${t("hops.unit")}`) : el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
     el("div", { id: "channel-limits" }));
   renderLimits(ch);
 }
-// Pausing the channel, and how many messages its bots may send a day. The hub
-// enforces both and takes a change only from an owner or admin of the
+// What can be done with the channel as a whole. Everyone sees that it is paused.
+function renderOptions(ch) {
+  const all = ch ? channelOptions(ch) : [], pausing = all.some((o) => ["pause", "resume"].includes(o.id)), paused = ch?.paused_at && !ch.archived_at;
+  $("channel-options").replaceChildren(...[
+    paused && el("p", { id: "channel-paused" }, el("span", { class: "pill warn" }, t("limits.paused")), " ", t("limits.paused.since", { ago: ago(ch.paused_at) })),
+    all.length > 0 && el("div", { class: "options" }, all.map((o) => el("button", { type: "button", id: `channel-${o.id === "resume" ? "pause" : o.id}`, class: o.danger ? "danger" : "", onclick: o.run }, el("b", {}, t(`option.${o.id}`)), el("small", {}, t(`option.${o.id}.what`))))),
+    (pausing || paused) && el("p", { class: "help" }, t("limits.pause.help")),
+    ch && mustStay(ch) && el("p", { class: "help", id: "channel-stays" }, t("option.default")),
+  ].filter(Boolean));
+}
+// How many messages the channel's bots may send a day. The hub enforces it, as
+// it does a pause, and takes a change only from an owner or admin of the
 // workspace; everyone sees how it stands.
 function renderLimits(ch) {
   const about = aboutHere(), used = about?.usage?.bot_messages_today, max = ch.daily_message_budget;
@@ -1371,10 +1615,7 @@ function renderLimits(ch) {
       : max ? t("limits.used.of", { n: used, max }) : t("limits.used", { n: used }),
       used >= max && max ? [" ", el("span", { class: "pill bad" }, t("limits.full"))] : null),
     about?.usage?.starts_over_at && el("p", { class: "help" }, t("limits.zone", { at: time(about.usage.starts_over_at) })),
-    el("h3", {}, t("limits.pause.title")), el("p", { class: "help" }, t("limits.pause.help")),
-    ch.paused_at && el("p", { id: "channel-paused" }, el("span", { class: "pill warn" }, t("limits.paused")), " ", t("limits.paused.since", { ago: ago(ch.paused_at) })),
-    about?.admin ? el("button", { type: "button", id: "channel-pause", onclick: (e) => { e.target.disabled = true; savePause(ch); } }, t(ch.paused_at ? "limits.resume" : "limits.pause"))
-      : about && el("p", { class: "help" }, t("limits.admins")),
+    about && !about.admin && el("p", { class: "help" }, t("limits.admins")),
   ].filter(Boolean));
 }
 function renderMentionChips(inBots) {
@@ -1533,6 +1774,7 @@ async function saveLimits(ch, change, said) {
   try {
     const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
     if (!row) throw new Error(t("hops.denied"));
+    ch = channelById(ch.id) ?? ch; // read again since, maybe
     Object.assign(ch, row);
     toast(said);
   } catch (e) { toast(t("save.failed", { why: friendly(e) })); }
@@ -1541,8 +1783,8 @@ async function saveLimits(ch, change, said) {
   if (["channel-pause", "channel-budget"].includes(had)) $(had)?.focus();
   refreshSoon(true);
 }
-const savePause = (ch) => saveLimits(ch, { paused_at: ch.paused_at ? null : new Date().toISOString() },
-  t(ch.paused_at ? "limits.resumed.done" : "limits.paused.done", { channel: ch.name }));
+const savePause = (ch, on) => saveLimits(ch, { paused_at: on ? new Date().toISOString() : null },
+  t(on ? "limits.paused.done" : "limits.resumed.done", { channel: ch.name }));
 function saveBudget(ch, inp) {
   const n = inp.value.trim() === "" && !inp.validity?.badInput ? null : Number(inp.value || NaN);
   if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 100000)) {
@@ -1600,7 +1842,7 @@ function renderReplyTo() {
     el("div", {}, el("b", {}, t("reply.to", { who: senderName(m) })), el("span", {}, gist(m))),
     el("button", { type: "button", class: "icon-btn", "aria-label": t("reply.cancel"), title: t("reply.cancel"), onclick: endReply }, icon("x"))] : []));
 }
-const replyButton = (m) => el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), onclick: () => startReply(m) }, icon("reply"), t("reply"));
+const replyButton = (m) => !isArchived() && el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), onclick: () => startReply(m) }, icon("reply"), t("reply"));
 // ---- emoji on messages ----
 // They wake nobody and use up no round. A bot that has nothing to add puts one in place of a reply;
 // the database takes any one emoji, these are the ones to pick from here.
@@ -1614,15 +1856,15 @@ function reactionChips(m) {
   return [...all].map(([emoji, by]) => {
     const mine = by.some((r) => isMine(r, m, emoji));
     const who = by.map((r) => r.user_id ? personName(r.user_id) : botName(r.agent_id)).join(t("list.comma"));
-    return el("button", { type: "button", class: "reaction", "aria-pressed": String(mine), "aria-label": t("react.chip", { emoji, who }), title: t(mine ? "react.back" : "react.too"),
+    return el("button", { type: "button", class: "reaction", "aria-pressed": String(mine), "aria-label": t("react.chip", { emoji, who }), disabled: isArchived(), title: isArchived() ? null : t(mine ? "react.back" : "react.too"),
       onclick: () => react(m, emoji) }, el("span", { class: "emoji" }, emoji), el("span", {}, who));
   });
 }
-const reactButton = (m) => S.reactions && el("button", { type: "button", class: "react-btn", "aria-haspopup": "true", "aria-label": t("react.label", { who: senderName(m) }), title: t("react"), onclick: (e) => openEmoji(m, e.currentTarget) }, icon("smile"));
+const reactButton = (m) => S.reactions && !isArchived() && el("button", { type: "button", class: "react-btn", "aria-haspopup": "true", "aria-label": t("react.label", { who: senderName(m) }), title: t("react"), onclick: (e) => openEmoji(m, e.currentTarget) }, icon("smile"));
 const reacting = new Set(); // on their way: a second press waits for the first
 async function react(m, emoji) {
   const key = `${m.id}|${emoji}`, me = S.session.user.id;
-  if (!S.reactions || reacting.has(key)) return;
+  if (!S.reactions || reacting.has(key) || isArchived(m.channel_id)) return;
   reacting.add(key);
   const had = S.reactions.some((r) => isMine(r, m, emoji));
   // Shown at once, and put right again if the database says no.
@@ -1756,7 +1998,7 @@ function cardView(m) {
     a.action_summary ? el("div", { class: "text card-action" }, a.action_summary) : null,
     m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload,
-    status === "pending" ? (S.decides || mine ? decideView(a, a.action_summary ?? gist(m)) : el("div", { class: "card-note" }, t(named ? "approval.wait.named" : "approval.wait"))) : null);
+    status === "pending" && !isArchived() ? (S.decides || mine ? decideView(a, a.action_summary ?? gist(m)) : el("div", { class: "card-note" }, t(named ? "approval.wait.named" : "approval.wait"))) : null);
 }
 // Only the hub says who may decide, and that it happens once: here the buttons
 // just are not offered to others.
@@ -2063,9 +2305,12 @@ function dayLabel(iso) {
   return date(iso, { month: "long", day: "numeric", weekday: "short" });
 }
 function emptyView() {
+  if (isArchived()) return el("li", { class: "empty" }, el("p", {}, t("archived.empty")));
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const first = S.agents.find((a) => inIds.has(a.id));
   const button = (label, onclick) => el("button", { type: "button", class: "primary", onclick }, label);
+  if (!S.channelId) return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.nochannel")), el("p", {}, t("empty.nochannel.help")));
+  if (!first && onlyMember()) return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.nobots")));
   if (first) return el("li", { class: "empty" }, face(first.handle, botHealth(first)), el("b", {}, t("empty.ready", { name: first.display_name })), el("p", {}, t("empty.ready.help")),
     button(t("empty.hello.button", { handle: first.handle }), () => { $("body").value = t("empty.hello", { handle: first.handle }); bodyChanged(); $("body").focus(); }));
   if (S.agents.length) return el("li", { class: "empty" }, face(S.agents[0].handle), el("b", {}, t("empty.nobots")), el("p", {}, t("empty.nobots.help")),
@@ -2648,10 +2893,15 @@ function decodeText(bytes, cut) {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: cut }); }
   catch (_) { return new TextDecoder("big5").decode(bytes); }
 }
+// Publishing takes away the oldest version folders, so a page left open through many
+// publishes may ask for a file that is not there. Only a 404 says so: without a
+// connection the fetch fails, and nothing is claimed.
+const gone = (url) => fetch(url, { method: "HEAD", cache: "no-store" }).then((r) => r.status === 404, () => false);
+const reloadNote = () => el("span", {}, t("update.note"), " ", el("button", { type: "button", class: "link-btn", onclick: () => location.reload() }, t("update.now")));
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=4", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=3", errors: ["old", "invalid", "big"] },
+  pdf: { src: new URL("pdf-view.html?v=4", import.meta.url).href, errors: ["password", "invalid"] },
+  office: { src: new URL("office-view.html?v=3", import.meta.url).href, errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
@@ -2661,6 +2911,11 @@ function showInFrame(box, kind, bytes) {
   const slow = setTimeout(() => { status.textContent = t(`viewer.${kind}.slow`); }, 15000);
   frameView = { frame, kind, bytes, status, slow };
   box.replaceChildren(frame, status);
+  gone(src).then((yes) => {
+    if (!yes || !status.isConnected) return; // its document did show, or another file is open by now
+    clearTimeout(slow);
+    box.replaceChildren(el("p", { class: "center-note", role: "status" }, reloadNote()));
+  });
 }
 window.addEventListener("message", (e) => {
   const v = frameView;
@@ -2752,7 +3007,7 @@ function addFiles(list, refocus = true, why = []) {
 }
 
 // Pasting and dragging files in. Both end in addFiles, like the paperclip.
-const canAttach = () => !!(S.session && !$("app").hidden && S.channelId && !document.querySelector(MODAL) && !layout.drawer);
+const canAttach = () => !!(S.session && !$("app").hidden && S.channelId && !isArchived() && !document.querySelector(MODAL) && !layout.drawer);
 const inField = (n) => !!n.closest?.("input:not([type=file]), textarea, select, [contenteditable]:not([contenteditable=false])");
 // The files and the folders of a paste or a drop. Items only last as long as the event.
 function taken(data) {
@@ -2874,7 +3129,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); greetNew(); lookAgain(); }
+function renderAll() { $("live-note").hidden = !liveLost(); $("add-open").hidden = $("guide-open").hidden = $("more-fold").hidden = onlyMember(); /* nothing under More is for a member */ renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -2897,6 +3152,11 @@ function setConnectors(connectors) {
   }
 }
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
+// Removed from here meanwhile: the page opens again, in the usual workspace.
+function stillIn(people) {
+  const am = (list) => list.some((p) => p.user_id === S.session.user.id);
+  if (am(S.people) && !am(people)) { openAgain(null, t("ws.left", { name: S.workspace.name })); throw new Error("no longer in this workspace"); }
+}
 // `icon` is there from 20261224150936_bot_icons. A page that is published before
 // that is applied goes on without it, instead of not opening at all.
 async function loadAgents(ws) {
@@ -2915,13 +3175,17 @@ async function loadWorkspace() {
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
   ]);
-  Object.assign(S, { channels, people,
+  stillIn(people);
+  setChannels(channels);
+  Object.assign(S, { people,
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
-  const before = S.channelId;
-  if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; keepDraft(); shutViewer(); }
-  if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
-  if (before && before !== S.channelId) { takeChannel(); renderMessages.first = true; }
+  // One that was archived meanwhile stays open, to read.
+  const before = S.channelId, gone = before && !channelById();
+  if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
+  if (!before || gone) S.channelId = homeChannel()?.id ?? null;
+  if (gone) { takeChannel(); renderMessages.first = true; }
+  if (gone) subscribe(); // the live connection was for the one that is gone
   bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
@@ -2983,7 +3247,7 @@ async function loadChannel() {
 }
 const LOG = "id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at", DELIVERY = "id,message_id,connector_id,state,attempt";
 async function readChannel() {
-  if (!S.channelId) return;
+  if (!S.channelId) { Object.assign(S, NOTHING(), { at: null, shown: null, deliveries: [] }); return; }
   let wanted = S.at;
   const ch = S.channelId, began = Date.now(), up = !S.downSince, turn = readChannel.turn = (readChannel.turn ?? 0) + 1;
   // Something else was opened meanwhile, or a later read was faster.
@@ -3049,7 +3313,8 @@ async function loadAbout() {
 async function mayDecide() {
   if (S.workspace.owner_id === S.session.user.id) return true;
   try {
-    const [me] = must(await sb.from("workspace_members").select("role").eq("workspace_id", S.workspace.id).eq("user_id", S.session.user.id));
+    const [me] = must(await sb.from("workspace_members").select("role").eq("workspace_id", S.workspace.id).eq("user_id", S.session.user.id)), here = person(S.session.user.id);
+    if (me && here) here.role = me.role; // what the page offers goes by the newest answer
     return ["owner", "admin"].includes(me?.role);
   } catch { return false; }
 }
@@ -3058,11 +3323,11 @@ async function mayDecide() {
 // the workspace's owner and admins only, and lets nobody change them.
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
-  members: ["member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
-  bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.permission_changed", "agent.deleted"],
+  members: ["workspace_invite.created", "workspace_invite.revoked", "member.joined", "member.channels_changed", "member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.audience_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
-  channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed"],
+  channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed", "channel.archived", "channel.restored", "channel.deleted"],
   tasks: ["task.reassigned"],
   approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
 };
@@ -3073,7 +3338,7 @@ function auditPerson(id) {
   if (!p?.name) return t("audit.someone", { id: short });
   return audit.people.some((x) => x !== p && x.name === p.name) ? `${p.name} (${short})` : p.name;
 }
-const auditChannel = (id) => { const c = S.channels.find((x) => x.id === id); return c ? `#${c.name}` : t("audit.nochannel"); };
+const auditChannel = (id) => { const c = channelById(id); return c ? `#${c.name}` : t("audit.nochannel"); };
 const auditRole = (r) => ["owner", "admin", "member"].includes(r) ? t(`audit.role.${r}`) : String(r);
 function auditActor(e) {
   if (e.actor_kind === "human") return e.actor_user_id ? auditPerson(e.actor_user_id) : t("audit.noaccount");
@@ -3091,6 +3356,10 @@ const auditAsked = (x) => ({ by: x.requested_by_agent_id ? botName(x.requested_b
 // reason) is not repeated here: it is in the entry itself, one press further.
 const AUDIT_SAYS = {
   "workspace.bootstrapped": () => ["audit.is.created"],
+  "workspace_invite.created": (e, x) => ["audit.is.link", { role: auditRole(x.role) }],
+  "workspace_invite.revoked": (e, x) => x.reason === "creator_changed" ? ["audit.is.link.gone", { by: x.created_by ? auditPerson(x.created_by) : t("audit.noaccount") }] : ["audit.is.link.off"],
+  "member.joined": (e, x) => ["audit.is.entered", { by: x.invited_by ? auditPerson(x.invited_by) : t("audit.noaccount") }],
+  "member.channels_changed": (e) => ["audit.is.channels", { whom: auditTarget(e) }],
   "member.role_changed": (e, x) => ["audit.is.role", { whom: auditTarget(e), from: auditRole(x.from), to: auditRole(x.to) }],
   "member.removed": (e, x) => x.left ? ["audit.is.left"] : ["audit.is.removed", { whom: auditTarget(e) }],
   "member.renamed": (e, x) => x.to ? ["audit.is.renamed", { name: x.to }] : ["audit.is.unnamed"],
@@ -3107,6 +3376,7 @@ const AUDIT_SAYS = {
   "connector.revoked": () => ["audit.is.revoked"],
   "agent.deleted": (e, x) => ["audit.is.deleted", { bot: x.handle ? `@${x.handle}` : botName(e.actor_agent_id) }],
   "agent.human_only_changed": (e, x) => [x.human_only ? "audit.is.humanonly" : "audit.is.anyone"],
+  "agent.audience_changed": (e, x) => [x.audience === "members" ? "audit.is.audience.members" : "audit.is.audience.owner"],
   "agent.duty_changed": (e, x) => x.channel_id ? ["audit.is.duty.here", { channel: auditChannel(x.channel_id) }] : ["audit.is.duty"],
   "agent.permission_changed": (e, x) => [x.allowed ? "audit.is.allowed" : "audit.is.blocked", {
     what: ["wake_bots", "create_tasks", "attach_files"].includes(x.action) ? t(`guard.${x.action}`) : x.action,
@@ -3117,6 +3387,10 @@ const AUDIT_SAYS = {
   "channel.paused": (e) => ["audit.is.paused", { channel: auditTarget(e) }],
   "channel.resumed": (e) => ["audit.is.resumed", { channel: auditTarget(e) }],
   "channel.daily_budget_changed": (e, x) => x.to ? ["audit.is.budget", { channel: auditTarget(e), n: x.to }] : ["audit.is.budget.none", { channel: auditTarget(e) }],
+  // By the name it had then: a deleted one is not there to look up.
+  "channel.archived": (e, x) => ["audit.is.archived", { channel: x.name ? `#${x.name}` : auditTarget(e) }],
+  "channel.restored": (e, x) => ["audit.is.restored", { channel: x.name ? `#${x.name}` : auditTarget(e) }],
+  "channel.deleted": (e, x) => ["audit.is.deleted.channel", { channel: x.name ? `#${x.name}` : auditTarget(e), n: x.messages ?? 0, files: x.files ?? 0 }],
   "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
   "approval.requested": (e, x) => ["audit.is.asked", { channel: auditChannel(x.channel_id) }],
   "approval.cancelled": (e, x) => ["audit.is.withdrawn", { channel: auditChannel(x.channel_id) }],
@@ -3223,7 +3497,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -3241,7 +3515,11 @@ async function readNow() {
   const everything = pendingRead.all, startedAt = Date.now();
   Object.assign(pendingRead, { timer: null, startedAt, wanted: false, all: false });
   try {
-    if (everything) { S.refreshedAt = Date.now(); await loadWorkspace(); }
+    if (everything) {
+      const was = S.channelId;
+      S.refreshedAt = Date.now(); await loadWorkspace();
+      if (!was && S.channelId) subscribe(); // this is the first; loadWorkspace does it when the open one is gone
+    }
     await loadChannel();
     redraw();
     ensureUrls();
@@ -3320,10 +3598,10 @@ function subscribe() {
   const sub = sb.channel(`botdle-${ch}-${crypto.randomUUID()}`);
   S.realtime = sub;
   if (old) sb.removeChannel(old);
-  sub.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, messageChanged)
+  if (ch) sub.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `channel_id=eq.${ch}` }, messageChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, logChanged)
-    .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, deliveryChanged)
-    .on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
+    .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, deliveryChanged);
+  sub.on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     // Deletes don't pass a filter; the timed read in tick() finds those.
     .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
@@ -3412,7 +3690,7 @@ let searching = 0;
 // for one of several messages, so the next time it still shows them.
 const search = { here: false, state: "", more: false, why: null, on: null, keep: false, caret: null, rows: new Map() };
 const typed = () => $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
-const channelName = (id = S.channelId) => S.channels.find((c) => c.id === id)?.name ?? "";
+const channelName = (id = S.channelId) => channelById(id)?.name ?? "";
 // A finger presses the row it wants; the keyboard's search key then only
 // searches, so nothing is chosen before the arrow keys are used.
 const touch = !!globalThis.matchMedia?.("(hover: none)").matches;
@@ -3477,7 +3755,9 @@ const inLocales = (key) => Object.values(LOCALES).map((l) => l.text[key]).join("
 const ACTIONS = [
   { id: "new", icon: "plus", button: "new-open", label: () => t("new.title"), words: () => inLocales("new.title") + inLocales("search.words.new"), common: true },
   { id: "add", icon: "plus", button: "add-open", label: () => t("add.title"), words: () => inLocales("add.title") + inLocales("search.words.add"), common: true },
+  { id: "archived", icon: "archive", button: "archived-open", label: () => t("archived.title"), words: () => inLocales("archived.title") + inLocales("search.words.archived") },
   { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
+  { id: "ws", icon: "home", button: "ws-open", label: () => t("ws.title"), words: () => inLocales("ws.title") + inLocales("search.words.ws") },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
   { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
   { id: "audit", icon: "check", button: "audit-open", label: () => t("audit.title"), words: () => inLocales("audit.title") + inLocales("search.words.audit") },
@@ -3534,10 +3814,10 @@ function renderJumps() {
       c.id === S.channelId ? el("span", { class: "pill" }, t("search.current")) : null))),
     // The button for a bot's page is an option too: a list may hold nothing else.
     ...group("b", t("side.bots"), foundBots().map(({ a, h }) => {
-      const view = () => openBot(a.id), id = `hit-b-${a.id}`, inHere = here.has(a.id);
+      const view = () => openBot(a.id), id = `hit-b-${a.id}`, inHere = here.has(a.id) && !isArchived();
       const main = row(id, inHere ? () => mention(a.handle) : view, face(a.handle, h),
         el("span", { class: "hit-name" }, marked(a.display_name), " ", el("span", { class: "muted" }, `${h.label} · `, marked(`@${a.handle}`))), " ",
-        ...inHere ? [el("span", { class: "hit-do" }, t("search.mention"))] : [el("span", { class: "pill" }, t("search.elsewhere")), " ", el("span", { class: "hit-view" }, t("search.view"))]);
+        ...inHere ? [el("span", { class: "hit-do" }, t("search.mention"))] : [here.has(a.id) ? null : el("span", { class: "pill" }, t("search.elsewhere")), " ", el("span", { class: "hit-view" }, t("search.view"))]);
       if (!inHere) return main;
       search.rows.set(`${id}-view`, view);
       return el("div", { class: "hit-pair", role: "presentation" }, main,
@@ -3575,7 +3855,7 @@ function renderHits() {
     : !n ? null : search.more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n });
   $("search-results").replaceChildren(...group("m", t("search.messages"), S.hits.map((m) => row(`hit-m-${m.id}`, () => goTo(m), senderFace(m),
     el("span", { class: "hit-body" },
-      el("span", { class: "hit-head" }, el("b", {}, hitSender(m)), el("span", { class: "pill" }, `#${channelName(m.channel_id)}`),
+      el("span", { class: "hit-head" }, el("b", {}, hitSender(m)), el("span", { class: "pill" }, `#${channelName(m.channel_id)}`), isArchived(m.channel_id) ? el("span", { class: "pill off" }, t("archived.pill")) : null,
         el("span", { class: "when", title: date(m.created_at, { dateStyle: "short", timeStyle: "short" }) }, shortWhen(m.created_at))),
       el("span", { class: "hit-text" }, excerpt(m.body))))), note));
 
@@ -3666,7 +3946,7 @@ function send(e) {
   e.preventDefault();
   const body = halfWidthAt($("body").value).trim();
   const files = S.files.slice(), { replyTo, channelId: channel_id } = S; // it goes here, whatever is opened meanwhile
-  if (!body && !files.length) return;
+  if ((!body && !files.length) || isArchived(channel_id)) return;
   if (files.length > 10) { toast(tooMany()); return; }
   guide.sent = body;
   const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, files, replyTo, at: new Date().toISOString(),
@@ -3691,7 +3971,7 @@ const outFiles = (out) => out.files.length ? el("div", { class: "attachments" },
   ? el("span", { class: "photo" }, el("img", { src: thumbUrl(f), alt: f.name }))
   : el("span", { class: "file-chip", title: f.name }, f.name))) : null;
 const outFailed = (out) => el("div", { class: "out-failed" }, el("p", {}, t("send.failed", { why: friendly(out.why) })),
-  el("div", { class: "row" }, el("button", { type: "button", onclick: () => { deliver(out); renderMessages(); if (!touch) $("body").focus(); } }, t("out.again")),
+  !isArchived(out.channel_id) && el("div", { class: "row" }, el("button", { type: "button", onclick: () => { deliver(out); renderMessages(); if (!touch) $("body").focus(); } }, t("out.again")),
     el("button", { type: "button", class: "link-btn", onclick: () => takeBack(out) }, t("out.back"))));
 // A phone can leave a request hanging. Sending it again does no harm, so it is not waited for forever.
 const within = (ms, request) => Promise.race([request, new Promise((_, no) => { setTimeout(() => no(new Error("no answer in time")), ms); })]);
@@ -3800,7 +4080,10 @@ async function newChannel(e) {
     created = { id: c.id, at: Date.now() };
     await openChannel(c.id);
     toast(missed ? t("new.done.nobots", { channel: c.name, why: friendly(missed) }) : t("new.done", { channel: c.name }));
-  } catch (err) { msg.textContent = t("new.failed", { why: friendly(err) }); }
+  } catch (err) {
+    const taken = err.code === "23505" && S.archived.some((c) => c.name === name);
+    msg.textContent = taken ? t("new.archived", { channel: name }) : t("new.failed", { why: friendly(err) });
+  }
   finally { btn.disabled = false; say(btn, () => t("new.submit")); }
 }
 async function addBot(agentId) {
@@ -3925,7 +4208,8 @@ function showCode() {
 }
 function restoreConnect() {
   try {
-    const { user, ...c } = JSON.parse(sessionStorage.getItem(CONNECT)) ?? {};
+    const { user, workspace, ...c } = JSON.parse(sessionStorage.getItem(CONNECT)) ?? {};
+    if (user === S.session.user.id && workspace && workspace !== S.workspace.id) return; // it is there again when they go back
     if (user === S.session.user.id && Date.now() < new Date(c.expiresAt).getTime()) { S.connect = c; showCode(); } else dropCode();
   } catch { dropCode(); }
 }
@@ -3944,7 +4228,7 @@ async function createConnect(e) {
     // The code was made 30 minutes before it expires, by the server's clock.
     const madeAt = r.expires_at ? new Date(r.expires_at).getTime() - 30 * 60 * 1000 : Date.now();
     S.connect = { handle: r.agent.handle, display_name: r.agent.display_name, channel_ids, code: r.connect_code, expiresAt: r.expires_at, madeAt, joins: !!r.joins_existing };
-    try { sessionStorage.setItem(CONNECT, JSON.stringify({ user: S.session.user.id, ...S.connect })); } catch { /* storage may be blocked */ }
+    try { sessionStorage.setItem(CONNECT, JSON.stringify({ user: S.session.user.id, workspace: S.workspace.id, ...S.connect })); } catch { /* storage may be blocked */ }
     showCode();
     showAdd("code");
     refreshSoon(true); renderGuide();
@@ -4071,7 +4355,7 @@ async function pairLookup(e) {
     const info = await hub("/owner/pair/lookup", { user_code: code });
     S.pending = { code, info };
     const caps = info.capabilities || [];
-    say($("pair-info"), () => [["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
+    say($("pair-info"), () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
       ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["version", info.connector_version || "?"], ["until", fmtTime(info.expires_at)]]
       .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
     $("pair-handle").value = slug(info.requested_name);
@@ -4151,6 +4435,7 @@ async function whoSpoke() {
 // Signing in doesn't wait for this: supabase-js calls back while it holds its lock,
 // which the calls here need too.
 async function startGuide() {
+  if (onlyMember()) return; // it is about connecting a bot
   const current = guideRun(), key = GUIDE + S.session.user.id;
   let kept = null;
   try {
@@ -4220,7 +4505,7 @@ function guideAt() {
 }
 function renderGuide() {
   const box = $("guide");
-  if (!guide.on || !S.session || !S.workspace) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
+  if (!guide.on || !S.session || !S.workspace || isArchived()) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
   const { step, bot, how, when } = guideAt(), handle = bot?.handle ?? "";
   if (step === 3 && !guide.again) { // the answer they were waiting for: nothing is left to do here
     if (!document.hidden) { closeGuide(); toast(t("guide.done.toast", { handle }), 8000); } // or once they are back to read it
@@ -4280,6 +4565,266 @@ function connectFor(a) {
 }
 
 // ---------------------------------------------------------------------------
+// the workspaces a person is in, their members and invite links
+// ---------------------------------------------------------------------------
+// One workspace is open at a time, and going to another loads the page again: so
+// nothing of this one can stay behind. The text of drafts comes along; they are
+// kept by channel, so each is found where it was written.
+const HERE = "botdle.workspace."; // + the person's id: the one they were in last, on this device
+const DRAFTS = "botdle.drafts", SAID = "botdle.said"; // for the page that opens next in this tab
+function rememberWorkspace(id) {
+  const key = HERE + S.session.user.id;
+  try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* storage may be blocked: their own opens */ }
+}
+async function pickWorkspace(id) {
+  try { id ??= localStorage.getItem(HERE + S.session.user.id); } catch { /* storage may be blocked */ }
+  if (id) {
+    const [ws] = must(await sb.from("workspaces").select("*").eq("id", id));
+    if (ws) { rememberWorkspace(id); return ws; }
+  }
+  return (await hub("/owner/bootstrap")).workspace;
+}
+// Opens the page again in this workspace (null: the usual one), with something to say there.
+function openAgain(id, said) {
+  keepDraft();
+  const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
+  try {
+    sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, texts }));
+    if (said) sessionStorage.setItem(SAID, said);
+  } catch { /* storage may be blocked */ }
+  rememberWorkspace(id);
+  if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+  for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
+  $("app").hidden = true; showLoading(t("load.channels"));
+  location.reload();
+}
+function takeAlong() {
+  let kept = null, said = null;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(DRAFTS)); said = sessionStorage.getItem(SAID);
+    sessionStorage.removeItem(DRAFTS); sessionStorage.removeItem(SAID);
+  } catch { /* storage may be blocked */ }
+  if (kept?.user === S.session.user.id) for (const [ch, body] of kept.texts) S.drafts.set(ch, { body: joined(S.drafts.get(ch)?.body ?? "", body), files: [], replyTo: null });
+  if (said) toast(said, 8000);
+}
+let going = 0;
+async function goToWorkspace(id, said) {
+  const run = ++going;
+  if (S.outbox.some((o) => o.state === "sending")) {
+    toast(t("ws.sending"), 8000);
+    while (S.outbox.some((o) => o.state === "sending")) await new Promise((go) => { setTimeout(go, 200); });
+    if (run !== going || !S.session) return; // they chose another one meanwhile
+  }
+  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length);
+  if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said);
+}
+const roleName = (role) => t(`audit.role.${role}`);
+const mayInvite = () => !onlyMember();
+const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
+function openWs() { closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
+async function loadWs() {
+  const ws = S.workspace.id;
+  try {
+    const [mine, people, names, links, inChannels] = await Promise.all([
+      sb.from("workspaces").select("id,name,owner_id").order("created_at").then(must),
+      readPeople(ws),
+      mayInvite() ? auditPeople() : [], // these say who someone is before they gave a name
+      mayInvite() ? hub("/owner/workspace-invites/list", { workspace_id: ws }).then((r) => r.invites) : [],
+      mayInvite() ? sb.from("channel_members").select("channel_id,user_id").eq("workspace_id", ws).eq("kind", "human").then(must) : [],
+    ]);
+    stillIn(people); S.people = people;
+    if (!$("ws-sheet").open) return;
+    S.ws = { mine, names, links, inChannels };
+    renderWs();
+  } catch (err) { if ($("ws-sheet").open) $("ws-body").replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
+}
+const nameOf = (id) => id === S.session.user.id ? personName(id) : person(id)?.display_name ?? S.ws.names.find((x) => x.user_id === id)?.name ?? t("member");
+const channelPicks = (who, channels, on, change) => el("div", { class: "picks" }, channels.map((c) => {
+  const inp = el("input", { type: "checkbox", id: `see-${who}-${c.id}`, value: c.id, checked: on(c) }); // the id: the keyboard stays on it
+  if (change) inp.addEventListener("change", () => change(inp));
+  return el("label", {}, inp, el("span", {}, `# ${c.name}${c.archived_at ? ` · ${t("archived.pill")}` : ""}`));
+}));
+const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
+function renderWs() {
+  const me = S.session.user.id, open = $("ws-body").querySelector("details[open]")?.dataset.user;
+  const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
+  const first = (text) => [...text][0]?.toUpperCase() ?? "";
+  const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
+    : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
+  if (!S.ws.mine.some((w) => w.owner_id === me)) mine.push(el("button", { type: "button", class: "link-btn", onclick: ownWorkspace }, t("ws.own")));
+  const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
+  const said = document.activeElement?.id;
+  const value = (n) => n.type === "checkbox" ? "checked" : "value", half = [...$("link-form")?.querySelectorAll("input, select") ?? []].map((n) => [n.id, n[value(n)]]);
+  $("ws-body").replaceChildren(
+    ...(mayInvite() ? [renameWs()] : []),
+    el("div", { class: "section", id: "ws-people" }, el("h3", {}, t("people.title")), others.map((p) => {
+      const name = nameOf(p.user_id), line = row(first(name), name, roleName(p.role));
+      const acts = memberActs(p, name);
+      return acts ? el("details", { "data-user": p.user_id, open: open === p.user_id }, el("summary", { "aria-label": t("people.manage", { name }) }, line), el("div", { class: "member-acts" }, acts)) : line;
+    })),
+    ...(mayInvite() ? [linkSection()] : []),
+    el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
+  for (const [id, was] of half) { const n = $(id); if (n) n[value(n)] = was; } // a link that is being filled in stays as it is
+  $("link-role")?.onchange();
+  if (said) $(said)?.focus();
+}
+function renameWs() {
+  const inp = el("input", { id: "ws-rename", required: true, maxlength: 80, autocomplete: "off", value: S.workspace.name });
+  const form = el("form", { class: "field-row" }, el("label", { class: "field" }, el("span", {}, t("ws.name")), inp), el("button", {}, t("brief.save")));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = inp.value.trim();
+    if (!name || name === S.workspace.name) return;
+    try {
+      must(await sb.from("workspaces").update({ name }).eq("id", S.workspace.id));
+      S.workspace.name = $("ws-name").textContent = name;
+      toast(t("ws.renamed", { name })); loadWs();
+    } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
+  });
+  return form;
+}
+// Runs one change, says how it went, and reads the sheet again: also after an
+// error, because the switch or the box shows what was not saved.
+async function wsChange(run, done) {
+  try { toast(done(await run())); } catch (err) { toast(t("save.failed", { why: friendly(err) }), 6000); }
+  await loadWs();
+  refreshSoon(true);
+}
+// What the person looking may do with someone, or null. The hub decides it again.
+function memberActs(p, name) {
+  const ws = S.workspace.id, self = p.user_id === S.session.user.id;
+  if (self) return p.role === "owner" ? null : [el("button", { type: "button", class: "danger", onclick: leaveWs }, t("people.leave"))];
+  if (!mayInvite() || p.role === "owner") return null;
+  const acts = [];
+  if (isOwner()) {
+    const to = p.role === "admin" ? "member" : "admin";
+    acts.push(el("button", { type: "button", onclick: async () => {
+      if (to === "admin" && !await ask(t("people.admin.ask", { name }), t("people.admin.text"), t("people.admin"), false)) return;
+      wsChange(() => hub(`/owner/members/${p.user_id}/role`, { workspace_id: ws, role: to }), () => t("people.role.saved", { name, role: roleName(to) }));
+    } }, t(to === "admin" ? "people.admin" : "people.member")));
+  }
+  if (p.role === "member") {
+    const sees = (c) => S.ws.inChannels.some((m) => m.user_id === p.user_id && m.channel_id === c.id);
+    // An archived one is still read by who is in it, so that can be ended here too.
+    const box = el("fieldset", {}, el("legend", {}, t("people.channels")), channelPicks(p.user_id, [...S.channels, ...S.archived.filter(sees)], sees,
+      (inp) => { box.disabled = true; wsChange(() => seeChannel(p.user_id, inp.value, inp.checked), () => t("people.channels.saved", { name })); }));
+    acts.unshift(box);
+  } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
+  acts.push(el("button", { type: "button", class: "danger", onclick: async () => {
+    if (await ask(t("people.remove.ask", { name }), t("people.remove.text"), t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
+  } }, t("people.remove")));
+  return acts;
+}
+// The hub takes the whole list, so it is made from what is there now: the sheet may be a while old.
+async function seeChannel(user_id, channel, on) {
+  const ws = S.workspace.id, now = must(await sb.from("channel_members").select("channel_id").eq("workspace_id", ws).eq("kind", "human").eq("user_id", user_id)).map((m) => m.channel_id);
+  await hub(`/owner/members/${user_id}/channels`, { workspace_id: ws, channel_ids: [...now.filter((id) => id !== channel), ...(on ? [channel] : [])] });
+}
+async function leaveWs() {
+  const { id, name } = S.workspace;
+  if (!await ask(t("people.leave.ask", { name }), t("people.leave.text"), t("people.leave"))) return;
+  try { await hub(`/owner/members/${S.session.user.id}/remove`, { workspace_id: id }); openAgain(null, t("ws.left", { name })); } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
+}
+async function ownWorkspace() {
+  try { goToWorkspace((await hub("/owner/workspaces/own")).workspace.id); } catch (err) {
+    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own")).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
+    toast(t("ws.own.failed", { why: friendly(err) }));
+  }
+}
+// ---- invite links ----
+const inviteUrl = (token) => `${location.origin}${location.pathname}#invite=${token}`;
+function linkSection() {
+  const role = el("select", { id: "link-role" }, el("option", { value: "member" }, roleName("member")), el("option", { value: "admin" }, roleName("admin")));
+  const uses = el("input", { type: "number", id: "link-uses", min: 1, max: 100, value: 1, required: true, inputmode: "numeric" }), days = el("input", { type: "number", id: "link-days", min: 1, max: 30, value: 7, required: true, inputmode: "numeric" });
+  const which = el("fieldset", {}, el("legend", {}, t("link.channels")), channelPicks("link", S.channels, (c) => c.id === S.channelId));
+  const all = el("p", { class: "help", hidden: true }, t("people.channels.all"));
+  role.onchange = () => { which.hidden = role.value === "admin"; all.hidden = !which.hidden; };
+  const msg = el("p", { class: "error", role: "alert" }), make = el("button", { class: "primary" }, t("link.make"));
+  const form = el("form", { id: "link-form" }, isOwner() && el("label", { class: "field" }, el("span", {}, t("link.role")), role), which, all,
+    el("div", { class: "row" }, el("label", { class: "field" }, el("span", {}, t("link.uses")), uses), el("label", { class: "field" }, el("span", {}, t("link.days")), days)), msg, make);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const channel_ids = role.value === "admin" ? [] : picked(which);
+    if (role.value === "member" && !channel_ids.length) { msg.textContent = t("link.nochannel"); return; }
+    make.disabled = true; msg.textContent = "";
+    try {
+      S.newLink = await hub("/owner/workspace-invites/create", { workspace_id: S.workspace.id, role: role.value, channel_ids, max_uses: Number(uses.value), valid_days: Number(days.value) });
+      await loadWs();
+      $("link-copy")?.focus();
+    } catch (err) { msg.textContent = t("link.failed", { why: friendly(err) }); make.disabled = false; }
+  });
+  const made = S.newLink && el("div", { class: "status-box ok", id: "link-made" }, el("b", {}, t("link.once")), el("pre", { class: "copyable", id: "link-url" }, inviteUrl(S.newLink.token)),
+    el("button", { type: "button", class: "primary copy", id: "link-copy", "data-i18n": "link.copy", onclick: (e) => copyText(inviteUrl(S.newLink.token), "link", e.target) }, t("link.copy")));
+  const lines = S.ws.links.map((i) => el("div", { class: "member" }, el("div", { class: "bot-text" },
+    el("b", {}, i.role === "admin" ? roleName("admin") : i.channels.map((c) => `# ${c.name}`).join(t("list.comma")) || t("audit.nochannel")),
+    el("span", {}, t("link.line", { by: i.created_by ? nameOf(i.created_by) : t("audit.noaccount"), uses: i.uses, max: i.max_uses, date: date(i.expires_at, { month: "short", day: "numeric" }) }))),
+    i.status === "open" ? el("button", { type: "button", class: "small-btn", onclick: () => { if (S.newLink?.id === i.id) S.newLink = null; wsChange(() => hub(`/owner/workspace-invites/${i.id}/revoke`), () => t("link.revoked")); } }, t("link.revoke"))
+      : el("span", { class: "pill" }, t(`link.status.${i.status}`))));
+  return el("div", { class: "section", id: "ws-links" }, el("h3", {}, t("link.title")), el("p", { class: "help" }, t("link.help")), made || form, S.newLink ? el("button", { type: "button", class: "link-btn", onclick: () => { S.newLink = null; renderWs(); } }, t("link.another")) : null, lines);
+}
+
+// ---------------------------------------------------------------------------
+// coming with an invite link
+// ---------------------------------------------------------------------------
+// The token is in the part of the address that is not sent anywhere (#invite=), and
+// is taken out of it at once. It is kept on this device for an hour, because the
+// link in the sign-in e-mail opens another tab.
+const INVITE = "botdle.invite";
+let invite = null;
+function takeInvite() {
+  const token = new URLSearchParams(location.hash.slice(1)).get("invite");
+  if (!token) return false;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  invite = { token, until: Date.now() + 3600000 };
+  try { localStorage.setItem(INVITE, JSON.stringify(invite)); } catch { invite.here = true; } // storage may be blocked: it works in this tab
+  return true;
+}
+function dropInvite() { invite = null; try { localStorage.removeItem(INVITE); } catch { /* storage may be blocked */ } }
+function keptInvite() {
+  if (!invite?.here) try { invite = JSON.parse(localStorage.getItem(INVITE)); } catch { /* storage may be blocked */ } // another tab may have answered it
+  if (invite && !(invite.until > Date.now())) dropInvite();
+  return invite?.token ?? null;
+}
+// Who invites, where to, and what one gets to see; joining only after a yes.
+// Gives the id of the workspace to open, or nothing: the usual one.
+async function answerInvite() {
+  const token = keptInvite();
+  if (!token) return null;
+  showLoading(t("join.busy"));
+  const show = (...kids) => $("loading").replaceChildren(el("div", { id: "join" }, ...kids));
+  const button = (key, cls, onclick) => el("button", { type: "button", class: cls, onclick }, t(key));
+  const failed = (err) => new Promise((go) => {
+    const over = /^join_(?!rate)/.test(err.message); // it will not work later either
+    if (over) dropInvite();
+    show(el("p", { role: "alert" }, friendly(err)), el("div", { class: "row" }, over ? button("join.on", "primary", () => go(null))
+      : [button("join.no", "", () => { dropInvite(); go(null); }), button("retry", "primary", () => go(answerInvite()))]));
+  });
+  let it;
+  try { it = await hub("/owner/workspace-invites/look", { token }); } catch (err) { return failed(err); }
+  if (it.status === "already_member") { dropInvite(); toast(t("join.already"), 6000); return it.workspace_id; }
+  const { name } = it.workspace, admin = it.role === "admin";
+  return new Promise((go) => {
+    const nick = el("input", { id: "join-name", maxlength: 40, autocomplete: "nickname", placeholder: t("me.placeholder") });
+    const yes = el("button", { class: "primary" }, t("join.yes")), form = el("form", {}, el("h2", {}, t("join.title", { name })),
+      el("p", {}, t("join.by", { who: it.invited_by ?? t("audit.noaccount"), role: roleName(it.role) })),
+      el("p", {}, t(admin ? "join.all" : "join.channels")), !admin && el("ul", {}, it.channels.map((c) => el("li", {}, `# ${c}`))),
+      el("label", { class: "field" }, el("span", {}, t("me.label")), nick), el("p", { class: "help" }, t("join.as", { email: S.session.user.email ?? "" }), " ", button("join.other", "link-btn", () => $("signout").click())), // the invite waits
+      el("div", { class: "row" }, button("join.no", "", () => { dropInvite(); go(null); }), yes));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      yes.disabled = true;
+      try {
+        const { workspace_id } = await hub("/owner/workspace-invites/accept", { token });
+        dropInvite(); toast(t("join.done", { name }), 6000);
+        if (nick.value.trim()) await hub("/owner/me/name", { workspace_id, name: nick.value }).catch((err) => toast(t("save.failed", { why: friendly(err) }), 6000));
+        go(workspace_id);
+      } catch (err) { go(failed(err)); }
+    });
+    show(form);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 function showLoading(text) {
@@ -4292,20 +4837,23 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=103").catch(() => null); // they just stand still then
+  home ??= import("./home.js").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
-function askInvite() {
+function askInvite(then = () => { if (S.session) signedIn(S.session); }, back = null) { // the session as it is by then: it may have been renewed
   const code = el("input", { id: "invite-code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
   const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" });
-  const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg);
+  const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg,
+    back && el("button", { type: "button", class: "link-btn", onclick: back }, t("add.back")));
+  let taken = false; // a code works once: what comes after it can be tried again
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     send.disabled = true; msg.textContent = "";
     try {
-      await hub("/owner/invites/redeem", { code: code.value });
-      if (S.session) signedIn(S.session); // as it is now: it may have been renewed while the person looked for the code
+      if (!taken) await hub("/owner/invites/redeem", { code: code.value });
+      taken = code.readOnly = true;
+      await then();
     } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
   });
   $("loading").replaceChildren(form);
@@ -4349,9 +4897,12 @@ async function signedIn(session) {
   $("me-mail").textContent = session.user.email ?? "";
   showLoading(t("load.channels"));
   try {
-    const r = await hub("/owner/bootstrap");
-    S.workspace = r.workspace;
+    const id = await answerInvite();
+    takeAlong(); // first: there may be no workspace to say it in
+    S.workspace = await pickWorkspace(id);
+    showLoading(t("load.channels"));
     $("ws-name").textContent = S.workspace.name;
+    S.people = [];
     await loadWorkspace();
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
@@ -4368,7 +4919,9 @@ async function signedIn(session) {
   const oauth = localStorage.getItem("botdle.oauth");
   if (oauth) { localStorage.removeItem("botdle.oauth"); location.href = `oauth/consent/?authorization_id=${encodeURIComponent(oauth)}`; return; }
   const code = sessionStorage.getItem("botdle.pair");
-  if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
+  if (code && onlyMember()) { // only an owner or admin connects bots here
+    if (await ask(t("pair.elsewhere"), t("pair.elsewhere.text", { name: S.workspace.name }), t("pair.elsewhere.go"), false)) ownWorkspace(); else sessionStorage.removeItem("botdle.pair");
+  } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
 function signedOut() {
   S.session = null; dropCode(); renderGuide();
@@ -4379,12 +4932,12 @@ function signedOut() {
   renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
-  closeMenu(); closeEmoji();
+  closeMenu(); closeEmoji(); closeChannelMenu();
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
-  S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
+  S.archived = []; S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
-  $("login").hidden = false; $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
+  $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
 }
 
@@ -4411,7 +4964,7 @@ function startOver() {
   }
   lastUser(null);
   dropCode();
-  try { sessionStorage.removeItem("botdle.pair"); } catch { /* storage may be blocked */ }
+  try { for (const k of ["botdle.pair", DRAFTS, SAID]) sessionStorage.removeItem(k); } catch { /* storage may be blocked */ }
   clearTyped();
   return false;
 }
@@ -4428,6 +4981,15 @@ if (url.searchParams.get("pair")) {
   url.searchParams.delete("pair");
   history.replaceState(null, "", url.toString());
 }
+
+takeInvite();
+// Opened in a tab that has the page already: only the part after # changes then.
+window.addEventListener("hashchange", () => {
+  if (!takeInvite()) return;
+  if (!S.session) $("login-invited").hidden = false;
+  else if (S.workspace) goToWorkspace(S.workspace.id); // the page asks when it opens again
+  else location.reload();
+});
 
 // A magic link that was expired or already used comes back with the reason in
 // the URL hash; say it plainly instead of showing a silent login form.
@@ -4539,7 +5101,16 @@ $("emoji-pick").addEventListener("keydown", (e) => {
   else if (e.key === "Escape") { e.preventDefault(); closeEmoji(); }
 });
 $("messages").addEventListener("scroll", () => { if (emojiFor) closeEmoji(); }, { passive: true });
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); });
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
+$("channel-menu").addEventListener("keydown", channelMenuKey);
+$("side-scroll").addEventListener("scroll", () => closeChannelMenu(), { passive: true });
+$("archived-open").addEventListener("click", () => { renderArchived(); openSheet("archived-sheet"); });
+$("delete-form").addEventListener("submit", deleteChannel);
+$("delete-name").addEventListener("input", renderDelete);
+$("delete-no").addEventListener("click", () => closeSheet("delete-sheet"));
+$("delete-instead").addEventListener("click", () => { const { c } = deleting; closeSheet("delete-sheet"); archiveChannel(c); });
+$("delete-sheet").addEventListener("close", () => { deleting = null; });
 $("new-channel").addEventListener("submit", newChannel);
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
@@ -4552,10 +5123,12 @@ $("connect-other").addEventListener("click", forgetConnect);
 $("connect-cancel").addEventListener("click", () => { const a = S.agents.find((x) => x.handle === S.connect?.handle); if (a) deleteBot(a); });
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", async () => {
-  renderChannelHead(); openSheet("channel-sheet"); loadGuard();
+  renderChannelHead(); openSheet("channel-sheet"); $("channel-panel").scrollTop = 0; loadGuard(); // what can be done with the channel comes first
   try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
 });
 $("audit-open").addEventListener("click", openAudit);
+$("ws-open").addEventListener("click", openWs);
+$("ws-sheet").addEventListener("close", () => { S.ws = null; $("ws-body").replaceChildren(); }); // a link that was made is shown once
 for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => { countAuditFilters(); loadAudit(); });
 // Before the box opens or closes: only a press is the person's own choice.
 $("audit-filter-box").querySelector("summary").addEventListener("click", () => { auditFiltersOpen = !$("audit-filter-box").open; });
@@ -4564,7 +5137,7 @@ for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click",
 $("more-fold").addEventListener("click", toggleMore);
 showMore();
 $("new-open").addEventListener("click", openNewChannel);
-$("guide-open").addEventListener("click", () => { closeMenu(); openGuide(); });
+$("guide-open").addEventListener("click", () => { closeMenu(); if (isArchived()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
 $("add-open").addEventListener("click", openAdd);
 $("me").addEventListener("click", openMe);
 $("me-form").addEventListener("submit", saveMe);
@@ -4757,9 +5330,11 @@ onLang(() => {
   renderFiles();
   renderReplyTo();
   if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
+  if (S.ws) renderWs();
   if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
+  if (deleting) renderDelete();
 });
 
 let booted = false;

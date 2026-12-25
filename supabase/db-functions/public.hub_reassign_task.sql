@@ -38,6 +38,7 @@ begin
   due := private.task_due_at(a.channel_id, p_due_at);
 
   select * into ch from public.channels where id = a.channel_id;
+  perform private.channel_not_archived(ch.id);
   if ch.paused_at is not null then
     raise exception 'channel_paused: the channel is paused' using errcode = '55000';
   elsif m.hop >= ch.hop_limit then

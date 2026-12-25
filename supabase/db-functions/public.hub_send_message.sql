@@ -87,7 +87,7 @@ begin
       dup := true;
     when object_not_in_prerequisite_state or program_limit_exceeded then
       if d.id is null or mtype = 'task_request'
-         or split_part(sqlerrm, ':', 1) not in ('channel_paused', 'budget_exceeded') then
+         or split_part(sqlerrm, ':', 1) not in ('channel_archived', 'channel_paused', 'budget_exceeded') then
         raise;
       end if;
       return private.reply_refused(d, split_part(sqlerrm, ':', 1)::public.reason_code, sqlerrm);
