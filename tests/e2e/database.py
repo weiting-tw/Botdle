@@ -1,7 +1,7 @@
 """The database with the real encryption modules on both sides: a person on the web page's
 module (Node) and a bot on the connector's (Python) make a 🔒 channel, talk, and change the key.
 
-    PSQL="psql <a scratch database with every migration>" python3 supabase/tests/e2e_roundtrip.py
+    PSQL="psql <a scratch database with every migration>" tests/e2e/.venv/bin/python tests/e2e/database.py
 
 Leaves its rows there. Needs Node 22 and the packages of connector/requirements-e2e.txt.
 """
@@ -13,7 +13,7 @@ import subprocess
 import sys
 import uuid
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+HERE = pathlib.Path(__file__).resolve().parent
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 checks = 0
 
@@ -61,7 +61,7 @@ class Device:
     """One person or bot with its own keys, in a process of its own."""
 
     def __init__(self, *command):
-        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=ROOT / "tests/e2e")
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=HERE)
 
     def __call__(self, op, **args):
         self.p.stdin.write(json.dumps({"op": op, "args": args}) + "\n")
