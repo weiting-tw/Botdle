@@ -98,7 +98,8 @@ function computer(name) {
   const dir = join(tmp, name);
   mkdirSync(dir);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("BOTDLE_") && !/_proxy$/i.test(k)));
-  Object.assign(env, { HOME: dir, BOTDLE_CONNECTOR_URL: `${GITHUB}/main/botdle.py`, BOTDLE_HUB: `${stack}/functions/v1/api`, PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring", PYTHONUNBUFFERED: "1" });
+  Object.assign(env, { HOME: dir, BOTDLE_CONNECTOR_URL: `${GITHUB}/main/botdle.py`, BOTDLE_HUB: `${stack}/functions/v1/api`, PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring", PYTHONUNBUFFERED: "1",
+    LC_ALL: "zh_TW.UTF-8" }); // the checks below read the Chinese texts
   const sh = (line) => new Promise((done) => { const p = start("sh", ["-c", line], { env, cwd: dir }); p.child.on("close", (code) => done({ code, said: p.said })); });
   return { dir, sh, start: () => start("sh", [join(dir, ".botdle", readdirSync(join(dir, ".botdle")).find((f) => /^run-.*\.sh$/.test(f)))], { env, cwd: dir }),
     version: () => /^VERSION = "botdle-py\/(.*)"$/m.exec(readFileSync(join(dir, ".botdle/botdle.py"), "utf8"))?.[1] };
