@@ -69,6 +69,9 @@ inspector_port = $inspector
 site_url = "http://127.0.0.1:3000/Botdle/"
 # The page is served on a port that is picked at run time.
 additional_redirect_urls = ["http://127.0.0.1:*/Botdle/**"]
+# As in the hosted project: the first mail to an address is the confirmation. The other tests sign up without one.
+[auth.email]
+enable_confirmations = true
 # A run signs in many times from one address.
 [auth.rate_limit]
 email_sent = 1000

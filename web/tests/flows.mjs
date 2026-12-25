@@ -15,6 +15,7 @@ import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "
 
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
 const BREAKS = {
+  "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
   "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
   "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
   "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", '{ S.drafts.set(S.channelId, { body, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
@@ -150,9 +151,9 @@ const NOISE = /^error: Viewport argument key "interactive-widget" not recognized
 const URLS = "/functions/v1/api/owner/attachments/urls";
 
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
-async function open({ width, height, touch = false, noTick = false, motion = "reduce" }) {
+async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW" }) {
   const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
-  const context = await browser.newContext({ locale: "zh-TW", reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
+  const context = await browser.newContext({ locale, reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
   context.setDefaultTimeout(15000);
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
@@ -197,8 +198,8 @@ async function part(name, options, walk) {
 // ---- signing in, through the mail ----
 const seenMail = new Set();
 const mailed = async (email) => (await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json()).messages ?? [];
-async function signIn(b, email) {
-  const { page, $, press } = b;
+// The page asks for the mail; the mail and the link in it.
+async function askMail({ page, $, press }, email) {
   if (page.url() !== home) await page.goto(home);
   await press($("#email"));
   await page.keyboard.type(email);
@@ -211,10 +212,17 @@ async function signIn(b, email) {
   const link = /https?:\/\/[^\s"'<>()]+\/auth\/v1\/verify\?[^\s"'<>()]+/.exec(`${HTML}\n${Text}`)?.[0].replaceAll("&amp;", "&");
   if (!link) throw new Error(`no sign-in link in the mail: ${Text}`);
   const to = new URL(link).searchParams.get("redirect_to");
-  if (new URL(link).origin !== stack || to !== home) throw new Error(`the link goes to ${new URL(link).origin} and back to ${to}, not ${stack} and ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
-  await page.goto(link);
+  if (new URL(link).origin !== stack || to.split("?")[0] !== home) throw new Error(`the link goes to ${new URL(link).origin} and back to ${to}, not ${stack} and ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
+  return { ID: mail.ID, Subject: mail.Subject, HTML, link };
+}
+async function signedIn({ $ }) {
   await $("#app").waitFor();
   await until(async () => (await $("#channel-title").innerText()).startsWith("#"), 15000);
+}
+async function signIn(b, email) {
+  const { link } = await askMail(b, email);
+  await b.page.goto(link);
+  await signedIn(b);
 }
 async function loadAgain(b) {
   b.leaving = true;
@@ -240,6 +248,46 @@ async function pickFile({ page, $, press }, file) {
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), press($("#attach-btn"))]);
   await chooser.setFiles(file);
 }
+
+// ---- the sign-in mail: ours, in the language of the page, for a new person and for one who comes back ----
+const MAILS = {
+  "zh-TW": { subject: "登入 Botdle", lang: "zh-Hant", words: ["按下面的按鈕", "1 小時內有效", "不是你要登入的？"], not: "Press the button" },
+  "en-US": { subject: "Sign in to Botdle", lang: "en", words: ["Press the button", "within 1 hour", "Didn't ask for this?"], not: "按下面的按鈕" },
+};
+const mail = (locale) => async (b) => {
+  const { page, $, press } = b, want = MAILS[locale], email = `flows-mail-${want.lang.toLowerCase()}-${run}@example.test`;
+  // Pasting is offered in the installed app only.
+  await b.context.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+  // The mail as a mail program without pictures and scripts shows it.
+  const reader = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const read = async (when, type) => {
+    const m = await askMail(b, email), p = await reader.newPage();
+    await p.setContent(m.HTML);
+    const text = await p.locator("body").innerText(), links = await p.locator("a").evaluateAll((n) => n.map((a) => ({ href: a.href, text: a.textContent })));
+    check(`mail ${locale}, ${when}: the subject`, m.Subject === want.subject, m.Subject);
+    check(`mail ${locale}, ${when}: the text, in this language only`, want.words.every((w) => text.replaceAll("’", "'").includes(w)) && !text.includes(want.not), text);
+    check(`mail ${locale}, ${when}: the kind of link Supabase sends then`, new URL(m.link).searchParams.get("type") === type, m.link.replace(/token=[^&]+/, "token="));
+    check(`mail ${locale}, ${when}: a button, and the same link to copy`, links.length === 2 && links.every((l) => l.href === m.link) && links[0].text === want.subject && links[1].text === m.link, links.map((l) => l.text.replace(/token=[^&]+/, "token=")));
+    check(`mail ${locale}, ${when}: fits a phone`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (SHOTS) writeFileSync(join(SHOTS, `mail-${want.lang}-${type}.html`), m.HTML);
+    await p.close();
+    return m;
+  };
+  const first = await read("the first time", "signup");
+  await page.goto(first.link);
+  await signedIn(b);
+  check(`mail ${locale}: its link signs in, and leaves nothing in the address`, page.url() === home, page.url().replace(/token=[^&]+/, "token="));
+  b.signingOut = b.leaving = true;
+  await page.evaluate(() => document.getElementById("signout").click());
+  await $("#login").waitFor();
+  b.signingOut = b.leaving = false;
+  const again = await read("coming back", "magiclink");
+  await $("#login-link").fill(again.link);
+  await press($("#login-paste-go"));
+  await signedIn(b);
+  check(`mail ${locale}: pasting the link signs in too`, await $("#app").isVisible() && page.url() === home);
+  await reader.close();
+};
 
 // ---- drafts: what is typed in one channel stays there, and only in memory ----
 // What this page's storages hold, as one text each. Throws where they can't be read.
@@ -763,6 +811,7 @@ async function several(b) {
 }
 
 const only = broken && BREAKS[broken][0];
+for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, locale }, mail(locale));
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
 for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
   if (!only || only === "switch") await part(`switch ${width}`, { width, height, touch, motion: "no-preference" }, switching);
