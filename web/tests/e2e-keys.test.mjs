@@ -23,11 +23,14 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "secret.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 const kept = globalThis.__kept = { keys: new Map(), left: new Map(), fails: false };
 fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept;
 export const loadIdentity = async (u) => k.keys.get(u) ?? null;
 export const saveIdentity = async (i) => { k.keys.set(i.contact.id, i); };
+export class StaleError extends Error {}
+export const loadChannels = async () => new Map();
+export const loadRemembered = async () => null;
 export const identityOwners = async () => [...k.keys.keys()];
 export const signOut = async (u, what) => { if (k.fails) throw new Error("the disk is full"); k.left.set(u, what); k.keys.delete(u); };`);
 
