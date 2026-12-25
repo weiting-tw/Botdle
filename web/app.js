@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=103";
+import { createClient } from "./supabase.js?v=104";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=103";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=103";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=104";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=104";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -766,7 +766,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=103"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=104"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -4293,7 +4293,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=103").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=104").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -4376,7 +4376,7 @@ async function signedIn(session) {
 async function loadSecret(session) {
   try {
     if ((await sb.rpc("e2e_enabled")).data !== true || S.session !== session) return;
-    const { openSecret } = await import("./secret.js?v=103");
+    const { openSecret } = await import("./secret.js?v=104");
     const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, openSheet, closeSheet, friendly, toast });
     if (S.session !== session) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
@@ -4386,7 +4386,7 @@ async function loadSecret(session) {
 async function offerLeftKeys() {
   try {
     if (S.session || !(await indexedDB.databases()).some((d) => d.name === "botdle-e2e")) return;
-    const { leftKeys } = await import("./secret.js?v=103");
+    const { leftKeys } = await import("./secret.js?v=104");
     const box = await leftKeys({ el, ask, toast, friendly });
     $("left-keys")?.remove();
     if (box && !S.session) $("login-card").append(box);

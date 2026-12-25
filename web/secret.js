@@ -1,7 +1,7 @@
 // "🔒 頻道" in the account window: making keys, the recovery code, and opening them on another
 // device. app.js loads this only for an account the server lets use it.
-import { t, parts, say } from "./i18n.js?v=103";
-import { Vault } from "./e2e/vault.js?v=103";
+import { t, parts, say } from "./i18n.js?v=104";
+import { Vault } from "./e2e/vault.js?v=104";
 
 const RECOVERY = { bad_recovery_code: "e2e.code.form", recovery_failed: "e2e.code.wrong" };
 
