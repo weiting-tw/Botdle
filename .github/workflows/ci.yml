@@ -27,7 +27,7 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           touched() { if git diff --quiet "$BASE" HEAD -- "$@"; then echo false; elif [ $? -eq 1 ]; then echo true; else return 1; fi; }
-          flows=$(touched web supabase connector/botdle.py .github/workflows/flows.yml .github/workflows/ci.yml .github/run-tests.sh .github/actions)
+          flows=$(touched web supabase connector/botdle.py .github/workflows/flows.yml .github/workflows/ci.yml .github/run-tests.sh .github/pull-supabase-images.sh .github/actions)
           e2e=$(touched web/e2e 'web/vendor/hpke-*' connector/botdle_e2e.py connector/requirements-e2e.txt docs/e2e-format.md tests/e2e .github/workflows/e2e.yml .github/workflows/ci.yml)
           printf 'flows=%s\ne2e=%s\n' "$flows" "$e2e" | tee -a "$GITHUB_OUTPUT"
   connector:
