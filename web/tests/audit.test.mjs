@@ -36,6 +36,7 @@ const asks = { target_type: "approval", target_id: "7c1e9a52-3f0b-4d8e-9b6a-2a51
 // One of each kind that the hub writes, with the detail it writes, and what the page has to say.
 const cases = [
   [entry("workspace.bootstrapped", { target_type: "workspace", target_id: WS }), "ann 建立了工作區"],
+  [entry("workspace.renamed", { target_type: "workspace", target_id: WS, detail: { from: "舊名", to: "新名" } }), "ann 把工作區名稱從「舊名」改成「新名」"],
   [entry("member.role_changed", { ...user(ME), detail: { from: "member", to: "admin" } }), "ann 把 你 從成員改成管理員"],
   [entry("member.removed", { ...user(GONE), detail: { left: false, role: "member", cancelled_codes: 0, revoked_connectors: 1, revoked_credentials: 0 } }), "ann 把 gone 移出工作區"],
   [entry("member.removed", { ...user(GONE), actor_user_id: GONE, detail: { left: true, role: "admin" } }), "gone 離開了工作區"],
@@ -79,6 +80,7 @@ const cases = [
   [entry("channel.brief_changed", { target_type: "channel", target_id: "ch1" }), "ann 改了 #general 的說明"],
 ];
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: ANN }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "scout"), agent("a2", "coder"), agent("a9", "old", { archived_at: "2026-12-01T00:00:00Z" })],
   connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], channel_members: [], messages: [],
@@ -258,6 +260,8 @@ check("the heading says one filter is applied", title() === "篩選 · 已套用
 check("by kind", says().length === 2 && says().every((s) => s.includes("改成")), says().join(" | "));
 await pick("audit-kind", "other");
 check("kinds the page doesn't know can be picked too", says().length === 4 && says().every((s) => s.includes("做了")), says().join(" | "));
+await pick("audit-kind", "workspace.renamed");
+check("a workspace's rename can be picked by kind", says().join() === "ann 把工作區名稱從「舊名」改成「新名」", says().join(" | "));
 await pick("audit-kind", "");
 check("people to pick from, removed ones too", ["你", "ann", "gone"].every((n) => options("audit-person").some((o) => o.startsWith(n))), options("audit-person").join());
 await pick("audit-person", GONE);

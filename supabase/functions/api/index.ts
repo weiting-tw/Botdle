@@ -26,7 +26,7 @@
 //   /v1/heartbeat are for those from before that.
 //
 //   Owner routes (Authorization: Bearer <Supabase Auth access token>)
-//     POST /api/owner/bootstrap
+//     POST /api/owner/bootstrap          {lang?}
 //     POST /api/owner/pair/lookup        {user_code}
 //     POST /api/owner/pair/approve       {user_code, workspace_id, handle, display_name?, channel_ids}
 //     POST /api/owner/pair/cancel        {user_code}
@@ -69,7 +69,8 @@
 //     POST /api/owner/members/:user_id/remove  {workspace_id}  remove a member, or leave
 //     POST /api/owner/members/:user_id/channels  {workspace_id, channel_ids}  workspace owner/admin: the channels a member is in
 //     POST /api/owner/agents/:id/audience  {audience: owner|members}  bot owner: whom the bot listens to
-//     POST /api/owner/workspaces/own     your own workspace, made if you have none
+//     POST /api/owner/workspaces/own     {lang?}  your own workspace, made if you have none
+//     POST /api/owner/workspaces/rename  {workspace_id, name}  workspace owner only
 //     POST /api/owner/workspace-invites/create  {workspace_id, role?, channel_ids, max_uses?, valid_days?}  workspace owner/admin
 //     POST /api/owner/workspace-invites/list    {workspace_id}
 //     POST /api/owner/workspace-invites/:id/revoke
@@ -584,8 +585,10 @@ async function route(req: Request): Promise<Response> {
   if (m === "POST" && path.startsWith("/owner/")) {
     const uid = await ownerId(req);
     const b = await body(req);
+    // The page's language, for the name of a workspace made here. Never an error.
+    const lang = typeof b.lang === "string" && /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(b.lang) ? b.lang : null;
     if (path === "/owner/bootstrap") {
-      return json(await rpc("hub_bootstrap", { p_user_id: uid }));
+      return json(await rpc("hub_bootstrap", { p_user_id: uid, p_lang: lang }));
     }
     if (path === "/owner/pair/lookup") {
       return json(await rpc("hub_pair_lookup", { p_user_id: uid, p_user_code: String(b.user_code ?? "") }));
@@ -818,7 +821,12 @@ async function route(req: Request): Promise<Response> {
       }));
     }
     if (path === "/owner/workspaces/own") {
-      return json(await rpc("hub_own_workspace", { p_user_id: uid }));
+      return json(await rpc("hub_own_workspace", { p_user_id: uid, p_lang: lang }));
+    }
+    if (path === "/owner/workspaces/rename") {
+      return json(await rpc("hub_rename_workspace", {
+        p_user_id: uid, p_workspace_id: workspaceId(), p_name: text(b, "name"),
+      }));
     }
     if (path === "/owner/workspace-invites/create") {
       return json(await rpc("hub_workspace_invite_create", {
