@@ -91,8 +91,32 @@ difference (`migration` shows it too, on stderr):
   delete the generated part from your migration, `supabase db reset`, run `migration`
   again. Your migration's name still has to sort last.
 
-CI runs `check` when migrations or function files change. It asks for a file for every
+CI runs `check` on every pull request. It asks for a file for every
 function whose current body no migration has in full.
+
+Three cases CI can't catch:
+
+1. A function without a full-text file is changed only with `alter function`
+   (`search_path` or `security definer`): nothing notices.
+2. A function is changed back by text replacement to a body that an older migration has in
+   full: the body is found there, so no file is asked for.
+3. Somebody changes the hosted database directly: CI can't see it.
+
+So before every update of the hosted database, compare the md5s of its functions with the
+repo's. This query only reads:
+
+```sql
+set search_path = '';
+select p.oid::regprocedure::text as function, md5(pg_get_functiondef(p.oid)) as md5
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+where n.nspname in ('public', 'private') and p.prokind = 'f' and l.lanname in ('sql', 'plpgsql')
+  and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+order by 1;
+```
+
+Run it in both places and compare the two results: on a local database built from the
+commit that is deployed (check it out, then `supabase db reset`), and on the hosted one
+(SQL editor or psql). When a line differs, stop and find out why before applying anything.
 
 ## Tables
 
@@ -339,6 +363,13 @@ message says `RLS TESTS PASSED: 37 checks` or lists what failed.
 workspace or channel, missing object, wrong type, which type each file is stored as, refused programs, oversized, mismatched
 type/size, who may get an upload slot or a link, malformed ids, which files the
 clean-up picks, no bucket policies).
+
+CI runs the `.sql`, `.sh` and `.py` files here on every pull request
+(`.github/run-supabase-tests.sh`, on a stack of its own with all migrations
+applied from scratch, after `db_functions.py check`), except
+`rls_web_user_isolation.sql`. A new `.sql` file
+has to say that it passed, with a notice ending in `checks passed` or a line
+`... PASSED: n checks`.
 
 The other checks run on a scratch stack, never on the hosted project:
 `supabase start` applies every migration and serves the functions. With the

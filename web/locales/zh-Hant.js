@@ -58,6 +58,7 @@ export default {
     "install.done": "不用再顯示",
     "update.note": "Botdle 有新版本。",
     "update.now": "更新",
+    "update.wait": "還有沒送出的內容。先送出或拿掉，再更新。",
     // What the bots beside it say. Short: each fits in one bubble on a phone.
     "home.trip.ask": "週末去哪？",
     "home.trip.answer": "科博館，早上人少",

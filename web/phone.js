@@ -33,17 +33,46 @@ $("install-done").addEventListener("click", () => {
 showInstall();
 
 // ---- a new version ----
-// An app has no reload button, and a phone can keep it open for days. When it
-// comes back to the front, look whether the page has changed since it was loaded.
-const version = (html) => html.match(/app\.js\?v=(\d+)/)?.[1];
+// An app has no reload button, and a phone can keep it open for days, or open it
+// again from what it kept. So it looks for a newer page by itself: when it is
+// opened, when it comes back to the front, and now and then in between. app.js
+// says whether a new load would lose something; if not, the app moves by itself
+// as it is opened or comes back, and otherwise #update-note offers it.
+// Works without a service worker. One that is added later (for push) must not
+// answer requests for the page from a cache of its own, or this finds nothing.
+const version = (html) => Number(html.match(/app\.js\?v=(\d+)/)?.[1]);
 const mine = version(document.documentElement.outerHTML);
-async function lookForNew() {
-  if (document.hidden || !$("update-note").hidden) return;
+const mayReload = (asked) => document.dispatchEvent(Object.assign(new Event("botdle:reload", { cancelable: true }), { asked }));
+// By itself only once for each version: if the old page comes back anyway, the
+// person decides, and the app doesn't load again and again.
+const MOVED = "botdle.moved";
+function firstTime(to) {
   try {
-    const r = await fetch("./", { cache: "no-cache" });
-    const now = r.ok && version(await r.text());
-    if (now && now !== mine) $("update-note").hidden = false;
-  } catch { /* no connection: next time */ }
+    if (sessionStorage.getItem(MOVED) === String(to)) return false;
+    sessionStorage.setItem(MOVED, String(to));
+    return true;
+  } catch { return false; } // storage may be blocked
 }
-if (inApp) document.addEventListener("visibilitychange", lookForNew);
-$("update-now").addEventListener("click", () => location.reload());
+let looking = false;
+async function lookForNew(atStart, tries = 3) {
+  if (looking || document.hidden) return;
+  looking = true;
+  let now = null;
+  try {
+    const r = await fetch("./", { cache: "no-cache", signal: globalThis.AbortSignal?.timeout?.(10000) });
+    now = r.ok ? version(await r.text()) : 0;
+  } catch { /* a phone that just woke up may have no connection yet */ }
+  looking = false;
+  if (now === null) { if (tries > 1) setTimeout(() => lookForNew(atStart, tries - 1), 4000); return; }
+  if (!(now > mine)) return; // only forward: a server that is behind may still have an older page
+  if (atStart && mayReload(false) && firstTime(now)) location.reload();
+  else $("update-note").hidden = false;
+}
+if (inApp) {
+  // Not while a sign-in link is being used: it works only once.
+  lookForNew(!/[?#&](code|token_hash|access_token|error|authorization_id)=/.test(location.href));
+  document.addEventListener("visibilitychange", () => lookForNew(true));
+  window.addEventListener("online", () => lookForNew(false));
+  setInterval(() => lookForNew(false), 600000);
+}
+$("update-now").addEventListener("click", () => { if (mayReload(true)) location.reload(); });
