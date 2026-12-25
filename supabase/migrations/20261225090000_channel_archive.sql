@@ -8,8 +8,9 @@
 --    workspace starts with, and any called #general (where new MCP bots are
 --    put), can be neither archived nor deleted; nor can the last one that is
 --    not archived.
--- 2. hub_archive_channel / hub_delete_channel, called by the `api` function, for
---    who manages the channel. Managers could delete the row directly: that left
+-- 2. hub_archive_channel / hub_delete_channel, called by the `api` function:
+--    archiving for who manages the channel, deleting only for a workspace owner
+--    or admin. Managers could delete the row directly: that left
 --    no audit entry and took #general as well, so that right is taken back.
 -- 3. Read-only for people, in the two checks that say who may post.
 -- 4. Nothing for bots: a fourth reason beside channel_paused in every place that
@@ -160,6 +161,10 @@ declare
   n_files bigint;
 begin
   ch := private.channel_to_manage(p_user_id, p_channel_id);
+  -- It takes everyone's messages: not for who only manages the channel, such as its creator.
+  if not private.has_workspace_role(p_user_id, ch.workspace_id, 'admin') then
+    raise exception 'workspace owner or admin required' using errcode = '42501';
+  end if;
   perform private.channel_must_stay(ch);
   if p_name is distinct from ch.name then
     raise exception 'name_mismatch: the name given is not the name of this channel' using errcode = '22023';

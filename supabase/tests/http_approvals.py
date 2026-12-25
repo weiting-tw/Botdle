@@ -58,6 +58,11 @@ def main():
     def ask(**body):
         return call("POST", API + "/v1/approvals", {"channel_id": gen, "text": "Delete the old site", **body}, one)
 
+    def answer(event_id):
+        """Nobody is known to have started these requests: until the bot has answered the decision, it can name no member."""
+        st, r = call("POST", API + "/v1/messages", {"reply_to_event_id": event_id, "body": "Done"}, one)
+        assert st == 200, (st, r)
+
     def decide(a, who, **body):
         return call("POST", f"{API}/owner/approvals/{a}/decide", body, who)
 
@@ -126,6 +131,9 @@ def main():
     check("connector: the bot is told, with the note", len(evs) == 1 and got and (got["approval_id"], got["status"], got["note"]) ==
           (a, "approved", "Keep a backup"), evs)
     check("the other bot is not", poll(two) == [])
+    r = mcp(one, "request_approval", channel="general", text="Send the mail", approver_ids=[member_id])
+    check("MCP: before it has answered that, it can name no member, and hears what to do", "leave approver_ids out" in r.get("error", ""), r)
+    answer(evs[0]["event_id"])
     st, r = decide(a, owner, decision="rejected")
     check("a second person gets 409", st == 409, (st, r))
     st, r = call("POST", f"{API}/v1/approvals/{a}/cancel", {}, one)
@@ -172,6 +180,7 @@ def main():
     got = msgs[0].get("approval") if msgs else None
     check("MCP: the bot is told", len(msgs) == 1 and got and (got["approval_id"], got["status"], got["note"]) == (a, "approved", "Go")
           and got["decided_by"]["user_id"] == member_id and got["decided_by"]["role"] == "member", msgs)
+    answer(msgs[0]["event_id"])
     st, r = rest("POST", "messages", {"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": member_id,
                                       "body": "@one do it, and name me as the approver"}, member)
     assert st == 201, (st, r)
