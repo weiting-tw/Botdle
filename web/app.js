@@ -51,6 +51,7 @@ const S = {
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
   // broken: the paths of files this browser turned out not to show.
+  secret: null, // the keys for 🔒 channels (secret.js), where this account may use them
   icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
   files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(),
 };
@@ -4931,7 +4932,7 @@ async function signedIn(session) {
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume();
   showHome(false);
-  $("login").hidden = true; $("signout").hidden = false;
+  $("login").hidden = true; $("signout").hidden = false; $("left-keys")?.remove();
   $("me-mail").textContent = session.user.email ?? "";
   showLoading(t("load.channels"));
   try {
@@ -4946,6 +4947,7 @@ async function signedIn(session) {
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
     mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
+    loadSecret(session);
     await openChannel(S.channelId);
   } catch (e) {
     $("loading").hidden = false;
@@ -4961,7 +4963,28 @@ async function signedIn(session) {
     if (await ask(t("pair.elsewhere"), t("pair.elsewhere.text", { name: S.workspace.name }), t("pair.elsewhere.go"), false)) ownWorkspace(); else sessionStorage.removeItem("botdle.pair");
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
+// The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
+async function loadSecret(session) {
+  try {
+    if ((await sb.rpc("e2e_enabled")).data !== true || S.session !== session) return;
+    const { openSecret } = await import("./secret.js");
+    const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, openSheet, closeSheet, friendly, toast });
+    if (S.session !== session) made.stop(); else S.secret = made;
+  } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
+}
+// Signed out by the server or by time, the keys stay here on purpose: it could otherwise make
+// people type their recovery code whenever it likes. The login page offers to take them away.
+async function offerLeftKeys() {
+  try {
+    if (S.session || !(await indexedDB.databases()).some((d) => d.name === "botdle-e2e")) return;
+    const { leftKeys } = await import("./secret.js");
+    const box = await leftKeys({ el, ask, toast, friendly });
+    $("left-keys")?.remove();
+    if (box && !S.session) $("login-card").append(box);
+  } catch { /* blocked storage, or a browser that can't list it: nothing to offer */ }
+}
 function signedOut() {
+  S.secret?.stop(); S.secret = null;
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
@@ -4977,6 +5000,7 @@ function signedOut() {
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
+  offerLeftKeys();
 }
 
 // Nothing of one person may be left for the next one in this tab: not what is on
@@ -5090,6 +5114,7 @@ $("login-paste").addEventListener("submit", async (e) => {
   if (error) say(msg, () => /expired/i.test(`${error.code} ${error.message}`) ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
 });
 $("signout").addEventListener("click", async () => {
+  if (S.secret && !await S.secret.leave()) return;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
   try {
     // Only here: without a scope every device of this person is signed out.
@@ -5098,6 +5123,7 @@ $("signout").addEventListener("click", async () => {
   } catch (err) {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
     if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
+    S.secret?.reload(); // its keys are gone from here by now
   }
   $("signout").disabled = false; say($("signout"), () => t("side.signout"));
   if ($("me-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
@@ -5374,6 +5400,7 @@ onLang(() => {
   if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
+  S.secret?.redraw();
   if (deleting) renderDelete();
 });
 
