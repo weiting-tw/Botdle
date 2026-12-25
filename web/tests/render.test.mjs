@@ -702,7 +702,7 @@ viewer.close();
 head = () => ({ status: 404 });
 await openWord();
 check("a preview that is no longer online says to reload, instead of loading for ever", !vbody.querySelector("iframe") && vbody.textContent.includes("有新版本")
-  && vbody.querySelector("button")?.textContent === "更新", vbody.innerHTML);
+  && vbody.querySelector("button")?.textContent === "立即更新", vbody.innerHTML);
 viewer.close();
 // The answer can come late: after the frame has shown its document, or with another file open.
 let late;

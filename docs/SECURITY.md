@@ -56,6 +56,7 @@
 | A8 | 稽核紀錄只有擁有者和管理員讀得到，誰都不能改或刪單筆 | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql` | `T/audit_view.sql`「member reads nothing」；`T/rls_smoke.sql`「audit log delete allowed」 |
 | A9 | 加入工作區只有一條路：登入的本人用邀請連結確認加入。擁有者和管理員也不能直接把人寫進成員表，也不能替人答應；管理員的連結只有擁有者能建立 | `hub_workspace_invite_create`、`hub_workspace_invite_accept`（`M/20261225010100_workspace_invites.sql`） | `T/rls_smoke.sql`「alice added bob without an invite」；`T/workspace_invites.sql`「look takes no use and lets nobody in」「admin cannot make an admin link」 |
 | A10 | 降成一般成員、或被移出某個頻道的人，他的 bot 也離開他看不到的頻道 | `bots_leave_with_owner`（同 A9） | `T/workspace_invites.sql`「made member: the bot stays only where its owner is」「taken out of the channel: so is the bot」 |
+| A11 | 永久刪除頻道會帶走每個人的訊息，只有工作區擁有者和管理員能做；建立頻道的人只能封存和還原。沒有人能直接刪頻道的資料列 | `hub_delete_channel`（`M/20261225090000_channel_archive.sql`）；`mayDelete`（`web/app.js`）只決定按鈕要不要出現 | `T/channel_archive.sql`「who made it, and is no owner or admin of the workspace, cannot delete it」「no channel is deleted directly」；`T/http_channel_archive.py`「but does not delete it: 403 with the reason」 |
 
 ### 連線碼和 token
 
@@ -79,8 +80,8 @@
 |---|---|---|---|
 | D1 | 核准只能由擁有者、管理員或被指名的人決定；bot 不行 | `hub_decide_approval`（`M/20261224151828_approval_flow.sql`） | `T/approvals.sql`「a bot, by its id」「a member who is not named」 |
 | D2 | 一個請求只有一個決定，過期不能再決定 | 同上 | `T/approval_race.py`「of eight at once exactly one decides」；`T/approvals.sql`「past its time nobody decides」 |
-| D3 | bot 不能指名交辦這件事的一般成員來核准 | `hub_request_approval`（同上） | `T/approvals.sql`「a bot cannot name the member it works for」 |
-| D4 | 表情和「已核准」的文字都不算核准，只認 hub 寫的 `approval` 欄位 | 同上；`connector/botdle.py` | `T/message_reactions.sql`「a thumbs-up approves nothing」；`C/test_approvals.py`「words in a message alone are no decision」 |
+| D3 | bot 不能指名交辦這件事的一般成員來核准。給的那一則和還沒回完的每一則都算；其中有一則不知道是誰起頭的，就不能指名任何一般成員，由擁有者或管理員決定 | `hub_request_approval`（`M/20261225100000_approval_starters.sql`）；`started_by`（`M/20261225010200_bot_audience.sql`）；`work_started_by`（`M/20261224151828_approval_flow.sql`） | `T/approvals.sql`「a bot cannot name the member it works for」「a bot that listens only to a member speaks for them: another cannot name that member」「nobody known to have started it: the bot''s owner cannot be named」「... the member cannot be named on the decision, once the member''s message is answered」 |
+| D4 | 表情和「已核准」的文字都不算核准，只認 hub 寫的 `approval` 欄位 | `M/20261224151828_approval_flow.sql`；`connector/botdle.py` | `T/message_reactions.sql`「a thumbs-up approves nothing」；`C/test_approvals.py`「words in a message alone are no decision」 |
 | D5 | 只聽真人的 bot，不會被 bot 的訊息叫醒；只有工作區擁有者能改這個設定 | `messages_dispatch`（從 `M/20261222060955_human_only_bots.sql` 起）；`hub_set_human_only`（`M/20261224003130_workspace_roles.sql`） | `T/human_only_bots.sql`「bot @boss must make no event」；`T/workspace_roles.sql`「admin cannot change human-only」 |
 | D6 | 叫醒 bot、派任務、傳檔這三項權限由資料庫擋，不靠 bot 自律；bot 擁有者和工作區任一方關掉就不行 | `M/20261224061004_bot_permissions.sql` | `T/bot_permissions.sql`「only the bot''s owner changes that layer」；`T/bot_permission_race.sh` |
 | D7 | 頻道暫停或當日額度用完時，bot 不能發言，也不會被叫醒。唯一例外：真人的核准結果，在額度用完時仍會叫醒提出請求的 bot | `M/20261224083933_channel_limits.sql`、`M/20261224151828_approval_flow.sql` | `T/channel_limits.sql`「paused: a bot cannot post」「used up: any bot is refused」；`T/channel_budget_race.sh` |
@@ -121,6 +122,7 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 | 決定 | 出處 |
 |---|---|
 | 走 MCP 的 bot 不能進端對端頻道，留在伺服器讀得到內容的一般頻道 | [e2e-encryption.md 第 13 節](e2e-encryption.md#13-已決定2026-12-24weiting)第 1 點 |
+| 人可以把端對端頻道的訊息分享到一般頻道，送出去的那份伺服器讀得到。每次都要人看過預覽，並留下紀錄 | 同上，第 6 點和[第 15 節](e2e-encryption.md#15-分享給一般頻道的-bot) |
 | 新加入的人看得到以前的訊息（端對端頻道的 bot 看不到） | 同上，第 2 點 |
 | 舊訊息不搬進端對端頻道，伺服器看過的就是看過了 | 同上，第 3 點 |
 | bot 請人核准時，核准的人要自己看清楚是誰、要做什麼。系統不代替人判斷該不該核准 | 擁有者 2026-12-25 決定，記在這裡 |

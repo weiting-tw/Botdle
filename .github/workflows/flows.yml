@@ -32,7 +32,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install --with-deps ${{ matrix.engine }}
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install ${{ matrix.engine }}
+        working-directory: web/tests
+      # The system packages: Ubuntu's mirror is sometimes so slow that they take the whole 20 minutes. Trying again
+      # keeps what is already there.
+      - run: for i in 1 2 3; do sudo env "PATH=$PATH" timeout -k 10 200 npx playwright install-deps ${{ matrix.engine }} && exit; done; exit 1
         working-directory: web/tests
       - run: web/tests/flows.sh ${{ matrix.engine }}
         env:

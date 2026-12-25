@@ -30,7 +30,8 @@ const start = () => ({
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS, created_by: ME }, { id: "a2", handle: "finch", display_name: "Finch", workspace_id: WS, created_by: ME }],
   connectors: [{ id: "k1", agent_id: "a1", status: "connected", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(9000), last_heartbeat_at: iso(), last_poll_at: iso() }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member", display_name: "小安" }, { workspace_id: WS, user_id: PAL, role: "admin", display_name: "阿哲" }],
-  channel_members: ["c-dev", "c-home", "c-trip"].map((c) => ({ id: `m-${c}`, kind: "agent", agent_id: "a1", channel_id: c, permission: "post" })),
+  channel_members: ["c-dev", "c-home", "c-trip"].map((c) => ({ id: `m-${c}`, kind: "agent", agent_id: "a1", channel_id: c, permission: "post" }))
+    .concat({ id: "m-me", workspace_id: WS, kind: "human", user_id: ME, channel_id: "c-mine", permission: "admin" }, { id: "m-boss", workspace_id: WS, kind: "human", user_id: BOSS, channel_id: "c-dev", permission: "admin" }),
   channel_briefs: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [{ channel_id: "c-trip", message_id: "t1", emoji: "👍", user_id: PAL, agent_id: null }], audit_log: [], bot_permission_blocks: [],
   approvals: [{ id: "ap1", request_message_id: "t2", action_summary: "訂車票", payload: {}, status: "pending", approver_ids: [ME], expires_at: null }],
   messages: [said("d1", "c-dev"), said("h1", "c-home"), said("t1", "c-trip"), said("t2", "c-trip", { type: "approval_request" })],
@@ -105,6 +106,8 @@ const toast = () => $("toast").hidden ? "" : $("toast").textContent, title = () 
 const listed = () => [...$("channels").children].map((x) => x.dataset.id).join();
 const PAUSE = "bot 先不回應，頻道和訊息都還在，隨時可以恢復。", ARCHIVE = "從列表收起來，bot 停止回應，訊息保留，可以還原。", DELETE = "頻道和所有訊息都會消失，無法復原。";
 
+const old = (id, by = PAL, ago = 7200) => (t) => Object.assign(t.channels.find((c) => c.id === id), { archived_at: iso(ago), archived_by: by });
+
 // ---- who is offered what ----
 await again("member");
 await more("c-dev");
@@ -112,10 +115,21 @@ check("a member who did not make the channel only gets its settings", items() ==
 await pick("settings");
 check("the settings entry opens that channel and its settings", title() === "# dev" && $("channel-sheet").open && offered() === "", [title(), offered()]);
 $("channel-sheet").close(); await more("c-mine");
-check("who made it may archive and delete it, not pause it", items() === "settings,archive,delete", items());
+check("who made it may archive it, not delete or pause it", items() === "settings,archive", items());
 await pick("settings");
-check("the same in the settings", offered() === "channel-archive,channel-delete" && !$("channel-options").querySelector(".help"), offered());
-$("channel-sheet").close(); await more("c-home");
+check("the same in the settings", offered() === "channel-archive" && !$("channel-options").querySelector(".help"), offered());
+$("channel-sheet").close();
+const mine = (more) => (t) => Object.assign(t.channel_members.find((m) => m.id === "m-me"), more);
+await again("member", "c-home", mine({ permission: "post" }));
+await more("c-mine");
+check("who made it, left it and came back as a plain member gets neither", items() === "settings", items());
+await again("member", "c-home", (t) => { mine({ permission: "post" })(t); old("c-mine")(t); });
+$("archived-open").click(); await wait(10);
+check("nor can they restore it", $("archived-list").children.length === 1 && $("archived-list").querySelectorAll("button").length === 1);
+await again("member", "c-home", mine({ channel_id: "c-trip" }));
+await more("c-trip");
+check("an admin of the channel who did not make it may archive it, not delete it", items() === "settings,archive", items());
+await again("member"); await more("c-home");
 check("a member is told nothing about the default channel", items() === "settings", items());
 await again("admin");
 await more("c-dev");
@@ -155,6 +169,8 @@ const esc = key("Escape");
 check("Esc closes it, gives the focus back, and is used up", $("channel-menu").hidden && d.activeElement === button() && esc.defaultPrevented && button().getAttribute("aria-expanded") === "false");
 await more("c-dev"); $("messages").dispatchEvent(new w.Event("pointerdown", { bubbles: true }));
 check("pressing elsewhere closes it", $("channel-menu").hidden);
+await more("c-dev"); $("channels-rows").dispatchEvent(new w.Event("scroll")); // as in a browser, it does not bubble
+check("so does scrolling the channels", $("channel-menu").hidden);
 await more("c-dev"); await more("c-dev");
 check("so does its own button", $("channel-menu").hidden);
 await more("c-dev"); await more("c-mine");
@@ -191,14 +207,13 @@ await more("c-dev"); await pick("archive"); $("ask-yes").click(); await wait(200
 check("a refusal is said, and nothing moves", title() === "# dev" && li("c-dev") && $("archived-open").hidden && toast().includes("最後一個使用中的頻道"), toast());
 
 // ---- the archived ones ----
-const old = (id, by = PAL, ago = 7200) => (t) => Object.assign(t.channels.find((c) => c.id === id), { archived_at: iso(ago), archived_by: by });
 const both = (t) => { old("c-dev", PAL, 7200)(t); old("c-mine", null, 86400 * 3)(t); };
 const openArchived = async () => { $("archived-open").click(); await wait(10); };
 await again("member", "c-home", both);
 await openArchived();
 const rows = () => [...$("archived-list").children].map((n) => n.textContent);
 check("the list says which, when and by whom, the newest first", $("archived-sheet").open && rows().length === 2 && rows()[0].startsWith("# dev阿哲 封存 · 2 小時前") && rows()[1].startsWith("# mine3 天前封存"), rows());
-check("who may not has no buttons there, who made it has", $("archived-list").children[0].querySelectorAll("button").length === 1 && $("archived-list").children[1].querySelectorAll("button").length === 3);
+check("who may not has no buttons there, who made it can restore it but not delete it", $("archived-list").children[0].querySelectorAll("button").length === 1 && $("archived-list").children[1].querySelectorAll("button").length === 2 && !$("archived-list").querySelector(".danger"));
 $("archived-list").children[1].querySelectorAll("button")[1].click(); await wait(300);
 check("restoring sends exactly that, without asking", JSON.stringify(calls) === '[["/owner/channels/c-mine/archive",{"archived":false}]]' && !$("ask").open && toast().includes("#mine 已還原") && li("c-mine"), calls);
 check("the sheet follows", $("archived-sheet").open && rows().length === 1);
@@ -294,7 +309,7 @@ await more("c-trip"); await pick("delete"); calls.length = 0;
 check("a channel in use can be archived instead", !$("delete-instead").hidden);
 $("delete-instead").click(); await wait();
 check("which asks its own question, and sends nothing yet", !$("delete-sheet").open && $("ask").open && $("ask-title").textContent.includes("封存 #trip") && !calls.length, $("ask-title").textContent);
-await again("member", "c-home", both);
+await again("admin", "c-home", both);
 await openArchived(); $("archived-list").children[1].querySelectorAll("button")[2].click(); await wait();
 check("from the archived ones: no more word about archiving", $("delete-sheet").open && $("delete-instead").hidden);
 type("mine"); await enter(); await wait(200);
@@ -312,7 +327,7 @@ check("after archiving, the focus is on the open channel or the menu", d.activeE
 
 // ---- the hub's no, in words ----
 await again("admin", "c-dev");
-for (const [raw, words] of [["default_channel: x", "預設頻道，不能封存或刪除"], ["channel_archived: x", "已封存，只能看"], ["channel not found", "找不到這個頻道"], ["only a workspace owner or admin, or an admin of the channel, can do this", "建立頻道的人能做"]]) {
+for (const [raw, words] of [["default_channel: x", "預設頻道，不能封存或刪除"], ["channel_archived: x", "已封存，只能看"], ["channel not found", "找不到這個頻道"], ["workspace owner or admin required", "只有工作區的擁有者和管理員能做"], ["only a workspace owner or admin, or an admin of the channel, can do this", "建立頻道的人能做"]]) {
   refuse = raw; await more("c-trip"); await pick("archive"); $("ask-yes").click(); await wait(100);
   check(`"${raw.slice(0, 24)}" is said in words`, toast().includes(words), toast());
 }

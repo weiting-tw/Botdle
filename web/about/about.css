@@ -1,5 +1,7 @@
 /* The introduction page. Colours, faces and icons come from ../style.css; every
    rule here starts with .ab, so nothing reaches the app and nothing is needed there. */
+/* --rim: a thin ring around what is dark, so that it is told from a ground that is dark too. */
+.ab { --rim: color-mix(in srgb, var(--on-ink) 14%, var(--ink)); }
 html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px; }
 .ab { display: block; height: auto; overflow: visible; overflow-x: clip; font-size: 17px; line-height: 1.7; }
 .ab-in { width: min(1120px, 100% - 48px); margin-inline: auto; }
@@ -17,26 +19,26 @@ html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px;
 .ab-brand .face { --s: 34px; }
 .ab-top nav { display: flex; gap: 28px; font-size: 15px; }
 .ab-top nav a { padding: 10px 0; color: var(--on-ink-2); }
-.ab-top nav a:hover { color: #fff; }
+.ab-top nav a:hover { color: var(--on-ink); }
 .ab-top .lang { color: var(--on-ink-2); font-size: 15px; }
 .ab-top .lang select { font-size: 15px; }
 .ab-top .lang option { color: var(--text); }
-.ab-top .ab-signin { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 12px; background: #fff; color: var(--ink); font-size: 15px; font-weight: 650; }
-.ab-top .ab-signin:hover { background: var(--accent-soft); }
-.ab-top :focus-visible, .ab-hero :focus-visible, .ab-end :focus-visible { outline-color: #9ba6ff; }
+.ab-top .ab-signin { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--on-ink); color: var(--ink); font-size: 15px; font-weight: 650; }
+.ab-top .ab-signin:hover { background: color-mix(in srgb, var(--on-ink) 85%, var(--accent)); }
+.ab-top :focus-visible, .ab-hero :focus-visible, .ab-end :focus-visible { outline-color: var(--on-ink); }
 
 /* ---- first screen ---- */
 .ab .ab-hero { padding: 56px 0 72px; background: linear-gradient(var(--ink) calc(100% - 260px), var(--paper) 0); color: var(--on-ink); }
 .ab-hero h1 { font-size: clamp(38px, 6.6vw, 80px); line-height: 1.14; font-weight: 750; letter-spacing: -.01em; }
 .ab-pitch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 64px; align-items: center; margin-top: 28px; }
-.ab-pitch > p:first-child { max-width: 34em; font-size: 19px; color: #d9dbee; grid-row: span 2; }
+.ab-pitch > p:first-child { max-width: 34em; font-size: 19px; color: var(--on-ink); grid-row: span 2; }
 .ab-go { display: flex; align-items: center; gap: 22px; }
-.ab-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 28px; border-radius: 14px; background: #4a5cf0; color: #fff; font-size: 17px; font-weight: 650; text-decoration: none; }
-.ab-cta:hover { background: #5b6cf7; }
-.ab-more { color: #c4cbff; font-weight: 550; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+.ab-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 28px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 650; text-decoration: none; }
+.ab-cta:hover { background: var(--accent-press); }
+.ab-more { color: color-mix(in srgb, var(--accent) 30%, var(--on-ink)); font-weight: 550; text-underline-offset: 5px; text-decoration-thickness: 1px; }
 .ab-note { font-size: 14px; color: var(--on-ink-2); }
 .ab-window { position: relative; margin: 118px 0 0; }
-.ab-window img { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 0 0 1px #34365e, 0 30px 70px rgba(25, 26, 46, .28); background: var(--ink-2); }
+.ab-window img { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 0 0 1px var(--rim), var(--shadow-lg); background: var(--ink-2); }
 .ab-sample { margin-top: 18px; text-align: center; font-size: 14px; color: var(--muted); }
 /* The bots stand on the window's edge. */
 .ab-perch { position: absolute; right: 44px; bottom: 100%; display: flex; align-items: flex-end; gap: 18px; }
@@ -45,6 +47,10 @@ html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px;
 .ab-perch .face:nth-child(3) { --s: 74px; animation-duration: 3.7s; animation-delay: -1.3s; }
 .ab-perch .face:nth-child(4) { --s: 50px; animation-delay: -2.6s; }
 @keyframes ab-breathe { 50% { transform: scale(1.02, .97); } }
+
+/* In the dark, --ink and --paper are nearly alike: a line says where the header and the hero end. */
+:root[data-mode="dark"] .ab-top { box-shadow: 0 1px 0 var(--line); }
+:root[data-mode="dark"] .ab .ab-hero { background: linear-gradient(var(--ink) calc(100% - 260px), var(--line) 0 calc(100% - 259px), var(--paper) 0); }
 
 /* ---- three side by side ---- */
 .ab .ab-who { padding-top: 40px; }
@@ -59,14 +65,14 @@ html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px;
 .ab-split > div > h3 + p { margin-top: 4px; }
 .ab-flip > div { order: 2; }
 .ab-flip { grid-template-columns: 340px minmax(0, 1fr); }
-.ab-phone { display: block; width: 100%; height: auto; border-radius: 34px; border: 9px solid var(--ink); background: var(--ink); box-shadow: 0 24px 60px rgba(25, 26, 46, .22); }
+.ab-phone { display: block; width: 100%; height: auto; border-radius: 34px; border: 9px solid var(--ink); background: var(--ink); box-shadow: 0 0 0 1px var(--rim), var(--shadow-lg); }
 .ab-steps { list-style: none; counter-reset: ab; display: grid; gap: 34px; margin: 44px 0 0; padding: 0; max-width: 36em; }
 .ab-steps li { counter-increment: ab; display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 20px; }
-.ab-steps li::before { content: counter(ab); display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--ink); color: #fff; font-weight: 700; grid-row: span 2; }
+.ab-steps li::before { content: counter(ab); display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--ink); box-shadow: 0 0 0 1px var(--rim); color: var(--on-ink); font-weight: 700; grid-row: span 2; }
 .ab-steps h3 { line-height: 44px; }
 .ab-steps p { grid-column: 2; color: var(--muted); }
-.ab-blue { background: var(--accent); color: #fff; }
-.ab-blue p { color: #e6e9ff; }
+.ab-blue { background: var(--accent); color: var(--on-accent); }
+.ab-blue p { color: color-mix(in srgb, var(--on-accent) 90%, var(--accent)); }
 
 /* ---- where a message is ---- */
 .ab-status { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 80px; align-items: center; }
@@ -86,7 +92,7 @@ html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px;
 .ab-stuck code { display: block; margin: 8px 0; padding: 9px 13px; border-radius: 10px; background: var(--paper); font-size: 14px; overflow-wrap: anywhere; }
 
 /* ---- ways to connect ---- */
-.ab-ways { margin-top: 40px; border-top: 2px solid var(--ink); }
+.ab-ways { margin-top: 40px; border-top: 2px solid var(--text); }
 .ab-ways article { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px 80px; padding: 30px 0; border-bottom: 1px solid var(--line); }
 .ab-ways p { margin-top: 6px; color: var(--muted); }
 .ab-ways dl { grid-template-columns: 7em minmax(0, 1fr); gap: 8px 16px; align-content: start; font-size: 16px; }
@@ -128,14 +134,14 @@ html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px;
   .ab-top .lang { position: relative; display: grid; place-items: center; width: 44px; height: 44px; }
   .ab-top .lang .i { width: 22px; height: 22px; }
   .ab-top .lang select { position: absolute; inset: 0; width: 100%; max-width: none; opacity: 0; }
-  .ab-top .lang:focus-within { outline: 3px solid #9ba6ff; border-radius: 12px; }
+  .ab-top .lang:focus-within { outline: 3px solid var(--on-ink); border-radius: 12px; }
   .ab .ab-hero { padding: 28px 0 40px; }
   .ab-pitch { margin-top: 18px; gap: 20px; }
   .ab-pitch > p:first-child { font-size: 17px; }
   .ab-go { flex-wrap: wrap; gap: 6px 22px; }
   .ab-go .ab-cta { width: 100%; } .ab-more { padding: 8px 0; }
   .ab-window { width: min(340px, 100%); margin: 92px auto 0; }
-  .ab-window img { border-radius: 30px; border: 8px solid #0f1020; }
+  .ab-window img { border-radius: 30px; border: 8px solid var(--ink); }
   .ab-perch { right: 0; left: 0; justify-content: center; gap: 14px; }
   .ab .ab-who { padding-top: 24px; }
   .ab-three { grid-template-columns: minmax(0, 1fr); gap: 34px; margin-top: 34px; }

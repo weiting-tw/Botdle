@@ -150,10 +150,10 @@ const NOISE = /^pageerror: .*Navigator LockManager lock .* immediately failed/;
 const REFUSED = "securitypolicyviolation";
 const fakeWorker = [];
 // A person's browser of its own. log: every error and refusal in its pages, frames and workers, but what `fine` matches.
-async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", ...options } = {}) {
+async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", picked, ...options } = {}) {
   const p = project(), log = [], strays = [];
   const context = await browser.newContext({ locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options, storageState: { cookies: [], origins: [{ origin, localStorage: [
-    ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
+    ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
   context.setDefaultTimeout(15000);
   const note = (text) => { if (!fine.test(text) && !(engine === "firefox" && NOISE.test(text))) log.push(text); };
   context.on("console", (m) => { if (/fake worker/.test(m.text())) fakeWorker.push(m.text()); if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
@@ -229,6 +229,26 @@ await part("sign-in", { signedIn: false }, async (b) => {
   check("sign-in: the live connection is up", await until(() => p.sockets.some((s) => s.joined.length)));
 });
 
+// The card about a new version, as it is drawn. Colours go through a canvas: each over what lies under it.
+const updateCard = (page) => page.evaluate(() => {
+  const $ = (s) => document.querySelector(s), box = (s) => $(s).getBoundingClientRect(), note = $("#update-note"), pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const paint = (colors) => { for (const c of ["#fff", ...colors]) { pen.fillStyle = c; pen.fillRect(0, 0, 1, 1); } return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+  const under = (n) => n ? [...under(n.parentElement), getComputedStyle(n).backgroundColor] : [];
+  const light = (rgb) => rgb.map((v) => v / 255).map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const parts = [note, ...note.querySelectorAll("*")].filter((n) => n.checkVisibility()), words = parts.filter((n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()));
+  const n = note.getBoundingClientRect(), text = (s) => $(s)?.checkVisibility() ? $(s).textContent.trim() : null;
+  return {
+    version: text("#update-version"), news: text("#update-news"), buttons: note.querySelectorAll("button").length,
+    background: String(paint(under(note))), page: String(paint(under($("#messages")))),
+    faint: words.map((e) => ({ says: e.textContent.trim().slice(0, 20), contrast: +contrast(paint([...under(e), getComputedStyle(e).color]), paint(under(e))).toFixed(2) })).filter((x) => x.contrast < 4.5),
+    ring: document.activeElement.closest("#update-note") ? +contrast(paint([...under(note), getComputedStyle(document.activeElement).outlineColor]), paint(under(note))).toFixed(2) : 0,
+    onTop: words.every((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }),
+    high: n.top < box("#messages").top + box("#messages").height / 2, clear: n.bottom <= box("#composer").top && box("#composer").bottom <= innerHeight + 1,
+    within: document.documentElement.scrollWidth <= innerWidth && ($("#update-news")?.scrollHeight ?? 0) <= ($("#update-news")?.clientHeight ?? 0) + 1 && parts.every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === "inline"; }),
+  };
+});
+
 await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async (b) => {
   const { page, $, call, p } = b;
   p.tables.channels.push({ ...p.tables.channels[0], id: "c-other", name: "other" });
@@ -241,8 +261,9 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   await back();
   check("app window: no note while nothing is new", await $("#update-note").isHidden());
   // Published again and again: the page says it is a newer one each time.
-  let newest = 9001, stale = 0; // stale: so many more pages come from an old copy
-  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, `$1${stale-- > 0 ? newest - 1 : newest}`) : body;
+  let newest = 9001, stale = 0, news = ""; // stale: so many more pages come from an old copy
+  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, `$1${stale-- > 0 ? newest - 1 : newest}`)
+    .replace("</head>", () => news ? `<meta name="botdle-news" content="${encodeURIComponent(news)}"></head>` : "</head>") : body;
   const asked = (v) => site.seen.filter((x) => x === `/Botdle/v81/app.js?v=${v}`).length;
   const title = () => $("#channel-title").innerText();
   try {
@@ -259,20 +280,64 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
     await back();
     await $("#update-note").waitFor();
     check("app window: half-typed text keeps it from moving, and the note says so", await $("#body").inputValue() === "打到一半" && !asked(9002));
+    check("app window: the note leaves the focus in the text box", await page.evaluate(() => document.activeElement.id) === "body");
+    let card = await updateCard(page);
+    check("app window: the card shows the version, and without a sentence only that", card.version === "v9002" && card.news === null, card);
+    newest = 9003; news = '封存的頻道可以從側邊欄找回來，邀請連結也能直接在網頁上建立。"100%"的<b>字</b>照原樣顯示喔'.padEnd(60, "。");
+    await back(); await until(async () => await $("#update-version").textContent() === "v9003"); // 300 ms may not be enough on a slow computer
+    card = await updateCard(page);
+    check("app window: with a sentence, it shows that as written", card.version === "v9003" && card.news === news, card);
+    check("app window: the card stands out from the page", card.background !== card.page, card);
+    check("app window: its text and buttons can be read", card.buttons === 2 && card.faint.length === 0, card);
+    check("app window: it lies above the messages and leaves the composer free", card.onTop && card.high && card.clear, card);
+    await page.setViewportSize({ width: 360, height: 740 });
+    card = await updateCard(page);
+    check("app window: 360 wide with 60 characters, nothing sticks out or is cut off", news.length === 60 && card.news === news && card.within && card.clear, card);
     await shot(b, "update-note");
+    await page.setViewportSize({ width: 375, height: 330 });
+    card = await updateCard(page);
+    check("app window: with the keyboard up on a small phone the text box still fits below it", card.version === "v9003" && card.clear, card);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const id of ["update-now", "update-later"]) {
+      if (await $(`#${id}`).count()) await $(`#${id}`).hover();
+      await page.waitForTimeout(300); // a colour may fade in
+      card = await updateCard(page);
+      check(`app window: and with the pointer on #${id}`, card.buttons === 2 && card.faint.length === 0, card);
+    }
+    await page.mouse.move(0, 0);
+    await $("#channel-gear").focus();
+    const rings = {};
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press("Tab");
+      const [id, ring] = await page.evaluate(() => { const n = document.activeElement, s = getComputedStyle(n); return [n.id, s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth)]; });
+      if (id.startsWith("update-")) rings[id] = { ring, seen: (await updateCard(page)).ring };
+    }
+    if (engine !== "webkit") // there Tab passes over buttons, a setting of the Mac
+      check("app window: Tab reaches both buttons, each with an outline of 2px or more that shows on the card", ["update-now", "update-later"].every((id) => rings[id]?.ring >= 2 && rings[id].seen >= 3), rings);
+    await $("#body").focus();
+    await page.clock.install(); // timers asked for from here on can be run ahead
+    const later = await $("#update-later").count();
+    if (later) await $("#update-later").click();
+    check("app window: \"later\" puts the note away, the text stays", later && await $("#update-note").isHidden() && await $("#body").inputValue() === "打到一半");
+    await back();
+    check("app window: coming back doesn't bring it up again", later && await $("#update-note").isHidden() && !asked(9003));
+    await page.clock.fastForward("09:00"); await back();
+    check("app window: nor nine minutes on", later && await $("#update-note").isHidden());
+    await page.clock.fastForward("01:01");
+    check("app window: after ten minutes it is back", later && await until(() => $("#update-note").isVisible()));
     await $("#attach-input").setInputFiles(pick("photo.png"));
     await $("#update-now").click();
-    check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("沒送出") && !asked(9002), await $("#toast").innerText());
+    check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("沒送出") && !asked(9003), await $("#toast").innerText());
     await $("#attach-list .x").click();
     await $("#update-now").click();
-    check("app window: without one it loads the new version", await until(() => asked(9002)), site.seen);
+    check("app window: without one it loads the new version", await until(() => asked(9003)), site.seen);
     check("app window: with the text and the channel", await until(async () => await $("#body").inputValue() === "打到一半" && (await title()).includes("other")), await title());
 
-    newest = 9003; stale = 1;
+    newest = 9004; stale = 1;
     await page.goto("about:blank"); await page.goto(home);
-    check("app window: opened from an old copy, it moves at once", await until(() => asked(9003)), site.seen);
+    check("app window: opened from an old copy, it moves at once", await until(() => asked(9004)), site.seen);
     await $("#messages .msg").first().waitFor();
-    check("app window: once", asked(9003) === 1 && await $("#update-note").isHidden(), site.seen);
+    check("app window: once", asked(9004) === 1 && await $("#update-note").isHidden(), site.seen);
   } finally { site.change = (path, body) => body; }
   // Not favicon.ico: Playwright refuses that name itself.
   const { icons, link } = await page.evaluate(async () => {
@@ -736,9 +801,9 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
   await fits(b, "the way down", "#composer-top", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
-  for (const [note, button] of [["#update-note", "#update-now"], ["#old-note", "#old-latest"]]) {
+  for (const [note, ...buttons] of [["#update-note", "#update-now", "#update-later"], ["#old-note", "#old-latest"]]) {
     await $(note).evaluate((n) => { n.hidden = false; }); // right before: the page puts it away when it draws itself anew
-    await fits(b, `${note} above it`, note, button);
+    await fits(b, `${note} above it`, note, ...buttons);
   }
   // Room for a finger, but the row above the text box stays as low as it was.
   const { row, faces } = await page.evaluate(() => { const c = document.getElementById("mention-chips"); return { row: c.offsetHeight, faces: c.scrollWidth > c.clientWidth }; });
@@ -876,6 +941,420 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
   check("phone: that they were closed goes with the account", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user")[0]?.postDataJSON().data?.guide === "off"));
 })]);
 
+// ---- light and dark ----
+// Every visible text and what is typed in a field, against what is really behind it: 4.5, or 3 when it is large (WCAG 1.4.3).
+// Behind it are the grounds of all it lies in, see-through ones and faded ones worked out. What lies on a picture, is only
+// decoration, can't be used now or lies under an open dialog is left out. `shapes` are told apart from the ground by their
+// own colour (3, WCAG 1.4.11), and `rings` by the outline they have while the keyboard is at them.
+const contrasts = (page, within, shapes, rings) => page.evaluate(([within, shapes, rings]) => {
+  const style = (n, pseudo) => getComputedStyle(n, pseudo);
+  const read = (text) => { // rgb(), or color(srgb ...) from a color-mix()
+    const [, how, body] = /^(rgba?|color)\((.*)\)$/.exec(text) ?? [], srgb = how === "color";
+    const n = body?.replace(/^srgb /, "").split(/[\s,/]+/).map((x) => x === "none" ? 0 : Number(x));
+    if (!n || n.length < 3 || n.some(Number.isNaN)) throw new Error(`can't read the colour ${text}`);
+    return [...n.slice(0, 3).map((x) => srgb ? x * 255 : x), n[3] ?? 1];
+  };
+  const over = (top, under) => [...[0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])), 1];
+  const light = (c) => { const [r, g, b] = c.map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
+  const shown = (n) => n.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const holds = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  // Some grounds are a ::before that lies over the whole of it (the channel that is open, the switch of the search).
+  const drawn = (n, x, y) => ["::before", "::after"].flatMap((which) => {
+    const s = style(n, which);
+    if (s.content === "none" || s.position !== "absolute" || (s.maskImage || s.webkitMaskImage || "none") !== "none") return [];
+    let to = n; while (to.parentElement && style(to).position === "static") to = to.parentElement;
+    const r = to.getBoundingClientRect(), move = new DOMMatrix(s.transform === "none" ? "" : s.transform);
+    const left = r.left + to.clientLeft + parseFloat(s.left) + move.e, top = r.top + to.clientTop + parseFloat(s.top) + move.f;
+    return holds({ left, top, right: left + parseFloat(s.width), bottom: top + parseFloat(s.height) }, x, y) ? [read(s.backgroundColor)] : [];
+  });
+  // -> [the colour as it is seen, its ground], or null on a picture
+  const seen = (colour, n, x, y) => {
+    const up = [];
+    for (let at = n; at; at = at.parentElement) {
+      const s = style(at), own = read(s.backgroundColor), grounds = [own, ...drawn(at, x, y)];
+      if (/url\(/.test(s.backgroundImage)) return null;
+      up.unshift({ grounds, faded: Number(s.opacity) });
+      if (grounds.some((c) => c[3] === 1) && !up.some((u) => u.faded < 1)) break;
+      if ([...at.querySelectorAll("img, canvas, video")].some((m) => m.checkVisibility({ visibilityProperty: true }) && holds(m.getBoundingClientRect(), x, y))) return null;
+      const beside = []; // what is laid over its neighbours has them behind it (the menu button in a channel's row)
+      if (s.position === "absolute") for (let by = at.previousElementSibling; by; by = by.previousElementSibling) if (shown(by) && holds(by.getBoundingClientRect(), x, y)) beside.unshift(read(style(by).backgroundColor), ...drawn(by, x, y));
+      if (beside.length) up.unshift({ grounds: beside, faded: 1 });
+    }
+    const paint = (i, under) => {
+      if (i === up.length) return [over(colour, under), under];
+      const inside = paint(i + 1, up[i].grounds.reduce((u, c) => over(c, u), under));
+      return inside.map((c) => over([...c.slice(0, 3), up[i].faded], under));
+    };
+    return paint(0, [255, 255, 255, 1]);
+  };
+  const name = (n) => { const one = (x) => x.id ? `#${x.id}` : `${x.localName}${[...x.classList].map((c) => `.${c}`).join("")}`, up = n.parentElement; return n.id || !up ? one(n) : `${up.id || !up.parentElement ? "" : `${one(up.parentElement)} > `}${one(up)} > ${one(n)}`; };
+  const hex = (c) => `#${c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+  const found = { count: 0, bad: [] };
+  const judge = (n, says, pair, least) => {
+    if (!pair) return;
+    const got = ratio(...pair);
+    found.count++;
+    if (got < least) found.bad.push(`${name(n)} "${says.trim().replace(/\s+/g, " ").slice(0, 24)}" ${hex(pair[0])} on ${hex(pair[1])} ${got.toFixed(2)} (${least})`);
+  };
+  const middle = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+  const words = (n, says, s, r) => { const size = parseFloat(s.fontSize); judge(n, says, seen(read(s.color), n, ...middle(r)), size >= 24 || (size >= 18.66 && s.fontWeight >= 700) ? 3 : 4.5); };
+  const root = document.querySelector(within), modal = [...document.querySelectorAll("dialog:modal")].at(-1);
+  if (modal && !modal.contains(root)) throw new Error(`${within} is under #${modal.id}`);
+  const OUT = ".sr, [aria-hidden=true], :disabled, [aria-disabled=true], option, script, style";
+  const out = (n) => n.closest(OUT) || n.closest("label")?.control?.disabled || !shown(n);
+  const all = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), range = document.createRange();
+  for (let text; (text = all.nextNode());) {
+    const n = text.parentElement;
+    if (!text.data.trim() || n.localName === "textarea" || out(n)) continue;
+    range.selectNodeContents(text);
+    const r = [...range.getClientRects()].find((x) => x.width > 1 && x.height > 1);
+    if (r) words(n, text.data, style(n), r);
+  }
+  for (const n of root.querySelectorAll("input:not([type=checkbox], [type=radio], [type=file], [type=range]), textarea, select")) {
+    const says = n.selectedOptions?.[0]?.text || n.value || n.placeholder;
+    if (says && !out(n)) words(n, says, style(n, n.value || n.selectedOptions ? null : "::placeholder"), n.getBoundingClientRect());
+  }
+  if (shapes) for (const n of root.querySelectorAll(shapes)) if (shown(n)) judge(n, "", seen(read(style(n).backgroundColor), n.parentElement.closest("button"), ...middle(n.getBoundingClientRect())), 3);
+  if (rings) {
+    const before = document.activeElement;
+    for (const n of root.querySelectorAll(rings)) {
+      n.focus({ preventScroll: true, focusVisible: true });
+      if (document.activeElement !== n || !shown(n)) continue;
+      const s = style(n), within = parseFloat(s.outlineOffset) < 0; // on itself, or around it
+      judge(n, "its ring", s.outlineStyle === "none" || !parseFloat(s.outlineWidth) ? [[0, 0, 0], [0, 0, 0]] : seen(read(s.outlineColor), within ? n : n.parentElement, ...middle(n.getBoundingClientRect())), 3);
+    }
+    before?.focus?.({ preventScroll: true });
+  }
+  return found;
+}, [within, shapes, rings]);
+const mode = (page) => page.evaluate(() => document.documentElement.dataset.mode);
+// All there is to read, once: every screen is shown and handed to sweep(where, within, what has to be there, ...).
+async function tour({ page, $, p }, sweep) {
+  const drawer = async () => { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); };
+  const unfold = (within) => $(`${within} details`).evaluateAll((list) => list.forEach((n) => { n.open = true; }));
+  const shut = (id) => $(`#${id} .sheet-close`).click(), bot = async (name) => { await drawer(); await $("#bots li.bot").filter({ hasText: name }).click(); };
+  busy(p);
+  const [, coder, , ada, planner] = p.tables.connectors; // with Scout, who is well, and Writer, who is away: every dot there is
+  p.tables.connectors.push({ ...coder, id: "k6", agent_id: "a6", capabilities: ["mcp"], last_heartbeat_at: iso(900), last_poll_at: iso(900) }); // Newcomer comes by now and then
+  coder.self_status = "busy"; ada.self_status = "model_auth_failed"; Object.assign(planner, { last_heartbeat_at: iso(150), last_poll_at: iso(150) });
+  p.tables.channel_briefs = [];
+  await enter({ page, $ }); await $("#mention-chips button").first().waitFor();
+  p.down = true;
+  await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
+  p.down = false;
+  await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
+  await unfold("#messages");
+  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
+  await $("#body").fill(""); await drawer();
+  if (await $("#more").isHidden()) await $("#more-fold").click();
+  await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#look-open", "#audit-open", "#me"], ".face .dot", "button");
+  await $("#look-open").click(); await sweep("the look", "#look-sheet", [".looks label", ".help"]); await shut("look-sheet");
+  await drawer(); await $("#me").click(); await sweep("the account", "#me-sheet", ["#me-input", "#signout", ".help"]); await shut("me-sheet");
+  await drawer(); await $("#audit-open").click(); await $("#audit-list li").first().waitFor(); await unfold("#audit-sheet");
+  await sweep("the audit log", "#audit-sheet", ["#audit-list li", "#audit-kind", "#audit-more"]); await shut("audit-sheet");
+  await drawer(); await $("#new-open").click(); await $("#new-channel-submit").click();
+  await sweep("a new channel, with an error", "#new-sheet", ["#new-channel-msg:not(:empty)", "#new-channel-bots label", ".prefixed", "#new-channel-submit"]); await shut("new-sheet");
+  await drawer(); await $("#add-open").click(); await sweep("adding a bot", "#add-sheet", [".choice small", "#pick-pair"]);
+  await $("#pick-code").click(); await sweep("adding a bot, its name", "#add-sheet", ["#add-steps li", "#connect-name", "#connect-submit"]);
+  await $("#connect-name").fill("Newcomer"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
+  await sweep("adding a bot, what to tell it", "#add-sheet", [".status-box", "[role=tab]", "#connect-prompt"]); await shut("add-sheet");
+  for (const [name, ...must] of [["Scout", "#bot-state", ".fix", ".cmd", ".duty"], ["Ada", "#bot-state", ".fix"]]) {
+    await bot(name); await $("#bot-body .guard").waitFor(); await unfold("#bot-sheet");
+    await sweep(`a bot, ${name}`, "#bot-sheet", must); await shut("bot-sheet");
+  }
+  if (await $("body.menu-open").count()) await $("#menu-close").click();
+  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor(); await $("#channel-pause").waitFor(); await unfold("#channel-sheet");
+  await sweep("the channel's settings", "#channel-sheet", ["#brief-edit", ".remove-bot", "#channel-pause"]); await shut("channel-sheet");
+  await $("#search-open").click(); await $("#search-jumps .hit").first().waitFor(); await sweep("searching, before a word", "#search-sheet", [".hit", "#search-text", "#search-all"]);
+  p.rpc.search_messages = p.tables.messages.slice(0, 3); await $("#search-text").fill("檔案"); await $("#search-results .hit").first().waitFor();
+  await sweep("searching, with hits", "#search-sheet", ["#search-results .hit", "#search-results mark", "#search-here", ...(await $("body.side-drawer").count() ? [] : [".hit[aria-selected=true]"])]);
+  await $("#search-close").click();
+}
+const LOOK = { reducedMotion: "reduce", fine: CHAT.fine, answers: CHAT.answers }; // reduce: nothing is caught halfway through a movement
+// Sweeps a screen in each of the modes; `device` says which the device has.
+const sweeper = ({ page }, size, modes) => async (where, within, must, ...more) => {
+  for (const device of modes) {
+    await page.emulateMedia({ colorScheme: device });
+    const on = await until(async () => await mode(page) === device);
+    const none = await page.evaluate(([within, must]) => must.filter((s) => ![...document.querySelector(within).querySelectorAll(s)].some((n) => n.checkVisibility({ visibilityProperty: true }))), [within, must]);
+    const bad = [];
+    let count = 0;
+    for (const theme of [...await page.$$eval("input[name=theme]", (all) => all.map((n) => n.value)), "blue"]) { // blue again: it is what stays
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      const got = await contrasts(page, within, ...more);
+      count += got.count; bad.push(...got.bad.map((x) => `${theme}: ${x}`));
+    }
+    check(`contrast: ${where}, ${device}, ${size}, every set of colours: enough for all of ${count}`, on && count && !bad.length && !none.length, [...new Set(bad), ...none.map((s) => `not there: ${s}`)].map((x) => `\n  ${x}`).join(""));
+  }
+};
+await Promise.all([
+  // From the first moment: what <html> says when <body> comes, and the ground of every frame.
+  ...[["the device in dark", { colorScheme: "dark" }], ["the device in light, dark picked", { colorScheme: "light", picked: "dark" }]].map(([name, options]) => part(`no flash, ${name}`, options, async (b) => {
+    const { page } = b;
+    await page.addInitScript(() => {
+      const seen = window.firstSeen = { order: [], grounds: [] }, note = (list, x) => { if (list.at(-1) !== x) list.push(x); };
+      new MutationObserver((all) => { for (const m of all) { if (m.type === "attributes") note(seen.order, document.documentElement.dataset.mode); for (const n of m.addedNodes) if (n.localName === "body" || n.rel === "stylesheet") note(seen.order, n.localName); } })
+        .observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-mode"] });
+      const frame = () => { if (document.body) note(seen.grounds, getComputedStyle(document.body).backgroundColor); requestAnimationFrame(frame); };
+      requestAnimationFrame(frame);
+    });
+    await enter(b);
+    const { order, grounds, dark } = await page.evaluate(() => {
+      const n = document.body.appendChild(document.createElement("p")); n.style.background = "var(--paper)";
+      return { ...window.firstSeen, dark: document.documentElement.dataset.mode === "dark" && getComputedStyle(n).backgroundColor };
+    });
+    check(`no flash, ${name}: it is dark before style.css and the page are there`, order.join().startsWith("dark,link,body") && !order.includes("light"), order);
+    check(`no flash, ${name}: and every frame is`, grounds.join("|") === dark && dark !== "rgb(255, 255, 255)", { grounds, dark });
+  })),
+  part("light or dark", { ...LOOK, colorScheme: "light" }, async (b) => {
+    const { page, $ } = b, device = (colorScheme) => page.emulateMedia({ colorScheme }), is = (want) => until(async () => await mode(page) === want, 2000);
+    const bar = () => page.evaluate(() => [document.querySelector("meta[name=theme-color]").content, getComputedStyle(document.documentElement).getPropertyValue("--bg-sidebar").trim()]);
+    const open = async () => { if (await $("#more").isHidden()) await $("#more-fold").click(); await $("#look-open").click(); }, picked = () => $("input[name=mode]:checked").evaluateAll((all) => all.map((n) => n.value).join());
+    await enter(b);
+    const [light, side] = await bar();
+    await device("dark");
+    check("light or dark: it follows the device while the page is open", side && await is("dark"), await mode(page));
+    const [dark, darkSide] = await bar();
+    check("light or dark: the bar of the window has the colour of the left side in both", light === side && dark === darkSide && light !== dark, { light, side, dark, darkSide });
+    await open();
+    check("light or dark: at first the device is what is picked", await picked() === "system", await picked());
+    await $("input[name=mode]").nth(0).focus(); await page.keyboard.press("ArrowDown");
+    check("light or dark: with the keyboard, light is picked and wins over the device", await is("light") && await picked() === "light" && (await bar())[0] === light, [await mode(page), await picked(), await bar()]);
+    await device("light"); await device("dark"); await page.waitForTimeout(100);
+    check("light or dark: also when the device changes", await mode(page) === "light", await mode(page));
+    await enter(b); await page.reload(); await $("#messages .msg").first().waitFor();
+    check("light or dark: a reload keeps it", await mode(page) === "light" && (await bar())[0] === light, [await mode(page), await bar()]);
+    await open();
+    check("light or dark: and the sheet says so", await picked() === "light", await picked());
+    await $("input[name=mode]").nth(1).focus(); await page.keyboard.press("ArrowUp");
+    check("light or dark: back to the device", await is("dark") && await picked() === "system", [await mode(page), await picked()]);
+    await device("light");
+    check("light or dark: which it follows again", await is("light"), await mode(page));
+    const theme = () => page.evaluate(() => [document.documentElement.dataset.theme, document.querySelector("input[name=theme]:checked")?.value, getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()]);
+    const [blue, , was] = await theme();
+    await $("input[name=theme][value=pink]").check();
+    const [pink, , now] = await theme(), [colour] = await bar();
+    check("colours: blue at first; picking another changes the page and the bar at once", blue === "blue" && pink === "pink" && now !== was && colour !== light, [blue, pink, was, now, colour]);
+    const samples = await $(".swatch").evaluateAll((all) => all.map((n) => getComputedStyle(n).getPropertyValue("--accent").trim()));
+    check("colours: each sample shows its own", new Set(samples).size === 5 && samples[0] === was && samples[2] === now, samples);
+    await page.reload(); await $("#messages .msg").first().waitFor();
+    check("colours: a reload keeps it, and the mode stays the device's", (await theme()).join() === ["pink", "pink", now].join() && (await bar())[0] === colour && await mode(page) === "light", await theme());
+  }),
+  part("contrast", { ...LOOK, colorScheme: "light" }, async (b) => {
+    await tour(b, sweeper(b, "wide", ["light", "dark"]));
+    // One colour made too weak, or all of the above proves nothing.
+    await b.page.evaluate(() => document.documentElement.style.setProperty("--muted", "#777f87"));
+    const { bad } = await contrasts(b.page, "#channel");
+    check("contrast: a colour that is too weak is found", bad.length && bad.every((x) => x.includes("#777f87")), bad);
+  }),
+  part("contrast, phone", { ...PHONE, ...LOOK, viewport: { width: 390, height: 844 }, colorScheme: "dark" }, (b) => tour(b, sweeper(b, "phone", ["dark"]))),
+  part("contrast, signing in", { ...LOOK, signedIn: false, app: true, colorScheme: "light", answers: (p, req) => req.url().includes("/auth/v1/otp") ? [500, { message: "down" }] : answer(p, req) }, async (b) => {
+    const { page, $ } = b;
+    await page.goto(home); await $("#login").waitFor();
+    await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg:not(:empty)").waitFor();
+    const must = ["h1", "#email", "#login-send", "#login-msg", "#login-about", "[data-lang]", ".help"];
+    await sweeper(b, "wide", ["light", "dark"])("signing in", "#login", must);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sweeper(b, "phone", ["dark"])("signing in", "#login", must);
+  }),
+]);
+
+// The page reads everything again and is drawn anew while the mouse button is down: the click still counts.
+async function pressThroughRead({ page, $ }, target, change, at) {
+  await target.hover(at && { position: at });
+  await page.mouse.down();
+  const drawn = await change();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // as on coming back to the window
+  const redrawn = await until(() => drawn.count());
+  await page.mouse.up();
+  return !!redrawn;
+}
+await part("pressed while drawn", {}, async (b) => {
+  const { page, $, p } = b;
+  await enter(b);
+  const [scout, coder] = p.tables.agents, conn = p.tables.connectors[1];
+  let renamed = 0;
+  const rename = () => { const name = `Scout ${++renamed}`; scout.display_name = name; return $("#bots li").filter({ hasText: name }); };
+  const bot = $("#bots li").filter({ hasText: coder.display_name }), sheet = () => until(() => $("#bot-sheet").isVisible(), 3000);
+  const shut = async (id) => { if (await $(`#${id}`).isVisible()) await $(`#${id} .sheet-close`).click(); };
+  // Coder has a drawn face: its eyes follow the pointer, which is no change of the row.
+  check("pressed: the page is drawn anew under a bot", await pressThroughRead(b, bot.locator("button"), rename));
+  check("pressed: and the bot's window still opens", await sheet());
+  await shut("bot-sheet");
+  // A row that stays is the old element: what it opens has to be as it is now.
+  await bot.evaluate((n) => { n.stayed = true; });
+  conn.version = "botdle-py/0.12.7"; // in the window, not in the row
+  const drawn = rename();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await drawn.waitFor();
+  check("pressed: a row that says the same is the same element", await bot.evaluate((n) => n.stayed === true));
+  await bot.locator("button").click();
+  check("pressed: and opens the bot as it is now", await until(async () => (await $("#bot-body").innerText()).includes("0.12.7"), 3000));
+  await shut("bot-sheet");
+  conn.last_heartbeat_at = conn.last_poll_at = iso(86400);
+  const gone = rename();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await gone.waitFor();
+  check("pressed: a bot that stopped is marked asleep", await until(async () => await $("#bots li.bot.off .face.asleep").count() === 1));
+  await page.waitForTimeout(100); // its animation is at another place by now
+  check("pressed: the page is drawn anew under a sleeping bot", await pressThroughRead(b, bot.locator("button"), rename));
+  check("pressed: and its window still opens", await sheet());
+  await shut("bot-sheet");
+  for (const what of ["name", "face"]) { // WebKit drops the click when the text under the pointer is written again, also unchanged
+    check(`pressed: the page is drawn anew under one's own ${what}`, await pressThroughRead(b, $(`#me-${what}`), rename, what === "name" ? { x: 6, y: 8 } : undefined)); // on the letters
+    check(`pressed: and the account window still opens, from the ${what}`, await until(() => $("#me-sheet").isVisible(), 3000));
+    await shut("me-sheet");
+  }
+});
+
+await part("pressed while drawn, a channel", {}, async (b) => {
+  const { $, p } = b;
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-random", name: "random" });
+  await enter(b);
+  const another = () => { p.tables.channels.push({ ...p.tables.channels[0], id: "c-zeta", name: "zeta" }); return $("#channels li").filter({ hasText: "zeta" }); };
+  check("pressed: the page is drawn anew under a channel", await pressThroughRead(b, $("#channels li").filter({ hasText: "random" }).locator("button").first(), another));
+  check("pressed: and the channel still opens", await until(async () => await $("#channel-title").innerText() === "# random", 3000), await $("#channel-title").innerText());
+});
+
+// Signing out loads the page again. A read that ends before the new page is there must not draw the old one.
+// How long that takes is not the test's to say, so here the test is what loads the page again.
+for (const table of ["channels", "messages", "message_state_log"]) {
+  site.change = (path, body) => path.endsWith("/app.js") ? String(body).replace("location.reload();\n    return true;", "window.loadAgain = () => location.reload();\n    return true;") : body;
+  await part(`sign-out during a read of ${table}`, { answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
+    const { page, $ } = b;
+    await enter(b);
+    let open;
+    const shut = new Promise((ok) => (open = ok)), held = [];
+    await page.route(`${SUPABASE_URL}/rest/v1/${table}?*`, async (route) => { held.push(route.request()); await shut; await route.fallback(); });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    check(`sign-out during a read of ${table}: the read is under way`, await until(() => held.length));
+    await $("#me").click();
+    await $("#signout").click();
+    check(`sign-out during a read of ${table}: the page is about to be loaded again`, await until(() => page.evaluate(() => !!window.loadAgain)));
+    const answered = held.map((r) => r.response());
+    open();
+    await Promise.all(answered);
+    await page.waitForTimeout(500); // what the old page does with the answer
+    await page.evaluate(() => window.loadAgain());
+    check(`sign-out during a read of ${table}: the sign-in page is there`, await until(() => $("#login").isVisible()));
+  });
+}
+// A read waits a moment before it starts. One that was wanted just before signing out must not start after it.
+await part("sign-out before a read that waits", { answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
+  const { page, $ } = b;
+  await enter(b);
+  await page.evaluate(() => {
+    const real = window.setTimeout.bind(window);
+    window.waiting = [];
+    window.setTimeout = (f, ms, ...args) => ms === 150 ? window.waiting.push(f) : real(f, ms, ...args);
+    window.dispatchEvent(new Event("focus"));
+  });
+  check("sign-out before a read that waits: it waits", await until(() => page.evaluate(() => window.waiting.length)));
+  await $("#me").click();
+  await $("#signout").click();
+  check("sign-out before a read that waits: the page is about to be loaded again", await until(() => page.evaluate(() => !!window.loadAgain)));
+  const before = b.call("GET", "/rest/v1/channels").length;
+  await page.evaluate(() => { for (const f of window.waiting) f(); });
+  await page.waitForTimeout(300);
+  check("sign-out before a read that waits: nothing is read any more", b.call("GET", "/rest/v1/channels").length === before);
+  await page.evaluate(() => window.loadAgain());
+  check("sign-out before a read that waits: the sign-in page is there", await until(() => $("#login").isVisible()));
+});
+site.change = (path, body) => body;
+
+// The side bar: two small +, and the channels and the bots each scrolling by themselves under headings that stay.
+const HEADS = ["channels-fold", "new-open", "bots-fold", "add-open"];
+// What is where in the side bar; null for what is not there.
+const sideNow = (page) => page.evaluate((heads) => {
+  const get = (id) => document.getElementById(id), rect = (n) => n && n.getBoundingClientRect().toJSON(), bar = rect(get("sidebar")), side = get("side-scroll");
+  const hits = (n, r) => n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  const inside = (r, o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+  const box = (id) => {
+    const n = get(`${id}-rows`), rows = [...get(id).children], last = rows.at(-1), r = rect(n);
+    return n && { ...r, top0: n.scrollTop, high: n.scrollHeight, room: n.clientHeight, over: getComputedStyle(n).overflowY, content: get(id).offsetHeight,
+      all: rows.every((li) => inside(rect(li), r)), last: !!last && inside(rect(last), r) && hits(last, rect(last)), lastBottom: rect(last)?.bottom };
+  };
+  return { channels: box("channels"), bots: box("bots"), side: { ...rect(side), high: side.scrollHeight, room: side.clientHeight },
+    heads: heads.map((id) => { const n = get(id), r = rect(n); return { id, x: r?.x, y: r?.y, top: r?.top, bottom: r?.bottom, shown: !!n && inside(r, bar) && r.bottom <= innerHeight && hits(n, r) }; }) };
+}, HEADS);
+// Turns the wheel over one of the two lists, to its end. Where there is no wheel, sets where it is scrolled to.
+async function toEnd(page, id) {
+  const at = await page.evaluate((id) => { const r = (document.getElementById(`${id}-rows`) ?? document.getElementById("side-scroll")).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
+  try { await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, 20000); }
+  catch { await page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); if (n && /auto|scroll/.test(getComputedStyle(n).overflowY)) n.scrollTop = n.scrollHeight; }, id); }
+  await until(() => page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); return n && n.scrollTop + n.clientHeight >= n.scrollHeight - 1; }, id), 2000);
+}
+async function sideBar(b, where) {
+  const { page, $, p } = b, phone = where === "phone";
+  const channel = p.tables.channels[0], bot = p.tables.agents[1];
+  const some = (n, of, make) => [...of, ...Array.from({ length: Math.max(0, n - of.length) }, (_, i) => make(i))];
+  const few = { channels: [...p.tables.channels], agents: [...p.tables.agents] };
+  const many = { channels: some(40, few.channels, (i) => ({ ...channel, id: `c-${i}`, name: `area-${i}` })), agents: some(30, few.agents, (i) => ({ ...bot, id: `x${i}`, handle: `extra${i}`, display_name: `Extra ${i}` })) };
+  const show = async (channels, agents) => {
+    Object.assign(p.tables, { channels: [...channels], agents: [...agents] });
+    await enter(b);
+    await until(async () => await $("#channels li").count() === channels.length && await $("#bots li.bot").count() === agents.length);
+    if (!phone) return;
+    await $("#menu").click();
+    await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0 && getComputedStyle(n).visibility === "visible"));
+  };
+  const say = (what, ok, detail) => check(`side bar, ${where}: ${what}`, ok, detail);
+  const fitsAll = (s) => !!s && s.high <= s.room + 1 && s.all && s.height - s.content <= 20;
+  const still = (side) => side.high <= side.room + 1;
+
+  await show(few.channels, few.agents);
+  const plus = await page.evaluate(() => ["new-open", "add-open"].map((id) => {
+    const n = document.getElementById(id), r = n.getBoundingClientRect();
+    const text = [n, ...n.querySelectorAll("*")].filter((x) => [...x.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && x.offsetWidth > 2 && x.offsetHeight > 2 && parseFloat(getComputedStyle(x).fontSize) > 0);
+    return { id, wide: r.width, high: r.height, text: text.map((x) => x.textContent.trim()), label: n.getAttribute("aria-label"), title: n.title };
+  }));
+  say("each + looks 24 to 28 square", plus.every((x) => x.wide >= 23.5 && x.wide <= 28.5 && x.high >= 23.5 && x.high <= 28.5), plus);
+  say("each + shows no words, and has a name and a tooltip", plus.every((x) => !x.text.length && x.label && x.title), plus);
+  const pressed = (await reaches(page, "#side-scroll")).filter((x) => x.name === "#new-open" || x.name === "#add-open");
+  say("each + takes a press 44 by 44", pressed.length === 2 && pressed.every((x) => Math.min(x.wide, x.high) >= 43.5), pressed);
+  await page.evaluate(() => { document.getElementById("side-scroll").scrollTop = 0; });
+  let s = await sideNow(page);
+  const under = (s) => s.heads[2].top - (s.channels?.lastBottom ?? NaN);
+  say("little of both: neither scrolls, the bots come right under the channels", fitsAll(s.channels) && fitsAll(s.bots) && still(s.side) && under(s) >= -1 && under(s) <= 20, { under: under(s), ...s });
+
+  await show(many.channels, many.agents);
+  const seen = await page.evaluate(() => { const r = document.querySelector("#channels .active").getBoundingClientRect(), v = document.getElementById("channels-rows")?.getBoundingClientRect(); return { row: [r.top, r.bottom], view: v && [v.top, v.bottom], ok: !!v && r.top >= v.top - 1 && r.bottom <= v.bottom + 1 }; });
+  say("much of both: the open channel, the last of them, is in sight from the start", seen.ok, seen);
+  await page.evaluate(() => { const n = document.getElementById("channels-rows"); if (n) n.scrollTop = 0; });
+  s = await sideNow(page);
+  const { channels: c, bots: a } = s;
+  say("much of both: each list scrolls, the side bar does not", !!c && !!a && c.high > c.room && a.high > a.room && /auto|scroll/.test(c.over) && /auto|scroll/.test(a.over) && still(s.side), s);
+  say("much of both: the two are about as high", !!c && !!a && c.height >= 88 && Math.abs(c.height - a.height) <= 20, { channels: c?.height, bots: a?.height });
+  const stayed = (t) => t.heads.every((h, i) => h.shown && Math.abs(h.x - s.heads[i].x) < 1 && Math.abs(h.y - s.heads[i].y) < 1);
+  say("much of both: the headings and each + are in sight", s.heads.every((h) => h.shown), s.heads);
+  for (const [id, other] of [["channels", "bots"], ["bots", "channels"]]) {
+    const before = await sideNow(page);
+    await toEnd(page, id);
+    const t = await sideNow(page);
+    say(`scrolling the ${id} to the end shows the last one, and the ${other} stay where they were`, !!t[id] && t[id].top0 > 0 && t[id].last && t[other]?.top0 === before[other]?.top0, { before, after: t });
+    say(`scrolling the ${id} moves no heading and no +`, stayed(t), { before: s.heads, after: t.heads });
+  }
+
+  const kept = await page.evaluate(() => { const n = document.getElementById("bots-rows"); if (!n) return null; n.scrollTop = 150; return n.scrollTop; });
+  p.tables.agents.push({ ...bot, id: "fresh", handle: "fresh", display_name: "Fresh" });
+  for (const x of p.sockets) for (const { topic, ids } of x.joined) if (ids.agents) x.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.agents], data: { type: "INSERT", schema: "public", table: "agents", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id: "fresh" }, errors: null } } });
+  const drawn = await until(() => $("#bots li.bot", { hasText: "Fresh" }).count());
+  const now = await page.evaluate(() => document.getElementById("bots-rows")?.scrollTop ?? null);
+  say("drawn anew, the bots stay scrolled where they were", !!drawn && kept > 0 && Math.abs(now - kept) <= 1, { drawn, before: kept, after: now });
+
+  for (const [much, little, channels, agents] of [["channels", "bots", many.channels, few.agents], ["bots", "channels", few.channels, many.agents]]) {
+    await show(channels, agents);
+    const t = await sideNow(page), big = t[much], small = t[little];
+    say(`many ${much}, few ${little}: the few are all there, with no room left empty`, fitsAll(small) && still(t.side), t);
+    // Under the few channels, or under the box that the many channels fill.
+    const gap = t.heads[2].top - (much === "bots" ? t.channels?.lastBottom : t.channels?.bottom);
+    const left = t.side.bottom - (t.bots?.bottom ?? NaN);
+    say(`many ${much}, few ${little}: the many scroll and take the rest of the side bar`, !!big && big.high > big.room && gap >= -1 && gap <= 20 && left >= -1 && left <= 20 && t.heads.every((h) => h.shown), { gap, left, ...t });
+  }
+}
+await Promise.all([part("side bar, desktop", {}, (b) => sideBar(b, "desktop")), part("side bar, phone", PHONE, (b) => sideBar(b, "phone"))]);
+
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
   const { page, log } = b, hub = new URL(SUPABASE_URL).host;
@@ -992,9 +1471,9 @@ const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
-// All of one version, and one address for each, so that no module is loaded twice. app.js?v=9001 to 9003 are the newer pages of "app window".
+// All of one version, and one address for each, so that no module is loaded twice. app.js?v=9001 to 9004 are the newer pages of "app window".
 const code = asked.filter((u) => /\.(m?js|css)$/.test(new URL(u, origin).pathname));
-const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=(81|900[0-3])$/.test(u)));
+const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=(81|900[0-4])$/.test(u)));
 check("every script and style was asked for from v81/, only app.js with a ?v=", code.length > 50 && !off.length, off.length ? off : `only ${code.length} requests`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);
