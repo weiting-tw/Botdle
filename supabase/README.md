@@ -58,6 +58,7 @@ project's migration history.
 | `20261225010100_workspace_invites` | Links to join someone else's workspace (`hub_workspace_invite_create`, `_list`, `_revoke`, `_look`, `_accept`), `hub_set_member_channels`, `hub_own_workspace`. Members are added through a link only; only an owner makes admins; only a bot's owner connects to it again (`bot_taken`). Apply it before deploying the `api` function |
 | `20261225010200_bot_audience` | `agents.audience`: a bot listens to its owner only (the default) or to all members, decided by who started the conversation (`private.message_starts`); `hub_set_bot_audience`, the reason `bot_audience`, `audience` in the channel roster. Apply it before deploying the `api` function |
 | `20261225090000_channel_archive` | Channels can be archived (read-only for people, nothing for bots, can be undone) and deleted: `channels.archived_at`, `archived_by`, `is_default`; `hub_archive_channel` for a workspace owner or admin and the channel's own admins, `hub_delete_channel` only for a workspace owner or admin, each in `audit_log`; reason `channel_archived`. The default channel and the last one that is not archived stay. Signed-in people can no longer delete the row directly. Edits the functions that post, dispatch, read and upload in place. Apply it before deploying the `api` function and the web page; `mcp` has only a clearer message for an archived channel. See "Archived and deleted channels" |
+| `20261225200000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
 
 ## Functions kept in full
 
@@ -304,6 +305,33 @@ search on the device; and a decision about MCP bots and webhooks, which get
 their text from the server. Messages from before stay readable to the server
 unless a client encrypts them again.
 
+## End-to-end encrypted channels
+
+Design: [docs/e2e-encryption.md](../docs/e2e-encryption.md); what is stored:
+[docs/e2e-format.md](../docs/e2e-format.md), section 5 says what the server checks. It
+can't read these channels or check a signature, so devices never rely on it.
+
+For now it is a trial for one account, with test content only (design, section 13, point 7).
+To let an account in, as the database owner:
+
+```sql
+insert into private.e2e_people (user_id) values ('<the account''s id>');
+```
+
+Taking the row away stops new keys, new channels and new rosters with that person. What is
+there stays readable for who has the key. A channel is 🔒 from the start or never.
+
+| Function | Who | What |
+|---|---|---|
+| `e2e_enabled()` | person | may this account use it |
+| `e2e_set_identity`, `e2e_add_backup`, `e2e_save_state` | person | own public keys, with a locked backup; another backup; the signed state |
+| `e2e_create_channel`, `e2e_grant` | person who manages it | the first and every next roster; members follow in the same transaction |
+| `e2e_add_history` | the same | an older key for a person in the roster, never for a bot |
+| `e2e_outdated` | who can read the channel | who holds the key but left, or has other keys now. The manager confirms; nothing changes by itself |
+| `hub_e2e_key`, `hub_e2e_grants` | service role | a bot's computer registers its keys, and reads the rosters |
+
+Errors start with a code (`e2e_stale_epoch: ...`) and never quote what was sent.
+
 ## Hub functions
 
 All `public.hub_*` functions are `SECURITY INVOKER` and executable only by
@@ -440,6 +468,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
+tests/e2e/.venv/bin/python tests/e2e/database.py    # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection. tests/e2e/run.sh makes .venv
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection

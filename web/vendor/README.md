@@ -13,7 +13,7 @@ changes until someone changes these files. `SHA256SUMS` lists every file and
 
 `hpke` is Hybrid Public Key Encryption (RFC 9180) on top of the browser's own Web
 Crypto. It has no dependencies. Only `web/e2e/e2e.js` uses it, to lock channel keys
-to a member, and no page loads that yet.
+to a member, and only an account that may use 🔒 channels loads that.
 
 `supabase.js` has other packages built into it: auth-js 2.69.1, functions-js
 2.4.4, node-fetch 2.6.15 (its browser entry), postgrest-js 1.19.4, realtime-js

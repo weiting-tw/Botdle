@@ -122,8 +122,8 @@ function answer(p, req) { // -> [status, body, headers]
   }
   if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
   let rows = (p.tables[table] ?? []).filter(kept);
-  const [by, way] = (url.searchParams.get("order") ?? "").split(".");
-  if (by) rows = rows.toSorted((a, b) => (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1));
+  const keys = (url.searchParams.get("order") ?? "").split(",").filter(Boolean).map((k) => k.split("."));
+  if (keys.length) rows = rows.toSorted((a, b) => { for (const [by, way] of keys) if (a[by] !== b[by]) return (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1); return 0; });
   return [200, rows];
 }
 // A new or changed row in messages: the live connection says so, as Supabase does.
@@ -914,6 +914,50 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   p.rpc.search_messages = []; await $("#search-here").click(); await $("#search-text").fill("沒有這個"); await $("#search-none button").waitFor();
   await fits(b, "searching, with none", "#search-sheet", "#search-none button");
 })]);
+// The sign-in page is one column: the form, what is written under it and the language picker.
+const column = async ({ page }, what) => {
+  const got = await page.evaluate(() => {
+    const $ = (s) => document.querySelector(s), edges = (s) => { const r = $(s).getBoundingClientRect(); return { left: +r.left.toFixed(1), right: +r.right.toFixed(1), width: +r.width.toFixed(1), height: +r.height.toFixed(1) }; };
+    const form = edges("#login-form"), middle = (form.left + form.right) / 2;
+    // Each line as it is drawn: the words themselves and an icon beside them, not the box they are in.
+    const lines = (n) => {
+      const rects = [...n.querySelectorAll(".i")].flatMap((i) => [...i.getClientRects()]), walk = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (let t; (t = walk.nextNode());) if (t.data.trim()) { range.selectNodeContents(t); rects.push(...range.getClientRects()); }
+      const rows = [];
+      for (const r of rects.filter((x) => x.width).sort((a, b) => a.top + a.bottom - b.top - b.bottom)) {
+        const row = rows.at(-1), y = (r.top + r.bottom) / 2;
+        if (row && y < row.bottom) { row.left = Math.min(row.left, r.left); row.right = Math.max(row.right, r.right); row.bottom = Math.max(row.bottom, r.bottom); }
+        else rows.push({ left: r.left, right: r.right, bottom: r.bottom });
+      }
+      return rows.map((r) => ({ off: +((r.left + r.right) / 2 - middle).toFixed(1), left: +r.left.toFixed(1), right: +r.right.toFixed(1) }));
+    };
+    const under = ["#login-form .help", "#login-about", "#login-msg", "#login-card .install", "#login-paste .help"];
+    return { form, email: edges("#email"), picker: edges("#login-card .lang select"),
+      texts: under.map((s) => [s, [...document.querySelectorAll(s)].filter((n) => n.checkVisibility()).flatMap(lines)]),
+      sideways: [document.documentElement, $("#login")].map((n) => n.scrollWidth - n.clientWidth) };
+  });
+  const { form, email, picker } = got;
+  for (const [name, box] of [["the form", form], ["the email box", email]]) check(`${what}: the language picker is as wide as ${name}`, ["left", "right", "width"].every((k) => Math.abs(picker[k] - box[k]) <= 1), { picker, [name]: box });
+  for (const [s, lines] of got.texts) check(`${what}: ${s} is centred under the form`, lines.length && lines.every((l) => Math.abs(l.off) <= 2 && l.left >= form.left - 1 && l.right <= form.right + 1), { form, lines });
+  return got;
+};
+for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`login column, ${size}`, { ...options, signedIn: false, app: true }, async (b) => {
+  const { page, $ } = b;
+  await page.goto(home);
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg.ok-text").waitFor();
+  // No browser here offers to install, and the installed app never does: shown by hand to be measured.
+  await $("#login-card .install").evaluate((n) => { n.hidden = false; });
+  const got = await column(b, `login column, ${size}`);
+  if (size === "phone") {
+    check("login column, phone: nothing scrolls sideways", got.sideways.every((x) => x <= 0), got.sideways);
+    check("login column, phone: the language picker is 44 high", got.picker.height >= 44, got.picker);
+    return;
+  }
+  await $("#login-card select[data-lang]").selectOption("en");
+  await until(() => page.evaluate(() => document.documentElement.lang.startsWith("en")));
+  await column(b, "login column, desktop, English");
+});
+
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
   await b.page.goto(home); await b.$("#login").waitFor();
   await fits(b, "signing in", "#login", "#email", "#login-send", "#login-paste-go", "#login-about", "[data-lang]");
@@ -921,6 +965,15 @@ await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: t
 part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
   await b.page.goto(`${home}about/`); await b.$(".ab-foot a").waitFor();
   await fits(b, "what Botdle is", "body", ".ab-brand", ".ab-cta", ".ab-more", ".ab-foot a", "[data-lang]", "summary");
+}),
+part("the menu of the about page", { viewport: { width: 961, height: 800 }, signedIn: false }, async ({ page, $ }) => { // the narrowest that shows it
+  for (const lang of ["zh-Hant", "en"]) {
+    await page.goto(`${home}about/?lang=${lang}`); await $('.ab-top nav a[href="#privacy"]').waitFor();
+    const lines = await page.evaluate(() => [...document.querySelectorAll(".ab-top nav a, .ab-signin")].map((a) => { const r = document.createRange(); r.selectNodeContents(a); return r.getClientRects().length; }));
+    check(`about, ${lang}: each word of the menu is on one line and nothing is wider than the page`, lines.length === 5 && lines.every((n) => n === 1) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), lines.join(" "));
+  }
+  await page.setViewportSize({ width: 390, height: 780 });
+  check("about: a phone has no menu, and the part about privacy fits", await $(".ab-top nav").isHidden() && await $("#privacy").evaluate((n) => n.scrollWidth <= n.clientWidth && document.documentElement.scrollWidth <= innerWidth));
 }),
 part("touch, consent", PHONE, async (b) => {
   await b.page.goto(consent); await b.$("#details").waitFor();
@@ -940,6 +993,72 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
   await $("#guide .guide-head .icon-btn").click();
   check("phone: that they were closed goes with the account", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user")[0]?.postDataJSON().data?.guide === "off"));
 })]);
+
+// ---- buttons that are only a picture ----
+// Each says what it does to a screen reader and on hover, takes 44 by 44 with a mouse as with a finger, and takes
+// nothing of its neighbour. reaches() sees only what is on top, so the overlap is counted from each box and its ::before.
+const overlaps = (page, within, of) => page.evaluate(([pressed, within, of]) => {
+  const all = [...document.querySelector(within).querySelectorAll(pressed)].filter((n) => n.checkVisibility({ visibilityProperty: true }));
+  const area = (n) => {
+    const r = n.getBoundingClientRect(), s = getComputedStyle(n, "::before");
+    if (s.content === "none" || s.position !== "absolute" || getComputedStyle(n).position === "static") return r;
+    return { left: Math.min(r.left, r.left + parseFloat(s.left)), right: Math.max(r.right, r.right - parseFloat(s.right)), top: Math.min(r.top, r.top + parseFloat(s.top)), bottom: Math.max(r.bottom, r.bottom - parseFloat(s.bottom)) };
+  };
+  const name = (n) => n.id || `${n.className} "${(n.getAttribute("aria-label") ?? n.textContent).trim().slice(0, 20)}"`;
+  return all.filter((n) => n.matches(of)).flatMap((n) => all.filter((o) => o !== n && !n.contains(o) && !o.contains(n)).flatMap((o) => {
+    const a = area(n), b = area(o), wide = Math.min(a.right, b.right) - Math.max(a.left, b.left), high = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return wide > .5 && high > .5 ? [`${name(n)} and ${name(o)}: ${wide.toFixed(1)} x ${high.toFixed(1)}`] : [];
+  }));
+}, [PRESSED, within, of]);
+const speak = (page, code) => page.evaluate((code) => { const s = document.querySelector("[data-lang]"); s.value = code; s.dispatchEvent(new Event("change")); }, code);
+async function pictureButton({ page }, size, within, selector) {
+  const named = () => page.locator(`${within} ${selector}`).evaluateAll((all) => all.filter((n) => n.checkVisibility({ visibilityProperty: true })).map((n) => ({ label: n.getAttribute("aria-label"), title: n.title })));
+  const zh = await named(); await speak(page, "en"); const en = await named(); await speak(page, "zh-Hant");
+  check(`icons, ${size}: ${selector} has aria-label and title, in the language of the page`, zh.length && en.length === zh.length && zh.every((x, i) => x.label && x.title && en[i].label && en[i].title && en[i].label !== x.label && en[i].title !== x.title), { zh, en });
+  const found = (await reaches(page, within)).filter((x) => selector.startsWith("#") ? x.name === selector : `${x.name}.`.includes(`${selector}.`));
+  const small = found.filter((x) => Math.min(x.wide, x.high) < 43.5), over = await overlaps(page, within, selector);
+  check(`icons, ${size}: ${selector} takes 44 by 44, none of it a neighbour's`, found.length && !small.length && !over.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...over.map((x) => `\n  ${x}`)].join(""));
+}
+const iconButtons = (size, options) => part(`icon buttons, ${size}`, options, async (b) => {
+  const { page, $ } = b, phone = size === "phone", shut = (id) => $(`#${id} .sheet-close`).click(), side = async () => { if (phone && !await $("body.menu-open").count()) await $("#menu").click(); };
+  await onPhone(b);
+  await pictureButton(b, size, "#messages", ".react-btn");
+
+  // The way down has its words, on one line, and the row above the text box stays as low as it was.
+  await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
+  for (const [code, words] of [["zh-Hant", "回到最新訊息"], ["en", "Jump to latest"]]) {
+    await speak(page, code);
+    const got = await $("#to-latest").evaluate((n) => {
+      const text = n.querySelector("[data-i18n]"), chips = document.getElementById("mention-chips"), range = document.createRange(), r = n.getBoundingClientRect();
+      range.selectNodeContents(text);
+      chips.scrollLeft = 1e4; const moved = chips.scrollLeft; chips.scrollLeft = 0;
+      return { says: n.innerText.trim(), title: n.title, wide: text.getBoundingClientRect().width, lines: range.getClientRects().length, arrow: n.querySelector(".i-down").checkVisibility(), high: r.height, row: n.parentElement.offsetHeight,
+        beside: chips.getBoundingClientRect().right <= r.left, inside: r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, more: chips.scrollWidth > chips.clientWidth, moved };
+    });
+    check(`icons, ${size}: the way down says “${words}” beside its arrow, on one line, the row no higher than 50 and the page no wider`,
+      got.says === words && got.title === words && got.wide > 40 && got.lines === 1 && got.arrow && got.high >= 44 && got.row <= 50 && got.beside && got.inside && (!phone || (got.more && got.moved > 0)), got);
+    await shot(b, `latest-${size}-${code}`);
+  }
+  await speak(page, "zh-Hant");
+  await $("#to-latest").click();
+
+  await side(); await $("#add-open").click(); await $("#pick-mcp").click();
+  await pictureButton(b, size, "#add-sheet", "#add-back");
+  await shut("add-sheet");
+  if (await $("body.menu-open").count()) await $("#menu-close").click();
+  await $("#search-open").click();
+  await pictureButton(b, size, "#search-sheet", "#search-close");
+  await $("#search-close").click();
+  await $("#messages .photo").first().click(); await $("#viewer .stage img").waitFor();
+  await pictureButton(b, size, "#viewer", "#viewer-close");
+  await pictureButton(b, size, "#viewer", ".turn");
+  await $("#viewer-close").click();
+  if (!phone) await $("#menu-close").click(); // put away, so that the button that brings it back is there
+  await pictureButton(b, size, "#channel-head", "#menu");
+  await $("#menu").click();
+  await pictureButton(b, size, "#sidebar", "#menu-close");
+});
+await Promise.all([iconButtons("desktop", {}), iconButtons("phone", PHONE)]);
 
 // ---- light and dark ----
 // Every visible text and what is typed in a field, against what is really behind it: 4.5, or 3 when it is large (WCAG 1.4.3).
