@@ -64,6 +64,8 @@
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
 //     POST /api/owner/attachments        {channel_id, name, mime, size}  upload slot for a signed-in person
+//     POST /api/owner/attachments/uploaded  {paths}  files the person put in R2 are there; before the message is written
+//     POST /api/owner/icons/urls         {paths}  download URLs for bots' own pictures the person may see
 //     POST /api/owner/attachments/urls   {message_ids}  download URLs for messages the person can read
 //     POST /api/owner/members/:user_id/role    {workspace_id, role}  make a member admin or member
 //     POST /api/owner/members/:user_id/remove  {workspace_id}  remove a member, or leave
@@ -78,17 +80,23 @@
 //
 //   Internal (Authorization: Bearer <key in Vault>, called by pg_cron every hour)
 //     POST /api/internal/attachments/sweep   delete files over 24 h old that are on no message
+//     POST /api/internal/files/move          {to: r2|supabase}  copy files to the other place, see private.files_move()
+//   Links to files in R2, for bots (the signature in the link is the permission)
+//     GET, PUT /api/files/...
 //
 // Attachments: files go to the private Storage bucket `attachments` through
 // signed upload URLs; nothing reaches the bucket directly. SQL checks the
 // channel, type and size before a slot is given, and again (trigger on
 // messages) when a message names the file. Download URLs are signed here, only
-// for attachments read from messages the caller may read.
+// for attachments read from messages the caller may read. With the R2 settings
+// (functions/_shared/r2.ts) files are in Cloudflare R2; the rules are the same.
 //
 // All logic lives in SQL functions (public.hub_*) that only service_role can
 // execute. This function holds the service role key; it never leaves here.
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+import { r2 } from "../_shared/r2.ts";
+import { move } from "../_shared/move.ts";
 import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -134,6 +142,7 @@ function asUser(token: string) {
 
 const BUCKET = "attachments";
 const ICONS = "bot-icons";
+const API = `${SUPABASE_URL}/functions/v1/api`;
 const URL_TTL = 3600; // seconds a download URL works
 const UPLOAD_TTL = 7200; // Storage's fixed lifetime of a signed upload URL
 
@@ -183,7 +192,15 @@ async function rpc(fn: string, args: Record<string, unknown>, session?: string |
 }
 
 // A signed upload URL for a slot that SQL has checked.
-async function uploadSlot(slot: Record<string, any>) {
+async function uploadSlot(slot: Record<string, any>, forBot: boolean) {
+  const files = r2(rpc);
+  if (files?.newFiles) {
+    const { url, headers } = await files.slot(BUCKET, slot as any, UPLOAD_TTL, forBot ? API : undefined);
+    return {
+      path: slot.path, upload_url: url, method: "PUT", headers, expires_in: UPLOAD_TTL, max_size: slot.max_size,
+      attachment: { path: slot.path, name: slot.name, mime: slot.mime, size: slot.size },
+    };
+  }
   const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(slot.path);
   if (error || !data) {
     console.error("createSignedUploadUrl", error);
@@ -205,7 +222,7 @@ async function uploadSlot(slot: Record<string, any>) {
 // A bot's own picture, or null for the built-in face. Small enough to come with
 // the request; read here before anything is stored.
 async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: unknown) {
-  const store = admin.storage.from(ICONS);
+  const store = admin.storage.from(ICONS), files = r2(rpc);
   let path: string | null = null;
   if (image !== null) {
     let icon;
@@ -224,7 +241,9 @@ async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: un
     }
     path = await rpc("hub_icon_slot", { ...who, p_mime: icon.mime }) as string;
     // The name is never used again, so browsers may keep the file for a year.
-    const { error } = await store.upload(path, icon.bytes, { contentType: icon.mime, cacheControl: "31536000" });
+    const { error } = files?.newFiles
+      ? await files.store(ICONS, { path, name: "", mime: icon.mime, size: icon.bytes.length }, icon.bytes).then(() => ({ error: null }), (error) => ({ error }))
+      : await store.upload(path, icon.bytes, { contentType: icon.mime, cacheControl: "31536000" });
     if (error) {
       console.error("icon upload", error);
       throw new HttpError(500, "internal_error", "could not store the picture");
@@ -234,6 +253,7 @@ async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: un
   const drop = async (p: string) => {
     const { error } = await store.remove([p]);
     if (error) console.error("icon delete", error);
+    await files?.remove(ICONS, [p]).catch((e) => console.error("icon delete, R2", e));
   };
   let res;
   try {
@@ -297,21 +317,34 @@ function approvalRequest(b: Record<string, unknown>) {
   };
 }
 
+// Signed download URLs by path, from where each file is. Only for paths the caller may read.
+async function downloadUrls(bucket: string, paths: string[], forBot: boolean): Promise<Map<string, string>> {
+  const files = r2(rpc), urls = new Map<string, string>();
+  const here = await files?.urls(bucket, paths, URL_TTL).catch((e) => void console.error("links, R2", e));
+  for (const [p, u] of here ?? []) urls.set(p, forBot ? files!.viaHub(u, API) : u);
+  const rest = paths.filter((p) => !urls.has(p));
+  if (!rest.length) return urls;
+  const { data, error } = await admin.storage.from(bucket).createSignedUrls(rest, URL_TTL);
+  if (error) console.error("createSignedUrls", error);
+  for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) urls.set(d.path, d.signedUrl);
+  return urls;
+}
+
+// Before a message is written: SQL knows what is in R2 only from here.
+async function arrived(attachments: unknown): Promise<void> {
+  if (Array.isArray(attachments)) await r2(rpc)?.arrived(BUCKET, attachments.map((a) => a?.path));
+}
+
 // Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
 // place. Only call it with attachments read from messages the caller may read.
-async function signAttachments(lists: unknown[]): Promise<void> {
+async function signAttachments(lists: unknown[], forBot = true): Promise<void> {
   const items: any[] = [];
   for (const l of lists) {
     if (Array.isArray(l)) items.push(...l.filter((a) => a && typeof a.path === "string"));
   }
   if (!items.length) return;
   const paths = [...new Set(items.map((a) => a.path as string))];
-  const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, URL_TTL);
-  if (error) {
-    console.error("createSignedUrls", error);
-    return;
-  }
-  const urls = new Map((data ?? []).filter((d) => d.signedUrl && !d.error).map((d) => [d.path, d.signedUrl]));
+  const urls = await downloadUrls(BUCKET, paths, forBot);
   const expires = new Date(Date.now() + URL_TTL * 1000).toISOString();
   for (const a of items) {
     const u = urls.get(a.path);
@@ -403,6 +436,12 @@ async function route(req: Request): Promise<Response> {
 
   if (m === "GET" && (path === "/" || path === "/v1/health")) {
     return json({ ok: true, service: "botdle-hub", version: "mvp-4" });
+  }
+
+  // ---- files in R2, for bots: the signature in the link is the permission ----
+  if (path.startsWith("/files/")) {
+    const res = await r2(rpc)?.relay(req, path.slice(6));
+    if (res) return res;
   }
 
   // ---- pairing (connector side, no credential yet) ----
@@ -499,6 +538,7 @@ async function route(req: Request): Promise<Response> {
       const due = dueAt(b.due_at);
       const goal = text(b, "goal"), doneWhen = text(b, "done_when");
       const isTask = due !== null || goal !== null || doneWhen !== null;
+      await arrived(b.attachments);
       if (isTask && b.type !== "task_request") {
         throw new HttpError(400, "bad_request", "due_at, goal and done_when are only for type task_request");
       }
@@ -550,7 +590,7 @@ async function route(req: Request): Promise<Response> {
         p_name: String(b.name ?? ""),
         p_mime: String(b.mime ?? ""),
         p_size: Number(b.size) || null,
-      })));
+      }), true));
     }
     if (m === "POST" && path === "/v1/sessions") {
       const b = await body(req);
@@ -577,7 +617,16 @@ async function route(req: Request): Promise<Response> {
       }
       deleted += data.length;
     }
+    const files = r2(rpc);
+    if (files) {
+      const orphans: { bucket: string; path: string }[] = await rpc("hub_file_orphans", { p_key: bearer(req) });
+      for (const bucket of [BUCKET, ICONS]) await files.remove(bucket, orphans.filter((o) => o.bucket === bucket).map((o) => o.path));
+      deleted += orphans.length;
+    }
     return json({ deleted });
+  }
+  if (m === "POST" && path === "/internal/files/move") {
+    return json(await move(admin, r2(rpc), rpc, bearer(req), (await body(req)).to));
   }
 
   // ---- owner routes ----
@@ -623,7 +672,23 @@ async function route(req: Request): Promise<Response> {
         p_size: Number(b.size) || null,
       });
       if (error) throw sqlError("attachment_slot_for_me", error);
-      return json(await uploadSlot(data));
+      return json(await uploadSlot(data, false));
+    }
+    if (path === "/owner/attachments/uploaded") {
+      // The page says so once a file is in R2, as it writes the message past this function.
+      const paths = (Array.isArray(b.paths) ? b.paths : []).map(String).slice(0, 10);
+      const ids = paths.map((p: string) => p.split("/")[1]).filter((x: string) => UUID.test(x));
+      const { data, error } = await asUser(bearer(req)).from("channels").select("id").in("id", ids);
+      if (error) throw sqlError("channels", error);
+      const mine = new Set((data ?? []).map((c: any) => c.id));
+      await r2(rpc)?.arrived(BUCKET, paths.filter((p: string) => mine.has(p.split("/")[1])));
+      return json({ ok: true });
+    }
+    if (path === "/owner/icons/urls") {
+      const paths = (Array.isArray(b.paths) ? b.paths : []).map(String).slice(0, 100);
+      const { data, error } = await asUser(bearer(req)).rpc("icon_files_for_me", { p_paths: paths });
+      if (error) throw sqlError("icon_files_for_me", error);
+      return json({ urls: Object.fromEntries(await downloadUrls(ICONS, data ?? [], false)), expires_in: URL_TTL });
     }
     if (path === "/owner/attachments/urls") {
       const ids = (Array.isArray(b.message_ids) ? b.message_ids : [])
@@ -639,7 +704,7 @@ async function route(req: Request): Promise<Response> {
           return (Array.isArray(row.attachments) ? row.attachments : [])
             .filter((a: any) => typeof a?.path === "string" && a.path.startsWith(prefix));
         });
-        await signAttachments(lists);
+        await signAttachments(lists, false);
         for (const l of lists) for (const a of l) if (a.url) urls[a.path] = a.url;
       }
       return json({ urls, expires_in: URL_TTL });
