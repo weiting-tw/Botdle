@@ -20,7 +20,7 @@ import time
 import uuid
 from pathlib import Path
 
-from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, results
+from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, join, results
 
 BOT = os.environ.get("BOTDLE_PY") or str(Path(__file__).resolve().parents[2] / "connector" / "botdle.py")
 
@@ -44,8 +44,6 @@ def main():
     outsider, _ = person("outsider")
     ws = call("POST", API + "/owner/bootstrap", {}, owner)[1]["workspace"]["id"]
     gen = rest("GET", f"channels?workspace_id=eq.{ws}&name=eq.general&select=id", None, owner)[1][0]["id"]
-    st, r = rest("POST", "workspace_members", {"workspace_id": ws, "user_id": member_id, "role": "member"}, owner)
-    assert st == 201, (st, r)
 
     def channel(name):
         st, r = rest("POST", "channels", {"workspace_id": ws, "name": name, "created_by": owner_id}, owner)
@@ -53,6 +51,7 @@ def main():
         return r[0]["id"]
 
     side = channel("side")
+    join(owner, ws, member, member_id)
 
     def code(handle, *channels):
         return call("POST", API + "/owner/connect", {"workspace_id": ws, "handle": handle, "channel_ids": [gen, *channels]}, owner)[1]["connect_code"]

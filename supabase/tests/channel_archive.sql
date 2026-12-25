@@ -123,6 +123,8 @@ begin
   select id into gen from public.channels where workspace_id = ws and name = 'general';
   insert into public.channels (workspace_id, name, created_by) values (ws, 'side', p) returning id into side;
   insert into public.channels (workspace_id, name, created_by, visibility) values (ws, 'secret', u, 'private') returning id into secret;
+  -- A member sees a public channel only when they are in it (20261225010000_channel_access).
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', q, 'post'), (ws, side, 'human', q, 'post');
   t_one := public.hub_pair_token(public.hub_connect_create(u, ws, 'one', 'One', array[gen, side], '[]')->>'connect_code')->>'token';
   t_two := public.hub_pair_token(public.hub_connect_create(v, ws, 'two', 'Two', array[gen, side], '[]')->>'connect_code')->>'token';
   select id into one from public.agents where workspace_id = ws and handle = 'one';
