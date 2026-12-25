@@ -136,7 +136,8 @@ def main():
                 ("body", "do $$ begin execute replace(pg_get_functiondef('public.hub_poll'::regproc), "
                          "'greatest(0, ', 'greatest(2, '); end $$;\n"),
                 ("volatility", f"alter function {signature} stable;\n"),
-                ("settings", f"alter function {signature} set statement_timeout = '5s';\n")):
+                ("settings", f"alter function {signature} set statement_timeout = '5s';\n"),
+                ("parallel safety and cost", f"alter function {signature} parallel safe cost 5;\n")):
             r = psql(other + sql)
             check(f"5. {what} changed by somebody else in between: refused", r.returncode != 0
                   and f"{poll} is not as it was" in r.stderr and "supabase/README.md" in r.stderr, r.stderr)
