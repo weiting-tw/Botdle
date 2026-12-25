@@ -357,7 +357,7 @@ check("Ctrl-K opens the panel, and closes it", press("k", { ctrlKey: true }, w.d
 open();
 check("before typing: channels, bots, common functions", titles() === "頻道,Bot,常用功能" && $("search-text").value === "", titles());
 check("4 channels, this one last and marked", texts("c").length === 4 && texts("c")[3].includes("general") && texts("c")[3].includes("目前頻道") && !texts("c").slice(0, 3).join().includes("目前"), texts("c").join("|"));
-check("bots: online, then busy, then offline, with their state in words", rows("b").map((r) => r.id).join() === "hit-b-a4,hit-b-a2,hit-b-a3,hit-b-a1" && ["在線", "忙碌中", "還沒連上", "離線"].every((s, i) => texts("b")[i].includes(s)) && rows("b").every((r) => r.querySelector(".face")), texts("b").join("|"));
+check("bots: online, then busy, then offline, with their state in words", rows("b").map((r) => r.id).join() === "hit-b-a4,hit-b-a2,hit-b-a3,hit-b-a1" && ["在線", "忙碌中", "還沒連上", "睡著了"].every((s, i) => texts("b")[i].includes(s)) && rows("b").every((r) => r.querySelector(".face")), texts("b").join("|"));
 const parts = (r) => [...r.children].slice(2).map((x) => x.textContent).join("|");
 check("a bot of this channel: what pressing the row does; its page has a button of its own", parts(rows("b")[1]) === "在訊息裡叫它" && rows("b")[1].parentElement.querySelector("button.hit-view")?.textContent === "查看", parts(rows("b")[1]));
 check("a bot that is elsewhere: that it is, and apart from it what pressing does", parts(rows("b")[0]) === "不在這個頻道|查看" && !rows("b")[0].closest(".hit-pair"), parts(rows("b")[0]));
@@ -366,10 +366,10 @@ check("the keys are shown when there is something to choose", hint() === "↑ �
 check("nothing is marked before typing", !$("search-list").querySelector("mark"));
 check("no signing out or language among the common functions", texts("f").length === 3 && !/登出|語言/.test(texts("f").join()), texts("f").join());
 $("new-open").hidden = true; await find("");
-check("a function whose button this person does not have is not offered", texts("f").length === 2 && !texts("f").join().includes("建立頻道"), texts("f").join()); $("new-open").hidden = false;
+check("a function whose button this person does not have is not offered", texts("f").length === 2 && !texts("f").join().includes("新增頻道"), texts("f").join()); $("new-open").hidden = false;
 type("search-text", "登出");
 check("found at once, without waiting for messages", texts("f").join() === "登出這台裝置" && titles() === "功能,訊息", titles());
-for (const [q, want] of [["sign out", "登出這台裝置"], ["logout", "登出這台裝置"], ["語言", "切換語言：English"], ["language", "切換語言：English"], ["設定", "頻道設定 #general"], ["settings", "頻道設定 #general"], ["新增 bot", "新增 bot"], ["create channel", "建立頻道"]]) {
+for (const [q, want] of [["sign out", "登出這台裝置"], ["logout", "登出這台裝置"], ["語言", "切換語言：English"], ["language", "切換語言：English"], ["設定", "頻道設定 #general"], ["settings", "頻道設定 #general"], ["新增 bot", "新增 bot"], ["create channel", "新增頻道"], ["建立頻道", "新增頻道"]]) {
   type("search-text", q); check(`"${q}" finds ${want}`, texts("f").includes(want), texts("f").join());
 }
 type("search-text", "nguage"); check("not in the middle of an English word", !rows("f").length, texts("f").join());
