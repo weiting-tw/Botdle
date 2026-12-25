@@ -451,6 +451,22 @@ begin
   perform pg_temp.want('... and its result, of a request about a message, does not make a member nameable', pg_temp.ask_on(t_asks, ev_id, p), '22023');
   update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
 
+  -- While it works for a member it asks without saying so, answers the member, and goes on with the decision.
+  m := pg_temp.say(ws, gen, v, '@asks delete the logs');
+  a := pg_temp.ask(t_asks, gen, 'Delete the logs');
+  perform public.hub_decide_approval(u, (a->>'approval_id')::uuid, 'approved', null);
+  update public.delivery_events set state = 'replied' where agent_id = asks and message_id = m;
+  select d.id into ev_id from public.delivery_events d where d.agent_id = asks and d.message_id = pg_temp.result_of(a);
+  perform pg_temp.want('a request that says nothing of the message it is about: set-up', (select concat_ws(' ', count(*), bool_and(id = ev_id), bool_and(private.started_by(message_id) is null))
+    from public.delivery_events where agent_id = asks and state not in ('replied', 'failed')), '1 t t');
+  perform pg_temp.want('... the member cannot be named on the decision, once the member''s message is answered', pg_temp.ask_on(t_asks, ev_id, v), '22023');
+  perform pg_temp.want('... nor leaving out which message it is on', pg_temp.outcome(
+    format('select public.hub_request_approval(%L, null, %L, null, ''x'', array[%L]::uuid[], null, null)', t_asks, gen, v)), '22023');
+  perform pg_temp.want('... nor any other member', pg_temp.ask_on(t_asks, ev_id, p), '22023');
+  perform pg_temp.want('... without names it may ask', pg_temp.outcome(
+    format('select public.hub_request_approval(%L, null, null, %s, ''x'', null, null, null)', t_asks, ev_id)), 'ok');
+
+  update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
   a := pg_temp.ask(t_asks, gen, 'The first step');
   perform public.hub_decide_approval(u, (a->>'approval_id')::uuid, 'approved', null);
   select d.id into ev_id from public.delivery_events d where d.agent_id = asks and d.message_id = pg_temp.result_of(a);
