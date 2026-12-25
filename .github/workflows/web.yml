@@ -30,6 +30,7 @@ jobs:
       - run: .github/run-tests.sh node web/tests/*.test.mjs
         env:
           SHARD: ${{ matrix.shard }}
+          JOBS: 2 # the runner has 4 processors
           EXPECT_FAIL: ${{ inputs.expect_fail }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
   browser:
