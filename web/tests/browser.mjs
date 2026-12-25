@@ -813,10 +813,28 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain .fail button", ".chain .cmd button", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
+  // What holds a bot up is one line, until a tap or the keyboard opens it.
+  const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
+  const told = async () => (await page.context().newCDPSession(page).then((c) => c.send("Accessibility.getFullAXTree"))).nodes.find((n) => n.name?.value?.includes("沒在線上") && n.properties.some((x) => x.name === "expanded"))?.properties.find((x) => x.name === "expanded").value.value;
+  const chromium = page.context().browser().browserType().name() === "chromium";
+  // A long reason may take two lines, by the width of the letters: what counts is that the line is all there is.
+  const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
+  check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
+  if (chromium) check("touch: a screen reader hears that it is collapsed", await told() === false, await told());
+  const arrow = () => first.locator("summary").evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
+  // At the lower edge, where it would open out of sight.
+  await first.evaluate((n) => { const box = document.getElementById("messages"); box.scrollTop += n.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4; });
+  await first.locator("summary").tap();
+  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("botdle run --profile") && await inner.locator(".cmd button").isVisible() && await arrow() !== down, await inner.innerText());
+  const over = () => inner.evaluate((n) => n.getBoundingClientRect().bottom - document.getElementById("messages").getBoundingClientRect().bottom);
+  check("touch: and what opened is in sight", await until(async () => await over() <= 1, 2000), await over());
+  if (chromium) check("touch: a screen reader hears that it is expanded", await told() === true, await told());
+  await first.locator("summary").focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
+  await page.keyboard.press("Space"); check("touch: the keyboard closes and opens it", shut && await inner.isVisible());
   await open($(".chain details")); await open($(".card details"));
-  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".quote-go", ".fold-btn[aria-expanded=true]");
+  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
   await fits(b, "the way down", "#composer-top", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment

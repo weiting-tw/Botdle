@@ -315,8 +315,8 @@ You need Python 3.9+ and this repository on the machine.
    已回覆.
 
 5. **Try the failure paths.** Stop the connector (Ctrl+C) and send another
-   `@echo-bot` message: the chain stops at 已派送 and says the connector is
-   offline. Start it again and the message is answered once. Press **撤銷** next
+   `@echo-bot` message: the line under it says 沒在線上，上線後會自動收到,
+   and opens to the command that starts it. Start it again and the message is answered once. Press **撤銷** next
    to the connector: the waiting messages turn into 失敗（revoked）and the
    connector exits, saying its credential was revoked.
 
@@ -739,7 +739,7 @@ node mention-picker.test.mjs                                    # 65 checks: the
 node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
-node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
+node live.test.mjs                                              # 64 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 29 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member

@@ -941,7 +941,9 @@ async function several(b) {
   const rest = async () => (await again.locator(".chain > details.all > summary").allInnerTexts()).join("|").trim();
   check(`${say}: the line counts only the two`, await until(async () => await rest() === "查看 2 個 bot 狀態：2 已回覆", 15000), await rest());
   const why = async () => (await failed.filter({ visible: true }).allInnerTexts()).join("|");
-  check(`${say}: the one that failed is listed by itself, with its reason`, await until(async () => { const t = await why(); return await failed.count() === 1 && t.includes("@bob") && t.includes("失敗：bot 回報失敗") && t.includes("看 bot 那邊的日誌"); }, 15000), [await why(), await again.innerText()]);
+  check(`${say}: the one that failed is listed by itself, with its reason`, await until(async () => { const t = await why(); return await failed.count() === 1 && t.includes("@bob") && t.includes("失敗：bot 回報失敗") && !t.includes("看 bot 那邊的日誌"); }, 15000), [await why(), await again.innerText()]);
+  await tap("the line of the one that failed", failed.locator("summary"));
+  check(`${say}: opening it says what to do`, await until(async () => (await why()).includes("看 bot 那邊的日誌"), 5000), await why());
   await walk.fits("at the end", $("#send-btn"));
 }
 

@@ -266,15 +266,16 @@ function health(c) {
 const everyText = (secs) => howLong(secs, "every.");
 const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
-// What the owner should do about a connector, in one sentence, or null.
+// What the owner should do about a connector, in one sentence, or null. wait: how the
+// one line under a message says it.
 function fixFor(c, handle) {
   const h = health(c);
-  if (h.overdue) return { text: t("fix.overdue", { ago: lastSeen(c) }), cmd: null };
-  if (h.offline && isHosted(c)) return { text: t("fix.hosted"), cmd: null };
-  if (h.notStarted && !isProgram(c)) return { text: t("fix.idle.visitor"), cmd: null };
-  if (h.notStarted) return { text: t("fix.idle"), cmd: runCmd(handle) };
-  if (h.offline) return { text: t("fix.offline"), cmd: runCmd(handle) };
-  if (h.authFailed) return { text: t("fix.auth"), cmd: null };
+  if (h.overdue) return { wait: "chain.wait.overdue", text: t("fix.overdue", { ago: lastSeen(c) }), cmd: null };
+  if (h.offline && isHosted(c)) return { wait: "chain.wait.hosted", text: t("fix.hosted"), cmd: null };
+  if (h.notStarted && !isProgram(c)) return { wait: "chain.wait.idle", text: t("fix.idle.visitor"), cmd: null };
+  if (h.notStarted) return { wait: "chain.wait.idle", text: t("fix.idle"), cmd: runCmd(handle) };
+  if (h.offline) return { wait: "chain.wait.offline", text: t("fix.offline"), cmd: runCmd(handle) };
+  if (h.authFailed) return { wait: "chain.wait.auth", text: t("fix.auth"), cmd: null };
   return null;
 }
 const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
@@ -288,8 +289,8 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
 const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
-// One line per @mentioned bot: where the message is now, and what to do if
-// it is stuck. Tapping the line shows every step with its time.
+// One line per @mentioned bot: where the message is now, and if it is stuck or has
+// failed, why. Tapping the line shows what to do about it, and every step with its time.
 function chainFor(msg) {
   const entries = S.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id);
   if (!entries.length) return null;
@@ -343,11 +344,12 @@ function chainFor(msg) {
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
-        if (fix) cls = "now stuck";
-        hint = fix ? el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null, t("chain.stuck.after"))
-          : conn && isMcp(conn) ? t("chain.mcp", { ago: lastSeen(conn) })
-          : conn && isVisitor(conn) ? every ? t("chain.visits.gap", { ago: lastSeen(conn), every: howLong(every) }) : t("chain.visits", { ago: lastSeen(conn) })
-          : every ? t("chain.polls.every", { every: everyText(every) }) : t("chain.polls");
+        if (fix) {
+          cls = "now stuck"; summary = t(fix.wait);
+          hint = el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
+        } else if (conn && isMcp(conn)) { summary = t("chain.wait.mcp"); hint = t("chain.mcp", { ago: lastSeen(conn) }); }
+        else if (conn && isVisitor(conn)) { summary = t("chain.wait.visits"); hint = every ? t("chain.visits.gap", { ago: lastSeen(conn), every: howLong(every) }) : t("chain.visits", { ago: lastSeen(conn) }); }
+        else if (every) summary = t("chain.polls.every", { every: everyText(every) });
       }
     }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
@@ -355,22 +357,29 @@ function chainFor(msg) {
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t("step.read") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
-    const more = el("details", { class: "more", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
-      el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)), steps);
+    const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
+      const alone = `${key}|alone`; // open on a line of its own
+      if (!e.target.open) { S.openSteps.delete(key); S.openSteps.delete(alone); return; }
+      S.openSteps.add(key); if (!e.target.closest(".all")) S.openSteps.add(alone);
+    } },
+      el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)),
+      el("div", { class: "body" }, hint ? el("div", { class: "hint" }, hint) : null, steps));
     if (S.openSteps.has(key)) more.open = true;
     const stuck = cls === "fail" || cls === "now stuck";
     const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
       : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
-    bots.push({ stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more, hint ? el("div", { class: "hint" }, hint) : null) });
+    bots.push({ key, stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
-  // Several bots that are fine: one line for them, which opens theirs. What failed or is
-  // stuck says why and what to do, so it is never put away, nor counted among them.
+  // Several bots that are fine: one line for them, which opens theirs. One that failed or is
+  // stuck keeps a line of its own, which says why: it is never put away among them.
   const quiet = bots.filter((b) => !b.stuck);
   if (quiet.length < 2) return el("div", { class: "chain" }, bots.map((b) => b.line));
   const counts = new Map();
   for (const b of quiet) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
   const key = `${msg.id}|all`;
-  const all = el("details", { class: "all", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
+  // One that was open by itself is still in sight when it comes to be among them.
+  for (const b of quiet) if (S.openSteps.delete(`${b.key}|alone`)) S.openSteps.add(key);
+  const all = el("details", { class: "all", "data-key": key, ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, el("span", {}, t("chain.bots", { n: quiet.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
     el("div", { class: "chain" }, quiet.map((b) => b.line)));
   if (S.openSteps.has(key)) all.open = true;
@@ -2681,7 +2690,13 @@ function renderMessages() {
   // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
   const typing = document.activeElement?.dataset.why ? document.activeElement : null;
   const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
+  // So does the line under a message that the keyboard is on.
+  const line = document.activeElement?.closest?.(".chain summary")?.parentNode.dataset.key;
   putRows(ol, rows);
+  if (line && !document.activeElement?.closest?.(".chain summary")) {
+    const at = ol.querySelector(`[data-key="${line}"]`); // put away among the others, closed: the line for all of them
+    (at?.parentNode.closest("details.all:not([open])") ?? at)?.querySelector("summary").focus({ preventScroll: true });
+  }
   if (typing && document.activeElement !== typing) {
     const box = ol.querySelector(`[data-why="${typing.dataset.why}"]`);
     box?.focus({ preventScroll: true }); box?.setSelectionRange(...picked);
@@ -5621,7 +5636,12 @@ function scrolled() {
 }
 $("messages").addEventListener("scroll", scrolled);
 // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
-$("messages").addEventListener("click", (e) => { if (e.target.closest("summary")) atEnd = false; });
+$("messages").addEventListener("click", (e) => {
+  const line = e.target.closest("summary"); if (!line) return;
+  atEnd = false;
+  // Under the last message it would open out of sight. The click comes before it opens.
+  if (line.closest(".chain")) setTimeout(() => { if (line.isConnected && line.parentNode.open) line.parentNode.scrollIntoView?.({ block: "nearest" }); });
+});
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
 $("mention-chips").addEventListener("scroll", chipsEdge);

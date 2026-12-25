@@ -597,10 +597,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* Where a message is with each bot. */
 .chain { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.5; }
 .msg.me .chain { align-items: flex-end; }
-/* On the right, open or closed. The boxes for a bot that is stuck keep their own lines. */
-.msg.me .target:not(.stuck, .fail) { text-align: right; } .msg.me .target:not(.stuck, .fail) :is(summary, .steps) { justify-content: flex-end; }
+/* On the right, open or closed. What to do about a bot that is stuck reads from the left. */
+.msg.me .target { text-align: right; } .msg.me .target:not(.stuck, .fail) .steps, .msg.me .target summary { justify-content: flex-end; }
 .chain .target { max-width: 100%; }
-.chain summary { list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
+.chain summary { overflow-wrap: anywhere; list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
 .chain summary::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
 .chain details[open] > summary::after { transform: rotate(-90deg); }
@@ -613,8 +613,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
 .chain .step.fail { background: var(--bad-soft); color: var(--bad); }
 .chain .hint { color: var(--muted); padding: 0 4px; overflow-wrap: anywhere; }
-.chain .stuck, .chain .fail { width: min(560px, 100%); padding: 8px 12px 10px; border-radius: var(--r); background: var(--warn-soft); }
-.chain .fail { background: var(--bad-soft); }
+.chain :is(.stuck, .fail) .body { width: 560px; max-width: 100%; margin-top: 4px; padding: 8px 12px; border-radius: var(--r); background: var(--warn-soft); text-align: left; }
+.chain .fail .body { background: var(--bad-soft); }
 .chain .stuck summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
 .chain .hint .cmd { margin: 8px 0; }
