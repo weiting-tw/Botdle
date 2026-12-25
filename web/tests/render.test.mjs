@@ -505,7 +505,13 @@ const card = (id) => [...d.querySelectorAll("#messages .msg")][tables.messages.f
 const pills = (id) => [...card(id).querySelectorAll(".card-head .pill")].map((x) => x.textContent).join("|");
 const route = (id) => card(id).querySelector(".card-route").textContent;
 const redraw = async () => { d.querySelector("#channels li").click(); await wait(); };
-const html = () => [...d.querySelectorAll("#messages .msg")].map((x) => x.outerHTML);
+// Every row as it is drawn, but for the smile: a bot whose message has just come smiles for 2.2 seconds, in all of
+// its rows (pleased() in app.js). Whether that is over between two looks is up to how busy this computer is.
+const html = () => [...d.querySelectorAll("#messages .msg")].map((x) => {
+  const row = x.cloneNode(true);
+  for (const f of row.querySelectorAll(".face.glad")) f.classList.remove("glad");
+  return row.outerHTML;
+});
 await redraw();
 const plainBefore = html();
 const ask = (id, extra = {}) => ({ id: `id-${id}`, request_message_id: id, action_summary: `summary ${id}`, payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, approver_ids: [], expires_at: null, ...extra });
