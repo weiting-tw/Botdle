@@ -914,6 +914,50 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   p.rpc.search_messages = []; await $("#search-here").click(); await $("#search-text").fill("沒有這個"); await $("#search-none button").waitFor();
   await fits(b, "searching, with none", "#search-sheet", "#search-none button");
 })]);
+// The sign-in page is one column: the form, what is written under it and the language picker.
+const column = async ({ page }, what) => {
+  const got = await page.evaluate(() => {
+    const $ = (s) => document.querySelector(s), edges = (s) => { const r = $(s).getBoundingClientRect(); return { left: +r.left.toFixed(1), right: +r.right.toFixed(1), width: +r.width.toFixed(1), height: +r.height.toFixed(1) }; };
+    const form = edges("#login-form"), middle = (form.left + form.right) / 2;
+    // Each line as it is drawn: the words themselves and an icon beside them, not the box they are in.
+    const lines = (n) => {
+      const rects = [...n.querySelectorAll(".i")].flatMap((i) => [...i.getClientRects()]), walk = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (let t; (t = walk.nextNode());) if (t.data.trim()) { range.selectNodeContents(t); rects.push(...range.getClientRects()); }
+      const rows = [];
+      for (const r of rects.filter((x) => x.width).sort((a, b) => a.top + a.bottom - b.top - b.bottom)) {
+        const row = rows.at(-1), y = (r.top + r.bottom) / 2;
+        if (row && y < row.bottom) { row.left = Math.min(row.left, r.left); row.right = Math.max(row.right, r.right); row.bottom = Math.max(row.bottom, r.bottom); }
+        else rows.push({ left: r.left, right: r.right, bottom: r.bottom });
+      }
+      return rows.map((r) => ({ off: +((r.left + r.right) / 2 - middle).toFixed(1), left: +r.left.toFixed(1), right: +r.right.toFixed(1) }));
+    };
+    const under = ["#login-form .help", "#login-about", "#login-msg", "#login-card .install", "#login-paste .help"];
+    return { form, email: edges("#email"), picker: edges("#login-card .lang select"),
+      texts: under.map((s) => [s, [...document.querySelectorAll(s)].filter((n) => n.checkVisibility()).flatMap(lines)]),
+      sideways: [document.documentElement, $("#login")].map((n) => n.scrollWidth - n.clientWidth) };
+  });
+  const { form, email, picker } = got;
+  for (const [name, box] of [["the form", form], ["the email box", email]]) check(`${what}: the language picker is as wide as ${name}`, ["left", "right", "width"].every((k) => Math.abs(picker[k] - box[k]) <= 1), { picker, [name]: box });
+  for (const [s, lines] of got.texts) check(`${what}: ${s} is centred under the form`, lines.length && lines.every((l) => Math.abs(l.off) <= 2 && l.left >= form.left - 1 && l.right <= form.right + 1), { form, lines });
+  return got;
+};
+for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`login column, ${size}`, { ...options, signedIn: false, app: true }, async (b) => {
+  const { page, $ } = b;
+  await page.goto(home);
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg.ok-text").waitFor();
+  // No browser here offers to install, and the installed app never does: shown by hand to be measured.
+  await $("#login-card .install").evaluate((n) => { n.hidden = false; });
+  const got = await column(b, `login column, ${size}`);
+  if (size === "phone") {
+    check("login column, phone: nothing scrolls sideways", got.sideways.every((x) => x <= 0), got.sideways);
+    check("login column, phone: the language picker is 44 high", got.picker.height >= 44, got.picker);
+    return;
+  }
+  await $("#login-card select[data-lang]").selectOption("en");
+  await until(() => page.evaluate(() => document.documentElement.lang.startsWith("en")));
+  await column(b, "login column, desktop, English");
+});
+
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
   await b.page.goto(home); await b.$("#login").waitFor();
   await fits(b, "signing in", "#login", "#email", "#login-send", "#login-paste-go", "#login-about", "[data-lang]");
