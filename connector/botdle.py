@@ -110,8 +110,15 @@ LIGHT_INTERVAL = 60                 # an --interval this long is a choice for fe
 # ---------------------------------------------------------------------------
 def _chinese() -> bool:
     """Whether this computer speaks Chinese: its locale says so. On a Mac without one, as
-    in a launchd service, the first of its languages that is Chinese or English does."""
+    in a launchd service, the first of its languages that is Chinese or English does, and
+    on Windows, which sets none, the language of its own windows."""
     said = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "C"
+    if sys.platform == "win32" and said.split(".")[0] in ("C", "POSIX"):
+        try:
+            import ctypes
+            return ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x04      # LANG_CHINESE, any region
+        except (ImportError, AttributeError, OSError):
+            return False
     if sys.platform == "darwin" and said.split(".")[0] in ("C", "POSIX"):
         try:
             p = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], stdin=subprocess.DEVNULL,

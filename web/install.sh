@@ -42,6 +42,11 @@ case "${LOC%%.*}" in C|POSIX)
     tr -d ' "' | grep -E '^(zh|yue|cmn|en)([^a-z]|$)' | head -n 1; } 2>/dev/null)" ;;
 esac
 case "$SPEAKS" in zh*|yue*|cmn*) ZH=1 ;; *) ZH=0 ;; esac
+# What is started without a locale, by a service or cron, keeps the one that decided here.
+# LC_MESSAGES, as LANG would also change how the bot reads and writes text.
+KEEP=""; case "$LOC" in C|*[!A-Za-z0-9_.@-]*) ;; *) KEEP="$LOC" ;; esac
+SH_LOC=""; [ -z "$KEEP" ] || SH_LOC="
+[ -n \"\${LC_ALL:-}\${LC_MESSAGES:-}\${LANG:-}\" ] || export LC_MESSAGES=$KEEP"
 # Every text is given twice: English, then Chinese on a line of its own.
 pick() { if [ "$ZH" = 1 ] && [ $# -gt 1 ]; then shift; fi; printf '%s' "$1"; }
 say() { pick "$@"; echo; }
@@ -120,7 +125,7 @@ mv "$NEW" "$DIR/botdle.py"
 if [ -z "$CODE" ] && has_bot; then UPDATE=1; else UPDATE=0; fi
 if [ "$UPDATE" -eq 0 ] || [ ! -f "$BIN/botdle" ]; then
 cat > "$BIN/botdle" <<W
-#!/bin/sh
+#!/bin/sh$SH_LOC
 exec $(q "$PY") $(q "$DIR/botdle.py") "\$@"
 W
 chmod 755 "$BIN/botdle"
@@ -257,7 +262,7 @@ PROFILE="$(cat "$PF")"; rm -f "$PF"
 RUN="$DIR/run-$PROFILE.sh"
 cat > "$RUN" <<R
 #!/bin/sh
-# Started by the Botdle service for @$PROFILE. Edit the flags here, then restart.
+# Started by the Botdle service for @$PROFILE. Edit the flags here, then restart.$SH_LOC
 exec $(q "$PY") $(q "$DIR/botdle.py") run --profile $(q "$PROFILE") --service$RUNARGS
 R
 chmod 755 "$RUN"
@@ -274,14 +279,12 @@ fi
       "--autostart 需要指定怎麼跑 bot（--claude、--hermes、--echo 或 --command \"…\"）"
 
 LOGDIR="$HOME/.botdle/logs"; mkdir -p "$LOGDIR"
-# The service gets no locale from this shell: keep the one that decided the language.
-# LC_MESSAGES, as LANG would also change how the bot reads and writes text.
 PLIST_LOC=""; UNIT_LOC=""
-case "$LOC" in C|*[!A-Za-z0-9_.@-]*) ;; *)
-  PLIST_LOC="<key>LC_MESSAGES</key><string>$LOC</string>"
+if [ -n "$KEEP" ]; then
+  PLIST_LOC="<key>LC_MESSAGES</key><string>$KEEP</string>"
   UNIT_LOC="
-Environment=LC_MESSAGES=$LOC" ;;
-esac
+Environment=LC_MESSAGES=$KEEP"
+fi
 case "$(uname -s)" in
   Darwin)
     LABEL="dev.botdle.$PROFILE"

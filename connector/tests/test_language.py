@@ -78,6 +78,15 @@ CASES = [   # what is set, on which system, what `defaults` does, Chinese?
 ]
 
 
+WINDOWS = """import ctypes, sys, types
+sys.path.insert(0, sys.argv[1])
+import botdle
+if sys.argv[2] != "None":
+    ctypes.windll = types.SimpleNamespace(kernel32=types.SimpleNamespace(GetUserDefaultUILanguage=lambda: int(sys.argv[2])))
+sys.platform = "win32"
+print(botdle._chinese())"""
+
+
 def which_language():
     patched = ("import sys, runpy, urllib.request; sys.platform = {'Darwin': 'darwin', 'Linux': 'linux'}[sys.argv[1]]; bot = sys.argv[2]; "
                "sys.argv = [bot, 'pair', '--finish']; runpy.run_path(bot, run_name='__main__')")
@@ -95,6 +104,11 @@ def which_language():
             check(f"{what}: {name} -> {'Chinese' if chinese else 'English'} ({i})", out.strip() and bool(CJK.search(out)) == chinese, out)
             if system == "Linux" or defaults.startswith("exec"):
                 check(f"{what}: ... without asking `defaults` elsewhere than on a Mac, or waiting for it ({i})", not asked and took < 15, took)
+    # Windows sets no locale: the language of its windows (0x0404 zh-TW, 0x0804 zh-CN, 0x0C04 zh-HK, 0x0409 en-US, 0x0411 ja-JP).
+    for lang, said, chinese in ((0x0404, {}, True), (0x0804, {}, True), (0x0C04, {}, True), (0x0409, {}, False), (0x0411, {}, False),
+                                (0x0404, {"LANG": "en_US.UTF-8"}, False), (0x0409, {"LC_ALL": "zh_TW.UTF-8"}, True), (None, {}, False)):
+        out = run([sys.executable, "-c", WINDOWS, BOT.parent, str(lang)], env(TMP / "windows", **said)).strip()
+        check(f"botdle.py: {said or 'no locale'} on Windows in {lang and hex(lang)} -> {'Chinese' if chinese else 'English'}", out == str(chinese), out)
     # The plists of hermes-service.sh set LANG for UTF-8 only; older ones say nothing else.
     home = TMP / "xpc"
     stub(home / "stub", "uname", "echo Darwin")
@@ -358,6 +372,16 @@ def everything(tag, locale):
     yield "install.sh --autostart with no way to run", install(code(), "--autostart", **fresh)
     for system in ("Linux", "Darwin", "Plan9"):
         yield f"install.sh --autostart on {system}", install(code(), "--echo", "--autostart", OS_NAME=system, **fresh)
+    # As cron starts them, with no locale; one that is set still decides.
+    bare = {k: v for k, v in dict(e, **fresh).items() if k not in ("LC_ALL", "LC_MESSAGES", "LANG")}
+    st.revoked = True
+    for what, cmd in (("the botdle command", [home2 / ".local/bin/botdle", "pair", "--finish"]), ("the run script", ["sh", home2 / ".botdle" / "run-echo.sh"])):
+        said = run(cmd, bare)
+        check(f"[{tag}] {what} without a locale keeps the language", said.strip() and bool(CJK.search(said)) == locale.startswith("zh"), said)
+        other = "en_US.UTF-8" if locale.startswith("zh") else "zh_TW.UTF-8"
+        said = run(cmd, dict(bare, LANG=other))
+        check(f"[{tag}] {what}: a locale that is set decides", said.strip() and bool(CJK.search(said)) == other.startswith("zh"), said)
+    st.revoked = False
     unit = (home2 / ".config/systemd/user/botdle-echo.service").read_text()
     plist = plistlib.loads((home2 / "Library/LaunchAgents/dev.botdle.echo.plist").read_bytes())
     check(f"[{tag}] the systemd unit of --autostart keeps the language", f"\nEnvironment=LC_MESSAGES={locale}\n" in unit, unit)
