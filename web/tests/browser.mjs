@@ -815,8 +815,9 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
   const told = async () => (await page.context().newCDPSession(page).then((c) => c.send("Accessibility.getFullAXTree"))).nodes.find((n) => n.name?.value?.includes("沒在線上") && n.properties.some((x) => x.name === "expanded"))?.properties.find((x) => x.name === "expanded").value.value;
   const chromium = page.context().browser().browserType().name() === "chromium";
-  const high = async () => (await held.evaluateAll((all) => all.map((n) => n.getBoundingClientRect().height)));
-  check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every((h) => h <= 44) && !await held.locator(".body").filter({ visible: true }).count(), await high());
+  // A long reason may take two lines, by the width of the letters: what counts is that the line is all there is.
+  const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
+  check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
   if (chromium) check("touch: a screen reader hears that it is collapsed", await told() === false, await told());
   const arrow = () => first.locator("summary").evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
   // At the lower edge, where it would open out of sight.
