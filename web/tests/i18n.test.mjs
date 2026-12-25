@@ -76,6 +76,9 @@ for (const [d, want] of [[["zh-TW"], "zh-Hant"], [["zh-Hant-HK", "en"], "zh-Hant
   const got = await lang({ device: d });
   check(`a device in ${d.join(", ") || "no language"} gets ${want}`, got === want, got);
 }
+check("Cantonese and Mandarin under their own codes are Chinese too", await lang({ device: ["yue-Hant-HK", "en-HK"] }) === "zh-Hant" && await lang({ device: ["cmn-Hans-CN"] }) === "zh-Hant");
+const start = pages.map((f) => [f, read(f)]);
+check("no page says a language by itself, and none is drawn before i18n.js has picked it", start.every(([, s]) => /<html>/.test(s) && /<script type="module" blocking="render" src="[./]*i18n\.js"><\/script>[\s\S]*<\/head>/.test(s)), start.map(([f]) => f).join(" "));
 check("the choice made here comes before the device", await lang({ device: ["zh-TW"], store: { "botdle.lang": "en" } }) === "en");
 check("a choice this page no longer has is ignored", await lang({ device: ["zh-TW"], store: { "botdle.lang": "xx" } }) === "zh-Hant" && await lang({ device: ["zh-TW"], store: { "botdle.lang": "toString" } }) === "zh-Hant");
 check("?lang= in the address comes first and is not kept", await lang({ device: ["zh-TW"], store: { "botdle.lang": "zh-Hant" }, href: "https://example.com/?lang=en" }) === "en" && store["botdle.lang"] === "zh-Hant");
