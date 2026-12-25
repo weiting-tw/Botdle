@@ -195,7 +195,12 @@ begin
 end $$;
 select pg_temp.want('files that rounds are stopped at take turns, three times', pg_temp.stopped(10), '/1/2/3/1/2/3/1/2/3null');
 select pg_temp.want('then each is named', (select count(*)::text from private.files_problems where problem like 'the function was stopped 3 times%'), '3');
-delete from private.files where path in (pg_temp.at(1), pg_temp.at(2), pg_temp.at(3));
+delete from private.files where path in (pg_temp.at(2), pg_temp.at(3));
+update private.files set stopped = 2, moving_at = now() - interval '8 minutes' where path = pg_temp.at(1);
+select private.files_move('supabase') is null as started \gset
+select pg_temp.want('started anew, one is tried again before it is named', pg_temp.next(), '/1');
+select private.files_move(null) is null as ended \gset
+delete from private.files where path = pg_temp.at(1);
 
 -- Many files that can't be made ready, and one that can.
 delete from private.files_problems;
@@ -206,6 +211,13 @@ select pg_temp.want('no more than 100 bad ones in one call', pg_temp.next(), 'nu
 select pg_temp.want('which are on record', (select count(*)::text from private.files_problems), '100');
 select pg_temp.want('the next call goes on', pg_temp.next(), '/1');
 delete from private.files where path like '%/bad/%' or path = pg_temp.at(1);
+-- Of a workspace that is gone: one that has not come can still come for 2 hours.
+insert into private.files (bucket, path, mime, size, key_id, created_at, stored_at)
+select 'attachments', gen_random_uuid() || '/x/' || x.name, 'image/png', 100, pg_temp.v('k2')::uuid, now() - x.age, x.here
+from (values ('here', interval '1 minute', now()), ('comes', interval '2 hours 50 minutes', null), ('never', interval '3 hours 10 minutes', null)) x (name, age, here);
+select pg_temp.want('a deleted workspace: what has come goes, and what can''t come any more', (select string_agg(right(o->>'path', 5), ' ' order by o->>'path' like '%never')
+  from jsonb_array_elements(public.hub_file_orphans('files-r2-test')) o where o->>'path' like '%/x/%'), '/here never');
+delete from private.files where path like '%/x/%';
 delete from private.files_problems;
 
 -- To R2: a file with no size does not stop the others; a copy under another key is named as the one that is replaced.

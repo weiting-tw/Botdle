@@ -394,8 +394,10 @@ begin
           and not exists (select 1 from private.bot_icons i join public.agents a on a.id = i.agent_id
                           where i.path = f.path and a.deleted_at is null)
         end
-        -- Of a workspace that was deleted: at once.
-        or not exists (select 1 from public.workspaces w where w.id::text = split_part(f.path, '/', 1))
+        -- Of a workspace that was deleted: at once. One that has not come yet: when nothing can come any more. A link
+        -- to upload is good for 2 hours; without the row, a file that comes later would stay in R2 and nobody would know.
+        or (f.stored_at is not null or f.created_at < now() - interval '3 hours')
+          and not exists (select 1 from public.workspaces w where w.id::text = split_part(f.path, '/', 1))
       order by f.created_at
       limit 500
     ) o);
@@ -468,6 +470,7 @@ declare
   f private.files;
   here boolean;
   bad integer := 0;
+  began timestamptz := clock_timestamp();
 begin
   if not exists (select 1 from vault.decrypted_secrets s
                  where s.name = 'botdle_attachment_sweep_key' and s.decrypted_secret = p_key) then
@@ -490,7 +493,7 @@ begin
     order by (select m.moving_at from private.files m where m.bucket = l.bucket and m.path = l.path) nulls first, l.created_at
     limit 1;
     -- Not too many bad ones at once: past the time limit of a call none of them would be on record.
-    if n.path is null or bad >= 100 then
+    if n.path is null or bad >= 100 or (bad > 0 and clock_timestamp() > began + interval '3 seconds') then
       return null;
     end if;
     begin
@@ -737,6 +740,7 @@ begin
     return 'stopped';
   end if;
   delete from private.files_problems;
+  update private.files set stopped = 0 where stopped > 0;
   perform cron.schedule('botdle-files-move', '* * * * *', format('select private.files_move_step(%L)', p_to));
   return format('%s files to move, a round every minute; see select * from private.files_report()',
     (select count(*) from private.files_left(p_to)));
@@ -802,7 +806,7 @@ grant execute on function public.icon_files_for_me(text[]) to authenticated;
 -- 7. Deleting an account (20261226010000_account_deletion)
 -- ---------------------------------------------------------------------------
 -- As before, but files in R2 are counted too. The hourly clean-up deletes those; files_waiting
--- says how many are left for it.
+-- says how many are left for it, and it is not done before that is 0.
 create or replace function public.hub_delete_account_look(p_email text default null, p_user_id uuid default null)
 returns jsonb
 language plpgsql
@@ -859,6 +863,7 @@ set search_path = ''
 as $$
 declare
   d private.account_deletions;
+  waiting bigint;
 begin
   select * into d from private.account_deletions x where x.user_id = p_user_id for update;
   if d.user_id is null then
@@ -868,10 +873,14 @@ begin
   elsif public.hub_delete_account_files(p_user_id) is not null then
     raise exception 'files_left: files of its workspaces are still there' using errcode = '55000';
   end if;
-  update private.account_deletions x set state = 'done', done_at = coalesce(x.done_at, now())
-   where x.user_id = p_user_id returning * into d;
-  return jsonb_build_object('user_id', d.user_id, 'state', d.state, 'done_at', d.done_at,
-    'files_waiting', (select count(*) from unnest(d.workspace_ids) w (id) join private.files f on f.path like w.id || '/%'
-                       where not exists (select 1 from public.workspaces x where x.id = w.id)));
+  delete from auth.audit_log_entries e
+   where e.payload->>'actor_id' = p_user_id::text or e.payload->'traits'->>'user_id' = p_user_id::text;
+  select count(*) into waiting from unnest(d.workspace_ids) w (id) join private.files f on f.path like w.id || '/%'
+   where not exists (select 1 from public.workspaces x where x.id = w.id);
+  if waiting = 0 then
+    update private.account_deletions x set state = 'done', done_at = coalesce(x.done_at, now())
+     where x.user_id = p_user_id returning * into d;
+  end if;
+  return jsonb_build_object('user_id', d.user_id, 'state', d.state, 'done_at', d.done_at, 'files_waiting', waiting);
 end;
 $$;

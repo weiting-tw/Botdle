@@ -92,11 +92,11 @@ def main():
     if a["exists"]:
         call("DELETE", "/auth/v1/admin/users/" + uid)
     done = rpc("hub_delete_account_done", p_user_id=uid)
-    waiting = done.get("files_waiting", 0)
-    if waiting:
+    if waiting := done.get("files_waiting", 0):
         print(f"Not finished: {waiting} files in R2 are left for the hourly clean-up. Run this in a few hours, it says when they are gone:\n"
               f"  python3 scripts/delete-account.py {uid} --delete")
-    print(f"{'' if waiting else 'Done. '}Write this down outside the database's backups: {uid} {done['done_at']}")
+        return 0
+    print(f"Done. Write this down outside the database's backups: {uid} {done['done_at']}")
     return 0
 
 

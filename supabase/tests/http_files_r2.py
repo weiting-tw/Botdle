@@ -513,12 +513,24 @@ def run(r2):
                                       "body": "mine", "attachments": [theirs["attachment"]]}, leaver)
     code, out = delete_account(leaver_id)
     check("before an account is deleted its files in R2 are counted", st == 201 and code == 0 and "1 files" in out and has(k2, theirs), (st, r, out))
+    _, late = slot(leaver, left_gen, "late.png", "image/png", len(PIC))
     code, out = delete_account(leaver_id, "--delete", "--workspace", left_ws)
-    check("the operator is told how many are left for the clean-up, not that it is done", code == 0 and "Not finished: 1 files in R2" in out and "Done." not in out, out)
+    check("the operator is told how many are left for the clean-up, not that it is done", code == 0 and "Not finished: 2 files in R2" in out and "Done." not in out, out)
+    code, out = delete_account(leaver_id)
+    check("and it is not on record as done", code == 0 and "deletion: running" in out, out)
     st, r = call("POST", API + "/internal/attachments/sweep", {}, key)
     check("the next clean-up deletes them, and no others", st == 200 and not has(k2, theirs) and noted(theirs) == "0" and has(k2, sent), (st, r))
+    # The link was made before, and is still good.
+    st, _ = put(late, PIC)[:2]
+    check("a file that comes after that clean-up is known", st == 200 and has(k2, late) and noted(late) == "1", st)
+    code, out = delete_account(leaver_id, "--delete")
+    check("and it is still not done", code == 0 and "Not finished: 1 files in R2" in out, out)
+    st, r = call("POST", API + "/internal/attachments/sweep", {}, key)
+    check("the clean-up after that deletes it", st == 200 and not has(k2, late) and noted(late) == "0", (st, r))
     code, out = delete_account(leaver_id, "--delete")
     check("then it is done", code == 0 and "Done." in out and "Not finished" not in out, out)
+    code, out = delete_account(leaver_id)
+    check("and on record", code == 0 and "deletion: done" in out, out)
 
     # ---- the way back ----
     check("files can't be moved back while new ones still go to R2", "file_key_stop" in fails("select private.files_move('supabase')"))

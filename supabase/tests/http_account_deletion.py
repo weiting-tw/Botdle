@@ -88,6 +88,7 @@ def main():
     _, owner, _ = person("owner")
     ws, gen = workspace(owner)
     email, ann, ann_id = person("ann")
+    gone = [email]
     own, own_gen = workspace(ann)
     join(owner, ws, ann, ann_id, "admin")
     own_bot, ws_bot = bot(ann, own, own_gen, "mine"), bot(ann, ws, gen, "guest")
@@ -121,6 +122,7 @@ def main():
 
     # Stops halfway: after the database's part, and after the account.
     email, ben, ben_id = person("ben")
+    gone.append(email)
     own, own_gen = workspace(ben)
     send_file(bot(ben, own, own_gen, "mine"), own_gen, "a.png")
     st, r = call("POST", BASE + "/rest/v1/rpc/hub_delete_account", {"p_user_id": ben_id, "p_workspaces": [own]}, SERVICE, headers={"apikey": SERVICE})
@@ -128,6 +130,7 @@ def main():
     code, out = run(email, "--delete")
     check("the script finishes it", code == 0 and not there(ben_id) and files(own) == 0, out)
     email, cat, cat_id = person("cat")
+    gone.append(email)
     st, r = call("POST", BASE + "/rest/v1/rpc/hub_delete_account", {"p_user_id": cat_id}, SERVICE, headers={"apikey": SERVICE})
     st2, r2 = call("DELETE", BASE + "/auth/v1/admin/users/" + cat_id, None, SERVICE, headers={"apikey": SERVICE})
     code, out = run(cat_id, "--delete")
@@ -135,13 +138,24 @@ def main():
 
     # Other people in the workspace.
     email, dan, dan_id = person("dan")
+    gone.append(email)
     shared, _ = workspace(dan)
-    _, eve, eve_id = person("eve")
+    eve_email, eve, eve_id = person("eve")
     join(dan, shared, eve, eve_id)
     code, out = run(email, "--delete", "--workspace", shared)
     check("other people in it: refused", code == 1 and "workspace_shared" in out and there(dan_id) and read(eve, "workspaces") == 1, out)
     code, out = run(email, "--delete", "--shared-workspace", shared)
     check("unless that is said", code == 0 and not there(dan_id) and there(eve_id), out)
+
+    # No table of any schema has the address of someone who is gone. Eve is still here: the search finds her.
+    def tables_with(address):
+        return sql(f"""select t from (select format('%I.%I', n.nspname, c.relname) t, (xpath('//n/text()',
+              query_to_xml(format('select count(*) as n from %I.%I x where strpos(lower(x::text), %L) > 0', n.nspname, c.relname, lower('{address}')), false, false, '')))[1]::text::bigint found
+            from pg_class c join pg_namespace n on n.oid = c.relnamespace
+            where c.relkind in ('r', 'm') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema') s where found > 0 order by t""").split()
+    check("the search finds an address", {"auth.users", "auth.audit_log_entries"} <= set(tables_with(eve_email)), tables_with(eve_email))
+    left = {a: tables_with(a) for a in gone}
+    check("no table has the addresses of the deleted", len(gone) == 4 and not any(left.values()), left)
 
     failed = [n for n, ok in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} passed")

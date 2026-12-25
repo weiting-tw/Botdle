@@ -67,7 +67,7 @@
 | **bot 圖示** | 上傳時 `api` 檢查圖片後加密存起來。頁面看到圖示路徑前面有 `r2/`，就向 `api` 要網址，抓一次後留在裝置上 | `icon_files_for_me`，和現在的 Storage 規則是同一個函式（`private.icon_readable`） |
 | **刪除** | 換圖示時馬上刪；附件跟著訊息或頻道刪除後，由定期清理刪 | 只有伺服器能刪 |
 | **刪除帳號** | [`delete-account.py`](account-deletion.md) 直接刪 Supabase Storage 裡的；R2 裡的交給定期清理，並寫出還有幾個在等 | service role key |
-| **定期清理** | 每小時一次，和現在同一個工作。24 小時內沒有掛在訊息上的附件、1 小時內沒有 bot 在用的圖示都會刪，R2 和 Supabase Storage 都清。工作區刪掉後，它在 R2 的檔案下一次就清，不等 24 小時 | Vault 裡的工作金鑰 |
+| **定期清理** | 每小時一次，和現在同一個工作。24 小時內沒有掛在訊息上的附件、1 小時內沒有 bot 在用的圖示都會刪，R2 和 Supabase Storage 都清。工作區刪掉後，它在 R2 的檔案下一次就清，不等 24 小時；檔案還沒到的等 3 小時，那時上傳網址已經過期，不會有檔案晚到而沒人知道 | Vault 裡的工作金鑰 |
 | **搜尋** | 只搜尋訊息文字，和檔案放哪裡無關 | 不變 |
 
 ## 5. 原本查 `storage.objects` 的地方改查什麼
@@ -220,7 +220,11 @@ SQL 都在 Supabase Dashboard → SQL Editor 執行。不要把金鑰寫進 SQL�
 2. `select private.files_move('supabase');`，等 `select * from private.files_report();` 的 `read from R2, encrypted` 變成 0。**檔案會以沒加密的樣子回到 Supabase Storage**，和今天一樣。
 3. 刪掉四個 `R2_` secrets。**步驟 2 做完之前不要刪，也不要刪 bucket 和加密金鑰。**
 
-R2 裡的密文會留著。確定不再用之後，把 bucket 刪掉。
+R2 裡的密文會留著。確定不再用之後：
+
+1. 先看 `select * from private.files_report();`，`read from R2, encrypted` 和 `only in R2` 都要是 0。
+2. 把 bucket 刪掉。
+3. 執行 `delete from private.files where read_from = 'supabase' or stored_at is null;`。這些紀錄說的是 R2 裡的副本，已經沒有了。不刪的話，刪除帳號會一直顯示沒完成。**bucket 還在時不要執行**，不然裡面的檔案沒有人會去刪。
 
 ## 10. 測過什麼
 

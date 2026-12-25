@@ -47,7 +47,7 @@ python3 scripts/delete-account.py someone@example.com --delete --workspace <工�
 
 中途停下來時，解決畫面上的問題，再跑同一個指令。如果顯示 `no such account`，表示帳號已經刪了，改用帳號編號跑一次。
 
-**顯示 `Not finished: … files in R2` 時還沒刪完。** 檔案放在 Cloudflare R2 時，由每小時的清理刪，每次最多 500 個。過幾小時照畫面上的指令再跑一次，看到 `Done.` 才算完成，再回信。數字一直不變，就是清理沒有在跑或 R2 的設定不見了，見 [files-r2.md](files-r2.md)。
+**顯示 `Not finished: … files in R2` 時還沒刪完。** 檔案放在 Cloudflare R2 時，由每小時的清理刪，每次最多 500 個；拿了上傳網址但檔案還沒到的，要等 3 小時。過幾小時照畫面上的指令再跑一次，看到 `Done.` 才算完成，再回信。數字一直不變，就是清理沒有在跑或 R2 的設定不見了，見 [files-r2.md](files-r2.md)。
 
 ## 4. 刪完之後
 
@@ -56,6 +56,8 @@ python3 scripts/delete-account.py someone@example.com --delete --workspace <工�
    - 他在別人工作區說過的話還在，但沒有姓名
    - 已經交給 bot 和 AI 服務的內容，Botdle 刪不到
    - 備份裡的副本會在備份到期時消失
+
+Supabase 後台的 Logs 是資料庫以外的另一份紀錄，指令刪不到。裡面有沒有 email、留多久，還沒確認。
 
 **從備份還原資料庫之後**，刪掉的帳號會回來。照記下的編號，每個再刪一次：
 
