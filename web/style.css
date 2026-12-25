@@ -859,7 +859,15 @@ label.duty-line { display: grid; gap: 6px; }
 /* The rows above the account line up with it: their icons under the faces, their words under the names. */
 #sidebar :is(#audit-open, .install, .side-tool) { gap: 12px; font-weight: 450; } #sidebar :is(#audit-open, .install, .side-tool) .i { margin: 0 9px; }
 #more-fold { flex: none; width: auto; margin: 4px 10px 0; } #sidebar #more-fold { color: var(--on-sidebar-muted); }
-#more { flex: none; display: flex; flex-direction: column; } /* a press anywhere in their rows */
+#more { flex: none; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; } /* a press anywhere in their rows */
+#more > * { flex: none; }
+/* Open, it gives way to the lists above: they keep 280px, the headings and a few rows, and what is under More scrolls,
+   down to one row and half of the next, which shows that there is more. Only then do the lists get less. */
+#more:has(> :not([hidden]) ~ :not([hidden])) { flex: 0 1000 auto; min-height: 72px; }
+#side-scroll:has(~ #more:not([hidden])) { flex-basis: 280px; container-type: size; }
+#side-scroll:has(~ #more:not([hidden])):has(ul:empty) { flex-basis: 200px; } /* one is folded */
+/* Two channels at least, but never so many that the heading of the bots (105px with the other one) is pushed out. */
+#side-scroll:has(~ #more:not([hidden])) #channels-rows:has(li:nth-child(3)) { min-height: clamp(44px, 100cqh - 105px, 96px); }
 #audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
 #audit-filter-box { margin: 8px 0; } #audit-filter-box > summary { min-height: 44px; padding: 10px 0; line-height: 24px; font-weight: 600; cursor: pointer; }
 #audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 12px; }
