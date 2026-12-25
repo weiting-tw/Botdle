@@ -1301,7 +1301,7 @@ function renderChannelHead() {
   const inBots = S.agents.filter((a) => inIds.has(a.id));
   const online = inBots.filter((a) => botHealth(a).online).length;
   $("channel-title").replaceChildren(...(ch ? hashName(ch) : []));
-  const bots = inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  const bots = isLocked(ch?.id) ? t("e2e.sub", { people: S.members.filter((m) => m.kind === "human").length, bots: inBots.length }) : inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
   $("channel-sub").textContent = !ch ? "" : S.shown !== ch.id ? "\u00a0" : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two

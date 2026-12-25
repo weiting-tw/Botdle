@@ -45,16 +45,16 @@ export const roomPages = {
         return m && el("p", { class: "warn-box" }, parts(`e2e.outdated.${reason === "left" ? "left" : "keys"}`, { who: this.nameOf(m) }));
       }),
       ...here.map((m) => this.member(id, m, manages && ready)),
-      manages && ready ? el("button", { type: "button", class: "small-btn", id: "e2e-add", onclick: () => this.openRoom(id, "add") }, t("e2e.add")) : null,
       manages ? null : el("p", { class: "help" }, t("e2e.in.managers")),
-      el("button", { type: "button", class: "small-btn", onclick: () => this.openRoom(id, "code_show") }, t("e2e.chcode.show")),
+      el("div", { class: "e2e-more" }, manages && ready ? el("button", { type: "button", class: "small-btn", id: "e2e-add", onclick: () => this.openRoom(id, "add") }, t("e2e.add")) : null,
+        el("button", { type: "button", class: "small-btn", onclick: () => this.openRoom(id, "code_show") }, t("e2e.chcode.show"))),
     ].filter(Boolean);
   },
   member(id, m, may) {
     const { el } = this, mine = m.id === this.user, name = this.nameOf(m);
     const what = m.kind === "bot" ? t("e2e.member.bot") : t(m.manage ? "e2e.member.manager" : "e2e.member.person");
     return el("div", { class: "member" }, this.faceOf(m),
-      el("div", { class: "bot-text" }, el("b", {}, mine ? t("e2e.member.me", { name }) : name), el("span", {}, what)),
+      el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, what)),
       may && !mine ? el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("e2e.remove.label", { who: name }), onclick: () => this.removeMember(id, m) }, t("members.remove")) : null);
   },
   // The server tells who left or has other keys. It is only said: a person decides.
@@ -109,7 +109,7 @@ export const roomPages = {
     const manage = bot ? null : el("input", { type: "checkbox" });
     const go = el("button", { type: "button", class: "primary wide", disabled: true }, t("e2e.compare.yes"));
     let digits = null;
-    numberOf(m).then((n) => { digits = number.textContent = n; go.disabled = false; }, (e) => { msg.textContent = this.friendly(e); });
+    numberOf(m).then((n) => { digits = n; this.drawNumber(number, n); go.disabled = false; }, (e) => { msg.textContent = this.friendly(e); });
     go.addEventListener("click", async () => {
       go.disabled = this.busy = true; msg.textContent = "";
       try {

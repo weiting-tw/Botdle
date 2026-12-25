@@ -68,7 +68,7 @@ class Secret {
   // ---- the pages of the window ----
   show(page, ...more) {
     this.page = page;
-    this.heading.textContent = page.startsWith("room_") ? `🔒 ${this.channelName(this.room)}` : t("e2e.title");
+    this.heading.replaceChildren(...(page.startsWith("room_") ? [this.el("span", { class: "i i-lock" }), ` ${this.channelName(this.room)}`] : [t("e2e.title")]));
     this.body.replaceChildren(...this[`page_${page}`](...more).filter(Boolean));
     this.body.scrollTop = 0;
   }
@@ -120,7 +120,7 @@ class Secret {
   }
   page_ready() {
     const { el } = this, number = el("code", { class: "e2e-number", translate: "no" });
-    this.vault.number().then((n) => { number.textContent = n; }, () => { number.textContent = "—"; });
+    this.vault.number().then((n) => this.drawNumber(number, n), () => { number.textContent = "—"; });
     return [el("p", {}, t("e2e.ready.lead")),
       el("h3", {}, t("e2e.number")), number, el("p", { class: "help" }, t("e2e.number.help")),
       this.protects(),
@@ -128,6 +128,7 @@ class Secret {
         el("button", { type: "button", class: "small-btn", onclick: () => this.show("check") }, t("e2e.check.go")),
         el("button", { type: "button", class: "small-btn", onclick: () => this.show("renew") }, t("e2e.renew.go")))];
   }
+  drawNumber(box, n) { box.replaceChildren(...n.split(" ").flatMap((five, i) => [i ? " " : "", this.el("span", {}, five)])); }
   page_check() {
     return [this.back(), this.el("p", {}, t("e2e.check.lead")),
       this.codeForm(t("e2e.code.enter"), t("e2e.check.yes"), (typed) => this.vault.tryCode(typed), () => { this.toast(t("e2e.check.ok")); this.show("ready"); })];
