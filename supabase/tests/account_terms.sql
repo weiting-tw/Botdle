@@ -292,6 +292,8 @@ begin
   update public.agents a set created_at = now() - t.n * interval '1 day' from unnest(ids) with ordinality t(i, n) where a.id = t.i;
   delete from public.agents where id = x.id;
   delete from private.plan_choices where user_id = u; delete from private.plan_told where user_id = u;   -- now() stands still
+  -- The five were made at the same moment, so chance picked the three that section 4 told about: they may read '@t5 @t4 @t3' too.
+  delete from public.messages where channel_id = gen and meta->>'event' = 'plan_choose_bots';
   insert into private.account_plans (user_id, plan_id, expires_at, source) values (u, 'pro', now() + interval '1 day', 'trial');
   r := pg_temp.st(u)->'choice';
   checks := checks + 1;
