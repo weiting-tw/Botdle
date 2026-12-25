@@ -271,7 +271,7 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
     await $("#attach-input").setInputFiles(pick("photo.png"));
     await $("#update-now").click();
     check("app window: a file can't come along, so the press says why instead", (await $("#toast").innerText()).includes("還沒送出") && !asked(9002));
-    await $("#attach-list button").first().click();
+    await $("#attach-list .x").click();
     await $("#update-now").click();
     check("app window: without one it loads the new version", await until(() => asked(9002)), site.seen);
     check("app window: with the text and the channel", await until(async () => await $("#body").inputValue() === "打到一半" && (await title()).includes("other")), await title());
