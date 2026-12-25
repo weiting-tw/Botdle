@@ -17,9 +17,9 @@ globalThis.window = w;
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const as = process.argv[2] ?? "all";
-if (as === "all") { // one page for each role, as each signs in anew
+if (as === "all") { // one page for each role, as each signs in anew, and one (an admin's) for when 🔒 kinds are listed
   const { spawnSync } = await import("child_process");
-  const codes = ["member", "admin"].map((r) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), r], { encoding: "utf8" })).map((r) => { process.stdout.write(r.stdout + r.stderr); return r; });
+  const codes = ["member", "admin", "locks"].map((r) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), r], { encoding: "utf8" })).map((r) => { process.stdout.write(r.stdout + r.stderr); return r; });
   const sum = codes.map((r) => /(\d+)\/(\d+) passed\s*$/.exec(r.stdout) ?? [0, 0, 1]);
   console.log(`${sum.reduce((n, m) => n + Number(m[1]), 0)}/${sum.reduce((n, m) => n + Number(m[2]), 0)} passed in all`);
   process.exit(codes.every((r) => r.status === 0) ? 0 : 1);
@@ -36,6 +36,7 @@ const asks = { target_type: "approval", target_id: "7c1e9a52-3f0b-4d8e-9b6a-2a51
 // One of each kind that the hub writes, with the detail it writes, and what the page has to say.
 const cases = [
   [entry("workspace.bootstrapped", { target_type: "workspace", target_id: WS }), "ann 建立了工作區"],
+  [entry("workspace.renamed", { target_type: "workspace", target_id: WS, detail: { from: "舊名", to: "新名" } }), "ann 把工作區名稱從「舊名」改成「新名」"],
   [entry("member.role_changed", { ...user(ME), detail: { from: "member", to: "admin" } }), "ann 把 你 從成員改成管理員"],
   [entry("member.removed", { ...user(GONE), detail: { left: false, role: "member", cancelled_codes: 0, revoked_connectors: 1, revoked_credentials: 0 } }), "ann 把 gone 移出工作區"],
   [entry("member.removed", { ...user(GONE), actor_user_id: GONE, detail: { left: true, role: "admin" } }), "gone 離開了工作區"],
@@ -79,14 +80,15 @@ const cases = [
   [entry("channel.brief_changed", { target_type: "channel", target_id: "ch1" }), "ann 改了 #general 的說明"],
 ];
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: ANN }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "scout"), agent("a2", "coder"), agent("a9", "old", { archived_at: "2026-12-01T00:00:00Z" })],
   connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], channel_members: [], messages: [],
-  workspace_members: [{ workspace_id: WS, user_id: ME, role: as }],
+  workspace_members: [{ workspace_id: WS, user_id: ME, role: as === "member" ? as : "admin" }],
   audit_log: [...cases.map(([e]) => e), entry("robot.dance", { workspace_id: "ws2" })], // the last is another workspace's
 };
 let people = [{ user_id: ME, name: "me", role: as }, { user_id: ANN, name: "ann", role: "owner" }, { user_id: GONE, name: "gone", role: null }];
-const asked = [], rpcs = []; let peopleError = null, logError = null, slow = 0, slowNames = 0;
+const asked = [], rpcs = []; let peopleError = null, logError = null, slow = 0, slowNames = 0, mayLock = false, slowLock = 0;
 const cmp = { eq: (a, b) => String(a) === b, lt: (a, b) => a < b, gte: (a, b) => a >= b };
 function from(t) {
   const tests = [], q = { log: [] }; let desc = false, max = Infinity;
@@ -116,7 +118,7 @@ function from(t) {
 }
 let authCb, sub;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { rpcs.push([fn, args]); if (fn === "audit_people") { const ms = slowNames; slowNames = 0; await wait(ms); } return fn !== "audit_people" ? { data: [], error: null } : peopleError ? { data: null, error: { message: peopleError } } : { data: structuredClone(people), error: null }; },
+  from, rpc: async (fn, args) => { rpcs.push([fn, args]); if (fn === "e2e_enabled") { await wait(slowLock); return { data: mayLock, error: null }; } if (fn === "audit_people") { const ms = slowNames; slowNames = 0; await wait(ms); } return fn !== "audit_people" ? { data: [], error: null } : peopleError ? { data: null, error: { message: peopleError } } : { data: structuredClone(people), error: null }; },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
   removeChannel: () => {},
@@ -145,6 +147,7 @@ const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" 
 const done = () => { console.log(`${results.filter(Boolean).length}/${results.length} passed`); process.exit(results.every(Boolean) ? 0 : 1); };
 const rows = () => [...d.querySelectorAll("#audit-list > li")];
 const says = () => rows().map((li) => li.querySelector(".audit-what")?.textContent);
+const title = () => $("audit-filter-title").textContent;
 const pick = async (id, value) => { $(id).value = value; $(id).dispatchEvent(new w.Event("change", { bubbles: true })); await wait(); };
 const open = async () => { $("audit-sheet").open = false; $("audit-open").click(); await wait(); };
 
@@ -170,6 +173,50 @@ if (as === "member") {
   check("who may not read it doesn't find it by searching either", !await find("稽核"));
   done();
 }
+if (as === "locks") {
+  const kinds = () => [...$("audit-kind").querySelectorAll("option")].map((o) => o.value), listed = () => kinds().some((k) => k.startsWith("e2e.")) && [...$("audit-kind").children].some((n) => /🔒/.test(n.label));
+  // Reads the channels again, as when the network is back.
+  const again = async () => { w.dispatchEvent(new w.Event("online")); await wait(500); };
+  const speak = async (code) => { const n = d.querySelector("[data-lang]"); n.value = code; n.dispatchEvent(new w.Event("change")); await wait(); };
+  const room = { id: "ch2", name: "vault", workspace_id: WS, hop_limit: 10, e2e: true };
+  // The 🔒 entry is older than the first page.
+  T.audit_log = [entry("robot.dance"), entry("e2e.rekeyed", { target_type: "channel", target_id: "ch-gone" }), ...Array.from({ length: 55 }, () => entry("member.role_changed", { ...user(GONE), detail: { from: "member", to: "admin" } }))];
+  await open();
+  check("not let into 🔒, and no 🔒 channel here: its kinds are not listed", !listed() && kinds().includes("channel.archived") && kinds().at(-1) === "other", kinds().join());
+  await pick("audit-kind", "other");
+  check("... and Other doesn't take them for unknown ones", says().length === 1 && says()[0].includes("robot.dance"), says().join(" | "));
+  await pick("audit-kind", "member.role_changed");
+  T.channels.push(room); await again();
+  check("a 🔒 channel in the workspace: listed, for who isn't let into 🔒 as well, and what was picked stays", listed() && $("audit-kind").value === "member.role_changed", `${$("audit-kind").value} ${kinds().join()}`);
+  T.channels[1] = { ...room, archived_at: "2026-12-20T00:00:00Z" }; await again();
+  check("also when it is archived", listed());
+  await pick("audit-kind", "e2e.bot_key"); await speak("en");
+  check("a 🔒 kind that is picked stays so in another language", listed() && $("audit-kind").value === "e2e.bot_key", $("audit-kind").value);
+  await speak("zh-Hant");
+  T.channels.pop(); await again();
+  check("the channel is gone: not listed, all is picked instead, and all is what shows", !listed() && $("audit-kind").value === "" && title() === "篩選" && rows().length === 50, `${$("audit-kind").value} ${title()} ${rows().length}`);
+  $("audit-more").click(); await wait();
+  check("further back is an entry about 🔒: it shows, and now the kinds are listed", rows().length === 57 && says().some((s) => s.includes("也換了鑰匙")) && listed(), `${rows().length} ${kinds().join()}`);
+  await pick("audit-kind", "e2e.rekeyed");
+  check("... and can be picked", says().length === 1 && $("audit-kind").value === "e2e.rekeyed", says().join(" | "));
+  await pick("audit-kind", "member.removed");
+  check("... and stay listed while something else is shown", !rows().length && listed());
+  // The next person in this tab. supabase-js tells of one sign-in twice, each time with an object of its own.
+  authCb("SIGNED_OUT", null); await wait();
+  T.audit_log = [entry("member.removed", { ...user(GONE), detail: {} })]; T.workspace_members.push({ workspace_id: WS, user_id: LOST, role: "admin" });
+  mayLock = true; slowLock = 900;
+  const lost = { access_token: "jwt", user: { id: LOST, email: "lost@example.com" } };
+  authCb("SIGNED_IN", lost); authCb("INITIAL_SESSION", structuredClone(lost)); await wait(); sub.status("SUBSCRIBED"); await wait(100);
+  await open(); await pick("audit-kind", "member.removed");
+  check("the next person: not listed for what the last one saw", !listed() && kinds().length > 1, kinds().join());
+  await wait(900);
+  check("let into 🔒, which the server says later: listed without opening it again, and what was picked stays", listed() && $("audit-kind").value === "member.removed", `${$("audit-kind").value} ${kinds().join()}`);
+  authCb("SIGNED_OUT", null); await wait(); mayLock = false; slowLock = 0;
+  authCb("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(); sub.status("SUBSCRIBED"); await wait(100);
+  await open();
+  check("... and not for who comes after them", !listed() && kinds().length > 1, kinds().join());
+  done();
+}
 const hit = await find("history");
 check("found by searching, also by a word of the other language", hit?.textContent.includes("稽核紀錄"), hit?.textContent);
 hit?.click(); await wait();
@@ -178,7 +225,6 @@ $("audit-sheet").open = false; asked.length = 0; rpcs.length = 0;
 
 // --- the filters fold away
 const box = () => $("audit-filter-box"), press = async () => { box().querySelector("summary")?.click(); await wait(20); };
-const title = () => $("audit-filter-title").textContent;
 phone = true; await open();
 check("on a phone the filters start folded", !box().open && box().contains(d.getElementById("audit-filters")) && title() === "篩選", title());
 phone = false; await open();
@@ -215,6 +261,8 @@ check("the heading says one filter is applied", title() === "篩選 · 已套用
 check("by kind", says().length === 2 && says().every((s) => s.includes("改成")), says().join(" | "));
 await pick("audit-kind", "other");
 check("kinds the page doesn't know can be picked too", says().length === 4 && says().every((s) => s.includes("做了")), says().join(" | "));
+await pick("audit-kind", "workspace.renamed");
+check("a workspace's rename can be picked by kind", says().join() === "ann 把工作區名稱從「舊名」改成「新名」", says().join(" | "));
 await pick("audit-kind", "");
 check("people to pick from, removed ones too", ["你", "ann", "gone"].every((n) => options("audit-person").some((o) => o.startsWith(n))), options("audit-person").join());
 await pick("audit-person", GONE);
