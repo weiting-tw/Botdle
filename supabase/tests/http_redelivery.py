@@ -1,7 +1,9 @@
 """End-to-end check over HTTP, on a local Supabase stack (`supabase start`), of
 early redelivery: an event whose answer got lost comes again to the same program
 after 3 seconds, also when a long poll that nobody listens to took it, and a second
-program with the same token does not get it.
+program with the same token does not get it. A program that sends its session id
+(X-Botdle-Session) also gets a lost first message again, over connector_sync and
+/v1/events, and another session with the same cursor never does.
 
     SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \\
         python3 supabase/tests/http_redelivery.py
@@ -14,6 +16,7 @@ import socket
 import sys
 import time
 import urllib.parse
+import uuid
 
 from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, results
 
@@ -41,13 +44,16 @@ def main():
     def say(body):
         rest("POST", "messages", {"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": me, "body": body})
 
-    def sync(tok, **more):
-        st, r = call("POST", BASE + "/rest/v1/rpc/connector_sync", {"p_token": tok, **more}, headers={"apikey": KEY})
+    def headers(sid):
+        return {"apikey": KEY, **({"X-Botdle-Session": sid} if sid else {})}
+
+    def sync(tok, sid=None, **more):
+        st, r = call("POST", BASE + "/rest/v1/rpc/connector_sync", {"p_token": tok, **more}, headers=headers(sid))
         assert st == 200, (st, r)
         return r
 
-    def events(tok, cursor=0, wait=0):
-        st, r = call("GET", f"{API}/v1/events?cursor={cursor}&wait={wait}", None, tok)
+    def events(tok, cursor=0, wait=0, sid=None):
+        st, r = call("GET", f"{API}/v1/events?cursor={cursor}&wait={wait}", None, tok, headers=headers(sid))
         assert st == 200, (st, r)
         return r
 
@@ -132,6 +138,54 @@ def main():
         time.sleep(0.5)
     took = time.time() - start
     check("what a dead long poll took comes within 8 s", got and got[0]["attempt"] == 2 and took <= 8, (took, got))
+
+    # (e) With a session, also the first message (cursor 0) comes again.
+    tok, sid = bot("redeliver-first"), str(uuid.uuid4())
+    sync(tok, sid, p_register={"version": "test/1"}, p_poll=False)
+    say("@redeliver-first A")
+    start = time.time()
+    first = sync(tok, sid, p_cursor=0)
+    assert bodies(first) == ["@redeliver-first A"], first
+    again = []
+    while not again and time.time() - start < 12:
+        time.sleep(1)
+        again = sync(tok, sid, p_cursor=0)["events"]
+    took = time.time() - start
+    check("connector_sync, same session: the first message comes again after 3 to 8 s",
+          again and again[0]["event_id"] == first["events"][0]["event_id"] and again[0]["attempt"] == 2 and 3 <= took <= 8,
+          (took, again))
+
+    # (f) The same over /v1/events: the Edge Function passes the header on.
+    tok, sid = bot("redeliver-first-http"), str(uuid.uuid4())
+    call("POST", API + "/v1/register", {"version": "test/1"}, tok, headers=headers(sid))
+    say("@redeliver-first-http A")
+    start = time.time()
+    first = events(tok, 0, 25, sid)
+    assert bodies(first) == ["@redeliver-first-http A"], first
+    again = events(tok, 0, 25, sid)["events"]
+    took = time.time() - start
+    check("/v1/events, same session: the first message comes again after 3 to 8 s",
+          again and again[0]["event_id"] == first["events"][0]["event_id"] and again[0]["attempt"] == 2 and 3 <= took <= 8,
+          (took, again))
+
+    # (g) Another session with the same cursor waits for the lease.
+    tok, one, two = bot("redeliver-sessions"), str(uuid.uuid4()), str(uuid.uuid4())
+    sync(tok, one, p_register={"version": "test/1"}, p_poll=False)
+    cur = received(tok, "redeliver-sessions", lambda c: sync(tok, one, p_cursor=c),
+                   lambda ids: sync(tok, one, p_ack=ids, p_poll=False))
+    say("@redeliver-sessions B")
+    first = sync(tok, one, p_cursor=cur)
+    assert bodies(first) == ["@redeliver-sessions B"], first
+    start, got = time.time(), []
+    while True:
+        got += sync(tok, two, p_cursor=cur)["events"]
+        if time.time() - start >= 10:
+            break
+        time.sleep(2)
+    check("another session never gets it", got == [], got)
+    again = sync(tok, one, p_cursor=cur)["events"]
+    check("the session it was handed to then gets it, attempt 2",
+          again and again[0]["event_id"] == first["events"][0]["event_id"] and again[0]["attempt"] == 2, again)
 
     bad = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(bad)}/{len(results)} passed")
