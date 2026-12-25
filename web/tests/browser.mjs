@@ -1225,6 +1225,27 @@ for (const table of ["channels", "messages", "message_state_log"]) {
     check(`sign-out during a read of ${table}: the sign-in page is there`, await until(() => $("#login").isVisible()));
   });
 }
+// A read waits a moment before it starts. One that was wanted just before signing out must not start after it.
+await part("sign-out before a read that waits", { answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
+  const { page, $ } = b;
+  await enter(b);
+  await page.evaluate(() => {
+    const real = window.setTimeout.bind(window);
+    window.waiting = [];
+    window.setTimeout = (f, ms, ...args) => ms === 150 ? window.waiting.push(f) : real(f, ms, ...args);
+    window.dispatchEvent(new Event("focus"));
+  });
+  check("sign-out before a read that waits: it waits", await until(() => page.evaluate(() => window.waiting.length)));
+  await $("#me").click();
+  await $("#signout").click();
+  check("sign-out before a read that waits: the page is about to be loaded again", await until(() => page.evaluate(() => !!window.loadAgain)));
+  const before = b.call("GET", "/rest/v1/channels").length;
+  await page.evaluate(() => { for (const f of window.waiting) f(); });
+  await page.waitForTimeout(300);
+  check("sign-out before a read that waits: nothing is read any more", b.call("GET", "/rest/v1/channels").length === before);
+  await page.evaluate(() => window.loadAgain());
+  check("sign-out before a read that waits: the sign-in page is there", await until(() => $("#login").isVisible()));
+});
 site.change = (path, body) => body;
 
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.

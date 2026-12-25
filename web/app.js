@@ -3531,6 +3531,7 @@ function refreshSoon(all = false) {
   if (!reading()) pendingRead.timer ??= setTimeout(readNow, 150);
 }
 async function readNow() {
+  if (!S.session) return; // signed out while it waited: the page is about to be loaded again
   const everything = pendingRead.all, startedAt = Date.now();
   Object.assign(pendingRead, { timer: null, startedAt, wanted: false, all: false });
   try {
