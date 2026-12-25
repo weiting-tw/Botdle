@@ -509,6 +509,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .acts > .reaction + .reply-btn { margin-left: 2px; } .msg:not(.me) > .acts > * { margin-top: 0; } .msg:not(.me) > .acts { margin-top: 2px; }
 .msg.me > .acts { justify-content: flex-end; margin-top: 4px; max-width: min(86%, 560px); }
 .react-btn { justify-content: center; min-width: 32px; } .react-btn .i { width: 18px; height: 18px; }
+/* Only a picture, so 44 by 44 for a mouse too: 6px more all round, and that much room. Fingers: further down. */
+@media (min-width: 761px) and (pointer: fine) {
+  .react-btn { position: relative; } .react-btn::before { content: ""; position: absolute; inset: -6px; }
+  .msg .acts > .react-btn { margin-inline: 2px; } .msg > .acts:has(.react-btn), .msg.me .msg-head:has(.react-btn) { margin-block: 6px; }
+}
 .reaction { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 2px 10px 2px 8px; border: 1px solid var(--line); border-radius: 99px; background: var(--paper); color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
 .reaction .emoji { font-size: 16px; line-height: 1.2; }
 .reaction[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
@@ -579,7 +584,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-height: 520px) { #channel.welcome :is(.guide-page > .face, .guide-page > .muted) { display: none; } }
 
 /* Beside the bots, not over the messages. */
-#to-latest { flex: none; display: grid; place-items: center; width: 44px; margin-bottom: 4px; padding: 0; border-radius: 99px; color: var(--accent-text); }
+#to-latest { flex: none; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; padding: 0 14px 0 10px; border-radius: 99px; color: var(--accent-text); font-size: 14px; white-space: nowrap; }
 
 /* Where a message is with each bot. */
 .chain { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.5; }
@@ -924,7 +929,7 @@ kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--l
 #search-form > .i { color: var(--accent); }
 #search-text { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none; font-size: 18px; text-overflow: ellipsis; }
 #search-clear { margin-right: -8px; color: var(--muted); } #search-clear .i { width: 18px; height: 18px; }
-#search-close { min-height: 40px; padding: 0 6px; border: 0; background: none; } #search-close .i { display: none; }
+#search-close { min-width: 44px; min-height: 44px; padding: 0 6px; border: 0; background: none; } #search-close .i { display: none; }
 /* Two halves of the same width, so what marks the chosen one moves by its own width. */
 #search-scope { flex: none; align-self: flex-start; position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: calc(100% - 28px); margin: 10px 14px 6px; padding: 3px; border-radius: 99px; background: var(--chip); }
 #search-scope::before { content: ""; position: absolute; inset: 3px 50% 3px 3px; border-radius: 99px; background: var(--tab); box-shadow: var(--shadow-sm); transition: transform .18s ease-out; }
@@ -1036,7 +1041,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   /* A message: its name and face, then what is under it. */
   .msg .name-btn::before { inset: -17px -4px -6px; } .msg .face-btn::before { inset: -12px -4px -4px -12px; }
   :is(.reply-btn, .react-btn)::before { inset: -4px -2px; }
-  .acts { row-gap: 8px; } .msg:not(.me) > .acts { margin-top: 4px; } .msg.me > .acts:not(:empty) { margin-bottom: 5px; }
+  .acts { row-gap: 10px; } .msg:not(.me) > .acts { margin-top: 4px; } .msg.me > .acts:not(:empty) { margin-bottom: 5px; }
   .fold-btn::before { inset: -6px -2px; }
   .attachments .photo { min-width: 44px; min-height: 44px; }
   .chain summary { min-height: 38px; } .chain summary::before { inset: -3px 0; } .msg > .chain { margin-top: 7px; }

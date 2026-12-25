@@ -2766,9 +2766,9 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
           if (att && !again) show(true).catch(() => { if (id === viewing) note(t("viewer.image.failed")); });
           else note(t(att ? "file.cannot.image" : "viewer.cannot"));
         } });
-        const arrow = (d, label, icon) => set[at + d] && el("button", { type: "button", class: `icon-btn turn ${icon}`, "aria-label": label, onclick: () => go(d) }, el("span", { class: `i i-${icon}` }));
+        const arrow = (d, label, icon) => set[at + d] && el("button", { type: "button", class: `icon-btn turn ${icon}`, "aria-label": t(label), title: t(label), "data-i18n-label": label, "data-i18n-title": label, onclick: () => go(d) }, el("span", { class: `i i-${icon}` }));
         const stage = el("div", { class: "stage" }, img);
-        box.replaceChildren(...[stage, arrow(-1, t("viewer.prev"), "back"), arrow(1, t("viewer.next"), "next")].filter(Boolean));
+        box.replaceChildren(...[stage, arrow(-1, "viewer.prev", "back"), arrow(1, "viewer.next", "next")].filter(Boolean));
         if (turned) (box.querySelector(`.turn.${turned}`) ?? box.querySelector(".turn"))?.focus?.();
         zoomable(stage, img, go);
       };
