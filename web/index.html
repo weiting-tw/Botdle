@@ -55,7 +55,7 @@
       <span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>
       <div><strong>Botdle</strong><span id="ws-name"></span></div>
       <button type="button" id="sound" class="icon-btn" data-i18n-title="sound.on"><span class="i i-sound" aria-hidden="true"></span><span class="sr" data-sound="on" data-i18n="sound.on"></span><span class="sr" data-sound="off" data-i18n="sound.off" hidden></span></button>
-      <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close"><span class="i i-side"></span></button>
+      <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close" data-i18n-title="menu.close"><span class="i i-side"></span></button>
     </div>
     <nav id="side-scroll">
       <div class="side-list">
@@ -94,7 +94,7 @@
 
   <section id="channel">
     <div id="channel-head">
-      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" hidden><span class="i i-menu"></span></button>
+      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" data-i18n-title="menu.open" hidden><span class="i i-menu"></span></button>
       <div id="channel-name">
         <h1 id="channel-title"></h1>
         <span id="channel-sub"></span>
@@ -120,7 +120,7 @@
     <form id="composer">
       <div id="composer-top">
         <div id="mention-chips"></div>
-        <button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span class="sr" data-i18n="latest"></span></button>
+        <button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button>
       </div>
       <div id="reply-to" hidden></div>
       <div id="attach-list" hidden></div>
@@ -141,7 +141,7 @@
   <!-- A file: on the right, or over everything (app.js, layout) -->
   <dialog id="viewer" aria-labelledby="viewer-name">
     <div id="viewer-head">
-      <button id="viewer-close" type="button" class="icon-btn" data-i18n-label="viewer.close"><span class="i i-back"></span></button>
+      <button id="viewer-close" type="button" class="icon-btn" data-i18n-label="viewer.close" data-i18n-title="viewer.close"><span class="i i-back"></span></button>
       <button id="viewer-full" type="button" class="icon-btn" data-i18n-label="viewer.full" data-i18n-title="viewer.full" hidden><span class="i i-full"></span></button>
       <div id="viewer-title"><b id="viewer-name"></b><span id="viewer-size" class="muted small"></span></div>
       <a id="viewer-download" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="file.download" hidden></a>
@@ -156,7 +156,7 @@
     <span class="i i-search" aria-hidden="true"></span>
     <input id="search-text" type="text" inputmode="search" maxlength="100" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="search-list" data-i18n-label="search.title">
     <button id="search-clear" type="button" class="icon-btn" data-i18n-label="search.clear" hidden><span class="i i-x"></span></button>
-    <button id="search-close" type="button" data-i18n-label="close"><span class="i i-back"></span><kbd>Esc</kbd></button>
+    <button id="search-close" type="button" data-i18n-label="close" data-i18n-title="close"><span class="i i-back"></span><kbd>Esc</kbd></button>
   </form>
   <div id="search-scope" role="group" data-i18n-label="search.scope">
     <button id="search-all" type="button" aria-pressed="true" data-i18n="search.all"></button>
@@ -194,7 +194,7 @@
 
 <!-- 新增 bot：先選接法，再照那條路走 -->
 <dialog id="add-sheet" class="sheet" aria-labelledby="add-title">
-  <div class="sheet-head"><button id="add-back" type="button" class="icon-btn" data-i18n-label="add.back" hidden><span class="i i-back"></span></button><h2 id="add-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div class="sheet-head"><button id="add-back" type="button" class="icon-btn" data-i18n-label="add.back" data-i18n-title="add.back" hidden><span class="i i-back"></span></button><h2 id="add-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div class="sheet-body">
     <div id="add-pick">
       <p class="lead" data-i18n="add.lead"></p>
