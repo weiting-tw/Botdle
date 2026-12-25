@@ -533,6 +533,16 @@ def by_hand():
     check("no text in the clear", not leaks(w, SECRET, ANSWER), leaks(w, SECRET, ANSWER))
 
 
+def shut_path(hub, path):
+    try:
+        hub.call("POST", path, {})
+    except RuntimeError:
+        return True
+    except botdle.HubError:
+        pass
+    return False
+
+
 def gate():
     """The last gate: a list of what may leave, so that a path nobody thought of is shut."""
     w = World("gate")
@@ -562,6 +572,9 @@ def gate():
         out.append("query")
     except RuntimeError:
         pass
+    check("no other path under the one of the database", shut_path(hub, botdle.RPC_PATH + "a/../../v1/messages") and shut_path(hub, botdle.RPC_PATH + "x?note=words"))
+    check("the gate is shut from the start for a bot in a 🔒 channel, and open for others",
+          w.connector().hub.sealed_only and not World("gate2", trusted=False).connector().hub.sealed_only)
     check("only what is listed leaves", not out and len(w.st.edge_calls) == before, out)
 
 
