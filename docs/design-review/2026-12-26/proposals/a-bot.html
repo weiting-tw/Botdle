@@ -7,7 +7,7 @@
 </head>
 <body class="menu-open">
 <div id="app"><div id="scrim" data-shut></div><aside id="sidebar">
-<header id="side-head"><span class="grow"><button id="ws-title" data-go="a-settings.html">小安的工作室<span class="i i-next" aria-hidden="true"></span></button></span><button class="icon-btn desk" aria-label="收起側邊欄" title="收起側邊欄"><span class="i i-side" aria-hidden="true"></span></button><button class="icon-btn phone" aria-label="關閉選單" data-shut><span class="i i-x" aria-hidden="true"></span></button></header>
+<header id="side-head"><span class="grow"><button id="ws-title" data-go="a-settings.html#space">小安的工作室<span class="i i-next" aria-hidden="true"></span></button></span><button class="icon-btn desk" aria-label="收起側邊欄" title="收起側邊欄"><span class="i i-side" aria-hidden="true"></span></button><button class="icon-btn phone" aria-label="關閉選單" data-shut><span class="i i-x" aria-hidden="true"></span></button></header>
 <div id="side-scroll"><div class="side-list"><h2><button class="fold">頻道</button></h2><button class="side-add" aria-label="新增頻道" title="新增頻道"><span class="i i-plus" aria-hidden="true"></span></button></div>
 <div class="side-rows"><ul id="channels"><li class=""><button data-go="a-channel.html"><span>#</span><span class="cname">content</span></button><button class="channel-more" aria-label="#content 的選單"><span class="i i-more" aria-hidden="true"></span></button></li><li class=""><button data-go="a-channel.html"><span>#</span><span class="cname">general</span></button><button class="channel-more" aria-label="#general 的選單"><span class="i i-more" aria-hidden="true"></span></button></li><li class=""><button data-go="a-channel.html"><span>#</span><span class="cname">money</span></button><button class="channel-more" aria-label="#money 的選單"><span class="i i-more" aria-hidden="true"></span></button></li><li class=""><button data-go="a-channel.html"><span>#</span><span class="cname">support</span></button><button class="channel-more" aria-label="#support 的選單"><span class="i i-more" aria-hidden="true"></span></button></li><li class=""><button data-go="a-channel.html"><span>#</span><span class="cname">trip</span><span class="pill slot">已暫停</span></button><button class="channel-more" aria-label="#trip 的選單"><span class="i i-more" aria-hidden="true"></span></button></li><li class="active"><button data-go="a-channel.html"><span>#</span><span class="cname">website</span></button><button class="channel-more" aria-label="#website 的選單"><span class="i i-more" aria-hidden="true"></span></button></li><li class=""><button data-go="a-channel.html"><span>#</span><span class="cname">weekly</span></button><button class="channel-more" aria-label="#weekly 的選單"><span class="i i-more" aria-hidden="true"></span></button></li></ul></div>
 <div class="side-list"><h2><button class="fold">Bot</button></h2><button class="side-add" aria-label="新增 bot" title="新增 bot"><span class="i i-plus" aria-hidden="true"></span></button></div>
@@ -52,10 +52,25 @@ addEventListener("click", (e) => {
   if ("open" in b.dataset) document.body.classList.add("menu-open");
   if ("tog" in b.dataset) b.setAttribute("aria-checked", b.classList.toggle("on"));
   if (b.role === "tab") pick(b.dataset.tab);
+  if (b.dataset.sec) { sec(b.dataset.sec); document.body.classList.add("in-sec"); }
+  if ("list" in b.dataset) document.body.classList.remove("in-sec");
+  const h = document.documentElement;
+  if ("modeTo" in b.dataset) { h.dataset.pick = b.dataset.modeTo; h.dataset.mode = b.dataset.modeTo || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); look(); }
+  if (b.dataset.hue) { h.dataset.theme = b.dataset.hue; look(); }
 });
 function pick(n) { for (const t of document.querySelectorAll("[role=tab]")) t.setAttribute("aria-selected", t.dataset.tab === (n === "duty" ? "set" : n)); for (const p of document.querySelectorAll("[data-pane]")) p.hidden = p.dataset.pane !== n; }
 if (location.hash === "#end") { const b = document.querySelector(".sheet-body"); b.scrollTop = b.scrollHeight; }
 if (document.querySelector("[role=tab]")) pick(location.hash.slice(1) || document.querySelector("[role=tab]").dataset.tab);
+function sec(n) {
+  for (const b of document.querySelectorAll("[data-sec]")) { const on = b.dataset.sec === n; b.toggleAttribute("aria-current", on); if (on) document.querySelector(".panes h2").textContent = b.children[1].textContent; }
+  for (const p of document.querySelectorAll("[data-sec-pane]")) p.hidden = p.dataset.secPane !== n;
+}
+function look() {
+  const h = document.documentElement, q = /dark/.test(location.search) ? "dark" : /light/.test(location.search) ? "light" : "";
+  for (const b of document.querySelectorAll("[data-mode-to]")) b.setAttribute("aria-pressed", b.dataset.modeTo === (h.dataset.pick ?? q));
+  for (const b of document.querySelectorAll("[data-hue]")) b.setAttribute("aria-pressed", b.dataset.hue === h.dataset.theme);
+}
+if (document.querySelector("#set")) { const n = location.hash.slice(1); sec(n || "account"); document.body.classList.toggle("in-sec", !!n); look(); }
 const m = document.querySelector("#messages"); if (m) m.scrollTop = m.dataset.at === "top" ? 0 : m.scrollHeight;
 </script>
 </body>
