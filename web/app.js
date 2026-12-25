@@ -27,6 +27,7 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  mayLock: false, // the server lets this account use 🔒 channels
   unfolded: new Set(), // the long messages that were opened
   quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
@@ -3224,7 +3225,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3451,7 +3452,10 @@ const AUDIT_KINDS = {
   approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
   e2e: ["e2e.channel_created", "e2e.rekeyed", "e2e.identity_changed", "e2e.bot_key"],
 };
-const audit = { rows: [], people: [], run: 0, busy: false };
+const audit = { rows: [], people: [], run: 0, busy: false, sealed: false }; // sealed: an entry about 🔒 was read since signing in
+// The kinds about 🔒 are listed only where there can be any. This is for the list alone: the entries
+// always show, and "Other" goes by all of AUDIT_KINDS.
+const sealedListed = () => S.mayLock || audit.sealed || [...S.channels, ...S.archived].some((c) => isLocked(c.id));
 function auditPerson(id) {
   if (id === S.session.user.id) return t("you");
   const p = audit.people.find((x) => x.user_id === id), short = String(id).slice(0, 8);
@@ -3534,14 +3538,21 @@ const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted 
   el("p", { class: "audit-what" }, auditSentence(e)),
   el("details", {}, el("summary", {}, t("audit.raw")), el("pre", {}, JSON.stringify(e, null, 2))));
 function renderAuditFilters() {
+  const kind = $("audit-kind").value;
   const option = (value, text) => el("option", { value }, text);
   const fill = (id, ...kids) => { const was = $(id).value; $(id).replaceChildren(...kids); $(id).value = was; if ($(id).selectedIndex < 0) $(id).value = ""; };
   fill("audit-kind", option("", t("audit.all")),
-    ...Object.entries(AUDIT_KINDS).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
+    ...Object.entries(AUDIT_KINDS).filter(([g]) => g !== "e2e" || sealedListed()).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
     option("other", t("audit.kind.other")));
   const label = (p) => p.role ? auditPerson(p.user_id) : t("audit.former", { who: auditPerson(p.user_id) });
   fill("audit-person", option("", t("audit.all")), ...audit.people.map((p) => option(p.user_id, label(p))));
   countAuditFilters(); // someone picked may be gone from the list
+  if (kind && !$("audit-kind").value && $("audit-sheet").open) loadAudit(); // so may a kind: what shows is all again
+}
+// Drawn again only when the kinds about 🔒 come or go, not under someone's finger.
+function freshAuditKinds() {
+  const list = $("audit-kind");
+  if (list.options.length && !!list.querySelector(`[value="${AUDIT_KINDS.e2e[0]}"]`) !== sealedListed()) renderAuditFilters();
 }
 // The filters fold away, so their heading says how many are applied.
 let auditFiltersOpen = null; // what the person chose; until then only a phone starts folded
@@ -3591,12 +3602,13 @@ async function loadAudit(more = false) {
     // The filters are only drawn again for other names, not under someone's finger.
     const others = JSON.stringify(people) !== JSON.stringify(audit.people);
     audit.people = people;
-    if (others) renderAuditFilters();
     const page = rows.slice(0, AUDIT_PAGE);
     audit.rows.push(...page);
+    audit.sealed ||= page.some((e) => AUDIT_KINDS.e2e.includes(e.action));
     $("audit-list").append(...page.map(auditRow));
     $("audit-more").hidden = rows.length <= AUDIT_PAGE;
     say($("audit-note"), () => audit.rows.length ? "" : t("audit.none"));
+    if (others) renderAuditFilters(); else freshAuditKinds();
   } catch (err) {
     if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
   } finally { if (run === audit.run) audit.busy = false; }
@@ -3608,7 +3620,7 @@ function openAudit() {
   openSheet("audit-sheet"); loadAudit();
 }
 function clearAudit() {
-  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false });
+  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false, sealed: false });
   for (const id of ["list", "kind", "person"]) $(`audit-${id}`).replaceChildren();
   for (const id of ["from", "to"]) $(`audit-${id}`).value = "";
   auditFiltersOpen = null;
@@ -5121,16 +5133,21 @@ async function signedIn(session) {
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
 // The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
+let secretRun = 0;
 async function loadSecret(session) {
+  // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
+  const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
+  S.secret?.stop(); S.secret = null; // loading was tried again
   try {
-    if ((await sb.rpc("e2e_enabled")).data !== true || S.session !== session) return;
+    if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
+    S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js");
     const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
-      changed: () => { if (S.session !== session || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
+      changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people }) });
-    if (S.session !== session) made.stop(); else S.secret = made;
+    if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }
 // Signed out by the server or by time, the keys stay here on purpose: it could otherwise make
@@ -5145,7 +5162,7 @@ async function offerLeftKeys() {
   } catch { /* blocked storage, or a browser that can't list it: nothing to offer */ }
 }
 function signedOut() {
-  S.secret?.stop(); S.secret = S.secretReady = null; unsealed.clear();
+  secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
