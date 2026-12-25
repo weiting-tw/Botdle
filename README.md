@@ -633,7 +633,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
-| `.github/workflows/` | Runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`. A new `test_*.py` or `*.test.mjs` is picked up by itself. `supabase/tests/` needs a database and is run by hand |
+| `.github/workflows/` | Runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
 ### Languages
 

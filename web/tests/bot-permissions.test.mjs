@@ -122,7 +122,7 @@ check("a bot whose person has left is the workspace owner's", box("a3", "bot_own
 
 const kept = T.bot_permission_blocks; T.bot_permission_blocks = null;
 await bot("mine");
-check("when it can't be read, the page says so where the boxes would be", !d.querySelector("#bot-body [data-guard]") && text().includes("讀不到 bot 能做的事") && text().includes("連線"), text());
+check("when it can't be read, the page says so where the boxes would be", !d.querySelector("#bot-body [data-guard]") && text().includes("讀不到 bot 能做的事") && d.getElementById("bot-body").lastElementChild.textContent.includes("刪除這個 bot"), text());
 T.bot_permission_blocks = kept;
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
