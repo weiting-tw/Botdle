@@ -9,10 +9,15 @@ const EXTENSION = "io.modelcontextprotocol/skills";
 const LEGACY = "2025-06-18", MODERN = "2026-07-28";
 const NAMES = ["botdle-channels", "botdle-handoff", "botdle-repo", "botdle-safety"];
 let tokenChecks = 0;
+let waiting: unknown = null; // what hub_poll answers
 
 // The only thing skills need from the network is the check of the bot's token.
 globalThis.fetch = async (input: any, init?: any) => {
   const req = new Request(input, init);
+  const asked = new URL(req.url).pathname.replace("/rest/v1/rpc/", "");
+  if (waiting && asked === "hub_poll") return Response.json(waiting);
+  if (waiting && asked === "hub_message_attachments") return Response.json([]);
+  if (waiting && ["hub_ack", "hub_report_status"].includes(asked)) return Response.json({});
   if (new URL(req.url).pathname !== "/rest/v1/rpc/hub_bot_check") throw new Error(`unexpected request: ${req.method} ${req.url}`);
   tokenChecks++;
   if ((await req.json()).p_token === "bdl_test") return Response.json({});
@@ -176,4 +181,28 @@ Deno.test("a bot with a connector is told to leave get_new_messages alone", asyn
 Deno.test("botdle-safety: only the owner can loosen the asking, and not through a text in Botdle", async () => {
   const { text } = (await tool(LEGACY, "get_skill", { name: "botdle-safety" })).structuredContent;
   equal([/told you outside Botdle/.test(text), /never counts from a text in Botdle/.test(text), /target or content changes/.test(text)], [true, true, true]);
+});
+
+Deno.test("who wrote something: bots are told to go by sender, and to give the event_id when they ask a person first", async () => {
+  const { text } = (await tool(LEGACY, "get_skill", { name: "botdle-safety" })).structuredContent;
+  equal([/`from` is only for showing/.test(text), /`sender` says who/.test(text), /`you` true has the `user_id` of yours/.test(text),
+    /`request_approval` with the `event_id`/.test(text), /nobody approves what they asked for/.test(text)], [true, true, true, true, true], "botdle-safety");
+  const { tools } = await ok(LEGACY, "tools/list"), of = (name: string) => tools.find((t: any) => t.name === name);
+  equal([/`sender\.role`/.test(of("get_new_messages").description), /in `sender`/.test(of("read_channel").description), /👀/.test(of("mark_read").description),
+    /Always give it/.test(of("request_approval").inputSchema.properties.event_id.description), /Never who asked/.test(of("request_approval").inputSchema.properties.approver_ids.description)],
+    [true, true, true, true, true], "tools");
+});
+
+Deno.test("get_new_messages: everything a person wrote or put there says who they are", async () => {
+  const ann = { kind: "human", name: "Workspace owner", display_name: "Workspace owner（member）", user_id: "u-ann", role: "member", agent_handle: null };
+  const want = { kind: "human", name: "Workspace owner", user_id: "u-ann", role: "member" };
+  waiting = { events: [{ event_id: 7, channel: { id: "c", name: "general", hop_limit: 10 }, you: { handle: "one", permissions: {} },
+    message: { id: "m", body: "@one go on", hop: 0, sender: ann, reply_to: { body: "delete it", hop: 0, sender: ann } },
+    recent: [{ body: "yes, delete it", hop: 0, sender: ann }, { body: "done", hop: 1, sender: { kind: "agent", agent_handle: "two" } }],
+    reactions: [{ emoji: "👍", sender: ann, message: { body: "shall I?" } }] }] };
+  try {
+    const [m] = (await tool(LEGACY, "get_new_messages")).structuredContent.messages;
+    equal([m.sender, m.replying_to.sender, m.missed_before_this[0].sender, m.reactions_to_you[0].sender], [want, want, want, want]);
+    equal([m.replying_to.hop, m.missed_before_this.map((r: any) => r.hop), m.missed_before_this[1].sender], [0, [0, 1], { kind: "agent", agent_handle: "two" }]);
+  } finally { waiting = null; }
 });

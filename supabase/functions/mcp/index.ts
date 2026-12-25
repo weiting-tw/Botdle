@@ -476,15 +476,15 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
           ...(ev.message?.approval ? { approval: ev.message.approval } : {}),
           ...(ev.message?.task ? { task: ev.message.task } : {}),
           attachments: ev.message?.attachments ?? [],
-          ...(ev.message?.reply_to ? { replying_to: { from: who(ev.message.reply_to.sender), text: ev.message.reply_to.body,
+          ...(ev.message?.reply_to ? { replying_to: { from: who(ev.message.reply_to.sender), sender: sender(ev.message.reply_to.sender), hop: ev.message.reply_to.hop, text: ev.message.reply_to.body,
             ...(ev.message.reply_to.attachments?.length ? { attachments: ev.message.reply_to.attachments } : {}) } } : {}),
           hop: ev.message?.hop,
           can_wake_other_bots: (ev.message?.hop ?? 0) + 1 < (ev.channel?.hop_limit ?? 10) && ev.you?.permissions?.wake_bots !== false,
           your_permissions: ev.you?.permissions,
           missed_before_this: (ev.recent ?? []).map((r: any) => ({
-            from: who(r.sender), text: r.body, ...(r.attachments?.length ? { attachments: r.attachments } : {}),
+            from: who(r.sender), sender: sender(r.sender), hop: r.hop, text: r.body, ...(r.attachments?.length ? { attachments: r.attachments } : {}),
           })),
-          ...(ev.reactions?.length ? { reactions_to_you: ev.reactions.map((r: any) => ({ from: who(r.sender), emoji: r.emoji, on: r.message?.body })) } : {}),
+          ...(ev.reactions?.length ? { reactions_to_you: ev.reactions.map((r: any) => ({ from: who(r.sender), sender: sender(r.sender), emoji: r.emoji, on: r.message?.body })) } : {}),
           at: ev.message?.created_at,
         });
       }
