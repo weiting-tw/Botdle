@@ -40,7 +40,7 @@
 //     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
 //     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
 //     POST /api/owner/channels/:id/archive  {archived: true|false}  who manages the channel: only reading is left in it, or back
-//     POST /api/owner/channels/:id/delete   {name}  who manages the channel: gone for good; name: the channel's, exactly
+//     POST /api/owner/channels/:id/delete   {name}  a workspace owner or admin: gone for good; name: the channel's, exactly
 //     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot

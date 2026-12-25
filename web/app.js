@@ -17,7 +17,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetc
 const $ = (id) => document.getElementById(id);
 drawStill(); liven();
 const S = {
-  session: null, workspace: null, channels: [], archived: [], agents: [], goneAgents: [], connectors: [],
+  session: null, workspace: null, channels: [], archived: [], manages: new Set(), agents: [], goneAgents: [], connectors: [],
   channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
   pending: null, connect: null,
   // The live connection: the current subscription, when it was started, and
@@ -539,13 +539,14 @@ function renderChannels() {
 // hub and the database decide.
 const runsWorkspace = () => S.workspace.owner_id === S.session.user.id || ["owner", "admin"].includes(person(S.session.user.id)?.role);
 // Without `archived_at` the database is one from before 20261225090000_channel_archive.
-const mayArchive = (c) => "archived_at" in c && (runsWorkspace() || c.created_by === S.session.user.id);
+const mayArchive = (c) => "archived_at" in c && (runsWorkspace() || S.manages.has(c.id)); // as private.channel_to_manage
+const mayDelete = (c) => "archived_at" in c && runsWorkspace(); // it takes everyone's messages: not for who only made the channel
 function channelOptions(c) {
   const manage = mayArchive(c) && !c.is_default;
   return [
     c.archived_at || !runsWorkspace() ? null : c.paused_at ? { id: "resume", run: () => savePause(c, false) } : { id: "pause", run: () => pauseChannel(c) },
     !manage ? null : c.archived_at ? { id: "restore", run: () => restoreChannel(c) } : { id: "archive", run: () => archiveChannel(c) },
-    manage && { id: "delete", danger: true, run: () => openDelete(c) },
+    manage && mayDelete(c) && { id: "delete", danger: true, run: () => openDelete(c) },
   ].filter(Boolean);
 }
 const mustStay = (c) => mayArchive(c) && c.is_default;
@@ -679,7 +680,7 @@ function renderArchived() {
       el("small", {}, c.archived_by ? t("archived.by", { who: personName(c.archived_by), ago: ago(c.archived_at) }) : t("archived.at", { ago: ago(c.archived_at) }))),
     mayArchive(c) ? el("div", { class: "row" },
       el("button", { type: "button", class: "small-btn", "data-key": `${c.id} restore`, "aria-label": t("archived.restore.label", { channel: c.name }), onclick: () => restoreChannel(c) }, t("option.restore")),
-      el("button", { type: "button", class: "small-btn danger", "data-key": `${c.id} delete`, "aria-label": t("archived.delete.label", { channel: c.name }), onclick: () => openDelete(c) }, t("archived.delete"))) : null)));
+      mayDelete(c) && el("button", { type: "button", class: "small-btn danger", "data-key": `${c.id} delete`, "aria-label": t("archived.delete.label", { channel: c.name }), onclick: () => openDelete(c) }, t("archived.delete"))) : null)));
   $("archived-none").hidden = S.archived.length > 0;
   // The keyboard stays in the list, also when the row it was on has left it.
   if (at) ([...list.querySelectorAll("button")].find((b) => b.dataset.key === at) ?? list.querySelector("button") ?? $("archived-sheet").querySelector(".sheet-close")).focus({ preventScroll: true });
@@ -3166,7 +3167,7 @@ async function loadAgents(ws) {
 }
 async function loadWorkspace() {
   const ws = S.workspace.id;
-  const [channels, agents, people, connectors] = await Promise.all([
+  const [channels, agents, people, connectors, manages] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
     loadAgents(ws),
@@ -3174,10 +3175,13 @@ async function loadWorkspace() {
     readPeople(ws).catch((e) => { console.error(e); return S.people; }),
     sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
       .eq("workspace_id", ws).order("paired_at").then(must),
+    // Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
+    // Without them only the buttons to archive and restore are missing.
+    sb.from("channel_members").select("channel_id").eq("workspace_id", ws).eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; }),
   ]);
   stillIn(people);
   setChannels(channels);
-  Object.assign(S, { people,
+  Object.assign(S, { people, manages: new Set(manages.map((m) => m.channel_id)),
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
   // One that was archived meanwhile stays open, to read.
@@ -3497,7 +3501,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -4934,7 +4938,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu();
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
-  S.archived = []; S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
+  S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";

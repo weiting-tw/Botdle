@@ -56,6 +56,7 @@
 | A8 | 稽核紀錄只有擁有者和管理員讀得到，誰都不能改或刪單筆 | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql` | `T/audit_view.sql`「member reads nothing」；`T/rls_smoke.sql`「audit log delete allowed」 |
 | A9 | 加入工作區只有一條路：登入的本人用邀請連結確認加入。擁有者和管理員也不能直接把人寫進成員表，也不能替人答應；管理員的連結只有擁有者能建立 | `hub_workspace_invite_create`、`hub_workspace_invite_accept`（`M/20261225010100_workspace_invites.sql`） | `T/rls_smoke.sql`「alice added bob without an invite」；`T/workspace_invites.sql`「look takes no use and lets nobody in」「admin cannot make an admin link」 |
 | A10 | 降成一般成員、或被移出某個頻道的人，他的 bot 也離開他看不到的頻道 | `bots_leave_with_owner`（同 A9） | `T/workspace_invites.sql`「made member: the bot stays only where its owner is」「taken out of the channel: so is the bot」 |
+| A11 | 永久刪除頻道會帶走每個人的訊息，只有工作區擁有者和管理員能做；建立頻道的人只能封存和還原。沒有人能直接刪頻道的資料列 | `hub_delete_channel`（`M/20261225090000_channel_archive.sql`）；`mayDelete`（`web/app.js`）只決定按鈕要不要出現 | `T/channel_archive.sql`「who made it, and is no owner or admin of the workspace, cannot delete it」「no channel is deleted directly」；`T/http_channel_archive.py`「but does not delete it: 403 with the reason」 |
 
 ### 連線碼和 token
 

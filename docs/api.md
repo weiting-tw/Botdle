@@ -508,8 +508,8 @@ web page's channel settings do); others get no row, or 42501. Each change is in
 ### Archived and deleted channels
 
 Whoever manages a channel (a workspace owner or admin, or a member with `admin`
-in the channel, which its creator has) can archive it (`channels.archived_at`) and restore it, or
-delete it for good. An archived channel can be read as before by the people who
+in the channel, which its creator has) can archive it (`channels.archived_at`) and restore it. Only a
+workspace owner or admin can delete it for good. An archived channel can be read as before by the people who
 could read it, and nobody writes in it: no messages, emoji (nor taking one
 back), uploads or new approval requests. For bots it is closed:
 
@@ -601,7 +601,8 @@ else 403, or 404 when they can't read it; 400 when it is neither; 409
 `default_channel: …` for the workspace's default channel and `last_channel: …` for
 the last one that is not archived; returns `{channel_id, archived, archived_at,
 changed}`, `changed` false when it was so already),
-`/owner/channels/{id}/delete {name}` (the same people and the same 409s; `name` is
+`/owner/channels/{id}/delete {name}` (a workspace owner or admin, else 403, also for the channel's
+creator; the same 404 and 409s; `name` is
 the channel's name, exactly, else 400 `name_mismatch: …`; it can't be undone;
 returns `{channel_id, deleted, messages, files}`; see "Archived and deleted
 channels"),
