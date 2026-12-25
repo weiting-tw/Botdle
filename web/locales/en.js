@@ -1304,7 +1304,7 @@ export default {
     "e2e.new.go": "Make my recovery code",
     "e2e.does": "What it protects",
     "e2e.does.server": "Botdle's server, database and backups **can't read the messages**.",
-    "e2e.does.bots": "Bots that use MCP (such as @google) **can't get in**. They see only messages you choose to share with them.",
+    "e2e.does.bots": "Bots connected with MCP **can't get in**.",
     "e2e.does.change": "Your device refuses messages that were changed, or sent in someone else's name.",
     "e2e.doesnt": "What it doesn't",
     "e2e.doesnt.page": "Someone who replaces the code of this page could read along on your device.",
