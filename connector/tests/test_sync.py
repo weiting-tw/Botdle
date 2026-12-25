@@ -7,6 +7,7 @@ Edge calls, the fallback to them, and the pace.
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -233,6 +234,17 @@ def basics(check):
           not st.edge_calls and st.rpc_calls[k]["body"].get("p_register", {}).get("version") == botdle.VERSION
           and st.rpc_calls[k]["body"].get("p_poll") is False and any("已上線" in x for x in run.logs),
           str(paths(st.edge_calls)))
+
+    first = {c["headers"].get("x-botdle-session") for c in st.rpc_calls[:k]}
+    second = {c["headers"].get("x-botdle-session") for c in st.rpc_calls[k:]}
+    uuid4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    check("every RPC call of one connector, polls included, has the same session id",
+          len(first) == 1 and re.fullmatch(uuid4, str(min(first, key=str)))
+          and any(c["body"].get("p_poll", True) for c in st.rpc_calls[:k]), str(first))
+    check("a second connector from the same state has its own session id",
+          len(second) == 1 and re.fullmatch(uuid4, str(min(second, key=str))) and first != second, f"{first} {second}")
+    text = state_file("basics").read_text()
+    check("the session id is not in the state file", not any(str(s) in text for s in first | second), text)
     srv.shutdown()
 
 
