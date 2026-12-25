@@ -750,7 +750,7 @@ const look = (n) => {
 };
 look(d.body);
 check("in English nothing of the page is left in Chinese", !leftOver.length, [...new Set(leftOver)].join(" | "));
-check("English: status, chain, cards and settings", /Online|Offline/.test(d.getElementById("bots").textContent) && d.getElementById("messages").textContent.includes("@echo replied in") && d.getElementById("channel-settings").textContent.includes("Bot-to-bot turns"), d.getElementById("messages").textContent.slice(0, 300));
+check("English: status, chain, cards and settings", /Online|Asleep/.test(d.getElementById("bots").textContent) && d.getElementById("messages").textContent.includes("@echo replied in") && d.getElementById("channel-settings").textContent.includes("Bot-to-bot turns"), d.getElementById("messages").textContent.slice(0, 300));
 check("the page says which language it is in, and the choice is kept", d.documentElement.getAttribute("lang") === "en" || d.documentElement.lang === "en", d.documentElement.lang);
 check("the choice is kept on this device", localStorage.getItem("botdle.lang") === "en");
 check("what was being typed stays", d.getElementById("body").value === "half a sentence");

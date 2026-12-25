@@ -107,6 +107,7 @@ html:has(.ab) { height: auto; scroll-behavior: smooth; scroll-padding-top: 76px;
 .ab-end h2 + p { margin: 12px 0 30px; color: var(--on-ink-2); }
 .ab-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 88px; padding-top: 20px; border-top: 1px solid var(--ink-2); font-size: 14px; color: var(--on-ink-2); }
 .ab-foot a { color: inherit; padding: 6px 0; }
+@media (pointer: coarse), (max-width: 760px) { .ab-brand { min-height: 44px; } .ab-foot a { padding: 12px 0; margin: -6px 0; } .ab-more { min-height: 44px; } } /* room for a finger */
 
 /* ---- narrower ---- */
 @media (max-width: 960px) {

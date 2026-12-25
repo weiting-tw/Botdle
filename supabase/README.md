@@ -53,6 +53,71 @@ project's migration history.
 | `20261224151828_approval_flow` | Approvals that work: `hub_request_approval`, `hub_approval`, `hub_cancel_approval`, `hub_decide_approval`; `approvals` gets `requested_by_user_id`, `approver_ids`, `result_message_id`. The result is a message that wakes the bot that asked, also when the channel's daily budget is used up; `hub_poll` and the webhook add `approval`. A bot can't name the person it works for as approver (`private.work_started_by`). Owners and admins no longer update the table directly. Rows from before stay as they are: open ones can be decided by an owner or admin. Expired ones are marked every minute (`pg_cron`). Apply it before deploying the functions and the web page |
 | `20261224151908_message_reactions` | Emoji on messages (`message_reactions`): people react under Row Level Security, bots by ending an event with `read` and `detail.reaction`; `hub_poll` and `hub_bot_read` tell bots about them (`hub_poll` not those on an approval request). A reaction makes no event and has no hop. Apply it before the web page and before deploying `mcp`; `api` needs no new deploy |
 
+## Functions kept in full
+
+`db-functions/<schema>.<name>.sql` is the current text of a function that older
+migrations changed by search and replace, exactly as the database has it. To change one
+(no need for the whole stack):
+
+```bash
+supabase db start
+# edit supabase/db-functions/<schema>.<name>.sql, then:
+python3 supabase/db_functions.py migration >> supabase/migrations/<version>_<name>.sql
+supabase db reset
+python3 supabase/db_functions.py check
+```
+
+Run `migration` before `db reset`; `>>` may create the file. Its name must sort last.
+It prints a full `create or replace` for each file that differs from the database, with a
+guard that stops if the function was changed after you wrote it. Don't use
+`pg_get_functiondef` with `replace` any more; old migrations stay as they are.
+
+`create or replace` keeps the owner and the grants. `security definer` and `search_path`
+are in the file: keep them. `migration` refuses a file that lost one of them, or whose
+first line (name, arguments, defaults) changed. For that, or for another return type,
+write `drop`, `create`, `revoke` and `grant` in the migration yourself, apply it, then run
+`write`.
+
+When `check` fails, or after merging `main`, find out where the database got the
+difference (`migration` shows it too, on stderr):
+
+- You edited the file and have no migration for it yet: run `migration`.
+- A migration edited the function's text directly, and nobody recorded it: run `write` and
+  commit the files. This comes first: a `migration` from a file without that change would
+  take the change out again. If you edited the same function, delete the generated part
+  from your own migration and commit your edit, then `supabase db reset`, `write`, put your
+  edit back into the file and run `migration`.
+- `main` changed the same function, in its file too: resolve any conflict in the file,
+  delete the generated part from your migration, `supabase db reset`, run `migration`
+  again. Your migration's name still has to sort last.
+
+CI runs `check` on every pull request. It asks for a file for every
+function whose current body no migration has in full.
+
+Three cases CI can't catch:
+
+1. A function without a full-text file is changed only with `alter function`
+   (`search_path` or `security definer`): nothing notices.
+2. A function is changed back by text replacement to a body that an older migration has in
+   full: the body is found there, so no file is asked for.
+3. Somebody changes the hosted database directly: CI can't see it.
+
+So before every update of the hosted database, compare the md5s of its functions with the
+repo's. This query only reads:
+
+```sql
+set search_path = '';
+select p.oid::regprocedure::text as function, md5(pg_get_functiondef(p.oid)) as md5
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+where n.nspname in ('public', 'private') and p.prokind = 'f' and l.lanname in ('sql', 'plpgsql')
+  and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+order by 1;
+```
+
+Run it in both places and compare the two results: on a local database built from the
+commit that is deployed (check it out, then `supabase db reset`), and on the hosted one
+(SQL editor or psql). When a line differs, stop and find out why before applying anything.
+
 ## Tables
 
 | Table | Purpose |
@@ -68,7 +133,7 @@ project's migration history.
 | `message_reactions` | One per (message, person or bot, emoji). Workspace and channel are filled in from the message. A trigger sets `messages.reacted_at`, which is how open pages hear of it: the table itself is not in the Realtime publication |
 | `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
 | `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
-| `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter |
+| `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter; handed out again after 3 s when the one program with that cursor asks again |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
 | `approvals` | What a bot or person asked to have approved: who may decide besides owner and admins, status, who decided when. The request and the reason are the text of its two messages (`request_message_id`, `result_message_id`). Read with the channel, written only by the hub functions |
@@ -299,6 +364,13 @@ workspace or channel, missing object, wrong type, which type each file is stored
 type/size, who may get an upload slot or a link, malformed ids, which files the
 clean-up picks, no bucket policies).
 
+CI runs the `.sql`, `.sh` and `.py` files here on every pull request
+(`.github/run-supabase-tests.sh`, on a stack of its own with all migrations
+applied from scratch, after `db_functions.py check`), except
+`rls_web_user_isolation.sql`. A new `.sql` file
+has to say that it passed, with a notice ending in `checks passed` or a line
+`... PASSED: n checks`.
+
 The other checks run on a scratch stack, never on the hosted project:
 `supabase start` applies every migration and serves the functions. With the
 CLI's defaults (`supabase status` shows the URL and keys):
@@ -339,6 +411,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/m
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
+python3 supabase/db_functions.py check              # function files match the database; set PSQL to change the connection
+python3 supabase/tests/db_functions.py              # the tool for those files; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

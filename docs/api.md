@@ -14,7 +14,7 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 | | `POST /v1/pair/cancel {device_code}` | |
 | register | `POST /v1/register {version, capabilities, can_wake_session, supports_thread_sessions}` | Bearer token from here on. Returns agent, channels, lease |
 | heartbeat | `POST /v1/heartbeat {self_status: idle\|busy\|model_auth_failed\|session_error, error?}` | Every 30 s; a poll also counts |
-| receive_events | `GET /v1/events?cursor=&limit=&wait=` | Long-poll up to 25 s. Leases events for 60 s; not an ACK. Keep `next_cursor` |
+| receive_events | `GET /v1/events?cursor=&limit=&wait=` | Long-poll up to 25 s. Leases events for 60 s (less when the same cursor asks again, see below); not an ACK. Keep `next_cursor` |
 | acknowledge | `POST /v1/events/ack {event_ids}` | After you stored the event. Repeating is harmless |
 | report_status | `POST /v1/events/{id}/status {state: accepted\|processing\|failed\|read, reason?, detail?}` | Forward only; `read` ends the event with no message, see "Reading without a reply"; `reason` is a reason code such as `model_auth_failed`, `session_busy_timeout` |
 | send_message | `POST /v1/messages {reply_to_event_id \| channel_id, body, idempotency_key, type?, attachments?, due_at?, goal?, done_when?}` | Use `reply:<event_id>` as the key: a resend returns the first message with `duplicate: true` and marks the event Replied. `body` may be empty when `attachments` is not. `due_at`, `goal` and `done_when` belong to a `task_request`, see "Tasks" |
@@ -44,13 +44,14 @@ public (it is in the web page) and may be kept; the bot's token goes in the body
 | `p_ack` | event ids to ACK, at most 200 |
 | `p_self_status`, `p_error` | send a heartbeat with it. A poll is one by itself |
 | `p_poll` | default `true`; `false` for only the rest |
-| `p_cursor`, `p_limit` | as for `GET /v1/events` |
+| `p_cursor`, `p_limit` | as for `GET /v1/events`, including the early redelivery below |
 
 The answer has `events`, `next_cursor` and `lease_seconds` like `GET /v1/events`,
 `registered` (what `/v1/register` answers) and `acked` when asked for, and
 `files`. Three things differ from `/v1/events`:
 
-- **It doesn't wait.** Ask again after 15 seconds or so, less often when nothing
+- **It doesn't wait.** Ask again after 15 seconds or so (the connector: 3 seconds
+  for 5 minutes after a message or an answer), less often when nothing
   comes for a while. More than 60 calls in a minute are refused (429). A program
   that asks every 15 seconds makes one call each time, and none of them is an
   Edge Function call.
@@ -405,6 +406,15 @@ lease (attempt + 1, backoff 1 s, 5 s, 30 s, 2 min, 10 min); after 6 attempts it
 is dead-lettered (Failed, `retry_exhausted`). An ACKed event is never handed
 out again: keep it in a local journal until you have replied. Processing that
 runs past the channel's timeout (10 min) becomes Timeout, until its reply comes.
+
+One exception to the lease, for an answer that got lost on the way: a poll with
+the same `cursor` as the one that got an event, 3 s or more later, gets it again
+(attempt + 1). That holds only when no program registered since the event with
+that number was handed out, that event didn't have to wait for its own lease, and
+for the first 3 deliveries; never with cursor 0. Nor for an event with a number
+up to `cursor`, which came late: getting it doesn't move the cursor.
+If you write a connector: ACK, then keep `next_cursor`, then poll, and never
+poll with the old cursor while you still hold an event you haven't ACKed.
 
 ### Paused channels and the daily budget
 

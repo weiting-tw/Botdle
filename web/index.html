@@ -58,18 +58,21 @@
     <nav id="side-scroll">
       <div class="side-list">
         <h2><button id="channels-fold" type="button" class="fold" aria-expanded="true" aria-controls="channels"><span data-i18n="side.channels"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
-        <button id="new-open" type="button" class="icon-btn side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus"></span></button>
+        <button id="new-open" type="button" class="side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="new.title"></span></button>
       </div>
       <ul id="channels"></ul>
       <div class="side-list">
         <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
-        <button id="add-open" type="button" class="icon-btn side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus"></span></button>
+        <button id="add-open" type="button" class="side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="add.title"></span></button>
       </div>
       <ul id="bots"></ul>
     </nav>
-    <button id="audit-open" type="button" aria-haspopup="dialog" hidden><span class="i i-check" aria-hidden="true"></span><span data-i18n="audit.title"></span></button>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
-    <button type="button" id="guide-open" class="side-tool"><span class="i i-flag" aria-hidden="true"></span><span data-i18n="guide.open"></span></button>
+    <button type="button" id="more-fold" class="fold" aria-expanded="false" aria-controls="more"><span data-i18n="side.more"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button>
+    <div id="more" hidden>
+      <button id="audit-open" type="button" aria-haspopup="dialog" hidden><span class="i i-check" aria-hidden="true"></span><span data-i18n="audit.title"></span></button>
+      <button type="button" id="guide-open" class="side-tool"><span class="i i-flag" aria-hidden="true"></span><span data-i18n="guide.open"></span></button>
+    </div>
     <div id="plan-line" hidden></div>
     <div id="side-foot">
       <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title">
@@ -262,7 +265,7 @@
 
 <!-- 一個 bot 的狀態和管理 -->
 <dialog id="bot-sheet" class="sheet" aria-labelledby="bot-title">
-  <div class="sheet-head"><h2 id="bot-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div id="bot-body" class="sheet-body"></div>
 </dialog>
 
@@ -322,12 +325,15 @@
   <div class="sheet-head"><h2 id="audit-title" data-i18n="audit.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div class="sheet-body">
     <p class="help" data-i18n="audit.help"></p>
-    <div id="audit-filters">
-      <label class="field"><span data-i18n="audit.kind"></span><select id="audit-kind"></select></label>
-      <label class="field"><span data-i18n="audit.person"></span><select id="audit-person"></select></label>
-      <label class="field"><span data-i18n="audit.from"></span><input id="audit-from" type="date"></label>
-      <label class="field"><span data-i18n="audit.to"></span><input id="audit-to" type="date"></label>
-    </div>
+    <details id="audit-filter-box">
+      <summary id="audit-filter-title"></summary>
+      <div id="audit-filters">
+        <label class="field"><span data-i18n="audit.kind"></span><select id="audit-kind"></select></label>
+        <label class="field"><span data-i18n="audit.person"></span><select id="audit-person"></select></label>
+        <label class="field"><span data-i18n="audit.from"></span><input id="audit-from" type="date"></label>
+        <label class="field"><span data-i18n="audit.to"></span><input id="audit-to" type="date"></label>
+      </div>
+    </details>
     <ol id="audit-list"></ol>
     <p id="audit-note" class="muted" role="status"></p>
     <button id="audit-more" type="button" class="wide" data-i18n="audit.more" hidden></button>
