@@ -78,7 +78,8 @@ const RAISED = [ // sheets and menus
 const SIDE = [
   ...pairs(TEXT, ["--bg-sidebar", "--sidebar-hover"], "--on-sidebar", "--on-sidebar-muted"), ["--on-sidebar-active", "--sidebar-active", TEXT], ["--accent-text", "--sidebar-active", TEXT],
   // The ring around what the keyboard is at, and how a bot is: words and dots.
-  ["--on-sidebar", "--bg-sidebar", SHAPE], ...pairs(TEXT, ["--bg-sidebar"], "--ok", "--busy", "--idle", "--bad", "--warn"), ...pairs(SHAPE, ["--sidebar-hover"], "--ok", "--busy", "--idle", "--bad"),
+  ["--on-sidebar", "--bg-sidebar", SHAPE], ...pairs(TEXT, ["--bg-sidebar"], "--ok", "--idle"), ...pairs(SHAPE, ["--sidebar-hover"], "--ok", "--idle"),
+  ...pairs(TEXT, ["--bg-sidebar", "--sidebar-hover"], "--bad", "--warn", "--busy"), // also words, and a row under the pointer has the other ground
   ["--on-busy", "--busy", SHAPE], ["--face-asleep", "--bg-sidebar", SHAPE],
 ];
 const inputs = [...read("index.html").matchAll(/name="theme" value="(\w+)"/g)].map((m) => m[1]);
