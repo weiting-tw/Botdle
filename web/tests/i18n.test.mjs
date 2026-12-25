@@ -67,7 +67,7 @@ check("every text the preview frames ask for exists", frames.length > 20 && !fra
 // Text written straight into the page would show in one language only.
 // (Link previews read <meta> without running the page, so there it has to be.)
 const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
-const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("home.js"), read("phone.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
+const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("home.js"), read("phone.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
 
 // --- which language
