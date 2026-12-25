@@ -496,6 +496,9 @@ A message is handed to the agent once. After a crash in the middle of one it is 
 appears once, but what the agent had already done may be done twice. A person keeps the name that Botdle gave
 first; after a real change of name, run `botdle trust` again.
 
+The connector sends the hub only calls it knows, with fields that have no room for a sentence. That stops
+mistakes, not a `--command` or `--handler` that means harm: such a program runs as you and can send things out itself.
+
 ## Adding a machine to a bot that already exists
 
 「新增 bot」 with the handle of a bot that is already connected gives a code

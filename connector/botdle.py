@@ -251,7 +251,7 @@ class Hub:
             ok = only({"device": word, "enc": key, "sig": key}, body)
         elif path == "/v1/disconnect":
             ok = not body
-        elif path.startswith(RPC_PATH):
+        elif re.fullmatch(re.escape(RPC_PATH) + r"[a-z0-9_]{1,63}", path):
             ok = only({"p_token": lambda v: isinstance(v, str), "p_cursor": number, "p_limit": number, "p_ack": numbers,
                        "p_poll": flag, "p_self_status": word, "p_register": hello}, body)
         else:
@@ -1448,6 +1448,10 @@ class Secret:
         self.loaded: Optional[int] = None       # the time of the key file that `me` is from
         self.retry_at = 0.0
         self.told = False               # the hub has the public keys
+        try:                            # from the start, not from the first message on: see Hub._only_sealed
+            hub.sealed_only = bool(self.rooms())
+        except Unreadable:              # it has been in one, and the file is damaged
+            hub.sealed_only = True
 
     # -- keys --------------------------------------------------------------
     def saved_keys(self) -> Optional[dict]:
