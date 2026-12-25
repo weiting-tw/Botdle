@@ -118,6 +118,25 @@ b, strong { font-weight: 650; }
 .help { color: var(--muted); font-size: 13px; line-height: 1.5; text-wrap: pretty; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .center-note { margin: auto; text-align: center; color: var(--muted); padding: 24px; }
+/* Before the page is ready: the name and what is going on. With .frame around it the outline of the main page, in the
+   places where the side bar, the head of the channel and the text box will be. */
+.f-words strong { display: block; margin-bottom: 4px; font-size: 22px; color: var(--text); }
+#loading-text::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 9px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+#loading.over #loading-text::before { content: none; } /* nothing goes on any more */
+#loading:not(.frame) :is(.f-side, .f-head, .f-box) { display: none; }
+#loading.frame { flex: 1; min-height: 0; margin: 0; padding: 0; display: flex; }
+.f-side { flex: none; width: 292px; padding: calc(18px + env(safe-area-inset-top)) 20px 0; background: var(--bg-sidebar); color: var(--on-sidebar); }
+.f-side > div { display: flex; align-items: center; gap: 12px; margin-bottom: 40px; font-size: 19px; }
+.f-side > i { display: block; height: 12px; margin: 0 40px 28px 0; border-radius: 6px; background: var(--sidebar-hover); } .f-side > i:last-child { margin-right: 96px; }
+.f-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.f-words { margin: auto; }
+.f-head { flex: none; display: flex; align-items: center; height: calc(64px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 28px 0; border-bottom: 1px solid var(--line); }
+.f-head i { width: 120px; height: 14px; border-radius: 7px; background: var(--chip); }
+.f-box { flex: none; height: 56px; margin: 8px max(28px, calc((100% - 800px) / 2)) max(16px, env(safe-area-inset-bottom)); border: 1px solid var(--edge); border-radius: 26px; }
+/* While the first answers are on their way the main page is laid out behind it, unseen: the first time takes a phone a while. */
+#loading.frame.ahead:not([hidden]) ~ #app[hidden] { display: flex !important; visibility: hidden; position: fixed; inset: 0; }
+#loading.no-side .f-side { display: none; }
+@media (max-width: 760px) { .f-side { display: none; } .f-head { padding-inline: 16px; } .f-box { margin-inline: 12px; } }
 
 /* Icons: drawn in the text colour. */
 .i { display: inline-block; flex: none; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
@@ -612,10 +631,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* Where a message is with each bot. */
 .chain { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.5; }
 .msg.me .chain { align-items: flex-end; }
-/* On the right, open or closed. The boxes for a bot that is stuck keep their own lines. */
-.msg.me .target:not(.stuck, .fail) { text-align: right; } .msg.me .target:not(.stuck, .fail) :is(summary, .steps) { justify-content: flex-end; }
+/* On the right, open or closed. What to do about a bot that is stuck reads from the left. */
+.msg.me .target { text-align: right; } .msg.me .target:not(.stuck, .fail) .steps, .msg.me .target summary { justify-content: flex-end; }
 .chain .target { max-width: 100%; }
-.chain summary { list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
+.chain summary { overflow-wrap: anywhere; list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
 .chain summary::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
 .chain details[open] > summary::after { transform: rotate(-90deg); }
@@ -628,8 +647,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
 .chain .step.fail { background: var(--bad-soft); color: var(--bad); }
 .chain .hint { color: var(--muted); padding: 0 4px; overflow-wrap: anywhere; }
-.chain .stuck, .chain .fail { width: min(560px, 100%); padding: 8px 12px 10px; border-radius: var(--r); background: var(--warn-soft); }
-.chain .fail { background: var(--bad-soft); }
+.chain :is(.stuck, .fail) .body { width: 560px; max-width: 100%; margin-top: 4px; padding: 8px 12px; border-radius: var(--r); background: var(--warn-soft); text-align: left; }
+.chain .fail .body { background: var(--bad-soft); }
 .chain .stuck summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
 .chain .hint .cmd { margin: 8px 0; }

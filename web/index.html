@@ -14,15 +14,40 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
+<!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
+     round trip. web/tests/loading.test.mjs says when one is missing here. -->
+<link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
+<link rel="preload" as="script" href="theme.js">
+<link rel="preload" as="script" href="early.js">
+<link rel="modulepreload" href="config.js">
+<link rel="preload" as="style" href="style.css">
+<link rel="preload" as="script" href="boot.js">
+<link rel="modulepreload" href="i18n.js">
+<link rel="modulepreload" href="locales/zh-Hant.js">
+<link rel="modulepreload" href="locales/en.js">
+<link rel="modulepreload" href="phone.js">
+<link rel="modulepreload" href="sound.js">
+<link rel="modulepreload" href="faces.js">
+<link rel="modulepreload" href="supabase.js">
+<link rel="modulepreload" href="vendor/supabase-js-2.49.4/supabase.js">
+<link rel="modulepreload" href="app.js">
 <script src="theme.js"></script>
-<!-- Nothing is drawn before the words are there, so the page is in the right language from the start.
-     The language is picked in i18n.js alone: none is written on <html>. A browser that does not know
-     blocking="render" shows no words until then. -->
-<script type="module" blocking="render" src="i18n.js"></script>
+<!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
+     are in sight; the rest of the page is hidden. None is written on <html>. -->
+<script src="early.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<section id="loading" class="center-note" data-i18n="loading"></section>
+<!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
+<section id="loading" class="center-note">
+  <div class="f-side" aria-hidden="true"><div><span class="face f1 e0"><i></i><i></i></span><strong>Botdle</strong></div><i></i><i></i><i></i></div>
+  <div class="f-main">
+    <div class="f-head" aria-hidden="true"><i></i></div>
+    <div class="f-words"><strong>Botdle</strong><p id="loading-text" role="status" data-i18n="loading"></p></div>
+    <div class="f-box" aria-hidden="true"></div>
+  </div>
+</section>
+<script src="boot.js"></script>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
@@ -460,6 +485,7 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
+<script type="module" src="i18n.js"></script>
 <script type="module" src="phone.js"></script>
 <script type="module" src="sound.js"></script>
 <script type="module" src="app.js"></script>

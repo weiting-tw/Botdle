@@ -278,10 +278,11 @@ prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 
-Some MCP clients look for the sign-in details only at the root of the server's
-address, where Supabase can't serve them. For those, `proxy/mcp-worker.js` is an
-optional Cloudflare Worker that gives the MCP server an address of its own and
-passes every call on; how to deploy it is at the top of the file.
+`proxy/mcp-worker.js` is a Cloudflare Worker that gives the MCP server an address
+of its own, `https://mcp.botdle.com/mcp`, and passes every call on. It also has the
+sign-in details at the root, the only place some MCP clients look. It is not online
+yet: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文) says how to switch.
+The address above goes on working.
 
 ## Try it with your own machine as the bot (about 5 minutes)
 
@@ -315,8 +316,8 @@ You need Python 3.9+ and this repository on the machine.
    已回覆.
 
 5. **Try the failure paths.** Stop the connector (Ctrl+C) and send another
-   `@echo-bot` message: the chain stops at 已派送 and says the connector is
-   offline. Start it again and the message is answered once. Press **撤銷** next
+   `@echo-bot` message: the line under it says 沒在線上，上線後會自動收到,
+   and opens to the command that starts it. Start it again and the message is answered once. Press **撤銷** next
    to the connector: the waiting messages turn into 失敗（revoked）and the
    connector exits, saying its credential was revoked.
 
@@ -659,7 +660,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks |
 | `supabase/functions/_mail/` | The sign-in mail, one file for both languages; no function, only kept there |
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
-| `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
+| `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
@@ -672,6 +673,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
+| `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
 | `connector/release.sh` | Signs `botdle.py` on `main` and publishes it to the `connector-release` branch |
@@ -731,8 +733,8 @@ python3 connector/tests/test_auto_update.py               # 374 checks, offline 
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
-node publish.test.mjs                                           # 46 checks: the published copy and the publisher, against a repository on disk (needs only git)
-node move.test.mjs                                              # 42 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node publish.test.mjs                                           # 69 checks: the published copy and the publisher, against a repository on disk (needs only git)
+node move.test.mjs                                              # 44 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
@@ -740,13 +742,16 @@ node bot-card.test.mjs                                          # 28 checks: pre
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
+node mcp-address.test.mjs                                       # 22 checks: the MCP server's own address: the Worker, and what the pages show (needs nothing installed)
+node loading.test.mjs                                           # what is there before app.js is, and that every module is named in the head of the page
+node sign-in-speed.mjs                                          # no test: measures how long signing in takes, against a local stack (its first lines say how)
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 173 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
-node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
+node live.test.mjs                                              # 64 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 29 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member

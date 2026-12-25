@@ -52,7 +52,7 @@ const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
 check("the English texts have no Chinese in them", !keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).length, keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).join(" "));
 
 // --- the page uses them
-const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "secret.js", "secret-rooms.js", "home.js", "phone.js", "oauth/consent/consent.js", ...pages].map(read).join("\n");
+const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "home.js", "phone.js", "oauth/consent/consent.js", ...pages].map(read).join("\n");
 const used = new Set([...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g), ...code.matchAll(/"([a-z][\w]*(?:\.[\w]+)*)"/g)].map((m) => m[1]));
 const inHtml = [...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g)].map((m) => m[1]);
 const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g), ...code.matchAll(/"(home\.\w+\.\w+)"/g)].map((m) => m[1]);
@@ -78,7 +78,9 @@ for (const [d, want] of [[["zh-TW"], "zh-Hant"], [["zh-Hant-HK", "en"], "zh-Hant
 }
 check("Cantonese and Mandarin under their own codes are Chinese too", await lang({ device: ["yue-Hant-HK", "en-HK"] }) === "zh-Hant" && await lang({ device: ["cmn-Hans-CN"] }) === "zh-Hant");
 const start = pages.map((f) => [f, read(f)]);
-check("no page says a language by itself, and none is drawn before i18n.js has picked it", start.every(([, s]) => /<html>/.test(s) && /<script type="module" blocking="render" src="[./]*i18n\.js"><\/script>[\s\S]*<\/head>/.test(s)), start.map(([f]) => f).join(" "));
+const picks = (f, s) => f === "index.html" ? /<script src="early\.js"><\/script>[\s\S]*<\/head>/.test(s) // loading.test.mjs: as i18n.js does
+  : /<script type="module" blocking="render" src="[./]*i18n\.js"><\/script>[\s\S]*<\/head>/.test(s);
+check("no page says a language by itself, and none is drawn before one is picked", start.every(([f, s]) => /<html>/.test(s) && picks(f, s)), start.map(([f]) => f).join(" "));
 check("the choice made here comes before the device", await lang({ device: ["zh-TW"], store: { "botdle.lang": "en" } }) === "en");
 check("a choice this page no longer has is ignored", await lang({ device: ["zh-TW"], store: { "botdle.lang": "xx" } }) === "zh-Hant" && await lang({ device: ["zh-TW"], store: { "botdle.lang": "toString" } }) === "zh-Hant");
 check("?lang= in the address comes first and is not kept", await lang({ device: ["zh-TW"], store: { "botdle.lang": "zh-Hant" }, href: "https://example.com/?lang=en" }) === "en" && store["botdle.lang"] === "zh-Hant");

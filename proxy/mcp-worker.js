@@ -5,11 +5,10 @@
 // (/.well-known/oauth-protected-resource, /.well-known/oauth-authorization-server)
 // can't find it, and some (Gemini) then refuse the server. This Worker gives
 // the MCP its own address where those files exist, and passes every MCP call
-// through to the Supabase Edge Function unchanged.
+// through to the Supabase Edge Function unchanged. If the function ever moves,
+// only UPSTREAM changes, and the agents that use this address don't notice.
 //
-// Deploy: Cloudflare dashboard → Workers & Pages → Create → "Hello World"
-// Worker → Edit code → paste this file → Deploy. The MCP address is then
-// https://<worker-name>.<your-subdomain>.workers.dev/mcp
+// Deploy: docs/domain-move.md, "MCP 的網址". wrangler.jsonc has its name and address.
 const SUPABASE = "https://rccnjvmhmorgtmeymwti.supabase.co";
 const UPSTREAM = `${SUPABASE}/functions/v1/mcp`;
 const AUTH_SERVER = `${SUPABASE}/auth/v1`;
@@ -60,13 +59,12 @@ export default {
     }
 
     // Pass the MCP call through; point the sign-in hint at this origin.
-    const headers = new Headers(req.headers);
-    headers.delete("host");
-    const up = await fetch(UPSTREAM, {
-      method: req.method,
-      headers,
-      body: req.method === "GET" || req.method === "HEAD" ? undefined : req.body,
-    });
+    // The body goes through as it comes, both ways, and is never read here.
+    const pass = new Request(UPSTREAM, req);
+    // What a caller says about its own address is not passed on. Nothing behind this counts by address: there,
+    // everyone who comes through here has the address of Cloudflare.
+    for (const name of ["host", "forwarded", "x-forwarded-for", "x-real-ip", "true-client-ip", "cf-connecting-ip"]) pass.headers.delete(name);
+    const up = await fetch(pass);
     const out = new Headers(up.headers);
     for (const [k, v] of Object.entries(cors)) out.set(k, v);
     if (out.has("WWW-Authenticate") || up.status === 401) {
