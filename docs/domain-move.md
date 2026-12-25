@@ -116,7 +116,13 @@ order by has_keys desc, u.email;
 
 步驟 1 到 7 不影響任何使用者，可以提早幾天做。**真正切換的是 8 和 9。**
 
-### 1. 調整 botdle.com 的設定（API，或主人）
+| 步驟 | 誰 | 狀態 |
+|---|---|---|
+| 1 到 4、6 | API、發佈 | ✅ 2026-12-26 完成。兩個站都再發佈過一次，逐檔比對相同 |
+| 5、7、8 | **主人** | 還沒做 |
+| 9、10 | 發佈、主人 | 還沒做 |
+
+### 1. 調整 botdle.com 的設定（API，或主人）✅
 
 Cloudflare 有幾個預設功能會改寫網頁，或擋掉安裝指令和 agent：
 
@@ -126,14 +132,16 @@ Cloudflare 有幾個預設功能會改寫網頁，或擋掉安裝指令和 agent
 | [Email Address Obfuscation](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)（會改寫網頁） | 關 | `PATCH /zones/{zone}/settings/email_obfuscation` `{"value":"off"}` |
 | [Browser Integrity Check](https://developers.cloudflare.com/waf/tools/browser-integrity-check/)（可能擋 Python 和 curl） | 關 | `PATCH /zones/{zone}/settings/browser_check` `{"value":"off"}` |
 | [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/)、[擋 AI 爬蟲](https://developers.cloudflare.com/bots/additional-configurations/block-ai-bots/)（agent 要讀 `llms.txt`） | 關 | `PUT /zones/{zone}/bot_management` |
-| [Web Analytics 自動插入](https://developers.cloudflare.com/speed/observatory/rum-beacon/) | 關 | `PUT /accounts/{account}/rum/site_info/{site}` `{"auto_install":false}` |
+| [Web Analytics 自動插入](https://developers.cloudflare.com/speed/observatory/rum-beacon/)（**做完步驟 3 再關**，見下面） | 關 | `PATCH /zones/{zone}/settings/rum` `{"value":"off"}`，再 `POST /accounts/{account}/rum/site_info` `{"zone_tag":"{zone}","auto_install":false}` |
+
+Web Analytics 要等網域有第一筆 DNS 紀錄才會開始插入程式，之前在清單上查不到這個網域。用 `curl` 也看不到，因為它只改瀏覽器收到的網頁。現在每次發佈的最後，指令會用瀏覽器的 User-Agent 再抓一次首頁，和發佈的不一樣就失敗。
 
 - 主人自己按：Cloudflare → botdle.com → **Security → Settings**、**SSL/TLS → Edge Certificates**、**Web Analytics**。
 - API 權限：Zone Settings Write、Bot Management Write、Account Settings Write。
-- 確認：用 `GET` 讀回來是上面的值。
+- 確認：用 `GET` 讀回來是上面的值；`rum/site_info` 那筆的 `enabled` 是 `false`。
 - 退回：改回原值。先把原值記下來。
 
-### 2. 做出兩個新站的分支（發佈）
+### 2. 做出兩個新站的分支（發佈）✅
 
 先把發佈用的那份程式碼更新到最新的 `main`。發佈的指令來自手上這份，網址卻讀 `main` 的。
 
@@ -145,29 +153,29 @@ node scripts/publish-web.mjs publish https://botdle.com/
 - 確認：兩個指令都說「is on the new branch」。GitHub 上多了 `site-app` 和 `site-www`。
 - 退回：刪掉這兩個分支。
 
-### 3. 第一次放上 Cloudflare（API）
+### 3. 接上 Cloudflare，以後自動上線（主人一次，其餘 API）✅
 
-各在一個空資料夾做。Token 權限：Workers Scripts Write、Workers Routes Write。
+原本的步驟 6 併到這裡。不需要用 wrangler 登入，推上分支就會上線。
 
-```bash
-git clone --depth 1 -b site-app https://github.com/weiting-tw/Botdle.git site-app && (cd site-app && npx wrangler@4 deploy)
-git clone --depth 1 -b site-www https://github.com/weiting-tw/Botdle.git site-www && (cd site-www && npx wrangler@4 deploy)
-```
+1. **主人：** Cloudflare → Workers & Pages → 建立 `botdle-app`，連 GitHub，選 `weiting-tw/Botdle`。第一次會請你安裝 Cloudflare 的 GitHub app，只給這一個 repo。
+2. **API：** 把 `botdle-app` 的正式分支設成 `site-app`：`PATCH /accounts/{account}/builds/workers/{script_tag}`。Build command 留空，Deploy command 是 `npx wrangler deploy`，不要替其他分支建置，不然每個 PR 都會觸發。
+3. **API：** 用同樣的設定建立 `botdle-www`，分支是 `site-www`：`POST /accounts/{account}/builds/workers`。
 
 這一步會產生兩筆 DNS 紀錄和憑證，**不要自己先加**：
 
 | 類型 | 名稱 | 值 | 誰加 |
 |---|---|---|---|
-| Worker（代理，唯讀） | `app` | `botdle-app` | 上面的指令 |
-| Worker（代理，唯讀） | `botdle.com`（`@`） | `botdle-www` | 上面的指令 |
+| Worker（代理，唯讀） | `app` | `botdle-app` | 第一次上線時自動加 |
+| Worker（代理，唯讀） | `botdle.com`（`@`） | `botdle-www` | 第一次上線時自動加 |
 | AAAA（代理） | `www` | `100::` | 步驟 4 |
 
 不需要 GitHub Pages 的 A、CNAME 或 TXT 紀錄。
 
 - 確認：`curl -I https://app.botdle.com/` 和 `curl -I https://botdle.com/install.sh` 都是 200，前者有 `content-security-policy: frame-ancestors 'self'`。憑證可能要等幾分鐘。
-- 退回：Workers & Pages → 該 Worker → Settings → Domains & Routes 移除網域，或 `DELETE /accounts/{account}/workers/domains/{id}`。
+- 接著關掉步驟 1 的 Web Analytics，再跑一次步驟 2 的兩個指令，都說「Published version …」。它會逐檔比對線上的內容，所以也能抓到步驟 1 漏關、會改寫檔案的設定。
+- 退回：Workers & Pages → 該 Worker → Settings → Build 按 Disconnect，再到 Domains & Routes 移除網域，或 `DELETE /accounts/{account}/workers/domains/{id}`。
 
-### 4. `www.botdle.com` 轉到 `botdle.com`（API）
+### 4. `www.botdle.com` 轉到 `botdle.com`（API）✅
 
 1. `POST /zones/{zone}/dns_records`：`{"type":"AAAA","name":"www","content":"100::","proxied":true}`。權限 DNS Write。
 2. 加一條 [Single Redirect](https://developers.cloudflare.com/rules/url-forwarding/examples/redirect-www-to-root/)：`https://www.*` → `https://${1}`，301，保留 `?`。
@@ -187,17 +195,7 @@ Supabase → 專案 botdle → **Authentication → URL Configuration → Redire
 - 確認：做步驟 7 時能登入。
 - 退回：刪掉這兩條。
 
-### 6. 以後自動上線（主人）
-
-讓發佈和現在一樣，推上去就上線。`botdle-app` 和 `botdle-www` 各做一次：
-
-1. Cloudflare → Workers & Pages → `botdle-app` → **Settings → Build** → 連 GitHub，選 `weiting-tw/Botdle`。第一次會請你安裝 Cloudflare 的 GitHub app，只給這一個 repo。
-2. **Production branch** 選 `site-app`（另一個選 `site-www`）。
-3. Build command 留空，Deploy command 是 `npx wrangler deploy`。
-4. 關掉 **Enable Preview Builds**，不然每個 PR 都會觸發。
-
-- 確認：再跑一次步驟 2 的兩個指令，都說「Published version …」。它會逐檔比對線上的內容，所以也能抓到步驟 1 漏關、會改寫檔案的設定。
-- 退回：在同一頁 Disconnect。
+### 6. 已併到步驟 3 ✅
 
 ### 7. 在新網址試用（主人）
 
