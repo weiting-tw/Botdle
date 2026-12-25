@@ -12,6 +12,9 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetc
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
   if (r.ok && /[#&]access_token=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  // Signed out, the page is on its way to being loaded again. What it still reads is
+  // for nobody: it never arrives, so nothing goes on to draw with it.
+  if (!S.session && String(args[0]).includes("/rest/v1/")) return new Promise(() => {});
   return r;
 } } });
 const $ = (id) => document.getElementById(id);
@@ -711,25 +714,35 @@ function botHealth(a) {
   return c ? health(c) : wasRevoked(a) ? { label: t("health.revoked"), cls: "bad", online: false } : { label: t("health.none"), cls: "", online: false };
 }
 const waitingFor = (c) => S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
+function unstyled(row) {
+  const copy = row.cloneNode(true);
+  copy.querySelector(".face").removeAttribute("style");
+  return copy;
+}
 function renderBots() {
-  const ul = $("bots"); ul.replaceChildren();
+  const ul = $("bots"), rows = [];
   // A bot that stopped working is still noticed, also one that hasn't come by for
   // long. A revoked one was stopped on purpose.
   const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.offline || h.overdue); };
   const folded = showFold("bots", S.agents.length, S.agents.filter(stopped).length);
-  if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
+  if (!folded && !S.agents.length) rows.push(el("li", { class: "side-note" }, t("side.nobots")));
   for (const a of folded ? [] : S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);
     const update = botUpdate(a)?.[1].todo;
     const pending = main ? waitingFor(main) : 0;
-    ul.append(el("li", { class: h.online ? "bot" : "bot off", onclick: () => openBot(a.id) },
+    const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
           el("span", { class: "bot-head" }, el("b", {}, a.display_name),
             a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
             planPill(a), update ? el("span", { class: "pill" }, t("bot.new")) : null),
-          el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`)))));
+          el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`))));
+    // Where the eyes look and how far an animation is (the face's style) make no other
+    // row: a new element would break off a click, and start the animation over.
+    const was = ul.querySelector(`[data-id="${a.id}"]`);
+    rows.push(was && unstyled(was).isEqualNode(unstyled(li)) ? was : li);
   }
+  putRows(ul, rows);
   renderBotSheet();
   renderBotCard();
 }
@@ -1080,9 +1093,11 @@ function dressBot(a) {
 // ---- what the person is called in this workspace ----
 function renderMe() {
   const name = person(S.session.user.id)?.display_name;
-  $("me-name").textContent = name ?? t("me.none");
+  // Writing even the same text under the pointer breaks off a click in WebKit.
+  const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  put("me-name", name ?? t("me.none"));
   $("me-name").classList.toggle("none", !name);
-  $("me-face").textContent = personLetter(S.session.user.id);
+  put("me-face", personLetter(S.session.user.id));
 }
 function openMe() {
   $("me-input").value = person(S.session.user.id)?.display_name ?? "";
