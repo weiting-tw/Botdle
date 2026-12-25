@@ -61,6 +61,10 @@ begin
     raise exception 'human_only: the bot only takes a person''s direct @mention' using errcode = '55000';
   end if;
 
+  if not private.bot_listens_to(p_agent_id, p_user_id) then
+    raise exception 'bot_audience: the bot only listens to its owner' using errcode = '55000';
+  end if;
+
   if private.plan_block(p_agent_id) is not null then
     raise exception 'plan_paused: the bot is paused by its plan (%)', private.plan_block(p_agent_id) using errcode = '55000';
   end if;
