@@ -30,16 +30,21 @@ const T = {
 };
 // Every read: the table, and the ids it asked for. A read of the whole channel asks for none.
 const reads = [], delays = []; let failing = false;
+let flip = false; // rows that the order asked for leaves equal: the other way round, as Postgres may give them
+const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function from(t) {
-  const test = []; let ids = null, down = false;
+  const test = [], keys = []; let ids = null, most = Infinity;
   const q = { then: async (ok, no) => {
     reads.push({ t, ids });
     const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), fail = failing;
+    if (keys.length) { if (flip) rows.reverse(); rows.sort((a, b) => keys.reduce((so, [k, way]) => so || way * less(a[k], b[k]), 0)); }
     if (t === "messages" && delays.length) await wait(delays.shift());
-    return Promise.resolve(fail ? { data: null, error: new Error("Failed to fetch") } : { data: down ? rows.reverse() : rows, error: null }).then(ok, no);
+    return Promise.resolve(fail ? { data: null, error: new Error("Failed to fetch") } : { data: rows.slice(0, most), error: null }).then(ok, no);
   } };
-  for (const m of ["select", "gte", "gt", "lte", "limit"]) q[m] = () => q;
-  q.order = (_k, { ascending = true } = {}) => { down = !ascending; return q; };
+  q.select = () => q;
+  q.limit = (n) => { most = n; return q; };
+  for (const [m, ok] of [["gte", (x) => x >= 0], ["gt", (x) => x > 0], ["lte", (x) => x <= 0]]) q[m] = (k, v) => { test.push((r) => !(k in r) || ok(less(r[k], v))); return q; };
+  q.order = (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; };
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { ids = v; test.push((r) => v.includes(r[k])); return q; };
   return q;
@@ -142,6 +147,23 @@ S.outbox.push({ key: "k9", state: "sent", channel_id: "ch1", me: U, body: "gone 
 const shows = () => $("messages").textContent.includes("gone at once"), was = shows();
 S.refreshedAt = 0; tick(); await wait(450);
 check("a message of mine that was deleted at once leaves the page too", was && !shows() && !S.outbox.length, `${was} ${shows()} ${S.outbox.length}`);
+
+// --- several with the very same time, as one transaction writes them
+const reread = async () => { flip = !flip; S.refreshedAt = 0; tick(); await wait(450); };
+const shown = (ids) => [...w.document.querySelectorAll("#messages li[data-id]")].map((x) => x.dataset.id).filter((id) => ids.includes(id)).join();
+const same = iso(), tied = ["tie-c", "tie-a", "tie-b"];
+start(); for (const id of tied) { push("messages", say(id, { created_at: same })); await wait(200); }
+const put = shown(tied), kept = !whole(), again = [];
+for (let i = 0; i < 3; i++) { await reread(); again.push(shown(tied)); }
+check("messages of the same time keep their order, put in place one by one and in every read after", kept && put === "tie-a,tie-b,tie-c" && again.every((x) => x === put), `${kept} ${put} | ${again.join(" | ")}`);
+// The same in a view of older ones: 50 up to a moment, 50 after it.
+const every = T.messages, at = iso(3000), then = iso(2000);
+const old = Array.from({ length: 100 }, (_, i) => msg(`old-${String(i).padStart(2, "0")}`, { created_at: i < 50 ? at : then })), olds = old.map((m) => m.id);
+T.messages = [...old, ...every];
+S.at = at; again.length = 0;
+for (let i = 0; i < 3; i++) { await reread(); again.push(shown(olds)); }
+check("and so do older ones, on both sides of the moment looked at", S.at === at && again.every((x) => x === olds.join()), again.map((x) => x.slice(0, 60)).join(" | "));
+T.messages = every; S.at = null; await reread();
 
 // --- another channel meanwhile
 start(); delays.push(200); push("messages", say("behind")); await wait(80);
