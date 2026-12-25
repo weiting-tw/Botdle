@@ -1217,6 +1217,38 @@ await part("pressed while drawn, a channel", {}, async (b) => {
   check("pressed: and the channel still opens", await until(async () => await $("#channel-title").innerText() === "# random", 3000), await $("#channel-title").innerText());
 });
 
+await part("pressed while drawn, a bot to mention", {}, async (b) => {
+  const { $, p } = b;
+  await enter(b);
+  const [scout, coder] = p.tables.agents;
+  let renamed = 0;
+  const rename = () => { const name = `Scout ${++renamed}`; scout.display_name = name; return $("#bots li").filter({ hasText: name }); };
+  for (const who of [coder.handle, "all"]) {
+    const chip = $("#mention-chips button").filter({ hasText: `@${who}` });
+    await $("#body").fill("");
+    check(`pressed: the page is drawn anew under @${who}`, await pressThroughRead(b, chip, rename));
+    check(`pressed: and @${who} is in the message`, await until(async () => await $("#body").inputValue() === `@${who} `, 3000), await $("#body").inputValue());
+  }
+});
+
+await part("pressed while drawn, a bot's new name", {}, async (b) => {
+  const { page, $, p } = b;
+  await enter(b);
+  const [scout, coder] = p.tables.agents;
+  const rename = (a, name) => { a.display_name = name; return $("#bots li").filter({ hasText: name }); };
+  await $("#bots li").filter({ hasText: coder.display_name }).locator("button").click();
+  const button = $("#bot-body .rename"), field = $("#bot-body .rename-form input");
+  check("pressed: the page is drawn anew under the button to rename", await pressThroughRead(b, button, () => rename(scout, "Scout 1")));
+  check("pressed: and it still asks for the name", await until(() => field.isVisible(), 3000));
+  if (await field.isVisible()) await $("#bot-body .rename-form button[type=button]").click();
+  // The button stays the old element: the name it offers has to be the one of now.
+  const drawn = rename(coder, "Coder 2");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await drawn.waitFor();
+  await button.click();
+  check("pressed: with the name as it is now", await field.inputValue() === "Coder 2", await field.inputValue());
+});
+
 // Signing out loads the page again. A read that ends before the new page is there must not draw the old one.
 // How long that takes is not the test's to say, so here the test is what loads the page again.
 for (const table of ["channels", "messages", "message_state_log"]) {
