@@ -483,11 +483,18 @@ Whoever adds the bot compares the 30 digits on this screen with those on the web
 the channel code in some other way than Botdle. `botdle status` shows the digits and the channels, and why
 the bot stopped in one, if it did: compare the members with the channel's manager, then `botdle trust` again.
 
-Files, tasks and approvals don't work there yet. In a 🔒 channel Claude Code gets no MCP servers and none of
-`WebSearch`, `WebFetch`, `Bash` and `PowerShell`, since what it reads could leave through them; one that you
-name in `--claude-args "--allowedTools …"` stays. Hermes and `--command` can use whatever you gave them, so
+Files, tasks and approvals don't work there yet. In a 🔒 channel Claude Code gets `Read`, `Glob` and `Grep`,
+and no other tool and no MCP server, since what it reads could leave through them. To open more, name all it
+may have in `--claude-args "--tools …"`, or pass an `--mcp-config`; `--allowedTools` opens nothing. Hermes and `--command` can use whatever you gave them, so
 turn off there what can send things out. Hermes gets the message on its command line, where other
 users of the computer can see it.
+
+`botdle listen` hands the text to the session that started it, with all the tools of that session, and it stays
+in its history. So it refuses for a bot in a 🔒 channel, unless you add `--sealed`. Use `botdle run`.
+
+A message is handed to the agent once. After a crash in the middle of one it is handed over again: the answer
+appears once, but what the agent had already done may be done twice. A person keeps the name that Botdle gave
+first; after a real change of name, run `botdle trust` again.
 
 ## Adding a machine to a bot that already exists
 

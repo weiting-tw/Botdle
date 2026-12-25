@@ -548,6 +548,23 @@ as $$
                   where t.token_hash = private.hub_sha256(p_token));
 $$;
 
+-- May this computer send this envelope: is it the one that the envelope says signed it? A bot can
+-- have two computers under one connector, and the trigger on messages only knows the connector.
+create function private.e2e_may_send(p_channel_id uuid, p_token text, p_e2e jsonb)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select not exists (select 1 from public.channels c where c.id = p_channel_id and c.e2e)
+      or exists (select 1 from private.e2e_computers(p_channel_id) k
+                   join public.connector_credentials t on t.id = k.credential_id
+                  where t.token_hash = private.hub_sha256(p_token)
+                    and k.device = private.e2e_id(private.e2e_header(p_e2e->>'h', 8192,
+                      '{v,channel,epoch,grant,id,sender,device,type,reply_to,mentions,due_at,reassigns,sent_at}')->'device'));
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 5. What would be plain text beside the messages
 -- ---------------------------------------------------------------------------
@@ -636,6 +653,29 @@ begin
   return new;
 end;
 $$;
+
+-- What a connector says about an event of a 🔒 channel is a code, whatever else it sends: only
+-- what the page shows or the server itself wrote is kept.
+create function private.e2e_log_detail()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.channels c where c.id = new.channel_id and c.e2e) then
+    new.detail := coalesce((
+      select jsonb_object_agg(key, value) from jsonb_each(case when jsonb_typeof(new.detail) = 'object' then new.detail else '{}' end)
+       where (key = 'e2e' and jsonb_typeof(value) = 'string' and value #>> '{}' ~ '^[a-z0-9_]{1,40}$')
+          or (key in ('implicit_ack', 'no_reply') and jsonb_typeof(value) = 'boolean')
+          or (key = 'reply_message_id' and private.e2e_id(value) is not null)), '{}');
+  end if;
+  return new;
+end;
+$$;
+create trigger message_state_log_e2e_detail before insert on public.message_state_log
+  for each row when (new.component in ('connector', 'agent') and new.detail <> '{}'::jsonb)
+  execute function private.e2e_log_detail();
 
 -- ---------------------------------------------------------------------------
 -- 6. Members: the roster says who is in a 🔒 channel
@@ -1160,8 +1200,8 @@ begin
   end if;
 
   -- The computer that signed it is the one that sends it: the trigger only knows the connector.
-  if p_e2e is not null and not private.e2e_may_hand(ch_id, p_token) then
-    raise exception 'e2e_sender: this computer is not in the channel''s roster' using errcode = '42501';
+  if p_e2e is not null and not private.e2e_may_send(ch_id, p_token, p_e2e) then
+    raise exception 'e2e_sender: this computer is not in the channel''s roster, or another one signed it' using errcode = '42501';
   end if;
 
   if p_idempotency_key is not null then
@@ -1233,7 +1273,7 @@ begin
                where s.nspname in ('public', 'private')
                  and (p.proname ~ '^(hub_)?e2e_' or p.proname in ('not_in_e2e', 'messages_e2e', 'channels_e2e', 'channel_members_e2e')) loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
-    if n in ('hub_e2e_key', 'hub_e2e_grants', 'e2e_message', 'e2e_may_hand', 'e2e_computers', 'e2e_has', 'e2e_server_reads') then
+    if n in ('hub_e2e_key', 'hub_e2e_grants', 'e2e_message', 'e2e_may_hand', 'e2e_may_send', 'e2e_computers', 'e2e_has', 'e2e_server_reads') then
       execute format('grant execute on function %s to service_role', f);
     end if;
     -- e2e_has is in a check on messages; the rest a person calls.

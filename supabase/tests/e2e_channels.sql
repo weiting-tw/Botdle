@@ -281,8 +281,14 @@ begin
   checks := checks + 1; if jsonb_array_length(public.hub_poll(t, 0, 20, true)->'events') <> 0 then failures := failures || 'nor handed what waited'::text; end if;
   update public.connectors set capabilities = '["e2e"]' where agent_id = a;
   checks := checks + 1; if jsonb_array_length(public.hub_poll(t, 0, 20, true)->'events') <> 1 then failures := failures || 'and gets it after an update'::text; end if;
-  perform private.hub_log(ws, ch, m, null, null, 'failed', 'agent', 1, 'internal_error', '{"message": "secret words", "code": 1}');
-  checks := checks + 1; if (select detail from public.message_state_log where message_id = m and reason_code = 'internal_error') is distinct from '{"code": 1}'::jsonb then failures := failures || 'the words of a failure are dropped'::text; end if;
+  -- a second computer of the same bot, under the same connector, has a token of its own
+  checks := checks + 1; if not private.e2e_may_send(ch, t, pg_temp.envelope(ch, a, dev)) or private.e2e_may_send(ch, t, pg_temp.envelope(ch, a, gen_random_uuid())) or private.e2e_may_send(ch, t_plain, pg_temp.envelope(ch, a, dev)) then failures := failures || 'a computer sends only what it signed itself'::text; end if;
+  -- whatever a connector says about a failure, a code is all that is kept
+  select d.id into n from public.delivery_events d where d.message_id = (pg_temp.head(e)->>'id')::uuid;
+  perform public.hub_report_status(t, n, 'failed', 'other', '{"message": "secret words", "note": "secret words", "code": 1, "no_reply": "secret words", "e2e": "replay"}');
+  checks := checks + 1; if (select detail from public.message_state_log where delivery_event_id = n and state = 'failed') is distinct from '{"e2e": "replay"}'::jsonb or (select last_error from public.delivery_events where id = n) is not null then failures := failures || 'of a failure only the code is kept'::text; end if;
+  perform private.hub_log(ws, ch, m, null, null, 'failed', 'agent', 1, 'internal_error', '{"e2e": "secret words"}');
+  checks := checks + 1; if (select detail from public.message_state_log where message_id = m and reason_code = 'internal_error') <> '{}'::jsonb then failures := failures || 'and a code has no room for words'::text; end if;
 
   -- 8. The next roster
   insert into private.e2e_people (user_id) values (u2), (u3);

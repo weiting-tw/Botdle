@@ -94,7 +94,7 @@ from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.17.0"
+VERSION = "botdle-py/0.18.0"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -185,8 +185,8 @@ class Hub:
         ACK and status are idempotent, a repeated pair/token after the hub
         already exchanged the code gets 409 and issues nothing), so transient
         network errors are retried with a short backoff."""
-        if self.sealed_only and method == "POST":
-            self._only_sealed(path, body or {})
+        if self.sealed_only:
+            self._only_sealed(method, path, body or {}, {k: v for k, v in (query or {}).items() if v is not None})
         for attempt in range(retries):
             try:
                 return self._call(method, path, body, query, apikey)
@@ -198,18 +198,64 @@ class Hub:
                 time.sleep(1 + attempt)
 
     @staticmethod
-    def _only_sealed(path: str, body: dict) -> None:
-        """The last gate for a bot in 🔒 channels: nothing it read or wrote leaves in the
-        clear, whatever part of this program, or a handler, tries to send it."""
-        ok = True
-        if path == "/v1/messages":
-            ok = bool(body.get("e2e")) and set(body) <= {"reply_to_event_id", "idempotency_key", "e2e"}
-        elif path in ("/v1/approvals", "/v1/attachments", "/v1/sessions"):
+    def _only_sealed(method: str, path: str, body: dict, query: dict) -> None:
+        """The last gate for a bot in 🔒 channels: only what is listed here goes out, and none of it
+        has room for a text, whatever part of this program, or a handler, tries to send one."""
+        def only(fields: dict, given: dict) -> bool:
+            return all(k in fields and fields[k](v) for k, v in given.items())
+
+        def word(v) -> bool:            # a code, a version, an id: one word of plain letters
+            return v is None or (isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.:/+-]{0,80}", v) is not None)
+
+        def number(v) -> bool:
+            return v is None or isinstance(v, (int, float))
+
+        def flag(v) -> bool:
+            return isinstance(v, bool)
+
+        def numbers(v) -> bool:
+            return isinstance(v, list) and all(isinstance(x, int) for x in v)
+
+        def key(v) -> bool:             # public keys and signatures
+            return isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_=+/-]{1,400}", v) is not None
+
+        def hello(v) -> bool:
+            return isinstance(v, dict) and only({
+                "version": word, "capabilities": lambda c: isinstance(c, list) and all(map(word, c)),
+                "can_wake_session": flag, "supports_thread_sessions": flag}, v)
+
+        def sealed(v) -> bool:
+            return isinstance(v, dict) and set(v) == {"h", "n", "ct", "s"} and all(
+                isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_-]+", x) for x in v.values())
+
+        def detail(v) -> bool:
+            return isinstance(v, dict) and only({"e2e": lambda c: isinstance(c, str) and re.fullmatch(r"[a-z0-9_]{1,40}", c)}, v)
+
+        ask = {"cursor": number, "limit": number, "wait": number}
+        if method == "GET":
+            ok = not body and ((path == "/v1/events" and only(ask, query)) or
+                               (path == "/v1/e2e/grants" and only({"channel_id": word, "after": number}, query)))
+        elif method != "POST" or query:
             ok = False
-        elif path.startswith("/v1/events/") and path.endswith("/status"):
-            detail = body.get("detail") or {}
-            ok = body.get("reason") in (None, "other", *E2E_REASONS) and set(detail) <= {"e2e"} \
-                and re.fullmatch(r"[a-z0-9_]{1,40}", detail.get("e2e", "none")) is not None
+        elif path == "/v1/messages":
+            ok = sealed(body.get("e2e")) and only({"reply_to_event_id": number, "idempotency_key": word, "e2e": sealed}, body)
+        elif re.fullmatch(r"/v1/events/\d+/status", path):
+            ok = only({"state": word, "reason": lambda v: v in (None, "other", *E2E_REASONS), "detail": detail}, body)
+        elif path == "/v1/events/ack":
+            ok = only({"event_ids": numbers}, body)
+        elif path == "/v1/heartbeat":
+            ok = only({"self_status": word}, body)
+        elif path == "/v1/register":
+            ok = hello(body)
+        elif path == "/v1/e2e/key":
+            ok = only({"device": word, "enc": key, "sig": key}, body)
+        elif path == "/v1/disconnect":
+            ok = not body
+        elif path.startswith(RPC_PATH):
+            ok = only({"p_token": lambda v: isinstance(v, str), "p_cursor": number, "p_limit": number, "p_ack": numbers,
+                       "p_poll": flag, "p_self_status": word, "p_register": hello}, body)
+        else:
+            ok = False
         if not ok:
             raise RuntimeError("🔒 頻道的內容沒有加密，不送出")
 
@@ -1182,11 +1228,15 @@ class ClaudeRunner:
         return a + self.extra
 
     def careful(self) -> "ClaudeRunner":
-        """For a 🔒 channel: without the ways out for what it reads, MCP servers included.
-        What the owner allows with --claude-args stays: a tool named there, or an --mcp-config."""
-        runner, given = copy.copy(self), " ".join(self.extra)
-        shut = [t for t in E2E_TOOLS if not re.search(rf"\b{t}\b", given)]
-        runner.extra = ["--strict-mcp-config", *(["--disallowedTools", ",".join(shut)] if shut else []), *self.extra]
+        """For a 🔒 channel: it can read files, and has nothing that sends or runs something. A list
+        of what is allowed, since Claude Code gets new tools all the time. What its owner opens with
+        --tools or --mcp-config in --claude-args stays open; --allowedTools opens nothing, it only
+        spares a question. Its own server for publishing pages is there even with --strict-mcp-config."""
+        def has(flag: str) -> bool:
+            return any(x == flag or x.startswith(flag + "=") for x in self.extra)
+        runner = copy.copy(self)
+        runner.extra = ["--strict-mcp-config", "--disallowedTools", "mcp__claude-artifacts" if has("--mcp-config") else "mcp__*",
+                        *([] if has("--tools") else ["--tools", ",".join(E2E_TOOLS)]), *self.extra]
         return runner
 
     def run(self, prompt: str, resume: Optional[str] = None, env: Optional[dict] = None,
@@ -1241,7 +1291,7 @@ def load_handler(spec: str) -> Handler:
 E2E_HOME = Path(os.environ.get("BOTDLE_E2E_HOME", Path.home() / ".botdle" / "e2e"))
 E2E_BOTS_HOURLY = 30                # messages of other bots answered per channel and hour: the hub
                                     # counts the rounds between bots, and may count wrong
-E2E_TOOLS = ("WebSearch", "WebFetch", "Bash", "PowerShell")     # of Claude Code: ways out for what it has read
+E2E_TOOLS = ("Read", "Glob", "Grep")       # all that Claude Code gets in a 🔒 channel: see careful()
 # What may be told to the hub about a failure: these, and never what an agent printed.
 E2E_REASONS = ("model_auth_failed", "session_busy_timeout", "agent_not_running", "rate_limited", "permission_denied")
 E2E_WHY = {
@@ -1380,13 +1430,13 @@ def _file_lock(path: Path):
 def _plain_name(text, fallback: str = "") -> str:
     """A name the hub gave, short and on one line, so that it can't pass for a message."""
     text = re.sub(r"[^\w .\-]+", " ", text if isinstance(text, str) else "")
-    return re.sub(r"\s+", " ", text).strip()[:60] or fallback
+    return re.sub(r"\s+", " ", text).strip()[:24].strip() or fallback
 
 
 class Secret:
     """A bot's side of its 🔒 channels: its keys, and for each channel the rosters it has
     accepted, the messages it has handled, the agent's session, and why it stopped, if it did.
-    `rooms` in the file is {channel id: {"channel", "name", "session", "hold", "open", "turns"}}.
+    `rooms` in the file is {channel id: {"channel", "name", "names", "session", "hold", "open", "turns"}}.
     "channel" is Channel.save(), which has no key in the clear."""
 
     def __init__(self, profile: str, hub: Hub, log=print):
@@ -1636,7 +1686,7 @@ class Secret:
                                         "create_tasks": False, "attach_files": False}},
                 "recent": [r for r in recent if r],
                 "message": {"id": head["id"], "type": "text", "body": self.text(message), "hop": _count(m.get("hop"), 0),
-                            "created_at": head["sent_at"], "reply_to": quoted, "sender": self.sender(message, m, bots)}}
+                            "created_at": head["sent_at"], "reply_to": quoted, "sender": self.sender(room, message, m, bots)}}
 
     def look(self, room: dict, channel, envelope: dict, code: str) -> None:
         """A member of the newest roster who goes by another one: stop."""
@@ -1656,7 +1706,7 @@ class Secret:
         body = self.text(message)
         return {"id": message["header"]["id"], "type": message["header"]["type"], "hop": _count(q.get("hop"), 0),
                 "created_at": message["header"]["sent_at"], "body": body[:600], "truncated": len(body) > 600,
-                "sender": self.sender(message, q, bots)}
+                "sender": self.sender(room, message, q, bots)}
 
     @staticmethod
     def text(message: dict) -> str:
@@ -1665,15 +1715,21 @@ class Secret:
         said = f"（把下面這些分享到 #{_plain_name(share['name'], '一般頻道')}）\n" if share else ""
         return said + (content["text"] or "") + (f"\n（另有 {files} 個附件，這一版的連線程式還讀不到）" if files else "")
 
-    @staticmethod
-    def sender(message: dict, m: dict, bots: list) -> dict:
-        """Person or bot, and which bot, are signed. A person's name is what the hub says."""
-        said = m.get("sender") if isinstance(m.get("sender"), dict) else {}
+    def sender(self, room: dict, message: dict, m: dict, bots: list) -> dict:
+        """Person or bot, and which bot, are signed. A person's name is what the hub said first and
+        stays that until `botdle trust` runs again, or the hub could show one person as another."""
+        who = message["header"]["sender"]
         if message["sender_kind"] == "bot":
-            handle = next((b["handle"] for b in bots if b["agent_id"] == message["header"]["sender"]), "bot")
+            handle = next((b["handle"] for b in bots if b["agent_id"] == who), "bot")
             return {"kind": "agent", "agent_handle": handle, "display_name": handle}
-        return {"kind": "human", "agent_handle": None, "user_id": message["header"]["sender"],
-                "display_name": _plain_name(said.get("name"), "成員")}
+        said = m.get("sender") if isinstance(m.get("sender"), dict) else {}
+        said, names = _plain_name(said.get("name")), room.setdefault("names", {})
+        if who not in names and said:
+            names[who] = said if said not in names.values() else f"{said} {who[:4]}"
+        name = names.get(who, "成員")
+        if said and name not in (said, f"{said} {who[:4]}"):
+            self.log(f"🔒 頻道 {room.get('name')}：hub 說 {name} 改名叫 {said}，bot 還是用原本的名字。真的改名了，就再執行一次 botdle trust")
+        return {"kind": "human", "agent_handle": None, "user_id": who, "display_name": name}
 
     def seal(self, ev: Event, text: str) -> dict:
         """The reply to an event, for the members of the newest roster only."""
@@ -3332,7 +3388,8 @@ def cmd_key(a):
           f"\n核對碼（不是秘密）：\n\n    {s.number}\n\n"
           "把 bot 加進 🔒 頻道的人，要看著這個畫面核對這串數字，不要照聊天室裡別人貼的。\n"
           "加好以後，跟他拿頻道代碼，在這裡執行：botdle trust\n"
-          "\n用在 🔒 頻道的 bot 不能同時在一般頻道。最好讓它用獨立的系統帳號或電腦：同一個帳號下的其他 agent 讀得到它的檔案。")
+          "\n用在 🔒 頻道的 bot 不能同時在一般頻道。最好讓它用獨立的系統帳號或電腦：同一個帳號下的其他 agent 讀得到它的檔案。\n"
+          "請用 botdle run 讓它收訊息。botdle listen 會把解開的內容交給正在用的 session，它的工具全開，所以預設不能用。")
     if "hermes" in (prof.get("capabilities") or []):
         print("Hermes 能用的工具要由你在 Hermes 裡關：能上網、寄信或執行指令的工具，都可能把頻道的內容送出去。"
               "同一台電腦的其他使用者也看得到傳給 Hermes 的訊息。")
@@ -3391,9 +3448,19 @@ def cmd_listen(a):
     for a message, print it and exit. The agent answers with `botdle reply` and
     starts this again."""
     c = _listener(a)
+    no = ("這個 bot 在 🔒 頻道裡，所以沒有把訊息交出來，訊息都還在。listen 會把解開的內容交給現在這個 session："
+          "它的工具全開，內容也會留在它的對話紀錄裡，都可能離開這台電腦。\n"
+          "用 botdle run 代替，它只讓 Claude Code 讀檔案。主人清楚這點還是要用，才加上 --sealed。")
+    try:
+        in_secret = bool(c.secret.rooms())
+    except Unreadable:                  # it has been in one, and the file is damaged
+        in_secret = True
+    if in_secret and not a.sealed:
+        print(no)
+        return 2
     me = "botdle" if shutil.which("botdle") else f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))}"
     prof = shlex.quote(a.profile)
-    again = f"{me} listen --profile {prof}"
+    again = f"{me} listen --profile {prof}" + (" --sealed" if a.sealed else "")
     latest = _shared()["latest"]
     if RELEASE_KEYS and _number(latest) > _number(MINE):
         print(f"連線程式有新版 {latest}（現在是 {MINE}）。要更新：{me} update", file=sys.stderr)
@@ -3406,6 +3473,9 @@ def cmd_listen(a):
         print(f"{a.minutes:g} 分鐘內沒有新訊息。要繼續收，再在背景執行一次：{again}")
         return 0
     for raw in events:
+        if not a.sealed and str(raw["channel"]["id"]) in c.secret.rooms():      # `botdle trust` ran in the meantime
+            print(no)
+            return 2
         try:
             ev = Event(c.read(raw))
         except Unreadable as e:         # said in the log: the text of this one can't be shown
@@ -3706,6 +3776,8 @@ def main(argv=None):
 
     pl = sub.add_parser("listen", parents=[common],
                         help="wait for a message, print it and exit (for an agent session that runs this in the background)")
+    pl.add_argument("--sealed", action="store_true",
+                    help="also for a bot in a 🔒 channel: this session, with all its tools and its history, gets the text")
     pl.add_argument("--minutes", type=float, default=115,
                     help="stop after this long without a message (default 115: Claude Code in the cloud ends a background command at 120)")
     pl.add_argument("--hub", default=None)
