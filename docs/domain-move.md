@@ -246,4 +246,5 @@ PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs pub
 
 - `node web/tests/move.test.mjs`：每個網址發佈出來的檔案、還沒切換時逐位元組不變、發佈到對的分支、切換和切回來。
 - `web/tests/move.mjs`（`web/tests/flows.sh` 會跑）：本機三個網址、真的 Supabase、真的瀏覽器。新網址由 Cloudflare 自己的 `wrangler dev` 提供。走過登入信、邀請連結、MCP 的 OAuth、連線程式安裝和自動更新、救援碼、舊網址轉新網址、切回來。
+  - 救援碼那幾項用的網頁，先套上了「[先要修的一件事](#-頻道的私鑰)」的修法（只在測試的副本裡改一行）。`main` 修好之前，正式環境不能當成通過。
 - 沒辦法在本機測的：真的 DNS 和憑證、Cloudflare 的步驟 1、Workers Builds、iPhone 主畫面 app 開外部網址。所以才有步驟 7。
