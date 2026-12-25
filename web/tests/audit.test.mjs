@@ -201,11 +201,12 @@ if (as === "locks") {
   check("... and can be picked", says().length === 1 && $("audit-kind").value === "e2e.rekeyed", says().join(" | "));
   await pick("audit-kind", "member.removed");
   check("... and stay listed while something else is shown", !rows().length && listed());
-  // The next person in this tab.
+  // The next person in this tab. supabase-js tells of one sign-in twice, each time with an object of its own.
   authCb("SIGNED_OUT", null); await wait();
   T.audit_log = [entry("member.removed", { ...user(GONE), detail: {} })]; T.workspace_members.push({ workspace_id: WS, user_id: LOST, role: "admin" });
   mayLock = true; slowLock = 900;
-  authCb("SIGNED_IN", { access_token: "jwt", user: { id: LOST, email: "lost@example.com" } }); await wait(); sub.status("SUBSCRIBED"); await wait(100);
+  const lost = { access_token: "jwt", user: { id: LOST, email: "lost@example.com" } };
+  authCb("SIGNED_IN", lost); authCb("INITIAL_SESSION", structuredClone(lost)); await wait(); sub.status("SUBSCRIBED"); await wait(100);
   await open(); await pick("audit-kind", "member.removed");
   check("the next person: not listed for what the last one saw", !listed() && kinds().length > 1, kinds().join());
   await wait(900);

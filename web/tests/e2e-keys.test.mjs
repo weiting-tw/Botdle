@@ -72,7 +72,8 @@ const d = w.document, $ = (id) => d.getElementById(id);
 const press = (text, box = $("e2e-body")) => { const b = [...box.querySelectorAll("button")].find((x) => x.textContent.includes(text)); b?.click(); return !!b; };
 const enter = async (text) => { const f = $("e2e-body").querySelector("form"); f.querySelector("input").value = text; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await until(() => !$("e2e-body").querySelector("form button[disabled]")); await wait(); };
 const said = () => $("e2e-body").querySelector(".error")?.textContent ?? "";
-const signIn = async () => { authCb("SIGNED_IN", session); await until(() => !$("app").hidden); await wait(150); };
+const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); // as supabase-js does
+  await until(() => !$("app").hidden); await wait(150); };
 
 // --- nobody else sees any of it
 db.allowed = false;

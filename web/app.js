@@ -5132,17 +5132,20 @@ async function signedIn(session) {
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
 // The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
+let secretRun = 0;
 async function loadSecret(session) {
+  // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
+  const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
   try {
-    if ((await sb.rpc("e2e_enabled")).data !== true || S.session !== session) return;
+    if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js");
     const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
-      changed: () => { if (S.session !== session || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
+      changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people }) });
-    if (S.session !== session) made.stop(); else S.secret = made;
+    if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }
 // Signed out by the server or by time, the keys stay here on purpose: it could otherwise make
@@ -5157,7 +5160,7 @@ async function offerLeftKeys() {
   } catch { /* blocked storage, or a browser that can't list it: nothing to offer */ }
 }
 function signedOut() {
-  S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
+  secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
