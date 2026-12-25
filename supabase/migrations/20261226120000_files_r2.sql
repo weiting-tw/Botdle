@@ -803,7 +803,7 @@ revoke all on function public.icon_files_for_me(text[]) from service_role;
 grant execute on function public.icon_files_for_me(text[]) to authenticated;
 
 -- ---------------------------------------------------------------------------
--- 7. Deleting an account (20261226010000_account_deletion)
+-- 7. Deleting an account (20261226115000_account_deletion)
 -- ---------------------------------------------------------------------------
 -- As before, but files in R2 are counted too. The hourly clean-up deletes those; files_waiting
 -- says how many are left for it, and it is not done before that is 0.
@@ -873,8 +873,18 @@ begin
   elsif public.hub_delete_account_files(p_user_id) is not null then
     raise exception 'files_left: files of its workspaces are still there' using errcode = '55000';
   end if;
+  -- A line that is about someone else too stays, without this person's address. The zero id is Auth's own.
+  update auth.audit_log_entries e
+     set payload = (case when e.payload->>'actor_id' = p_user_id::text
+                         then e.payload::jsonb - 'actor_username' - 'actor_name'
+                         else (e.payload::jsonb) #- '{traits,user_email}' #- '{traits,user_phone}' end)::json
+   where p_user_id::text in (e.payload->>'actor_id', e.payload->'traits'->>'user_id')
+     and exists (select 1 from (values (e.payload->>'actor_id'), (e.payload->'traits'->>'user_id')) o (id)
+                  where o.id <> '' and o.id not in (p_user_id::text, '00000000-0000-0000-0000-000000000000'));
   delete from auth.audit_log_entries e
-   where e.payload->>'actor_id' = p_user_id::text or e.payload->'traits'->>'user_id' = p_user_id::text;
+   where p_user_id::text in (e.payload->>'actor_id', e.payload->'traits'->>'user_id')
+     and not exists (select 1 from (values (e.payload->>'actor_id'), (e.payload->'traits'->>'user_id')) o (id)
+                      where o.id <> '' and o.id not in (p_user_id::text, '00000000-0000-0000-0000-000000000000'));
   select count(*) into waiting from unnest(d.workspace_ids) w (id) join private.files f on f.path like w.id || '/%'
    where not exists (select 1 from public.workspaces x where x.id = w.id);
   if waiting = 0 then
