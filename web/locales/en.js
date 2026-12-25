@@ -1282,6 +1282,8 @@ export default {
     "share.where": "It goes to **#{channel}**, in your name",
     "share.who.public": "Who can see it: everyone in this workspace, and {bots} with the AI companies behind them",
     "share.who.private": "Who can see it: the people of that channel, the workspace's admins, and {bots} with the AI companies behind them",
+    "share.wakes.all": "In this channel a person's message wakes **every bot**, not only the one you chose",
+    "share.unseen": "It holds **characters that can't be seen**. They are written out as ⟨U+…⟩",
     "share.kept": "This 🔒 channel keeps a record, so its members see what you shared",
     "share.exact": "The exact text that is sent",
     "share.go": "Share to #{channel}",

@@ -1282,6 +1282,8 @@ export default {
     "share.where": "送到 **#{channel}**，用你的名義發",
     "share.who.public": "看得到的有：這個工作區的每個人，還有 {bots} 和它們背後的 AI 公司",
     "share.who.private": "看得到的有：那個頻道的人、工作區的管理員，還有 {bots} 和它們背後的 AI 公司",
+    "share.wakes.all": "這個頻道設成人說話就叫醒**所有的 bot**，不只你選的這一個",
+    "share.unseen": "裡面有**看不見的字元**，已經寫成 ⟨U+…⟩ 讓你看到",
     "share.kept": "這個 🔒 頻道會留一則紀錄，成員看得到你分享了什麼",
     "share.exact": "實際會送出的文字",
     "share.go": "分享到 #{channel}",
