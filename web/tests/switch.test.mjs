@@ -30,13 +30,14 @@ const T = {
 // slow(table, channel): how long this read takes.
 let slow = () => 0, failing = false;
 function from(t) {
-  const test = []; let down = false, ch = null;
+  const test = []; let down = false, ch = null, most = Infinity;
   const q = { then: async (ok, no) => {
     const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), fail = failing;
     const ms = slow(t, ch); if (ms) await wait(ms);
-    return Promise.resolve(fail ? { data: null, error: new Error("Failed to fetch") } : { data: down ? rows.reverse() : rows, error: null }).then(ok, no);
+    return Promise.resolve(fail ? { data: null, error: new Error("Failed to fetch") } : { data: (down ? rows.reverse() : rows).slice(0, most), error: null }).then(ok, no);
   } };
-  for (const m of ["select", "gte", "gt", "lte", "limit"]) q[m] = () => q;
+  q.select = () => q; q.limit = (n) => { most = n; return q; };
+  for (const [m, ok] of [["gte", (a, b) => a >= b], ["gt", (a, b) => a > b], ["lte", (a, b) => a <= b]]) q[m] = (k, v) => { test.push((r) => ok(r[k], v)); return q; };
   q.order = (_k, { ascending = true } = {}) => { down = !ascending; return q; };
   q.eq = (k, v) => { if (k === "channel_id") ch = v; test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => v.includes(r[k])); return q; };
@@ -57,9 +58,9 @@ for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})(") + "\nexport { S, tick, signedOut, kept };");
+  .replace("setInterval(", "(() => {})(") + "\nexport { S, tick, signedOut, kept, goTo };");
 localStorage.setItem("botdle.lang", "zh-Hant");
-const { S, tick, signedOut, kept } = await import(path.join(tmp, "app.mjs"));
+const { S, tick, signedOut, kept, goTo } = await import(path.join(tmp, "app.mjs"));
 const $ = (id) => w.document.getElementById(id), results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const click = (name) => [...w.document.querySelectorAll("#channels button")].find((b) => b.textContent.includes(name)).click();
@@ -133,6 +134,37 @@ failing = true; click("new"); await wait(200);
 check("a channel that can't be read says so", !$("toast").hidden && $("toast").textContent.includes("連不到伺服器") && !on(), $("toast").textContent);
 failing = false; subs.at(-1).status("SUBSCRIBED"); await wait(500);
 check("and is there once it can", on() === "n1", on());
+
+// --- a search result in another channel
+const settle = async () => { await wait(20); subs.at(-1).status("SUBSCRIBED"); await wait(500); };
+T.channels.push({ id: "ch5", name: "few", workspace_id: WS, hop_limit: 10 }, { id: "ch6", name: "many", workspace_id: WS, hop_limit: 10 });
+T.messages.push(msg("f1", "ch5", 9), msg("f2", "ch5", 8), ...Array.from({ length: 120 }, (_, i) => msg(`m${i}`, "ch6", 500 - i)));
+S.refreshedAt = 0; tick(); await wait(500);
+const find = (id) => goTo(T.messages.find((m) => m.id === id));
+slow = (x) => x === "messages" ? 0 : 80; await find("f1");
+check("one among the latest: all of the channel is read", on() === "f1,f2" && !S.at && !S.filling, `${on()} ${S.at} ${S.filling}`); slow = () => 0; await settle();
+slow = (x) => x === "messages" ? 60 : 0; const late = find("m5"); await wait(10); click("few"); await late; slow = () => 0;
+tall = 5600; top = 4500; grown.findLast(([n]) => n.dataset.file)?.[1]();
+check("left before it was there: the next channel is still held at its newest", on() === "f1,f2" && top === 5100 && !S.found, `${on()} ${top} ${S.found}`); tall = 5000; await settle();
+await find("m5"); check("an old one is shown among those around it", S.at && li("m5") && !li("m119")); await settle();
+slow = () => 100; click("many"); await wait(10); click("few"); slow = () => 0; await wait(300); await settle(); click("many");
+check("those old ones are not kept as the latest", !li("m5"), on().slice(0, 40)); await wait(300);
+check("the latest are there", li("m119") && !li("m5")); await settle();
+
+// --- what waits for a bot counts for all channels
+T.delivery_events = [{ id: "e1", message_id: "g1", connector_id: "k1", state: "dispatched", attempt: 1, workspace_id: WS }]; S.refreshedAt = 0; tick(); await wait(400);
+slow = () => 100; click("general"); check("a change of channel leaves it as it is", S.deliveries.length === 1); await wait(300); slow = () => 0; await settle();
+
+// --- the open channel is deleted
+click("few"); await settle(); scroll(1000);
+T.channels = T.channels.filter((c) => c.name !== "few"); S.refreshedAt = 0; tick(); await wait(500);
+check("the first one opens instead, at its newest", $("channel-title").textContent === "# general" && top === 4500, `${$("channel-title").textContent} ${top}`);
+
+// --- I write while a channel is read for the first time
+T.channels.push({ id: "ch7", name: "fresh", workspace_id: WS, hop_limit: 10 }); T.messages.push(msg("w1", "ch7", 3, { sender_kind: "human", sender_user_id: U, sender_agent_id: null, idempotency_key: "k9", body: "only once" })); S.refreshedAt = 0; tick(); await wait(400);
+slow = (x) => ["messages", "channel_members"].includes(x) ? 30 : 300; click("fresh");
+S.outbox.push({ key: "k9", state: "sent", channel_id: "ch7", me: U, body: "only once", files: [], uploaded: [], mentions: [], at: iso(0), sentAt: Date.now() });
+await wait(120); check("what I just wrote is there once", S.filling && $("messages").textContent.split("only once").length === 2, $("messages").textContent); slow = () => 0; await wait(300);
 
 signedOut();
 check("signing out forgets all of them", !kept.size && !S.messages.length && S.shown === null);

@@ -2181,6 +2181,7 @@ async function goTo({ id, channel_id, created_at }) {
     else if (!S.messages.some((m) => m.id === id)) { S.at = created_at; await loadChannel(); renderAll(); ensureUrls(); }
     else renderMessages();
   } catch (err) { S.found = null; toast(t("load.failed", { why: friendly(err) })); return; }
+  if (S.channelId !== channel_id) { if (S.found === id) S.found = null; return; } // another one was opened meanwhile
   const shown = () => [...$("messages").children].find((x) => x.dataset.id === id);
   shown()?.scrollIntoView({ block: "center" });
   atEnd = false; stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
@@ -2842,7 +2843,7 @@ async function loadWorkspace() {
   const before = S.channelId;
   if (S.channelId && !channels.some((c) => c.id === S.channelId)) { S.at = null; keepDraft(); shutViewer(); }
   if (!S.channelId || !channels.some((c) => c.id === S.channelId)) S.channelId = (channels.find((c) => c.name === "general") ?? channels[0])?.id;
-  if (before && before !== S.channelId) takeChannel();
+  if (before && before !== S.channelId) { takeChannel(); renderMessages.first = true; }
   bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
@@ -2885,16 +2886,17 @@ async function readReactions(ch, messages) {
 }
 // ---- the channels that were open stay in memory ----
 // Going back to one shows it at once, as it was left, and it is read again meanwhile.
-const NOTHING = () => ({ members: [], messages: [], quoted: new Map(), log: [], deliveries: [], approvals: [], decides: false, assignments: [], reactions: S.reactions && [] });
+const NOTHING = () => ({ members: [], messages: [], quoted: new Map(), log: [], approvals: [], decides: false, assignments: [], reactions: S.reactions && [] });
 const kept = new Map(); // channel id -> what NOTHING() lists, of its latest messages
 function keepChannel() {
-  if (!S.channelId || S.shown !== S.channelId || S.at || S.filling) return;
+  if (!S.channelId || S.shown !== S.channelId || S.at || S.filling || follow.channel !== S.shown || !follow.latest) return; // the latest ones may not be here yet
   kept.set(S.shown, { ...Object.fromEntries(Object.keys(NOTHING()).map((k) => [k, S[k]])), messages: S.messages.slice(-100) });
 }
 // Another channel is the open one now: what is known of it, and nothing of the one before.
 function takeChannel() {
   const had = S.at ? null : kept.get(S.channelId);
   Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false });
+  Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
 let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
@@ -2904,7 +2906,8 @@ async function loadChannel() {
 const LOG = "id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at", DELIVERY = "id,message_id,connector_id,state,attempt";
 async function readChannel() {
   if (!S.channelId) return;
-  const ch = S.channelId, wanted = S.at, began = Date.now(), up = !S.downSince, turn = readChannel.turn = (readChannel.turn ?? 0) + 1;
+  let wanted = S.at;
+  const ch = S.channelId, began = Date.now(), up = !S.downSince, turn = readChannel.turn = (readChannel.turn ?? 0) + 1;
   // Something else was opened meanwhile, or a later read was faster.
   const gone = () => S.channelId !== ch || S.at !== wanted || turn < (readChannel.done ?? 0);
   // New messages push the oldest out of the latest 100. While you read further up
@@ -2918,8 +2921,9 @@ async function readChannel() {
   if (gone()) return;
   if (S.shown !== ch) { // opened for the first time: the messages at once, the rest when it is here
     Object.assign(S, NOTHING(), { shown: ch, filling: true, at, members, messages });
+    wanted = at; // too few newer ones for a view of older messages: these are the latest
     renderMessages.first = !at;
-    redraw(); ensureUrls();
+    emptyOutbox(); redraw(); ensureUrls();
     if (follow.channel) comeIn(); // not when the page has just been loaded
   }
   const since = messages[0]?.created_at ?? new Date().toISOString();
@@ -3130,7 +3134,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -3188,6 +3192,10 @@ function deliveryChanged(change) {
 async function applyNews() {
   const { log, deliveries } = news, ids = [...news.ids], sub = S.realtime;
   Object.assign(news, { timer: null, ids: new Set(), log: [], deliveries: [] });
+  const add = (old, more, order) => [...old.filter((x) => !more.some((y) => y.id === x.id)), ...more].sort(order);
+  // At once, in the order they came: a later one must not be undone by one that waits for its text.
+  Object.assign(S, { log: add(S.log, log, (a, b) => a.id - b.id),
+    deliveries: add(S.deliveries, [...new Map(deliveries.map((x) => [x.id, x])).values()], () => 0).filter((x) => x.state === "dispatched") });
   let fresh = [], quoted = [];
   try {
     if (ids.length) {
@@ -3197,11 +3205,9 @@ async function applyNews() {
   } catch (e) { console.error(e); fresh = []; } finally { for (const id of ids) news.coming.delete(id); }
   if (S.realtime !== sub) return; // another channel, or a new connection: that one reads everything
   if (fresh.length < ids.length || S.at || loads || reading() || pendingRead.wanted) { refreshSoon(); return; } // a read that runs may have begun before this
-  const add = (old, more, order) => [...old.filter((x) => !more.some((y) => y.id === x.id)), ...more].sort(order);
   const messages = add(S.messages, fresh, (a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
   if (fresh.length) noteArrivals(S.channelId, null, messages, Date.now(), true);
-  Object.assign(S, { messages, quoted: new Map([...S.quoted, ...quoted]), log: add(S.log, log, (a, b) => a.id - b.id),
-    deliveries: add(S.deliveries, [...new Map(deliveries.map((x) => [x.id, x])).values()], () => 0).filter((x) => x.state === "dispatched") });
+  Object.assign(S, { messages, quoted: new Map([...S.quoted, ...quoted]) });
   emptyOutbox();
   redraw();
   if (fresh.some((m) => m.attachments?.length)) ensureUrls();
@@ -4185,7 +4191,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji();
-  kept.clear(); Object.assign(S, NOTHING(), { shown: null, reactions: null }); S.unfolded.clear(); foldedOf.clear();
+  kept.clear(); Object.assign(S, NOTHING(), { shown: null, reactions: null, deliveries: [] }); S.unfolded.clear(); foldedOf.clear();
   S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person

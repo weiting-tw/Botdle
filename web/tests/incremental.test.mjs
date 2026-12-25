@@ -132,6 +132,17 @@ check("without an event nothing is read", !reads.length && !li("silent"));
 S.refreshedAt = 0; tick(); await wait(450);
 check("the read once a minute finds it", li("silent") && whole() === 1, all());
 
+// --- a bot takes a message while its text is still being read
+start(); delays.push(250); const taken = say("taken"), waits = (state) => push("delivery_events", { id: "w9", message_id: "taken", channel_id: "ch1", connector_id: "k1", state, attempt: 1, workspace_id: WS }, state === "dispatched" ? "INSERT" : "UPDATE");
+push("messages", taken); waits("dispatched"); await wait(100); waits("acked"); await wait(450);
+check("it doesn't wait for the bot any more", li("taken") && !S.deliveries.some((x) => x.id === "w9") && !whole(), `${!!li("taken")} ${JSON.stringify(S.deliveries)} ${all()}`);
+
+// --- what I sent, deleted before it was read
+S.outbox.push({ key: "k9", state: "sent", channel_id: "ch1", me: U, body: "gone at once", files: [], uploaded: [], mentions: [], at: iso(0), sentAt: Date.now() - 5 }); S.sig = ""; tick();
+const shows = () => $("messages").textContent.includes("gone at once"), was = shows();
+S.refreshedAt = 0; tick(); await wait(450);
+check("a message of mine that was deleted at once leaves the page too", was && !shows() && !S.outbox.length, `${was} ${shows()} ${S.outbox.length}`);
+
 // --- another channel meanwhile
 start(); delays.push(200); push("messages", say("behind")); await wait(80);
 [...w.document.querySelectorAll("#channels button")].find((b) => b.textContent.includes("dev")).click(); await wait(500);
