@@ -8,7 +8,7 @@ import { sharePages } from "./secret-share.js?v=103";
 const RECOVERY = { bad_recovery_code: "e2e.code.form", recovery_failed: "e2e.code.wrong" };
 
 // From app.js: sb, user (id), el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast,
-// changed (draw and read again), who is who: personName, botName, channelName, faceOf, byConnector, around,
+// changed (draw and read again), who is who: personName, botName, channelName, faceOf, byConnector, byMcp, around,
 // and for sharing: writer, when, isLocked, within, goTo (a message), goChannel.
 export const openSecret = (app) => new Secret(app).start();
 

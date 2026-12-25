@@ -1,4 +1,4 @@
-// Sharing from a 🔒 channel with a bot that can't be in one, such as @google over MCP: a person
+// Sharing from a 🔒 channel with a bot that can't be in one, such as one connected with MCP: a person
 // picks messages, sees the exact text, and it goes to an ordinary channel, where the server can
 // read it. A sealed record of it stays in the 🔒 channel. docs/e2e-encryption.md, section 15.
 // Pages of the same window as the keys, so they are methods of Secret (secret.js).
@@ -14,7 +14,7 @@ const lines = (text) => text.split(/\r\n|[\n\r\v\f\x85\u2028\u2029]/);
 // without it they are A, B…, so that the bot can tell them apart and learns no more.
 export function shareText({ handle, question, messages, who = null }) {
   const writers = [...new Set(messages.map((m) => m.sender_user_id ?? m.sender_agent_id))];
-  const name = (m) => who ? quiet(who(m)) : String.fromCharCode(65 + writers.indexOf(m.sender_user_id ?? m.sender_agent_id));
+  const name = (m) => who ? lines(quiet(who(m))).join(" ") : String.fromCharCode(65 + writers.indexOf(m.sender_user_id ?? m.sender_agent_id));
   return [`@${handle} ${quiet(question.trim())}`.trim(), t("share.text.lead", { n: messages.length }),
     ...messages.map((m) => `${t("share.text.who", { who: name(m) })}${m.marks?.includes("late") ? t("share.text.late") : ""}\n${lines(quiet(m.body)).map((x) => `> ${x}`).join("\n")}`)].join("\n\n");
 }
@@ -90,7 +90,7 @@ export const sharePages = {
   },
   page_room_share_done() {
     const { el } = this, { bot, channel } = this.sharing.to;
-    return [el("p", {}, t("share.done", { bot: bot.handle, channel: channel.name })),
+    return [el("p", {}, t(this.byMcp(bot) ? "share.done.mcp" : "share.done", { bot: bot.handle, channel: channel.name })),
       el("button", { type: "button", class: "primary wide", onclick: () => { this.closeSheet("e2e-sheet"); this.goChannel(channel.id); } }, t("share.done.go", { channel: channel.name }))];
   },
   // The record first: without it nothing is sent. Both keep their id when they are sent again.
