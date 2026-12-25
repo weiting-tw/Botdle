@@ -91,7 +91,7 @@ difference (`migration` shows it too, on stderr):
   delete the generated part from your migration, `supabase db reset`, run `migration`
   again. Your migration's name still has to sort last.
 
-CI runs `check` when migrations or function files change. It asks for a file for every
+CI runs `check` on every pull request. It asks for a file for every
 function whose current body no migration has in full.
 
 ## Tables
@@ -342,7 +342,8 @@ clean-up picks, no bucket policies).
 
 CI runs the `.sql`, `.sh` and `.py` files here on every pull request
 (`.github/run-supabase-tests.sh`, on a stack of its own with all migrations
-applied from scratch), except `rls_web_user_isolation.sql`. A new `.sql` file
+applied from scratch, after `db_functions.py check`), except
+`rls_web_user_isolation.sql`. A new `.sql` file
 has to say that it passed, with a notice ending in `checks passed` or a line
 `... PASSED: n checks`.
 

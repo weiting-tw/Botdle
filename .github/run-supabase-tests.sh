@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Every test in supabase/tests/ against a Supabase stack of its own, with all migrations applied from scratch.
-# CI runs this on every pull request (.github/workflows/supabase.yml). Needs Docker, Node, python3, openssl, curl.
+# Before them, supabase/db_functions.py check: the function files in supabase/db-functions against that database.
+# CI runs this on every pull request (.github/workflows/database.yml). Needs Docker, Node, python3, openssl, curl.
 # The stack is the project botdle-dbtests on ports 253xx, built from a copy of supabase/ and removed at the end.
 # The tests run one at a time: http_plan_limits.py switches limits on for the whole database.
 set -euo pipefail
@@ -113,6 +114,11 @@ if [ "$applied" != "$wanted" ]; then
   exit 1
 fi
 
+# On the database as the migrations left it, before any test. The tests run also when it fails.
+functions=0
+python3 supabase/db_functions.py check || functions=$?
+[ "$functions" -eq 0 ] || echo "::error::supabase/db-functions and the database differ (db_functions.py check, above)"
+
 limit=$((SECONDS + 180))
 until curl -fsS -m 5 -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/dev/null; do
   if [ "$SECONDS" -ge "$limit" ]; then
@@ -124,4 +130,10 @@ until curl -fsS -m 5 -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/
 done
 echo "the stack started in ${SECONDS}s, $applied migrations applied"
 
-.github/run-tests.sh .github/run-supabase-test.sh "${files[@]}"
+status=0
+.github/run-tests.sh .github/run-supabase-test.sh "${files[@]}" || status=$?
+if [ "$functions" -ne 0 ]; then
+  echo "::error::db_functions.py check failed: it names the functions before the tests, above"
+  status=1
+fi
+exit "$status"
