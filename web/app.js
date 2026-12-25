@@ -5136,6 +5136,7 @@ let secretRun = 0;
 async function loadSecret(session) {
   // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
   const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
+  S.secret?.stop(); S.secret = null; // loading was tried again
   try {
     if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
