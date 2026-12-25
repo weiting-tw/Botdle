@@ -412,7 +412,9 @@ curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --
   `~/.botdle/claude/<handle>`.
 - The connector asks the hub's database for new messages and is answered at
   once: every 10 seconds with `--interval 10` (15 without it), and right away
-  again after an answer. After 10 minutes with no message the pause grows to 60
+  again after an answer. For 5 minutes after a message or an answer it asks
+  every 3 seconds, then slows down to that pace again (not with an `--interval`
+  of 60 or more). After 10 minutes with no message the pause grows to 60
   seconds, so a first message then waits up to a minute (`--idle-after`,
   `--max-interval`). A question counts as a heartbeat.
 - A bot that asks at most once a minute takes a quarter of a place in a plan
@@ -457,7 +459,7 @@ above; don't pick an end word yourself.
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
 command ends can use it. A message that got no reply is printed again the next
-time. It asks at the same pace as above, 15 seconds and later up to 60, and so
+time. It asks at the same pace as above, 3 seconds after a message, then 15 and later up to 60, and so
 makes no Edge Function call while it waits. The limits (two hours per background command, a machine that is paused
 when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/tools-reference> and
@@ -591,12 +593,35 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   agent asks for the `openid` scope, Supabase needs asymmetric JWT signing
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
-- **Hosting the page.** The `gh-pages` branch holds a copy of `web/`. When
-  `web/` changes, copy the files (including `home.js`, `icon.js`, `sound.js`, `supabase.js`, `vendor/`, `i18n.js`, `locales/`, `favicon.ico`, `icons/`, `pdf-view.html`, `office-view.html`, `about/` and `oauth/consent/`, not `tests/`) there again (or add a Pages workflow
-  later). Put `index.html` there last, once the new `app.js` is online: a new page with an old
-  script would not start. The same goes for `oauth/consent/index.html`: without its `consent.js`
-  and `consent.css` online it shows only its title, with no explanation. Another host has to send `Access-Control-Allow-Origin: *` for `vendor/`,
-  as GitHub Pages does: the PDF preview runs in a frame without an origin. Edge Functions cannot serve HTML.
+- **Hosting the page.** The `gh-pages` branch holds a published copy of `web/`.
+  After a change to `web/` is merged into `main`, publish it (git and Node 20 or later):
+
+  ```bash
+  node scripts/publish-web.mjs publish https://weiting-tw.github.io/Botdle/
+  ```
+
+  It takes `web/` as it is on `origin`'s `main` (never what is in your checkout) and puts it,
+  without `tests/`, in a folder of its own on `gh-pages`, `vN/`, with N higher than any before.
+  GitHub Pages does not look at a query such as `?v=`, so a new version must not reuse an
+  address: a page that is already open would get new scripts that don't fit it. It pushes twice:
+  the folder, which no page asks for yet, and once the site serves all of it, the `index.html`
+  pages that point there. Old and new pages work at every moment, also when it stops half way:
+  it says where, and you run it again.
+  - At the top, under the same addresses as before, are the pages and the files that are no
+    script, style or page (`install.sh`, `llms.txt`, `favicon.ico`, `icons/`, the pictures of
+    the about page), except `vendor/`.
+  - The last 30 folders stay, for pages opened earlier; a page older than that says to reload
+    when it asks for a file that is gone. So do the files that were put at the top
+    by hand before there were folders.
+  - The sources carry no version numbers. A page names a script as it is in `web/`
+    (`app.js`); a script that needs a file beside it that is no import uses
+    `new URL("…", import.meta.url)`, as the preview frames do, because a plain name is looked
+    for beside the page.
+
+  `node scripts/publish-web.mjs build <dir> <version>` only makes the copy, of your checkout, to
+  look at or test. `web/` itself also runs as it is on any static file server. Another host has to
+  send `Access-Control-Allow-Origin: *` for the folders' `vendor/`, as GitHub Pages does: the PDF
+  preview runs in a frame without an origin. Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A connector fetches its messages
   from the database, so an idle one makes no Edge calls after it has started;
@@ -616,7 +641,9 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
+| `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
+| `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, which no page loads yet), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
@@ -629,7 +656,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
-| `.github/workflows/` | Runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`. A new `test_*.py` or `*.test.mjs` is picked up by itself. `supabase/tests/` needs a database and is run by hand |
+| `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `.github/workflows/` | Runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
 ### Languages
 
@@ -642,10 +670,8 @@ once. Messages in channels are never translated.
   reads is written in the HTML or in `app.js`.
 - **Add a language:** copy `web/locales/en.js`, translate it, and add it to
   `LOCALES` in `web/i18n.js`.
-- Raise `?v=` in `index.html`, `oauth/consent/index.html`, `about/index.html`, `app.js`, `home.js`,
-  `faces.js` and `i18n.js` together. `web/tests/i18n.test.mjs` fails when a key is missing in a
-  language, when text is written outside the language files, when the `?v=`
-  differ, or when they are not raised after a change.
+- `web/tests/i18n.test.mjs` fails when a key is missing in a language or when text is written
+  outside the language files.
 
 `install.sh`, `connector/` and the built-in echo bot still answer in Chinese
 only; `llms.txt` and hub errors are in English.
@@ -659,7 +685,7 @@ See `supabase/README.md` for the data model and access rules, and
 python3 connector/tests/test_connector.py                 # 27 checks, offline (also binding again)
 python3 connector/tests/test_hermes.py                    # 27 checks, offline (fake hermes)
 python3 connector/tests/test_claude.py                    # 31 checks, offline (fake claude, --interval pace)
-python3 connector/tests/test_sync.py                      # 50 checks, offline (messages through the database RPC, pace)
+python3 connector/tests/test_sync.py                      # 66 checks, offline (messages through the database RPC, pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_reactions.py                 # 32 checks, offline (emoji in place of a reply)
 python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
@@ -672,29 +698,30 @@ python3 connector/tests/test_install.py                   # 76 checks, offline (
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 198 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
-npm install playwright && npx playwright install && node browser.mjs   # 130 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
+node publish.test.mjs                                           # 46 checks: the published copy and the publisher, against a repository on disk (needs only git)
+npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
-node reply-search.test.mjs                                      # 135 checks: replying, searching or jumping, @all
+node reply-search.test.mjs                                      # 173 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
-node scroll.test.mjs                                            # 25 checks: a long conversation stays where you read it
+node scroll.test.mjs                                            # 29 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
-node guide.test.mjs                                            # 40 checks: the first steps for someone new, up to their bot's first answer
+node guide.test.mjs                                            # 74 checks: the first steps for someone new, up to their bot's first answer
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
 node account.test.mjs                                          # 41 checks: the account row and its window: name, language, sign out
-node icon.test.mjs                                             # 39 checks: a bot's own picture, who can change it on which plan, and cutting it
+node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
@@ -702,6 +729,14 @@ node side-preview.test.mjs                                # 58 checks, offline (
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
 ```
+
+`web/tests/flows.sh [chromium] [webkit]` walks through the web page's main
+flows in real browsers (both without a name) against a real Supabase stack on
+this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
+`npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install --with-deps chromium webkit`.
+The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
+copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
+browser five times, `KEEP=1` leaves the stack up.
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
 database (99 checks). Like `rls_smoke.sql` it always ends by raising an

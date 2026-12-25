@@ -31,24 +31,41 @@ const fresh = () => ({ channels: [{ id: "ch1", name: "general", workspace_id: WS
   messages: [msg("x", "", { sender_kind: "system", type: "status", meta: { event: "bot_joined", agent_id: "a1", handle: "echo", display_name: "Echo" } })],
   message_state_log: [], delivery_events: [], approvals: [], task_assignments: [] });
 let T, d, w, authCb, expires = 1800;
+// What the server has: `account` is each person's user_metadata, the same for every device.
+// asked: the requests for it and for who has spoken. broken, held: these fail, or wait.
+let account, asked, broken, held;
+const request = async (what, answer) => { asked.push(what); await held[what]; if (broken[what]) throw new Error("offline"); return answer(); };
+const count = (what) => asked.filter((x) => x === what).length;
+const hold = (what) => { let go; held[what] = new Promise((r) => { go = r; }); return async () => { delete held[what]; go(); await wait(); }; };
 
-// The page, loaded (again) by `user` with what the browser kept.
-async function load(user = ME) {
+// The page, loaded (again) by `user` with what the browser kept. `stale`: the session
+// this device kept, from before the account was changed on another one.
+async function load(user = ME, stale) {
+  asked = [];
+  const session = (meta) => ({ access_token: "jwt", user: { id: user, email: "me@example.com", user_metadata: structuredClone(meta) } });
+  // Like supabase-js: what goes wrong is in `error`, and an update is told to the page before it returns.
+  const auth = { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {},
+    getUser: () => request("getUser", () => ({ data: { user: session(account[user] ?? {}).user }, error: null })).catch((error) => ({ data: { user: null }, error })),
+    updateUser: ({ data }) => request("updateUser", () => { account[user] = { ...account[user], ...data }; authCb("USER_UPDATED", session(account[user])); return { data: {}, error: null }; }).catch((error) => ({ data: { user: null }, error })) };
   w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window; d = w.document;
   for (const k of ["document", "location", "history", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
   globalThis.window = w; globalThis.localStorage = storage(store.local); globalThis.sessionStorage = storage(store.session);
   const from = (t) => {
-    const eq = []; let made = null;
-    const q = { then: (ok, no) => { const rows = made ?? structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-      return Promise.resolve({ data: ["messages", "message_state_log"].includes(t) ? rows.reverse() : rows, error: null }).then(ok, no); } };
-    for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in"]) q[m] = () => q;
+    const eq = [], among = []; let made = null, max = Infinity;
+    const q = { then: (ok, no) => { const rows = made ?? structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v) && among.every(([k, v]) => v.includes(r[k])));
+      const answer = () => ({ data: (["messages", "message_state_log"].includes(t) ? rows.reverse() : rows).slice(0, max), error: null });
+      return (among.some(([k]) => k === "sender_agent_id") ? request("spoke", answer).catch((error) => ({ data: null, error })) : Promise.resolve(answer())).then(ok, no); } };
+    for (const m of ["select", "order", "gte", "gt", "lte"]) q[m] = () => q;
     q.eq = (k, v) => { eq.push([k, v]); return q; };
+    q.in = (k, v) => { among.push([k, v]); return q; };
+    q.limit = (n) => { max = n; return q; };
     q.insert = (r) => { made = [msg(ME, r.body, r)]; T[t].push(made[0]); return q; };
     return q;
   };
-  globalThis.__mock = { createClient: () => ({ from, removeChannel() {}, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
+  globalThis.__mock = { createClient: () => ({ from, removeChannel() {}, auth,
     channel: () => ({ on() { return this; }, subscribe() { return this; } }) }) };
   globalThis.fetch = async (url, o) => {
+    await held.hub;
     const b = JSON.parse(o?.body || "{}");
     if (!String(url).endsWith("/owner/connect")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }), text: async () => "" };
     if (!T.agents.some((a) => a.handle === b.handle)) { T.agents.push(agent("a2", b.handle, { display_name: b.display_name })); T.channel_members.push(member("a2")); }
@@ -59,16 +76,20 @@ async function load(user = ME) {
   for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
   fs.writeFileSync(path.join(tmp, "app.mjs"), src);
   await import(path.join(tmp, "app.mjs"));
-  authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: user, email: "me@example.com" } });
+  authCb("INITIAL_SESSION", session(stale ?? account[user] ?? {}));
   await wait();
 }
+// The same person on another device: nothing is kept there yet.
+const device = (stale) => { store.local.clear(); store.session.clear(); store.local.set("botdle.lang", "zh-Hant"); return load(ME, stale); };
 const $ = (id) => d.getElementById(id);
 const again = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await wait(400); };
 const shown = () => !$("guide").hidden, text = () => ($("guide").hidden ? "" : $("guide").textContent);
 const press = async (label) => { const b = [...$("guide").querySelectorAll("button")].find((x) => x.textContent === label || x.getAttribute("aria-label") === label); if (!b) throw new Error(`no button ${label} in: ${text()}`); b.click(); await wait(60); };
 const send = async () => { $("composer").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(300); };
 const page = () => $("channel").classList.contains("welcome");
-const reset = () => { store.local.clear(); store.session.clear(); store.local.set("botdle.lang", "zh-Hant"); T = fresh(); };
+const reset = () => { store.local.clear(); store.session.clear(); store.local.set("botdle.lang", "zh-Hant"); T = fresh(); account = {}; broken = {}; held = {}; };
+const orca = (x = {}, ch) => { T.agents.push(agent("a2", "orca")); T.connectors.push(conn("k2", "a2", x)); T.channel_members.push(member("a2", ch)); };
+const mark = () => account[ME]?.guide, pending = () => store.local.get("botdle.guide.u1");
 
 // --- the whole way
 reset(); await load();
@@ -113,31 +134,86 @@ check("asked, it waits for the answer", text().includes("等 @orca 回你"), tex
 T.connectors[1].last_poll_at = T.connectors[1].last_heartbeat_at = iso(4000); await again();
 check("a bot that stopped meanwhile: says so instead of waiting", text().includes("現在沒辦法回你"), text());
 T.connectors[1].last_poll_at = T.connectors[1].last_heartbeat_at = iso();
-T.messages.push(msg("a2", "I am Orca")); await again();
-check("its answer is the end", text().includes("@orca 回你了，完成") && $("guide").classList.contains("done"), text());
+T.messages.push(msg("a2", "I am Orca")); d.dispatchEvent(new w.Event("visibilitychange")); // it reads, and
+Object.defineProperty(d, "hidden", { value: true, configurable: true }); await wait(400); // they are in another app when it is read
+check("its answer comes while nobody looks: that is kept until they are back", shown() && $("toast").hidden && !mark(), text());
+delete d.hidden; await again();
+check("its answer is the end: the strip goes away by itself, and a note says so", !shown() && !$("toast").hidden && $("toast").textContent.includes("@orca 回你了，完成！接下來"), text() || $("toast").textContent);
+check("the account has it, and nothing is left on this device", mark() === "off" && !pending());
+$("toast").hidden = true; T.messages.push(msg("a2", "One more thing")); await again();
 $("channels").querySelectorAll("li")[1].click(); await wait(300);
-check("another channel doesn't undo it", text().includes("完成"), text());
-await press("知道了");
-check("then it is gone", !shown());
+check("reading on, or another channel, doesn't write or say it again", !shown() && $("toast").hidden && count("updateUser") === 1, asked.join());
 await load();
-check("for good", !shown());
+check("and it is gone for good, without asking anything", !shown() && asked.length === 0, asked.join());
 
 // --- finding it again, and putting it away
-$("guide-open").click(); await wait(60);
-check("新手引導 in the menu brings it back", shown());
-await press("關閉"); check("and ✕ puts it away", !shown());
+$("guide-open").click(); await wait();
+check("新手引導 in the menu brings back the end, with what can be done next", text().includes("@orca 回你了，完成") && text().includes("再接一個") && text().includes("開頻道") && $("guide").classList.contains("done"), text());
+$("toast").hidden = true; T.messages.push(msg("a2", "Hello again")); await again(); $("channels").querySelectorAll("li")[1].click(); await wait(300);
+check("it stays until it is closed, in another channel too", text().includes("@orca 回你了，完成") && $("toast").hidden, text());
+await press("關閉"); check("and ✕ puts it away", !shown() && mark() === "off");
+$("guide-open").click(); await wait(); await press("知道了"); check("so does 知道了", !shown());
+$("guide-open").click(); await wait(); await load(); check("closed or not, it isn't there when the page is loaded again", !shown());
 reset(); await load(); await press("先跳過");
 check("skipping says where to find it", !shown() && $("toast").textContent.includes("新手引導"), $("toast").textContent);
 check("and the empty channel looks as before", !page() && $("messages").querySelector(".empty").textContent.includes("你好"));
-await load(); check("skipped stays skipped", !shown());
+check("the account has that, beside what else is in it", mark() === "off" && !pending());
+await load(); check("skipped stays skipped", !shown() && asked.length === 0, asked.join());
+await device(); check("on another device too", !shown() && asked.length === 0, asked.join());
+$("guide-open").click(); await wait();
+check("the menu brings it back at the step they are at, and takes the mark back", text().includes("跟內建的 bot 說句話") && mark() === "on", text());
+await device(); check("so it goes on, on another device too", shown());
+reset(); await load(); const late = hold("spoke"); $("guide-open").click(); await press("先跳過"); await late();
+check("put away while the menu was still asking: it stays away", !shown() && mark() === "off");
 reset(); await load(); await press("直接接我的 bot");
 check("the practice can be left out", $("add-sheet").open);
 
 // --- who doesn't get it
-reset(); T.agents.push(agent("a2", "orca")); T.connectors.push(conn("k2", "a2")); T.channel_members.push(member("a2")); await load();
-check("someone who already has a bot isn't bothered", !shown());
+reset(); orca(); T.messages.push(msg("a2", "Hi", { channel_id: "ch2" })); await load();
+check("someone whose own bot has said something, in any channel, isn't bothered", !shown() && $("toast").hidden, text());
+check("the account gets that once", mark() === "off" && count("updateUser") === 1, asked.join());
+T.messages = []; await device(); check("so it stays away when those messages are gone", !shown());
 reset(); T.connectors.push(conn("k2", "gone", { status: "revoked" })); await load();
 check("nor someone who had one before", !shown());
+$("guide-open").click(); await wait(); await load(); check("unless they asked for it", shown());
+
+// --- the same on every device
+reset(); orca(); await load();
+check("a bot of their own that never said anything: the third step", shown() && $("guide").querySelector("li.now b")?.textContent === "叫它做第一件事", text());
+reset(); T.messages.push(msg("a1", "echo: hi", { channel_id: "ch2" })); await load();
+check("half way, on another device: the same step, whichever channel they said hello in", text().includes("取個名字"), text());
+reset(); store.local.set("botdle.guide.u1", "on hello answer"); await load();
+check("the steps that were kept on the device once don't count, and are gone", text().includes("跟內建的 bot 說句話") && $("guide").querySelector("li.now b").textContent.includes("內建") && !pending(), text());
+reset(); store.local.set("botdle.guide.u1", "off"); await load();
+check("put away before the account knew of it: stays so, and the account gets it", !shown() && mark() === "off" && !pending());
+reset(); account[ME] = { guide: "off", name: "Me" }; await load(ME, {});
+check("put away on another device: the session kept here doesn't know, the account does", !shown() && count("getUser") === 1 && account[ME].name === "Me", text());
+
+// --- the network fails
+reset(); broken.updateUser = true; await load(); await press("先跳過");
+check("putting it away can't be sent: it is away all the same, and kept here", !shown() && !mark() && pending() === "off");
+account[ME] = { guide: "on" }; await load(); check("still away the next time, whatever the account says", !shown() && pending() === "off");
+broken = {}; await load(); check("which sends it again", !shown() && mark() === "off" && !pending());
+reset(); broken = { getUser: true, spoke: true }; await load();
+check("nothing can be read: someone without a bot of their own sees it", shown());
+reset(); orca(); broken = { getUser: true, spoke: true }; await load();
+check("and someone with one doesn't", !shown() && !mark());
+reset(); hold("getUser"); hold("spoke"); await load();
+check("no answer yet: the page is there without it", !shown() && !$("app").hidden && $("loading").hidden && $("messages").querySelector(".empty"));
+
+// --- on a phone, where style.css shows it folded
+reset(); T.messages.push(msg("a1", "echo: hi")); await load();
+const fold = () => $("guide").querySelector(".guide-fold");
+check("the title is a button for what it unfolds, folded at first", fold().tagName === "BUTTON" && fold().getAttribute("aria-expanded") === "false" && $(fold().getAttribute("aria-controls")).textContent.includes("取個名字")
+  && $(fold().getAttribute("aria-labelledby")).textContent === "接上你自己的 bot" && !$("guide").classList.contains("open"));
+check("nothing to wait for: no dot", !$("guide").querySelector(".guide-head .wait"));
+fold().click(); check("pressed, it is unfolded", fold().getAttribute("aria-expanded") === "true" && $("guide").classList.contains("open"));
+orca(); await again();
+check("and stays so at the next step", text().startsWith("3/3") && fold().getAttribute("aria-expanded") === "true" && $("guide").classList.contains("open"), text());
+fold().click(); check("pressed again, it is folded", fold().getAttribute("aria-expanded") === "false" && !$("guide").classList.contains("open"));
+await press("請 @orca 介紹自己"); await send();
+check("folded, a dot beside the title says that it waits", !!$("guide").querySelector(".guide-head .wait"));
+$("guide-open").click(); await wait(); check("asked for in the menu, it comes unfolded", fold().getAttribute("aria-expanded") === "true");
 
 // --- the other ways
 reset(); T.agents.push(agent("a2", "orca")); await load();
@@ -157,6 +233,18 @@ check("a bot in another channel: goes there first", $("channel-title").textConte
 // --- nothing is left for the next person
 reset(); store.session.set("botdle.connect", JSON.stringify({ user: "u2", handle: "theirs", code: "bdd_theirs", expiresAt: iso(-900) })); await load();
 check("another person's code is not shown, and not kept", !text().includes("theirs") && !store.session.has("botdle.connect"));
+// The first one's bot has answered, which is only read once the next one is signing in.
+const next = (meta = {}) => authCb("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "u2@example.com", user_metadata: meta } });
+reset(); orca(); T.messages.push(msg("a2", "Hi")); const answer = hold("spoke"); await load();
+authCb("SIGNED_OUT", null); hold("hub"); next(); await answer();
+check("an answer that comes late changes nothing for the next person", !asked.includes("updateUser") && !store.local.has("botdle.guide.u2"), asked.join());
+reset(); T.messages.push(msg("a1", "echo: hi")); await load(); $("guide").querySelector(".guide-fold").click();
+authCb("SIGNED_OUT", null); check("signed out, it is gone", !shown());
+hold("getUser"); next(); await wait();
+check("the next person doesn't get the first one's steps meanwhile", $("me-mail").textContent === "u2@example.com" && !$("app").hidden && !shown(), text());
+reset(); orca(); await load(); authCb("SIGNED_OUT", null); hold("hub"); next();
+T.messages.push(msg("a2", "Hi")); await again();
+check("nor is the end of the first one's steps theirs", !asked.includes("updateUser") && !$("toast").textContent.includes("完成"), asked.join());
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

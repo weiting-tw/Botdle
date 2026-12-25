@@ -163,7 +163,7 @@ def main():
         results.append((name, ok))
         print(("PASS " if ok else "FAIL ") + name + (f"  {extra}" if extra and not ok else ""))
 
-    for part in (basics, processes, claude, fallbacks, old_ways, files, pace, limits, listening):
+    for part in (basics, processes, claude, fallbacks, old_ways, files, pace, talking, limits, listening):
         try:
             part(check)
         except Exception as e:
@@ -463,7 +463,7 @@ def pace(check):
     slow = [x for x in w[:at] if x != 15]
     check("no --interval: every 15 s until 10 idle minutes, then slower up to 60 s",
           w[:39] == [15] * 39 and w.count(15) <= 43 and slow[:4] == [22.5, 33.8, 50.7, 60] and set(slow[4:]) == {60}, str(w))
-    check("a message brings it back to 15 s", seen["msg"] and answered(st, seen["msg"]) == [1] and w[at:at + 2] == [15, 15], str(w[at - 3:]))
+    check("a message brings it back to 3 s", seen["msg"] and answered(st, seen["msg"]) == [1] and w[at:at + 2] == [3, 3], str(w[at - 3:]))
     check("an idle bot at the 60 s pace sends no heartbeat of its own",
           seen["beats"] == 0 and not any(x["body"].get("p_self_status") for x in st.rpc_calls), str(seen["beats"]))
     check("the startup line names the RPC pace", any("每 15 秒" in x and "60 秒" in x for x in logs), str(logs[:3]))
@@ -492,6 +492,74 @@ def pace(check):
     srv.shutdown()
 
 
+def talking(check):
+    """Fast polls while people talk with the bot, and how they end."""
+    st, srv, url = hub(sync=True)
+    seen = {}
+
+    def run(profile, until_wait, **kw):
+        """Waits after a message that comes in the third pause."""
+        def each(c, sim):
+            if len(sim.waits) == 3:
+                seen["id"] = st.post_human("@echo hi")
+            elif len(sim.waits) >= until_wait:
+                sim.set()
+        seen["calls"] = len(st.rpc_calls)
+        c, logs = simulate(url, st, profile, each, **kw)
+        return [round(x, 1) for x in c.stop.waits], c, logs
+
+    # The clock of a Sim only moves monotonic(); the talk window is on time().
+    real_time, Clock.time = Clock.time, lambda self: time.time() + self.skip
+    try:
+        w, c, logs = run("talk", 175)
+        fast = w[3:].count(3)
+        check("before anyone has talked with it the usual pace holds", w[:3] == [15] * 3, str(w[:4]))
+        check("after a message it asks every 3 s for 5 minutes", fast in (99, 100, 101) and w[3:3 + fast] == [3] * fast, str(w))
+        slower = w[3 + fast:]
+        check("then slower step by step to 15 s, and to 60 s as before",
+              slower[:4] == [4.5, 6.8, 10.2, 15] and [x for x in slower[4:] if x != 15][:4] == [22.5, 33.8, 50.7, 60], str(slower))
+        check("the startup line says so", any("對話中每 3 秒" in x for x in logs), str(logs[:3]))
+        polls = [x for x in st.rpc_calls[seen["calls"]:] if x["body"].get("p_poll", True)]
+        check("one call for each poll and one ACK: 20 a minute, of the 60 the hub takes",
+              len(polls) == len(w) + 1 and len(st.rpc_calls) - seen["calls"] == len(polls) + 1,
+              f"{len(st.rpc_calls) - seen['calls']} {len(polls)} {len(w)}")
+
+        w, _, _ = run("talk10", 6, interval=10)
+        check("--interval 10 (what the web page gives) also talks at 3 s", w == [10, 10, 10, 3, 3, 3], str(w))
+        w, _, logs = run("light", 6, interval=90, max_interval=90)
+        check("--interval 90 stays at 90: the owner chose few calls", w == [90] * 6 and not any("對話中" in x for x in logs), str(w))
+
+        # A restart, or the next `listen`, in the middle of a talk goes on with it.
+        def talked(seconds_ago):
+            state = json.loads(state_file("talk10").read_text())
+            state_file("talk10").write_text(json.dumps(dict(state, talked_at=time.time() - seconds_ago)))
+        talked(60)
+        w, _, _ = run("talk10", 2, interval=10)
+        check("a new process goes on at the talk pace", w == [3, 3], str(w))
+
+        talked(60)
+
+        def fail_once(c, sim):
+            if len(sim.waits) == 1:
+                st.poll_errors = [BROKEN]
+            elif len(sim.waits) >= 3:
+                sim.set()
+        c, _ = simulate(url, st, "talk10", fail_once, interval=10)
+        w = [round(x, 1) for x in c.stop.waits]
+        check("a failed poll waits the usual pace, also in a talk", w == [3, 10, 3], str(w))
+    finally:
+        Clock.time = real_time
+
+    c = botdle.Connector(url, st.token, "edge", botdle.echo_handler, log=lambda m: None, interval=10)
+    c.journal.talked_at = time.time()
+    c.sync = None
+    check("no fast polls through Edge, which has a quota", c.next_pace(3, False, time.monotonic()) == 10)
+    c.journal.talked_at = time.time() + 3600
+    c.sync = {"path": "/rest/v1/rpc/connector_sync", "apikey": "k"}
+    check("a clock that was set back is no talk without end", c.next_pace(10, False, time.monotonic()) == 10)
+    srv.shutdown()
+
+
 def limits(check):
     st, srv, url = hub(sync=True)
     seen = {}
@@ -508,13 +576,13 @@ def limits(check):
     w = [round(x, 1) for x in c.stop.waits]
     said = [x for x in logs if "plan_limit" in x]
     check("PT409: not fatal, at least 60 s for 10 minutes even after answering, then normal",
-          answered(st, seen["msg"]) == [1] and w[:12] == [60] * 12 and w[-1] == 15, str(w))
+          answered(st, seen["msg"]) == [1] and w[:12] == [60] * 12 and 60 not in w[12:], str(w))
     check("PT409: the hub's message is logged once", len(said) == 1, str(said))
 
     st.poll_errors = [TOO_MANY]
     c, logs = simulate(url, st, "limit", lambda c, sim: len(sim.waits) >= 3 and sim.set())
     w = [round(x, 1) for x in c.stop.waits]
-    check("PT429: wait a minute", w == [60, 15, 15], str(w))
+    check("PT429: wait a minute, then on with the talk", w == [60, 3, 3], str(w))
 
     # From a schedule the next run asks again: this one must not stay and pile up.
     ends = []

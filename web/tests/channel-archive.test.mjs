@@ -78,7 +78,7 @@ fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf
   .replace("setInterval(", "(() => {})("));
 localStorage.setItem("botdle.lang", "zh-Hant");
 await import(path.join(tmp, "app.mjs"));
-const { setLang } = await import(path.join(tmp, "i18n.js") + "?v=" + /i18n\.js\?v=(\d+)/.exec(fs.readFileSync(dir + "app.js", "utf8"))[1]);
+const { setLang } = await import(path.join(tmp, "i18n.js"));
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
 await wait(400);
 
