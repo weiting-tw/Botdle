@@ -18,10 +18,12 @@ begin
               where m.channel_id = new.channel_id and m.kind = 'agent' and m.agent_id = new.agent_id) then
     return new;
   end if;
-  -- Who may not add a bot here is refused by the row policy, checked after this:
-  -- an answer here would tell people who can't see the channel that it is paused.
+  -- Who may not add a bot here gets the row policy's own words: others would tell
+  -- people who can't see the channel that it is paused. Refused here and not left
+  -- to the policy, because hub functions write past it: a signed roster can take
+  -- out the one who sends it before it brings the bots in.
   if (select auth.role()) = 'authenticated' and not coalesce(private.is_channel_manager(new.channel_id), false) then
-    return new;
+    raise exception 'new row violates row-level security policy for table "channel_members"' using errcode = '42501';
   end if;
   raise exception 'channel_paused: this channel is paused; no bot can be added to it until an owner or admin of the workspace resumes it'
     using errcode = '55000';

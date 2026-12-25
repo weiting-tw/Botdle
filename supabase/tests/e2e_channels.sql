@@ -331,6 +331,10 @@ begin
   update public.channels set paused_at = now() where id = ch;
   up := pg_temp.roster(ch, 4, u, array[u, u3], '{}', array[dev]);
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_grant(%L, %L)', ch, up)); if x <> '55000 channel_paused' or exists (select 1 from public.channel_members where channel_id = ch and agent_id = a) then failures := failures || format('no bot comes into a paused one: %s', x); end if;
+  -- nor by a roster of someone who manages only the channel, and takes themselves out with it
+  update public.workspace_members set role = 'member' where workspace_id = ws and user_id = u3;
+  checks := checks + 1; x := pg_temp.as_user(u3, format('select public.e2e_grant(%L, %L)', ch, pg_temp.roster(ch, 4, u3, array[u], '{}', array[dev]))); if x !~ '^42501 new row violates' or exists (select 1 from public.channel_members where channel_id = ch and agent_id = a) then failures := failures || format('nor by who leaves with the same roster: %s', x); end if;
+  update public.workspace_members set role = 'admin' where workspace_id = ws and user_id = u3;
   update public.channels set paused_at = null where id = ch;
   checks := checks + 1; if (select count(*) from public.audit_log where target_id = ch::text and action = 'e2e.rekeyed') <> 2 then failures := failures || 'each change is in the audit log'::text; end if;
   -- the trial ends for one of them
