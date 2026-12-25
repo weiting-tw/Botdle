@@ -1,9 +1,9 @@
 // The 🔒 channels in the page: who is in one, adding someone, the channel's code, and what
 // stands over the message box when nothing may be written. These are pages of the same
 // window as the keys, so they are methods of Secret (secret.js), which has el, t and the rest.
-import { t, parts } from "./i18n.js?v=103";
-import { MAY_COMPARE } from "./e2e/rooms.js?v=103";
-import { numberOf, refOf } from "./e2e/vault.js?v=103";
+import { t, parts } from "./i18n.js";
+import { MAY_COMPARE } from "./e2e/rooms.js";
+import { numberOf, refOf } from "./e2e/vault.js";
 
 // Why something was refused, in words. Anything else: "it didn't fit, nothing was sent".
 export const WHY = {

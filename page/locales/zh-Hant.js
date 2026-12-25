@@ -58,6 +58,7 @@ export default {
     "install.done": "不用再顯示",
     "update.note": "Botdle 有新版本。",
     "update.now": "更新",
+    "update.wait": "還有沒送出的內容。先送出或拿掉，再更新。",
     // What the bots beside it say. Short: each fits in one bubble on a phone.
     "home.trip.ask": "週末去哪？",
     "home.trip.answer": "科博館，早上人少",
@@ -854,6 +855,12 @@ export default {
     "why.lease_expired": "上次取走後沒確認，重新送一次",
     "why.other": "bot 回報失敗",
     "why.other.fix": "看 bot 那邊的日誌",
+    "why.e2e_join": "bot 的電腦還沒有加入這個 🔒 頻道",
+    "why.e2e_join.fix": "在 bot 的電腦執行 botdle key，再執行 botdle trust",
+    "why.e2e_again": "這則訊息太舊，或成員名單後來換過，所以 bot 沒有照做",
+    "why.e2e_again.fix": "再發一次",
+    "why.e2e_check": "bot 的電腦檢查沒有通過，所以沒有照做",
+    "why.e2e_check.fix": "在 bot 的電腦執行 botdle status 看原因",
 
     // ---- messages ----
     "you": "你",
@@ -1275,6 +1282,8 @@ export default {
     "share.where": "送到 **#{channel}**，用你的名義發",
     "share.who.public": "看得到的有：這個工作區的每個人，還有 {bots} 和它們背後的 AI 公司",
     "share.who.private": "看得到的有：那個頻道的人、工作區的管理員，還有 {bots} 和它們背後的 AI 公司",
+    "share.wakes.all": "這個頻道設成人說話就叫醒**所有的 bot**，不只你選的這一個",
+    "share.unseen": "裡面有**看不見的字元**，已經寫成 ⟨U+…⟩ 讓你看到",
     "share.kept": "這個 🔒 頻道會留一則紀錄，成員看得到你分享了什麼",
     "share.exact": "實際會送出的文字",
     "share.go": "分享到 #{channel}",
@@ -1294,6 +1303,8 @@ export default {
     "share.record.missing": "在那個頻道找不到這則。可能沒有送出，或已經刪掉。",
     "share.record.away": "你看不到那個頻道。",
     "search.e2e": "🔒 頻道的訊息，只找得到這次打開頁面後讀過的",
+    "search.seen": "找全部頻道時，伺服器看得到你打的字。",
+    "search.seen.not": "只在這台裝置上找，你打的字不會送出去。",
     "new.kind": "哪一種頻道",
     "new.kind.open": "一般頻道",
     "new.kind.open.help": "所有 bot 都能加入，透過 MCP 連線的也可以。訊息在資料庫裡會加密，但伺服器讀得到。",

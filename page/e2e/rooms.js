@@ -1,8 +1,8 @@
 // The 🔒 channels of one person on this device: taking in rosters, changing them, sealing
 // and opening messages, and when to stop writing. Nothing here draws. The rules are in
 // docs/e2e-format.md; section 8 says what is left to the program that uses e2e.js: this one.
-import { E2EError, Channel, encodeChannelCode, fingerprint, forMember, openState, refOf, safetyNumber, sealState } from "./e2e.js?v=103";
-import * as device from "./store.js?v=103";
+import { E2EError, Channel, encodeChannelCode, fingerprint, forMember, openState, refOf, safetyNumber, sealState } from "./e2e.js";
+import * as device from "./store.js";
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
 const code = (e) => (e instanceof E2EError ? e.code : null);

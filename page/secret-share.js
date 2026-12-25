@@ -2,12 +2,18 @@
 // picks messages, sees the exact text, and it goes to an ordinary channel, where the server can
 // read it. A sealed record of it stays in the 🔒 channel. docs/e2e-encryption.md, section 15.
 // Pages of the same window as the keys, so they are methods of Secret (secret.js).
-import { t, parts } from "./i18n.js?v=103";
+import { t, parts } from "./i18n.js";
 
 export const MOST = 20;
 const LONGEST = 32000, LISTED = 50, LOOK_AGAIN = 60000;
 // An @ in the text calls nobody: only the bot that was chosen is called.
-const quiet = (text) => text.replaceAll("@", "\uFF20");
+const quiet = (text) => inSight(text).replaceAll("@", "\uFF20");
+// What can't be seen is written out as ⟨U+202E⟩: a bot reads it, and whoever looks at the preview
+// would not know that it is there. Emoji keep what holds them together. A space is a space.
+const EMOJI = String.raw`\p{Extended_Pictographic}`;
+const HOLDS = String.raw`(?<=[${EMOJI}\p{Emoji_Modifier}\uFE0F])\u200D(?=${EMOJI})|(?<=${EMOJI})\uFE0F|(?<=[0-9#*])\uFE0F(?=\u20E3)`;
+const UNSEEN = new RegExp(String.raw`(${HOLDS})|[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Co}\p{Cn}\p{Cs}\u2800]|(?![\t\n\r\v\f\x85])\p{Cc}`, "gu");
+export const inSight = (text) => text.replace(UNSEEN, (c, holds) => holds ?? `\u27E8U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}\u27E9`).replace(/(?!\u3000)\p{Zs}/gu, " ");
 const lines = (text) => text.split(/\r\n|[\n\r\v\f\x85\u2028\u2029]/);
 
 // What goes to the ordinary channel, to the letter. `who` gives a message's writer a name;
@@ -18,7 +24,8 @@ export function shareText({ handle, question, messages, who = null }) {
   return [`@${handle} ${quiet(question.trim())}`.trim(), t("share.text.lead", { n: messages.length }),
     ...messages.map((m) => `${t("share.text.who", { who: name(m) })}${m.marks?.includes("late") ? t("share.text.late") : ""}\n${lines(quiet(m.body)).map((x) => `> ${x}`).join("\n")}`)].join("\n\n");
 }
-export const mayShare = (m) => !!m.body && !m.closed && !m.out && !m.share && m.sender_kind !== "system";
+// Not one whose writer has other keys than those that were compared: who wrote it is not sure.
+export const mayShare = (m) => !m.marks?.includes("keys") && !!m.body && !m.closed && !m.out && !m.share && m.sender_kind !== "system";
 
 export const sharePages = {
   startShare(m) {
@@ -85,7 +92,9 @@ export const sharePages = {
     const back = s.kept ? null : this.back("room_share");
     return [back, el("p", { class: "warn-box" }, parts("share.warn")),
       el("ul", { class: "e2e-list" }, el("li", {}, parts("share.where", { channel: channel.name })),
-        el("li", {}, t(channel.visibility === "private" ? "share.who.private" : "share.who.public", { bots })), el("li", {}, t("share.kept"))),
+        el("li", {}, t(channel.visibility === "private" ? "share.who.private" : "share.who.public", { bots })),
+        channel.human_wake_policy === "all_agents" ? el("li", {}, parts("share.wakes.all")) : null,
+        /\u27E8U\+[0-9A-F]+\u27E9/.test(text) ? el("li", {}, parts("share.unseen")) : null, el("li", {}, t("share.kept"))),
       el("h3", {}, t("share.exact")), el("pre", { class: "share-text", tabindex: "0" }, text), msg, go];
   },
   page_room_share_done() {

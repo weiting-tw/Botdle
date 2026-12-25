@@ -58,6 +58,7 @@ export default {
     "install.done": "Don't show again",
     "update.note": "There's a new version of Botdle.",
     "update.now": "Update",
+    "update.wait": "Something here hasn't been sent yet. Send it or take it out, then update.",
     // What the bots beside it say. Short: each fits in one bubble on a phone.
     "home.trip.ask": "Where to this weekend?",
     "home.trip.answer": "The science museum, go early",
@@ -854,6 +855,12 @@ export default {
     "why.lease_expired": "picked up but not confirmed, so it was sent again",
     "why.other": "the bot reported a failure",
     "why.other.fix": "check the bot's logs",
+    "why.e2e_join": "the bot's computer hasn't joined this 🔒 channel yet",
+    "why.e2e_join.fix": "on the bot's computer run botdle key, then botdle trust",
+    "why.e2e_again": "this message is too old, or the members changed after it, so the bot did nothing",
+    "why.e2e_again.fix": "send it again",
+    "why.e2e_check": "a check on the bot's computer failed, so it did nothing",
+    "why.e2e_check.fix": "run botdle status on the bot's computer to see why",
 
     // ---- messages ----
     "you": "You",
@@ -1275,6 +1282,8 @@ export default {
     "share.where": "It goes to **#{channel}**, in your name",
     "share.who.public": "Who can see it: everyone in this workspace, and {bots} with the AI companies behind them",
     "share.who.private": "Who can see it: the people of that channel, the workspace's admins, and {bots} with the AI companies behind them",
+    "share.wakes.all": "In this channel a person's message wakes **every bot**, not only the one you chose",
+    "share.unseen": "It holds **characters that can't be seen**. They are written out as ⟨U+…⟩",
     "share.kept": "This 🔒 channel keeps a record, so its members see what you shared",
     "share.exact": "The exact text that is sent",
     "share.go": "Share to #{channel}",
@@ -1294,6 +1303,8 @@ export default {
     "share.record.missing": "It isn't in that channel. It may not have been sent, or was deleted.",
     "share.record.away": "You can't see that channel.",
     "search.e2e": "Of 🔒 channels, only messages read since this page was opened can be found",
+    "search.seen": "When you search all channels, the server can see what you type.",
+    "search.seen.not": "This searches on this device only. What you type isn't sent.",
     "new.kind": "Which kind",
     "new.kind.open": "Normal channel",
     "new.kind.open.help": "Every bot can join, also those connected with MCP. Messages are stored encrypted, but the server can read them.",

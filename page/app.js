@@ -4,8 +4,8 @@
 // the signed-in user's access token.
 import { createClient } from "../kit/mock.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "../kit/mock.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=103";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=103";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -259,6 +259,8 @@ const stepLabel = (state) => t(`step.${state}`);
 const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_permission", "plan_paused", "channel_paused",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
+// Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
+const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // One line per @mentioned bot: where the message is now, and what to do if
@@ -295,7 +297,9 @@ function chainFor(msg) {
     for (const s of STEPS) if (reached.has(s)) current = s;
     let cls, icon, summary, hint = "";
     if (terminal) {
-      const code = REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
+      const sealed = terminal.detail?.e2e;
+      const code = sealed && terminal.reason_code === "other" ? (Object.hasOwn(SEALED, sealed) ? SEALED[sealed] : "e2e_check")
+        : REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
       cls = "fail"; icon = "✗"; summary = t("chain.failed", { state: stepLabel(terminal.state), why: t(`why.${code}`) });
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: t(`why.${code}.fix`) });
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
@@ -816,9 +820,10 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=103"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
-    return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
+    const why = !tool && await gone(new URL("icon.js", import.meta.url).href) ? reloadNote() : t("icon.unreadable");
+    return S.iconId === a.id && showIcon(a, state, why);
   }
   if (S.iconId !== a.id) return;
   const canvas = el("canvas", { class: "crop", tabindex: "0", role: "img", "aria-label": t("icon.crop.label") });
@@ -2708,10 +2713,15 @@ function decodeText(bytes, cut) {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: cut }); }
   catch (_) { return new TextDecoder("big5").decode(bytes); }
 }
+// Publishing takes away the oldest version folders, so a page left open through many
+// publishes may ask for a file that is not there. Only a 404 says so: without a
+// connection the fetch fails, and nothing is claimed.
+const gone = (url) => fetch(url, { method: "HEAD", cache: "no-store" }).then((r) => r.status === 404, () => false);
+const reloadNote = () => el("span", {}, t("update.note"), " ", el("button", { type: "button", class: "link-btn", onclick: () => location.reload() }, t("update.now")));
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=4", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=3", errors: ["old", "invalid", "big"] },
+  pdf: { src: new URL("pdf-view.html?v=4", import.meta.url).href, errors: ["password", "invalid"] },
+  office: { src: new URL("office-view.html?v=3", import.meta.url).href, errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
@@ -2721,6 +2731,11 @@ function showInFrame(box, kind, bytes) {
   const slow = setTimeout(() => { status.textContent = t(`viewer.${kind}.slow`); }, 15000);
   frameView = { frame, kind, bytes, status, slow };
   box.replaceChildren(frame, status);
+  gone(src).then((yes) => {
+    if (!yes || !status.isConnected) return; // its document did show, or another file is open by now
+    clearTimeout(slow);
+    box.replaceChildren(el("p", { class: "center-note", role: "status" }, reloadNote()));
+  });
 }
 window.addEventListener("message", (e) => {
   const v = frameView;
@@ -3484,15 +3499,17 @@ let searching = 0;
 // state: how far the messages are ("" nothing to look for, "busy", "done" or
 // "failed"). on: the id of the row that Enter chooses. keep: the panel was left
 // for one of several messages, so the next time it still shows them.
-const search = { here: false, state: "", more: false, why: null, on: null, keep: false, caret: null, rows: new Map() };
+const search = { here: false, state: "", more: false, why: null, on: null, keep: false, at: null, caret: null, rows: new Map() };
 const typed = () => $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
 const channelName = (id = S.channelId) => S.channels.find((c) => c.id === id)?.name ?? "";
 // A finger presses the row it wants; the keyboard's search key then only
 // searches, so nothing is chosen before the arrow keys are used.
 const touch = !!globalThis.matchMedia?.("(hover: none)").matches;
+// In a 🔒 channel it starts with that channel only, which is looked through on this device. What
+// was typed for one is not kept for another channel, where the server would get it.
 function openSearch() {
-  if (!search.keep) clearSearch();
-  search.keep = false;
+  if (!search.keep || (search.at !== S.channelId && isLocked(search.at))) { clearSearch(); search.here = isLocked(S.channelId); }
+  Object.assign(search, { keep: false, at: S.channelId });
   const box = $("body");
   search.caret = document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
   openSheet("search-sheet");
@@ -3532,7 +3549,8 @@ async function findMessages() {
   const id = ++searching, words = S.words;
   if (!words.length) return;
   try {
-    const rows = must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
+    // Never the words to the server when only a 🔒 channel is meant: it has nothing to look in.
+    const rows = search.here && isLocked(S.channelId) ? [] : must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
     if (id !== searching) return; // something else was typed meanwhile
     // The server can't look into 🔒 channels; what was opened here can be found here.
     const own = [...unsealed.values()].filter((m) => hasAll(m.body, words) && (!search.here || m.channel_id === S.channelId));
@@ -3669,6 +3687,9 @@ function renderHits() {
   $("search-here").textContent = t("search.here", { channel: channelName() });
   $("search-here").setAttribute("aria-pressed", String(here));
   $("search-all").setAttribute("aria-pressed", String(!here));
+  const only = here && isLocked(S.channelId);
+  $("search-seen").hidden = !only && (here || !S.channels.some((c) => isLocked(c.id)));
+  $("search-seen").textContent = t(only ? "search.seen.not" : "search.seen");
   // Said once the messages are in, not at every key.
   if (state !== "busy") $("search-note").textContent = !state ? "" : nothing ? $("search-none").querySelector("p").textContent
     : state === "failed" ? note : [t("search.count", { n: hitRows().length }), search.more ? note : ""].join(" ").trim();
@@ -4012,7 +4033,7 @@ function showConnect() {
 // while someone is in another app handing the code to their bot, so the tab keeps it
 // until it is used, has expired, or they sign out.
 const CONNECT = "botdle.connect";
-const dropCode = () => { try { sessionStorage.removeItem(CONNECT); } catch { /* storage may be blocked */ } };
+const dropCode = () => { try { sessionStorage.removeItem(CONNECT); sessionStorage.removeItem(RESUME); } catch { /* storage may be blocked */ } };
 function showCode() {
   const c = S.connect;
   showConnect();
@@ -4390,7 +4411,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=103").catch(() => null); // they just stand still then
+  home ??= import("./home.js").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -4408,10 +4429,40 @@ function askInvite() {
   });
   $("loading").replaceChildren(form);
 }
+// The installed app moves to a new version by loading the page again (phone.js),
+// and asks here first. No, while something is on its way or would be lost. By
+// itself it also leaves alone someone who is typing, reading older messages,
+// playing something or has a window open. The channel, and on their own press the
+// text in the box, are kept for that one load, for the same person only.
+const RESUME = "botdle.resume";
+let picking = false; // the phone's file picker is over the page
+const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.value.trim());
+document.addEventListener("botdle:reload", (e) => {
+  const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
+  let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
+    || $("login-send").disabled || $("login-paste-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-link");
+  if (!asked) no ||= picking || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
+  if (!no && S.session) {
+    try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
+  }
+  if (!no) return;
+  e.preventDefault();
+  if (asked) toast(t("update.wait"));
+});
+function resume() {
+  try {
+    const was = JSON.parse(sessionStorage.getItem(RESUME));
+    sessionStorage.removeItem(RESUME);
+    if (was?.user !== S.session.user.id || !was.channel) return;
+    S.channelId = was.channel; // loadWorkspace opens another one if it is gone
+    if (was.body) S.drafts.set(was.channel, { body: was.body, files: [], replyTo: null });
+  } catch { /* storage may be blocked */ }
+}
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
 async function signedIn(session) {
   S.session = session;
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
+  resume();
   showHome(false);
   $("login").hidden = true; $("signout").hidden = false; $("left-keys")?.remove();
   $("me-mail").textContent = session.user.email ?? "";
@@ -4443,7 +4494,7 @@ async function signedIn(session) {
 async function loadSecret(session) {
   try {
     if ((await sb.rpc("e2e_enabled")).data !== true || S.session !== session) return;
-    const { openSecret } = await import("./secret.js?v=103");
+    const { openSecret } = await import("./secret.js");
     const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
       changed: () => { if (S.session !== session || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
@@ -4460,7 +4511,7 @@ async function loadSecret(session) {
 async function offerLeftKeys() {
   try {
     if (S.session || !(await indexedDB.databases()).some((d) => d.name === "botdle-e2e")) return;
-    const { leftKeys } = await import("./secret.js?v=103");
+    const { leftKeys } = await import("./secret.js");
     const box = await leftKeys({ el, ask, toast, friendly });
     $("left-keys")?.remove();
     if (box && !S.session) $("login-card").append(box);
@@ -4604,7 +4655,9 @@ $("signout").addEventListener("click", async () => {
   if ($("me-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
 });
 $("composer").addEventListener("submit", send);
-$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files], !touch); e.target.value = ""; });
+$("attach-input").addEventListener("click", () => { picking = true; });
+$("attach-input").addEventListener("cancel", () => { picking = false; });
+$("attach-input").addEventListener("change", (e) => { picking = false; addFiles([...e.target.files], !touch); e.target.value = ""; });
 // A finger has no drag, and focusing the box would bring up its keyboard.
 $("paste-btn").hidden = !(touch && navigator.clipboard?.read);
 if (touch) { $("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); $("attach-btn").title = t("attach.title.touch"); }
