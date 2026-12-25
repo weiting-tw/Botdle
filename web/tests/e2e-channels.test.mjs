@@ -16,6 +16,8 @@ const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PAS
 
 // --- a page, with the files as they are except the store
 const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
+const logged = []; // all that the page writes to the browser's log
+for (const k of ["log", "info", "debug", "warn", "error"]) { const was = console[k]; console[k] = (...a) => { if (k !== "log" || !/^(PASS|FAIL) /.test(a[0])) logged.push(a.map((x) => x instanceof Error ? `${x.stack} ${JSON.stringify(x)}` : typeof x === "string" ? x : JSON.stringify(x)).join(" ")); was(...a); }; }
 const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window;
 for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
 globalThis.window = w;
@@ -57,7 +59,7 @@ const T = {
   e2e_identities: [me, ann].map(({ contact }) => ({ id: `i${contact.id}`, user_id: contact.id, enc: contact.enc, sig: contact.sig, created_at: "2026-12-01T00:00:00Z", retired_at: null })),
   e2e_bot_keys: [{ agent_id: HELPER, device: DEVICE, enc: helper.contact.enc, sig: helper.contact.sig, workspace_id: WS, retired_at: null }],
 };
-const wire = [], server = { outdated: [], once: null, dropAnswer: false };
+const wire = [], server = { outdated: [], once: null, dropAnswer: false, cut: null, hold: null };
 function from(t) {
   let rows = T[t] ?? [], add = null;
   const q = { then: (ok, no) => Promise.resolve().then(() => add ? add() : { data: structuredClone(rows), error: null }).then(ok, no) };
@@ -78,7 +80,11 @@ const refuse = (message, code = "55000") => ({ data: null, error: { message, cod
 function insert(t, row) {
   wire.push([t, structuredClone(row)]);
   if (server.once) { const said = server.once; server.once = null; return said; }
-  if (t === "messages") store(row, { sender_user_id: row.sender_user_id });
+  if (t === "messages" && T.messages.some((m) => m.idempotency_key === row.idempotency_key && m.channel_id === row.channel_id)) return refuse("duplicate key value", "23505");
+  const cut = server.cut; server.cut = null; // "before" the message arrived, or "after"
+  if (t === "messages" && cut !== "before") store(row, { sender_user_id: row.sender_user_id });
+  if (cut) return { data: null, error: { message: "Failed to fetch" } };
+  if (server.hold) return server.hold.then(() => ({ data: null, error: { message: "Failed to fetch" } }));
   return { data: [row], error: null };
 }
 let clock = Date.now() - 600000;
@@ -310,6 +316,7 @@ await press("分享", li("coffee"));
 const boxes = () => [...sheet().querySelectorAll(".share-pick input")], pick = (words, on = true) => { const b = [...sheet().querySelectorAll(".share-pick")].find((x) => x.textContent.includes(words)).querySelector("input"); b.checked = on; b.dispatchEvent(new w.Event("change")); };
 await until(() => sheet().querySelector("select option")?.textContent.includes("@google"));
 check("it opens with that message picked, and the only bot of a normal channel", boxes().filter((b) => b.checked).length === 1 && sheet().querySelector("select").children.length === 1 && !sheet().textContent.includes("made this up"), sheet().textContent.slice(0, 300));
+check("the explanation is about bots connected with MCP, not about one bot", sheet().textContent.includes("透過 MCP 連線的 bot") && !/@google/.test(sheet().querySelector("p").textContent), sheet().querySelector("p").textContent);
 check("nothing goes on without a question", button("看預覽", sheet()).disabled);
 pick(SECRET);
 const ask = async (words) => { const q = sheet().querySelector("textarea"); q.value = words; q.dispatchEvent(new w.Event("input")); await press("看預覽"); };
@@ -334,6 +341,7 @@ await press("再試一次"); await wait(200); Object.defineProperty(server, "onc
 check("the record is first, and it says when the text was not sent", sentHere().map((m) => m.channel_id).join() === [ROOM, IDEAS].join() && sheet().textContent.includes("紀錄存好了，但內容沒有送出去"), sheet().querySelector(".error").textContent);
 const [record, tried] = sentHere(); wire.length = 0;
 await press("再試一次"); await until(() => button("到 #ideas 看", sheet()));
+check("a bot connected with MCP: it says that the answer comes when it reads", sheet().textContent.includes("要等它來讀 #ideas"), sheet().textContent);
 check("sent again: the same text under the same key, and no second record", sentHere().length === 1 && sentHere()[0].idempotency_key === tried.idempotency_key && sentHere()[0].body === exact && !sentHere()[0].e2e, JSON.stringify(sentHere()));
 check("the record is sealed, with what left and where to", record.body === "" && record.e2e && !JSON.stringify(record).includes("coffee"));
 $("e2e-sheet").close(); await read();
@@ -343,10 +351,30 @@ T.messages = T.messages.filter((m) => m.idempotency_key !== tried.idempotency_ke
 await read(); await read();
 check("one that isn't there says so", li("把 2 則訊息分享到").textContent.includes("可能沒有送出"), JSON.stringify([li("把 2 則訊息分享到").textContent.slice(-60), [...S.secret.sent]]));
 
+// --- a connection that breaks, and another account on the same device
+await openChannel(ROOM); await read(); wire.length = 0; server.cut = "after";
+await say("walnut one"); await read();
+check("only the answer got lost: it is there once, and wasn't sent again", sentHere().length === 1 && !S.outbox.length && screen().split("walnut one").length === 2 && !button("重送", $("messages")), screen().slice(-120));
+wire.length = 0; server.cut = "before"; await say("walnut two"); const again = button("重送", $("messages"));
+check("the connection broke before it arrived: it says so", !!again && sentHere().length === 1, screen().slice(-120));
+again?.click(); await wait(300); await read();
+check("sent again: the same message, sealed both times, and there once", sentHere().length === 2 && sentHere()[0].id === sentHere()[1].id && sentHere().every((m) => m.body === "" && m.e2e) && !JSON.stringify(wire).includes("walnut") && screen().split("walnut two").length === 2, screen().slice(-120));
+$("body").value = "walnut draft"; await openChannel("ch1"); await wait(200);
+check("a draft of a 🔒 channel doesn't come along to another one", $("body").value === "" && S.drafts.get(ROOM)?.body === "walnut draft");
+await openChannel(ROOM); await wait(200); let release; server.hold = new Promise((ok) => { release = ok; }); wire.length = 0;
+$("body").value = "walnut on its way"; submit($("composer")); await until(() => sentHere().length); $("body").value = "walnut unsent"; await openChannel("ch1"); await wait(200);
+
 // --- signing out
 $("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await wait(400);
 const book = JSON.parse(w.localStorage.getItem("botdle.e2e") ?? "{}");
 check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 1);
+const kin = () => [w.localStorage, w.sessionStorage].map((x) => JSON.stringify(Object.fromEntries(Array.from({ length: x.length }, (_, i) => [x.key(i), x.getItem(x.key(i))])))).join() + JSON.stringify([...S.drafts, S.outbox, S.messages, S.quoted ? [...S.quoted] : []]) + d.body.innerHTML + $("body").value;
+check("and nothing of what was unsent or on its way", !kin().includes("walnut"), kin().match(/.{60}walnut.{20}/)?.[0]);
+wire.length = 0; server.hold = null;
+authCb("SIGNED_IN", { access_token: "jwt2", user: { id: ANN, email: "ann@example.com" } }); await until(() => !$("app").hidden && S.secret); release(); await wait(800); await read(true);
+check("the next account sends and shows nothing of it", !sentHere().length && !JSON.stringify(wire).includes("walnut") && !kin().includes("walnut") && !kin().includes(SECRET), JSON.stringify(sentHere()));
+const said = [SECRET, "coffee", "walnut", "sent twice", "still secret", "no keys loaded"].filter((x) => logged.some((l) => l.includes(x)));
+check("the browser's log has no text of a 🔒 channel", !said.length, said.join());
 
 console.log(`${results.filter(Boolean).length}/${results.length}`);
 process.exit(results.every(Boolean) ? 0 : 1);
