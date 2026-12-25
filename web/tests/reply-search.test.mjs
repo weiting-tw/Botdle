@@ -24,6 +24,7 @@ const human = (id, body, ago, x = {}) => ({ id, workspace_id: WS, channel_id: "c
 const bot = (id, agent, body, ago, x = {}) => human(id, body, ago, { sender_kind: "agent", sender_user_id: null, sender_agent_id: agent, hop: 1, ...x });
 const EVIL = `<img src=x onerror="boom()">`;
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: U }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [["a1", "orca", "Orca"], ["a2", "muse", "Muse"], ["a3", "boss", "Boss", { human_only: true }], ["a4", "away", "Away"], ["a5", "old", "Olga", { archived_at: iso(50) }]].map(([id, handle, display_name, x]) => ({ id, handle, display_name, workspace_id: WS, ...x })),
   connectors: [],
