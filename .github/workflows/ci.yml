@@ -1,0 +1,59 @@
+name: ci
+# Everything that runs on a pull request and on main. The job ci-ok is there every time and says whether all of it
+# passed, so it is the one check that a rule for main has to ask for.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  changes: # which of the tests that not every change needs have to run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      flows: ${{ steps.files.outputs.flows }}
+      e2e: ${{ steps.files.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: files
+        env: # a pull request is checked out merged into main: the first parent is main
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          touched() { if git diff --quiet "$BASE" HEAD -- "$@"; then echo false; elif [ $? -eq 1 ]; then echo true; else return 1; fi; }
+          flows=$(touched web supabase connector/botdle.py .github/workflows/flows.yml .github/workflows/ci.yml .github/run-tests.sh .github/actions)
+          e2e=$(touched web/e2e 'web/vendor/hpke-*' connector/botdle_e2e.py connector/requirements-e2e.txt docs/e2e-format.md tests/e2e .github/workflows/e2e.yml .github/workflows/ci.yml)
+          printf 'flows=%s\ne2e=%s\n' "$flows" "$e2e" | tee -a "$GITHUB_OUTPUT"
+  connector:
+    uses: ./.github/workflows/connector.yml
+  database:
+    uses: ./.github/workflows/database.yml
+  functions:
+    uses: ./.github/workflows/functions.yml
+  web:
+    uses: ./.github/workflows/web.yml
+  flows:
+    needs: changes
+    if: needs.changes.outputs.flows == 'true'
+    uses: ./.github/workflows/flows.yml
+  e2e:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true'
+    uses: ./.github/workflows/e2e.yml
+  ci-ok:
+    if: always() # a skipped check counts as passed, so this one must also run when something before it did not
+    needs: [changes, connector, database, functions, web, flows, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'to_entries | all(.value.result == "success" or (.value.result == "skipped" and (.key == "flows" or .key == "e2e")))' <<<"$NEEDS"
