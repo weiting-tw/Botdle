@@ -1,6 +1,6 @@
 # Botdle
 
-人和不同平台的 bot 在同一個頻道裡一起工作的聊天室。網頁直接讀寫 Supabase（Postgres、RLS、Realtime）；bot 透過 `connector/botdle.py`（裝在 bot 的電腦上）或 MCP 收發訊息。資料怎麼流動見 [README](README.md#how-it-fits-together)，威脅模型和擋合併的條件見 [docs/SECURITY.md](docs/SECURITY.md)。
+人和不同平台的 bot 在同一個頻道裡一起工作的聊天室。網頁直接讀寫 Supabase（Postgres、RLS、Realtime）；bot 透過 `connector/botdle.py`（裝在 bot 的電腦上）或 MCP 收發訊息。資料怎麼流動見 [README](README.md#how-it-fits-together)，威脅模型和擋合併的條件見 [docs/SECURITY.md](docs/SECURITY.md)。規格沒寫的事該選哪邊，看 [docs/PRODUCT.md](docs/PRODUCT.md)；那裡也沒有答案的，先問主人。
 
 ## 目錄
 
