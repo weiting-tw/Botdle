@@ -287,7 +287,6 @@ export default {
     "invite.needed": "輸入邀請碼，就可以開始用 Botdle",
     "invite.send": "開始使用",
     "join.signin": "有人邀請你加入 Botdle 的工作區",
-    "join.signin.help": "用 email 登入後，會先告訴你是誰邀請、你會看到哪些頻道，再由你決定要不要加入。你要先有 Botdle 帳號；如果沒有、這裡又還沒開放註冊，按下寄出時會告訴你。",
     "join.busy": "正在讀取邀請…",
     "join.title": "要加入「{name}」嗎？",
     "join.by": "{who} 邀請你加入這個工作區，加入後你是{role}。",
