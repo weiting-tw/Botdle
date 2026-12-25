@@ -14,9 +14,9 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<script src="v112/theme.js"></script>
-<link rel="stylesheet" href="v112/style.css">
-<meta name="botdle-news" content="%E9%96%8B%E9%80%9A%20%F0%9F%94%92%20%E7%9A%84%E5%B8%B3%E8%99%9F%E7%99%BB%E5%85%A5%E5%BE%8C%E6%9C%83%E8%BC%89%E5%85%A5%20%F0%9F%94%92%20%E5%8A%9F%E8%83%BD%EF%BC%9B%E7%A8%BD%E6%A0%B8%E7%B4%80%E9%8C%84%E7%9A%84%E7%AF%A9%E9%81%B8%E5%8F%AA%E5%9C%A8%E7%94%A8%E5%BE%97%E5%88%B0%E6%99%82%E5%88%97%E5%87%BA%E3%80%8C%F0%9F%94%92%20%E9%A0%BB%E9%81%93%E3%80%8D"></head>
+<script src="v113/theme.js"></script>
+<link rel="stylesheet" href="v113/style.css">
+<meta name="botdle-news" content="%E5%81%B4%E6%AC%84%E7%9A%84%E9%A0%BB%E9%81%93%E5%92%8C%20bot%20%E9%83%BD%E7%9C%8B%E5%BE%97%E5%88%B0%E3%80%81%E6%8D%B2%E5%BE%97%E5%8B%95%EF%BC%9B%E7%99%BB%E5%85%A5%E5%8F%AF%E4%BB%A5%E8%BC%B8%E5%85%A5%206%20%E4%BD%8D%E6%95%B8%E9%A9%97%E8%AD%89%E7%A2%BC%EF%BC%8C%E9%80%A3%E7%B5%90%E7%85%A7%E6%A8%A3%E8%83%BD%E7%94%A8%EF%BC%9B%E4%B8%80%E8%88%AC%E6%88%90%E5%93%A1%E7%AC%AC%E4%B8%80%E6%AC%A1%E9%80%B2%E4%BE%86%E6%9C%89%E7%9F%AD%E7%89%88%E5%BC%95%E5%B0%8E"></head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
 
@@ -34,13 +34,22 @@
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
-    <!-- Only in the installed app (phone.js) -->
-    <form id="login-paste">
-      <label class="field"><span data-i18n="login.paste"></span><input id="login-link" type="text" inputmode="url" required placeholder="https://" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-paste-ios login-paste-other"></label>
-      <p id="login-paste-ios" class="help" data-i18n="login.paste.ios"></p>
-      <p id="login-paste-other" class="help" data-i18n="login.paste.other"></p>
-      <p id="login-paste-msg" class="error" role="alert"></p>
-      <button class="wide" id="login-paste-go" data-i18n="login.paste.go"></button>
+    <!-- After the mail was sent -->
+    <form id="login-code" hidden>
+      <label class="field"><span data-i18n="login.code"></span><input id="login-digits" type="text" inputmode="numeric" required autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-code-msg"></label>
+      <p id="login-code-msg" class="error" role="alert"></p>
+      <button class="primary wide" id="login-code-go" data-i18n="login.code.go"></button>
+      <p class="help other" data-i18n="login.code.none"></p>
+      <p class="help ios" data-i18n="login.code.none.ios"></p>
+      <button type="button" class="wide" id="login-again"></button>
+      <button type="button" class="wide" id="login-other" data-i18n="login.other"></button>
+    </form>
+    <!-- Opened with the button in the mail -->
+    <form id="login-link" hidden>
+      <p data-i18n="login.link"></p>
+      <button class="primary wide" id="login-link-go" data-i18n="login.code.go"></button>
+      <p class="help" data-i18n="login.link.else"></p>
+      <button type="button" class="wide" id="login-link-no" data-i18n="login.link.no"></button>
     </form>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
@@ -446,9 +455,9 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v112/i18n.js"></script>
-<script type="module" src="v112/phone.js"></script>
-<script type="module" src="v112/sound.js"></script>
-<script type="module" src="v112/app.js?v=112"></script>
+<script type="module" src="v113/i18n.js"></script>
+<script type="module" src="v113/phone.js"></script>
+<script type="module" src="v113/sound.js"></script>
+<script type="module" src="v113/app.js?v=113"></script>
 </body>
 </html>
