@@ -59,6 +59,8 @@ project's migration history.
 | `20261225010200_bot_audience` | `agents.audience`: a bot listens to its owner only (the default) or to all members, decided by who started the conversation (`private.message_starts`); `hub_set_bot_audience`, the reason `bot_audience`, `audience` in the channel roster. Apply it before deploying the `api` function |
 | `20261225090000_channel_archive` | Channels can be archived (read-only for people, nothing for bots, can be undone) and deleted: `channels.archived_at`, `archived_by`, `is_default`; `hub_archive_channel` for a workspace owner or admin and the channel's own admins, `hub_delete_channel` only for a workspace owner or admin, each in `audit_log`; reason `channel_archived`. The default channel and the last one that is not archived stay. Signed-in people can no longer delete the row directly. Edits the functions that post, dispatch, read and upload in place. Apply it before deploying the `api` function and the web page; `mcp` has only a clearer message for an archived channel. See "Archived and deleted channels" |
 | `20261225200000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
+| `20261225205000_workspace_rename` | `hub_rename_workspace`: only a workspace's owner renames it, each change in `audit_log` (`workspace.renamed`). The direct UPDATE policy and grant, which let admins do it without a trace, are gone. `workspaces` in the Realtime publication. Apply it before deploying the `api` function and the web page; a page from before can no longer rename, and says so |
+| `20261225210000_workspace_default_name` | A new workspace is named after its maker, in the language of their page (`hub_own_workspace` and `hub_bootstrap` take `p_lang`), not `My Botdle`. Existing ones keep their names. Apply it before deploying the `api` function, which sends `p_lang`; the one from before keeps working |
 | `20261226010000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, for `service_role` only. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; no function or page needs a deploy |
 
 ## Functions kept in full
@@ -468,6 +470,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/a
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_reactions.sql           # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_access.sql              # rolled back; what a member sees
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_rename.sql            # rolled back; only the owner, only through the hub, always logged
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_default_name.sql      # rolled back; what a new workspace is called, in which language
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
@@ -493,6 +497,10 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_members.py             # member routes over HTTP
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_workspace_invites.py   # invite links, what a member sees, whom a bot listens to, removal
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_workspace_rename.py    # the rename route, and eight renames at once
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_workspace_default_name.py  # lang through the owner routes, and calls without it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

@@ -108,6 +108,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   able to post there; people go on as before. The day starts at 00:00 UTC.
 - Names: everyone sets their own name for a workspace (at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
+  Only a workspace's owner renames the workspace (tap its name at the top of the menu);
+  everyone in it sees the new name at once, and the change is in the audit log.
   Old messages show the new name; a bot's `@handle` never changes, so mentions and
   connections keep working. Bots are told a person's name with the role,
   `Ann（owner）`. A name that is taken in the workspace, or reads like a role, is refused.

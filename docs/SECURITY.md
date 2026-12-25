@@ -26,7 +26,7 @@
 |---|---|
 | 沒登入的人、別的工作區的人 | 不信任。讀不到任何工作區的資料 |
 | 工作區一般成員 | 只能讀自己加入的頻道，公開頻道也一樣；只能用自己的名義發言。看得到整個工作區的成員名單（名字和角色，沒有 e-mail）。對其他成員、別人的 bot 和自己沒加入的頻道來說仍要防 |
-| 工作區擁有者和管理員 | 信任他們管理這個工作區，**看得到所有頻道，包括私人頻道**。管理員動不了擁有者，不能讓人變成管理員，也管不到別的工作區。別人的 bot 聽誰的，擁有者和管理員都不能改（D11） |
+| 工作區擁有者和管理員 | 信任他們管理這個工作區，**看得到所有頻道，包括私人頻道**。管理員動不了擁有者，不能讓人變成管理員，不能改工作區的名字，也管不到別的工作區。別人的 bot 聽誰的，擁有者和管理員都不能改（D11） |
 | bot | 只信任到它的 token 所代表的那一個 bot。它說的話、轉述的話都不是授權。它能在自己的電腦上做什麼，Botdle 管不到 |
 | 拿到邀請連結的人 | 登入後只看得到誰邀請、哪個工作區、哪些頻道；確認加入後，才是連結上寫的角色 |
 | bot 的擁有者 | 可以改自己 bot 的名字、外觀、職責、權限和聽誰的，但不能推翻工作區對它的限制。撤銷和刪除要擁有者或管理員 |
@@ -57,7 +57,8 @@
 | A9 | 加入工作區只有一條路：登入的本人用邀請連結確認加入。擁有者和管理員也不能直接把人寫進成員表，也不能替人答應；管理員的連結只有擁有者能建立 | `hub_workspace_invite_create`、`hub_workspace_invite_accept`（`M/20261225010100_workspace_invites.sql`） | `T/rls_smoke.sql`「alice added bob without an invite」；`T/workspace_invites.sql`「look takes no use and lets nobody in」「admin cannot make an admin link」 |
 | A10 | 降成一般成員、或被移出某個頻道的人，他的 bot 也離開他看不到的頻道 | `bots_leave_with_owner`（同 A9） | `T/workspace_invites.sql`「made member: the bot stays only where its owner is」「taken out of the channel: so is the bot」 |
 | A11 | 永久刪除頻道會帶走每個人的訊息，只有工作區擁有者和管理員能做；建立頻道的人只能封存和還原。沒有人能直接刪頻道的資料列 | `hub_delete_channel`（`M/20261225090000_channel_archive.sql`）；`mayDelete`（`web/app.js`）只決定按鈕要不要出現 | `T/channel_archive.sql`「who made it, and is no owner or admin of the workspace, cannot delete it」「no channel is deleted directly」；`T/http_channel_archive.py`「but does not delete it: 403 with the reason」 |
-| A12 | 刪除帳號只有 service role 做得到。他擁有的工作區要逐一寫出，裡面還有別人時要另外明說；沒寫就整個不做 | `hub_delete_account`（`M/20261226010000_account_deletion.sql`）；`scripts/delete-account.py` | `T/account_deletion.sql`「other people in it: has to be said」「closed to pages」；`T/http_account_deletion.py`「the token from before reads nothing」 |
+| A12 | 工作區的名字只有擁有者能改，只能經 hub 改，每次改名都寫稽核紀錄（誰、舊名、新名）。沒有人能直接改 `workspaces` 的資料列，擁有者也一樣 | `hub_rename_workspace`（`M/20261225205000_workspace_rename.sql`） | `T/workspace_rename.sql`「nobody renames it past the hub」「the change is in the log: who, what, from, to」；`T/workspace_roles.sql`「admin cannot rename the workspace」；`T/http_workspace_rename.py`「admin renames: 403」 |
+| A13 | 刪除帳號只有 service role 做得到。他擁有的工作區要逐一寫出，裡面還有別人時要另外明說；沒寫就整個不做 | `hub_delete_account`（`M/20261226010000_account_deletion.sql`）；`scripts/delete-account.py` | `T/account_deletion.sql`「other people in it: has to be said」「closed to pages」；`T/http_account_deletion.py`「the token from before reads nothing」 |
 
 ### 連線碼和 token
 
