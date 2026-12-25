@@ -295,7 +295,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
 #login-form, #invite-form { display: grid; gap: 14px; margin-top: 8px; }
 #login-invited { margin: 16px 0 8px; text-align: left; }
-#login-invited:not([hidden]) ~ #login-form .help { display: none; } /* "nothing to register first" is not true for an invited person while sign-up is closed */
+#login-invited:not([hidden]) ~ #login-form .help { display: none; } /* it says that an invite is needed, and this person has one */
 #join { width: min(420px, 100%); text-align: left; color: var(--text); } #join form { display: grid; gap: 14px; } #join :is(h2, p, ul) { margin: 0; overflow-wrap: anywhere; } #join ul { max-height: 30dvh; overflow: auto; padding-left: 20px; } #join > .row { margin-top: 16px; }
 #login-code, #login-link { display: grid; gap: 14px; margin-top: 8px; }
 #login-digits { font-size: 24px; font-weight: 600; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }

@@ -286,8 +286,11 @@ const mail = (locale) => async (b) => {
   };
   const leave = async () => {
     await page.waitForLoadState("networkidle"); // the page has read what it opens with
+    await page.evaluate(() => { window.beforeSignOut = true; });
     b.signingOut = b.leaving = true;
     await page.evaluate(() => document.getElementById("signout").click());
+    // The old page shows the sign-in card too, just before it is loaded again: what it was still reading is cut off then.
+    await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
     await $("#login-form").waitFor();
     b.signingOut = b.leaving = false;
     later(email, 2); // the next mail is not asked for in the same second
