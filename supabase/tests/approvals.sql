@@ -205,14 +205,17 @@ begin
   perform pg_temp.want('named once', jsonb_array_length(a->'approver_ids')::text, '1');
   perform pg_temp.want('another member still cannot', pg_temp.decide(q, a, 'approved'), '42501');
   perform pg_temp.want('the named member decides', pg_temp.decide(p, a, 'approved'), 'ok');
+  update public.delivery_events set state = 'replied' where agent_id = one and state <> 'failed';
   a := pg_temp.ask(t_one, gen, 'Named', array[p]);
   perform pg_temp.want('owner and admins still can when someone is named', pg_temp.decide(v, a, 'rejected'), 'ok');
+  update public.delivery_events set state = 'replied' where agent_id = one and state <> 'failed';
   insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, secret, 'human', q, 'read');
   a := pg_temp.ask(t_one, secret, 'Named in private', array[q]);
   b := pg_temp.ask(t_one, secret, 'Named in private too', array[q]);
   perform pg_temp.want('a named reader of a private channel decides', pg_temp.decide(q, a, 'approved'), 'ok');
   delete from public.channel_members where channel_id = secret and user_id = q;
   perform pg_temp.want('not after leaving the channel', pg_temp.decide(q, b, 'approved'), 'P0002');
+  update public.delivery_events set state = 'replied' where agent_id = one and state <> 'failed';
   a := pg_temp.ask(t_one, gen, 'Named, then removed', array[q]);
   delete from public.workspace_members where workspace_id = ws and user_id = q;
   perform pg_temp.want('not after leaving the workspace', pg_temp.decide(q, a, 'approved'), 'P0002');
@@ -280,6 +283,7 @@ begin
   perform pg_temp.want('... and does not end the event', (select state::text from public.delivery_events where id = ev_id), got);
   perform pg_temp.want('not on another bot''s event',
     pg_temp.outcome(format('select public.hub_request_approval(%L, null, null, %L, ''x'', null, null, null)', t_two, ev_id)), 'P0002');
+  update public.delivery_events set state = 'replied' where agent_id = one and state <> 'failed';
   -- Nobody approves through a bot what they told it to do.
   root := pg_temp.say(ws, gen, p, '@one do it, and name me as the approver');
   ev_id := (pg_temp.event(t_one, root)->>'event_id')::bigint;
@@ -465,16 +469,6 @@ begin
   perform pg_temp.want('... nor any other member', pg_temp.ask_on(t_asks, ev_id, p), '22023');
   perform pg_temp.want('... without names it may ask', pg_temp.outcome(
     format('select public.hub_request_approval(%L, null, null, %s, ''x'', null, null, null)', t_asks, ev_id)), 'ok');
-
-  update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
-  a := pg_temp.ask(t_asks, gen, 'The first step');
-  perform public.hub_decide_approval(u, (a->>'approval_id')::uuid, 'approved', null);
-  select d.id into ev_id from public.delivery_events d where d.agent_id = asks and d.message_id = pg_temp.result_of(a);
-  perform pg_temp.want('the result of a request about no message: set-up',
-    (select concat_ws(' ', state not in ('replied', 'failed'), private.started_by(message_id) is null) from public.delivery_events where id = ev_id), 't t');
-  perform pg_temp.want('... a member can be named for the next step', pg_temp.ask_on(t_asks, ev_id, p), 'ok');
-  m := (public.hub_send_message(t_acts, gen, '@asks and the old backup', 'own-4', null, 'text')->>'message_id')::uuid;
-  perform pg_temp.want('... not while it also has work nobody is known to have started', pg_temp.ask_on(t_asks, ev_id, p), '22023');
 
   update public.delivery_events set state = 'replied' where agent_id = asks and state <> 'failed';
   m := pg_temp.say(ws, gen, p, '@acts something of mine');

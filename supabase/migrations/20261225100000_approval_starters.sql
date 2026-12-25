@@ -89,16 +89,8 @@ begin
       -- work_started_by whom it answers while it has work of others too.
       starters := array(select private.started_by(x) from unnest(counted) x
                         union select private.work_started_by(x) from unnest(counted) x);
-      -- Where nobody is known to have started it, it may be any of them. Not so
-      -- for the decision on a request this bot made about no message: it could
-      -- name a member in that one too.
-      if exists (
-        select 1 from unnest(counted) x
-         where private.started_by(x) is null
-           and not exists (
-             select 1 from public.approvals own join public.messages req on req.id = own.request_message_id
-              where own.result_message_id = x and own.requested_by_agent_id = c.agent_id and req.reply_to_id is null)
-      ) then
+      -- Where nobody is known to have started it, it may be any of them.
+      if exists (select 1 from unnest(counted) x where private.started_by(x) is null) then
         select x into stranger from unnest(approvers) x where not private.has_workspace_role(x, ws, 'admin') limit 1;
         if stranger is not null then
           raise exception 'approver % cannot be named: nobody is known to have started this, or something you have not answered yet (leave approver_ids out: the owner and admins decide)',

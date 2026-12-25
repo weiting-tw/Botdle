@@ -271,9 +271,8 @@ with 核准 and 拒絕; an emoji on it decides nothing. The answer is the reques
   A bot that listens only to its owner and speaks of its own accord does so for
   that owner. Where nobody is known to have started one of those events, no
   member can be named (400): leave `approver_ids` out, and the owner and admins
-  decide. The one exception is the decision on a request the bot itself made
-  without `reply_to_event_id`: while it works on that, it can name a member for
-  the next step. An owner or admin decides anyway and is left out of
+  decide. So it is with the decision on a request a bot made of its own accord,
+  until the bot has answered that decision. An owner or admin decides anyway and is left out of
   `approver_ids`. Not caught, as the hub goes by what bots report: a bot that
   asks after its event ended (answered, or failed as in a pause) without giving
   it. An event that timed out before the bot was connected anew keeps counting.
