@@ -1598,7 +1598,12 @@ async function sideBar(b, where) {
   // On a screen too low for all of it, the whole side bar scrolls, also from the rows and headings between the lists.
   const cdp = phone && engine === "chromium" ? await page.context().newCDPSession(page) : null;
   const roll = async (id, by) => {
-    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))); // drawn where it was scrolled to: WebKit goes by that
+    // Drawn where it was scrolled to, WebKit goes by that; and the glide of the wheel before this one is over.
+    await until(async () => {
+      const was = JSON.stringify(await tops());
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      return JSON.stringify(await tops()) === was;
+    }, 2000);
     const at = await $(`#${id}`).evaluate((n) => { const r = n.getBoundingClientRect(), foot = document.getElementById("side-foot").getBoundingClientRect().top, top = Math.max(r.top, 0), end = Math.min(r.bottom, foot); return { x: r.x + r.width / 2, y: (top + end) / 2, seen: end - top > 8 }; });
     if (!at.seen) return false;
     if (cdp) {
