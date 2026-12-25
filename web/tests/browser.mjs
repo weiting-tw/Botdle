@@ -146,7 +146,7 @@ function socket(p, ws) {
 // ---- the browser ----
 const browser = await playwright[engine].launch({ proxy: { server: `http://127.0.0.1:${proxy.address().port}`, bypass: "127.0.0.1" } });
 // Not from the page: supabase-js tries for a lock and handles that it is taken, Firefox reports it all the same.
-const NOISE = /^pageerror: .*Navigator LockManager lock .* immediately failed/;
+const NOISE = { firefox: /^pageerror: .*Navigator LockManager lock .* immediately failed/, webkit: /^error: Viewport argument key "interactive-widget" not recognized and ignored\.$/ }[engine] ?? /^$/;
 const REFUSED = "securitypolicyviolation";
 const fakeWorker = [];
 // The two files a page asks for the connector's version (readVersion() in app.js). The CSP lets it ask for nothing else there.
@@ -160,7 +160,7 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
   const context = await browser.newContext({ locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options, storageState: { cookies: [], origins: [{ origin, localStorage: [
     ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
   context.setDefaultTimeout(15000);
-  const note = (text) => { if (!fine.test(text) && !(engine === "firefox" && NOISE.test(text))) log.push(text); };
+  const note = (text) => { if (!fine.test(text) && !NOISE.test(text)) log.push(text); };
   context.on("console", (m) => { if (/fake worker/.test(m.text())) fakeWorker.push(m.text()); if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, standalone]) => {
@@ -201,8 +201,10 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     } };
 }
 const ONLY = process.env.ONLY; // part of a name: only the parts that have it
+let walked = 0;
 const part = async (name, options, walk) => {
   if (ONLY && !name.includes(ONLY)) return;
+  walked++;
   const b = await open(options);
   try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
   await b.close(name);
@@ -1596,6 +1598,7 @@ async function sideBar(b, where) {
   // On a screen too low for all of it, the whole side bar scrolls, also from the rows and headings between the lists.
   const cdp = phone && engine === "chromium" ? await page.context().newCDPSession(page) : null;
   const roll = async (id, by) => {
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))); // drawn where it was scrolled to: WebKit goes by that
     const at = await $(`#${id}`).evaluate((n) => { const r = n.getBoundingClientRect(), foot = document.getElementById("side-foot").getBoundingClientRect().top, top = Math.max(r.top, 0), end = Math.min(r.bottom, foot); return { x: r.x + r.width / 2, y: (top + end) / 2, seen: end - top > 8 }; });
     if (!at.seen) return false;
     if (cdp) {
@@ -1754,6 +1757,7 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
   });
 }
 await browser.close(); server.close(); proxy.close();
+if (ONLY) check(`a part has "${ONLY}" in its name`, walked > 0);
 const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
