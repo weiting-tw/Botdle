@@ -154,6 +154,13 @@ def main():
     check("the default channel: 409", st == 409 and r["message"].startswith("default_channel:"), (st, r))
     st, r = delete(member, side, "side")
     check("a member: 403", st == 403, (st, r))
+    st, r = rest("POST", "channels", {"workspace_id": ws, "name": "own", "created_by": member_id}, member)
+    assert st == 201, (st, r)
+    own = r[0]["id"]
+    st, r = archive(member, own)
+    check("who made a channel archives it", st == 200 and r["changed"] is True, (st, r))
+    st, r = delete(member, own, "own")
+    check("but does not delete it: 403 with the reason", st == 403 and r["message"] == "workspace owner or admin required", (st, r))
     n = len(rest("GET", f"messages?channel_id=eq.{side}&select=id", None, owner)[1])
     st, r = delete(owner, side, "side")
     check("the owner deletes it", st == 200 and r["deleted"] is True and r["messages"] == n and r["files"] == 0, (st, r, n))

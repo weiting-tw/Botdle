@@ -372,9 +372,9 @@ begin
 
   -- 6. Deleting -----------------------------------------------------------------------
   foreach got in array array['Side', 'side ', '#side', ''] loop
-    perform pg_temp.ok('not under the name "' || got || '"', pg_temp.remove(p, side, got) like '22023 name_mismatch:%');
+    perform pg_temp.ok('not under the name "' || got || '"', pg_temp.remove(u, side, got) like '22023 name_mismatch:%');
   end loop;
-  got := pg_temp.hub(format('select public.hub_delete_channel(%L, %L, null)', p, side));
+  got := pg_temp.hub(format('select public.hub_delete_channel(%L, %L, null)', u, side));
   perform pg_temp.ok('nor without one', got like '22023 name_mismatch:%', got);
   perform pg_temp.ok('nothing was logged for those', pg_temp.audits(side, 'channel.deleted') = 0);
   msg := pg_temp.say(side, u, '@one in hand when it goes');
@@ -384,8 +384,11 @@ begin
     and exists (select 1 from public.message_state_log where channel_id = side) and exists (select 1 from public.approvals where channel_id = side)
     and exists (select 1 from public.task_assignments where channel_id = side) and exists (select 1 from public.channel_members where channel_id = side));
   got := pg_temp.remove(p, side, 'side');
+  perform pg_temp.ok('who made it, and is no owner or admin of the workspace, cannot delete it', got like '42501 workspace owner or admin required%'
+    and exists (select 1 from public.channels where id = side) and pg_temp.audits(side, 'channel.deleted') = 0, got);
+  got := pg_temp.remove(u, side, 'side');
   r := pg_temp.j(got);
-  perform pg_temp.ok('who made it deletes it, and it does not have to be archived', r->>'deleted' = 'true' and (r->>'messages')::bigint = n_messages and r->>'files' = '1', got);
+  perform pg_temp.ok('the owner deletes it, and it does not have to be archived', r->>'deleted' = 'true' and (r->>'messages')::bigint = n_messages and r->>'files' = '1', got);
   perform pg_temp.ok('everything in it is gone', not exists (select 1 from public.channels where id = side)
     and not exists (select 1 from public.messages where channel_id = side) and not exists (select 1 from public.delivery_events where channel_id = side)
     and not exists (select 1 from public.message_state_log where channel_id = side) and not exists (select 1 from public.approvals where channel_id = side)
@@ -393,12 +396,12 @@ begin
   select * into row_ from public.audit_log where target_id = side::text and action = 'channel.deleted';
   perform pg_temp.ok('the audit entries stay', pg_temp.audits(side, 'channel.archived') = 1 and pg_temp.audits(side, 'channel.restored') = 1
     and pg_temp.audits(side, 'channel.deleted') = 1);
-  perform pg_temp.ok('the last one says what went, without any text', row_.actor_user_id = p and row_.target_type = 'channel'
+  perform pg_temp.ok('the last one says what went, without any text', row_.actor_user_id = u and row_.target_type = 'channel'
     and row_.detail - 'created_at' = jsonb_build_object('name', 'side', 'visibility', 'public', 'messages', n_messages, 'files', 1, 'was_archived', false)
     and row_.detail->>'created_at' is not null, row_.detail::text);
   got := pg_temp.bot_post(t_one, null, 'too late', ev);
   perform pg_temp.ok('the bot that was at work gets "event not found"', got like 'P0002%', got);
-  got := pg_temp.remove(p, side, 'side');
+  got := pg_temp.remove(u, side, 'side');
   perform pg_temp.ok('a second time there is no such channel', got like 'P0002%' and pg_temp.audits(side, 'channel.deleted') = 1, got);
   got := pg_temp.remove(v, secret, 'secret');
   perform pg_temp.ok('an admin deletes an archived, private one, and the entry says so', got like '{%' and (select detail->>'was_archived' = 'true'
