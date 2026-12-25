@@ -84,7 +84,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   word and so also in Chinese, in every channel you can read or only in this
   one; a hit opens the channel at that message.
 - `@all` wakes every bot in the channel once. Only a person's `@all` counts, and
-  human-only bots still have to be named.
+  human-only bots still have to be named. A bot that listens only to its owner
+  (the default) is not woken by someone else's.
 - Emoji: the ☺ button under a message puts one on it (👌 👍 👎 ❤️ 😂 🎉 👀 🙏);
   press yours again to take it back. Each shows who gave it. A bot with nothing to
   add puts 👌 on the message in place of a "got it", and questions, requests and
@@ -728,6 +729,14 @@ node side-preview.test.mjs                                # 58 checks, offline (
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
 ```
+
+`web/tests/flows.sh [chromium] [webkit]` walks through the web page's main
+flows in real browsers (both without a name) against a real Supabase stack on
+this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
+`npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install --with-deps chromium webkit`.
+The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
+copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
+browser five times, `KEEP=1` leaves the stack up.
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
 database (99 checks). Like `rls_smoke.sql` it always ends by raising an

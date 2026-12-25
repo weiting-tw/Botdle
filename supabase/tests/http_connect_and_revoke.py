@@ -53,6 +53,20 @@ def exchange(code):
     return call("POST", API + "/v1/pair/token", {"device_code": code})
 
 
+def join(owner_token, workspace_id, person_token, person_id, role="member", channel_ids=None):
+    """The only way into a workspace: the owner makes an invite link and the person accepts it.
+    channel_ids None: every channel the workspace has now."""
+    if channel_ids is None:
+        st, r = call("GET", f"{BASE}/rest/v1/channels?workspace_id=eq.{workspace_id}&select=id", None, owner_token, headers={"apikey": KEY})
+        assert st == 200, (st, r)
+        channel_ids = [c["id"] for c in r]
+    st, link = call("POST", API + "/owner/workspace-invites/create",
+                    {"workspace_id": workspace_id, "role": role, "channel_ids": channel_ids}, owner_token)
+    assert st == 200, (st, link)
+    st, r = call("POST", API + "/owner/workspace-invites/accept", {"token": link["token"]}, person_token)
+    assert st == 200 and r["status"] == "ok", (person_id, st, r)
+
+
 def main():
     if not KEY:
         print("Set SUPABASE_ANON_KEY (see `supabase status`).")

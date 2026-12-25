@@ -16,7 +16,7 @@ import os
 import sys
 import time
 
-from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, results
+from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, join, results
 
 
 def main():
@@ -58,8 +58,7 @@ def main():
 
     owner, owner_id, ws, gen = person("owner")
     admin, admin_id, ws2, gen2 = person("admin")
-    st, r = rest("POST", "workspace_members", {"workspace_id": ws, "user_id": admin_id, "role": "admin"}, owner)
-    assert st == 201, (st, r)
+    join(owner, ws, admin, admin_id, "admin")
     boss, boss_id = bot(owner, ws, gen, "boss")
     helper, _ = bot(owner, ws, gen, "helper")
     plain, _ = bot(owner, ws, gen, "plain")

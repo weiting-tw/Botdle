@@ -161,6 +161,11 @@ def main():
     ben("accept", delivery=sql(grant, channel, 2, user=ben_id))
     ben("accept_history", delivery=sql(grant, channel, 1, user=ben_id), history=sql("select history from public.e2e_history", user=ben_id))
     same("Ben reads an older one", ben("open", row=e2e["row"], envelope=e2e["envelope"])["content"]["text"], "secret question")
+    early = ben("seal", fields=fields([bot_id]), content=text("not open to Ben yet"))
+    sql(POST, ws, channel, ben_id, early, user=ben_id)
+    same("in here too a bot listens to its owner only, until the owner opens it",
+         sql("select public.hub_poll(%s, 0, 20, true)", token)["events"], [])
+    sql("select public.hub_set_bot_audience(%s, %s, 'members')", ann_id, bot_id)
     hello = ben("seal", fields=fields([bot_id]), content=text("hello from Ben"))
     sql(POST, ws, channel, ben_id, hello, user=ben_id)
     bot("accept", delivery=hub_grants(1)[0])

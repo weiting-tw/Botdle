@@ -1092,7 +1092,15 @@ begin
 end;
 $$;
 
--- hub_send_message takes an envelope (p_e2e) in place of a body.
+-- hub_send_message takes an envelope (p_e2e) in place of a body. Other arguments, so it is
+-- dropped and made again, with the guard that `db_functions.py migration` writes.
+do $guard$
+begin
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text)) from pg_proc where oid = 'public.hub_send_message(text, uuid, text, text, bigint, text, jsonb)'::regprocedure) is distinct from '70596fcd32dcaab1f5be96299dd2949c' then
+    raise exception 'public.hub_send_message is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
+  end if;
+end
+$guard$;
 drop function public.hub_send_message(text, uuid, text, text, bigint, text, jsonb);
 CREATE OR REPLACE FUNCTION public.hub_send_message(p_token text, p_channel_id uuid, p_body text, p_idempotency_key text, p_reply_to_event_id bigint, p_type text, p_attachments jsonb DEFAULT '[]'::jsonb, p_e2e jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb
@@ -1244,7 +1252,7 @@ grant select on private.e2e_people to service_role;
 -- From supabase/db-functions/private.messages_dispatch.sql
 do $guard$
 begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text)) from pg_proc where oid = 'private.messages_dispatch()'::regprocedure) is distinct from '22eac1c3959cb935eeea806b885b95bb' then
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'private.messages_dispatch()'::regprocedure) is distinct from '68fef3dcc8b9a103e20e327969002a67' then
     raise exception 'private.messages_dispatch is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
@@ -1337,6 +1345,14 @@ begin
       continue;
     end if;
 
+    if not (new.sender_kind = 'human' and new.type = 'status')
+       and not private.bot_listens_to(target, private.started_by(new.id)) then
+      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
+        'failed', 'hub', null, 'bot_audience',
+        jsonb_build_object('agent_id', target, 'not_woken', true, 'owner_id', private.bot_owner(target)));
+      continue;
+    end if;
+
     if private.plan_block(target) is not null then
       perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
         'failed', 'hub', null, 'plan_paused',
@@ -1382,7 +1398,7 @@ $function$;
 -- From supabase/db-functions/public.hub_bot_read.sql
 do $guard$
 begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text)) from pg_proc where oid = 'public.hub_bot_read(text,uuid,integer)'::regprocedure) is distinct from 'bc7c13139cc7a1eec1d2325ff186f037' then
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_bot_read(text,uuid,integer)'::regprocedure) is distinct from '390552f8a4f42db27ee39445d9ffd98e' then
     raise exception 'public.hub_bot_read is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
@@ -1416,7 +1432,7 @@ $function$;
 -- From supabase/db-functions/public.hub_poll.sql
 do $guard$
 begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text)) from pg_proc where oid = 'public.hub_poll(text,bigint,integer,boolean)'::regprocedure) is distinct from '88d741bc936f6f9b94fd5d704c519126' then
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_poll(text,bigint,integer,boolean)'::regprocedure) is distinct from 'bb314a7fba2d8545f1ef557e8e8aabac' then
     raise exception 'public.hub_poll is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
