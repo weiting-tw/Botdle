@@ -1248,6 +1248,98 @@ await part("sign-out before a read that waits", { answers: (p, req) => req.url()
 });
 site.change = (path, body) => body;
 
+// The side bar: two small +, and the channels and the bots each scrolling by themselves under headings that stay.
+const HEADS = ["channels-fold", "new-open", "bots-fold", "add-open"];
+// What is where in the side bar; null for what is not there.
+const sideNow = (page) => page.evaluate((heads) => {
+  const get = (id) => document.getElementById(id), rect = (n) => n && n.getBoundingClientRect().toJSON(), bar = rect(get("sidebar")), side = get("side-scroll");
+  const hits = (n, r) => n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  const inside = (r, o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+  const box = (id) => {
+    const n = get(`${id}-rows`), rows = [...get(id).children], last = rows.at(-1), r = rect(n);
+    return n && { ...r, top0: n.scrollTop, high: n.scrollHeight, room: n.clientHeight, over: getComputedStyle(n).overflowY, content: get(id).offsetHeight,
+      all: rows.every((li) => inside(rect(li), r)), last: !!last && inside(rect(last), r) && hits(last, rect(last)), lastBottom: rect(last)?.bottom };
+  };
+  return { channels: box("channels"), bots: box("bots"), side: { ...rect(side), high: side.scrollHeight, room: side.clientHeight },
+    heads: heads.map((id) => { const n = get(id), r = rect(n); return { id, x: r?.x, y: r?.y, top: r?.top, bottom: r?.bottom, shown: !!n && inside(r, bar) && r.bottom <= innerHeight && hits(n, r) }; }) };
+}, HEADS);
+// Turns the wheel over one of the two lists, to its end. Where there is no wheel, sets where it is scrolled to.
+async function toEnd(page, id) {
+  const at = await page.evaluate((id) => { const r = (document.getElementById(`${id}-rows`) ?? document.getElementById("side-scroll")).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
+  try { await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, 20000); }
+  catch { await page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); if (n && /auto|scroll/.test(getComputedStyle(n).overflowY)) n.scrollTop = n.scrollHeight; }, id); }
+  await until(() => page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); return n && n.scrollTop + n.clientHeight >= n.scrollHeight - 1; }, id), 2000);
+}
+async function sideBar(b, where) {
+  const { page, $, p } = b, phone = where === "phone";
+  const channel = p.tables.channels[0], bot = p.tables.agents[1];
+  const some = (n, of, make) => [...of, ...Array.from({ length: Math.max(0, n - of.length) }, (_, i) => make(i))];
+  const few = { channels: [...p.tables.channels], agents: [...p.tables.agents] };
+  const many = { channels: some(40, few.channels, (i) => ({ ...channel, id: `c-${i}`, name: `area-${i}` })), agents: some(30, few.agents, (i) => ({ ...bot, id: `x${i}`, handle: `extra${i}`, display_name: `Extra ${i}` })) };
+  const show = async (channels, agents) => {
+    Object.assign(p.tables, { channels: [...channels], agents: [...agents] });
+    await enter(b);
+    await until(async () => await $("#channels li").count() === channels.length && await $("#bots li.bot").count() === agents.length);
+    if (!phone) return;
+    await $("#menu").click();
+    await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0 && getComputedStyle(n).visibility === "visible"));
+  };
+  const say = (what, ok, detail) => check(`side bar, ${where}: ${what}`, ok, detail);
+  const fitsAll = (s) => !!s && s.high <= s.room + 1 && s.all && s.height - s.content <= 20;
+  const still = (side) => side.high <= side.room + 1;
+
+  await show(few.channels, few.agents);
+  const plus = await page.evaluate(() => ["new-open", "add-open"].map((id) => {
+    const n = document.getElementById(id), r = n.getBoundingClientRect();
+    const text = [n, ...n.querySelectorAll("*")].filter((x) => [...x.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && x.offsetWidth > 2 && x.offsetHeight > 2 && parseFloat(getComputedStyle(x).fontSize) > 0);
+    return { id, wide: r.width, high: r.height, text: text.map((x) => x.textContent.trim()), label: n.getAttribute("aria-label"), title: n.title };
+  }));
+  say("each + looks 24 to 28 square", plus.every((x) => x.wide >= 23.5 && x.wide <= 28.5 && x.high >= 23.5 && x.high <= 28.5), plus);
+  say("each + shows no words, and has a name and a tooltip", plus.every((x) => !x.text.length && x.label && x.title), plus);
+  const pressed = (await reaches(page, "#side-scroll")).filter((x) => x.name === "#new-open" || x.name === "#add-open");
+  say("each + takes a press 44 by 44", pressed.length === 2 && pressed.every((x) => Math.min(x.wide, x.high) >= 43.5), pressed);
+  await page.evaluate(() => { document.getElementById("side-scroll").scrollTop = 0; });
+  let s = await sideNow(page);
+  const under = (s) => s.heads[2].top - (s.channels?.lastBottom ?? NaN);
+  say("little of both: neither scrolls, the bots come right under the channels", fitsAll(s.channels) && fitsAll(s.bots) && still(s.side) && under(s) >= -1 && under(s) <= 20, { under: under(s), ...s });
+
+  await show(many.channels, many.agents);
+  const seen = await page.evaluate(() => { const r = document.querySelector("#channels .active").getBoundingClientRect(), v = document.getElementById("channels-rows")?.getBoundingClientRect(); return { row: [r.top, r.bottom], view: v && [v.top, v.bottom], ok: !!v && r.top >= v.top - 1 && r.bottom <= v.bottom + 1 }; });
+  say("much of both: the open channel, the last of them, is in sight from the start", seen.ok, seen);
+  await page.evaluate(() => { const n = document.getElementById("channels-rows"); if (n) n.scrollTop = 0; });
+  s = await sideNow(page);
+  const { channels: c, bots: a } = s;
+  say("much of both: each list scrolls, the side bar does not", !!c && !!a && c.high > c.room && a.high > a.room && /auto|scroll/.test(c.over) && /auto|scroll/.test(a.over) && still(s.side), s);
+  say("much of both: the two are about as high", !!c && !!a && c.height >= 88 && Math.abs(c.height - a.height) <= 20, { channels: c?.height, bots: a?.height });
+  const stayed = (t) => t.heads.every((h, i) => h.shown && Math.abs(h.x - s.heads[i].x) < 1 && Math.abs(h.y - s.heads[i].y) < 1);
+  say("much of both: the headings and each + are in sight", s.heads.every((h) => h.shown), s.heads);
+  for (const [id, other] of [["channels", "bots"], ["bots", "channels"]]) {
+    const before = await sideNow(page);
+    await toEnd(page, id);
+    const t = await sideNow(page);
+    say(`scrolling the ${id} to the end shows the last one, and the ${other} stay where they were`, !!t[id] && t[id].top0 > 0 && t[id].last && t[other]?.top0 === before[other]?.top0, { before, after: t });
+    say(`scrolling the ${id} moves no heading and no +`, stayed(t), { before: s.heads, after: t.heads });
+  }
+
+  const kept = await page.evaluate(() => { const n = document.getElementById("bots-rows"); if (!n) return null; n.scrollTop = 150; return n.scrollTop; });
+  p.tables.agents.push({ ...bot, id: "fresh", handle: "fresh", display_name: "Fresh" });
+  for (const x of p.sockets) for (const { topic, ids } of x.joined) if (ids.agents) x.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.agents], data: { type: "INSERT", schema: "public", table: "agents", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id: "fresh" }, errors: null } } });
+  const drawn = await until(() => $("#bots li.bot", { hasText: "Fresh" }).count());
+  const now = await page.evaluate(() => document.getElementById("bots-rows")?.scrollTop ?? null);
+  say("drawn anew, the bots stay scrolled where they were", !!drawn && kept > 0 && Math.abs(now - kept) <= 1, { drawn, before: kept, after: now });
+
+  for (const [much, little, channels, agents] of [["channels", "bots", many.channels, few.agents], ["bots", "channels", few.channels, many.agents]]) {
+    await show(channels, agents);
+    const t = await sideNow(page), big = t[much], small = t[little];
+    say(`many ${much}, few ${little}: the few are all there, with no room left empty`, fitsAll(small) && still(t.side), t);
+    // Under the few channels, or under the box that the many channels fill.
+    const gap = t.heads[2].top - (much === "bots" ? t.channels?.lastBottom : t.channels?.bottom);
+    const left = t.side.bottom - (t.bots?.bottom ?? NaN);
+    say(`many ${much}, few ${little}: the many scroll and take the rest of the side bar`, !!big && big.high > big.room && gap >= -1 && gap <= 20 && left >= -1 && left <= 20 && t.heads.every((h) => h.shown), { gap, left, ...t });
+  }
+}
+await Promise.all([part("side bar, desktop", {}, (b) => sideBar(b, "desktop")), part("side bar, phone", PHONE, (b) => sideBar(b, "phone"))]);
+
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
   const { page, log } = b, hub = new URL(SUPABASE_URL).host;

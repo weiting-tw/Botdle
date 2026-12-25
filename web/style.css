@@ -280,7 +280,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #ws-name { display: block; color: var(--on-sidebar-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #menu-close { color: var(--on-sidebar-muted); }
 #sound { margin-right: -12px; } #sound .i { width: 20px; height: 20px; } /* close to the next one */
-#side-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 16px; scrollbar-color: var(--on-sidebar-muted) transparent; }
+/* Channels and bots scroll each on their own. The grid shares the height between the two: a short list takes only
+   its own, the other gets the rest. The whole scrolls only on a screen too low for both at their smallest. */
+#side-scroll { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(auto, max-content) auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px 8px; scrollbar-color: var(--on-sidebar-muted) transparent; }
+.side-rows { min-height: 44px; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; }
+#bots-rows { min-height: 56px; }
+#bots-rows:has(#bots:empty) { min-height: 0; } /* folded: no blank left */
+.side-rows + .side-list { border-top: 1px solid var(--sidebar-hover); } /* where the channels are cut off */
 .side-list { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .side-list h2 { flex: 1; min-width: 0; margin: 0; }
 .fold { display: flex; align-items: center; gap: 8px; width: 100%; white-space: nowrap; min-height: 44px; padding: 0 10px 0 12px; font-size: 13px; font-weight: 550; text-align: left; border-radius: 10px; }
@@ -329,10 +335,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #bots .off .bot-head b { color: var(--on-sidebar-muted); font-weight: 450; }
 #sidebar .pill { background: var(--sidebar-hover); color: var(--on-sidebar-muted); font-size: 12px; flex: none; }
 #side-scroll .side-note { padding: 6px 12px; color: var(--on-sidebar-muted); font-size: 14px; }
-#side-scroll .side-add { display: flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 44px; padding: 0 12px; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--on-sidebar); border-radius: 10px; }
-#sidebar .side-list .side-add { border-block: 5px solid transparent; border-radius: 14px; background: var(--sidebar-hover); background-clip: padding-box; } #sidebar .side-list .side-add:hover { background-color: color-mix(in srgb, var(--on-sidebar) 24%, var(--bg-sidebar)); }
-.side-add .i { width: 16px; height: 16px; }
-.side-list:has(#bots-fold[aria-expanded="false"]) #add-open { padding: 0; } .side-list:has(#bots-fold[aria-expanded="false"]) #add-open [data-i18n] { display: none; } /* room for how many, and how many in trouble */
+#side-scroll .side-add { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; margin: 0 9px 0 1px; padding: 0; color: var(--on-sidebar); border-radius: 8px; }
+.side-add::after { content: ""; position: absolute; inset: -9px; } /* 44 by 44 to press */
+#sidebar .side-add:focus-visible { outline: 2px solid var(--on-sidebar); outline-offset: 2px; }
+.side-add .i { width: 18px; height: 18px; }
 #plan-line { flex: none; padding: 8px 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); }
 #plan-line button { min-height: 44px; margin: -8px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; }
 #side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); }
