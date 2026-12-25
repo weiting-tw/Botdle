@@ -1,24 +1,15 @@
 name: flows
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - web/**
-      - supabase/**
-      - connector/botdle.py
-      - .github/workflows/flows.yml
-  push:
-    branches: [main]
-    paths:
-      - web/**
-      - supabase/**
-      - connector/botdle.py
-      - .github/workflows/flows.yml
+  workflow_call: # from ci.yml
+  workflow_dispatch: # shows that a test notices a fault, and is green when it does (README.md, Tests)
+    inputs:
+      break:
+        description: A name from BREAKS in web/tests/flows.mjs; empty when the branch itself has the fault
+      expect_text:
+        description: Words of the check that must fail
+        required: true
 permissions:
   contents: read
-concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 jobs:
   flows:
     runs-on: ubuntu-latest
@@ -34,13 +25,15 @@ jobs:
           node-version: 24
       - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install ${{ matrix.engine }}
         working-directory: web/tests
-      # The system packages: Ubuntu's mirror is sometimes so slow that they take the whole 20 minutes. Trying again
-      # keeps what is already there.
-      - run: for i in 1 2 3; do sudo env "PATH=$PATH" timeout -k 10 200 npx playwright install-deps ${{ matrix.engine }} && exit; done; exit 1
-        working-directory: web/tests
-      - run: web/tests/flows.sh ${{ matrix.engine }}
+      - uses: ./.github/actions/playwright-deps
+        with:
+          engine: ${{ matrix.engine }}
+      - run: .github/run-tests.sh web/tests/flows.sh ${{ matrix.engine }}
         env:
           SHOTS: ${{ runner.temp }}/shots
+          BREAK: ${{ inputs.break }}
+          EXPECT_FAIL: ${{ inputs.expect_text && matrix.engine }}
+          EXPECT_TEXT: ${{ inputs.expect_text }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
