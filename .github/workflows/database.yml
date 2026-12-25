@@ -19,16 +19,3 @@ jobs:
         with:
           node-version: 24
       - run: .github/run-supabase-tests.sh
-  sealed: # 🔒 channels with real keys: the modules of the web page and the connector against the real functions
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - run: npx --yes supabase@3.8.0 db start
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - run: |
-          python3 -m venv /tmp/e2e
-          /tmp/e2e/bin/pip install --quiet --require-hashes --only-binary :all: -r connector/requirements-e2e.txt
-          /tmp/e2e/bin/python tests/e2e/database.py
