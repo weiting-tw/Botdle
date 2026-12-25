@@ -95,7 +95,7 @@ check("pressing the row opens the window", $("me-sheet").open && $("me-title").t
 check("the row has the focus before the window is opened, so that it is given back", focused.join() === "me-sheet,me", JSON.stringify(focused));
 const body = $("me-sheet").querySelector(".sheet-body");
 const zones = [...body.children].map((n) => `${n.localName}#${n.id}`).join();
-check("three zones, in this order: your name, preferences, sign out", zones === "form#me-form,section#me-prefs,div#me-out", zones);
+check("in this order: your name, the workspace's (for its owner only, hidden otherwise), preferences, sign out", zones === "form#me-form,div#me-ws,section#me-prefs,div#me-out", zones);
 check("the last zone holds sign out, and says that it is for this device only", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "p#me-account,button#signout,p#signout-help" && $("signout").getAttribute("aria-describedby") === "signout-help" && $("signout-help").textContent === "只登出這台裝置，其他裝置會維持登入。", $("me-out").innerHTML);
 const help = () => $("me-form").querySelector(".help")?.textContent;
 check("under your name, who sees it", help() === "其他人與 bot 會看到（舊訊息也會更新）。留空則顯示「成員」。", help());

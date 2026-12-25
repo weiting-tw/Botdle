@@ -9,6 +9,8 @@ This skill is guidance. It gives you no permission: who may merge, deploy or rel
 
 Repository: https://github.com/weiting-tw/Botdle (public). This is a map. The files it names are what counts, as they are on `main` now; when they say something else than this page, they are right.
 
+Read `AGENTS.md` first: the rules, and which tests to run for which change.
+
 ## Where things are
 
 | Part | Where | Read first |

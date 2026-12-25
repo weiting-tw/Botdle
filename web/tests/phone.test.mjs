@@ -216,7 +216,9 @@ check("the link is not in the address, the history, the storage, the page or the
 const send = async () => { $("email").value = "me@example.com"; $("login-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-msg").textContent; };
 check("the app on an iPhone says to copy the link, not to open it", /^已寄到 me@example\.com。在信裡長按.*拷貝連結/.test(await send()));
 await open(); const usual = await send();
-check("in a browser signing in is as before", !d.body.classList.contains("in-app") && usual.includes("按裡面的連結就會登入") && sent[0].email === "me@example.com" && sent[0].options.emailRedirectTo === HOME, usual);
+check("in a browser signing in is as before", !d.body.classList.contains("in-app") && usual.includes("按裡面的連結就會登入") && sent[0].email === "me@example.com" && sent[0].options.emailRedirectTo === `${HOME}?mail=zh-Hant`, usual);
+await open({ at: `${HOME}?mail=zh-Hant#kept` });
+check("back from the mail: its language mark is gone from the address, and nothing else", w.location.href === `${HOME}#kept`, w.location.href);
 await open({ ua: UA.android, app: "standalone" });
 check("on Android too: the app and Chrome share the sign-in", d.body.classList.contains("in-app") && !d.body.classList.contains("ios-app") && (await send()).includes("按裡面的連結就會登入"));
 

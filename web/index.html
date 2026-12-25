@@ -53,7 +53,7 @@
   <aside id="sidebar" data-i18n-label="side.label">
     <div id="side-head">
       <span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>
-      <div><strong>Botdle</strong><span id="ws-name"></span></div>
+      <div><strong>Botdle</strong><button type="button" id="ws-name" class="i-next" aria-haspopup="dialog"></button></div>
       <button type="button" id="sound" class="icon-btn" data-i18n-title="sound.on"><span class="i i-sound" aria-hidden="true"></span><span class="sr" data-sound="on" data-i18n="sound.on"></span><span class="sr" data-sound="off" data-i18n="sound.off" hidden></span></button>
       <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close" data-i18n-title="menu.close"><span class="i i-side"></span></button>
     </div>
@@ -312,6 +312,10 @@
       <p class="help" data-i18n="me.help"></p>
       <p id="me-msg" class="error" role="alert"></p>
     </form>
+    <div id="me-ws" hidden>
+      <p><span class="help" data-i18n="ws.name"></span><b id="me-ws-name"></b></p>
+      <button type="button" id="me-ws-rename" class="small-btn" data-i18n="ws.rename"></button>
+    </div>
     <section id="me-prefs" aria-labelledby="me-prefs-title">
       <h3 id="me-prefs-title" data-i18n="me.prefs"></h3>
       <div class="pref-box">

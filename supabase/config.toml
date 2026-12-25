@@ -10,3 +10,13 @@ verify_jwt = false
 [functions.mcp]
 # Checks connector tokens, OAuth access tokens and the database's key itself.
 verify_jwt = false
+
+# The sign-in mail: the first one to an address (confirmation) and every later one
+# (magic_link) are the same file. The hosted project has a copy of it: README.md, "Sign-in mail".
+[auth.email.template.confirmation]
+subject = '{{ if and (ge (len .RedirectTo) 13) (eq (slice .RedirectTo (len (slice .RedirectTo 13))) "?mail=zh-Hant") }}登入 Botdle{{ else }}Sign in to Botdle{{ end }}'
+content_path = "./supabase/functions/_mail/sign-in.html"
+
+[auth.email.template.magic_link]
+subject = '{{ if and (ge (len .RedirectTo) 13) (eq (slice .RedirectTo (len (slice .RedirectTo 13))) "?mail=zh-Hant") }}登入 Botdle{{ else }}Sign in to Botdle{{ end }}'
+content_path = "./supabase/functions/_mail/sign-in.html"
