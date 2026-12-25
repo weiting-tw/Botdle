@@ -430,6 +430,46 @@ changed by hand, so an end you set can't be taken back by the person.
 Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
 a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.
 
+## Sign-in mail
+
+`functions/_mail/sign-in.html` is the mail for the first sign-in (`confirmation`)
+and for every later one (`magic_link`). `config.toml` names it, so a local stack
+sends it. In the first seconds after `supabase start` Auth may still send
+Supabase's own mail: it looks for the file before the gateway answers, and looks
+again a little later.
+
+It is in `functions/` because `.github/run-supabase-tests.sh` copies only
+`config.toml`, `migrations/` and `functions/`, and the CLI does not start when
+the file is missing. The CLI takes folders that begin with `_` for no function.
+
+**Language.** The page sends people back to `…?mail=zh-Hant` or `…?mail=en`, the
+language it shows. The template looks at the end of `.RedirectTo`: Chinese for
+`?mail=zh-Hant`, English for all else, such as a page from before this. The page
+takes the mark out of the address again. Not used instead:
+
+- The person's metadata (`.Data`): `signInWithOtp` writes it only for a new
+  person, so everyone who is here already would get English.
+- The Send Email hook: a function, a secret and a mail service's API to look
+  after, and no sign-in when any of them fails.
+
+The mark is 13 characters long; that number is in the template and in both
+subjects. `web/tests/sign-in-mail.test.mjs` compares them.
+
+**What mail programs keep.** Only inline CSS that Gmail, Apple Mail, Outlook and
+Yahoo keep, by the tables of [caniemail.com](https://www.caniemail.com) (read
+2026-12-25); the test has the list. No picture, so nothing can be blocked: the
+face is table cells. No text or ground colour except on the face and the button,
+so each program's dark mode fits. Outlook for Windows differs in two ways:
+square corners, and the long link may not wrap. HTML comments do not work: Auth
+takes them out.
+
+**The hosted project** does not read this file. In Authentication → Emails →
+Templates, paste the file into both **Confirm sign up** and **Magic link or OTP**,
+and the `subject` from `config.toml` into both subjects. "1 hour" in the text is
+Authentication → Sign In / Providers → Email → Email OTP expiration (3600).
+A new project on the Free plan can change templates only once it has its own SMTP.
+Turn off click tracking at the mail service: it rewrites the links.
+
 ## Tests
 
 `tests/rls_smoke.sql` creates throwaway users and data, checks 37 access rules
