@@ -1238,6 +1238,7 @@ export default {
     "err.links": "可以用的邀請連結太多了，先收回幾個再建立",
     "err.bottaken": "這個名字是這裡別人的 bot，換一個名字",
     "err.signup": "這個 email 還沒有 Botdle 帳號，目前也沒有開放註冊。收到邀請的話，請告訴邀請你的人",
+    "err.signup.invited": "這個 email 還沒有 Botdle 帳號，目前也沒有開放註冊。請聯絡邀請你的人，幫你開通帳號",
     "err.nametaken": "這個工作區已經有人或 bot 用這個名字，換一個試試",
     "err.namekept": "這個名字保留給 Botdle 用，換一個試試",
     "err.namelength": "名字不能空白，也不能太長",
