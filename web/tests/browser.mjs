@@ -1492,7 +1492,7 @@ async function toEnd(page, id) {
   const at = await page.evaluate((id) => { const r = (document.getElementById(`${id}-rows`) ?? document.getElementById("side-scroll")).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
   try { await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, 20000); }
   catch { await page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); if (n && /auto|scroll/.test(getComputedStyle(n).overflowY)) n.scrollTop = n.scrollHeight; }, id); }
-  await until(() => page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); return n && n.scrollTop + n.clientHeight >= n.scrollHeight - 1; }, id), 2000);
+  await until(() => page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); return n && n.scrollTop > n.scrollHeight - n.clientHeight - .5; }, id), 2000); // all the way: WebKit glides there, and 1px before the end the last row is not all in sight
 }
 async function sideBar(b, where) {
   const { page, $, p } = b, phone = where === "phone";
