@@ -65,7 +65,6 @@
 
 :root {
   --r: 14px;
-  --banner-bg: #102A43; --banner-text: #FFFFFF; --banner-btn-bg: #FFFFFF; --banner-btn-text: #102A43; --shadow-md: 0 8px 24px rgba(15, 23, 42, .14);
   --up: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 19V5M6 11l6-6 6 6%22/%3E%3C/svg%3E"); --next: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M9 5l7 7-7 7%22/%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; }
