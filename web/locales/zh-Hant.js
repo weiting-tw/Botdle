@@ -1305,7 +1305,7 @@ export default {
     "e2e.new.go": "產生我的救援碼",
     "e2e.does": "保護什麼",
     "e2e.does.server": "Botdle 的伺服器、資料庫和備份都**讀不到訊息內容**。",
-    "e2e.does.bots": "走 MCP 的 bot（例如 @google）**進不來**，除非你自己挑訊息分享給它。",
+    "e2e.does.bots": "透過 MCP 連線的 bot **進不來**。",
     "e2e.does.change": "有人冒名或改過訊息，你的裝置會擋下來。",
     "e2e.doesnt": "保護不了什麼",
     "e2e.doesnt.page": "如果有人換掉這個網頁的程式，就可能在你的裝置上偷看。",
