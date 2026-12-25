@@ -747,8 +747,11 @@ The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
 copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 
-On GitHub, `ci.yml` runs all of these on a pull request and on `main`; its last
-job, `ci-ok`, is red when any of them failed or was stopped. The files of
+On GitHub, `ci.yml` runs all of these on `main` and on a pull request that is
+ready for review; its last job, `ci-ok`, is red when any of them failed or was
+stopped. A draft runs nothing and has no `ci-ok`: marking it ready for review
+starts them. A pull request that changes only documents runs only the tests that
+read them (`changes` in `ci.yml` names the documents). The files of
 `web/tests/` and those of `supabase/tests/` are dealt out to two jobs each, by
 themselves, a new file too (`SHARD` in `.github/run-tests.sh`). The jobs of
 `web/tests/` and `connector/tests/` run two files at a time (`JOBS`), so a test
