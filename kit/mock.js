@@ -12,13 +12,13 @@ const en = q0.get("lang") === "en";
 if (!D) {
   const ann = await e2e.createIdentity({ id: ANN, kind: "person" }), helper = await e2e.createIdentity({ id: HELPER, kind: "bot", device: DEVICE }), coder = await e2e.createIdentity({ id: CODER, kind: "bot", device: uuid(8) });
   const at = (m) => new Date(Date.now() - m * 60000).toISOString();
-  const msg = (n, who, body, extra = {}) => ({ id: uuid(9).slice(0, -2) + String(n).padStart(2, "0"), channel_id: "ch1", workspace_id: WS, type: "text", body, attachments: [], mentioned_agent_ids: [], meta: {}, hop: 0, reply_to_id: null, sender_kind: who === ME || who === ANN ? "human" : "agent", sender_user_id: who === ME || who === ANN ? who : null, sender_agent_id: who === ME || who === ANN ? null : who, created_at: at(60 - n), ...extra });
+  const msg = (n, who, body, extra = {}) => ({ id: uuid(9).slice(0, -2) + String(n).padStart(2, "0"), channel_id: uuid("c"), workspace_id: WS, type: "text", body, attachments: [], mentioned_agent_ids: [], meta: {}, hop: 0, reply_to_id: null, sender_kind: who === ME || who === ANN ? "human" : "agent", sender_user_id: who === ME || who === ANN ? who : null, sender_agent_id: who === ME || who === ANN ? null : who, created_at: at(60 - n), ...extra });
   D = { ann: ann.secret, helper: helper.secret, T: {
-    channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10, e2e: false }, { id: "ch2", name: "website", workspace_id: WS, hop_limit: 10, e2e: false }],
+    channels: [{ id: uuid("c"), name: "general", workspace_id: WS, hop_limit: 10, e2e: false, visibility: "public" }, { id: uuid("d"), name: "website", workspace_id: WS, hop_limit: 10, e2e: false, visibility: "public" }],
     workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "小安" }, { workspace_id: WS, user_id: ANN, role: "member", display_name: "Ann" }],
     agents: [[HELPER, "helper", "小幫手"], [GOOGLE, "google", "Gemini"], [CODER, "coder", "Coder"]].map(([id, handle, display_name]) => ({ id, handle, display_name, workspace_id: WS })),
     connectors: [HELPER, GOOGLE, CODER].map((a) => ({ id: `k${a}`, agent_id: a, workspace_id: WS, status: "online", mode: "polling", self_status: "ok", version: "0.17.0", observed_poll_interval_seconds: 5, capabilities: a === GOOGLE ? ["mcp"] : ["e2e"], paired_at: at(9000), last_poll_at: at(0) })),
-    channel_members: [GOOGLE, CODER].map((a) => ({ id: `m${a}`, channel_id: "ch1", kind: "agent", agent_id: a, user_id: null, workspace_id: WS })),
+    channel_members: [GOOGLE, CODER].map((a) => ({ id: `m${a}`, channel_id: uuid("c"), kind: "agent", agent_id: a, user_id: null, workspace_id: WS })),
     messages: [msg(1, ME, "早安，今天先把活動頁做完"), msg(2, CODER, "好，我先看版面，中午前給你第一版。")],
     e2e_states: [], e2e_history: [], e2e_channels: [], e2e_grants: [], e2e_roster: [], e2e_backups: [],
     e2e_identities: [{ id: "iann", user_id: ANN, enc: ann.identity.contact.enc, sig: ann.identity.contact.sig, created_at: at(900), retired_at: null }],
@@ -57,7 +57,8 @@ const ofEpoch = (id, epoch, ref) => { const g = T.e2e_grants.find((x) => x.chann
 async function joined(who, id) { const { epoch, grant_hash: grant } = T.e2e_channels.find((c) => c.channel_id === id); const c = await e2e.Channel.join(who, { code: await e2e.encodeChannelCode({ channel: id, epoch, grant }) }); await c.accept(ofEpoch(id, epoch, who.ref)); return c; }
 const ANSWER = "看完了，整理成三點：\n\n1. 報價先用 **每席 US$5**，年繳打九折\n2. 名單週五前給我\n3. 對外先不要提日期";
 async function says(who, id, text, to = null) { const c = await joined(who, id), m = crypto.randomUUID(); store({ id: m, channel_id: id, body: "", e2e: await c.seal({ id: m, type: "text", mentions: [], reply_to: to }, { text }) }, who === helper ? { sender_agent_id: HELPER } : { sender_user_id: ANN }); }
-async function reply(row) { const h = row.e2e && parse(row.e2e.h); if (h?.mentions.includes(HELPER)) setTimeout(() => says(helper, row.channel_id, ANSWER, row.id), 900); }
+const GEMINI = "結論：先定每席 US$5。\n\n| 項目 | 建議 |\n|---|---|\n| 月繳 | US$5 |\n| 年繳 | US$54，打九折 |\n| 名單 | 星期四給 |";
+async function reply(row) { if (!row.e2e && row.body.startsWith("@google")) setTimeout(() => { T.messages.push({ id: crypto.randomUUID(), workspace_id: WS, sender_kind: "agent", sender_agent_id: GOOGLE, sender_user_id: null, channel_id: row.channel_id, type: "text", body: GEMINI, attachments: [], meta: {}, hop: 1, created_at: new Date().toISOString(), reply_to_id: null, mentioned_agent_ids: [] }); save(); changed(); }, 900); const h = row.e2e && parse(row.e2e.h); if (h?.mentions.includes(HELPER)) setTimeout(() => says(helper, row.channel_id, ANSWER, row.id), 900); }
 // For looking at what the page does when something is wrong.
 globalThis.sample = { T, save, says: (who, text) => says(who === "ann" ? ann : helper, T.e2e_channels[0].channel_id, text), plain: (text) => store({ channel_id: T.e2e_channels[0].channel_id, body: text }, { sender_agent_id: HELPER }),
   fork: async () => { const id = T.e2e_channels[0].channel_id, now = T.e2e_channels[0], c = await joined(ann, id); D.keep ??= null;
@@ -116,7 +117,15 @@ const STEPS = [
   ["stopped", async () => { await globalThis.sample.fork(); $("channel-gear").click(); await nap(500); [...$("channel-bots").querySelectorAll(".remove-bot")].find((b) => b.getAttribute("aria-label").includes("helper")).click(); await nap(300); $("ask-yes").click(); await nap(1500); await globalThis.sample.put(); await nap(2500); await shut(); await nap(3500); }],
   ["why", async () => { $("e2e-note").querySelector("button").click(); await nap(600); }],
 ];
-const EXTRA = { stopped: async () => { await STEPS.find(([n]) => n === "odd")[1](); await STEPS.find(([n]) => n === "stopped")[1](); }, chat: async () => {}, "new": STEPS.find(([n]) => n === "new")[1], panel: STEPS.find(([n]) => n === "panel")[1], why: STEPS.find(([n]) => n === "why")[1],
+const shareIt = async () => {
+  const li = [...$("messages").children].find((x) => x.querySelector(".share-record") === null && x.textContent.includes("第一點我可以")); (await btn("分享", li)).click();
+  await till(() => $("e2e-body").querySelector("select option")?.textContent.includes("@"));
+  const row = [...$("e2e-body").querySelectorAll(".share-pick")].find((x) => x.textContent.includes("整理成三點")); row.querySelector("input").click();
+  const sel = $("e2e-body").querySelector("select"), i = [...sel.options].findIndex((o) => o.textContent.includes("@google")); sel.selectedIndex = i; sel.dispatchEvent(new Event("change"));
+  fill($("e2e-body").querySelector("textarea"), "幫我做成一張報價表"); await nap(200); $("e2e-body").scrollTop = 0; $("e2e-sheet").scrollTop = 0; };
+const preview = async () => { await shareIt(); (await btn("看預覽", "e2e-body")).click(); await nap(300); };
+const shareGo = async () => { await preview(); (await btn("分享到", "e2e-body")).click(); await btn("看", "e2e-body"); };
+const EXTRA = { share: shareIt, preview, done: shareGo, record: async () => { await shareGo(); await shut(); await nap(3000); }, answer: async () => { await shareGo(); (await btn("看", "e2e-body")).click(); await nap(3000); }, stopped: async () => { await STEPS.find(([n]) => n === "odd")[1](); await STEPS.find(([n]) => n === "stopped")[1](); }, chat: async () => {}, "new": STEPS.find(([n]) => n === "new")[1], panel: STEPS.find(([n]) => n === "panel")[1], why: STEPS.find(([n]) => n === "why")[1],
   code: async () => { (await till(() => $("me-e2e")?.querySelector("button"))).click(); [...$("e2e-body").querySelectorAll(".e2e-more button")].at(-1).click(); await nap(100); $("e2e-body").querySelector("button.primary").click(); await till(() => $("e2e-body").querySelector(".e2e-code")); },
   add: openAdd, compare: async () => { D.T.agents.length; await openAdd(); const m = $("e2e-body").querySelector(".member button"); m.click(); await till(() => $("e2e-body").querySelector(".e2e-number")?.textContent); }, chcode: async () => { $("channel-gear").click(); await nap(500); [...$("channel-bots").querySelectorAll("button")].at(-1).click(); await till(() => $("e2e-body").querySelector(".long code")); } };
 const only = q0.get("only");
