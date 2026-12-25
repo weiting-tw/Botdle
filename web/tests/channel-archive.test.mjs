@@ -247,7 +247,7 @@ check("who may not restore it is not offered it", !$("archived-note").hidden && 
 
 // ---- found by a search ----
 await again("member", "c-home", old("c-trip"));
-search = [said("t1", "c-trip"), said("h1", "c-home")];
+search = [said("t1", "c-trip"), said("h1", "c-home", { created_at: iso(700) })]; // the newest first, as the database has them: not of one moment, or of two that depend on the clock
 $("search-open").click(); $("search-text").value = "說"; $("search-text").dispatchEvent(new Event("input")); await wait(400);
 const hits = [...$("search-results").querySelectorAll(".hit")];
 check("a message in an archived channel is found, and marked", hits[0]?.textContent.includes("#trip已封存") && !hits[1]?.textContent.includes("已封存"), hits.map((x) => x.textContent));
