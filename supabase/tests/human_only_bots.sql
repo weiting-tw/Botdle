@@ -51,6 +51,8 @@ begin
   select id into helper from public.agents where workspace_id = ws and handle = 'helper';
   select id into plain from public.agents where workspace_id = ws and handle = 'plain';
   select id into boss2 from public.agents where workspace_id = ws2 and handle = 'boss';
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'post');
+  update public.agents set audience = 'members' where workspace_id = ws;   -- a member wakes them too
 
   -- 1. Who may change the setting: the owner only -------------------------
   checks := checks + 1;
@@ -181,7 +183,10 @@ begin
     failures := failures || 'the same handle in another workspace must not change'::text; end if;
 
   -- 5. The setting stays when a new machine connects as the same bot; off again works.
+  -- Only a bot's owner may connect it now; this is the older case of someone else doing it.
+  update public.agents set created_by = v where id = boss;
   perform public.hub_connect_create(v, ws, 'boss', null, array[gen], '[]');
+  update public.agents set created_by = u where id = boss;
   checks := checks + 1;
   if not (select human_only from public.agents where id = boss) then
     failures := failures || 'a new connect code must not turn it off'::text; end if;

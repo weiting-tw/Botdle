@@ -18,7 +18,7 @@ import os
 import sys
 import time
 
-from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, results
+from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, join, results
 
 JWT_SECRET = os.environ.get("SUPABASE_JWT_SECRET", "super-secret-jwt-token-with-at-least-32-characters-long")   # every local stack's
 
@@ -76,11 +76,12 @@ def main():
     outsider, _ = person("outsider")
     ws = call("POST", API + "/owner/bootstrap", {}, owner)[1]["workspace"]["id"]
     gen = rest("GET", f"channels?workspace_id=eq.{ws}&name=eq.general&select=id", None, owner)[1][0]["id"]
-    for uid, role in ((boss_id, "admin"), (member_id, "member")):
-        st, r = rest("POST", "workspace_members", {"workspace_id": ws, "user_id": uid, "role": role}, owner)
-        assert st == 201, (st, r)
-    one, _ = bot("one")
+    for tok, uid, role in ((boss, boss_id, "admin"), (member, member_id, "member")):
+        join(owner, ws, tok, uid, role)
+    one, one_id = bot("one")
     two, _ = bot("two")
+    st, r = call("POST", f"{API}/owner/agents/{one_id}/audience", {"audience": "members"}, owner)   # the member wakes it below
+    assert st == 200, (st, r)
 
     # --- a bot asks ---------------------------------------------------------------
     st, r = ask(idempotency_key="k1")

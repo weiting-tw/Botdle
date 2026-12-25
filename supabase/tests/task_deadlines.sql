@@ -47,6 +47,7 @@ begin
   insert into public.workspace_members (workspace_id, user_id, role) values (ws, v, 'admin'), (ws, p, 'member'), (ws, q, 'member');
   select id into gen from public.channels where workspace_id = ws and name = 'general';
   insert into public.channels (workspace_id, name, created_by) values (ws, 'side', u) returning id into side;
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'post'), (ws, gen, 'human', q, 'post');
 
   t_one := public.hub_pair_token(public.hub_connect_create(u, ws, 'one', null, array[gen], '[]')->>'connect_code')->>'token';
   t_two := public.hub_pair_token(public.hub_connect_create(u, ws, 'two', null, array[gen], '[]')->>'connect_code')->>'token';
@@ -63,6 +64,7 @@ begin
   insert into public.channel_members (workspace_id, channel_id, kind, agent_id)
   values (ws, gen, 'agent', off) on conflict do nothing;
   perform public.hub_set_human_only(u, boss, true);
+  update public.agents set audience = 'members' where workspace_id = ws;   -- members give them tasks
 
   -- 1. Deadlines ------------------------------------------------------------
   msg := pg_temp.task(ws, gen, u, '@one default');
@@ -146,11 +148,15 @@ begin
   got := pg_temp.reassign(x, msg, one, two);
   checks := checks + 1;
   if got not like '42501%' then failures := failures || ('another workspace''s owner: ' || got); end if;
-  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'read');
+  update public.channel_members set permission = 'read' where channel_id = gen and user_id = p;
   got := pg_temp.reassign(p, msg, one, two);
   checks := checks + 1;
   if got not like '42501%' then failures := failures || ('the sender, now read-only: ' || got); end if;
   delete from public.channel_members where channel_id = gen and user_id = p;
+  got := pg_temp.reassign(p, msg, one, two);
+  checks := checks + 1;
+  if got not like '42501%' then failures := failures || ('the sender, taken out of the channel: ' || got); end if;
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'post');
   checks := checks + 1;
   if (pg_temp.a(msg, one)).state <> 'open' or pg_temp.ev(msg, two) is not null then
     failures := failures || 'a refused call changed something'::text; end if;

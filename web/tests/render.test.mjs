@@ -71,7 +71,9 @@ globalThis.__mock = {
 const workspace = { id: WS, name: "My Botdle", owner_id: U };
 const hubCalls = [];
 const stored = {}; // signed URL -> bytes "Storage" serves
+let head = () => ({ status: 200 }); // whether a file of this page is still online
 globalThis.fetch = async (url, opts) => {
+  if (opts?.method === "HEAD") return head();
   if (url in stored) return new Response(stored[url]);
   if (url.endsWith("/main/connector/botdle.py")) return new Response('#!/usr/bin/env python3\nVERSION = "botdle-py/0.10.0"\n');
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
@@ -403,7 +405,7 @@ viewer.close();
 const fromFrame = (frame, data) => { const e = new w.Event("message"); Object.defineProperty(e, "source", { value: frame.contentWindow }); Object.defineProperty(e, "data", { value: { botdle: "pdf", ...data } }); w.dispatchEvent(e); };
 cards[0].querySelector("button").click(); await wait();
 let frame = vbody.querySelector("iframe");
-check("a PDF opens in a sandboxed frame without this page's origin", frame?.getAttribute("sandbox") === "allow-scripts" && /^pdf-view\.html/.test(frame.getAttribute("src")), frame?.outerHTML);
+check("a PDF opens in a sandboxed frame without this page's origin", frame?.getAttribute("sandbox") === "allow-scripts" && /\/pdf-view\.html\?v=\d+$/.test(frame.getAttribute("src")), frame?.outerHTML);
 const handed = [];
 frame.contentWindow.postMessage = (...a) => handed.push(a);
 { const e = new w.Event("message"); Object.defineProperty(e, "source", { value: w }); Object.defineProperty(e, "data", { value: { botdle: "pdf", type: "ready" } }); w.dispatchEvent(e); }
@@ -674,7 +676,7 @@ check("a link that expires again after working doesn't count as a bad format", !
 check("an old .doc is download only", !of("舊.doc").querySelector("button") && of("舊.doc").textContent.includes("不能預覽"));
 of("合約.docx").querySelector("button").click(); await wait();
 frame = vbody.querySelector("iframe");
-check("a Word file opens in its own sandboxed frame", frame?.getAttribute("sandbox") === "allow-scripts" && /^office-view\.html/.test(frame.getAttribute("src")), vbody.innerHTML);
+check("a Word file opens in its own sandboxed frame", frame?.getAttribute("sandbox") === "allow-scripts" && /\/office-view\.html\?v=\d+$/.test(frame.getAttribute("src")), vbody.innerHTML);
 handed.length = 0; frame.contentWindow.postMessage = (...a) => handed.push(a);
 fromFrame(frame, { type: "ready" }); // says "pdf"
 check("a message of the other viewer is ignored", handed.length === 0);
@@ -689,6 +691,30 @@ for (const code of ["toString", "constructor", "other"]) {
   if (vbody.textContent !== "這份文件預覽不出來。請下載後開啟。") check(`error ${code}`, false, vbody.textContent);
   viewer.close();
 }
+
+// Only a 404 says a file is gone: without a connection the request fails, and nothing is claimed.
+const openWord = async () => { of("合約.docx").querySelector("button").click(); await wait(); frame = vbody.querySelector("iframe"); };
+head = () => { throw new TypeError("Failed to fetch"); };
+await openWord();
+check("without a connection, a preview does not speak of a new version", !!frame && vbody.querySelector("iframe") === frame && !vbody.textContent.includes("有新版本"), vbody.innerHTML);
+viewer.close();
+// A page left open through many publishes: the frame's page is not online any more.
+head = () => ({ status: 404 });
+await openWord();
+check("a preview that is no longer online says to reload, instead of loading for ever", !vbody.querySelector("iframe") && vbody.textContent.includes("有新版本")
+  && vbody.querySelector("button")?.textContent === "更新", vbody.innerHTML);
+viewer.close();
+// The answer can come late: after the frame has shown its document, or with another file open.
+let late;
+head = () => new Promise((r) => { late = r; });
+await openWord(); office({ type: "shown" });
+late({ status: 404 }); await wait();
+check("a late 404 leaves a document that did show", !!frame && vbody.querySelector("iframe") === frame, vbody.innerHTML);
+viewer.close();
+await openWord(); of("x.html").querySelector("button").click(); await wait();
+late({ status: 404 }); await wait();
+check("a late 404 leaves the file opened meanwhile", !!vbody.querySelector("pre") && !vbody.textContent.includes("有新版本"), vbody.innerHTML);
+head = () => ({ status: 200 }); viewer.close();
 
 d.querySelectorAll("#attach-list button.x").forEach((b) => b.click());
 pick(new File(["x"], "IMG.MOV", { type: "video/quicktime" }), new File(["x"], "v.m4a", { type: "audio/x-m4a" }), new File(["x"], "p.HEIC", { type: "" }), new File(["PK"], "b.xlsx", { type: "" }));

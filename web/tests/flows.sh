@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# The flow tests of the web page (flows.mjs) in real browsers, against a Supabase stack of their own:
+#
+#   web/tests/flows.sh                chromium and webkit
+#   web/tests/flows.sh webkit         one of them
+#   REPEAT=5 web/tests/flows.sh       each engine 5 times in a row
+#   KEEP=1 web/tests/flows.sh         leave the stack up, to run flows.mjs by hand
+#
+# Needs Docker, Node, python3, curl and Playwright with its browsers (README.md, Tests).
+# The stack is the project botdle-flows on ports 254xx, below those Linux gives to outgoing connections, built from a copy of supabase/ and removed at the end.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
+project=botdle-flows
+cli=(npx --yes supabase@3.8.0)
+[ $# -gt 0 ] || set -- chromium webkit
+for engine in "$@"; do
+  case "$engine" in chromium | webkit) ;; *) echo "usage: web/tests/flows.sh [chromium] [webkit]" >&2; exit 2 ;; esac
+done
+
+running="$(docker ps -aq --filter "label=com.supabase.cli.project=$project")"
+if [ -n "$running" ]; then
+  echo "There are containers of $project already: another run, or one left by KEEP=1. When nobody uses it:" >&2
+  echo "  ${cli[*]} stop --no-backup --project-id $project" >&2
+  exit 1
+fi
+
+# From here on the stack is ours to remove.
+tmp="$(mktemp -d)"
+stop=("${cli[@]}" --workdir "$tmp" stop --no-backup --project-id "$project")
+cleanup() {
+  local status=$?
+  trap '' INT TERM
+  if [ "${KEEP:-}" = 1 ]; then
+    echo "KEEP=1: the stack stays up. To stop it and remove its files:"
+    echo "  ${stop[*]} && rm -rf $tmp"
+  else
+    "${stop[@]}" >"$tmp/stop.log" 2>&1 || { cat "$tmp/stop.log"; echo "could not stop: ${cli[*]} stop --no-backup --project-id $project"; status=1; }
+    rm -rf "$tmp"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir "$tmp/supabase"
+cp -R supabase/config.toml supabase/migrations supabase/functions "$tmp/supabase/"
+inspector=25483
+while (: </dev/tcp/127.0.0.1/$inspector) 2>/dev/null; do inspector=$((inspector + 1)); done
+config="$tmp/supabase/config.toml"
+sed "s/^project_id *=.*/project_id = \"$project\"/" supabase/config.toml >"$config"
+cat >>"$config" <<TOML
+
+[api]
+port = 25421
+[db]
+port = 25422
+shadow_port = 25420
+[local_smtp]
+port = 25424
+[studio]
+enabled = false
+[analytics]
+enabled = false
+[edge_runtime]
+inspector_port = $inspector
+[auth]
+site_url = "http://127.0.0.1:3000/Botdle/"
+# The page is served on a port that is picked at run time.
+additional_redirect_urls = ["http://127.0.0.1:*/Botdle/**"]
+# A run signs in many times from one address.
+[auth.rate_limit]
+email_sent = 1000
+sign_in_sign_ups = 1000
+token_verifications = 1000
+token_refresh = 1000
+TOML
+
+echo "starting the stack"
+SECONDS=0
+if ! "${cli[@]}" --workdir "$tmp" start -x studio,postgres-meta,imgproxy,logflare,vector,supavisor >"$tmp/start.log" 2>&1; then
+  tail -n 60 "$tmp/start.log"
+  echo "the stack did not start"
+  exit 1
+fi
+
+"${cli[@]}" --workdir "$tmp" status -o env >"$tmp/status.env" 2>>"$tmp/start.log" || { tail -n 60 "$tmp/start.log"; exit 1; }
+value() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$tmp/status.env"; }
+SUPABASE_URL="$(value API_URL)"
+SUPABASE_ANON_KEY="$(value PUBLISHABLE_KEY)"
+[ -n "$SUPABASE_ANON_KEY" ] || SUPABASE_ANON_KEY="$(value ANON_KEY)"
+MAILPIT_URL="$(value MAILPIT_URL)"
+if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$MAILPIT_URL" ]; then
+  echo "supabase status gave no API_URL, key or MAILPIT_URL" >&2
+  exit 1
+fi
+export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL
+
+limit=$((SECONDS + 180))
+until curl -fsS -m 5 -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/dev/null; do
+  if [ "$SECONDS" -ge "$limit" ]; then
+    tail -n 60 "$tmp/start.log"
+    echo "the api function did not answer"
+    exit 1
+  fi
+  sleep 2
+done
+echo "the stack started in ${SECONDS}s"
+if [ "${KEEP:-}" = 1 ]; then
+  echo "To run the test by hand:"
+  for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL; do echo "  export $name='${!name}'"; done
+  echo "  node web/tests/flows.mjs chromium"
+fi
+
+status=0
+for engine in "$@"; do
+  for ((run = 1; run <= ${REPEAT:-1}; run++)); do
+    echo "== $engine, run $run of ${REPEAT:-1}"
+    SECONDS=0
+    result=passed
+    node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
+    echo "== $engine, run $run: $result in ${SECONDS}s"
+  done
+done
+exit "$status"

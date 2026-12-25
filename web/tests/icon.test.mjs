@@ -49,7 +49,12 @@ const plans = (x = {}) => ({ enforced: true, plan: "pro", source: "manual", expi
   plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, bots: 10, bot_messages_per_month: 30000, own_icon: true }], ...x });
 let plan = { enforced: false }, state = { allowed: true, stored: false, yours: true }, refuse = null;
 const calls = [];
+let pruned = false; // the folder of this page is no longer online, or "offline"
 globalThis.fetch = async (url, opts) => {
+  if (opts?.method === "HEAD") {
+    if (pruned === "offline") throw new TypeError("Failed to fetch");
+    return new Response(null, { status: pruned ? 404 : 200 });
+  }
   const p = url.split("/functions/v1/api")[1];
   if (!p) return new Response("");
   const body = JSON.parse(opts.body || "{}");
@@ -131,6 +136,16 @@ await pick("x.svg", "image/svg+xml");
 check("nor any other way", text().includes("不能當圖示") && !body.querySelector("form") && !globalThis.__opened, text());
 await pick("big.png", "image/png", 26 << 20);
 check("one that is too large is refused", text().includes("25 MB") && !body.querySelector("form"), text());
+// icon.js is only loaded here. A page left open through many publishes may not find it any more.
+const tool = path.join(tmp, "icon.js");
+fs.renameSync(tool, `${tool}.away`);
+pruned = "offline";
+await pick("me.jpg", "image/jpeg");
+check("icon.js not loaded and no connection: no word of a new version", text().includes("打不開") && !text().includes("有新版本"), text());
+pruned = true;
+await pick("me.jpg", "image/jpeg");
+check("icon.js no longer online: says to reload", text().includes("有新版本") && !text().includes("打不開") && [...body.querySelectorAll("button")].some((b) => b.textContent === "更新"), text());
+pruned = false; fs.renameSync(`${tool}.away`, tool);
 await pick("bad.png", "image/png");
 check("one the browser can't open says so", text().includes("打不開") && !body.querySelector("form"), text());
 await pick("me.jpg", "image/jpeg");

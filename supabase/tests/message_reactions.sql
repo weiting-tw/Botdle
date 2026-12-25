@@ -54,6 +54,7 @@ begin
   insert into public.workspace_members (workspace_id, user_id, role) values (ws, u2, 'member'), (ws, u3, 'member');
   insert into public.channels (workspace_id, name, visibility, created_by) values (ws, 'private', 'private', u) returning id into priv;
   insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission, added_by) values (ws, gen, 'human', u3, 'read', u);
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission, added_by) values (ws, gen, 'human', u2, 'post', u);
   t_ann := public.hub_pair_token(public.hub_connect_create(u, ws, 'ann', null, array[gen], '[]')->>'connect_code')->>'token';
   t_bob := public.hub_pair_token(public.hub_connect_create(u, ws, 'bob', null, array[gen], '[]')->>'connect_code')->>'token';
   m := pg_temp.say(ws, gen, u, 'hello');

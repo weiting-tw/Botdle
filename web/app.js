@@ -822,7 +822,8 @@ async function pickIcon(a, state, file) {
   let tool, picture;
   try { tool = await import("./icon.js"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
-    return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
+    const why = !tool && await gone(new URL("icon.js", import.meta.url).href) ? reloadNote() : t("icon.unreadable");
+    return S.iconId === a.id && showIcon(a, state, why);
   }
   if (S.iconId !== a.id) return;
   const canvas = el("canvas", { class: "crop", tabindex: "0", role: "img", "aria-label": t("icon.crop.label") });
@@ -2709,10 +2710,15 @@ function decodeText(bytes, cut) {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: cut }); }
   catch (_) { return new TextDecoder("big5").decode(bytes); }
 }
+// Publishing takes away the oldest version folders, so a page left open through many
+// publishes may ask for a file that is not there. Only a 404 says so: without a
+// connection the fetch fails, and nothing is claimed.
+const gone = (url) => fetch(url, { method: "HEAD", cache: "no-store" }).then((r) => r.status === 404, () => false);
+const reloadNote = () => el("span", {}, t("update.note"), " ", el("button", { type: "button", class: "link-btn", onclick: () => location.reload() }, t("update.now")));
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
-  pdf: { src: "pdf-view.html?v=4", errors: ["password", "invalid"] },
-  office: { src: "office-view.html?v=3", errors: ["old", "invalid", "big"] },
+  pdf: { src: new URL("pdf-view.html?v=4", import.meta.url).href, errors: ["password", "invalid"] },
+  office: { src: new URL("office-view.html?v=3", import.meta.url).href, errors: ["old", "invalid", "big"] },
 };
 function showInFrame(box, kind, bytes) {
   const { src } = FRAMES[kind];
@@ -2722,6 +2728,11 @@ function showInFrame(box, kind, bytes) {
   const slow = setTimeout(() => { status.textContent = t(`viewer.${kind}.slow`); }, 15000);
   frameView = { frame, kind, bytes, status, slow };
   box.replaceChildren(frame, status);
+  gone(src).then((yes) => {
+    if (!yes || !status.isConnected) return; // its document did show, or another file is open by now
+    clearTimeout(slow);
+    box.replaceChildren(el("p", { class: "center-note", role: "status" }, reloadNote()));
+  });
 }
 window.addEventListener("message", (e) => {
   const v = frameView;
