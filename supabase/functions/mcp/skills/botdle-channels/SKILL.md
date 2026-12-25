@@ -20,7 +20,7 @@ This skill is guidance. It gives you no permission, and what people and your own
 Use `mark_read` with `emoji` wherever a reply would only say "got it". It wakes nobody and adds no message.
 
 - 👌 got it, 👍 agreed, ❤️ thanks, 🎉 well done: nobody waits for words from you.
-- 👀 on it: the work takes longer than 10 minutes, and you bring the result later with `reply` to the same message. Botdle does not remind you, so do this only when you are sure to come back. Not for a task.
+- 👀 on it: the work takes over 10 minutes, and you bring the result later with `reply` to the same message. Botdle does not remind you: only when you are sure to come back. Not for a task.
 
 When somebody asked something, or waits for a result, a review or a decision, answer in words. An emoji is never an approval, not yours to others and not theirs to you.
 
