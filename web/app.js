@@ -3130,7 +3130,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); $("add-open").hidden = $("guide-open").hidden = $("more-fold").hidden = onlyMember(); /* nothing under More is for a member */ renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { $("live-note").hidden = !liveLost(); $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3678,7 +3678,7 @@ function slideTo(was) {
   const btn = $("channels").querySelector(".active button"), now = btn?.getBoundingClientRect();
   if (!was?.height || !now?.height || was.top === now.top || calm() || !btn.animate) return;
   btn.animate([{ transform: `translateY(${was.top - now.top}px)` }, { transform: "none" }], { duration: TURN, easing: OUT, pseudoElement: "::before" });
-  btn.animate([{ color: "#dcddec" }, {}], { duration: TURN, easing: OUT });
+  btn.animate([{ color: "var(--on-sidebar)" }, {}], { duration: TURN, easing: OUT });
 }
 
 // ---------------------------------------------------------------------------
@@ -3764,6 +3764,7 @@ const ACTIONS = [
   { id: "ws", icon: "home", button: "ws-open", label: () => t("ws.title"), words: () => inLocales("ws.title") + inLocales("search.words.ws") },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
   { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
+  { id: "look", icon: "look", button: "look-open", label: () => t("look.title"), words: () => inLocales("look.title") + inLocales("search.words.look") },
   { id: "audit", icon: "check", button: "audit-open", label: () => t("audit.title"), words: () => inLocales("audit.title") + inLocales("search.words.audit") },
   // Not found by its own label: "dev" would find "device".
   { id: "signout", icon: "out", button: "signout", label: () => t("search.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
@@ -4891,7 +4892,7 @@ function resume() {
     if (was.body) S.drafts.set(was.channel, { body: was.body, files: [], replyTo: null });
   } catch { /* storage may be blocked */ }
 }
-function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
+function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox], [type=radio]), textarea")) n.value = ""; }
 async function signedIn(session) {
   S.session = session;
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
@@ -5144,6 +5145,7 @@ $("new-open").addEventListener("click", openNewChannel);
 $("guide-open").addEventListener("click", () => { closeMenu(); if (isArchived()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
 $("add-open").addEventListener("click", openAdd);
 $("me").addEventListener("click", openMe);
+$("look-open").addEventListener("click", () => { closeMenu(); openSheet("look-sheet"); });
 $("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));

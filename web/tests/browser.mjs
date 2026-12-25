@@ -150,10 +150,10 @@ const NOISE = /^pageerror: .*Navigator LockManager lock .* immediately failed/;
 const REFUSED = "securitypolicyviolation";
 const fakeWorker = [];
 // A person's browser of its own. log: every error and refusal in its pages, frames and workers, but what `fine` matches.
-async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", ...options } = {}) {
+async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", picked, ...options } = {}) {
   const p = project(), log = [], strays = [];
   const context = await browser.newContext({ locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options, storageState: { cookies: [], origins: [{ origin, localStorage: [
-    ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
+    ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
   context.setDefaultTimeout(15000);
   const note = (text) => { if (!fine.test(text) && !(engine === "firefox" && NOISE.test(text))) log.push(text); };
   context.on("console", (m) => { if (/fake worker/.test(m.text())) fakeWorker.push(m.text()); if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
@@ -875,6 +875,210 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
   await $("#guide .guide-head .icon-btn").click();
   check("phone: that they were closed goes with the account", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user")[0]?.postDataJSON().data?.guide === "off"));
 })]);
+
+// ---- light and dark ----
+// Every visible text and what is typed in a field, against what is really behind it: 4.5, or 3 when it is large (WCAG 1.4.3).
+// Behind it are the grounds of all it lies in, see-through ones and faded ones worked out. What lies on a picture, is only
+// decoration, can't be used now or lies under an open dialog is left out. `shapes` are told apart from the ground by their
+// own colour (3, WCAG 1.4.11), and `rings` by the outline they have while the keyboard is at them.
+const contrasts = (page, within, shapes, rings) => page.evaluate(([within, shapes, rings]) => {
+  const style = (n, pseudo) => getComputedStyle(n, pseudo);
+  const read = (text) => { // rgb(), or color(srgb ...) from a color-mix()
+    const [, how, body] = /^(rgba?|color)\((.*)\)$/.exec(text) ?? [], srgb = how === "color";
+    const n = body?.replace(/^srgb /, "").split(/[\s,/]+/).map((x) => x === "none" ? 0 : Number(x));
+    if (!n || n.length < 3 || n.some(Number.isNaN)) throw new Error(`can't read the colour ${text}`);
+    return [...n.slice(0, 3).map((x) => srgb ? x * 255 : x), n[3] ?? 1];
+  };
+  const over = (top, under) => [...[0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])), 1];
+  const light = (c) => { const [r, g, b] = c.map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
+  const shown = (n) => n.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const holds = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  // Some grounds are a ::before that lies over the whole of it (the channel that is open, the switch of the search).
+  const drawn = (n, x, y) => ["::before", "::after"].flatMap((which) => {
+    const s = style(n, which);
+    if (s.content === "none" || s.position !== "absolute" || (s.maskImage || s.webkitMaskImage || "none") !== "none") return [];
+    let to = n; while (to.parentElement && style(to).position === "static") to = to.parentElement;
+    const r = to.getBoundingClientRect(), move = new DOMMatrix(s.transform === "none" ? "" : s.transform);
+    const left = r.left + to.clientLeft + parseFloat(s.left) + move.e, top = r.top + to.clientTop + parseFloat(s.top) + move.f;
+    return holds({ left, top, right: left + parseFloat(s.width), bottom: top + parseFloat(s.height) }, x, y) ? [read(s.backgroundColor)] : [];
+  });
+  // -> [the colour as it is seen, its ground], or null on a picture
+  const seen = (colour, n, x, y) => {
+    const up = [];
+    for (let at = n; at; at = at.parentElement) {
+      const s = style(at), own = read(s.backgroundColor), grounds = [own, ...drawn(at, x, y)];
+      if (/url\(/.test(s.backgroundImage)) return null;
+      up.unshift({ grounds, faded: Number(s.opacity) });
+      if (grounds.some((c) => c[3] === 1) && !up.some((u) => u.faded < 1)) break;
+      if ([...at.querySelectorAll("img, canvas, video")].some((m) => m.checkVisibility({ visibilityProperty: true }) && holds(m.getBoundingClientRect(), x, y))) return null;
+      const beside = []; // what is laid over its neighbours has them behind it (the menu button in a channel's row)
+      if (s.position === "absolute") for (let by = at.previousElementSibling; by; by = by.previousElementSibling) if (shown(by) && holds(by.getBoundingClientRect(), x, y)) beside.unshift(read(style(by).backgroundColor), ...drawn(by, x, y));
+      if (beside.length) up.unshift({ grounds: beside, faded: 1 });
+    }
+    const paint = (i, under) => {
+      if (i === up.length) return [over(colour, under), under];
+      const inside = paint(i + 1, up[i].grounds.reduce((u, c) => over(c, u), under));
+      return inside.map((c) => over([...c.slice(0, 3), up[i].faded], under));
+    };
+    return paint(0, [255, 255, 255, 1]);
+  };
+  const name = (n) => { const one = (x) => x.id ? `#${x.id}` : `${x.localName}${[...x.classList].map((c) => `.${c}`).join("")}`, up = n.parentElement; return n.id || !up ? one(n) : `${up.id || !up.parentElement ? "" : `${one(up.parentElement)} > `}${one(up)} > ${one(n)}`; };
+  const hex = (c) => `#${c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+  const found = { count: 0, bad: [] };
+  const judge = (n, says, pair, least) => {
+    if (!pair) return;
+    const got = ratio(...pair);
+    found.count++;
+    if (got < least) found.bad.push(`${name(n)} "${says.trim().replace(/\s+/g, " ").slice(0, 24)}" ${hex(pair[0])} on ${hex(pair[1])} ${got.toFixed(2)} (${least})`);
+  };
+  const middle = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+  const words = (n, says, s, r) => { const size = parseFloat(s.fontSize); judge(n, says, seen(read(s.color), n, ...middle(r)), size >= 24 || (size >= 18.66 && s.fontWeight >= 700) ? 3 : 4.5); };
+  const root = document.querySelector(within), modal = [...document.querySelectorAll("dialog:modal")].at(-1);
+  if (modal && !modal.contains(root)) throw new Error(`${within} is under #${modal.id}`);
+  const OUT = ".sr, [aria-hidden=true], :disabled, [aria-disabled=true], option, script, style";
+  const out = (n) => n.closest(OUT) || n.closest("label")?.control?.disabled || !shown(n);
+  const all = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), range = document.createRange();
+  for (let text; (text = all.nextNode());) {
+    const n = text.parentElement;
+    if (!text.data.trim() || n.localName === "textarea" || out(n)) continue;
+    range.selectNodeContents(text);
+    const r = [...range.getClientRects()].find((x) => x.width > 1 && x.height > 1);
+    if (r) words(n, text.data, style(n), r);
+  }
+  for (const n of root.querySelectorAll("input:not([type=checkbox], [type=radio], [type=file], [type=range]), textarea, select")) {
+    const says = n.selectedOptions?.[0]?.text || n.value || n.placeholder;
+    if (says && !out(n)) words(n, says, style(n, n.value || n.selectedOptions ? null : "::placeholder"), n.getBoundingClientRect());
+  }
+  if (shapes) for (const n of root.querySelectorAll(shapes)) if (shown(n)) judge(n, "", seen(read(style(n).backgroundColor), n.parentElement.closest("button"), ...middle(n.getBoundingClientRect())), 3);
+  if (rings) {
+    const before = document.activeElement;
+    for (const n of root.querySelectorAll(rings)) {
+      n.focus({ preventScroll: true, focusVisible: true });
+      if (document.activeElement !== n || !shown(n)) continue;
+      const s = style(n), within = parseFloat(s.outlineOffset) < 0; // on itself, or around it
+      judge(n, "its ring", s.outlineStyle === "none" || !parseFloat(s.outlineWidth) ? [[0, 0, 0], [0, 0, 0]] : seen(read(s.outlineColor), within ? n : n.parentElement, ...middle(n.getBoundingClientRect())), 3);
+    }
+    before?.focus?.({ preventScroll: true });
+  }
+  return found;
+}, [within, shapes, rings]);
+const mode = (page) => page.evaluate(() => document.documentElement.dataset.mode);
+// All there is to read, once: every screen is shown and handed to sweep(where, within, what has to be there, ...).
+async function tour({ page, $, p }, sweep) {
+  const drawer = async () => { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); };
+  const unfold = (within) => $(`${within} details`).evaluateAll((list) => list.forEach((n) => { n.open = true; }));
+  const shut = (id) => $(`#${id} .sheet-close`).click(), bot = async (name) => { await drawer(); await $("#bots li.bot").filter({ hasText: name }).click(); };
+  busy(p);
+  const [, coder, , ada, planner] = p.tables.connectors; // with Scout, who is well, and Writer, who is away: every dot there is
+  p.tables.connectors.push({ ...coder, id: "k6", agent_id: "a6", capabilities: ["mcp"], last_heartbeat_at: iso(900), last_poll_at: iso(900) }); // Newcomer comes by now and then
+  coder.self_status = "busy"; ada.self_status = "model_auth_failed"; Object.assign(planner, { last_heartbeat_at: iso(150), last_poll_at: iso(150) });
+  p.tables.channel_briefs = [];
+  await enter({ page, $ }); await $("#mention-chips button").first().waitFor();
+  p.down = true;
+  await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
+  p.down = false;
+  await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
+  await unfold("#messages");
+  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
+  await $("#body").fill(""); await drawer();
+  if (await $("#more").isHidden()) await $("#more-fold").click();
+  await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#look-open", "#audit-open", "#me"], ".face .dot", "button");
+  await $("#look-open").click(); await sweep("the look", "#look-sheet", [".looks label", ".help"]); await shut("look-sheet");
+  await drawer(); await $("#me").click(); await sweep("the account", "#me-sheet", ["#me-input", "#signout", ".help"]); await shut("me-sheet");
+  await drawer(); await $("#audit-open").click(); await $("#audit-list li").first().waitFor(); await unfold("#audit-sheet");
+  await sweep("the audit log", "#audit-sheet", ["#audit-list li", "#audit-kind", "#audit-more"]); await shut("audit-sheet");
+  await drawer(); await $("#new-open").click(); await $("#new-channel-submit").click();
+  await sweep("a new channel, with an error", "#new-sheet", ["#new-channel-msg:not(:empty)", "#new-channel-bots label", ".prefixed", "#new-channel-submit"]); await shut("new-sheet");
+  await drawer(); await $("#add-open").click(); await sweep("adding a bot", "#add-sheet", [".choice small", "#pick-pair"]);
+  await $("#pick-code").click(); await sweep("adding a bot, its name", "#add-sheet", ["#add-steps li", "#connect-name", "#connect-submit"]);
+  await $("#connect-name").fill("Newcomer"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
+  await sweep("adding a bot, what to tell it", "#add-sheet", [".status-box", "[role=tab]", "#connect-prompt"]); await shut("add-sheet");
+  for (const [name, ...must] of [["Scout", "#bot-state", ".fix", ".cmd", ".duty"], ["Ada", "#bot-state", ".fix"]]) {
+    await bot(name); await $("#bot-body .guard").waitFor(); await unfold("#bot-sheet");
+    await sweep(`a bot, ${name}`, "#bot-sheet", must); await shut("bot-sheet");
+  }
+  if (await $("body.menu-open").count()) await $("#menu-close").click();
+  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor(); await $("#channel-pause").waitFor(); await unfold("#channel-sheet");
+  await sweep("the channel's settings", "#channel-sheet", ["#brief-edit", ".remove-bot", "#channel-pause"]); await shut("channel-sheet");
+  await $("#search-open").click(); await $("#search-jumps .hit").first().waitFor(); await sweep("searching, before a word", "#search-sheet", [".hit", "#search-text", "#search-all"]);
+  p.rpc.search_messages = p.tables.messages.slice(0, 3); await $("#search-text").fill("檔案"); await $("#search-results .hit").first().waitFor();
+  await sweep("searching, with hits", "#search-sheet", ["#search-results .hit", "#search-results mark", "#search-here", ...(await $("body.side-drawer").count() ? [] : [".hit[aria-selected=true]"])]);
+  await $("#search-close").click();
+}
+const LOOK = { reducedMotion: "reduce", fine: CHAT.fine, answers: CHAT.answers }; // reduce: nothing is caught halfway through a movement
+// Sweeps a screen in each of the modes; `device` says which the device has.
+const sweeper = ({ page }, size, modes) => async (where, within, must, ...more) => {
+  for (const device of modes) {
+    await page.emulateMedia({ colorScheme: device });
+    const on = await until(async () => await mode(page) === device);
+    const none = await page.evaluate(([within, must]) => must.filter((s) => ![...document.querySelector(within).querySelectorAll(s)].some((n) => n.checkVisibility({ visibilityProperty: true }))), [within, must]);
+    const { count, bad } = await contrasts(page, within, ...more);
+    check(`contrast: ${where}, ${device}, ${size}: enough for all of ${count}`, on && count && !bad.length && !none.length, [...new Set(bad), ...none.map((s) => `not there: ${s}`)].map((x) => `\n  ${x}`).join(""));
+  }
+};
+await Promise.all([
+  // From the first moment: what <html> says when <body> comes, and the ground of every frame.
+  ...[["the device in dark", { colorScheme: "dark" }], ["the device in light, dark picked", { colorScheme: "light", picked: "dark" }]].map(([name, options]) => part(`no flash, ${name}`, options, async (b) => {
+    const { page } = b;
+    await page.addInitScript(() => {
+      const seen = window.firstSeen = { order: [], grounds: [] }, note = (list, x) => { if (list.at(-1) !== x) list.push(x); };
+      new MutationObserver((all) => { for (const m of all) { if (m.type === "attributes") note(seen.order, document.documentElement.dataset.mode); for (const n of m.addedNodes) if (n.localName === "body" || n.rel === "stylesheet") note(seen.order, n.localName); } })
+        .observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-mode"] });
+      const frame = () => { if (document.body) note(seen.grounds, getComputedStyle(document.body).backgroundColor); requestAnimationFrame(frame); };
+      requestAnimationFrame(frame);
+    });
+    await enter(b);
+    const { order, grounds, dark } = await page.evaluate(() => {
+      const n = document.body.appendChild(document.createElement("p")); n.style.background = "var(--paper)";
+      return { ...window.firstSeen, dark: document.documentElement.dataset.mode === "dark" && getComputedStyle(n).backgroundColor };
+    });
+    check(`no flash, ${name}: it is dark before style.css and the page are there`, order.join().startsWith("dark,link,body") && !order.includes("light"), order);
+    check(`no flash, ${name}: and every frame is`, grounds.join("|") === dark && dark !== "rgb(255, 255, 255)", { grounds, dark });
+  })),
+  part("light or dark", { ...LOOK, colorScheme: "light" }, async (b) => {
+    const { page, $ } = b, device = (colorScheme) => page.emulateMedia({ colorScheme }), is = (want) => until(async () => await mode(page) === want, 2000);
+    const bar = () => page.evaluate(() => [document.querySelector("meta[name=theme-color]").content, getComputedStyle(document.documentElement).getPropertyValue("--bg-sidebar").trim()]);
+    const open = async () => { if (await $("#more").isHidden()) await $("#more-fold").click(); await $("#look-open").click(); }, picked = () => $("input[name=mode]:checked").evaluateAll((all) => all.map((n) => n.value).join());
+    await enter(b);
+    const [light, side] = await bar();
+    await device("dark");
+    check("light or dark: it follows the device while the page is open", side && await is("dark"), await mode(page));
+    const [dark, darkSide] = await bar();
+    check("light or dark: the bar of the window has the colour of the left side in both", light === side && dark === darkSide && light !== dark, { light, side, dark, darkSide });
+    await open();
+    check("light or dark: at first the device is what is picked", await picked() === "system", await picked());
+    await $("input[name=mode]").nth(0).focus(); await page.keyboard.press("ArrowDown");
+    check("light or dark: with the keyboard, light is picked and wins over the device", await is("light") && await picked() === "light" && (await bar())[0] === light, [await mode(page), await picked(), await bar()]);
+    await device("light"); await device("dark"); await page.waitForTimeout(100);
+    check("light or dark: also when the device changes", await mode(page) === "light", await mode(page));
+    await enter(b); await page.reload(); await $("#messages .msg").first().waitFor();
+    check("light or dark: a reload keeps it", await mode(page) === "light" && (await bar())[0] === light, [await mode(page), await bar()]);
+    await open();
+    check("light or dark: and the sheet says so", await picked() === "light", await picked());
+    await $("input[name=mode]").nth(1).focus(); await page.keyboard.press("ArrowUp");
+    check("light or dark: back to the device", await is("dark") && await picked() === "system", [await mode(page), await picked()]);
+    await device("light");
+    check("light or dark: which it follows again", await is("light"), await mode(page));
+  }),
+  part("contrast", { ...LOOK, colorScheme: "light" }, async (b) => {
+    await tour(b, sweeper(b, "wide", ["light", "dark"]));
+    // One colour made too weak, or all of the above proves nothing.
+    await b.page.evaluate(() => document.documentElement.style.setProperty("--muted", "#777f87"));
+    const { bad } = await contrasts(b.page, "#channel");
+    check("contrast: a colour that is too weak is found", bad.length && bad.every((x) => x.includes("#777f87")), bad);
+  }),
+  part("contrast, phone", { ...PHONE, ...LOOK, viewport: { width: 390, height: 844 }, colorScheme: "dark" }, (b) => tour(b, sweeper(b, "phone", ["dark"]))),
+  part("contrast, signing in", { ...LOOK, signedIn: false, app: true, colorScheme: "light", answers: (p, req) => req.url().includes("/auth/v1/otp") ? [500, { message: "down" }] : answer(p, req) }, async (b) => {
+    const { page, $ } = b;
+    await page.goto(home); await $("#login").waitFor();
+    await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg:not(:empty)").waitFor();
+    const must = ["h1", "#email", "#login-send", "#login-msg", "#login-about", "[data-lang]", ".help"];
+    await sweeper(b, "wide", ["light", "dark"])("signing in", "#login", must);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sweeper(b, "phone", ["dark"])("signing in", "#login", must);
+  }),
+]);
 
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
