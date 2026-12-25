@@ -61,7 +61,8 @@ async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = 
   globalThis.window = w; reloads = 0; asks = 0;
   if (moved) w.sessionStorage.setItem("botdle.moved", moved);
   if (blocked) globalThis.sessionStorage = new Proxy({}, { get() { throw new Error("storage is blocked"); } });
-  globalThis.location = new Proxy(w.location, { get: (l, k) => { const v = l[k]; return k === "reload" ? () => { reloads++; } : typeof v === "function" ? v.bind(l) : v; }, set: (l, k, v) => { l[k] = v; return true; } });
+  const l = w.location; // its reload() can't be replaced, so the page gets one in front of it
+  globalThis.location = new Proxy({}, { get: (_, k) => k === "reload" ? () => { reloads++; } : typeof l[k] === "function" ? l[k].bind(l) : l[k], set: (_, k, v) => { l[k] = v; return true; } });
   globalThis.localStorage = blocked ? new Proxy({}, { get() { throw new Error("storage is blocked"); } }) : w.localStorage;
   globalThis.matchMedia = (q) => ({ matches: app === "standalone" && q.includes("display-mode: standalone"), addEventListener() {} });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: ua, platform: "", maxTouchPoints: touch, standalone: app === "ios" || undefined, language: "zh-TW", languages: ["zh-TW"] } });
