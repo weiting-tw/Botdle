@@ -14,9 +14,9 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<script src="v107/theme.js"></script>
-<link rel="stylesheet" href="v107/style.css">
-<meta name="botdle-news" content="%E5%9C%96%E7%A4%BA%E6%8C%89%E9%88%95%E5%8A%A0%E4%B8%8A%E6%8F%90%E7%A4%BA%EF%BC%8C%E3%80%8C%E6%9B%B4%E5%A4%9A%E3%80%8D%E4%BE%9D%E8%A7%92%E8%89%B2%E9%A1%AF%E7%A4%BA%EF%BC%8C%E9%82%80%E8%AB%8B%E9%A0%81%E6%9B%B4%E7%B2%BE%E7%B0%A1"></head>
+<script src="v108/theme.js"></script>
+<link rel="stylesheet" href="v108/style.css">
+<meta name="botdle-news" content="%E5%B7%A5%E4%BD%9C%E5%8D%80%E6%93%81%E6%9C%89%E8%80%85%E9%BB%9E%E5%B7%A6%E4%B8%8A%E8%A7%92%E5%B0%B1%E8%83%BD%E6%94%B9%E5%90%8D%E7%A8%B1%EF%BC%8C%E4%BB%8B%E7%B4%B9%E9%A0%81%E5%A4%9A%E4%BA%86%E3%80%8C%E9%9A%B1%E7%A7%81%E3%80%8D%E4%B8%80%E6%AE%B5%EF%BC%8C%E6%9C%89%E9%82%80%E8%AB%8B%E4%BD%86%E6%B2%92%E6%9C%89%E5%B8%B3%E8%99%9F%E6%99%82%E6%9C%83%E8%AA%AA%E8%A6%81%E6%89%BE%E8%AA%B0%E9%96%8B%E9%80%9A"></head>
 <body>
 <section id="loading" class="center-note" data-i18n="loading"></section>
 
@@ -53,7 +53,7 @@
   <aside id="sidebar" data-i18n-label="side.label">
     <div id="side-head">
       <span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>
-      <div><strong>Botdle</strong><span id="ws-name"></span></div>
+      <div><strong>Botdle</strong><button type="button" id="ws-name" class="i-next" aria-haspopup="dialog"></button></div>
       <button type="button" id="sound" class="icon-btn" data-i18n-title="sound.on"><span class="i i-sound" aria-hidden="true"></span><span class="sr" data-sound="on" data-i18n="sound.on"></span><span class="sr" data-sound="off" data-i18n="sound.off" hidden></span></button>
       <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close" data-i18n-title="menu.close"><span class="i i-side"></span></button>
     </div>
@@ -312,6 +312,10 @@
       <p class="help" data-i18n="me.help"></p>
       <p id="me-msg" class="error" role="alert"></p>
     </form>
+    <div id="me-ws" hidden>
+      <p><span class="help" data-i18n="ws.name"></span><b id="me-ws-name"></b></p>
+      <button type="button" id="me-ws-rename" class="small-btn" data-i18n="ws.rename"></button>
+    </div>
     <section id="me-prefs" aria-labelledby="me-prefs-title">
       <h3 id="me-prefs-title" data-i18n="me.prefs"></h3>
       <div class="pref-box">
@@ -442,9 +446,9 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v107/i18n.js"></script>
-<script type="module" src="v107/phone.js"></script>
-<script type="module" src="v107/sound.js"></script>
-<script type="module" src="v107/app.js?v=107"></script>
+<script type="module" src="v108/i18n.js"></script>
+<script type="module" src="v108/phone.js"></script>
+<script type="module" src="v108/sound.js"></script>
+<script type="module" src="v108/app.js?v=108"></script>
 </body>
 </html>
