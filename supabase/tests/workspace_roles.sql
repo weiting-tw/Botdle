@@ -93,8 +93,9 @@ select pg_temp.rls('owner sees the audit log', 'owner', $$select 1 from public.a
 select pg_temp.rls('member does not see a private channel', 'member', 'select 1 from public.channels where id = {private}', 'ok:0');
 select pg_temp.rls('admin sees a private channel', 'admin', 'select 1 from public.channels where id = {private}', 'ok:1');
 select pg_temp.rls('member posts in a public channel', 'member', $$insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body) values ({ws}, {general}, 'human', {member}, 'hi')$$, 'ok:1');
-select pg_temp.rls('member cannot rename the workspace', 'member', $$update public.workspaces set name = 'x' where id = {ws}$$, 'ok:0');
-select pg_temp.rls('admin renames the workspace', 'admin', $$update public.workspaces set name = 'x' where id = {ws}$$, 'ok:1');
+-- Renaming goes through the hub, for the owner only: workspace_rename.sql.
+select pg_temp.rls('member cannot rename the workspace', 'member', $$update public.workspaces set name = 'x' where id = {ws}$$, '42501');
+select pg_temp.rls('admin cannot rename the workspace', 'admin', $$update public.workspaces set name = 'x' where id = {ws}$$, '42501');
 select pg_temp.rls('admin cannot delete the workspace', 'admin', 'delete from public.workspaces where id = {ws}', 'ok:0');
 select pg_temp.hub('member cannot connect a bot', $$select public.hub_connect_create({member}, {ws}, 'm-bot', null, '{}', '[]')$$, '42501');
 select pg_temp.hub('admin connects a bot', $$select public.hub_connect_create({admin}, {ws}, 'a-bot', null, '{}', '[]')$$, 'ok:1');

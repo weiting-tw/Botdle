@@ -22,6 +22,7 @@ const WS = "ws1", U = "u1", OLD = "a1";
 const conn = (id, agent_id, x = {}) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], paired_at: iso(9000),
   last_heartbeat_at: iso(5), last_poll_at: iso(5), observed_poll_interval_seconds: 25, ...x });
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: U }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: OLD, handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [conn("c1", OLD)],
