@@ -298,6 +298,16 @@ begin
 end;
 $$;
 
+-- A file's name in R2: its path without the name its sender gave it (<uuid>-<name>), which can say what is inside.
+create function private.file_object(p_key uuid, p_bucket text, p_path text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select p_key || '/' || p_bucket || '/' || regexp_replace(p_path, '([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})-[^/]*$', '\1');
+$$;
+
 create function private.file_sealed(p_bucket text, p_path text, p_mime text, p_size bigint, p_key uuid)
 returns jsonb
 language sql
@@ -305,7 +315,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select jsonb_build_object('object', p_key || '/' || p_bucket || '/' || p_path, 'mime', p_mime, 'size', p_size,
+  select jsonb_build_object('object', private.file_object(p_key, p_bucket, p_path), 'mime', p_mime, 'size', p_size,
                             'key', private.file_key_of(p_key, split_part(p_path, '/', 1)));
 $$;
 
@@ -385,7 +395,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(jsonb_agg(k.id || '/' || f.bucket || '/' || f.path), '[]'::jsonb)
+  select coalesce(jsonb_agg(private.file_object(k.id, f.bucket, f.path)), '[]'::jsonb)
   from private.files f cross join private.file_keys k
   where f.bucket = p_bucket and f.path = any (p_paths);
 $$;
@@ -700,7 +710,7 @@ $$;
 -- ---------------------------------------------------------------------------
 revoke all on function
   private.file_key_secret(uuid), private.file_key_of(uuid, text), private.file_stored(text, text), private.icon_place(text),
-  private.file_sealed(text, text, text, bigint, uuid), private.files_left(text), private.files_move_check(text),
+  private.file_object(uuid, text, text), private.file_sealed(text, text, text, bigint, uuid), private.files_left(text), private.files_move_check(text),
   private.files_move_step(text), private.file_key_new(), private.file_key_use(uuid), private.file_key_stop(),
   private.file_key_relink(uuid, text), private.file_key_drop(uuid), private.file_key_status(), private.files_move(text),
   private.files_report()

@@ -175,7 +175,9 @@ def run(r2):
     in_storage = lambda f: sql(f"select count(*) from storage.objects where name = '{f['path']}'") == "1"
     noted = lambda f: sql(f"select count(*) from private.files where path = '{f['path']}'")
     key = sql("select decrypted_secret from vault.decrypted_secrets where name = 'botdle_attachment_sweep_key'")
-    stored = lambda k, f, bucket="attachments": r2.object("GET", f"{k}/{bucket}/{f['path'] if isinstance(f, dict) else f}")
+    # In R2 the name its sender gave a file is left out.
+    named = lambda k, f, bucket="attachments": f"{k}/{bucket}/" + re.sub(r"([0-9a-f-]{36})-[^/]*$", r"\1", f["path"] if isinstance(f, dict) else f)
+    stored = lambda k, f, bucket="attachments": r2.object("GET", named(k, f, bucket))
     has = lambda k, f, bucket="attachments": stored(k, f, bucket)[0] == 200
 
     # ---- before a key is in use, and a person's upload ----
@@ -222,6 +224,7 @@ def run(r2):
     st, h, cipher = stored(k1, memo_new)
     check("in R2 is something else than the file, and it does not say what it is", st == 200 and cipher.startswith(b"BDL1") and len(cipher) == len(words) + 36 + 16 * -(-len(words) // 65536)
           and h["Content-Type"] == "application/octet-stream", (st, len(cipher)))
+    check("nor does its name", memo_new["path"].endswith("-secret.txt") and r2.object("GET", f"{k1}/{place(memo_new)}")[0] == 404 and "secret" not in named(k1, memo_new))
     check("no part of the file is in it", not any(words[i:i + 12] in cipher for i in range(0, len(words), 12)) and b"PNG" not in first[:200])
     twin = send(owner, owner_id, lab, "secret.txt", "text/plain", words)
     check("the same file twice looks different", stored(k1, twin)[2][36:] != cipher[36:])
@@ -236,7 +239,7 @@ def run(r2):
 
     # Someone who can write to R2 but has no key.
     url = links(member, memo_new)[memo_new["path"]]
-    name = f"{k1}/{place(memo_new)}"
+    name = named(k1, memo_new)
     broken = [cipher[:70000] + bytes([cipher[70000] ^ 1]) + cipher[70001:], cipher[:-20], stored(k1, twin)[2], b"BDL1 no", words]
     got = []
     for x in broken:
@@ -463,7 +466,7 @@ def run(r2):
     check("the damaged one is still read where it was", STORAGE in links(owner, hurt)[hurt["path"]])
 
     sql(f"update storage.objects set metadata = metadata || '{{\"size\": {len(hurt['body'])}}}' where name = '{hurt['path']}'")
-    r2.object("PUT", f"{k1}/{place(hurt)}", b"a broken copy")
+    r2.object("PUT", named(k1, hurt), b"a broken copy")
     at = sql(f"select checked_at from private.files where path = '{memo['path']}'")
     sql("select private.files_move('r2')")
     answer = step("r2")

@@ -61,6 +61,7 @@ project's migration history.
 | `20261225200000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
 | `20261225205000_workspace_rename` | `hub_rename_workspace`: only a workspace's owner renames it, each change in `audit_log` (`workspace.renamed`). The direct UPDATE policy and grant, which let admins do it without a trace, are gone. `workspaces` in the Realtime publication. Apply it before deploying the `api` function and the web page; a page from before can no longer rename, and says so |
 | `20261225210000_workspace_default_name` | A new workspace is named after its maker, in the language of their page (`hub_own_workspace` and `hub_bootstrap` take `p_lang`), not `My Botdle`. Existing ones keep their names. Apply it before deploying the `api` function, which sends `p_lang`; the one from before keeps working |
+| `20261225220000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 
 ## Functions kept in full
 
@@ -225,9 +226,11 @@ keys (the keys themselves are in Vault).
   it away or deletes the bot. The `api` function reads each file before storing
   it (`functions/api/icon.ts`): WebP or PNG by content, the right size, and
   without anything but the picture. The original's name is never sent. The files
-  are not encrypted by Botdle (Supabase encrypts its disks), and the database
+  are not encrypted by Botdle (Supabase encrypts its disks) unless they are in R2, and the database
   holds only the path. Replaced files are deleted at once; what that misses is
   deleted by `botdle-attachment-sweep` after an hour.
+- **Files in R2** (off by default, see "Files in R2") follow the same rules. Links lead
+  to the `api` function, which checks its own signature on them and decrypts.
 - Helper functions live in the `private` schema (not exposed by the Data API),
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
@@ -249,7 +252,7 @@ Still in the clear: who wrote when and in which channel, @mentions, names and
 topics of channels, names of bots, e-mail addresses (`auth.users`), names of
 attached files, emoji put on messages and by whom, channel briefs (also in `audit_log`), bots' duties, and who
 asked for and gave which approval (not what for, nor why). The files themselves
-are in Storage, not in a database dump. What a failed bot printed is no longer
+are in Storage, not in a database dump, and have an encryption of their own (next section). What a failed bot printed is no longer
 kept while encryption is on (`detail.message`, `last_error`); the bot's own
 computer logs it.
 
@@ -306,6 +309,26 @@ in the connectors, with a way to recover them; @mentions sent by the client;
 search on the device; and a decision about MCP bots and webhooks, which get
 their text from the server. Messages from before stay readable to the server
 unless a client encrypts them again.
+
+## Files in R2
+
+Off until a file key is in use. From then on the `api` and `mcp` functions encrypt
+every new file and put it in a private Cloudflare R2 bucket; files from before stay
+readable in Supabase Storage until they are moved. The design, the costs and the
+owner's steps are in [docs/files-r2.md](../docs/files-r2.md) (繁體中文).
+
+It is there for a stolen bucket: whoever has only R2 has only ciphertext, as the key
+is in this project's Vault. The server can still decrypt.
+
+| | |
+|---|---|
+| Secrets of the functions | `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+| Keys | `select * from private.file_key_new();`, save the copy from Vault, `select private.file_key_use('<key_id>');`. Also `file_key_status`, `file_key_stop`, `file_key_relink`, `file_key_drop`, as for messages |
+| Move files | `select private.files_move('r2');`, or `'supabase'` for the way back, `null` to stop; `select * from private.files_report();` |
+| A key or setting is missing | new files are refused (`files_key`, `files_off`), never stored in the clear |
+
+A moved file was read back, decrypted, and has the size and SHA-256 of the original.
+The original is not deleted.
 
 ## End-to-end encrypted channels
 
@@ -440,6 +463,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/t
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/files_r2.sql                    # rolled back; keys, rights, what a message may name
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_limits.sql              # rolled back
 bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
@@ -504,6 +528,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_files_r2.py            # encrypted files in R2, with MinIO in its place; needs Docker and Node, PSQL through the database container
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_plan_limits.py         # limits and invite codes over HTTP; switches both on while it runs, so run it alone; set PSQL to change the connection
@@ -512,6 +538,7 @@ python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to 
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 deno test --no-lock --allow-env supabase/functions/mcp/get_attachment_test.ts   # what get_attachment returns for an image, a text file and a PDF; no stack needed
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
+deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
 ```
 
 `tests/routine_wake.sql` is rolled back too, and nothing it does is sent, so it
