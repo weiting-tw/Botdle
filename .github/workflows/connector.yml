@@ -21,5 +21,6 @@ jobs:
           fetch-depth: 0 # test_version_bump.py compares with origin/main, test_channel_context.py runs an old connector
       - run: .github/run-tests.sh python3 connector/tests/test_*.py
         env:
+          JOBS: 2 # the runner has 4 processors
           EXPECT_FAIL: ${{ inputs.expect_fail }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
