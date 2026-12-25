@@ -59,6 +59,7 @@ project's migration history.
 | `20261225010200_bot_audience` | `agents.audience`: a bot listens to its owner only (the default) or to all members, decided by who started the conversation (`private.message_starts`); `hub_set_bot_audience`, the reason `bot_audience`, `audience` in the channel roster. Apply it before deploying the `api` function |
 | `20261225090000_channel_archive` | Channels can be archived (read-only for people, nothing for bots, can be undone) and deleted: `channels.archived_at`, `archived_by`, `is_default`; `hub_archive_channel` for a workspace owner or admin and the channel's own admins, `hub_delete_channel` only for a workspace owner or admin, each in `audit_log`; reason `channel_archived`. The default channel and the last one that is not archived stay. Signed-in people can no longer delete the row directly. Edits the functions that post, dispatch, read and upload in place. Apply it before deploying the `api` function and the web page; `mcp` has only a clearer message for an archived channel. See "Archived and deleted channels" |
 | `20261225200000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
+| `20261225210000_wake_block` | `private.wake_block`: may this message wake this bot, or the reason why not. The one place for these rules, asked by `private.messages_dispatch` and `hub_reassign_task`, which had a copy each; what they decide, log and say is the same. Replaces functions only |
 
 ## Functions kept in full
 
@@ -346,7 +347,9 @@ checking a connector token (hashed lookup in SQL) or an access token
 list is ignored) and dispatch one delivery event per woken connector, writing
 the status chain to `message_state_log`. Governance stops (hop limit, archived
 or paused channel, budget, bot not in channel, human-only bot, a sender that may not wake bots, a bot that does not listen to whoever started the conversation, no connector) are logged as Failed with
-the reason, never dropped silently.
+the reason, never dropped silently. The rules and their order are in
+`private.wake_block`, for a new message and for `hub_reassign_task`, which refuses with the
+reason instead: a new rule goes there, and its text in `hub_reassign_task`.
 
 ## Plans and invite codes
 
