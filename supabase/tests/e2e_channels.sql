@@ -303,6 +303,10 @@ begin
   checks := checks + 1; x := pg_temp.post(u2, ch, pg_temp.envelope(ch, u2)); if x <> 'ok 1' then failures := failures || format('the new one posts: %s', x); end if;
   checks := checks + 1; x := pg_temp.as_user(u2, format('select 1 from public.e2e_grants where channel_id = %L', ch)) || pg_temp.as_user(u2, format('select 1 from public.e2e_roster where channel_id = %L', ch)) || pg_temp.as_user(u3, format('select 1 from public.e2e_roster where channel_id = %L', ch));
     if x <> 'ok 2ok 1ok 0' then failures := failures || format('reads the rosters, and only the own lock: %s', x); end if;
+  -- the list of a member's channels (hub_set_member_channels) keeps a 🔒 one, and gives nobody one
+  if exists (select 1 from public.workspace_members where workspace_id = ws and user_id = u2 and role = 'member') then
+    checks := checks + 1; x := pg_temp.as_service(format('select public.hub_set_member_channels(%L, %L, %L, array[%L, %L]::uuid[])', u, ws, u2, gen, ch)); if x <> 'ok 1' or not exists (select 1 from public.channel_members where channel_id = ch and user_id = u2) then failures := failures || format('a member keeps the 🔒 channel: %s', x); end if;
+  else failures := failures || 'u2 is no plain member'::text; end if;
   r := jsonb_build_object('v', 1, 'grant', (select hash from public.e2e_grants where channel_id = ch and epoch = 1), 'to', u2, 'issuer', u, 'w', pg_temp.rnd(151), 's', pg_temp.rnd(86));
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_add_history(%L, 1, %L)', ch, r)) || pg_temp.as_user(u2, 'select 1 from public.e2e_history') || pg_temp.as_user(u, 'select 1 from public.e2e_history'); if x <> 'ok 1ok 1ok 0' then failures := failures || format('older keys for a person: %s', x); end if;
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_add_history(%L, 1, %L)', ch, r || jsonb_build_object('to', a))) || pg_temp.as_user(u2, format('select public.e2e_add_history(%L, 1, %L)', ch, r || jsonb_build_object('issuer', u2))) || pg_temp.as_user(u, format('select public.e2e_add_history(%L, 2, %L)', ch, r));
