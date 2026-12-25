@@ -19,7 +19,7 @@
 
 ## 改哪裡，跑哪些
 
-都在 repo 根目錄執行。每支測試檔也能單獨跑，先跑相關的那支，送 PR 前再跑整組。
+都在 repo 根目錄執行。先跑相關的那支（`python3 connector/tests/<檔名>`、`node web/tests/<檔名>`；用你改到的元素 id 或函式名在測試資料夾裡搜尋就找得到），送 PR 前再跑整組。標「要 Docker」的各自起獨立的環境，跑完會自己移除，不會連到正式的 hub。
 
 | 代號 | 指令 | 雲端 VM 約需 |
 |---|---|---|
@@ -30,19 +30,19 @@
 | 瀏覽器 | `node web/tests/browser.mjs` | 2 分 |
 | 加密 | `tests/e2e/run.sh` | 15 秒 |
 | 加密加資料庫 | 見下方 | 15 秒，要 Docker |
-| 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel` | 要 Docker |
-| 走一遍 | `.claude/skills/verify/verify.sh`（說明見該資料夾的 `SKILL.md`） | 第一次 2 分，之後 30 秒 |
+| 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel`（或 `drafts`、`switch`、`phone`、`bots`） | 2 分，要 Docker |
+| 走一遍 | `.claude/skills/verify/verify.sh`（說明見該資料夾的 `SKILL.md`） | 第一次 2 分，之後 30 秒，要 Docker。會留下截圖 |
 
 | 改了 | 跑 |
 |---|---|
-| `connector/botdle.py` | 連線程式、資料庫（有幾支會啟動它）、走一遍。**要調高檔案裡的 `VERSION`**，否則 `test_version_bump.py` 會失敗 |
+| `connector/botdle.py` | 連線程式、資料庫（有幾支會啟動它）、走一遍。**`VERSION` 要比 `main` 上的高**，否則 `test_version_bump.py` 會失敗 |
 | `connector/botdle_e2e.py`、`web/e2e/`、`docs/e2e-format.md` | 加密、加密加資料庫、連線程式 |
 | `supabase/migrations/`、`supabase/db-functions/` | 資料庫、加密加資料庫、走一遍 |
 | `supabase/functions/` | 函式、資料庫、走一遍 |
 | `web/` | 相關的 `web/tests/*.test.mjs`、瀏覽器、走一遍；送 PR 前跑整組網頁 |
 | `web/vendor/` | 先看 `web/vendor/README.md`，再跑 `node web/tests/vendor.test.mjs` 和瀏覽器 |
 
-動到使用者走得到的流程，再跑完整的「流程」。其他檔案（只改文件等）不用在本機跑測試。
+動到草稿、切換頻道、手機版面或多個 bot 的顯示，再跑「流程」；其餘的由 GitHub 跑。只改文件不用在本機跑測試。
 
 加密加資料庫（先跑過一次 `tests/e2e/run.sh`，它會準備 Python 套件）：
 
@@ -67,9 +67,9 @@ npx --yes supabase@3.8.0 stop --no-backup
 - 從最新的 `origin/main` 開分支。
 - PR 要 `ci-ok` 綠燈，而且接上最新的 `main`。自己不合併、不發佈、不動正式資料庫。
 - 已經上線的 migration 檔不能改內容，要改就新增一個，檔名要排在最後。
-- 畫面改動照 [docs/design-system.md](docs/design-system.md)，現況以 [design-system-gaps.md](docs/design-system-gaps.md) 為準。PR 附改前改後的截圖。
+- 畫面改動照 [docs/design-system.md](docs/design-system.md)，現況以 [design-system-gaps.md](docs/design-system-gaps.md) 為準。PR 附改前改後的截圖：圖放 `review/` 推一次，說明用該 commit 的 raw 網址引用，再用下一個 commit 把 `review/` 刪掉。
 - 使用者看得到的字，`web/locales/` 的中英文都要有。文字要短、白話。
-- commit 訊息寫「做了什麼、為什麼」，不提 AI 工具、審查者、階段編號。
+- commit 訊息寫「做了什麼、為什麼」，不提 AI 工具、審查者、階段編號，也不加工具的署名行。
 - repo 是公開的：不寫金鑰、個資，也不寫還沒修好的安全問題。
 - 測試不可以用加長等待、重試或跳過來帶過，要找出原因。
 - 要證明測試抓得到錯，不要開一個帶著錯的 PR，做法見 [README 的 Tests](README.md#tests)。
