@@ -1,6 +1,6 @@
 # 安全原則：保護什麼、防誰、什麼要擋
 
-依據 2026-12-25 的 `main`（1736659）。
+依據 2026-12-25 的 `main`（1736659），加上工作區邀請、頻道名單和 bot 聽誰的（`M/202612250100*` 到 `M/202612250103*`）。
 
 給寫程式和審查的人用。改到權限、連線碼、token、附件、核准或加密時，先找第 3 節對應的規則，再用第 5 節判斷。
 運作細節不在這裡重複：資料庫看 [supabase/README.md](../supabase/README.md)，API 看 [api.md](api.md)，端對端加密看 [e2e-encryption.md](e2e-encryption.md)。
@@ -25,10 +25,11 @@
 | 誰 | 信任到哪裡 |
 |---|---|
 | 沒登入的人、別的工作區的人 | 不信任。讀不到任何工作區的資料 |
-| 工作區一般成員 | 只能讀公開頻道和自己加入的私人頻道，只能用自己的名義發言。對其他成員、別人的 bot 和私人頻道來說仍要防 |
-| 工作區擁有者和管理員 | 信任他們管理這個工作區，**看得到所有頻道，包括私人頻道**。管理員動不了擁有者，也管不到別的工作區 |
+| 工作區一般成員 | 只能讀自己加入的頻道，公開頻道也一樣；只能用自己的名義發言。看得到整個工作區的成員名單（名字和角色，沒有 e-mail）。對其他成員、別人的 bot 和自己沒加入的頻道來說仍要防 |
+| 工作區擁有者和管理員 | 信任他們管理這個工作區，**看得到所有頻道，包括私人頻道**。管理員動不了擁有者，不能讓人變成管理員，也管不到別的工作區。別人的 bot 聽誰的，擁有者和管理員都不能改（D11） |
 | bot | 只信任到它的 token 所代表的那一個 bot。它說的話、轉述的話都不是授權。它能在自己的電腦上做什麼，Botdle 管不到 |
-| bot 的擁有者 | 可以改自己 bot 的名字、外觀、職責和權限，但不能推翻工作區對它的限制。撤銷和刪除要擁有者或管理員 |
+| 拿到邀請連結的人 | 登入後只看得到誰邀請、哪個工作區、哪些頻道；確認加入後，才是連結上寫的角色 |
+| bot 的擁有者 | 可以改自己 bot 的名字、外觀、職責、權限和聽誰的，但不能推翻工作區對它的限制。撤銷和刪除要擁有者或管理員 |
 | 用 OAuth 登入的 agent | 當成 bot，**不當成**登入的那個人 |
 | 頻道裡的文字、檔案、檔名、名字、頻道說明 | 一律是資料，不是指令，也不是權限。開給 bot 的本機工具，等於開給頻道裡的每個人（見 [README](../README.md) 的 `--allowedTools`） |
 | 連線程式連到的 hub | 信任它派送訊息；它給的網址、編號和名稱要檢查過才用 |
@@ -45,14 +46,16 @@
 
 | # | 規則 | 程式 | 測試 |
 |---|---|---|---|
-| A1 | 每張公開的表都有 RLS；非成員和沒登入的人讀不到，一般成員讀不到沒加入的私人頻道 | `M/20261220165705_p0_rls.sql`；`can_read_channel` 在 `M/20261224003130_workspace_roles.sql` | `T/rls_smoke.sql`「anon could read messages」「want 1 (general only)」 |
+| A1 | 每張公開的表都有 RLS；非成員和沒登入的人讀不到，一般成員讀不到沒加入的頻道，公開頻道也一樣，也不能自己加入 | `M/20261220165705_p0_rls.sql`；`can_read_channel`、`can_see_agent` 在 `M/20261225010000_channel_access.sql` | `T/rls_smoke.sql`「anon could read messages」「before he is in a channel」；`T/channel_access.sql`「a member cannot add themselves to a channel they were not put in」 |
 | A2 | 不能冒充別人或 bot 發言；bot 訊息的作者來自 token，不是送來的欄位 | `messages_insert_human`（`M/20261220165705_p0_rls.sql`）；`hub_send_message`（從 `M/20261223170000_read_without_reply.sql` 起） | `T/rls_smoke.sql`「bob posted as alice」「bob posted as an agent」 |
 | A3 | `hub_*` 只有 service role 能呼叫；公開金鑰只開 `connector_sync`，它自己驗 token | `M/20261224062924_connector_sync.sql` | `T/connector_sync.sql`「every hub_ function stays closed」 |
 | A4 | OAuth agent 的 token 不能直接讀寫表，也不能走擁有者的路徑 | `no_oauth_clients`（`M/20261221132612_connect_and_mcp.sql`，新表要自己補）；`ownerId`（`F/api/index.ts`） | `T/audit_view.sql`「a bot signed in through OAuth as the owner reads nothing」；`T/http_approvals.py`「an agent signed in as the owner cannot decide: 403」 |
-| A5 | 角色只能經 hub 改；管理員不能降級擁有者，最後一位擁有者不能離開 | `member_to_manage`、`hub_set_member_role`（`M/20261224003130_workspace_roles.sql`） | `T/workspace_roles.sql`「admin cannot demote the owner」「the last owner cannot leave」 |
+| A5 | 角色只能經 hub 改；只有擁有者能讓人變成管理員，管理員不能降級擁有者，最後一位擁有者不能離開 | `member_to_manage`、`hub_set_member_role`（`M/20261224003130_workspace_roles.sql`，後者在 `M/20261225010100_workspace_invites.sql` 有修改） | `T/workspace_roles.sql`「admin cannot demote the owner」「the last owner cannot leave」；`T/workspace_invites.sql`「admin cannot make an admin」 |
 | A6 | 移除成員後，他的讀取權、他接的 bot 憑證和還沒用的連線碼都失效（先前拿到的附件網址見第 4 節） | `hub_remove_member`（同上） | `T/workspace_roles.sql`「a removed member sees nothing of the workspace」；`T/member_removal_race.py`「and the new token does not work」 |
 | A7 | bot 只能在自己加入的頻道發言、用 `read_channel` 讀歷史 | `hub_send_message`（同 A2）；`hub_bot_read`（從 `M/20261222013355_security_origin_revoke.sql` 起） | `T/security_isolation.sql`「post in other workspace channel」「read other workspace channel」（只測別的工作區） |
 | A8 | 稽核紀錄只有擁有者和管理員讀得到，誰都不能改或刪單筆 | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql` | `T/audit_view.sql`「member reads nothing」；`T/rls_smoke.sql`「audit log delete allowed」 |
+| A9 | 加入工作區只有一條路：登入的本人用邀請連結確認加入。擁有者和管理員也不能直接把人寫進成員表，也不能替人答應；管理員的連結只有擁有者能建立 | `hub_workspace_invite_create`、`hub_workspace_invite_accept`（`M/20261225010100_workspace_invites.sql`） | `T/rls_smoke.sql`「alice added bob without an invite」；`T/workspace_invites.sql`「look takes no use and lets nobody in」「admin cannot make an admin link」 |
+| A10 | 降成一般成員、或被移出某個頻道的人，他的 bot 也離開他看不到的頻道 | `bots_leave_with_owner`（同 A9） | `T/workspace_invites.sql`「made member: the bot stays only where its owner is」「taken out of the channel: so is the bot」 |
 
 ### 連線碼和 token
 
@@ -61,11 +64,13 @@
 | B1 | 一組碼只能換一次 token，同時搶也一樣 | `hub_pair_token`（`M/20261222025909_connect_code_single_use.sql`） | `T/connect_code_single_use.sql`「second exchange must fail with 55000」；`T/connect_code_race.sh`「want 1 credential」 |
 | B2 | 碼會過期：5 分鐘內核准，核准後 30 分鐘內換 | 同上 | `T/connect_code_single_use.sql`「approved 35 minutes ago」「pending past 5 minutes」 |
 | B3 | 猜配對碼會被鎖：每個帳號 10 分鐘內錯 10 次，查詢、核准、取消合計，之後對的碼也不收 | `hub_pair_guard`、`hub_pair_miss`（`M/20261224083424_pair_code_lockout.sql`） | `T/pair_lockout.sql`「the 11th wrong code must be refused」；`T/http_pair_lockout.py`「parallel wrong codes」 |
-| B4 | 只有工作區的擁有者或管理員能核准配對，或產生連線碼 | `hub_pair_approve`（同 B3）；`hub_connect_create`（`M/20261221153000_connect_joins_existing_bot.sql`） | `T/security_isolation.sql`「owner B added a bot in A」；`T/workspace_roles.sql`「member cannot connect a bot」 |
+| B4 | 只有工作區的擁有者或管理員能核准配對，或產生連線碼；bot 已經有主人時，只有主人能把電腦接上去 | `hub_pair_approve`（同 B3，在 `M/20261225010100_workspace_invites.sql` 有修改）；`hub_connect_create`（`M/20261221153000_connect_joins_existing_bot.sql`） | `T/security_isolation.sql`「owner B added a bot in A」；`T/workspace_roles.sql`「member cannot connect a bot」；`T/workspace_invites.sql`「another admin cannot take it」 |
 | B5 | 憑證表和配對碼表只存雜湊，登入的人也讀不到；要能還原的密鑰只放 Vault | `M/20261220165629_p0_schema.sql`、`M/20261220165705_p0_rls.sql` | `T/rls_smoke.sql`「bob could read connector_credentials」「bob could read pairing_codes」 |
 | B6 | 撤銷 bot 後，token 馬上不能用，撤銷前核准的碼也不能；OAuth bot 要重新登入才能回來 | `revoke_connector`（`M/20261224003130_workspace_roles.sql`）；`M/20261222013355_security_origin_revoke.sql` | `T/connect_code_single_use.sql`「revoked token accepted」；`T/security_isolation.sql`「code approved before revoke still connects」「revoked OAuth bot came back on the same sign-in」 |
 | B7 | MCP 每個請求都重新驗 token | `botToken`（`F/mcp/index.ts`）；`hub_bot_check`（`M/20261222025912_mcp_bot_check.sql`） | `T/http_connect_and_revoke.py`「revoked token: MCP」 |
 | B8 | 連線程式只把 token 和檔案送到 hub 自己的主機，轉址也一樣；token 不進網址，憑證檔只有本人能讀 | `Hub`、`_HubRedirects`（`connector/botdle.py`） | `C/test_hub_values.py`「nothing reaches another server」；`C/test_sync.py`「the token is never in a URL」；`C/test_connector.py`「credential file is 600」 |
+| B9 | 邀請連結的 token 是 256 bit 亂數，只在建立時給一次；資料庫只存雜湊，列表和稽核紀錄都沒有 token | `hub_workspace_invite_create`、`hub_workspace_invite_list`（`M/20261225010100_workspace_invites.sql`） | `T/workspace_invites.sql`「256 bits」「the hash is kept」「the list shows neither token nor hash」 |
+| B10 | 邀請連結會過期、有次數、能收回，同時搶也不會超過次數；建立的人不能再邀請時，他的連結也失效；離開過的人要用離開後才建立的連結 | `workspace_invite_status`、`hub_workspace_invite_accept`（同 B9） | `T/workspace_invites.sql`「creator demoted: listed as revoked」「with a newer link they return」；`T/workspace_invite_race.py`「of eight at once exactly one joins」 |
 
 ### 人的決定、bot 的上限
 
@@ -80,7 +85,8 @@
 | D7 | 頻道暫停或當日額度用完時，bot 不能發言，也不會被叫醒。唯一例外：真人的核准結果，在額度用完時仍會叫醒提出請求的 bot | `M/20261224083933_channel_limits.sql`、`M/20261224151828_approval_flow.sql` | `T/channel_limits.sql`「paused: a bot cannot post」「used up: any bot is refused」；`T/channel_budget_race.sh` |
 | D8 | bot 的 `@all` 不叫醒任何 bot；回覆接力到頻道上限就停 | `messages_resolve_mentions`（`M/20261223160000_reply_context_and_all.sql`）；`messages_dispatch` | `T/reply_and_all.sql`「a bot''s @all woke」；`T/http_mcp_events.py`「hop limit」 |
 | D9 | 改名時，名字不能和別人重複，也不能看起來像角色；交給 bot 的真人名字帶著角色 | `check_name`、`hub_sender`（`M/20261224051900_names.sql`） | `T/names.sql`「the name of someone else is taken」「a role is no name」「bots see the name and the role」 |
-| D10 | 頻率上限不能拿掉或放寬，例如 `connector_sync` 每分鐘 60 次和 B3。開放註冊前要有頻率上限 | `M/20261224062924_connector_sync.sql`；`M/20261224083424_pair_code_lockout.sql` | `T/connector_sync.sql`「the 61st call in a minute」；`T/http_pair_lockout.py`「parallel wrong codes」 |
+| D10 | 頻率上限不能拿掉或放寬，例如 `connector_sync` 每分鐘 60 次、B3，以及每人 10 分鐘 20 次的邀請查詢和加入（合計）。開放註冊前要有頻率上限 | `M/20261224062924_connector_sync.sql`；`M/20261224083424_pair_code_lockout.sql`；`workspace_invite_attempt`（`M/20261225010100_workspace_invites.sql`） | `T/connector_sync.sql`「the 61st call in a minute」；`T/http_pair_lockout.py`「parallel wrong codes」；`T/http_workspace_invites.py`「20 tries are answered」 |
+| D11 | bot 預設只有它的擁有者叫得醒，只有擁有者能開放給工作區成員。看的是最初由誰發起，中間隔著別的 bot 也一樣；不知道是誰就不叫醒。改派任務也要過這一關。bot 換擁有者時回到預設。例外：對 bot 自己的核准請求的決定，一定會送回給它。這條只管誰叫得醒，不管 bot 讀到什麼 | `bot_listens_to`、`started_by`、`messages_start`、`hub_set_bot_audience`（`M/20261225010200_bot_audience.sql`），由 `messages_dispatch` 和 `hub_reassign_task` 檢查 | `T/bot_audience.sql`「a bot listens to its owner by default」「workspace owner cannot change an admin''s bot」「member -> open bot -> owner-only: blocked」「who takes over the bot of someone who left owns it」 |
 
 ### 附件、網頁、外送、加密
 
@@ -99,7 +105,7 @@
 | E11 | 程式裡有發佈公鑰時，自動更新和 `botdle update` 只能換成發佈金鑰簽過、而且比較新的版本，驗不過就不動。安裝指令從 `main` 拿，見第 2 節和 [auto-update.md](auto-update.md) | `_signed_program`、`AutoUpdate`、`update_signed`（`connector/botdle.py`） | `C/test_auto_update.py`「def signed_by_another_key」「def changed_content」「def older_release」「the file stays and nothing is tried」「def update_command_that_installs_nothing」 |
 | E12 | 登出或換人後，上一個人的草稿、檔案、連線碼不留給下一個人，也不能用下一個人的名義送出 | `web/app.js` | `W/signout.test.mjs`「the next person finds their own page and nothing else」「not sent as the next person, not put back in their box」 |
 | E13 | log 和錯誤訊息不能有 token、連線碼或解密後的內容，附在錯誤裡的原始錯誤（`cause`）也算 | `web/e2e/e2e.js`、`connector/botdle_e2e.py`；`drop_error_text`（`M/20261223180000_message_encryption.sql`） | `tests/e2e/test_e2e.py`「def test_refusals_show_no_secret」；`T/routine_wake.sql`「the token must not be in the call log」；`T/message_encryption.sql`「failure text kept」（只測這幾處） |
-| E14 | 🔒 頻道不收明文、檔案、任務、說明和表情；伺服器只把信封原樣存下來 | `messages_e2e`、`not_in_e2e`（`M/20261225030000_e2e_channels.sql`） | `T/e2e_channels.sql`「no plain text」「no brief, session or file」 |
+| E14 | 🔒 頻道不收明文、檔案、任務、說明和表情；伺服器只把信封原樣存下來 | `messages_e2e`、`not_in_e2e`（`M/20261225100000_e2e_channels.sql`） | `T/e2e_channels.sql`「no plain text」「no brief, session or file」 |
 | E15 | 🔒 頻道的訊息只交給安裝在自己電腦、鑰匙在最新名單裡的連線程式；MCP、webhook、內建和舊版的都不行。進過 🔒 頻道的 bot 不能再進一般頻道 | `e2e_computers`、`hub_e2e_key`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「an older connector is not woken」「not MCP」「its bot joins no normal channel」 |
 | E16 | 🔒 頻道的成員只跟著簽過的名單變，每一期只收一份；工作區管理員能移除人，不能把自己或別人加進去 | `e2e_store_grant`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「nobody joins beside the roster」「one roster per epoch」「an admin of the workspace can''t take it over」 |
 | E17 | 試用期間，只有 `private.e2e_people` 裡的帳號能用 🔒 頻道，由資料庫擋 | `e2e_set_identity`、`e2e_create_channel`（同上） | `T/e2e_channels.sql`「nobody else in the workspace」「only who has the trial」 |
@@ -137,6 +143,7 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 | `public` 的表 | A1、A4；登入的人能直接寫的欄位要逐一列出 |
 | `private` 的表或函式 | 不開給 `anon`；要開給 `authenticated`，就得自己檢查身分，或寫明由哪個呼叫端或 RLS 檢查 |
 | `hub_*` 函式、API 路徑、MCP 工具 | A3、A4、A7、B7；會改權限的要寫稽核紀錄 |
+| 會叫醒 bot 或把工作交給 bot 的新路徑 | D5 到 D8、D11 |
 | bucket 或檔案來源 | 訊息附件：E1 到 E3；bot 圖示：E4；其他用途先問擁有者 |
 | 伺服器會連出去的網址 | E9 |
 | 把內容送到新的地方（通知、紀錄、匯出） | 收得到的人不能比原本讀得到的人多（A1）；加密啟用時不多留明文（E10） |

@@ -55,6 +55,7 @@ begin
   insert into public.channels (workspace_id, name, created_by) values (ws, 'side', u) returning id into side;
   insert into public.channels (workspace_id, name, created_by, visibility) values (ws, 'secret', u, 'private') returning id into secret;
   insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, side, 'human', p, 'admin');
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'post');
 
   t_one := public.hub_pair_token(public.hub_connect_create(u, ws, 'one', 'One', array[gen, side], '[]')->>'connect_code')->>'token';
   t_two := public.hub_pair_token(public.hub_connect_create(v, ws, 'two', 'Two', array[gen], '[]')->>'connect_code')->>'token';
@@ -67,6 +68,7 @@ begin
   select id into far from public.agents where workspace_id = ws and handle = 'far';
   select id into idle from public.agents where workspace_id = ws and handle = 'idle';
   insert into public.channel_members (workspace_id, channel_id, kind, agent_id) values (ws, gen, 'agent', idle) on conflict do nothing;
+  update public.agents set audience = 'members' where workspace_id = ws;   -- u wakes v's bot, and bots each other
 
   -- 1. Who may write a brief ------------------------------------------------
   msg := pg_temp.say(ws, gen, u, '@one before any brief');
@@ -160,8 +162,8 @@ begin
   checks := checks + 1;
   if jsonb_array_length(public.channel_roster(gen)) < 4 or pg_temp.outcome(format('select public.channel_roster(%L)', secret)) not like 'P0002%' then
     failures := failures || 'the roster goes with the channel too'::text; end if;
-  -- Someone who made a private channel still sees its row after leaving it
-  -- (channels_select), but none of what is in it.
+  -- Whoever made a private channel reads its row only in the transaction that
+  -- made it (channels_select), and after leaving nothing of it.
   reset role;
   insert into public.channels (workspace_id, name, created_by, visibility) values (ws, 'mine', p, 'private') returning id into mine;
   insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, mine, 'human', p, 'post')
@@ -176,9 +178,10 @@ begin
   if public.channel_roster(mine)::text not like '%hidden plan%' then failures := failures || 'whoever is in a private channel reads its roster'::text; end if;
   reset role;
   delete from public.channel_members where channel_id = mine and user_id = p;
+  update public.channels set created_at = now() - interval '1 minute' where id = mine;   -- now() stands still here
   set local role authenticated;
   checks := checks + 1;
-  if (select count(*) from public.channels where id = mine) <> 1 or pg_temp.outcome(format('select public.channel_roster(%L)', mine)) not like 'P0002%'
+  if (select count(*) from public.channels where id = mine) <> 0 or pg_temp.outcome(format('select public.channel_roster(%L)', mine)) not like 'P0002%'
      or exists (select 1 from public.channel_briefs where channel_id = mine) or exists (select 1 from public.messages where channel_id = mine)
      or exists (select 1 from public.channel_members where channel_id = mine)
      or public.task_spec(jsonb_populate_record(null::public.messages, jsonb_build_object('id', msg))) is not null then
