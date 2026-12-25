@@ -55,7 +55,8 @@ project's migration history.
 | `20261225010000_channel_access` | A member sees a channel only when they are in it, public ones too (members are first added to the public channels they could read); the bot roster, connections, pictures and permissions follow (`private.can_see_agent`) |
 | `20261225010100_workspace_invites` | Links to join someone else's workspace (`hub_workspace_invite_create`, `_list`, `_revoke`, `_look`, `_accept`), `hub_set_member_channels`, `hub_own_workspace`. Members are added through a link only; only an owner makes admins; only a bot's owner connects to it again (`bot_taken`). Apply it before deploying the `api` function |
 | `20261225010200_bot_audience` | `agents.audience`: a bot listens to its owner only (the default) or to all members, decided by who started the conversation (`private.message_starts`); `hub_set_bot_audience`, the reason `bot_audience`, `audience` in the channel roster. Apply it before deploying the `api` function |
-| `20261225090000_channel_archive` | Channels can be archived (read-only for people, nothing for bots, can be undone) and deleted: `channels.archived_at`, `archived_by`, `is_default`; `hub_archive_channel`, `hub_delete_channel` for a workspace owner or admin and the channel's own admins, each in `audit_log`; reason `channel_archived`. The default channel and the last one that is not archived stay. Signed-in people can no longer delete the row directly. Edits the functions that post, dispatch, read and upload in place. Apply it before deploying the `api` function and the web page; `mcp` has only a clearer message for an archived channel. See "Archived and deleted channels" |
+| `20261225090000_channel_archive` | Channels can be archived (read-only for people, nothing for bots, can be undone) and deleted: `channels.archived_at`, `archived_by`, `is_default`; `hub_archive_channel`, `hub_delete_channel` for a workspace owner or admin and the channel's own admins (deleting: see `20261225130000_channel_delete_admins`), each in `audit_log`; reason `channel_archived`. The default channel and the last one that is not archived stay. Signed-in people can no longer delete the row directly. Edits the functions that post, dispatch, read and upload in place. Apply it before deploying the `api` function and the web page; `mcp` has only a clearer message for an archived channel. See "Archived and deleted channels" |
+| `20261225130000_channel_delete_admins` | `hub_delete_channel` only for a workspace owner or admin, no longer for the channel's own admins, such as the member who made it. Archiving and restoring stay as they were |
 
 ## Functions kept in full
 
@@ -164,9 +165,10 @@ keys (the keys themselves are in Vault).
   Roles change and members leave only through `hub_set_member_role` and
   `hub_remove_member`, which write the audit log. Members are added only by
   accepting an invite link (`hub_workspace_invite_accept`).
-- **Archived and deleted channels.** `hub_archive_channel` and
-  `hub_delete_channel` take who manages the channel: a workspace owner or admin,
-  or a member with `admin` in the channel, which its creator has. To someone who
+- **Archived and deleted channels.** `hub_archive_channel` takes who manages the
+  channel: a workspace owner or admin, or a member with `admin` in the channel,
+  which its creator has. `hub_delete_channel` takes only a workspace owner or
+  admin, as it removes everyone's messages. To someone who
   can't read it there is no such channel. An archived channel is read as before,
   and written by nobody: `private.can_post_channel` and
   `private.person_in_channel` say no for people, `private.channel_closed` for

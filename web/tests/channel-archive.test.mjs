@@ -30,7 +30,8 @@ const start = () => ({
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS, created_by: ME }, { id: "a2", handle: "finch", display_name: "Finch", workspace_id: WS, created_by: ME }],
   connectors: [{ id: "k1", agent_id: "a1", status: "connected", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(9000), last_heartbeat_at: iso(), last_poll_at: iso() }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member", display_name: "小安" }, { workspace_id: WS, user_id: PAL, role: "admin", display_name: "阿哲" }],
-  channel_members: ["c-dev", "c-home", "c-trip"].map((c) => ({ id: `m-${c}`, kind: "agent", agent_id: "a1", channel_id: c, permission: "post" })),
+  channel_members: ["c-dev", "c-home", "c-trip"].map((c) => ({ id: `m-${c}`, kind: "agent", agent_id: "a1", channel_id: c, permission: "post" }))
+    .concat({ id: "m-me", workspace_id: WS, kind: "human", user_id: ME, channel_id: "c-mine", permission: "admin" }, { id: "m-boss", workspace_id: WS, kind: "human", user_id: BOSS, channel_id: "c-dev", permission: "admin" }),
   channel_briefs: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [{ channel_id: "c-trip", message_id: "t1", emoji: "👍", user_id: PAL, agent_id: null }], audit_log: [], bot_permission_blocks: [],
   approvals: [{ id: "ap1", request_message_id: "t2", action_summary: "訂車票", payload: {}, status: "pending", approver_ids: [ME], expires_at: null }],
   messages: [said("d1", "c-dev"), said("h1", "c-home"), said("t1", "c-trip"), said("t2", "c-trip", { type: "approval_request" })],
@@ -105,6 +106,8 @@ const toast = () => $("toast").hidden ? "" : $("toast").textContent, title = () 
 const listed = () => [...$("channels").children].map((x) => x.dataset.id).join();
 const PAUSE = "bot 先不回應，頻道和訊息都還在，隨時可以恢復。", ARCHIVE = "從列表收起來，bot 停止回應，訊息保留，可以還原。", DELETE = "頻道和所有訊息都會消失，無法復原。";
 
+const old = (id, by = PAL, ago = 7200) => (t) => Object.assign(t.channels.find((c) => c.id === id), { archived_at: iso(ago), archived_by: by });
+
 // ---- who is offered what ----
 await again("member");
 await more("c-dev");
@@ -115,7 +118,18 @@ $("channel-sheet").close(); await more("c-mine");
 check("who made it may archive it, not delete or pause it", items() === "settings,archive", items());
 await pick("settings");
 check("the same in the settings", offered() === "channel-archive" && !$("channel-options").querySelector(".help"), offered());
-$("channel-sheet").close(); await more("c-home");
+$("channel-sheet").close();
+const mine = (more) => (t) => Object.assign(t.channel_members.find((m) => m.id === "m-me"), more);
+await again("member", "c-home", mine({ permission: "post" }));
+await more("c-mine");
+check("who made it, left it and came back as a plain member gets neither", items() === "settings", items());
+await again("member", "c-home", (t) => { mine({ permission: "post" })(t); old("c-mine")(t); });
+$("archived-open").click(); await wait(10);
+check("nor can they restore it", $("archived-list").children.length === 1 && $("archived-list").querySelectorAll("button").length === 1);
+await again("member", "c-home", mine({ channel_id: "c-trip" }));
+await more("c-trip");
+check("an admin of the channel who did not make it may archive it, not delete it", items() === "settings,archive", items());
+await again("member"); await more("c-home");
 check("a member is told nothing about the default channel", items() === "settings", items());
 await again("admin");
 await more("c-dev");
@@ -191,7 +205,6 @@ await more("c-dev"); await pick("archive"); $("ask-yes").click(); await wait(200
 check("a refusal is said, and nothing moves", title() === "# dev" && li("c-dev") && $("archived-open").hidden && toast().includes("最後一個使用中的頻道"), toast());
 
 // ---- the archived ones ----
-const old = (id, by = PAL, ago = 7200) => (t) => Object.assign(t.channels.find((c) => c.id === id), { archived_at: iso(ago), archived_by: by });
 const both = (t) => { old("c-dev", PAL, 7200)(t); old("c-mine", null, 86400 * 3)(t); };
 const openArchived = async () => { $("archived-open").click(); await wait(10); };
 await again("member", "c-home", both);
