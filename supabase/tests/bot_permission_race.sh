@@ -37,8 +37,9 @@ cleanup() {
 trap cleanup EXIT
 
 # second <name> <sql>: runs it while the first session holds its lock; prints how it waited.
-second() { { echo "set application_name = '$1';"; echo "$2"; } | q > "$tmp/$1" 2>&1 & s=$!; sleep 1
-  waiting=$(q -c "select wait_event_type from pg_stat_activity where application_name = '$1' and state = 'active'"); }
+second() { { echo "set application_name = '$1';"; echo "$2"; } | q > "$tmp/$1" 2>&1 & s=$!; waiting=
+  while [ "$waiting" != "Lock" ] && kill -0 $a 2>/dev/null; do # it may take a while to get there on a slow machine
+    waiting=$(q -c "select wait_event_type from pg_stat_activity where application_name = '$1' and state = 'active'"); done; }
 
 q >/dev/null <<SQL &
 begin;
