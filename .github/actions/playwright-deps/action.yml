@@ -29,7 +29,10 @@ runs:
         fi
         for i in 1 2 3; do
           if sudo env "PATH=$PATH" timeout -k 10 120 npx playwright install-deps ${{ inputs.engine }}; then
-            mkdir -p ~/playwright-debs && cp /var/cache/apt/archives/*.deb ~/playwright-debs/
+            if compgen -G '/var/cache/apt/archives/*.deb' > /dev/null; then # none when the runner has them all already
+              mkdir -p ~/playwright-debs && cp /var/cache/apt/archives/*.deb ~/playwright-debs/
+              echo save=true >> "$GITHUB_OUTPUT"
+            fi
             exit
           fi
           # A slow mirror is no error to apt, so it stays with the first of the list, Azure's. Trying again without
@@ -37,7 +40,7 @@ runs:
           sudo sed -i /azure/d /etc/apt/apt-mirrors.txt
         done
         exit 1
-    - if: steps.debs.outputs.cache-hit != 'true'
+    - if: steps.debs.outputs.cache-hit != 'true' && steps.install.outputs.save == 'true'
       uses: actions/cache/save@v6
       with:
         path: ~/playwright-debs
