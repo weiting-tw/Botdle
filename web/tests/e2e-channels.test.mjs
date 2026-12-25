@@ -237,6 +237,14 @@ const { openAdd } = { openAdd: () => $("add-open").click() }; openAdd(); await w
 check("connecting a bot offers only normal channels", !$("connect-channels").textContent.includes("plans"), $("connect-channels").textContent);
 $("add-sheet").close?.(); await read(true);
 
+// --- archived: it is in another list then, and still a 🔒 one
+const known = w.localStorage.getItem("botdle.e2e"); T.channels[1].archived_at = new Date().toISOString(); await read(true); w.localStorage.removeItem("botdle.e2e"); await wait(50);
+check("an archived 🔒 channel can be read, says nothing more, and keeps its lock", S.archived.some((c) => c.id === ROOM) && $("composer").hidden && !$("archived-note").hidden && !!$("channel-title").querySelector(".i-lock") && screen().includes(SECRET) && !button("分享", $("messages")), screen().slice(-200));
+wire.length = 0; $("body").value = "too late"; submit($("composer")); await wait(200);
+check("and nothing is sent there", !sentHere().length); $("body").value = "";
+w.localStorage.setItem("botdle.e2e", known); delete T.channels[1].archived_at; await read(true);
+check("restored: one can write again", !$("composer").hidden && $("archived-note").hidden);
+
 // --- a person, who may read back
 $("channel-gear").click(); await wait(200); await press("加人或 bot", $("channel-bots")); await until(() => $("e2e-body").textContent.includes("Ann"));
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Ann")).querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);

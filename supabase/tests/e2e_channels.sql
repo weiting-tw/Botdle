@@ -303,6 +303,10 @@ begin
   checks := checks + 1; x := pg_temp.post(u2, ch, pg_temp.envelope(ch, u2)); if x <> 'ok 1' then failures := failures || format('the new one posts: %s', x); end if;
   checks := checks + 1; x := pg_temp.as_user(u2, format('select 1 from public.e2e_grants where channel_id = %L', ch)) || pg_temp.as_user(u2, format('select 1 from public.e2e_roster where channel_id = %L', ch)) || pg_temp.as_user(u3, format('select 1 from public.e2e_roster where channel_id = %L', ch));
     if x <> 'ok 2ok 1ok 0' then failures := failures || format('reads the rosters, and only the own lock: %s', x); end if;
+  -- the list of a member's channels (hub_set_member_channels) keeps a 🔒 one, and gives nobody one
+  if exists (select 1 from public.workspace_members where workspace_id = ws and user_id = u2 and role = 'member') then
+    checks := checks + 1; x := pg_temp.as_service(format('select public.hub_set_member_channels(%L, %L, %L, array[%L, %L]::uuid[])', u, ws, u2, gen, ch)); if x <> 'ok 1' or not exists (select 1 from public.channel_members where channel_id = ch and user_id = u2) then failures := failures || format('a member keeps the 🔒 channel: %s', x); end if;
+  else failures := failures || 'u2 is no plain member'::text; end if;
   r := jsonb_build_object('v', 1, 'grant', (select hash from public.e2e_grants where channel_id = ch and epoch = 1), 'to', u2, 'issuer', u, 'w', pg_temp.rnd(151), 's', pg_temp.rnd(86));
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_add_history(%L, 1, %L)', ch, r)) || pg_temp.as_user(u2, 'select 1 from public.e2e_history') || pg_temp.as_user(u, 'select 1 from public.e2e_history'); if x <> 'ok 1ok 1ok 0' then failures := failures || format('older keys for a person: %s', x); end if;
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_add_history(%L, 1, %L)', ch, r || jsonb_build_object('to', a))) || pg_temp.as_user(u2, format('select public.e2e_add_history(%L, 1, %L)', ch, r || jsonb_build_object('issuer', u2))) || pg_temp.as_user(u, format('select public.e2e_add_history(%L, 2, %L)', ch, r));
@@ -329,6 +333,13 @@ begin
   delete from private.e2e_people where user_id = u3;
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_grant(%L, %L)', ch, pg_temp.roster(ch, 4, u, array[u, u3]))) || pg_temp.as_user(u3, format('select public.e2e_create_channel(%L, %L, ''mine'', %L)', ws, ch2, pg_temp.roster(ch2, 1, u3, array[u3]))); if x <> '55000 e2e_member42501 e2e_off' then failures := failures || format('no new roster with them, no new channel: %s', x); end if;
 
+  -- archived: nothing more is said in it, and it comes back as it was
+  insert into private.e2e_people (user_id) values (u3) on conflict do nothing;
+  perform public.hub_archive_channel(u, ch, true);
+  checks := checks + 1; x := pg_temp.post(u, ch, pg_temp.envelope(ch, u)); if x !~ 'channel_archived|new row' then failures := failures || format('nothing is said in an archived one: %s', x); end if;
+  perform public.hub_archive_channel(u, ch, false);
+  checks := checks + 1; x := pg_temp.post(u, ch, pg_temp.envelope(ch, u)); if x <> 'ok 1' then failures := failures || format('back again, under the same key: %s', x); end if;
+
   -- 10. Every new table and function
   checks := checks + 1; select count(*) into n from pg_class k join pg_namespace s on s.oid = k.relnamespace where s.nspname = 'public' and k.relname like 'e2e\_%' and k.relkind = 'r' and k.relrowsecurity
       and exists (select 1 from pg_policy p where p.polrelid = k.oid and p.polname = 'no_oauth_clients' and not p.polpermissive)
@@ -337,6 +348,11 @@ begin
   checks := checks + 1; if exists (select 1 from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname in ('public', 'private') and p.proname ~ 'e2e'
       and (has_function_privilege('anon', p.oid, 'execute') or p.proname like 'hub\_%' and has_function_privilege('authenticated', p.oid, 'execute') or not coalesce(p.proconfig, '{}') @> array['search_path=""']))
     then failures := failures || format('functions closed: %s', (select string_agg(p.oid::regprocedure::text, ', ') from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname in ('public', 'private') and p.proname ~ 'e2e' and (has_function_privilege('anon', p.oid, 'execute') or not coalesce(p.proconfig, '{}') @> array['search_path=""']))); end if;
+
+  -- 11. Deleted: with its messages, rosters and locks
+  perform public.hub_delete_channel(u, ch, (select name from public.channels where id = ch));
+  checks := checks + 1; select (select count(*) from public.messages where channel_id = ch) + (select count(*) from public.e2e_channels where channel_id = ch) + (select count(*) from public.e2e_grants where channel_id = ch)
+      + (select count(*) from public.e2e_roster where channel_id = ch) + (select count(*) from public.e2e_history where channel_id = ch) into n; if n <> 0 then failures := failures || format('nothing is left of a deleted one: %s rows', n); end if;
 
   if cardinality(failures) > 0 then
     raise exception E'% of % failed:\n%', cardinality(failures), checks, array_to_string(failures, E'\n');
