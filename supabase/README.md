@@ -94,6 +94,23 @@ difference (`migration` shows it too, on stderr):
 CI runs `check` on every pull request. It asks for a file for every
 function whose current body no migration has in full.
 
+Before every update of the hosted database, compare its functions' md5s with the repo's.
+This query only reads (SQL editor or psql):
+
+```sql
+set search_path = '';
+select n.nspname || '.' || p.proname as name,
+       md5(rtrim(pg_get_functiondef(p.oid), E'\n') || E';\n') as md5
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname in ('public', 'private') and p.prokind = 'f'
+order by 1;
+```
+
+Each file's md5 (`md5sum supabase/db-functions/*.sql`, on macOS `md5 -r`) must be the one
+listed for its function. Use the files as they were before the change you are about to
+apply, which is what the hosted database should have now. When one differs, stop and find
+out why before applying anything.
+
 ## Tables
 
 | Table | Purpose |
