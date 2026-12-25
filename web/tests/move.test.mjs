@@ -30,7 +30,7 @@ function build(kind, sites = SITES, env = {}) {
   if (r.status !== 0) throw new Error(`build ${kind}: ${r.stderr}`);
   return out;
 }
-const plain = build(), old = build("old"), app = build("app"), www = build("www"), moved = build("old", { ...SITES, moved: true });
+const plain = build(), old = build("old", { ...SITES, moved: false }), app = build("app"), www = build("www"), moved = build("old", { ...SITES, moved: true });
 
 check("until the move, GitHub Pages gets web/ as before, byte for byte", !unlike(plain, old).length && files(old).length > 200, unlike(plain, old).join(" "));
 
@@ -46,6 +46,8 @@ const llms = bytes(app, "llms.txt");
 check("llms.txt names the app, and the host that serves install.sh", llms.includes(`The web page is ${APP} `) && llms.includes(`curl -fsSL ${WWW}install.sh`) && llms.includes("reach `botdle.com`"));
 check("app: the installed app is one of the new address", JSON.parse(bytes(app, "icons/site.webmanifest")).id === "/");
 check("app: the page about Botdle is on the other host", bytes(app, "about/index.html") === null && bytes(app, "_redirects") === `/about ${WWW} 302\n/about/* ${WWW} 302\n`, bytes(app, "_redirects"));
+const from = bytes(app, "_redirects").trim().split("\n").map((l) => l.split(" ")[0]), away = (f) => from.some((p) => p.endsWith("/*") ? `/${f}`.startsWith(p.slice(0, -1)) : p === `/${f}`);
+check("app: no file is where people are sent away, which Cloudflare would never show", from.length === 2 && !files(app).some(away), files(app).filter(away).join(" "));
 check("www: has no sign-in, so that nobody's keys end up there", bytes(www, "oauth/consent/index.html") === null && !/app\.js/.test(bytes(www, "index.html")));
 
 // Every address in the page about Botdle, now one folder up: there, or another site.
@@ -88,6 +90,25 @@ check("the news reach open pages", bytes(told, "index.html").includes(`<meta nam
 // --- the words of that page: both languages, all of them
 const text = await import(`data:text/javascript,${encodeURIComponent(`${/const TEXT = \{[^]*?\n\};/.exec(fs.readFileSync(path.join(root, "scripts/moved/moved.js"), "utf8"))[0]}export default TEXT;`)}`);
 check("the page has every text in both languages", Object.keys(text.default["zh-Hant"]).join() === Object.keys(text.default.en).join() && Object.values(text.default).every((l) => Object.values(l).every(Boolean)));
+
+// --- what that page does: who is sent on, and who is stopped first
+const program = fs.readFileSync(path.join(root, "scripts/moved/moved.js"), "utf8").replace(/^import .*$/gm, "");
+async function visit({ keys = 0, app = false, main = true, blocked = false } = {}) {
+  const nodes = {}, node = (id) => nodes[id] ??= { hidden: true, href: APP, getAttribute: () => (main ? "old.html" : "") };
+  let gone = null;
+  const names = { lang: "en", onLang: () => {}, identityOwners: async () => { if (blocked) throw new Error("blocked"); return Array(keys).fill("x"); }, document: { getElementById: node, querySelector: () => node("lang") },
+    location: { search: "?a=1", hash: "#invite=x", replace: (to) => { gone = to; } }, navigator: { standalone: app }, matchMedia: () => ({ matches: false }), addEventListener: () => {} };
+  await new (async () => {}).constructor(...Object.keys(names), program)(...Object.values(names));
+  return { gone, old: !nodes.old.hidden, why: !nodes.why?.hidden && nodes.why?.textContent, go: nodes.go.href };
+}
+const there = `${APP}?a=1#invite=x`;
+let seen = await visit();
+check("without keys it goes straight on, with what is after ? and #", seen.gone === there, JSON.stringify(seen));
+seen = await visit({ keys: 1 });
+check("with keys it stays, says why, and offers the old page", seen.gone === null && seen.old && /recovery code/.test(seen.why) && seen.go === there, JSON.stringify(seen));
+seen = await visit({ app: true });
+check("in the installed app it stays and says to add the new one", seen.gone === null && !seen.old && /Home Screen/.test(seen.why) && seen.go === there, JSON.stringify(seen));
+check("a page that needs no keys goes on also with them, and so does a browser that blocks storage", (await visit({ keys: 1, main: false })).gone === there && (await visit({ blocked: true })).gone === there);
 
 // --- publishing: what main says counts, and each site has a branch of its own
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.com" };
@@ -137,7 +158,7 @@ check("after the move is on main, the same command sends people on", r.status ==
 put("scripts/sites.json", here(false));
 commit();
 r = await publish("old");
-check("and moving back is the same command again", r.status === 0 && show("gh-pages", "index.html")?.includes("v83/app.js?v=83") && !show("gh-pages", "index.html").includes('id="go"'), r.said);
+check("and moving back is the same command again", r.status === 0 && show("gh-pages", "index.html")?.includes("v83/app.js?v=83") && !show("gh-pages", "index.html").includes('id="go"') && !show("gh-pages", "old.html") && !!show("gh-pages", "v82/moved.js"), r.said);
 server.close();
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

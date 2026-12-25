@@ -4,9 +4,11 @@
 
 查證日期：2026-12-25。標「實測」的是在本機用兩個網址走過，見[最後一節](#測過什麼)。
 
-## 建議
+## 已決定（2026-12-26）
 
-| 要決定的 | 建議 | 一句話理由 |
+主人都照建議。切換的時間另外決定。
+
+| 決定什麼 | 結果 | 一句話理由 |
 |---|---|---|
 | 放哪裡 | **新網址放 Cloudflare，GitHub Pages 的舊站留著** | 舊站還歸我們管，能先提醒有 🔒 鑰匙的人，也能幾分鐘內切回來 |
 | 網址怎麼分 | **程式放 `app.botdle.com`，介紹頁放 `botdle.com`** | 私鑰跟著網址走。介紹頁以後加任何東西，都碰不到私鑰 |
@@ -38,8 +40,6 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | 代價 | 網址短 | 多一個站要發佈 |
 
 安裝指令仍然是短的：`curl -fsSL https://botdle.com/install.sh | sh`。
-
-如果主人選全部放一起：把 `sites.json` 的 `www` 整段刪掉，`app.url` 改成 `https://botdle.com/`。程式支援，也有測試。
 
 ## 盤點：切換時每一處會怎樣
 
@@ -100,7 +100,7 @@ order by has_keys desc, u.email;
 1. 帳號 → 🔒 頻道的鑰匙 → 查看鑰匙 → **確認救援碼對不對**。
 2. 打不開或找不到救援碼：按**換一組新的鑰匙**，存好新的救援碼。
 
-> **先要修的一件事：** 現在 `main` 上，網頁登入後 🔒 鑰匙的區塊可能不會出現（`web/app.js` 的 `loadSecret` 比對的是登入資料，不是人；登入元件每次載入都會通知兩次）。這樣就沒有地方輸入救援碼。要在切換前另外修好。
+切換前要修的舊問題（網頁載入時，🔒 鑰匙的區塊可能不出現，就沒有地方輸入救援碼）已經在 `main` 修好（#198）。提醒大家之前，先確認目前的正式網站已經發佈了這個修正。
 
 沒有先確認的人也有退路：舊網址發現瀏覽器裡有鑰匙，就不會直接轉走，會說明原因，並留一個「打開舊網頁」（`old.html`）。在那裡仍可換新的救援碼。新網址打得開之後，在舊網頁登出，會刪掉留在那裡的鑰匙。
 
@@ -194,7 +194,7 @@ Supabase → 專案 botdle → **Authentication → URL Configuration → Redire
 3. Build command 留空，Deploy command 是 `npx wrangler deploy`。
 4. 關掉 **Enable Preview Builds**，不然每個 PR 都會觸發。
 
-- 確認：再跑一次步驟 2 的兩個指令，都說「Published version …」。它會逐檔比對線上的內容，所以也能抓到步驟 1 漏關的設定。
+- 確認：再跑一次步驟 2 的兩個指令，都說「Published version …」。它會逐檔比對線上的內容，所以也能抓到步驟 1 漏關、會改寫檔案的設定。
 - 退回：在同一頁 Disconnect。
 
 ### 7. 在新網址試用（主人）
@@ -215,7 +215,7 @@ Supabase → 專案 botdle → **Authentication → URL Configuration → Redire
 
 ### 9. 舊網址開始轉過去（發佈）
 
-1. 開一個 PR，把 `scripts/sites.json` 的 `"moved": false` 改成 `true`，合併。同一個 PR 要改 `web/tests/move.test.mjs` 的第一項檢查，它現在守著「還沒搬」。
+1. 開一個 PR，把 `scripts/sites.json` 的 `"moved": false` 改成 `true`，合併。同一個 PR 要改 `web/tests/move.test.mjs` 的第一項檢查（`the move has not been made`），它現在守著「還沒搬」，其他項不用動。
 2. 發佈舊站：
 
 ```bash
@@ -226,7 +226,7 @@ PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs pub
   - 用沒有 🔒 鑰匙的瀏覽器開舊網址，會到 `app.botdle.com`。
   - 開 `https://weiting-tw.github.io/Botdle/about/`，會到 `botdle.com`。
   - `curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | head -3` 還是安裝程式。
-- 退回：`moved` 改回 `false`，合併，再跑同一個發佈指令。幾分鐘後舊網址就是原本的網頁，大家在舊網址的登入和鑰匙都還在（實測）。再做步驟 8 的退回。資料都在 Supabase，切來切去不會掉。
+- 退回：`moved` 改回 `false`，合併，再跑同一個發佈指令。幾分鐘後舊網址就是原本的網頁，沒在舊網址登出過的人，登入和鑰匙都還在（實測）。登出過的人，那裡的鑰匙已經刪掉，要重新登入、輸入救援碼。切換期間的 `old.html` 會一起拿掉。再做步驟 8 的退回。資料都在 Supabase，切來切去不會掉。
 
 ### 10. 切換後看一天
 
@@ -244,7 +244,6 @@ PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs pub
 
 ## 測過什麼
 
-- `node web/tests/move.test.mjs`：每個網址發佈出來的檔案、還沒切換時逐位元組不變、發佈到對的分支、切換和切回來。
-- `web/tests/move.mjs`（`web/tests/flows.sh` 會跑）：本機三個網址、真的 Supabase、真的瀏覽器。新網址由 Cloudflare 自己的 `wrangler dev` 提供。走過登入信、邀請連結、MCP 的 OAuth、連線程式安裝和自動更新、救援碼、舊網址轉新網址、切回來。
-  - 救援碼那幾項用的網頁，先套上了「[先要修的一件事](#-頻道的私鑰)」的修法（只在測試的副本裡改一行）。`main` 修好之前，正式環境不能當成通過。
+- `node web/tests/move.test.mjs`：每個網址發佈出來的檔案、還沒切換時逐位元組不變、發佈到對的分支、舊網址的頁面該轉走還是停下來、切換和切回來。
+- `web/tests/move.mjs`（`web/tests/flows.sh` 會跑）：本機三個網址、真的 Supabase、真的瀏覽器。新網址由 Cloudflare 自己的 `wrangler dev` 提供。走過登入信、邀請連結、MCP 的 OAuth、連線程式安裝和自動更新、救援碼、舊網址轉新網址、切回來，並把兩個新站的每個檔案都抓一次來比對。
 - 沒辦法在本機測的：真的 DNS 和憑證、Cloudflare 的步驟 1、Workers Builds、iPhone 主畫面 app 開外部網址。所以才有步驟 7。

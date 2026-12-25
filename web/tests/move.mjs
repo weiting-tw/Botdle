@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, home, check, results, until } from "./site.mjs";
@@ -49,12 +49,6 @@ function build(name, kind, version, moved) {
   }
   // Cloudflare takes only https addresses there, which nothing answers at here: that one is only read.
   if (kind === "app") writeFileSync(join(out, "_redirects"), readFileSync(join(out, "_redirects"), "utf8").replaceAll("http:", "https:"));
-  // Not about the move: app.js drops the 🔒 part when the sign-in library reports the same person twice, which it does
-  // at each load, because it compares the session and not the person. Until that is mended there, it is here.
-  const app = join(out, `v${version}/app.js`), had = readFileSync(app, "utf8");
-  writeFileSync(app, had.replace('.data !== true || S.session !== session) return;', '.data !== true || S.session?.user.id !== session.user.id) return;')
-    .replace("if (S.session !== session) made.stop(); else S.secret = made;", "if (S.session?.user.id !== session.user.id) made.stop(); else S.secret = made;")
-    .replace("changed: () => { if (S.session !== session || !S.sig) return;", "changed: () => { if (S.session?.user.id !== session.user.id || !S.sig) return;"));
   return out;
 }
 const before = build("before", "old", 81, false), moved = build("moved", "old", 82, true), back = build("back", "old", 83, false);
@@ -266,7 +260,7 @@ await step("a browser with keys", async () => {
   await ann.$("#go").click();
   await ann.page.waitForURL(NEW);
   link = await mailLink(ann);
-  check("a sign-in mail asked for at the new address leads there", new URL(link).searchParams.get("redirect_to") === NEW, link);
+  check("a sign-in mail asked for at the new address leads there", new URL(link).searchParams.get("redirect_to").split("?")[0] === NEW, link);
   await ann.page.goto(link);
   await inside(ann);
   await ann.$("#me").click();
@@ -352,6 +346,18 @@ await step("what the new host serves", async () => {
     document.body.append(frame);
   }));
   check("the PDF preview works at the new address", seen === "shown", seen);
+  // As publish-web.mjs asks for them, which waits until all are there.
+  for (const [name, url] of [["app", NEW], ["www", WWW]]) {
+    const all = readdirSync(join(tmp, name), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => relative(join(tmp, name), join(f.parentPath, f.name)))
+      .filter((f) => !/^(_headers|_redirects|wrangler\.jsonc|\.assetsignore|\.nojekyll|\.wrangler\/.*)$/.test(f)), unlike = [], queue = [...all];
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let f; (f = queue.pop());) {
+        const got = await fetch(`${url}${f}?chk=1`).then(async (r) => r.ok && Buffer.from(await r.arrayBuffer()), () => null);
+        if (!got || !got.equals(readFileSync(join(tmp, name, f)))) unlike.push(f);
+      }
+    }));
+    check(`${name}: every file that was published is there, as it is`, all.length > 200 && !unlike.length, `${all.length} files, not: ${unlike.join(" ")}`);
+  }
   const { headers } = await fetch(NEW);
   check("no other site may show the page in a frame", headers.get("content-security-policy") === "frame-ancestors 'self'", headers.get("content-security-policy"));
   const manifest = await (await fetch(`${NEW}icons/site.webmanifest`)).json();

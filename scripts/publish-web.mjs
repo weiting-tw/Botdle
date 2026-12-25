@@ -197,7 +197,8 @@ async function publish(siteUrl, remote) {
     now = `No page points to ${folder}/ unless ${remote} took this push after all; what is online works either way. Run publish again.`;
     // The oldest folders go. The one the pages used until now stays.
     const old = folders.filter((v) => v !== live).sort((a, b) => b - a).slice(KEEP - 2).map((v) => `v${v}`);
-    push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : [])));
+    push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : []),
+      ...(files.includes("old.html") ? [] : [["rm", "-f", "-q", "--cached", "--ignore-unmatch", "old.html"]]))); // of a move that was taken back: the folder it needs goes one day
     now = `Everything is pushed to ${remote} ${branch}, but the site has not shown all of it yet.`;
     step = "waiting for the site";
     console.log("pages pushed, waiting again");

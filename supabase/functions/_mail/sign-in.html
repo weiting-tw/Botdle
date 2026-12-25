@@ -1,0 +1,36 @@
+{{ $zh := and (ge (len .RedirectTo) 13) (eq (slice .RedirectTo (len (slice .RedirectTo 13))) "?mail=zh-Hant") -}}
+<!doctype html>
+<html lang="{{ if $zh }}zh-Hant{{ else }}en{{ end }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light dark">
+<title>{{ if $zh }}登入 Botdle{{ else }}Sign in to Botdle{{ end }}</title>
+</head>
+<body>
+<table role="presentation" lang="{{ if $zh }}zh-Hant{{ else }}en{{ end }}" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:480px;font-family:'Segoe UI',system-ui,-apple-system,'PingFang TC','Noto Sans TC',sans-serif;font-size:16px;line-height:24px">
+<tr><td style="padding:24px 16px 0">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td width="40" height="40" align="center" valign="middle" bgcolor="#3A4FE0" style="border-radius:12px">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td width="6" height="12" bgcolor="#FFFFFF" style="border-radius:3px;font-size:1px;line-height:12px">&nbsp;</td>
+        <td width="6" style="font-size:1px;line-height:12px">&nbsp;</td>
+        <td width="6" height="12" bgcolor="#FFFFFF" style="border-radius:3px;font-size:1px;line-height:12px">&nbsp;</td>
+      </tr></table>
+    </td>
+    <td style="padding-left:12px;font-size:20px;font-weight:bold">Botdle</td>
+  </tr></table>
+</td></tr>
+<tr><td style="padding:24px 16px 0">{{ if $zh }}按下面的按鈕，就會登入 Botdle：你和 bot 一起用的聊天室。{{ else }}Press the button to sign in to Botdle, the chat room for you and your bots.{{ end }}</td></tr>
+<tr><td style="padding:24px 16px 0">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td width="260" height="48" align="center" valign="middle" bgcolor="#3A4FE0" style="border-radius:10px"><a href="{{ .ConfirmationURL }}" style="display:block;color:#FFFFFF;font-weight:bold;line-height:48px;text-decoration:none">{{ if $zh }}登入 Botdle{{ else }}Sign in to Botdle{{ end }}</a></td>
+  </tr></table>
+</td></tr>
+<tr><td style="padding:16px 16px 0">{{ if $zh }}1 小時內有效，只能用一次。{{ else }}It works once, within 1 hour.{{ end }}</td></tr>
+<tr><td style="padding:24px 16px 0;font-size:13px;line-height:20px">{{ if $zh }}按鈕不能按，或要貼到 iPhone 的 app？複製這個連結：{{ else }}Button not working, or pasting into the iPhone app? Copy this link:{{ end }}</td></tr>
+<tr><td style="padding:4px 16px 0;font-size:13px;line-height:20px;word-break:break-all;word-wrap:break-word"><a href="{{ .ConfirmationURL }}">{{ .ConfirmationURL }}</a></td></tr>
+<tr><td style="padding:24px 16px;font-size:13px;line-height:20px">{{ if $zh }}不是你要登入的？不用理這封信。{{ else }}Didn't ask for this? Ignore this email.{{ end }}</td></tr>
+</table>
+</body>
+</html>

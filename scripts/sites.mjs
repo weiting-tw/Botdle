@@ -75,6 +75,8 @@ export function finish(out, sites, kind, version, templates) {
   // Any origin may read the files, as on GitHub Pages: the PDF preview runs without an origin and loads PDF.js.
   // Nobody else may show these pages in a frame, which a <meta> can't say.
   put("_headers", `/*\n  Access-Control-Allow-Origin: *\n  Content-Security-Policy: frame-ancestors 'self'\n  X-Content-Type-Options: nosniff\n`);
+  // Cloudflare looks at _redirects before the files, so none may be where it sends people away.
+  if (www !== app && kind === "app") fs.rmSync(path.join(out, "about"), { recursive: true });
   if (www !== app) put("_redirects", kind === "app" ? `/about ${www} 302\n/about/* ${www} 302\n` : "/about / 302\n/about/ / 302\n");
 }
 

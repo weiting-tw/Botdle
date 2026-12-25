@@ -2,7 +2,8 @@
 // Storage, the edge functions and the connector as it is in this repository. flows.sh starts the stack and runs it.
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
-// must end with 1; BREAK=list prints the names. Leaves its throwaway users in the scratch database.
+// must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
+// phone, bots or rename. Leaves its throwaway users in the scratch database.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -15,6 +16,7 @@ import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "
 
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
 const BREAKS = {
+  "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
   "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
   "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
   "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", '{ S.drafts.set(S.channelId, { body, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
@@ -62,6 +64,8 @@ const stop = (why) => { console.log(why); process.exit(2); };
 if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.exit(0); }
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
+const only = broken ? BREAKS[broken][0] : process.env.ONLY;
+if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots or rename)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -151,9 +155,9 @@ const NOISE = /^error: Viewport argument key "interactive-widget" not recognized
 const URLS = "/functions/v1/api/owner/attachments/urls";
 
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
-async function open({ width, height, touch = false, noTick = false, motion = "reduce" }) {
+async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW" }) {
   const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
-  const context = await browser.newContext({ locale: "zh-TW", reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
+  const context = await browser.newContext({ locale, reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
   context.setDefaultTimeout(15000);
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
@@ -198,8 +202,8 @@ async function part(name, options, walk) {
 // ---- signing in, through the mail ----
 const seenMail = new Set();
 const mailed = async (email) => (await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json()).messages ?? [];
-async function signIn(b, email) {
-  const { page, $, press } = b;
+// The page asks for the mail; the mail and the link in it.
+async function askMail({ page, $, press }, email) {
   if (page.url() !== home) await page.goto(home);
   await press($("#email"));
   await page.keyboard.type(email);
@@ -212,10 +216,17 @@ async function signIn(b, email) {
   const link = /https?:\/\/[^\s"'<>()]+\/auth\/v1\/verify\?[^\s"'<>()]+/.exec(`${HTML}\n${Text}`)?.[0].replaceAll("&amp;", "&");
   if (!link) throw new Error(`no sign-in link in the mail: ${Text}`);
   const to = new URL(link).searchParams.get("redirect_to");
-  if (new URL(link).origin !== stack || to !== home) throw new Error(`the link goes to ${new URL(link).origin} and back to ${to}, not ${stack} and ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
-  await page.goto(link);
+  if (new URL(link).origin !== stack || to.split("?")[0] !== home) throw new Error(`the link goes to ${new URL(link).origin} and back to ${to}, not ${stack} and ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
+  return { ID: mail.ID, Subject: mail.Subject, HTML, link };
+}
+async function signedIn({ $ }) {
   await $("#app").waitFor();
   await until(async () => (await $("#channel-title").innerText()).startsWith("#"), 15000);
+}
+async function signIn(b, email) {
+  const { link } = await askMail(b, email);
+  await b.page.goto(link);
+  await signedIn(b);
 }
 async function loadAgain(b) {
   b.leaving = true;
@@ -241,6 +252,46 @@ async function pickFile({ page, $, press }, file) {
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), press($("#attach-btn"))]);
   await chooser.setFiles(file);
 }
+
+// ---- the sign-in mail: ours, in the language of the page, for a new person and for one who comes back ----
+const MAILS = {
+  "zh-TW": { subject: "登入 Botdle", lang: "zh-Hant", words: ["按下面的按鈕", "1 小時內有效", "不是你要登入的？"], not: "Press the button" },
+  "en-US": { subject: "Sign in to Botdle", lang: "en", words: ["Press the button", "within 1 hour", "Didn't ask for this?"], not: "按下面的按鈕" },
+};
+const mail = (locale) => async (b) => {
+  const { page, $, press } = b, want = MAILS[locale], email = `flows-mail-${want.lang.toLowerCase()}-${run}@example.test`;
+  // Pasting is offered in the installed app only.
+  await b.context.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+  // The mail as a mail program without pictures and scripts shows it.
+  const reader = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const read = async (when, type) => {
+    const m = await askMail(b, email), p = await reader.newPage();
+    await p.setContent(m.HTML);
+    const text = await p.locator("body").innerText(), links = await p.locator("a").evaluateAll((n) => n.map((a) => ({ href: a.href, text: a.textContent })));
+    check(`mail ${locale}, ${when}: the subject`, m.Subject === want.subject, m.Subject);
+    check(`mail ${locale}, ${when}: the text, in this language only`, want.words.every((w) => text.replaceAll("’", "'").includes(w)) && !text.includes(want.not), text);
+    check(`mail ${locale}, ${when}: the kind of link Supabase sends then`, new URL(m.link).searchParams.get("type") === type, m.link.replace(/token=[^&]+/, "token="));
+    check(`mail ${locale}, ${when}: a button, and the same link to copy`, links.length === 2 && links.every((l) => l.href === m.link) && links[0].text === want.subject && links[1].text === m.link, links.map((l) => l.text.replace(/token=[^&]+/, "token=")));
+    check(`mail ${locale}, ${when}: fits a phone`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (SHOTS) writeFileSync(join(SHOTS, `mail-${want.lang}-${type}.html`), m.HTML);
+    await p.close();
+    return m;
+  };
+  const first = await read("the first time", "signup");
+  await page.goto(first.link);
+  await signedIn(b);
+  check(`mail ${locale}: its link signs in, and leaves nothing in the address`, page.url() === home, page.url().replace(/token=[^&]+/, "token="));
+  b.signingOut = b.leaving = true;
+  await page.evaluate(() => document.getElementById("signout").click());
+  await $("#login").waitFor();
+  b.signingOut = b.leaving = false;
+  const again = await read("coming back", "magiclink");
+  await $("#login-link").fill(again.link);
+  await press($("#login-paste-go"));
+  await signedIn(b);
+  check(`mail ${locale}: pasting the link signs in too`, await $("#app").isVisible() && page.url() === home);
+  await reader.close();
+};
 
 // ---- drafts: what is typed in one channel stays there, and only in memory ----
 // What this page's storages hold, as one text each. Throws where they can't be read.
@@ -390,9 +441,61 @@ function walker({ page, width, height, press }, say) {
   return { fits, tap: async (step, next) => { await fits(step, next); await press(next); } };
 }
 
+// ---- the product from end to end: sign in, make a channel with a bot in it, talk, and be answered ----
+async function channel(b) {
+  const { page, $ } = b;
+  const f = await ready(b, `flows-channel-${run}@example.test`);
+  check("channel: signed in through the mail, in #general", await $("#channel-title").innerText() === "# general", await $("#channel-title").innerText());
+  const { connect_code } = await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "flowbot", channel_ids: [f.general], capabilities: ["echo"] });
+  const bot = startBot(connect_code);
+  const up = await until(async () => bot.child.exitCode !== null || (await api(f.token, "GET", `/rest/v1/connectors?workspace_id=eq.${f.ws}&select=last_poll_at`)).some((c) => c.last_poll_at), 30000);
+  if (!up || bot.child.exitCode !== null) throw new Error(`the connector did not come up:\n${bot.said}`);
+  await loadAgain(b);
+
+  await $("#new-open").click();
+  await $("#new-channel-name").click();
+  await page.keyboard.type("launch");
+  await $("#new-channel-bots label", { hasText: "flowbot" }).click();
+  await $("#new-channel-submit").click();
+  check("channel: the new channel opens", await until(async () => await $("#channel-title").innerText() === "# launch", 15000), [await $("#channel-title").innerText(), await $("#new-channel-msg").textContent()]);
+  const [made] = await api(f.token, "GET", `/rest/v1/channels?workspace_id=eq.${f.ws}&name=eq.launch&select=id`);
+  if (!made) throw new Error("the new channel is not in the database");
+  // Sent before the server listens, a reply could be missed by the live connection.
+  await until(() => b.live.has(made.id), 15000);
+
+  const say = async (text) => { await $("#body").click(); await page.keyboard.type(text); await $("#send-btn").click(); };
+  const plain = word("plain"), asked = word("asked");
+  await say(`good morning ${plain}`);
+  check("channel: a message without a name shows", await until(() => $("#messages .msg.human").filter({ hasText: plain }).count(), 15000));
+  await say(`@flowbot ${asked}`);
+  check("channel: the message to the bot shows", await until(() => $("#messages .msg.human").filter({ hasText: asked }).count(), 15000));
+  // Without the page's timed re-read, only the live connection brings this in.
+  const reply = $("#messages .msg.agent").filter({ hasText: "echo（收到" });
+  const inDatabase = async () => (await f.messages()).filter((m) => m.channel_id === made.id && m.body?.includes("echo（收到")).map((m) => m.body);
+  check("channel: the bot's reply shows, without a reload", await until(() => reply.filter({ hasText: asked }).filter({ visible: true }).count(), 30000), { "replies in the database": await inDatabase(), live: [...b.live], bot: bot.said });
+  check("channel: it answered once, and only what was said to it", await reply.count() === 1 && !(await reply.allInnerTexts()).join().includes(plain), await reply.allInnerTexts());
+}
+
 // ---- a phone ----
 async function phone(b) {
   const { page, $, press, width, height } = b, say = `phone ${width}`;
+  // What a bot said that the live connection told the page of, and the page's reads of messages: `gate` holds them back.
+  const told = new Set(), reads = { open: new Set(), gate: null };
+  page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => {
+    if (!String(payload).includes('"postgres_changes"')) return;
+    const frame = JSON.parse(payload), { type, table, record } = (frame.payload ?? frame[4])?.data ?? {};
+    if (type !== "INSERT" || table !== "messages" || record.sender_kind !== "agent") return;
+    told.add(record.id);
+    reads.gate?.release();
+  }));
+  for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => reads.open.delete(r));
+  page.on("framenavigated", () => reads.open.clear()); // what the page before was still reading may never be said to end
+  await page.route((url) => url.href.startsWith(`${stack}/rest/v1/messages?`), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await reads.gate?.held;
+    reads.open.add(route.request());
+    await route.fallback().catch(() => {}); // the page may have been loaded again meanwhile
+  });
   const f = await ready(b, `flows-phone${width}-${run}@example.test`);
   const needle = word("needle");
   await api(f.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id: f.general, sender_kind: "human", sender_user_id: f.uid, body: `keep ${needle} here` });
@@ -413,7 +516,10 @@ async function phone(b) {
   check(`${say}: and the title is that channel's`, await until(async () => await title.innerText() === "# lab", 5000), await title.innerText());
 
   // Sent before the server listens, a reply could be missed by the live connection.
-  await until(() => b.live.has(f.lab), 15000);
+  check(`${say}: the live connection of the channel is up`, await until(() => b.live.has(f.lab), 15000), [...b.live]);
+  // The page reads again by itself after sending, and a quick bot's reply can be in that. So the bot sleeps until those
+  // reads are answered, and any later one waits until the live connection has told of the reply: without that, never.
+  bot.child.kill("SIGSTOP");
   const said = word("hello");
   await tap("in the channel", $("#body"));
   await page.keyboard.type(`@flowbot ${said}`);
@@ -422,11 +528,15 @@ async function phone(b) {
   const sent = Date.now();
   const mine = $("#messages .msg.human").filter({ hasText: said });
   check(`${say}: the message shows`, await until(() => mine.count(), 15000));
-  // Without the page's timed re-read, only the live connection brings this in.
+  if (!await until(() => mine.and($(':not([data-id^="out-"])')).count(), 15000)) throw new Error("the page never read its own message back");
+  reads.gate = hold();
+  if (!await until(() => !reads.open.size, 15000)) throw new Error("a read of the messages was never answered");
+  bot.child.kill("SIGCONT");
   const reply = $("#messages .msg.agent").filter({ hasText: "echo（收到" }).filter({ hasText: said });
   const replied = await until(() => reply.count(), 30000);
   if (replied) console.log(`     the bot's reply showed after ${((Date.now() - sent) / 1000).toFixed(1)} s`);
-  check(`${say}: the bot's reply shows without a reload, over the live connection`, replied, { live: [...b.live], bot: bot.said });
+  check(`${say}: the bot's reply shows without a reload, over the live connection`, replied && told.has(await reply.getAttribute("data-id")), { live: [...b.live], told: [...told], bot: bot.said });
+  reads.gate.release();
   const loaded = () => mine.locator("img").evaluateAll((n, from) => n.map((i) => i.src.startsWith(from) ? i.naturalWidth : 0), `${stack}/storage/v1/`);
   check(`${say}: its picture loads from Storage`, await until(async () => (await loaded()).includes(64), 15000), [await loaded(), await mine.innerHTML().catch(() => "")]);
 
@@ -838,7 +948,8 @@ async function rename(b) {
   }
 }
 
-const only = broken && BREAKS[broken][0];
+for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, locale }, mail(locale));
+if (!only || only === "channel") await part("channel", { width: 1440, height: 900, noTick: true }, channel);
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
 for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
   if (!only || only === "switch") await part(`switch ${width}`, { width, height, touch, motion: "no-preference" }, switching);

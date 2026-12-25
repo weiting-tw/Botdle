@@ -75,6 +75,9 @@ additional_redirect_urls = ["http://127.0.0.1:*/Botdle/**"]
 enabled = true
 authorization_url_path = "/oauth/consent/"
 allow_dynamic_registration = true
+# As in the hosted project: the first mail to an address is the confirmation. The other tests sign up without one.
+[auth.email]
+enable_confirmations = true
 # A run signs in many times from one address.
 [auth.rate_limit]
 email_sent = 1000
@@ -103,11 +106,15 @@ if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$MAILPIT_URL" 
 fi
 export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL
 
+# Auth reads the mail template from Kong as it starts, and the CLI starts it before Kong listens: then it sends Supabase's
+# own mail until it looks again. Started now, it finds the template.
+docker restart "supabase_auth_$project" >/dev/null
+
 limit=$((SECONDS + 180))
-until curl -fsS -m 5 -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/dev/null; do
+until curl -fsS --fail-early -m 5 -o /dev/null -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/auth/v1/health" -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/dev/null; do
   if [ "$SECONDS" -ge "$limit" ]; then
     tail -n 60 "$tmp/start.log"
-    echo "the api function did not answer"
+    echo "the api function or Auth did not answer"
     exit 1
   fi
   sleep 2
@@ -124,11 +131,14 @@ status=0
 for engine in "$@"; do
   for ((run = 1; run <= ${REPEAT:-1}; run++)); do
     echo "== $engine, run $run of ${REPEAT:-1}"
-    SECONDS=0
-    result=passed
-    node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
-    echo "== $engine, run $run: $result in ${SECONDS}s"
+    if [ "${ONLY:-}" != move ]; then
+      SECONDS=0
+      result=passed
+      node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
+      echo "== $engine, run $run: $result in ${SECONDS}s"
+    fi
     [ -z "${BREAK:-}" ] || continue # a fault in a page of flows.mjs
+    case "${ONLY:-}" in ""|move) ;; *) continue ;; esac
     SECONDS=0
     result=passed
     node web/tests/move.mjs "$engine" || { result=failed; status=1; }
