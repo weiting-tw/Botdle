@@ -10,7 +10,7 @@ if (q0.get("lang")) localStorage.setItem("botdle.lang", q0.get("lang"));
 let D = JSON.parse(localStorage.getItem(KEY) ?? "null");
 const en = q0.get("lang") === "en";
 if (!D) {
-  const ann = await e2e.createIdentity({ id: ANN, kind: "person" }), helper = await e2e.createIdentity({ id: HELPER, kind: "bot", device: DEVICE });
+  const ann = await e2e.createIdentity({ id: ANN, kind: "person" }), helper = await e2e.createIdentity({ id: HELPER, kind: "bot", device: DEVICE }), coder = await e2e.createIdentity({ id: CODER, kind: "bot", device: uuid(8) });
   const at = (m) => new Date(Date.now() - m * 60000).toISOString();
   const msg = (n, who, body, extra = {}) => ({ id: uuid(9).slice(0, -2) + String(n).padStart(2, "0"), channel_id: "ch1", workspace_id: WS, type: "text", body, attachments: [], mentioned_agent_ids: [], meta: {}, hop: 0, reply_to_id: null, sender_kind: who === ME || who === ANN ? "human" : "agent", sender_user_id: who === ME || who === ANN ? who : null, sender_agent_id: who === ME || who === ANN ? null : who, created_at: at(60 - n), ...extra });
   D = { ann: ann.secret, helper: helper.secret, T: {
@@ -22,7 +22,7 @@ if (!D) {
     messages: [msg(1, ME, "早安，今天先把活動頁做完"), msg(2, CODER, "好，我先看版面，中午前給你第一版。")],
     e2e_states: [], e2e_history: [], e2e_channels: [], e2e_grants: [], e2e_roster: [], e2e_backups: [],
     e2e_identities: [{ id: "iann", user_id: ANN, enc: ann.identity.contact.enc, sig: ann.identity.contact.sig, created_at: at(900), retired_at: null }],
-    e2e_bot_keys: [{ agent_id: HELPER, device: DEVICE, enc: helper.identity.contact.enc, sig: helper.identity.contact.sig, workspace_id: WS, retired_at: null }],
+    e2e_bot_keys: [{ agent_id: CODER, device: uuid(8), enc: coder.identity.contact.enc, sig: coder.identity.contact.sig, workspace_id: WS, retired_at: null }, { agent_id: HELPER, device: DEVICE, enc: helper.identity.contact.enc, sig: helper.identity.contact.sig, workspace_id: WS, retired_at: null }],
   } };
 }
 const T = D.T, save = () => localStorage.setItem(KEY, JSON.stringify(D));
@@ -116,5 +116,10 @@ const STEPS = [
   ["stopped", async () => { await globalThis.sample.fork(); $("channel-gear").click(); await nap(500); [...$("channel-bots").querySelectorAll(".remove-bot")].find((b) => b.getAttribute("aria-label").includes("helper")).click(); await nap(300); $("ask-yes").click(); await nap(1500); await globalThis.sample.put(); await nap(2500); await shut(); await nap(3500); }],
   ["why", async () => { $("e2e-note").querySelector("button").click(); await nap(600); }],
 ];
+const EXTRA = { chat: async () => {}, "new": STEPS.find(([n]) => n === "new")[1], panel: STEPS.find(([n]) => n === "panel")[1], why: STEPS.find(([n]) => n === "why")[1],
+  code: async () => { (await till(() => $("me-e2e")?.querySelector("button"))).click(); [...$("e2e-body").querySelectorAll(".e2e-more button")].at(-1).click(); await nap(100); $("e2e-body").querySelector("button.primary").click(); await till(() => $("e2e-body").querySelector(".e2e-code")); },
+  add: openAdd, compare: async () => { D.T.agents.length; await openAdd(); const m = $("e2e-body").querySelector(".member button"); m.click(); await till(() => $("e2e-body").querySelector(".e2e-number")?.textContent); }, chcode: async () => { $("channel-gear").click(); await nap(500); [...$("channel-bots").querySelectorAll("button")].at(-1).click(); await till(() => $("e2e-body").querySelector(".long code")); } };
+const only = q0.get("only");
+if (only) (async () => { await till(() => !$("app").hidden && [...$("channels").querySelectorAll("li")].length > 2); [...$("channels").querySelectorAll("li")].find((l) => l.querySelector(".i-lock")).click(); await nap(1500); try { await EXTRA[only](); } catch (e) { console.error(e); } await nap(300); document.activeElement?.blur?.(); })();
 const to = q0.get("to");
 if (to) (async () => { document.title = "going"; for (const [name, step] of STEPS) { try { await step(); } catch (e) { document.title = `stuck at ${name}: ${e.message}`; parent.document.title = document.title; return; } if (name === to) break; } await nap(500); document.title = parent.document.title = `at ${to}`; })();

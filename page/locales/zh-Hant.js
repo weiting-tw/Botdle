@@ -1168,6 +1168,7 @@ export default {
     "e2e.left.go": "刪掉鑰匙",
     "e2e.left.ask": "刪掉這台裝置上的鑰匙？",
     "e2e.left.done": "鑰匙刪掉了",
+    "e2e.sub": "端對端加密，{people} 人和 {bots} 個 bot",
     "e2e.channel": "🔒 頻道",
     "e2e.bar.none": "🔒 頻道還沒開給這個帳號，或加密程式載入不了，所以這裡讀不到也發不了訊息。",
     "e2e.bar.nokeys": "這台裝置還沒有你的鑰匙，打不開這個頻道。",
