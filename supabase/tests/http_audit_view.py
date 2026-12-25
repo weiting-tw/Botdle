@@ -10,7 +10,7 @@ hosted project. Standard library only.
 """
 import sys
 
-from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, results
+from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, join, results
 from http_members import sign_up
 
 
@@ -28,7 +28,8 @@ def main():
     def log(query="", token=owner):
         return rest("GET", f"audit_log?select=id,action,target_id&workspace_id=eq.{ws}&order=id.desc{query}", token=token)
 
-    rest("POST", "workspace_members", [{"workspace_id": ws, "user_id": u} for u in (admin_id, member_id)])
+    for tok, uid in ((admin, admin_id), (member, member_id)):
+        join(owner, ws, tok, uid)
     for role in ("admin", "member", "admin"):
         call("POST", f"{API}/owner/members/{admin_id}/role", {"workspace_id": ws, "role": role}, owner)
     channel = rest("GET", f"channels?select=id&workspace_id=eq.{ws}")[1][0]["id"]
@@ -55,7 +56,7 @@ def main():
     st, r = log(f"&action=not.in.({','.join(sorted(set(known)))})")
     check("the kinds a page doesn't know: all but those it names", [a["action"] for a in r] == ["channel.brief_changed"], (st, r))
     st, r = log(f"&or=(actor_user_id.eq.{admin_id},and(target_type.eq.user,target_id.eq.{admin_id}))")
-    check("by person: what they did and what was done to them", sorted(a["action"] for a in r) == ["channel.brief_changed"] + ["member.role_changed"] * 3, (st, r))
+    check("by person: what they did and what was done to them", sorted(a["action"] for a in r) == ["channel.brief_changed", "member.joined"] + ["member.role_changed"] * 3, (st, r))
     check("by time", log("&at=gte.2000-01-01T00:00:00Z&at=lt.2001-01-01T00:00:00Z") == (200, []))
 
     st, r = rest("POST", "rpc/audit_people", {"p_workspace_id": ws})
@@ -70,9 +71,9 @@ def main():
     st, r = rest("POST", "workspace_members", {"workspace_id": mine, "user_id": owner_id, "created_at": "1970-01-01T00:00:00Z"}, member)
     check("a member can't add a colleague as if they had long been there: 403", st == 403, (st, r))
     st, r = rest("POST", "workspace_members", [{"workspace_id": mine, "user_id": u} for u in ids if u != member_id], member)
-    check("a member adds colleagues to a workspace of their own", st == 201 and len(r) == 2, (st, r))
+    check("a member can't add colleagues to a workspace of their own either: people join by invite", len(ids) == 3 and st == 403, (st, r))
     st, r = rest("POST", "rpc/audit_people", {"p_workspace_id": mine}, member)
-    check("and learns no part of their addresses", st == 200 and {p["user_id"]: p["name"] for p in r if p["user_id"] != member_id} == {owner_id: None, admin_id: None}, (st, r))
+    check("and learns nothing about them", st == 200 and [p for p in r if p["user_id"] != member_id] == [], (st, r))
     for who, token, want in (("member", member, 403), ("the owner of another workspace", other, 403), ("a bot", bot, 401), ("nobody", None, 401)):
         st, r = rest("POST", "rpc/audit_people", {"p_workspace_id": ws}, token)
         check(f"{who} gets no names: {want}", st == want, (st, r))

@@ -14,7 +14,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, results
+from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, join, results
 
 
 def main():
@@ -56,11 +56,13 @@ def main():
     other, other_id = person("other")
     outsider, _ = person("outsider")
     call("POST", API + "/owner/bootstrap", {}, outsider)
-    for uid in (member_id, other_id):
-        st, r = rest("POST", "workspace_members", {"workspace_id": ws, "user_id": uid, "role": "member"}, owner)
-        assert st == 201, (st, r)
+    for tok, uid in ((member, member_id), (other, other_id)):
+        join(owner, ws, tok, uid)
     one, one_id = bot("one")
     two, two_id = bot("two")
+    for agent_id in (one_id, two_id):   # members give them tasks
+        st, r = call("POST", f"{API}/owner/agents/{agent_id}/audience", {"audience": "members"}, owner)
+        assert st == 200, (st, r)
 
     # A member's task that nobody answers, and one answered in time.
     def task(body, due=None):

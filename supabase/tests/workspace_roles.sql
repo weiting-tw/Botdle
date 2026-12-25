@@ -72,6 +72,12 @@ select pg_temp.want('creating a workspace makes the creator owner', pg_temp.role
 select pg_temp.want('a new member row defaults to member', pg_temp.role_of('ws', 'member'), 'member');
 
 -- ---- the table in the PR: what each role can do ---------------------------
+-- A member sees and posts in a channel only when in it, public ones too.
+select pg_temp.rls('member does not see a public channel they are not in', 'member', 'select 1 from public.channels where id = {general}', 'ok:0');
+select pg_temp.rls('... nor post there', 'member', $$insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body) values ({ws}, {general}, 'human', {member}, 'hi')$$, '42501');
+insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission)
+values (pg_temp.id('ws'), pg_temp.id('general'), 'human', pg_temp.id('member'), 'post');
+select pg_temp.rls('member sees the public channel they are in', 'member', 'select 1 from public.channels where id = {general}', 'ok:1');
 select pg_temp.rls('member cannot change channel settings', 'member', 'update public.channels set hop_limit = 3 where id = {general}', 'ok:0');
 select pg_temp.rls('admin changes channel settings', 'admin', 'update public.channels set hop_limit = 3 where id = {general}', 'ok:1');
 select pg_temp.rls('owner changes channel settings', 'owner', 'update public.channels set hop_limit = 4 where id = {general}', 'ok:1');
@@ -99,7 +105,8 @@ select pg_temp.hub('admin cannot change human-only', 'select public.hub_set_huma
 select pg_temp.hub('the owner of another workspace cannot change human-only', 'select public.hub_set_human_only({b_owner}, {a_bot}, true)', '42501');
 select pg_temp.hub('owner changes human-only', 'select public.hub_set_human_only({owner}, {a_bot}, true)', 'ok:1');
 select pg_temp.rls('member cannot add a member', 'member', 'insert into public.workspace_members (workspace_id, user_id) values ({ws}, {b_member})', '42501');
-select pg_temp.rls('admin adds a member', 'admin', 'insert into public.workspace_members (workspace_id, user_id) values ({ws}, {b_owner})', 'ok:1');
+select pg_temp.rls('admin cannot add a member either: people join by invite', 'admin', 'insert into public.workspace_members (workspace_id, user_id) values ({ws}, {b_owner})', '42501');
+insert into public.workspace_members (workspace_id, user_id) values (pg_temp.id('ws'), pg_temp.id('b_owner'));
 
 -- ---- changing roles --------------------------------------------------------
 select pg_temp.hub('member cannot promote himself', $$select public.hub_set_member_role({member}, {ws}, {member}, 'admin')$$, '42501');
@@ -112,7 +119,8 @@ select pg_temp.hub('unknown role is refused', $$select public.hub_set_member_rol
 select pg_temp.hub('no role is refused', $$select public.hub_set_member_role({owner}, {ws}, {member}, null)$$, '22023');
 select pg_temp.hub('someone who is not a member is not found', $$select public.hub_set_member_role({owner}, {ws}, {b_member}, 'admin')$$, 'P0002');
 select pg_temp.hub('no caller is refused', $$select public.hub_set_member_role(null, {ws}, {member}, 'admin')$$, '42501');
-select pg_temp.hub('admin promotes a member', $$select public.hub_set_member_role({admin}, {ws}, {member2}, 'admin')$$, 'ok:1');
+select pg_temp.hub('admin cannot make a member an admin', $$select public.hub_set_member_role({admin}, {ws}, {member2}, 'admin')$$, '42501');
+select pg_temp.hub('owner makes a member an admin', $$select public.hub_set_member_role({owner}, {ws}, {member2}, 'admin')$$, 'ok:1');
 select pg_temp.want('the promoted member is admin', pg_temp.role_of('ws', 'member2'), 'admin');
 select pg_temp.hub('admin demotes an admin', $$select public.hub_set_member_role({admin}, {ws}, {member2}, 'member')$$, 'ok:1');
 select pg_temp.want('the demoted admin is member', pg_temp.role_of('ws', 'member2'), 'member');
@@ -158,6 +166,17 @@ create function pg_temp.pair(p_k text, p_ws text, p_who text, p_handle text) ret
   insert into bots select p_k, public.hub_pair_token(pg_temp.code(p_ws, p_who, p_handle))->>'token' $$;
 create function pg_temp.bot(p_name text, p_k text, p_want text) returns void language sql as $$
   select pg_temp.hub(p_name, format('select public.hub_heartbeat(%L, ''idle'', null)', (select token from bots where k = p_k)), p_want) $$;
+-- Only a bot's owner may connect it now. A bot that several people are connected
+-- to comes from before: make p_who its creator for the call, then switch back.
+create function pg_temp.code_of_other(p_ws text, p_who text, p_handle text) returns text language plpgsql as $$
+declare was uuid; got text;
+begin
+  select created_by into was from public.agents where workspace_id = pg_temp.id(p_ws) and handle = p_handle;
+  update public.agents set created_by = pg_temp.id(p_who) where workspace_id = pg_temp.id(p_ws) and handle = p_handle;
+  got := pg_temp.code(p_ws, p_who, p_handle);
+  update public.agents set created_by = was where workspace_id = pg_temp.id(p_ws) and handle = p_handle;
+  return got;
+end $$;
 
 update public.workspace_members set role = 'admin' where user_id in (pg_temp.id('member'), pg_temp.id('member2'));
 insert into public.workspace_members (workspace_id, user_id, role) values (pg_temp.id('ws_b'), pg_temp.id('member2'), 'admin');
@@ -172,12 +191,12 @@ do $$ begin
   perform pg_temp.pair('owner', 'ws', 'owner', 'owner-bot');
   -- One bot, two people: the second code joins the connector of the first.
   perform pg_temp.pair('shared1 admin', 'ws', 'admin', 'shared1');
-  perform pg_temp.pair('shared1 member2', 'ws', 'member2', 'shared1');
+  insert into bots select 'shared1 member2', public.hub_pair_token(pg_temp.code_of_other('ws', 'member2', 'shared1'))->>'token';
   perform pg_temp.pair('shared2 member2', 'ws', 'member2', 'shared2');
-  perform pg_temp.pair('shared2 admin', 'ws', 'admin', 'shared2');
+  insert into bots select 'shared2 admin', public.hub_pair_token(pg_temp.code_of_other('ws', 'admin', 'shared2'))->>'token';
 end $$;
 select pg_temp.code('ws', 'member2', 'unused') as unused \gset
-select pg_temp.code('ws', 'admin', 'team-bot') as admin_code \gset
+select pg_temp.code_of_other('ws', 'admin', 'team-bot') as admin_code \gset
 insert into private.mcp_connectors (user_id, client_id, connector_id, secret_id)
 select pg_temp.id('member2'), pg_temp.id('client'), c.id, vault.create_secret((select token from bots where k = 'mcp'))
 from public.connectors c join public.agents a on a.id = c.agent_id

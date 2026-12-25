@@ -88,10 +88,12 @@ begin
   insert into public.channels (workspace_id, name, created_by) values (ws, 'side', u) returning id into side;
   insert into public.channels (workspace_id, name, created_by, visibility) values (ws, 'secret', u, 'private') returning id into secret;
   insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'admin');
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', q, 'post');
   t_one := public.hub_pair_token(public.hub_connect_create(u, ws, 'one', 'One', array[gen, side], '[]')->>'connect_code')->>'token';
   t_two := public.hub_pair_token(public.hub_connect_create(v, ws, 'two', 'Two', array[gen, side], '[]')->>'connect_code')->>'token';
   select id into one from public.agents where workspace_id = ws and handle = 'one';
   select id into two from public.agents where workspace_id = ws and handle = 'two';
+  update public.agents set audience = 'members' where workspace_id = ws;   -- u wakes v's bot, and bots each other
   select id into echo from public.agents where workspace_id = ws and handle = 'echo';
 
   -- 1. Nothing set: as before ------------------------------------------------

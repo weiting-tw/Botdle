@@ -88,12 +88,15 @@ begin
   insert into public.workspace_members (workspace_id, user_id, role) values (ws, v, 'admin'), (ws, p, 'member'), (ws, q, 'member'), (ws, w, 'member');
   select id into gen from public.channels where workspace_id = ws and name = 'general';
   delete from public.channel_members where channel_id = gen and kind = 'agent';   -- the built-in echo
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission)
+  select ws, gen, 'human', i, 'post' from unnest(array[v, p, q, w]) i;   -- v: also once no longer an admin
   insert into public.channels (workspace_id, name, created_by, visibility) values (ws, 'secret', u, 'private') returning id into secret;
   insert into public.channels (workspace_id, name, created_by) values (ws, 'side', u) returning id into side;
   t_one := public.hub_pair_token(public.hub_connect_create(u, ws, 'one', 'One', array[gen, side, secret], '[]')->>'connect_code')->>'token';
   t_two := public.hub_pair_token(public.hub_connect_create(u, ws, 'two', 'Two', array[gen], '[]')->>'connect_code')->>'token';
   select id into one from public.agents where workspace_id = ws and handle = 'one';
   select id into two from public.agents where workspace_id = ws and handle = 'two';
+  update public.agents set audience = 'members' where workspace_id = ws;   -- members wake them here
 
   -- 1. A bot asks -----------------------------------------------------------
   a := pg_temp.ask(t_one, gen, '  Delete the old site. @two would do it  ');
