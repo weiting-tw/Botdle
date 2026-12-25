@@ -71,6 +71,7 @@
 | B8 | 連線程式只把 token 和檔案送到 hub 自己的主機，轉址也一樣；token 不進網址，憑證檔只有本人能讀 | `Hub`、`_HubRedirects`（`connector/botdle.py`） | `C/test_hub_values.py`「nothing reaches another server」；`C/test_sync.py`「the token is never in a URL」；`C/test_connector.py`「credential file is 600」 |
 | B9 | 邀請連結的 token 是 256 bit 亂數，只在建立時給一次；資料庫只存雜湊，列表和稽核紀錄都沒有 token | `hub_workspace_invite_create`、`hub_workspace_invite_list`（`M/20261225010100_workspace_invites.sql`） | `T/workspace_invites.sql`「256 bits」「the hash is kept」「the list shows neither token nor hash」 |
 | B10 | 邀請連結會過期、有次數、能收回，同時搶也不會超過次數；建立的人不能再邀請時，他的連結也失效；離開過的人要用離開後才建立的連結 | `workspace_invite_status`、`hub_workspace_invite_accept`（同 B9） | `T/workspace_invites.sql`「creator demoted: listed as revoked」「with a newer link they return」；`T/workspace_invite_race.py`「of eight at once exactly one joins」 |
+| B11 | 網頁讀到邀請連結就把 token 從網址列拿掉，之後只放在 POST 的內容裡；暫存在這台裝置最多 1 小時，加入、拒絕或失效時刪除；本人按下加入之前不會加入 | `takeInvite`、`keptInvite`、`answerInvite`（`web/app.js`） | `W/workspaces.test.mjs`「the token is out of the address at once」「asked before a workspace is made or anything is joined」「and the token is kept nowhere」 |
 
 ### 人的決定、bot 的上限
 

@@ -19,6 +19,6 @@ begin
                   where m2.channel_id = ch.id and m2.kind = 'agent' and a.id <> me.id and a.archived_at is null))
         order by ch.name), '[]'::jsonb)
       from public.channel_members m join public.channels ch on ch.id = m.channel_id
-      where m.agent_id = me.id and m.kind = 'agent'));
+      where m.agent_id = me.id and m.kind = 'agent' and ch.archived_at is null));
 end;
 $function$;

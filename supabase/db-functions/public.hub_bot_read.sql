@@ -13,6 +13,7 @@ begin
   elsif exists (select 1 from public.channels ch where ch.id = p_channel_id and ch.e2e) then
     raise exception 'e2e_not_here: this channel is end-to-end encrypted, the server cannot read it' using errcode = '55000';
   end if;
+  perform private.channel_not_archived(p_channel_id);
   return (select coalesce(jsonb_agg(jsonb_build_object(
              'id', r.id, 'created_at', r.created_at, 'hop', r.hop,
              'from', coalesce('@' || a.handle, case when r.sender_kind = 'human' then 'owner' else r.sender_kind::text end),

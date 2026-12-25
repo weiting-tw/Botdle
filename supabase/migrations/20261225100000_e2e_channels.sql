@@ -1136,7 +1136,7 @@ $$;
 -- dropped and made again, with the guard that `db_functions.py migration` writes.
 do $guard$
 begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text)) from pg_proc where oid = 'public.hub_send_message(text, uuid, text, text, bigint, text, jsonb)'::regprocedure) is distinct from '70596fcd32dcaab1f5be96299dd2949c' then
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text)) from pg_proc where oid = 'public.hub_send_message(text, uuid, text, text, bigint, text, jsonb)'::regprocedure) is distinct from '0eabaf7c31df9df1f970d41edf71cce9' then
     raise exception 'public.hub_send_message is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
@@ -1231,7 +1231,7 @@ begin
       dup := true;
     when object_not_in_prerequisite_state or program_limit_exceeded then
       if d.id is null or mtype = 'task_request'
-         or split_part(sqlerrm, ':', 1) not in ('channel_paused', 'budget_exceeded') then
+         or split_part(sqlerrm, ':', 1) not in ('channel_archived', 'channel_paused', 'budget_exceeded') then
         raise;
       end if;
       return private.reply_refused(d, split_part(sqlerrm, ':', 1)::public.reason_code, sqlerrm);
@@ -1292,7 +1292,7 @@ grant select on private.e2e_people to service_role;
 -- From supabase/db-functions/private.messages_dispatch.sql
 do $guard$
 begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'private.messages_dispatch()'::regprocedure) is distinct from '68fef3dcc8b9a103e20e327969002a67' then
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'private.messages_dispatch()'::regprocedure) is distinct from '3fe1484f5bbdb9657491e1fb7d834fd3' then
     raise exception 'private.messages_dispatch is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
@@ -1341,7 +1341,9 @@ begin
     return new;
   end if;
 
-  if ch.paused_at is not null then
+  if ch.archived_at is not null then
+    blocked := 'channel_archived';
+  elsif ch.paused_at is not null then
     blocked := 'channel_paused';
   elsif new.hop >= ch.hop_limit then
     blocked := 'hop_limit';
@@ -1438,7 +1440,7 @@ $function$;
 -- From supabase/db-functions/public.hub_bot_read.sql
 do $guard$
 begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_bot_read(text,uuid,integer)'::regprocedure) is distinct from '390552f8a4f42db27ee39445d9ffd98e' then
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_bot_read(text,uuid,integer)'::regprocedure) is distinct from 'c9fac0650388d29f9cd68a07e374bbd0' then
     raise exception 'public.hub_bot_read is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
@@ -1458,6 +1460,7 @@ begin
   elsif exists (select 1 from public.channels ch where ch.id = p_channel_id and ch.e2e) then
     raise exception 'e2e_not_here: this channel is end-to-end encrypted, the server cannot read it' using errcode = '55000';
   end if;
+  perform private.channel_not_archived(p_channel_id);
   return (select coalesce(jsonb_agg(jsonb_build_object(
              'id', r.id, 'created_at', r.created_at, 'hop', r.hop,
              'from', coalesce('@' || a.handle, case when r.sender_kind = 'human' then 'owner' else r.sender_kind::text end),
