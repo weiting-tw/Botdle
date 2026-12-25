@@ -118,7 +118,7 @@ function from(t) {
 }
 let authCb, sub;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { rpcs.push([fn, args]); if (fn === "e2e_enabled") { await wait(slowLock); return { data: mayLock, error: null }; } if (fn === "audit_people") { const ms = slowNames; slowNames = 0; await wait(ms); } return fn !== "audit_people" ? { data: [], error: null } : peopleError ? { data: null, error: { message: peopleError } } : { data: structuredClone(people), error: null }; },
+  from, rpc: async (fn, args) => { rpcs.push([fn, args]); if (fn === "e2e_enabled") { const data = mayLock; await wait(slowLock); return { data, error: null }; } if (fn === "audit_people") { const ms = slowNames; slowNames = 0; await wait(ms); } return fn !== "audit_people" ? { data: [], error: null } : peopleError ? { data: null, error: { message: peopleError } } : { data: structuredClone(people), error: null }; },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
   removeChannel: () => {},
@@ -163,7 +163,7 @@ check("More starts folded, and says what it folds", folded() && $("more-fold").g
 // Inside a hidden box nothing can be reached with Tab; the buttons' own `hidden` is left to what they mean.
 check("both buttons are folded away by the box around them, not the install button", ["audit-open", "guide-open"].every((id) => $("more").contains(d.getElementById(id)))
   && !$("more").contains(d.querySelector("#sidebar .install")) && d.querySelector("#sidebar .install").compareDocumentPosition($("more-fold")) & w.Node.DOCUMENT_POSITION_FOLLOWING);
-check("the first steps are for who connects bots: an owner or admin. More is for everyone: how the page looks is there", $("guide-open").hidden === (as === "member") && !$("more-fold").hidden && !$("look-open").hidden && $("more").contains($("look-open")));
+check("More is for everyone: the first steps and how the page looks are there", !$("guide-open").hidden && !$("more-fold").hidden && !$("look-open").hidden && $("more").contains($("look-open")));
 $("more-fold").click();
 check("pressed, it opens, and the device remembers", !folded() && $("more-fold").getAttribute("aria-expanded") === "true" && localStorage.getItem("botdle.more") === "open", localStorage.getItem("botdle.more"));
 $("more-fold").click();
@@ -211,9 +211,13 @@ if (as === "locks") {
   check("the next person: not listed for what the last one saw", !listed() && kinds().length > 1, kinds().join());
   await wait(900);
   check("let into 🔒, which the server says later: listed without opening it again, and what was picked stays", listed() && $("audit-kind").value === "member.removed", `${$("audit-kind").value} ${kinds().join()}`);
+  // Signed in again and gone before the server says so: that is not the next person's.
+  authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", structuredClone(lost)); await wait();
   authCb("SIGNED_OUT", null); await wait(); mayLock = false; slowLock = 0;
   authCb("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(); sub.status("SUBSCRIBED"); await wait(100);
   await open();
+  await wait(900);
+  check("the server's yes comes after they left: not listed for the next person", !listed() && kinds().length > 1, kinds().join());
   check("... and not for who comes after them", !listed() && kinds().length > 1, kinds().join());
   done();
 }

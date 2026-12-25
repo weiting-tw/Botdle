@@ -74,6 +74,7 @@
 | B9 | 邀請連結的 token 是 256 bit 亂數，只在建立時給一次；資料庫只存雜湊，列表和稽核紀錄都沒有 token | `hub_workspace_invite_create`、`hub_workspace_invite_list`（`M/20261225010100_workspace_invites.sql`） | `T/workspace_invites.sql`「256 bits」「the hash is kept」「the list shows neither token nor hash」 |
 | B10 | 邀請連結會過期、有次數、能收回，同時搶也不會超過次數；建立的人不能再邀請時，他的連結也失效；離開過的人要用離開後才建立的連結 | `workspace_invite_status`、`hub_workspace_invite_accept`（同 B9） | `T/workspace_invites.sql`「creator demoted: listed as revoked」「with a newer link they return」；`T/workspace_invite_race.py`「of eight at once exactly one joins」 |
 | B11 | 網頁讀到邀請連結就把 token 從網址列拿掉，之後只放在 POST 的內容裡；暫存在這台裝置最多 1 小時，加入、拒絕或失效時刪除；本人按下加入之前不會加入 | `takeInvite`、`keptInvite`、`answerInvite`（`web/app.js`） | `W/workspaces.test.mjs`「the token is out of the address at once」「asked before a workspace is made or anything is joined」「and the token is kept nowhere」 |
+| B12 | 登入信的按鈕只打開頁面，本人按下登入才會用掉；網頁一讀到就把 token 從網址列拿掉，也不存下來；已經登入的人不會因此換成別人。寄到哪個 email 只在這台裝置記最多 1 小時，登入或換 email 就刪 | `takeMailLink`、`setMailed`（`web/app.js`） | `W/phone.test.mjs`「one more press, and the token is out of the address」；`W/signout.test.mjs`「they stay, are told, and the link is not used」「the address the mail went to is no longer kept」 |
 
 ### 人的決定、bot 的上限
 

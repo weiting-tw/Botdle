@@ -1,0 +1,6 @@
+/* The page at the old address (index.html here), on top of the consent page's look. */
+#go { display: block; padding: 12px 16px; border-radius: 12px; background: var(--accent); color: var(--on-accent); text-align: center; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+#go:hover { background: var(--accent-press); }
+#old { color: var(--accent-text); padding: 12px 0; margin: -12px 0; justify-self: start; }
+main p { margin: 0; }
+#why { white-space: pre-line; }

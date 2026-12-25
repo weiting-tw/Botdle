@@ -34,13 +34,22 @@
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
-    <!-- Only in the installed app (phone.js) -->
-    <form id="login-paste">
-      <label class="field"><span data-i18n="login.paste"></span><input id="login-link" type="text" inputmode="url" required placeholder="https://" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-paste-ios login-paste-other"></label>
-      <p id="login-paste-ios" class="help" data-i18n="login.paste.ios"></p>
-      <p id="login-paste-other" class="help" data-i18n="login.paste.other"></p>
-      <p id="login-paste-msg" class="error" role="alert"></p>
-      <button class="wide" id="login-paste-go" data-i18n="login.paste.go"></button>
+    <!-- After the mail was sent -->
+    <form id="login-code" hidden>
+      <label class="field"><span data-i18n="login.code"></span><input id="login-digits" type="text" inputmode="numeric" required autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-code-msg"></label>
+      <p id="login-code-msg" class="error" role="alert"></p>
+      <button class="primary wide" id="login-code-go" data-i18n="login.code.go"></button>
+      <p class="help other" data-i18n="login.code.none"></p>
+      <p class="help ios" data-i18n="login.code.none.ios"></p>
+      <button type="button" class="wide" id="login-again"></button>
+      <button type="button" class="wide" id="login-other" data-i18n="login.other"></button>
+    </form>
+    <!-- Opened with the button in the mail -->
+    <form id="login-link" hidden>
+      <p data-i18n="login.link"></p>
+      <button class="primary wide" id="login-link-go" data-i18n="login.code.go"></button>
+      <p class="help" data-i18n="login.link.else"></p>
+      <button type="button" class="wide" id="login-link-no" data-i18n="login.link.no"></button>
     </form>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>

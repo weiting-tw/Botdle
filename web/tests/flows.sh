@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The flow tests of the web page in real browsers, against a Supabase stack of their own: flows.mjs, and then once in each
-# engine files-r2.mjs, for files that are kept encrypted in R2 (not with BREAK or ONLY, which are for flows.mjs):
+# The flow tests of the web page (flows.mjs), those of its move to another address (move.mjs), and then once in each engine
+# those of files that are kept encrypted in R2 (files-r2.mjs; not with BREAK or ONLY), in real browsers, against a
+# Supabase stack of their own:
 #
 #   web/tests/flows.sh                chromium and webkit
 #   web/tests/flows.sh webkit         one of them
@@ -67,9 +68,14 @@ enabled = false
 [edge_runtime]
 inspector_port = $inspector
 [auth]
-site_url = "http://127.0.0.1:3000/Botdle/"
+# Where move.mjs has the new address. flows.mjs names its own in every request.
+site_url = "http://127.0.0.1:25430/"
 # The page is served on a port that is picked at run time.
 additional_redirect_urls = ["http://127.0.0.1:*/Botdle/**"]
+[auth.oauth_server]
+enabled = true
+authorization_url_path = "/oauth/consent/"
+allow_dynamic_registration = true
 # As in the hosted project: the first mail to an address is the confirmation. The other tests sign up without one.
 [auth.email]
 enable_confirmations = true
@@ -99,7 +105,8 @@ if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$MAILPIT_URL" 
   echo "supabase status gave no API_URL, key or MAILPIT_URL" >&2
   exit 1
 fi
-export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL
+PSQL="docker exec -i supabase_db_$project psql -U postgres -d postgres"
+export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL
 
 # Auth reads the mail template from Kong as it starts, and the CLI starts it before Kong listens: then it sends Supabase's
 # own mail until it looks again. Started now, it finds the template.
@@ -117,8 +124,9 @@ done
 echo "the stack started in ${SECONDS}s"
 if [ "${KEEP:-}" = 1 ]; then
   echo "To run the test by hand:"
-  for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL; do echo "  export $name='${!name}'"; done
+  for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL; do echo "  export $name='${!name}'"; done
   echo "  node web/tests/flows.mjs chromium"
+  echo "  node web/tests/move.mjs chromium"
   echo "  node web/tests/files-r2.mjs chromium"
 fi
 
@@ -126,10 +134,18 @@ status=0
 for engine in "$@"; do
   for ((run = 1; run <= ${REPEAT:-1}; run++)); do
     echo "== $engine, run $run of ${REPEAT:-1}"
+    if [ "${ONLY:-}" != move ]; then
+      SECONDS=0
+      result=passed
+      node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
+      echo "== $engine, run $run: $result in ${SECONDS}s"
+    fi
+    [ -z "${BREAK:-}" ] || continue # a fault in a page of flows.mjs
+    case "${ONLY:-}" in ""|move) ;; *) continue ;; esac
     SECONDS=0
     result=passed
-    node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
-    echo "== $engine, run $run: $result in ${SECONDS}s"
+    node web/tests/move.mjs "$engine" || { result=failed; status=1; }
+    echo "== $engine, run $run, the move: $result in ${SECONDS}s"
   done
   [ -z "${BREAK:-}${ONLY:-}" ] || continue
   echo "== $engine, files in R2"

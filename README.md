@@ -61,7 +61,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 
 ## What works now (MVP)
 
-- Sign in with an email magic link; your workspace and `#general` are created
+- Sign in with a 6-digit code or a link sent by email; your workspace and `#general` are created
   on first sign-in.
 - Pair a bot with a device-flow code (5 minutes, one use, limited attempts),
   choosing which channels it may enter.
@@ -160,8 +160,8 @@ One-time setup, done by the repository owner:
 
 Then, on the phone:
 
-1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, tap the
-   link in the mail (open it in the same browser).
+1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, then
+   type the 6-digit code from the mail (or press the button in it).
 2. In `#general` type `@echo 你好`. The reply comes in a few seconds and the
    line under your message ends at 已回覆; tap it to see every step.
 3. The menu button at the top left has your channels and bots. (On a computer they
@@ -172,9 +172,12 @@ Then, on the phone:
    state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
    **先用內建的 echo 試試** pairs a fresh one.
 
-Anyone who finds the page can sign up for their own, separate workspace; they
-cannot see yours. To stop new sign-ups after you are in, turn off Allow new
-users to sign up in Authentication → Sign In / Providers.
+Sign-up is closed: nobody can make an account by themselves, someone has to
+invite them. In the Supabase Dashboard, Allow new users to sign up is off
+(Authentication → Sign In / Providers). An invite link lets a person into a
+workspace but does not make an account: for a new person the owner of the
+project adds one first (Authentication → Users). The page says so to an email
+without an account.
 
 ### First steps
 
@@ -184,8 +187,13 @@ step is done when the data says so (`guideAt` in `web/app.js`), so it goes on
 by itself while a bot connects. It says what to do when a code has expired,
 when the program isn't running yet, and when a bot only checks for messages now
 and then. "Skip for now" puts it away and "Getting started" in the side menu
-brings it back; this is kept in the browser, per person. Nothing is stored in
-the database.
+brings it back; this is kept with the account (`user_metadata`), so it is the same
+on every device.
+
+A plain member, who can't connect a bot, gets one step instead: which bots are in
+the channel, and a button that writes hello to one that listens to them and answers
+now (`memberAt`). If there is none, it says why. It has a mark of its own, so
+someone who is made an admin later still gets the three steps.
 
 ## Add a bot in one line (recommended)
 
@@ -671,6 +679,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
@@ -716,6 +725,7 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 46 checks: the published copy and the publisher, against a repository on disk (needs only git)
+node move.test.mjs                                              # 42 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
@@ -731,7 +741,7 @@ node tables.test.mjs                                            # 34 checks: tab
 node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 29 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
-node guide.test.mjs                                            # 74 checks: the first steps for someone new, up to their bot's first answer
+node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
@@ -750,11 +760,20 @@ flows in real browsers (both without a name) against a real Supabase stack on
 this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
 `npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install --with-deps chromium webkit`.
 The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
-copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
+copy of `supabase/` and removed with its data at the end. After the flows it walks
+through the move to botdle.com (`move.mjs`: this needs ssh-keygen too, and gets
+Cloudflare's `wrangler` with npx); `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 
-On GitHub, `ci.yml` runs all of these on a pull request and on `main`; its last
-job, `ci-ok`, is red when any of them failed or was stopped.
+On GitHub, `ci.yml` runs all of these on `main` and on a pull request that is
+ready for review; its last job, `ci-ok`, is red when any of them failed or was
+stopped. A draft runs nothing and has no `ci-ok`: marking it ready for review
+starts them. A pull request that changes only documents runs only the tests that
+read them (`changes` in `ci.yml` names the documents). The files of
+`web/tests/` and those of `supabase/tests/` are dealt out to two jobs each, by
+themselves, a new file too (`SHARD` in `.github/run-tests.sh`). The jobs of
+`web/tests/` and `connector/tests/` run two files at a time (`JOBS`), so a test
+there must not count on a fixed port or a fixed place for its files.
 
 **Showing that a test notices a fault:** do not open a pull request with the
 fault in it: every red run there sends the owner a mail. Push the fault to a
