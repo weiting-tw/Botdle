@@ -1,4 +1,4 @@
--- Checks for 20261225220000_files_r2.sql: nothing changes without a key; who can reach the keys
+-- Checks for 20261226120000_files_r2.sql: nothing changes without a key; who can reach the keys
 -- and functions; what a key in use changes; what a message may name. Files themselves are in
 -- http_files_r2.py. Runs in one transaction that is rolled back. Every check prints PASS or
 -- FAIL; the last line is "FILES R2 PASSED: n checks", or psql exits non-zero.

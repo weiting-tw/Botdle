@@ -177,7 +177,7 @@ SQL 都在 Supabase Dashboard → SQL Editor 執行。不要把金鑰寫進 SQL�
 
 ### 先更新 Botdle（照平常的方式，順序不能換）
 
-4. 資料庫 migration `20261225220000_files_r2` → `api` 和 `mcp` 函式 → 網頁。做完這步，一切和現在一樣。
+4. 資料庫 migration `20261226120000_files_r2` → `api` 和 `mcp` 函式 → 網頁。做完這步，一切和現在一樣。
 
 ### 碰金鑰（只能你自己做）
 
