@@ -69,7 +69,7 @@ async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = 
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: ua, platform: "", maxTouchPoints: touch, standalone: app === "ios" || undefined, language: "zh-TW", languages: ["zh-TW"] } });
   verify = []; sent = []; served = newest;
   globalThis.__mock = { answer: { error: null }, createClient: () => ({ auth: {
-    onAuthStateChange: (cb) => cb("INITIAL_SESSION", null), signOut: async () => {},
+    onAuthStateChange: (cb) => cb("INITIAL_SESSION", null), initialize: async () => ({ error: null }), signOut: async () => {},
     signInWithOtp: async (o) => { sent.push(o); return globalThis.__mock.mailAnswer ?? {}; }, verifyOtp: async (o) => { verify.push(o); return globalThis.__mock.answer; } } }) };
   globalThis.fetch = async (url) => { if (url === "./") asks++; if (url === "./" && served === null) throw new TypeError("Failed to fetch"); return new Response(url === "./" ? served : ""); };
   await import(path.join(tmp, "phone.js")); await import(path.join(tmp, "app.mjs"));

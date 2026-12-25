@@ -123,7 +123,7 @@ const msgs = [...d.querySelectorAll("#messages .msg")];
 check("5 messages rendered", msgs.length === 5, msgs.length);
 const t = msgs.map((m) => m.textContent);
 check("full chain shown for replied message", t[0].includes("已派送") && t[0].includes("已送達") && t[0].includes("已接受") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
-check("waiting message says it waits for the bot", t[2].includes("@echo 等它來收") && t[2].includes("等 bot 來取（它約每 25 秒"), t[2]);
+check("waiting message says it waits for the bot", t[2].includes("@echo 等它來收（約每 25 秒檢查一次）"), t[2]);
 check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("拿一組新連線碼"), t[3]);
 check("replied message is one short line, steps folded", /✓@echo 已回覆（\d+ 秒）/.test(t[0]) && msgs[0].querySelector(".chain details.more:not([open])"), t[0]);
 check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySelector(".when").textContent), msgs[1].querySelector(".when").textContent);
