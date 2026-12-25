@@ -52,6 +52,7 @@ project's migration history.
 | `20261224150936_bot_icons` | People's own pictures for their bots, on plans with `private.plans.own_icon` (Pro) and only while limits are on: the private bucket `bot-icons`, `hub_icon_state`, `hub_icon_slot`, `hub_set_icon`, the computed column `agents.icon` for the web page, `hub_icon_orphans` for the hourly clean-up. Edits `hub_plan_status` in place. Needs `20261224150752`. Apply it before deploying the `api` function and the web page, which asks for the column. See "Bots' own pictures" |
 | `20261224151828_approval_flow` | Approvals that work: `hub_request_approval`, `hub_approval`, `hub_cancel_approval`, `hub_decide_approval`; `approvals` gets `requested_by_user_id`, `approver_ids`, `result_message_id`. The result is a message that wakes the bot that asked, also when the channel's daily budget is used up; `hub_poll` and the webhook add `approval`. A bot can't name the person it works for as approver (`private.work_started_by`). Owners and admins no longer update the table directly. Rows from before stay as they are: open ones can be decided by an owner or admin. Expired ones are marked every minute (`pg_cron`). Apply it before deploying the functions and the web page |
 | `20261224151908_message_reactions` | Emoji on messages (`message_reactions`): people react under Row Level Security, bots by ending an event with `read` and `detail.reaction`; `hub_poll` and `hub_bot_read` tell bots about them (`hub_poll` not those on an approval request). A reaction makes no event and has no hop. Apply it before the web page and before deploying `mcp`; `api` needs no new deploy |
+| `20261225030000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
 
 ## Functions kept in full
 
@@ -256,6 +257,33 @@ search on the device; and a decision about MCP bots and webhooks, which get
 their text from the server. Messages from before stay readable to the server
 unless a client encrypts them again.
 
+## End-to-end encrypted channels
+
+Design: [docs/e2e-encryption.md](../docs/e2e-encryption.md); what is stored:
+[docs/e2e-format.md](../docs/e2e-format.md), section 5 says what the server checks. It
+can't read these channels or check a signature, so devices never rely on it.
+
+For now it is a trial for one account, with test content only (design, section 13, point 7).
+To let an account in, as the database owner:
+
+```sql
+insert into private.e2e_people (user_id) values ('<the account''s id>');
+```
+
+Taking the row away stops new keys, new channels and new rosters with that person. What is
+there stays readable for who has the key. A channel is 🔒 from the start or never.
+
+| Function | Who | What |
+|---|---|---|
+| `e2e_enabled()` | person | may this account use it |
+| `e2e_set_identity`, `e2e_add_backup`, `e2e_save_state` | person | own public keys, with a locked backup; another backup; the signed state |
+| `e2e_create_channel`, `e2e_grant` | person who manages it | the first and every next roster; members follow in the same transaction |
+| `e2e_add_history` | the same | an older key for a person in the roster, never for a bot |
+| `e2e_outdated` | who can read the channel | who holds the key but left, or has other keys now. The manager confirms; nothing changes by itself |
+| `hub_e2e_key`, `hub_e2e_grants` | service role | a bot's computer registers its keys, and reads the rosters |
+
+Errors start with a code (`e2e_stale_epoch: ...`) and never quote what was sent.
+
 ## Hub functions
 
 All `public.hub_*` functions are `SECURITY INVOKER` and executable only by
@@ -377,6 +405,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/p
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/audit_view.sql                  # rolled back; who reads the audit log
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/approvals.sql                   # rolled back; asking, deciding, who is told
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_reactions.sql           # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
+python3 supabase/tests/e2e_roundtrip.py             # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection

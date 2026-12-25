@@ -98,6 +98,7 @@ begin
       select c.id from public.connectors c
       where c.workspace_id = new.workspace_id and c.agent_id = target
         and c.status <> 'revoked'
+        and (new.e2e is null or c.id in (select k.connector_id from private.e2e_computers(new.channel_id) k))
       order by c.created_at
     loop
       update public.connectors set last_event_seq = last_event_seq + 1
@@ -119,7 +120,7 @@ begin
     if not found_conn then
       perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
         'failed', 'dispatcher', null, 'agent_not_running',
-        jsonb_build_object('agent_id', target, 'not_woken', true, 'why', 'no paired connector'));
+        jsonb_build_object('agent_id', target, 'not_woken', true, 'why', case when new.e2e is null then 'no paired connector' else 'no computer with the key' end));
     end if;
   end loop;
 

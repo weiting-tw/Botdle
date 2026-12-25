@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION public.hub_send_message(p_token text, p_channel_id uuid, p_body text, p_idempotency_key text, p_reply_to_event_id bigint, p_type text, p_attachments jsonb DEFAULT '[]'::jsonb)
+CREATE OR REPLACE FUNCTION public.hub_send_message(p_token text, p_channel_id uuid, p_body text, p_idempotency_key text, p_reply_to_event_id bigint, p_type text, p_attachments jsonb DEFAULT '[]'::jsonb, p_e2e jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO ''
@@ -17,7 +17,10 @@ begin
   if jsonb_typeof(att) <> 'array' then
     raise exception 'attachments must be a list' using errcode = '22023';
   end if;
-  if coalesce(trim(p_body), '') = '' and jsonb_array_length(att) = 0 then
+  if p_e2e is not null and (coalesce(p_body, '') <> '' or jsonb_array_length(att) > 0) then
+    raise exception 'e2e takes no body and no attachments' using errcode = '22023';
+  end if;
+  if p_e2e is null and coalesce(trim(p_body), '') = '' and jsonb_array_length(att) = 0 then
     raise exception 'body required' using errcode = '22023';
   end if;
   begin
@@ -52,6 +55,11 @@ begin
     raise exception 'agent is not allowed to post in this channel' using errcode = '42501';
   end if;
 
+  -- The computer that signed it is the one that sends it: the trigger only knows the connector.
+  if p_e2e is not null and not private.e2e_may_hand(ch_id, p_token) then
+    raise exception 'e2e_sender: this computer is not in the channel''s roster' using errcode = '42501';
+  end if;
+
   if p_idempotency_key is not null then
     select * into msg from public.messages
     where sender_agent_id = c.agent_id and idempotency_key = p_idempotency_key
@@ -64,15 +72,18 @@ begin
       -- The messages_check_attachments trigger checks and rewrites `attachments`.
       insert into public.messages
         (workspace_id, channel_id, thread_root_id, reply_to_id, sender_kind,
-         sender_agent_id, sender_connector_id, type, body, hop, idempotency_key, attachments)
+         sender_agent_id, sender_connector_id, type, body, hop, idempotency_key, attachments, e2e)
       values
         (c.workspace_id, ch_id, parent.thread_root_id, parent.id, 'agent',
-         c.agent_id, c.id, mtype, coalesce(p_body, ''), new_hop, left(p_idempotency_key, 200), att)
+         c.agent_id, c.id, mtype, coalesce(p_body, ''), new_hop, left(p_idempotency_key, 200), att, p_e2e)
       returning * into msg;
     exception when unique_violation then
       select * into msg from public.messages
       where sender_agent_id = c.agent_id and idempotency_key = p_idempotency_key
         and sender_kind = 'agent';
+      if msg.id is null then
+        raise; -- the id of an end-to-end encrypted message, taken by another one
+      end if;
       dup := true;
     when object_not_in_prerequisite_state or program_limit_exceeded then
       if d.id is null or mtype = 'task_request'
