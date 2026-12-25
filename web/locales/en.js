@@ -287,7 +287,6 @@ export default {
     "invite.needed": "Enter an invite code to start using Botdle",
     "invite.send": "Start",
     "join.signin": "You're invited to a Botdle workspace",
-    "join.signin.help": "Sign in with your email first. You then see who invites you and which channels you would see, and decide whether to join. You need a Botdle account; if you have none and sign-up is not open yet, you are told so when you ask for the link.",
     "join.busy": "Reading the invite…",
     "join.title": "Join “{name}”?",
     "join.by": "{who} invites you to this workspace. You would be: {role}.",
