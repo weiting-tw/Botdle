@@ -77,7 +77,7 @@ check("a message of a bot that left stays the same row", !!was?.querySelector(".
 $("bots-fold").click();
 check("folded, a sleeping bot is still trouble", $("bots-fold").querySelector(".fold-note .bad")?.textContent.includes("1"), $("bots-fold").textContent);
 $("bots-fold").click();
-const { setLang } = await import(path.join(tmp, "i18n.js") + /\/i18n\.js(\?v=\d+)/.exec(src)[1]);
+const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait();
 check("English: Asleep", row("sleepy").querySelector(".bot-sub").textContent.startsWith("Asleep · @sleepy"), row("sleepy").textContent);
 
