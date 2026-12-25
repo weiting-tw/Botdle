@@ -5423,6 +5423,8 @@ function scrolled() {
   $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
 }
 $("messages").addEventListener("scroll", scrolled);
+// What someone opens grows below the fold: they read it, so it is no late picture to go down with.
+$("messages").addEventListener("click", (e) => { if (e.target.closest("summary")) atEnd = false; });
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
 $("mention-chips").addEventListener("scroll", chipsEdge);

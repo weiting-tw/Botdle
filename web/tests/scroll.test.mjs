@@ -20,8 +20,9 @@ const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
 
 // --- the layout
 const VIEW = 600, BOX = 100; // the list is 600 high and starts 100 from the top
+let opened = null; // the message whose steps were opened
 let onTheWay = false; // pictures: not here yet, so without a height
-const tall = (li) => 40 + 22 * Math.ceil(li.textContent.length / 30) + (onTheWay ? 0 : 280) * li.querySelectorAll("img").length;
+const tall = (li) => 40 + 22 * Math.ceil(li.textContent.length / 30) + (onTheWay ? 0 : 280) * li.querySelectorAll("img").length + (li.dataset.id === opened ? 240 : 0);
 const total = () => [...ol.children].reduce((sum, li) => sum + tall(li), 0);
 let top = 0;
 Object.defineProperties(ol, {
@@ -187,6 +188,14 @@ onTheWay = false; ol.scrollTop -= 100;
 id = "m139"; y = at(id);
 await goesOn("m100", "processing"); told();
 check("but not by someone who has just begun to scroll up", at(id) === y && fromBottom() === 380, `${id} went from ${y} to ${at(id)}, ${fromBottom()} from the bottom`);
+// Opening what is folded in the last message makes it taller too, and the page isn't told of that at all.
+scrollTo(ol.scrollHeight);
+await goesOn("m140", "processing");
+li("m140").querySelector("summary").click(); opened = "m140";
+id = "m140"; y = at(id);
+await goesOn("m100", "replied");
+check("nor away from what someone has just opened at the bottom", fromBottom() === 240 && at(id) === y, `${id} went from ${y} to ${at(id)}, ${fromBottom()} from the bottom`);
+opened = null;
 scrollTo(ol.scrollHeight);
 scrollTo(ol.scrollTop - 50); // the start of scrolling up
 id = "m140"; y = at(id);
