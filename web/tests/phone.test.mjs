@@ -34,7 +34,8 @@ for (const page of ["index.html", "about/index.html", "oauth/consent/index.html"
 }
 
 // --- the page, opened anew on some device
-const html = fs.readFileSync(dir + "index.html", "utf8");
+// As published: scripts/publish-web.mjs puts the number on, the source page has none.
+const html = fs.readFileSync(dir + "index.html", "utf8").replace('src="app.js"', 'src="app.js?v=81"');
 const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
@@ -47,13 +48,13 @@ const UA = {
 const logged = [];
 for (const k of ["log", "error", "warn", "info", "debug"]) { const real = console[k]; console[k] = (...a) => { logged.push(a.map((x) => x?.stack ?? String(x)).join(" ")); if (k === "log") real(...a); }; }
 let w, d, $, verify, served, sent, reloads, asks;
-async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false, newest = html, moved = null, at = HOME } = {}) {
+async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false, page = html, newest = page, moved = null, at = HOME } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-phone-"));
   fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
   for (const f of ["i18n.js", "faces.js", "phone.js"]) fs.cpSync(dir + f, path.join(tmp, f));
   fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-  w = new JSDOM(html, { url: at, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);
+  w = new JSDOM(page, { url: at, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
   for (const [k, v] of Object.entries({ "botdle.lang": "zh-Hant", ...kept })) w.localStorage.setItem(k, v);
@@ -133,6 +134,8 @@ $("body").value = ""; $("ask").showModal(); await back(); check("nor over an ope
 $("ask").close(); $("attach-input").dispatchEvent(new w.Event("click")); await back(); check("nor while the phone picks a file", reloads === 0);
 $("attach-input").dispatchEvent(new w.Event("cancel")); await back(); check("the next time nothing is at stake: it moves", reloads === 1);
 await open({ newest: newer }); await wait(20); await back(); check("a browser has its own reload button: it isn't even asked", !note() && !reloads && !asks);
+await open({ app: "ios", page: fs.readFileSync(dir + "index.html", "utf8") }); await wait(20); await back();
+check("web/ opened as it is, with no number: no note, no reload and no error", !note() && !reloads);
 
 // --- signing in with a pasted link
 const paste = async (text) => { $("login-link").value = text; $("login-paste").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-paste-msg").textContent; };
