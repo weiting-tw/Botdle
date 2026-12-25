@@ -172,9 +172,12 @@ Then, on the phone:
    state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
    **先用內建的 echo 試試** pairs a fresh one.
 
-Anyone who finds the page can sign up for their own, separate workspace; they
-cannot see yours. To stop new sign-ups after you are in, turn off Allow new
-users to sign up in Authentication → Sign In / Providers.
+Sign-up is closed: nobody can make an account by themselves, someone has to
+invite them. In the Supabase Dashboard, Allow new users to sign up is off
+(Authentication → Sign In / Providers). An invite link lets a person into a
+workspace but does not make an account: for a new person the owner of the
+project adds one first (Authentication → Users). The page says so to an email
+without an account.
 
 ### First steps
 
