@@ -19,7 +19,7 @@ import time
 import uuid
 from pathlib import Path
 
-from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, results
+from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, join, results
 
 BOT = os.environ.get("BOTDLE_PY") or str(Path(__file__).resolve().parents[2] / "connector" / "botdle.py")
 
@@ -43,8 +43,7 @@ def main():
     outsider, _ = person("outsider")
     ws = call("POST", API + "/owner/bootstrap", {}, owner)[1]["workspace"]["id"]
     gen = rest("GET", f"channels?workspace_id=eq.{ws}&name=eq.general&select=id", None, owner)[1][0]["id"]
-    st, r = rest("POST", "workspace_members", {"workspace_id": ws, "user_id": member_id, "role": "member"}, owner)
-    assert st == 201, (st, r)
+    join(owner, ws, member, member_id)
 
     def code(handle):
         return call("POST", API + "/owner/connect", {"workspace_id": ws, "handle": handle, "channel_ids": [gen]}, owner)[1]["connect_code"]
@@ -73,6 +72,8 @@ def main():
     # Who may change it.
     st, r = limits(member, paused_at="2026-01-01T00:00:00Z")
     check("a member's change reaches no row", st == 200 and r == [], (st, r))
+    # Joining put them in the channel; take that row out and add them again as its admin.
+    rest("DELETE", f"channel_members?channel_id=eq.{gen}&user_id=eq.{member_id}", None, owner)
     st, r = rest("POST", "channel_members", {"workspace_id": ws, "channel_id": gen, "kind": "human", "user_id": member_id,
                                              "permission": "admin", "added_by": owner_id}, owner)
     assert st == 201, (st, r)

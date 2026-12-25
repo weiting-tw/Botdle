@@ -67,6 +67,14 @@
 //     POST /api/owner/attachments/urls   {message_ids}  download URLs for messages the person can read
 //     POST /api/owner/members/:user_id/role    {workspace_id, role}  make a member admin or member
 //     POST /api/owner/members/:user_id/remove  {workspace_id}  remove a member, or leave
+//     POST /api/owner/members/:user_id/channels  {workspace_id, channel_ids}  workspace owner/admin: the channels a member is in
+//     POST /api/owner/agents/:id/audience  {audience: owner|members}  bot owner: whom the bot listens to
+//     POST /api/owner/workspaces/own     your own workspace, made if you have none
+//     POST /api/owner/workspace-invites/create  {workspace_id, role?, channel_ids, max_uses?, valid_days?}  workspace owner/admin
+//     POST /api/owner/workspace-invites/list    {workspace_id}
+//     POST /api/owner/workspace-invites/:id/revoke
+//     POST /api/owner/workspace-invites/look    {token}  what a link invites to
+//     POST /api/owner/workspace-invites/accept  {token}  join
 //
 //   Internal (Authorization: Bearer <key in Vault>, called by pg_cron every hour)
 //     POST /api/internal/attachments/sweep   delete files over 24 h old that are on no message
@@ -153,6 +161,7 @@ const SQLSTATE_TO_HTTP: Record<string, [number, string]> = {
   "42501": [403, "forbidden"],
   "P0002": [404, "not_found"],
   "22023": [400, "bad_request"],
+  "22003": [400, "bad_request"], // a number too large for its column
   "55000": [409, "conflict"],
   "54000": [429, "rate_limited"],
 };
@@ -258,6 +267,18 @@ function text(b: Record<string, unknown>, key: string): string | null {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function uuid(v: unknown, name: string): string {
+  if (typeof v !== "string" || !UUID.test(v)) throw new HttpError(400, "bad_request", `${name} must be an id`);
+  return v;
+}
+
+function uuidList(v: unknown, name: string): string[] {
+  if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && UUID.test(x))) {
+    throw new HttpError(400, "bad_request", `${name} must be a list of ids`);
+  }
+  return v;
+}
+
 // What a new approval request says, whoever asks.
 function approvalRequest(b: Record<string, unknown>) {
   const ids = b.approver_ids ?? [];
@@ -357,6 +378,17 @@ const INVITE_REFUSED: Record<string, [number, string, string]> = {
   trial_used: [409, "conflict", "this email address already had a trial"],
   no_email: [409, "conflict", "a trial needs a confirmed email address"],
   already_on_plan: [409, "conflict", "your account is already on a plan"],
+};
+
+// The same for a link into someone's workspace: "join_<status>", not "invite_",
+// which the web page reads as an invite code. already_member is an answer.
+const JOIN_REFUSED: Record<string, [number, string, string]> = {
+  rate_limited: [429, "rate_limited", "too many tries, wait 10 minutes"],
+  invalid: [404, "not_found", "no such invite link"],
+  revoked: [409, "conflict", "this invite link was taken back"],
+  expired: [409, "conflict", "this invite link has expired"],
+  used_up: [409, "conflict", "this invite link was already used"],
+  left: [409, "conflict", "you left this workspace after the link was made; ask for a new one"],
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -765,6 +797,48 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_remove_member", {
         p_user_id: uid, p_workspace_id: b.workspace_id ?? null, p_member_id: mx[1],
       }));
+    }
+    // A missing workspace_id goes on as null: SQL answers 403, as on the routes above.
+    const workspaceId = () => b.workspace_id == null ? null : uuid(b.workspace_id, "workspace_id");
+    const mc = path.match(/^\/owner\/members\/([^/]+)\/channels$/);
+    if (mc) {
+      return json(await rpc("hub_set_member_channels", {
+        p_user_id: uid, p_workspace_id: workspaceId(), p_member_id: uuid(mc[1], "user_id"),
+        p_channel_ids: uuidList(b.channel_ids, "channel_ids"),
+      }));
+    }
+    const au = path.match(/^\/owner\/agents\/([^/]+)\/audience$/);
+    if (au) {
+      return json(await rpc("hub_set_bot_audience", {
+        p_user_id: uid, p_agent_id: uuid(au[1], "agent id"), p_audience: text(b, "audience"),
+      }));
+    }
+    if (path === "/owner/workspaces/own") {
+      return json(await rpc("hub_own_workspace", { p_user_id: uid }));
+    }
+    if (path === "/owner/workspace-invites/create") {
+      return json(await rpc("hub_workspace_invite_create", {
+        p_user_id: uid, p_workspace_id: workspaceId(), p_role: text(b, "role"),
+        p_channel_ids: uuidList(b.channel_ids, "channel_ids"),
+        p_max_uses: wholeNumber(b.max_uses, "max_uses"), p_valid_days: wholeNumber(b.valid_days, "valid_days"),
+      }));
+    }
+    if (path === "/owner/workspace-invites/list") {
+      return json(await rpc("hub_workspace_invite_list", { p_user_id: uid, p_workspace_id: workspaceId() }));
+    }
+    const wr = path.match(/^\/owner\/workspace-invites\/([^/]+)\/revoke$/);
+    if (wr) {
+      return json(await rpc("hub_workspace_invite_revoke", { p_user_id: uid, p_invite_id: uuid(wr[1], "invite id") }));
+    }
+    if (path === "/owner/workspace-invites/look" || path === "/owner/workspace-invites/accept") {
+      // Anything that can't be a token is looked up as "", so it is refused and counted like any wrong one.
+      const token = text(b, "token") ?? "";
+      const res = await rpc(path.endsWith("/look") ? "hub_workspace_invite_look" : "hub_workspace_invite_accept", {
+        p_user_id: uid, p_token: /^[\w-]{1,200}$/.test(token) ? token : "",
+      });
+      const no = JOIN_REFUSED[res.status];
+      if (no) throw new HttpError(no[0], no[1], `join_${res.status}: ${no[2]}`);
+      return json(res);
     }
   }
 

@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 
-from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, results
+from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, join, results
 
 
 def sign_up(name):
@@ -42,7 +42,11 @@ def main():
         return call("POST", f"{API}/owner/members/{who}/remove", {"workspace_id": ws}, token)
 
     st, r = rest("POST", "workspace_members", [{"workspace_id": ws, "user_id": u} for u in (admin_id, member_id)])
-    check("owner adds two people, as members", st == 201 and [m["role"] for m in r] == ["member"] * 2, (st, r))
+    check("the owner can't add people directly: 403", st == 403, (st, r))
+    for tok, uid in ((admin, admin_id), (member, member_id)):
+        join(owner, ws, tok, uid)
+    st, r = rest("GET", f"workspace_members?select=role&workspace_id=eq.{ws}&user_id=in.({admin_id},{member_id})")
+    check("two people join, as members", st == 200 and [m["role"] for m in r] == ["member"] * 2, (st, r))
     st, r = role(owner, admin_id, "admin")
     check("owner makes one an admin", (st, r) == (200, {"user_id": admin_id, "role": "admin", "previous_role": "member"}), (st, r))
 
@@ -67,7 +71,8 @@ def main():
     st, r = rest("GET", "workspaces?select=id", token=member)
     check("the removed member sees no workspace", (st, r) == (200, []), (st, r))
     st, r = rest("GET", "audit_log?select=action&action=like.member.*&order=id", token=admin)
-    check("the audit log has both changes", [a["action"] for a in r] == ["member.role_changed", "member.removed"], (st, r))
+    check("the audit log has both joining and both changes",
+          [a["action"] for a in r] == ["member.joined", "member.joined", "member.role_changed", "member.removed"], (st, r))
     bots = {}
     for name, token in (("admin", admin), ("owner", owner)):
         code = call("POST", API + "/owner/connect", {"workspace_id": ws, "handle": name + "-bot", "channel_ids": []}, token)[1]

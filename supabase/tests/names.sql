@@ -105,7 +105,8 @@ select pg_temp.rls('... or calls the hub as someone else', 'member', $$select pu
 delete from public.workspace_members where user_id = pg_temp.id('member2');
 select pg_temp.rls('an admin cannot name the person they add', 'admin',
   $$insert into public.workspace_members (workspace_id, user_id, role, display_name) values ({ws}, {member2}, 'member', 'x')$$, '42501');
-select pg_temp.rls('... only add them', 'admin', $$insert into public.workspace_members (workspace_id, user_id, role) values ({ws}, {member2}, 'member')$$, 'ok:1');
+select pg_temp.rls('... nor add them without one: people join by invite', 'admin', $$insert into public.workspace_members (workspace_id, user_id, role) values ({ws}, {member2}, 'member')$$, '42501');
+insert into public.workspace_members (workspace_id, user_id, role) values (pg_temp.id('ws'), pg_temp.id('member2'), 'member');
 select pg_temp.rls('a member reads the names in their workspace', 'member', 'select 1 from public.workspace_members where display_name is not null', 'ok:2');
 select pg_temp.rls('... nobody else does', 'b_owner', 'select 1 from public.workspace_members where workspace_id = {ws}', 'ok:0');
 

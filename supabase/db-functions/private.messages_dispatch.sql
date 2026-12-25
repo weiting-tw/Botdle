@@ -88,6 +88,14 @@ begin
       continue;
     end if;
 
+    if not (new.sender_kind = 'human' and new.type = 'status')
+       and not private.bot_listens_to(target, private.started_by(new.id)) then
+      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
+        'failed', 'hub', null, 'bot_audience',
+        jsonb_build_object('agent_id', target, 'not_woken', true, 'owner_id', private.bot_owner(target)));
+      continue;
+    end if;
+
     if private.plan_block(target) is not null then
       perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
         'failed', 'hub', null, 'plan_paused',

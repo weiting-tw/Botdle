@@ -14,6 +14,5 @@ AS $function$
       and (private.has_workspace_role(p_user_id, c.workspace_id, 'admin')
            or (private.has_workspace_role(p_user_id, c.workspace_id, 'member')
                and (cm.permission in ('post', 'task', 'admin')
-                    or (cm.permission is not null and not p_post)
-                    or (c.visibility = 'public' and cm.permission is null)))));
+                    or (cm.permission is not null and not p_post)))));
 $function$;

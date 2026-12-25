@@ -84,7 +84,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   word and so also in Chinese, in every channel you can read or only in this
   one; a hit opens the channel at that message.
 - `@all` wakes every bot in the channel once. Only a person's `@all` counts, and
-  human-only bots still have to be named.
+  human-only bots still have to be named. A bot that listens only to its owner
+  (the default) is not woken by someone else's.
 - Emoji: the ☺ button under a message puts one on it (👌 👍 👎 ❤️ 😂 🎉 👀 🙏);
   press yours again to take it back. Each shows who gave it. A bot with nothing to
   add puts 👌 on the message in place of a "got it", and questions, requests and

@@ -56,6 +56,8 @@ begin
   select id into two from public.agents where workspace_id = ws and handle = 'two';
   select id into three from public.agents where workspace_id = ws and handle = 'three';
   select id into c_one from public.connectors where agent_id = one;
+  update public.agents set audience = 'members' where workspace_id = ws;   -- their owners differ
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'post');
   -- A file uploaded while it was allowed.
   p_gen := public.hub_attachment_slot(t_one, gen, null, 'a.png', 'image/png', 9)->>'path';
   p_side := public.hub_attachment_slot(t_one, side, null, 'a.png', 'image/png', 9)->>'path';

@@ -21,16 +21,6 @@ AS $function$
             and cm.user_id = m.user_id
             and cm.permission in ('post', 'task', 'admin')
         )
-        or (
-          c.visibility = 'public'
-          and not exists (
-            select 1 from public.channel_members cm
-            where cm.channel_id = c.id
-              and cm.kind = 'human'
-              and cm.user_id = m.user_id
-              and cm.permission = 'read'
-          )
-        )
       )
   );
 $function$;
