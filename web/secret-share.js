@@ -2,7 +2,7 @@
 // picks messages, sees the exact text, and it goes to an ordinary channel, where the server can
 // read it. A sealed record of it stays in the 🔒 channel. docs/e2e-encryption.md, section 15.
 // Pages of the same window as the keys, so they are methods of Secret (secret.js).
-import { t, parts } from "./i18n.js?v=104";
+import { t, parts } from "./i18n.js";
 
 export const MOST = 20;
 const LONGEST = 32000, LISTED = 50, LOOK_AGAIN = 60000;
