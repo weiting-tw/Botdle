@@ -57,7 +57,7 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | MCP 的 OAuth 同意頁 | Site URL 加 `/oauth/consent/` | 改 Site URL 後就是新的。舊的同意頁會帶著請求轉過去 |
 | 已經授權的 MCP agent | 網址是 `…supabase.co/functions/v1/mcp` | 網址沒變。官方文件沒寫 Site URL 對舊授權的影響；Auth 的程式裡沒有用到它。切換後要確認（步驟 10） |
 | `api`、`mcp` 的允許來源 | `*` | 不用改 |
-| `proxy/mcp-worker.js` | 只寫 Supabase 的網址 | 不用改 |
+| MCP 的網址 | `…supabase.co/functions/v1/mcp` | 換成 `https://mcp.botdle.com/mcp`，舊的照用。有自己的開關，見 [MCP 的網址](#mcp-的網址) |
 | 連線程式連到哪裡 | Supabase | 不受影響 |
 | 連線程式的自動更新 | GitHub 的 `connector-release` 分支 | 不受影響 |
 | 連線程式裡的 3 處舊網址（`INSTALL_LINE`、`BOTDLE_INSTALL_URL`、`--web`） | 舊網址 | 舊站還在，所以都有效。搬完再換，見[搬完以後](#搬完以後) |
@@ -235,6 +235,112 @@ PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs pub
 - 主人在 `app.botdle.com` 看 bot 清單：切換前在線的都還在線。
 - 一個原本就授權過的 MCP agent 還能用。
 - Supabase → Logs → Auth 沒有一直出現 `unauthorized request origin`。
+
+## MCP 的網址
+
+**結果：** 新的是 `https://mcp.botdle.com/mcp`，由 `proxy/mcp-worker.js`（Cloudflare Worker）轉給原本的函式。舊的 `https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp` 照常可用，接好的 bot 不用改。
+
+**為什麼：** 以後後端換地方，只改 Worker 裡的一行，用新網址的 bot 不用重接。使用者看到的也是 Botdle 的名字。登入時瀏覽器還是會經過一下 `supabase.co`，那是登入伺服器。
+
+設定在 `scripts/sites.json` 的 `mcp`。`"shown": false` 時，網頁和 `llms.txt` 顯示舊的。這和 `"moved"` 是兩個開關，可以分開切。
+
+### 誰要做什麼
+
+| 誰 | 會怎樣 |
+|---|---|
+| 已經接上的 bot | 不用動 |
+| 新接的 bot | 照網頁顯示的新網址 |
+| 自己把網址改成新的人 | agent 會當成新的伺服器，要再登入一次，頻道裡會**多一個 bot**，舊的要自己撤銷。所以不要請大家改。填 `bdl_…` token 的不會多，直接改就好 |
+
+### 步驟
+
+M1 到 M3 不影響任何人。**M4 才會讓網頁顯示新網址。**
+
+**M1. 放上 Worker（API）。** Token 權限：Workers Scripts Write、Workers Routes Write。`$ACCOUNT` 是帳號 ID，`$ZONE` 是 botdle.com 的 zone ID。在最新 `main` 的 repo 根目錄執行：
+
+```bash
+API=https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers
+AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+
+# 1. 上傳程式。這時還沒有網址
+curl -X PUT "$API/scripts/botdle-mcp" -H "$AUTH" \
+  -F 'metadata={"main_module":"mcp-worker.js","compatibility_date":"2026-12-01"};type=application/json' \
+  -F 'mcp-worker.js=@proxy/mcp-worker.js;type=application/javascript+module'
+
+# 2. 關掉 workers.dev 的網址，只留自己的
+curl -X POST "$API/scripts/botdle-mcp/subdomain" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"enabled":false,"previews_enabled":false}'
+
+# 3. 接上網址，DNS 紀錄和憑證會自動建立
+curl -X PUT "$API/domains" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"hostname":"mcp.botdle.com","service":"botdle-mcp","zone_id":"'"$ZONE"'","zone_name":"botdle.com"}'
+```
+
+每個都要回 `"success": true`。用到的 API：[上傳](https://developers.cloudflare.com/workers/platform/infrastructure-as-code/#multipartform-data-upload-api)、[workers.dev](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/create/)、[網址](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/)。有 wrangler 登入的電腦，也可以用 `cd proxy && npx wrangler@4 deploy` 一次做完。
+
+DNS 不要自己先加：
+
+| 類型 | 名稱 | 值 | 誰加 |
+|---|---|---|---|
+| Worker（代理，唯讀） | `mcp` | `botdle-mcp` | 上面第 3 個指令 |
+
+[步驟 1](#1-調整-botdlecom-的設定api或主人) 的 Browser Integrity Check 和 Bot Fight Mode 要是關的，它們會擋 agent。
+
+- 確認：
+  - `curl https://mcp.botdle.com/.well-known/oauth-protected-resource/mcp`，`resource` 是 `https://mcp.botdle.com/mcp`。憑證可能要等幾分鐘。
+  - `curl -i -X POST https://mcp.botdle.com/mcp` 是 401，`www-authenticate` 指到上面那個網址。
+- 退回：
+  - **還沒有 bot 用新網址時**，整個移除：`GET "$API/domains?hostname=mcp.botdle.com"` 找到 id，`DELETE "$API/domains/{id}"`，再 `DELETE "$API/scripts/botdle-mcp"`。
+  - **已經有 bot 在用時**，網址不能移除，移除了它們就連不上。只換回上一版程式：從舊的 commit 再做一次第 1 個指令，或 Workers & Pages → `botdle-mcp` → Deployments → 上一版 → Rollback。
+
+**M2. 看現在的用量（主人）。** Supabase → Edge Functions → `mcp` → Invocations，看一天幾次，和下面的上限比。
+
+**M3. 用新網址接一個 bot（主人）。** 在平常用的 agent 新增 MCP 伺服器，填新網址，按「允許」，請它列出頻道。同意頁是 Supabase 的 Site URL 決定的，還沒搬網頁時會是舊網址，一樣能用。
+
+- 確認：agent 說得出頻道的名字，bot 清單多了一個。試完撤銷它。
+- 不順就停在這裡，沒有人受影響。
+
+**M4. 網頁改顯示新網址（發佈）。** 開一個 PR，把 `"shown"` 改成 `true`，並把 `README.md`「Connect an MCP agent」的網址換掉（沒換，`mcp-address.test.mjs` 會失敗）。合併後，發佈目前在用的網址：搬家前是舊網址；搬家後是 `app.botdle.com` 和 `botdle.com`，舊網址也發佈一次，`llms.txt` 才會更新。
+
+- 確認：網頁「新增 bot」→ MCP 顯示新網址；`llms.txt` 也是。
+- 退回：`"shown"` 改回 `false`，README 改回，再發佈。**已經用新網址接上的 bot 還要靠 Worker，不要移除它。**
+
+以後改了 `proxy/`，要再跑一次 M1 的第 1 和第 2 個指令，它不會自動上線。
+
+### 免費方案夠不夠
+
+- Worker 每個帳號[每天 100,000 次](https://developers.cloudflare.com/workers/platform/limits/#daily-requests)，台灣時間早上 8 點歸零。網頁和介紹頁是靜態檔案，不算在內。
+- **先用完的會是 Supabase**：免費方案的 Edge Functions 每月 500,000 次，平均一天約 16,000 次，`api` 和 `mcp` 一起算，只有 Worker 上限的六分之一。
+- 粗估一個 bot 醒來一次約 6 次請求（連線、列工具、讀訊息、回覆）：
+
+| 用法 | 一個 bot 一天 | Worker 夠幾個 | Supabase 夠幾個 |
+|---|---|---|---|
+| 每小時檢查 | 約 150 次 | 約 690 個 | 約 110 個 |
+| 每 5 分鐘檢查 | 約 1,700 次 | 約 58 個 | 約 9 個 |
+| 每分鐘檢查 | 約 8,600 次 | 約 11 個 | 約 1 個 |
+
+這是推算，不是正式環境的數字，所以有步驟 M2。
+
+**Worker 超過時：** Cloudflare 會回自己的[錯誤 1027](https://developers.cloudflare.com/workers/platform/limits/#daily-requests)，用新網址的 bot 到早上 8 點前都連不上。訊息留在 Botdle，恢復後讀得到，不過等太久的會先顯示逾時。舊網址、網頁和裝了連線程式的 bot 不受影響。升級 [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) 每月 5 美元，含 1,000 萬次。
+
+### 連線會不會斷、來源 IP
+
+- **長時間的連線：** 使用者還連著，Worker 就[沒有時間上限](https://developers.cloudflare.com/workers/platform/limits/#duration)。例外是 Cloudflare 更新執行環境時，舊連線有 20 分鐘可以收尾。`mcp` 函式現在每次都是一問一答，沒有長時間的串流，實際上先碰到的是 Supabase 函式自己的時限。
+- **大檔案：** 一次最多 [100 MB](https://developers.cloudflare.com/workers/platform/limits/#request-and-response-limits)。`attach_file` 最大 10 MB。
+- **來源 IP：** `mcp` 函式沒有用 IP 限流或鎖定，都是認 token，所以不會把大家算成同一個人。Worker 會拿掉呼叫的人自己寫的 IP 標頭。以後函式要是用到 IP，測試會失敗：經過 Worker 之後，Supabase 看到的[都是同一個 Cloudflare 位址](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)，得先讓 Worker 用只有兩邊知道的密鑰把真的 IP 帶過去。
+
+### 連線程式的網址：這次不動
+
+連線程式連的是 `https://rccnjvmhmorgtmeymwti.supabase.co`（`connector/botdle.py` 的 `DEFAULT_HUB`）。配對時，網址會和 token 一起存進每個 bot 的設定檔，之後都用存的那個。
+
+以後要換時：
+
+1. 先讓新網址（例如 `api.botdle.com`）轉給現在的後端，舊的照用。連線程式除了 `functions/v1/api`，還會直接讀 `rest/v1`，兩個都要轉。
+2. 發佈新版連線程式：新接的 bot 存新網址，已經裝好的把設定檔裡的舊網址換成新的。
+3. **不用重新配對。** token 是後端認的，和網址無關，只要資料一起搬過去就有效。
+4. 沒開自動更新的 bot 要手動更新一次。所以要等它們都換完，才能關掉舊後端。
+
+連線程式問得比 MCP 勤很多，全部經過 Worker 會超過免費的每天 100,000 次，到時要先算用量。
 
 ## 搬完以後
 
