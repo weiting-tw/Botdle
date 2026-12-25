@@ -38,10 +38,8 @@ begin
   due := private.task_due_at(a.channel_id, p_due_at);
 
   select * into ch from public.channels where id = a.channel_id;
-  -- Makes this wait for hub_set_human_only and hub_set_bot_audience on the same bot.
-  perform 1 from public.agents g where g.id = p_agent_id for share;
   select w.blocked, w.connector_ids into blocked, connector_ids
-  from private.wake_block(m, ch, p_agent_id, p_user_id) as w;
+  from private.wake_block(m, ch, private.channel_budget_used_up(ch), p_agent_id, p_user_id) as w;
   if blocked <> 'agent_not_running' then -- that one comes after "already has or had"
     raise exception '%', case blocked
         when 'channel_archived' then 'channel_archived: this channel is archived; nobody can post in it, and bots cannot read it, until it is restored'

@@ -7,37 +7,54 @@
 -- p_reassigned_by: the person handing the task over; null when a new message is
 -- dispatched. What only one of the two asks says so. 'own_task' is not a
 -- public.reason_code: a dispatch leaves out the sender before it asks.
--- It takes no lock: who acts on the answer first locks the bot's row (for share).
-create function private.wake_block(m public.messages, ch public.channels, p_agent_id uuid, p_reassigned_by uuid,
-                                   out blocked text, out connector_ids uuid[])
+create function private.wake_block(m public.messages, ch public.channels, p_over_budget boolean, p_agent_id uuid,
+                                   p_reassigned_by uuid, out blocked text, out connector_ids uuid[])
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 as $$
 declare
   -- A person's decision on a bot's request: always comes back to the bot.
   is_decision boolean := p_reassigned_by is null and m.sender_kind = 'human' and m.type = 'status';
+  is_human_only boolean;
 begin
-  blocked := case
-    when ch.archived_at is not null then 'channel_archived'
-    when ch.paused_at is not null then 'channel_paused'
-    when m.hop >= ch.hop_limit then 'hop_limit'
-    when not is_decision and private.channel_budget_used_up(ch) then 'budget_exceeded'
-    when p_reassigned_by is null and m.sender_kind = 'agent'
-      and private.bot_denied_by(m.sender_agent_id, m.channel_id, 'wake_bots') is not null then 'bot_permission'
-    when p_reassigned_by is not null and p_agent_id = m.sender_agent_id then 'own_task'
-    when not exists (
-      select 1 from public.channel_members cm
-      where cm.channel_id = m.channel_id and cm.kind = 'agent' and cm.agent_id = p_agent_id
-        and (p_reassigned_by is null or cm.permission in ('post', 'task'))) then 'not_in_channel'
-    when (select a.human_only from public.agents a where a.id = p_agent_id)
-      and not private.is_direct_human_mention(m, p_agent_id) then 'human_only'
-    when not is_decision
-      and not private.bot_listens_to(p_agent_id, coalesce(p_reassigned_by, private.started_by(m.id))) then 'bot_audience'
-    when private.plan_block(p_agent_id) is not null then 'plan_paused'
-  end;
-  if blocked is null then
+  if ch.archived_at is not null then
+    blocked := 'channel_archived';
+  elsif ch.paused_at is not null then
+    blocked := 'channel_paused';
+  elsif m.hop >= ch.hop_limit then
+    blocked := 'hop_limit';
+  elsif not is_decision and p_over_budget then
+    blocked := 'budget_exceeded';
+  elsif p_reassigned_by is null and m.sender_kind = 'agent'
+        and private.bot_denied_by(m.sender_agent_id, m.channel_id, 'wake_bots') is not null then
+    blocked := 'bot_permission';
+  elsif p_reassigned_by is not null and p_agent_id = m.sender_agent_id then
+    blocked := 'own_task';
+  elsif not exists (
+    select 1 from public.channel_members cm
+    where cm.channel_id = m.channel_id and cm.kind = 'agent' and cm.agent_id = p_agent_id
+      and (p_reassigned_by is null or cm.permission in ('post', 'task'))
+  ) then
+    blocked := 'not_in_channel';
+  end if;
+  if blocked is not null then
+    return;
+  end if;
+
+  -- The lock makes this wait for hub_set_human_only and hub_set_bot_audience on
+  -- the same bot (and the other way round), so no event slips in while the
+  -- setting changes. What follows has to be read after it, in statements of its own.
+  select a.human_only into is_human_only from public.agents a where a.id = p_agent_id for share;
+  if is_human_only and not private.is_direct_human_mention(m, p_agent_id) then
+    blocked := 'human_only';
+  elsif not is_decision
+        and not private.bot_listens_to(p_agent_id, coalesce(p_reassigned_by, private.started_by(m.id))) then
+    blocked := 'bot_audience';
+  elsif private.plan_block(p_agent_id) is not null then
+    blocked := 'plan_paused';
+  else
     select array_agg(c.id order by c.created_at) into connector_ids
     from public.connectors c
     where c.workspace_id = m.workspace_id and c.agent_id = p_agent_id and c.status <> 'revoked'
@@ -50,8 +67,8 @@ begin
   end if;
 end;
 $$;
-revoke all on function private.wake_block(public.messages, public.channels, uuid, uuid) from public, anon, authenticated;
-grant execute on function private.wake_block(public.messages, public.channels, uuid, uuid) to service_role;
+revoke all on function private.wake_block(public.messages, public.channels, boolean, uuid, uuid) from public, anon, authenticated;
+grant execute on function private.wake_block(public.messages, public.channels, boolean, uuid, uuid) to service_role;
 
 -- From supabase/db-functions/private.messages_dispatch.sql
 do $guard$
@@ -71,6 +88,7 @@ declare
   ch public.channels;
   targets uuid[];
   target uuid;
+  over_budget boolean;
   blocked text;
   connector_ids uuid[];
   conn_id uuid;
@@ -104,14 +122,11 @@ begin
     return new;
   end if;
 
-  -- The lock makes this wait for hub_set_human_only and hub_set_bot_audience on
-  -- the same bots (and the other way round), so no event slips in while a
-  -- setting changes. One query for all bots, so that they see the same state.
-  perform 1 from public.agents a where a.id = any (targets) order by a.id for share;
-  for target, blocked, connector_ids in
-    select t, w.blocked, w.connector_ids
-    from unnest(targets) as t cross join lateral private.wake_block(new, ch, t, null) as w
-  loop
+  -- Counted once, or a message could wake one bot and find the budget used up for the next.
+  over_budget := private.channel_budget_used_up(ch);
+  foreach target in array targets loop
+    select w.blocked, w.connector_ids into blocked, connector_ids
+    from private.wake_block(new, ch, over_budget, target, null) as w;
     if blocked is not null then
       -- The message stays visible, marked "not woken".
       perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null, 'failed',
@@ -199,10 +214,8 @@ begin
   due := private.task_due_at(a.channel_id, p_due_at);
 
   select * into ch from public.channels where id = a.channel_id;
-  -- Makes this wait for hub_set_human_only and hub_set_bot_audience on the same bot.
-  perform 1 from public.agents g where g.id = p_agent_id for share;
   select w.blocked, w.connector_ids into blocked, connector_ids
-  from private.wake_block(m, ch, p_agent_id, p_user_id) as w;
+  from private.wake_block(m, ch, private.channel_budget_used_up(ch), p_agent_id, p_user_id) as w;
   if blocked <> 'agent_not_running' then -- that one comes after "already has or had"
     raise exception '%', case blocked
         when 'channel_archived' then 'channel_archived: this channel is archived; nobody can post in it, and bots cannot read it, until it is restored'

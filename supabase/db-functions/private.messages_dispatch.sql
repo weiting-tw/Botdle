@@ -8,6 +8,7 @@ declare
   ch public.channels;
   targets uuid[];
   target uuid;
+  over_budget boolean;
   blocked text;
   connector_ids uuid[];
   conn_id uuid;
@@ -41,14 +42,11 @@ begin
     return new;
   end if;
 
-  -- The lock makes this wait for hub_set_human_only and hub_set_bot_audience on
-  -- the same bots (and the other way round), so no event slips in while a
-  -- setting changes. One query for all bots, so that they see the same state.
-  perform 1 from public.agents a where a.id = any (targets) order by a.id for share;
-  for target, blocked, connector_ids in
-    select t, w.blocked, w.connector_ids
-    from unnest(targets) as t cross join lateral private.wake_block(new, ch, t, null) as w
-  loop
+  -- Counted once, or a message could wake one bot and find the budget used up for the next.
+  over_budget := private.channel_budget_used_up(ch);
+  foreach target in array targets loop
+    select w.blocked, w.connector_ids into blocked, connector_ids
+    from private.wake_block(new, ch, over_budget, target, null) as w;
     if blocked is not null then
       -- The message stays visible, marked "not woken".
       perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null, 'failed',
