@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The flow tests of the web page in real browsers, against a Supabase stack of their own: flows.mjs, and then once in each
-# engine files-r2.mjs, for files that are kept encrypted in R2 (not with BREAK, whose faults are for flows.mjs):
+# engine files-r2.mjs, for files that are kept encrypted in R2 (not with BREAK or ONLY, which are for flows.mjs):
 #
 #   web/tests/flows.sh                chromium and webkit
 #   web/tests/flows.sh webkit         one of them
@@ -131,7 +131,7 @@ for engine in "$@"; do
     node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
     echo "== $engine, run $run: $result in ${SECONDS}s"
   done
-  [ -z "${BREAK:-}" ] || continue
+  [ -z "${BREAK:-}${ONLY:-}" ] || continue
   echo "== $engine, files in R2"
   PROJECT=$project node web/tests/files-r2.mjs "$engine" || status=1
 done
