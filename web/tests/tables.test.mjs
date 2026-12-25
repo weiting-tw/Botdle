@@ -80,10 +80,20 @@ fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
-const began = process.threadCpuUsage(); // not the clock: on a busy computer that also counts the time others had
+// CPU time, not the clock: on a busy computer that also counts the time others had. And not so many ms, but so many times
+// what this computer needs for a known piece of the same work, 40,000 rows of a table, just before and just after.
+// It is about 4 times; 13 with 20 cells in each short row.
+const cpu = (since) => { const { user, system } = process.threadCpuUsage(since); return Math.round((user + system) / 1000); };
+const piece = () => {
+  const since = process.threadCpuUsage(), table = w.document.createElement("table");
+  for (let i = 0; i < 40000; i++) { const r = w.document.createElement("tr"), c = w.document.createElement("td"); c.append("a"); r.append(c); table.append(r); }
+  return cpu(since);
+};
+const before = piece();
+const began = process.threadCpuUsage();
 authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(600);
-const { user, system } = process.threadCpuUsage(began), took = Math.round((user + system) / 1000);
+const took = cpu(began), unit = (before + piece()) / 2;
 
 const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
@@ -122,7 +132,7 @@ check("a list stays a list", text("list").querySelectorAll(".item").length === 3
 // ---- around it ----
 const quote = w.document.querySelector('#messages [data-id="mine"] .quote')?.textContent ?? "";
 check("a quote of it reads as words", quote.includes("時間 活動 備註 09:30 看展") && !/[|]|---/.test(quote), quote);
-check("very long messages don't hold the page up", took < 4000 && !!text("h4"), `${took} ms of CPU time`);
+check("very long messages don't hold the page up", took < 9 * unit && !!text("h4"), `${took} ms of CPU time, ${unit} for the known piece`);
 check("nor do thousands of rows that are nearly empty", text("h5").querySelectorAll("td").length < 40000, text("h5").querySelectorAll("td").length);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

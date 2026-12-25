@@ -148,7 +148,7 @@ function socket(p, ws) {
 // ---- the browser ----
 const browser = await playwright[engine].launch({ proxy: { server: `http://127.0.0.1:${proxy.address().port}`, bypass: "127.0.0.1" } });
 // Not from the page: supabase-js tries for a lock and handles that it is taken, Firefox reports it all the same.
-const NOISE = /^pageerror: .*Navigator LockManager lock .* immediately failed/;
+const NOISE = { firefox: /^pageerror: .*Navigator LockManager lock .* immediately failed/, webkit: /^error: Viewport argument key "interactive-widget" not recognized and ignored\.$/ }[engine] ?? /^$/;
 const REFUSED = "securitypolicyviolation";
 const fakeWorker = [];
 // The two files a page asks for the connector's version (readVersion() in app.js). The CSP lets it ask for nothing else there.
@@ -162,7 +162,7 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
   const context = await browser.newContext({ locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options, storageState: { cookies: [], origins: [{ origin, localStorage: [
     ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
   context.setDefaultTimeout(15000);
-  const note = (text) => { if (!fine.test(text) && !(engine === "firefox" && NOISE.test(text))) log.push(text); };
+  const note = (text) => { if (!fine.test(text) && !NOISE.test(text)) log.push(text); };
   context.on("console", (m) => { if (/fake worker/.test(m.text())) fakeWorker.push(m.text()); if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, standalone]) => {
@@ -202,7 +202,11 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
       await context.close();
     } };
 }
+const ONLY = process.env.ONLY; // part of a name: only the parts that have it
+let walked = 0;
 const part = async (name, options, walk) => {
+  if (ONLY && !name.includes(ONLY)) return;
+  walked++;
   const b = await open(options);
   try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
   await b.close(name);
@@ -1681,9 +1685,11 @@ async function sideBar(b, where) {
   const { width, height } = page.viewportSize();
   const more = () => page.evaluate(() => {
     const n = document.getElementById("more"), v = n.getBoundingClientRect(), last = [...n.children].filter((x) => !x.hidden).at(-1).getBoundingClientRect();
-    const view = document.getElementById("channels-rows").getBoundingClientRect(), whole = (r, o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+    const whole = (r, o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+    // Those that are really there to see: not cut off, and nothing lies over them.
+    const rows = (id) => [...document.querySelectorAll(`#${id} > li`)].filter((li) => { const r = li.getBoundingClientRect(); return whole(r, document.getElementById(`${id}-rows`).getBoundingClientRect()) && li.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 6)); }).length;
     return { shown: !n.hidden, high: n.scrollHeight, room: n.clientHeight, last: whole(last, v), side: document.getElementById("side-scroll").scrollTop,
-      channels: [...document.querySelectorAll("#channels li")].filter((li) => whole(li.getBoundingClientRect(), view)).length };
+      channels: rows("channels"), bots: rows("bots") };
   });
   const layout = (s) => JSON.stringify([s.heads, s.channels.height, s.bots.height]);
   // With every row that can stand under the lists, so also the one to install it.
@@ -1697,7 +1703,8 @@ async function sideBar(b, where) {
     await $("#more-fold").click();
     const t = await sideNow(page), m = await more();
     say(`${at}: the headings and each + stay in sight, and nothing had to be scrolled`, m.shown && m.side === 0 && t.heads.every((h) => h.shown), { m, heads: t.heads });
-    const least = high > 600 ? 2 : 1; // that low, even closed there is no room for two
+    say(`${at}: so does the first bot`, m.bots >= 1, m);
+    const least = high > (phone ? 667 : 600) ? 2 : 1; // that low, there is no room for two and a bot
     say(`${at}: so do the first channels, ${least} or more`, m.channels >= least, m);
     await $("#more").evaluate((n) => { n.scrollTop = n.scrollHeight; });
     say(`${at}: the last row under it can be reached`, (await more()).last && await $("#look-open").evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), await more());
@@ -1705,6 +1712,49 @@ async function sideBar(b, where) {
     const after = await sideNow(page);
     say(`${at}: closed again, all is where it was`, layout(after) === layout(closed), { closed, after });
   }
+
+  // A real wheel, or a real finger, over each part: the tests above would also pass where neither did anything.
+  // On a screen too low for all of it, the whole side bar scrolls, also from the rows and headings between the lists.
+  const cdp = phone && engine === "chromium" ? await page.context().newCDPSession(page) : null;
+  const roll = async (id, by) => {
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))); // drawn where it was scrolled to: WebKit goes by that
+    const at = await $(`#${id}`).evaluate((n) => { const r = n.getBoundingClientRect(), foot = document.getElementById("side-foot").getBoundingClientRect().top, top = Math.max(r.top, 0), end = Math.min(r.bottom, foot); return { x: r.x + r.width / 2, y: (top + end) / 2, seen: end - top > 8 }; });
+    if (!at.seen) return false;
+    if (cdp) {
+      const touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: at.x, y }] });
+      await touch("touchStart", at.y);
+      for (let i = 1; i <= 8; i++) { await touch("touchMove", at.y - by * i / 8); await page.waitForTimeout(16); }
+      await touch("touchEnd");
+    } else { await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, by); }
+    return true;
+  };
+  const tops = () => page.evaluate(() => Object.fromEntries(["sidebar", "side-scroll", "channels-rows", "bots-rows", "more"].map((id) => [id, document.getElementById(id).scrollTop])));
+  const rest = () => page.evaluate(() => { for (const id of ["sidebar", "side-scroll", "channels-rows", "bots-rows", "more"]) document.getElementById(id).scrollTop = 0; });
+  const moves = async (over, what) => { const was = (await tops())[what], there = await roll(over, 60); return there && !!await until(async () => (await tops())[what] > was + 5, 2000); };
+  if (!phone || cdp) for (const high of [height, 600, 480, 400]) for (const open of [false, true]) {
+    const at = `${phone ? "a finger" : "the wheel"}, ${high} high, More ${open ? "opened" : "closed"}`;
+    await page.setViewportSize({ width, height: high });
+    if (await $("#more").isVisible() !== open) await $("#more-fold").click();
+    if (open) say(`${at}: something of what it opened is in sight`, await $("#more").evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 20)); }));
+    await rest();
+    const size = await page.evaluate(() => { const n = document.getElementById("sidebar"), m = document.getElementById("more"); return { low: n.scrollHeight > n.clientHeight + 1, more: m.scrollHeight > m.clientHeight + 6, side: document.getElementById("side-scroll").scrollHeight - document.getElementById("side-scroll").clientHeight }; });
+    say(`${at}: it moves the channels`, await moves("channels-rows", "channels-rows"), await tops());
+    if (size.low) {
+      await rest();
+      say(`${at}: from a heading it moves the whole side bar`, await moves("channels-fold", "sidebar"), await tops());
+    }
+    await $("#bots-rows").evaluate((n) => n.scrollIntoView({ block: "nearest" }));
+    say(`${at}: it moves the bots`, await moves("bots-rows", "bots-rows"), { size, ...await tops() });
+    if (open) {
+      await $("#more").evaluate((n) => n.scrollIntoView({ block: "nearest" }));
+      if (size.more) say(`${at}: it moves what is under More`, await moves("more", "more"), { size, ...await tops() });
+    }
+    say(`${at}: no list is cut off by the part around it`, size.side <= 1, size);
+    await $("#sidebar").evaluate((n) => { n.scrollTop = n.scrollHeight; });
+    const under = open ? "more" : "more-fold";
+    say(`${at}: at its end, all under the lists can be seen, and the account too`, await page.evaluate((id) => { const foot = document.getElementById("side-foot").getBoundingClientRect(), r = document.getElementById(id).getBoundingClientRect(); return r.bottom <= foot.top + 1 && foot.bottom <= innerHeight + 1; }, under));
+  }
+  if (await $("#more").isVisible()) await $("#more-fold").click();
   await page.setViewportSize({ width, height });
   await show(few.channels, few.agents);
   await $("#more-fold").click();
@@ -1826,6 +1876,7 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
   });
 }
 await browser.close(); server.close(); proxy.close();
+if (ONLY) check(`a part has "${ONLY}" in its name`, walked > 0);
 const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
