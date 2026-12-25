@@ -6,7 +6,8 @@
 --
 -- The order: hub_delete_account (the database's part, in one transaction), the files of
 -- the deleted workspaces through Storage, the account itself through Auth, then
--- hub_delete_account_done. Each can be run again after a stop halfway.
+-- hub_delete_account_done. Each can be run again after a stop halfway. Who changes their
+-- mind before the account is gone: hub_delete_account_cancel.
 
 -- ---------------------------------------------------------------------------
 -- 1. Which accounts are being deleted, or were
@@ -15,7 +16,7 @@
 -- can be put right again.
 create table private.account_deletions (
   user_id uuid primary key,
-  state text not null default 'running' check (state in ('running', 'done')),
+  state text not null default 'running' check (state in ('running', 'cancelled', 'done')),
   -- Deleted with the account; their files are found by these ids.
   workspace_ids uuid[] not null default '{}',
   started_at timestamptz not null default now(),
@@ -24,6 +25,69 @@ create table private.account_deletions (
 );
 alter table private.account_deletions enable row level security;
 revoke all on private.account_deletions from public, anon, authenticated, service_role;
+
+-- While an account is being deleted it gets nothing new. On the tables, because pages write
+-- some of them past the functions. The lock is the one hub_delete_account takes alone: a
+-- change that began before is waited for and then seen, one that begins later sees `running`.
+-- The deletion itself passes: it only takes away.
+create function private.account_deletion_key(p_user_id uuid)
+returns bigint
+language sql
+immutable
+set search_path = ''
+as $$
+  select hashtextextended('botdle.delete_account.' || p_user_id::text, 0);
+$$;
+
+create function private.not_while_deleting()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  o jsonb := case when tg_op = 'UPDATE' then to_jsonb(old) else '{}'::jsonb end;
+  n jsonb := to_jsonb(new);
+  who uuid := (n->>tg_argv[0])::uuid; -- the column that says whose it is
+begin
+  if who is null then
+    return new;
+  end if;
+  -- Someone else's workspace is refused by its policy; don't answer more than that here.
+  if tg_table_name = 'workspaces' and who <> coalesce(auth.uid(), who) then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and n->tg_argv[0] = o->tg_argv[0]
+     and not (tg_table_name = 'workspace_members' and n->'display_name' <> o->'display_name')
+     and not (tg_table_name = 'pairing_codes' and n->>'status' = 'approved' and o->>'status' <> 'approved') then
+    return new;
+  end if;
+  perform pg_advisory_xact_lock_shared(private.account_deletion_key(who));
+  if exists (select 1 from private.account_deletions d where d.user_id = who and d.state = 'running') then
+    raise exception 'account_deleting: this account is being deleted' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+create trigger workspaces_not_while_deleting
+  before insert or update of owner_id on public.workspaces
+  for each row execute function private.not_while_deleting('owner_id');
+create trigger workspace_members_not_while_deleting
+  before insert or update of user_id, display_name on public.workspace_members
+  for each row execute function private.not_while_deleting('user_id');
+create trigger pairing_codes_not_while_deleting
+  before insert or update of approved_by, status on public.pairing_codes
+  for each row execute function private.not_while_deleting('approved_by');
+create trigger connectors_not_while_deleting
+  before insert or update of paired_by on public.connectors
+  for each row execute function private.not_while_deleting('paired_by');
+-- These two would bring back what the deletion looked at or took away: 🔒 keys, the address.
+create trigger e2e_identities_not_while_deleting
+  before insert on public.e2e_identities
+  for each row execute function private.not_while_deleting('user_id');
+create trigger invite_redemptions_not_while_deleting
+  before insert on private.invite_redemptions
+  for each row execute function private.not_while_deleting('user_id');
 
 -- ---------------------------------------------------------------------------
 -- 2. The audit log lets go of a person, and of nothing else
@@ -110,8 +174,9 @@ begin
   return new;
 end;
 $$;
+-- After: the unique index has then waited for a deletion that is changing the first one's address.
 create trigger invite_redemptions_trial_once
-  before insert on private.invite_redemptions
+  after insert on private.invite_redemptions
   for each row execute function private.trial_once();
 
 -- ---------------------------------------------------------------------------
@@ -176,6 +241,19 @@ as $$
       or exists (select 1 from public.e2e_roster r where r.user_id = p_user_id);
 $$;
 
+-- Every workspace the person owns or is in.
+create function private.account_workspaces(p_user_id uuid)
+returns uuid[]
+language sql
+volatile -- sees what was committed while the caller waited for a lock
+security definer
+set search_path = ''
+as $$
+  select coalesce(array_agg(x.id order by x.id), '{}') from public.workspaces x
+   where x.owner_id = p_user_id
+      or exists (select 1 from public.workspace_members m where m.workspace_id = x.id and m.user_id = p_user_id);
+$$;
+
 -- Everything but the files and the account itself. Every workspace the person owns has to
 -- be named: in p_shared when other people are in it, so that nobody loses theirs unseen.
 create function public.hub_delete_account(p_user_id uuid, p_workspaces uuid[] default '{}', p_shared uuid[] default '{}')
@@ -186,26 +264,43 @@ set search_path = ''
 as $$
 declare
   w record;
+  touched uuid[];
   gone uuid[] := '{}';
   given uuid[] := coalesce(p_workspaces, '{}') || coalesce(p_shared, '{}');
   others boolean;
   lefts integer := 0;
 begin
-  perform pg_advisory_xact_lock(hashtext('botdle.delete_account.' || p_user_id::text));
   perform 1 from auth.users u where u.id = p_user_id;
   if not found then
     raise exception 'no such account' using errcode = 'P0002';
+  end if;
+  -- The locks in the order everything else takes them: the workspace (joining, approving,
+  -- renaming), the code (its exchange), and only then the account (not_while_deleting).
+  -- The other way round, each could wait for the other. No key update, as in
+  -- private.member_to_manage: an exchange in flight still writes to the audit log.
+  touched := private.account_workspaces(p_user_id);
+  perform 1 from public.workspaces x where x.id = any (touched) order by x.id for no key update;
+  perform 1 from public.pairing_codes c
+    where c.status = 'approved' and (c.approved_by = p_user_id
+          or c.workspace_id in (select x.id from public.workspaces x where x.owner_id = p_user_id))
+    order by c.id for update;
+  perform pg_advisory_xact_lock(private.account_deletion_key(p_user_id));
+  if touched is distinct from private.account_workspaces(p_user_id) then
+    raise exception 'account_busy: its workspaces changed just now, run this again' using errcode = '55000';
   end if;
   if private.used_e2e(p_user_id) then
     raise exception 'e2e_account: this account has used end-to-end encrypted channels, see docs/account-deletion.md' using errcode = '55000';
   end if;
   if exists (select 1 from unnest(given) g (id)
-             where not exists (select 1 from public.workspaces x where x.id = g.id and x.owner_id = p_user_id)) then
+             where not exists (select 1 from public.workspaces x where x.id = g.id and x.owner_id = p_user_id)
+               -- Gone already: the same command again, after a stop halfway.
+               and not exists (select 1 from private.account_deletions d
+                               where d.user_id = p_user_id and g.id = any (d.workspace_ids)
+                                 and not exists (select 1 from public.workspaces x where x.id = g.id))) then
     raise exception 'not_theirs: a workspace named here is not owned by this account' using errcode = '22023';
   end if;
 
-  -- For update: nobody joins from here on.
-  for w in select x.id, x.name from public.workspaces x where x.owner_id = p_user_id order by x.id for update loop
+  for w in select x.id, x.name from public.workspaces x where x.owner_id = p_user_id order by x.id loop
     others := exists (select 1 from public.workspace_members m where m.workspace_id = w.id and m.user_id <> p_user_id);
     if others and not (w.id = any (coalesce(p_shared, '{}'))) then
       raise exception 'workspace_shared: other people are in workspace % (%)', w.id, w.name using errcode = '55000';
@@ -214,6 +309,24 @@ begin
     end if;
     gone := gone || w.id;
   end loop;
+
+  if exists (select 1 from private.invite_settings s where s.admin_user_id = p_user_id) then
+    raise exception 'invite_admin: this account manages the invite codes, give that to someone else first' using errcode = '55000';
+  end if;
+
+  -- The bots that end, in the order a bot's own call takes them: its token (private.hub_connector
+  -- notes when it was used), what it is answering (hub_send_message), and last the connector.
+  perform 1 from public.connector_credentials k join public.connectors c on c.id = k.connector_id
+    where k.revoked_at is null
+      and (c.workspace_id = any (gone) or c.paired_by = p_user_id
+           or c.id in (select x.connector_id from public.pairing_codes x where x.approved_by = p_user_id))
+    order by k.id for no key update of k;
+  perform 1 from public.delivery_events e
+    where e.state in ('dispatched', 'delivered', 'accepted', 'processing')
+      and (e.workspace_id = any (gone)
+           or e.connector_id in (select c.id from public.connectors c where c.paired_by = p_user_id
+                                 union select c.connector_id from public.pairing_codes c where c.approved_by = p_user_id))
+    order by e.id for update;
 
   insert into private.account_deletions as d (user_id, workspace_ids) values (p_user_id, gone)
   on conflict (user_id) do update
@@ -226,6 +339,9 @@ begin
     perform public.hub_remove_member(p_user_id, w.id, p_user_id);
     lefts := lefts + 1;
   end loop;
+  -- Leaving cancels these. One left over would refuse the account's end: an approved code needs its person.
+  update public.pairing_codes c set status = 'cancelled', cancelled_at = now()
+   where c.approved_by = p_user_id and c.status = 'approved';
   delete from private.mcp_connectors c where c.user_id = p_user_id;
   update private.invite_redemptions r
      set email = null,
@@ -254,7 +370,7 @@ as $$
             from private.account_deletions d
             cross join unnest(d.workspace_ids) w (id)
             join storage.objects o on o.bucket_id in ('attachments', 'bot-icons') and o.name like w.id || '/%'
-           where d.user_id = p_user_id and d.state = 'running'
+           where d.user_id = p_user_id and d.state <> 'done'
              and not exists (select 1 from public.workspaces x where x.id = w.id)
            limit 500) f
    group by f.bucket_id order by f.bucket_id limit 1;
@@ -279,19 +395,57 @@ begin
   elsif public.hub_delete_account_files(p_user_id) is not null then
     raise exception 'files_left: files of its workspaces are still there' using errcode = '55000';
   end if;
+  -- A line that is about someone else too stays, without this person's address. The zero id is Auth's own.
+  update auth.audit_log_entries e
+     set payload = (case when e.payload->>'actor_id' = p_user_id::text
+                         then e.payload::jsonb - 'actor_username' - 'actor_name'
+                         else (e.payload::jsonb) #- '{traits,user_email}' #- '{traits,user_phone}' end)::json
+   where p_user_id::text in (e.payload->>'actor_id', e.payload->'traits'->>'user_id')
+     and exists (select 1 from (values (e.payload->>'actor_id'), (e.payload->'traits'->>'user_id')) o (id)
+                  where o.id <> '' and o.id not in (p_user_id::text, '00000000-0000-0000-0000-000000000000'));
   delete from auth.audit_log_entries e
-   where e.payload->>'actor_id' = p_user_id::text or e.payload->'traits'->>'user_id' = p_user_id::text;
+   where p_user_id::text in (e.payload->>'actor_id', e.payload->'traits'->>'user_id')
+     and not exists (select 1 from (values (e.payload->>'actor_id'), (e.payload->'traits'->>'user_id')) o (id)
+                      where o.id <> '' and o.id not in (p_user_id::text, '00000000-0000-0000-0000-000000000000'));
   update private.account_deletions x set state = 'done', done_at = coalesce(x.done_at, now())
    where x.user_id = p_user_id returning * into d;
   return jsonb_build_object('user_id', d.user_id, 'state', d.state, 'done_at', d.done_at);
 end;
 $$;
 
-revoke all on function private.trial_email_mark(text), private.trial_once(), private.used_e2e(uuid),
+-- Stops a deletion while the account still exists: the person can use it again, and the audit
+-- log is closed. What the deletion took is gone. The row stays: the files of the deleted
+-- workspaces are found by it (hub_delete_account_files).
+create function public.hub_delete_account_cancel(p_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- Waits for Auth, when it is deleting the account right now.
+  perform 1 from auth.users u where u.id = p_user_id for key share;
+  if not found then
+    raise exception 'account_gone: the account no longer exists, finish the deletion' using errcode = '55000';
+  end if;
+  perform pg_advisory_xact_lock(private.account_deletion_key(p_user_id));
+  update private.account_deletions x set state = 'cancelled' where x.user_id = p_user_id and x.state = 'running';
+  if not found then
+    raise exception 'this account is not being deleted' using errcode = 'P0002';
+  end if;
+  -- With their connections went the note of which agents the person had revoked: each signs in again.
+  delete from auth.sessions s where s.user_id = p_user_id and s.oauth_client_id is not null;
+  return jsonb_build_object('user_id', p_user_id, 'state', 'cancelled');
+end;
+$$;
+
+revoke all on function private.account_deletion_key(uuid), private.not_while_deleting(), private.account_workspaces(uuid),
+  public.hub_delete_account_cancel(uuid), private.trial_email_mark(text), private.trial_once(), private.used_e2e(uuid),
   public.hub_delete_account_look(text, uuid), public.hub_delete_account(uuid, uuid[], uuid[]),
   public.hub_delete_account_files(uuid), public.hub_delete_account_done(uuid)
 from public, anon, authenticated;
 grant execute on function
   public.hub_delete_account_look(text, uuid), public.hub_delete_account(uuid, uuid[], uuid[]),
-  public.hub_delete_account_files(uuid), public.hub_delete_account_done(uuid)
+  public.hub_delete_account_files(uuid), public.hub_delete_account_done(uuid),
+  public.hub_delete_account_cancel(uuid)
 to service_role;

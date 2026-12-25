@@ -45,7 +45,32 @@ python3 scripts/delete-account.py someone@example.com --delete --workspace <工�
 
 裡面還有別人的工作區，改用 `--shared-workspace <編號>`。指令會請你再輸入一次 email。
 
-中途停下來時，解決畫面上的問題，再跑同一個指令。如果顯示 `no such account`，表示帳號已經刪了，改用帳號編號跑一次。
+### 中途停下來
+
+已經刪掉的不會回來，剩下的再跑一次就會接著做。畫面出現 `The account stays closed to changes` 時，帳號還在、也還能登入，但本人不能建立或加入工作區、改名字、接 bot。**不要停在這裡，要刪完或取消。**
+
+| 畫面 | 怎麼做 |
+|---|---|
+| `account_busy`、`deadlock detected` | 剛好有別的操作在改同一個工作區，指令已經自己重試過。等一下再跑一次 |
+| `invite_admin` | 這個帳號負責管理註冊邀請碼。先在資料庫把 `private.invite_settings` 的 `admin_user_id` 換成別人 |
+| `workspace_owned`、`workspace_shared` | 照第 2 節確認後，補上工作區編號 |
+| `no such account` | 帳號已經刪了，改用帳號編號再跑一次，把最後一步做完 |
+| 其他 | 先解決畫面上的問題，再跑同一個指令 |
+
+### 取消
+
+帳號還沒刪掉之前可以取消：
+
+```bash
+python3 scripts/delete-account.py someone@example.com --cancel
+```
+
+- 帳號馬上恢復正常，本人不用重新登入。用 OAuth 接的 agent 要重新登入。
+- **已經刪掉的不會回來：** 他的工作區和裡面的檔案、在別人工作區的成員資格、他接的 bot。要請工作區的人重新邀請他，bot 也要重新連線。
+- 中途停下來，就再跑一次同一個指令，把剩下的檔案刪完。
+- 顯示 `account_gone` 表示帳號已經刪了，不能取消，改成把刪除做完。
+
+之後要再刪，從第 2 節重新開始。
 
 ## 4. 刪完之後
 

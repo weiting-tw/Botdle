@@ -1,5 +1,6 @@
 """scripts/delete-account.py from start to end on a local Supabase stack (`supabase start`),
-with Auth and Storage: people, files, a bot, a token from before, and stops halfway.
+with Auth and Storage: people, files, a bot, a token from before, stops halfway, what the
+person can do in between, and cancelling.
 
     SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \\
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' \\
@@ -19,8 +20,9 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 
-from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, join, results
+from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, join, results
 
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 JWT_SECRET = os.environ.get("SUPABASE_JWT_SECRET", "super-secret-jwt-token-with-at-least-32-characters-long")   # every local stack's
@@ -32,14 +34,20 @@ def sql(q):
     return subprocess.run(PSQL + ["-qtAX", "-v", "ON_ERROR_STOP=1", "-c", q], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def service_key():
+def signed(claims):
     def part(b):
         return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
-    head = part(b'{"alg":"HS256","typ":"JWT"}') + "." + part(json.dumps({"role": "service_role", "exp": int(time.time()) + 3600}).encode())
+    head = part(b'{"alg":"HS256","typ":"JWT"}') + "." + part(json.dumps(claims).encode())
     return head + "." + part(hmac.new(JWT_SECRET.encode(), head.encode(), hashlib.sha256).digest())
 
 
-SERVICE = service_key()
+def through_client(token, client):
+    """The same sign-in as an OAuth client gets it after the consent page."""
+    body = token.split(".")[1]
+    return signed({**json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))), "client_id": client})
+
+
+SERVICE = signed({"role": "service_role", "exp": int(time.time()) + 3600})
 
 
 def run(account, *args, typed=None):
@@ -147,6 +155,111 @@ def main():
     code, out = run(email, "--delete", "--shared-workspace", shared)
     check("unless that is said", code == 0 and not there(dan_id) and there(eve_id), out)
 
+    # Between the database's part and the end, with a login that still works.
+    def database_part(uid, *own):
+        st, r = call("POST", BASE + "/rest/v1/rpc/hub_delete_account", {"p_user_id": uid, "p_workspaces": list(own)}, SERVICE, headers={"apikey": SERVICE})
+        assert st == 200, (st, r)
+
+    def rest_workspace(tok, uid):
+        return call("POST", BASE + "/rest/v1/workspaces", {"name": "one more", "owner_id": uid}, tok, headers={"apikey": KEY})
+
+    def mcp(tok):
+        return call("POST", MCP, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, tok)
+
+    def works(bot_tok):
+        return call("POST", API + "/v1/heartbeat", {}, bot_tok)[0] == 200
+
+    def has(uid):
+        return sql(f"""select (select count(*) from public.workspaces where owner_id = '{uid}'), (select count(*) from public.workspace_members where user_id = '{uid}'),
+            (select count(*) from public.pairing_codes where approved_by = '{uid}' and status = 'approved'),
+            (select count(*) from public.connectors where paired_by = '{uid}' and status <> 'revoked'), (select count(*) from private.mcp_connectors where user_id = '{uid}')""")
+
+    def deleting(answer):
+        return answer[0] == 403 and "account_deleting" in json.dumps(answer[1])
+
+    client = str(uuid.uuid4())
+    sql(f"""insert into auth.oauth_clients (id, client_name, registration_type, redirect_uris, grant_types, token_endpoint_auth_method)
+        values ('{client}', 'agent', 'dynamic', 'http://localhost/cb', 'authorization_code', 'none')""")
+    email, fay, fay_id = person("fay")
+    gone.append(email)
+    own, own_gen = workspace(fay)
+    join(owner, ws, fay, fay_id, "admin")
+    bots = [bot(fay, own, own_gen, "mine"), bot(fay, ws, gen, "fays")]
+    unused = [call("POST", API + "/owner/connect", {"workspace_id": w, "handle": "later", "channel_ids": [c]}, fay)[1]["connect_code"] for w, c in ((own, own_gen), (ws, gen))]
+    pair = call("POST", API + "/v1/pair/start", {"name": "paired"})[1]
+    st, r = call("POST", API + "/owner/pair/approve", {"user_code": pair["user_code"], "workspace_id": ws, "handle": "paired", "channel_ids": [gen]}, fay)
+    unused.append(pair["device_code"])
+    agent = through_client(fay, client)
+    st2, r2 = mcp(agent)
+    # The fourth connector is the echo bot a new workspace comes with.
+    check("before: two bots, three codes nobody used yet, an agent signed in through OAuth",
+          st == 200 and st2 == 200 and all(map(works, bots)) and has(fay_id) == "1|2|3|4|1", (st, st2, has(fay_id)))
+    _, gil, _ = person("gil")
+    theirs, theirs_gen = workspace(gil)
+    invite = call("POST", API + "/owner/workspace-invites/create", {"workspace_id": theirs, "role": "admin", "channel_ids": [theirs_gen]}, gil)[1]["token"]
+    late = call("POST", API + "/v1/pair/start", {"name": "late"})[1]
+    database_part(fay_id, own)
+    check("being deleted: the login itself still works", call("GET", BASE + "/auth/v1/user", None, fay, headers={"apikey": KEY})[0] == 200)
+    for name, answer in (("a workspace through REST", rest_workspace(fay, fay_id)),
+                         ("a workspace through the API", call("POST", API + "/owner/bootstrap", {}, fay)),
+                         ("joining another workspace", call("POST", API + "/owner/workspace-invites/accept", {"token": invite}, fay))):
+        check(f"being deleted: {name} is refused", deleting(answer), answer)
+    # Where the person would be admin now, had joining worked.
+    for name, answer in (("a connect code", call("POST", API + "/owner/connect", {"workspace_id": theirs, "handle": "new", "channel_ids": [theirs_gen]}, fay)),
+                         ("approving a pairing code", call("POST", API + "/owner/pair/approve", {"user_code": late["user_code"], "workspace_id": theirs, "handle": "late", "channel_ids": [theirs_gen]}, fay)),
+                         ("a new name", call("POST", API + "/owner/me/name", {"workspace_id": theirs, "name": "Fay again"}, fay)),
+                         ("an agent signed in through OAuth", mcp(agent))):
+        check(f"being deleted: {name} is refused", answer[0] >= 400, answer)
+    tries = [exchange(c) for c in unused + [late["device_code"]]]
+    check("being deleted: no code gives a token", not any((r or {}).get("token") for _, r in tries), tries)
+    check("being deleted: nothing was made", has(fay_id) == "0|0|0|0|0", has(fay_id))
+    check("being deleted: the bots are refused", not any(map(works, bots)))
+    code, out = run(email, "--delete", "--workspace", str(uuid.uuid4()))
+    check("a stop now says the account stays closed", code == 1 and "not_theirs" in out and "stays closed" in out, out)
+    code, out = run(email, "--delete")
+    check("the script finishes, Auth does not refuse", code == 0 and "Done." in out and not there(fay_id), out)
+    tries = [exchange(c) for c in unused]
+    check("no code and no bot of the person works after that", not any((r or {}).get("token") for _, r in tries) and not any(map(works, bots)), tries)
+
+    # Cancelling.
+    email, hal, hal_id = person("hal")
+    gone.append(email)
+    code, out = run(email, "--cancel")
+    check("nothing to cancel: says so", code == 1 and "not being deleted" in out and "stays closed" not in out, out)
+    own, own_gen = workspace(hal)
+    old_bot = bot(hal, own, own_gen, "mine")
+    send_file(old_bot, own_gen, "a.png")
+    code, out = run(email, "--delete", "--cancel")
+    check("not both at once", code == 2 and there(hal_id), out)
+    code, out = run(email, "--delete")
+    check("a stop before anything was deleted does not say closed", code == 1 and "workspace_owned" in out and "stays closed" not in out, out)
+    database_part(hal_id, own)
+    check("being deleted: closed", deleting(rest_workspace(hal, hal_id)) and files(own) == 1)
+    code, out = run(email, "--cancel")
+    check("cancelled, and says what does not come back", code == 0 and "can be used again" in out and "does not come back" in out and there(hal_id), out)
+    check("the deleted workspace's files are gone", "deleted 1 files" in out and files(own) == 0, out)
+    second, second_gen = workspace(hal)
+    st, r = rest_workspace(hal, hal_id)
+    third = sql(f"select id from public.workspaces where owner_id = '{hal_id}' and id <> '{second}'")
+    check("the login makes workspaces again", st == 201 and third, (st, r))
+    new_bot = bot(hal, second, second_gen, "mine")
+    st, r = call("POST", API + "/owner/me/name", {"workspace_id": second, "name": "Hal"}, hal)
+    check("and has a name and a bot in it; the old bot stays out", st == 200 and works(new_bot) and not works(old_bot), (st, r))
+    send_file(new_bot, second_gen, "b.png")
+    code, out = run(email, "--cancel")
+    check("cancelling again takes nothing new", code == 0 and "deleted 0 files" in out and files(second) == 1 and works(new_bot), out)
+    # Cancelled in the database, then a stop before the files.
+    database_part(hal_id, second, third)
+    st, r = call("POST", BASE + "/rest/v1/rpc/hub_delete_account_cancel", {"p_user_id": hal_id}, SERVICE, headers={"apikey": SERVICE})
+    left = files(second)
+    code, out = run(email, "--cancel")
+    check("a cancel that stopped before the files is finished", (st, left, code, files(second)) == (200, 1, 0, 0), (st, r, left, out))
+    last, _ = workspace(hal)
+    code, out = run(email, "--delete", "--workspace", last)
+    check("a later deletion completes", code == 0 and "Done." in out and not there(hal_id), out)
+    code, out = run(hal_id, "--cancel")
+    check("too late to cancel: refused", code == 1 and "account_gone" in out and "stays closed" not in out, out)
+
     # No table of any schema has the address of someone who is gone. Eve is still here: the search finds her.
     def tables_with(address):
         return sql(f"""select t from (select format('%I.%I', n.nspname, c.relname) t, (xpath('//n/text()',
@@ -155,7 +268,7 @@ def main():
             where c.relkind in ('r', 'm') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema') s where found > 0 order by t""").split()
     check("the search finds an address", {"auth.users", "auth.audit_log_entries"} <= set(tables_with(eve_email)), tables_with(eve_email))
     left = {a: tables_with(a) for a in gone}
-    check("no table has the addresses of the deleted", len(gone) == 4 and not any(left.values()), left)
+    check("no table has the addresses of the deleted", len(gone) == 6 and not any(left.values()), left)
 
     failed = [n for n, ok in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} passed")
