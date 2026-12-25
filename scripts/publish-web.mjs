@@ -131,6 +131,27 @@ async function served(site, dir, files, seconds) {
   }
 }
 
+// The front page as a browser gets it. Cloudflare can put its own scripts in a page, and does so only when the
+// request looks like one from a browser: served() doesn't see them.
+async function untouched(site, dir) {
+  const url = new URL(`?chk=${Math.random().toString(36).slice(2)}`, site), page = fs.readFileSync(path.join(dir, "index.html"));
+  let r, body;
+  try {
+    r = await fetch(url, { signal: AbortSignal.timeout(30000), headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36" } });
+    body = Buffer.from(await r.arrayBuffer());
+  } catch (e) { // "fetch failed" says nothing: why is in the cause
+    const why = e.cause?.code ?? e.cause?.message;
+    throw new Error(`could not look at ${site}: ${e.message}${why ? ` (${why})` : ""}\nNobody knows yet whether a browser gets the page as published. Open it in a browser, or publish again.`);
+  }
+  if (!r.ok) throw new Error(`a browser gets ${r.status} for ${site}`);
+  if (body.equals(page)) return;
+  if (!body.length) throw new Error(`a browser gets an empty page at ${site}`);
+  if (r.redirected) throw new Error(`a browser is sent on from ${site} to ${r.url}, which is not the page published`);
+  const ours = new Set(page.toString().match(/<script\b[^>]*>/gi)), added = (body.toString().match(/<script\b[^>]*>/gi) ?? []).filter((tag) => !ours.has(tag));
+  throw new Error(`a browser gets another page than the one published at ${site}${added.length ? `, with this added: ${added.join(" ").slice(0, 500)}` : ""}\nSomething on the way changes it. On Cloudflare, see step 1 of docs/domain-move.md.`);
+}
+
 // Two pushes: the new folder first, which no page asks for yet, and the pages
 // that point there only when the site has all of it.
 async function publish(siteUrl, remote) {
@@ -203,6 +224,9 @@ async function publish(siteUrl, remote) {
     step = "waiting for the site";
     console.log("pages pushed, waiting again");
     await served(site, built, files.filter((f) => !f.startsWith(`${folder}/`)), wait);
+    now = `Version ${version} is online.`;
+    step = "looking at the front page as a browser does";
+    await untouched(site, built);
     console.log(`Published version ${version}.`);
   } catch (e) {
     throw new Error(`Stopped while ${step}. ${now}\n${e.message}`);
