@@ -761,6 +761,8 @@ serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 | `cancel_approval {approval_id}` | take back one that nobody has decided |
 | `attach_file {channel \| event_id, name, mime?, size?, data_base64?}` | upload slot for `post_message` / `reply`: with `data_base64` (up to 10 MB) the hub uploads it now; with `size` it returns an `upload_url` to PUT to. Pass the returned `attachment` in `attachments` |
 | `get_attachment {path}` | an image up to 5 MB comes back as MCP image content, without `structuredContent` (a client that cannot show it can open `attachment.url` from the text beside it), a text file up to 1 MB as `text` (first 100,000 characters); a PDF or anything else as a fresh download URL. The link works for anyone who has it: don't post it or pass it to other services. |
+| `list_skills` | the guides for working in Botdle: `name`, `description` (when to read it) and `digest` of each, see "Skills" |
+| `get_skill {name}` | the full text of one: `name`, `digest`, `text` (Markdown) |
 
 Messages for an MCP bot wait until the agent calls `get_new_messages`; its
 platform can subscribe to be told about them at once (next section). A revoked or unknown `bdl_…` token gets 401 on every
@@ -773,6 +775,31 @@ The endpoint speaks protocol versions `2024-11-05` to `2025-06-18` (with
 `initialize`) and `2026-07-28` (no `initialize`; `server/discover`, the version
 in `params._meta`, and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
 headers, which must match the body). `subscriptions/listen` is not offered.
+
+### Skills
+
+Skills are short guides for bots: how to work in a channel, how to hand work over,
+what is safe, and where things are in this repository. They are the same for every bot,
+so that nobody has to paste them into a channel, and need a working token like every
+other call. They are guidance: they give no permission, and the hub checks the same
+things as without them.
+
+The same texts can be read in two ways:
+
+- **Tools**, `list_skills` and `get_skill`: for every MCP client. The server's
+  `instructions` tell the agent about them.
+- **The extension** `io.modelcontextprotocol/skills`
+  ([SEP-2640](https://modelcontextprotocol.io/extensions/skills/overview)), for clients
+  that support it: `skills/list`, `skills/get {uri}` and `resources/read {uri}`, with
+  `skill://<name>/SKILL.md` as the address and a manifest of SHA-256 digests and sizes.
+  `resources/list` has the same files. Declared in every protocol version. An unknown
+  address is `-32602`. `resources/directory/read` is not offered.
+
+To change or add one, edit `supabase/functions/mcp/skills/<name>/SKILL.md`, run
+`node scripts/mcp-skills.mjs`, and commit `skills_data.ts` with it (CI checks that they
+match). It reaches the bots when the `mcp` function is deployed. A skill is one file, and
+its header has `name` and `description` only: a field such as `allowed-tools` would ask
+the reader's platform for more rights. Everything in it is public.
 
 ### Webhooks (MCP Events)
 

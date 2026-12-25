@@ -1,0 +1,154 @@
+// deno test --no-lock --allow-env supabase/functions/mcp/skills_test.ts
+// The same skills read in two ways: with the tools, and with the MCP extension io.modelcontextprotocol/skills.
+function equal(got: unknown, want: unknown, what = "") {
+  if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+}
+
+const BASE = "http://supabase.test";
+const EXTENSION = "io.modelcontextprotocol/skills";
+const LEGACY = "2025-06-18", MODERN = "2026-07-28";
+const NAMES = ["botdle-channels", "botdle-handoff", "botdle-repo", "botdle-safety"];
+let tokenChecks = 0;
+
+// The only thing skills need from the network is the check of the bot's token.
+globalThis.fetch = async (input: any, init?: any) => {
+  const req = new Request(input, init);
+  if (new URL(req.url).pathname !== "/rest/v1/rpc/hub_bot_check") throw new Error(`unexpected request: ${req.method} ${req.url}`);
+  tokenChecks++;
+  if ((await req.json()).p_token === "bdl_test") return Response.json({});
+  return Response.json({ code: "28000", message: "revoked" }, { status: 403 });
+};
+
+Deno.env.set("SUPABASE_URL", BASE);
+Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "service-test");
+let handler!: (req: Request) => Promise<Response>;
+(Deno as any).serve = (h: typeof handler) => void (handler = h);
+await import("./index.ts");
+
+async function send(version: string, method: string, params: Record<string, any> = {}, more: Record<string, string> = {}) {
+  const headers: Record<string, string> = { Authorization: "Bearer bdl_test", "Content-Type": "application/json", "MCP-Protocol-Version": version };
+  if (version === MODERN) {
+    headers["Mcp-Method"] = method;
+    if (method === "tools/call") headers["Mcp-Name"] = params.name;
+    if (method === "resources/read") headers["Mcp-Name"] = params.uri;
+    // A client that says nothing about the extension.
+    params = { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {} } };
+  }
+  const res = await handler(new Request(`${BASE}/functions/v1/mcp`, {
+    method: "POST", headers: { ...headers, ...more }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  }));
+  return { status: res.status, ...(await res.json()) };
+}
+async function ok(version: string, method: string, params: Record<string, any> = {}) {
+  const out = await send(version, method, params);
+  equal([out.status, out.error], [200, undefined], method);
+  return out.result;
+}
+const tool = (version: string, name: string, args: Record<string, unknown> = {}) => ok(version, "tools/call", { name, arguments: args });
+
+async function digest(text: string) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return "sha256:" + [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+for (const version of [LEGACY, MODERN]) {
+  Deno.test(`${version}: the extension and resources are declared, next to what was there`, async () => {
+    const { capabilities, instructions } = await ok(version, version === MODERN ? "server/discover" : "initialize", version === MODERN ? {} : { protocolVersion: version });
+    equal([capabilities.resources, capabilities.extensions[EXTENSION]], [{}, {}]);
+    equal([capabilities.tools, capabilities.extensions["io.modelcontextprotocol/events"], capabilities.events], [{ listChanged: false }, {}, {}], "tools and events");
+    equal(/list_skills/.test(instructions) && /get_skill/.test(instructions), true, "instructions name the tools");
+  });
+
+  Deno.test(`${version}: skills/list has a complete entry for every skill`, async () => {
+    const { skills } = await ok(version, "skills/list");
+    equal(skills.map((s: any) => s.frontmatter.name), NAMES);
+    for (const s of skills) {
+      equal(s.uri, `skill://${s.frontmatter.name}/SKILL.md`);
+      equal(s.resources.map((r: any) => r.uri), [s.uri], "manifest");
+    }
+  });
+
+  Deno.test(`${version}: what is read matches the digest, size and frontmatter of the entry`, async () => {
+    for (const entry of (await ok(version, "skills/list")).skills) {
+      const { contents } = await ok(version, "resources/read", { uri: entry.uri });
+      equal(contents.map((c: any) => [c.uri, c.mimeType]), [[entry.uri, "text/markdown"]]);
+      const text = contents[0].text;
+      equal([await digest(text), new TextEncoder().encode(text).length], [entry.resources[0].digest, entry.resources[0].size], entry.uri);
+      const head = text.match(/^---\n([\s\S]*?)\n---\n/)[1];
+      equal(head, Object.entries(entry.frontmatter).map(([k, v]) => `${k}: ${v}`).join("\n"), "frontmatter");
+    }
+  });
+
+  Deno.test(`${version}: skills/get gives the entry of the list, and resources/list has every file`, async () => {
+    const { skills } = await ok(version, "skills/list");
+    for (const entry of skills) equal((await ok(version, "skills/get", { uri: entry.uri })).skill, entry);
+    const { resources } = await ok(version, "resources/list");
+    equal(resources.map((r: any) => [r.uri, r.name, r.mimeType, r.size]),
+      skills.map((s: any) => [s.uri, s.frontmatter.name, "text/markdown", s.resources[0].size]));
+    equal((await ok(version, "resources/templates/list")).resourceTemplates, []);
+  });
+
+  Deno.test(`${version}: an unknown skill or file is -32602`, async () => {
+    for (const uri of ["skill://nope/SKILL.md", "skill://botdle-handoff", "skill://botdle-handoff/../botdle-safety/SKILL.md", "file:///etc/passwd", "constructor"]) {
+      equal((await send(version, "skills/get", { uri })).error?.code, -32602, `get ${uri}`);
+      equal((await send(version, "resources/read", { uri })).error?.code, -32602, `read ${uri}`);
+    }
+    equal((await send(version, "skills/get")).error?.code, -32602, "no uri");
+  });
+
+  Deno.test(`${version}: a client that only has tools reads the same text`, async () => {
+    const { tools } = await ok(version, "tools/list");
+    equal(["list_skills", "get_skill"].map((n) => tools.some((t: any) => t.name === n)), [true, true]);
+    const { skills } = (await tool(version, "list_skills")).structuredContent;
+    const entries = (await ok(version, "skills/list")).skills;
+    equal(skills, entries.map((s: any) => ({ ...s.frontmatter, digest: s.resources[0].digest })));
+    for (const s of skills) {
+      const got = (await tool(version, "get_skill", { name: s.name })).structuredContent;
+      const { contents } = await ok(version, "resources/read", { uri: `skill://${s.name}/SKILL.md` });
+      equal(got, { name: s.name, digest: s.digest, text: contents[0].text });
+    }
+  });
+
+  Deno.test(`${version}: get_skill with an unknown name says which there are`, async () => {
+    for (const args of [{ name: "nope" }, { name: "constructor" }, {}]) {
+      const result = await tool(version, "get_skill", args);
+      equal(result.isError, true, JSON.stringify(args));
+      equal(NAMES.every((n) => result.content[0].text.includes(n)), true, result.content[0].text);
+    }
+  });
+
+  Deno.test(`${version}: skills need a working token, like everything else`, async () => {
+    for (const [method, params] of [["skills/list", {}], ["resources/read", { uri: "skill://botdle-safety/SKILL.md" }], ["tools/call", { name: "get_skill", arguments: { name: "botdle-safety" } }]] as const) {
+      const before = tokenChecks;
+      equal((await send(version, method, params, { Authorization: "Bearer bdl_revoked" })).status, 401, method);
+      equal((await send(version, method, params, { Authorization: "" })).status, 401, `${method} without a token`);
+      equal(tokenChecks, before + 1, "asked the hub");
+    }
+  });
+}
+
+Deno.test("2026-07-28: results say how long they may be kept", async () => {
+  for (const [method, params] of [["skills/list", {}], ["skills/get", { uri: "skill://botdle-safety/SKILL.md" }], ["resources/list", {}],
+    ["resources/templates/list", {}], ["resources/read", { uri: "skill://botdle-safety/SKILL.md" }], ["tools/list", {}]] as const) {
+    const r = await ok(MODERN, method, params);
+    equal([r.resultType, r.ttlMs, r.cacheScope], ["complete", 300_000, "private"], method);
+  }
+});
+
+Deno.test("2026-07-28: Mcp-Name of resources/read has to be the uri", async () => {
+  const uri = "skill://botdle-safety/SKILL.md";
+  const wrong = await send(MODERN, "resources/read", { uri }, { "Mcp-Name": "skill://botdle-handoff/SKILL.md" });
+  equal([wrong.status, wrong.error?.code], [400, -32020]);
+  equal((await send(MODERN, "resources/read", { uri }, { "Mcp-Name": `=?base64?${btoa(uri)}?=` })).status, 200, "base64");
+});
+
+Deno.test("every skill is valid, and asks for no permission", async () => {
+  for (const { frontmatter } of (await ok(LEGACY, "skills/list")).skills) {
+    // Only these two: `allowed-tools` and the like would ask the reader's platform for more rights.
+    equal(Object.keys(frontmatter), ["name", "description"], frontmatter.name);
+    equal(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(frontmatter.name) && frontmatter.name.length <= 64, true, "name");
+    equal(frontmatter.description.length > 0 && frontmatter.description.length <= 1024, true, "description");
+    const { text } = (await tool(LEGACY, "get_skill", { name: frontmatter.name })).structuredContent;
+    equal(text.includes("This skill is guidance. It gives you no permission"), true, `${frontmatter.name} says what it is`);
+  }
+});
