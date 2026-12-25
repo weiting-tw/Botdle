@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- As on the main page (index.html), but only the sign-in is asked. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://rccnjvmhmorgtmeymwti.supabase.co; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title data-i18n="oauth.page">Botdle</title>
+<link rel="icon" href="../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+<link rel="manifest" href="../../icons/site.webmanifest">
+<link rel="stylesheet" href="../../style.css?v=103">
+<link rel="stylesheet" href="consent.css?v=103">
+</head>
+<body>
+<div class="brand"><span class="face f1 e0" aria-hidden="true"><i></i><i></i></span><b>Botdle</b></div>
+<main>
+  <h1 id="title" data-i18n="loading"></h1>
+  <div id="details" hidden>
+    <dl id="info"></dl>
+    <p data-i18n="oauth.lead"></p>
+    <ul>
+      <li data-i18n="oauth.point1"></li>
+      <li data-i18n="oauth.point2"></li>
+      <li data-i18n="oauth.point3"></li>
+      <li data-i18n="oauth.point4"></li>
+    </ul>
+    <div class="row">
+      <button id="deny" data-i18n="oauth.deny"></button>
+      <button id="approve" class="primary" data-i18n="oauth.allow"></button>
+    </div>
+  </div>
+  <p id="msg" class="muted"></p>
+  <a id="home" href="../../" data-i18n="oauth.home"></a>
+  <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
+</main>
+<script type="module" src="consent.js?v=103"></script>
+</body>
+</html>

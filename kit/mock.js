@@ -1,0 +1,90 @@
+// Sample data only: a server in memory (kept in this browser) for looking at 🔒 channels.
+import * as e2e from "../page/e2e/e2e.js?v=103";
+export const SUPABASE_URL = "https://sample.invalid", SUPABASE_PUBLISHABLE_KEY = "sample", HUB_API = "https://sample.invalid/api";
+const uuid = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+const ME = uuid(1), ANN = uuid(2), HELPER = uuid(3), GOOGLE = uuid(4), WS = uuid(5), DEVICE = uuid(6), CODER = uuid(7);
+const KEY = "sample.server", q0 = new URLSearchParams(location.search);
+if (q0.has("fresh")) { localStorage.clear(); await new Promise((k) => { const r = indexedDB.deleteDatabase("botdle-e2e"); r.onsuccess = r.onerror = r.onblocked = k; }); }
+if (q0.has("newdevice")) { localStorage.removeItem("botdle.e2e"); await new Promise((k) => { const r = indexedDB.deleteDatabase("botdle-e2e"); r.onsuccess = r.onerror = r.onblocked = k; }); }
+if (q0.get("lang")) localStorage.setItem("botdle.lang", q0.get("lang"));
+let D = JSON.parse(localStorage.getItem(KEY) ?? "null");
+const en = q0.get("lang") === "en";
+if (!D) {
+  const ann = await e2e.createIdentity({ id: ANN, kind: "person" }), helper = await e2e.createIdentity({ id: HELPER, kind: "bot", device: DEVICE });
+  const at = (m) => new Date(Date.now() - m * 60000).toISOString();
+  const msg = (n, who, body, extra = {}) => ({ id: uuid(9).slice(0, -2) + String(n).padStart(2, "0"), channel_id: "ch1", workspace_id: WS, type: "text", body, attachments: [], mentioned_agent_ids: [], meta: {}, hop: 0, reply_to_id: null, sender_kind: who === ME || who === ANN ? "human" : "agent", sender_user_id: who === ME || who === ANN ? who : null, sender_agent_id: who === ME || who === ANN ? null : who, created_at: at(60 - n), ...extra });
+  D = { ann: ann.secret, helper: helper.secret, T: {
+    channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10, e2e: false }, { id: "ch2", name: "website", workspace_id: WS, hop_limit: 10, e2e: false }],
+    workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "小安" }, { workspace_id: WS, user_id: ANN, role: "member", display_name: "Ann" }],
+    agents: [[HELPER, "helper", "小幫手"], [GOOGLE, "google", "Gemini"], [CODER, "coder", "Coder"]].map(([id, handle, display_name]) => ({ id, handle, display_name, workspace_id: WS })),
+    connectors: [HELPER, GOOGLE, CODER].map((a) => ({ id: `k${a}`, agent_id: a, workspace_id: WS, status: "online", mode: "polling", self_status: "ok", version: "0.17.0", observed_poll_interval_seconds: 5, capabilities: a === GOOGLE ? ["mcp"] : ["e2e"], paired_at: at(9000), last_poll_at: at(0) })),
+    channel_members: [GOOGLE, CODER].map((a) => ({ id: `m${a}`, channel_id: "ch1", kind: "agent", agent_id: a, user_id: null, workspace_id: WS })),
+    messages: [msg(1, ME, "早安，今天先把活動頁做完"), msg(2, CODER, "好，我先看版面，中午前給你第一版。")],
+    e2e_states: [], e2e_history: [], e2e_channels: [], e2e_grants: [], e2e_roster: [], e2e_backups: [],
+    e2e_identities: [{ id: "iann", user_id: ANN, enc: ann.identity.contact.enc, sig: ann.identity.contact.sig, created_at: at(900), retired_at: null }],
+    e2e_bot_keys: [{ agent_id: HELPER, device: DEVICE, enc: helper.identity.contact.enc, sig: helper.identity.contact.sig, workspace_id: WS, retired_at: null }],
+  } };
+}
+const T = D.T, save = () => localStorage.setItem(KEY, JSON.stringify(D));
+for (const c of T.connectors) c.last_poll_at = new Date().toISOString();
+save();
+const helper = await e2e.importIdentity({ id: HELPER, kind: "bot", device: DEVICE }, D.helper), ann = await e2e.importIdentity({ id: ANN, kind: "person", device: null }, D.ann);
+const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""), raw = (s) => Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+const parse = (h) => JSON.parse(new TextDecoder().decode(raw(h))), sha = async (h) => b64(new Uint8Array(await crypto.subtle.digest("SHA-256", raw(h))));
+let changed = () => {};
+function from(t) {
+  let rows = T[t] ?? [], add = null;
+  const key = (r, k) => r[k];
+  const q = { then: (ok, no) => Promise.resolve().then(() => add ? add() : { data: structuredClone(rows), error: null }).then(ok, no) };
+  Object.assign(q, { select: () => q, gt: () => q, or: () => q, not: () => q, delete: () => q, update: () => q,
+    eq: (k, v) => { if (rows.some((r) => k in r)) rows = rows.filter((r) => r[k] === v); return q; }, is: (k, v) => { rows = rows.filter((r) => (r[k] ?? null) === v); return q; },
+    in: (k, vs) => { rows = rows.filter((r) => vs.includes(r[k])); return q; }, gte: (k, v) => { rows = rows.filter((r) => key(r, k) >= v); return q; }, lte: (k, v) => { rows = rows.filter((r) => key(r, k) <= v); return q; }, lt: () => q,
+    order: (k, o) => { rows = rows.toSorted((a, b) => (key(a, k) < key(b, k) ? -1 : key(a, k) > key(b, k) ? 1 : 0) * (o?.ascending === false ? -1 : 1)); return q; }, limit: (n) => { rows = rows.slice(0, n); return q; },
+    insert: (row) => { add = () => insert(t, [row].flat()); return q; } });
+  return q;
+}
+function insert(t, rows) {
+  if (t === "messages") for (const row of rows) { store(row, { sender_user_id: ME }); reply(row); }
+  else { const made = rows.map((r) => ({ id: crypto.randomUUID(), hop_limit: 10, ...r })); (T[t] ??= []).push(...made); save(); return { data: made, error: null }; }
+  return { data: rows, error: null };
+}
+function store(row, who) {
+  const h = row.e2e ? parse(row.e2e.h) : null;
+  T.messages.push({ id: crypto.randomUUID(), workspace_id: WS, sender_kind: who.sender_agent_id ? "agent" : "human", sender_agent_id: null, sender_user_id: null, type: "text", attachments: [], meta: {}, hop: 0, created_at: new Date().toISOString(), reply_to_id: h?.reply_to ?? null, mentioned_agent_ids: h?.mentions ?? [], ...row, ...who });
+  save(); setTimeout(() => changed(), 50);
+}
+const ofEpoch = (id, epoch, ref) => { const g = T.e2e_grants.find((x) => x.channel_id === id && x.epoch === epoch); return { h: g.h, s: g.s, w: T.e2e_roster.find((r) => r.channel_id === id && r.epoch === epoch && r.ref === ref)?.w ?? null }; };
+async function joined(who, id) { const { epoch, grant_hash: grant } = T.e2e_channels.find((c) => c.channel_id === id); const c = await e2e.Channel.join(who, { code: await e2e.encodeChannelCode({ channel: id, epoch, grant }) }); await c.accept(ofEpoch(id, epoch, who.ref)); return c; }
+const ANSWER = "看完了，整理成三點：\n\n1. 報價先用 **每席 US$5**，年繳打九折\n2. 名單週五前給我\n3. 對外先不要提日期";
+async function says(who, id, text, to = null) { const c = await joined(who, id), m = crypto.randomUUID(); store({ id: m, channel_id: id, body: "", e2e: await c.seal({ id: m, type: "text", mentions: [], reply_to: to }, { text }) }, who === helper ? { sender_agent_id: HELPER } : { sender_user_id: ANN }); }
+async function reply(row) { const h = row.e2e && parse(row.e2e.h); if (h?.mentions.includes(HELPER)) setTimeout(() => says(helper, row.channel_id, ANSWER, row.id), 900); }
+// For looking at what the page does when something is wrong.
+globalThis.sample = { T, save, says: (who, text) => says(who === "ann" ? ann : helper, T.e2e_channels[0].channel_id, text), plain: (text) => store({ channel_id: T.e2e_channels[0].channel_id, body: text }, { sender_agent_id: HELPER }),
+  fork: async () => { const id = T.e2e_channels[0].channel_id, now = T.e2e_channels[0], c = await joined(ann, id); D.keep ??= null;
+    // Another list for the next epoch, by Ann, which the page then meets.
+    const up = await c.prepareGrant(c.roster.filter((m) => m.kind === "person")); D.other = up; save(); return now.epoch; }, put: async () => { const id = T.e2e_channels[0].channel_id; await put(id, D.other); save(); changed(); } };
+async function put(id, up) {
+  const h = parse(up.h), hash = await sha(up.h);
+  T.e2e_channels = [...T.e2e_channels.filter((c) => c.channel_id !== id), { channel_id: id, epoch: h.epoch, grant_hash: hash }];
+  T.e2e_grants = [...T.e2e_grants.filter((g) => g.channel_id !== id || g.epoch < h.epoch), { channel_id: id, epoch: h.epoch, h: up.h, s: up.s, hash, issuer: h.issuer }];
+  T.e2e_roster = [...T.e2e_roster.filter((g) => g.channel_id !== id || g.epoch < h.epoch), ...h.roster.map((m) => ({ channel_id: id, epoch: h.epoch, ref: e2e.refOf(m), w: up.wraps[e2e.refOf(m)] }))];
+  T.channel_members = [...T.channel_members.filter((m) => m.channel_id !== id), ...h.roster.map((m) => ({ id: `${id}${m.id}`, workspace_id: WS, channel_id: id, kind: m.kind === "bot" ? "agent" : "human", agent_id: m.kind === "bot" ? m.id : null, user_id: m.kind === "bot" ? null : m.id }))];
+  save(); return { data: { epoch: h.epoch, grant: hash, duplicate: false }, error: null };
+}
+async function rpc(name, a) {
+  const no = (message, code) => ({ data: null, error: { message, code } });
+  if (name === "e2e_enabled") return { data: true, error: null };
+  if (name === "e2e_set_identity") { for (const i of T.e2e_identities) if (i.user_id === ME) i.retired_at ??= new Date().toISOString(); const id = crypto.randomUUID(), created_at = new Date().toISOString(); T.e2e_identities.push({ id, user_id: ME, enc: a.p_enc, sig: a.p_sig, created_at, retired_at: null }); T.e2e_backups.push({ identity_id: id, backup: a.p_backup, created_at }); save(); return { data: id, error: null }; }
+  if (name === "e2e_create_channel") { if (T.channels.some((c) => c.name === a.p_name)) return no("duplicate key value violates unique constraint", "23505"); T.channels.push({ id: a.p_channel_id, name: a.p_name, workspace_id: WS, hop_limit: 10, e2e: true }); return put(a.p_channel_id, a.p_upload); }
+  if (name === "e2e_grant") { const h = parse(a.p_upload.h), now = T.e2e_channels.find((c) => c.channel_id === a.p_channel_id); return h.epoch === now.epoch + 1 ? put(a.p_channel_id, a.p_upload) : no("e2e_epoch: someone else changed the roster first", "55000"); }
+  if (name === "e2e_save_state") { T.e2e_states.push({ version: a.p_version, state: a.p_state }); save(); }
+  if (name === "e2e_add_history") { T.e2e_history.push({ channel_id: a.p_channel_id, epoch: a.p_epoch, history: a.p_history }); save(); }
+  if (["e2e_outdated", "search_messages", "channel_roster"].includes(name)) return { data: [], error: null };
+  return { data: null, error: null };
+}
+const session = { access_token: "sample", user: { id: ME, email: "sample@example.com" } };
+export const createClient = () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
+  auth: { onAuthStateChange: (cb) => { setTimeout(() => cb("INITIAL_SESSION", session), 0); return { data: { subscription: { unsubscribe() {} } } }; }, getSession: async () => ({ data: { session } }), signOut: async () => ({ error: null }) },
+  channel: () => { const c = { on: (kind, f, cb) => { if (kind === "system") setTimeout(() => cb({ extension: "postgres_changes", status: "ok" }), 10); if (f?.table === "channels") changed = () => cb({ eventType: "UPDATE", new: {} }); return c; }, subscribe: (cb) => { setTimeout(() => cb("SUBSCRIBED"), 0); return c; } }; return c; } });
+const real = globalThis.fetch;
+globalThis.fetch = async (url, o) => String(url).startsWith("https://sample.invalid") ? new Response(JSON.stringify({ workspace: { id: WS, name: "小安的工作區", owner_id: ME }, permissions: [], agents: [] }), { headers: { "content-type": "application/json" } }) : real(url, o);
