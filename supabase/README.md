@@ -61,6 +61,7 @@ project's migration history.
 | `20261225200000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
 | `20261225205000_workspace_rename` | `hub_rename_workspace`: only a workspace's owner renames it, each change in `audit_log` (`workspace.renamed`). The direct UPDATE policy and grant, which let admins do it without a trace, are gone. `workspaces` in the Realtime publication. Apply it before deploying the `api` function and the web page; a page from before can no longer rename, and says so |
 | `20261225210000_workspace_default_name` | A new workspace is named after its maker, in the language of their page (`hub_own_workspace` and `hub_bootstrap` take `p_lang`), not `My Botdle`. Existing ones keep their names. Apply it before deploying the `api` function, which sends `p_lang`; the one from before keeps working |
+| `20261226110000_message_summaries` | The main point of a long message (「看重點」): `hub_summary_open` and `hub_summary_save` decide who may have one, count them per person and workspace, and keep one per message and language, encrypted as the message is, until its text changes or it is deleted. Turns nothing on: that takes a key for the AI service, see "Main points of long messages". Apply it before deploying the `api` function and publishing the web page |
 
 ## Functions kept in full
 
@@ -350,6 +351,46 @@ the status chain to `message_state_log`. Governance stops (hop limit, archived
 or paused channel, budget, bot not in channel, human-only bot, a sender that may not wake bots, a bot that does not listen to whoever started the conversation, no connector) are logged as Failed with
 the reason, never dropped silently.
 
+## Main points of long messages
+
+「看重點」 sends one message to [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/)
+when someone presses it, and shows the answer. Off until the `api` function has a
+key; without one the page shows nothing of it. Set in Dashboard → Edge Functions →
+Secrets:
+
+| Name | |
+|---|---|
+| `WORKERS_AI_ACCOUNT_ID` | the Cloudflare account's id |
+| `WORKERS_AI_TOKEN` | an API token with Workers AI Read and Edit and nothing else |
+| `WORKERS_AI_MODEL` | optional: another model, such as `@cf/zai-org/glm-4.7-flash` |
+
+Deleting `WORKERS_AI_TOKEN` turns it off again. (`WORKERS_AI_URL` is for the tests.)
+
+- **Long** is 300 Chinese characters or 1,500 other ones (about 300 English words), without
+  spaces: a little over a minute of reading. Below that, reading it takes hardly longer
+  than pressing and waiting. In `private.is_long_text` and `isLong` in `web/app.js`: change both.
+- **Models** ([prices](https://developers.cloudflare.com/workers-ai/platform/pricing/), 2026-12-25):
+
+  | Model | Neurons per million tokens, in / out | A usual press | The longest message |
+  |---|---|---|---|
+  | `@cf/google/gemma-4-26b-a4b-it` (default) | 9,091 / 27,273 | 14 | about 300 |
+  | `@cf/zai-org/glm-4.7-flash` | 5,500 / 36,400 | 10, more if it thinks first | about 180 |
+
+  A usual press is estimated at 1,200 tokens in (a message of 1,000 Chinese characters and
+  the instructions) and 100 out; the longest is 32,000 characters at one token each. Gemma is
+  the default because Cloudflare documents how to turn its thinking off. Both are on the free plan. `@cf/qwen/qwen3-30b-a3b-fp8` is
+  still in the price list but was [retired on 2026-11-20](https://developers.cloudflare.com/changelog/post/2026-11-05-planned-model-deprecations/).
+  `node scripts/compare-summary-models.mjs` compares models on ten messages (Node 22.18 or
+  newer, with the first two settings above in the environment; about 250 neurons for both).
+- **Limits** (`PERSON_LIMIT`, `WORKSPACE_LIMIT` in `functions/api/summary.ts`): 20 a day for
+  each person and 100 for each workspace, from 00:00 UTC, when Cloudflare starts again too.
+  Only what is sent to the service counts, also when it fails; a kept one is free. The free
+  10,000 neurons a day are for the whole hub: about 700 usual presses, or 7 workspaces that
+  use all of theirs. After that Cloudflare refuses (error 3036) and the page says when it
+  works again. On Cloudflare's paid plan it goes on instead and costs $0.011 per 1,000.
+- **Data:** Cloudflare [does not train on it and does not keep it](https://developers.cloudflare.com/workers-ai/platform/data-usage/).
+  It gets the text of the message, and not who asked or where it was.
+
 ## Plans and invite codes
 
 The numbers can change. All of them are rows, changed with SQL by the database
@@ -511,6 +552,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/w
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_rename.sql            # rolled back; only the owner, only through the hub, always logged
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_default_name.sql      # rolled back; what a new workspace is called, in which language
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_summaries.sql           # rolled back; who gets a main point, limits, encryption, edits
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
 tests/e2e/.venv/bin/python tests/e2e/database.py    # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection. tests/e2e/run.sh makes .venv
@@ -549,6 +591,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_plan_limits.py         # limits and invite codes over HTTP; switches both on while it runs, so run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
+python3 supabase/tests/http_message_summaries.py       # main points against a stand-in for Workers AI; needs the same `setup` first
+deno test --allow-net supabase/functions/api/summary_test.ts   # what Workers AI is sent and which answers are accepted; no stack needed
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 deno test --no-lock --allow-env supabase/functions/mcp/get_attachment_test.ts   # what get_attachment returns for an image, a text file and a PDF; no stack needed
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)

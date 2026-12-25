@@ -33,7 +33,7 @@
 | 用 OAuth 登入的 agent | 當成 bot，**不當成**登入的那個人 |
 | 頻道裡的文字、檔案、檔名、名字、頻道說明 | 一律是資料，不是指令，也不是權限。開給 bot 的本機工具，等於開給頻道裡的每個人（見 [README](../README.md) 的 `--allowedTools`） |
 | 連線程式連到的 hub | 信任它派送訊息；它給的網址、編號和名稱要檢查過才用 |
-| 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容 |
+| 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容。有人按「看重點」時，Cloudflare 會收到那一則訊息的內文，不會收到是誰按的、哪個頻道或工作區 |
 | 能合併到 `main` 或推 `gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來 |
 | 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道還在試用，也還沒經過專業的密碼學審查，見 [e2e-review.md](e2e-review.md) |
 
@@ -112,6 +112,7 @@
 | E15 | 🔒 頻道的訊息只交給安裝在自己電腦、鑰匙在最新名單裡的連線程式；MCP、webhook、內建和舊版的都不行。進過 🔒 頻道的 bot 不能再進一般頻道 | `e2e_computers`、`hub_e2e_key`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「an older connector is not woken」「not MCP」「its bot joins no normal channel」 |
 | E16 | 🔒 頻道的成員只跟著簽過的名單變，每一期只收一份；工作區管理員能移除人，不能把自己或別人加進去 | `e2e_store_grant`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「nobody joins beside the roster」「one roster per epoch」「an admin of the workspace can''t take it over」 |
 | E17 | 試用期間，只有 `private.e2e_people` 裡的帳號能用 🔒 頻道，由資料庫擋 | `e2e_set_identity`、`e2e_create_channel`（同上） | `T/e2e_channels.sql`「nobody else in the workspace」「only who has the trial」 |
+| E18 | 「看重點」只給讀得到那則訊息的人，已經做好的也一樣；🔒 頻道一律拒絕。存下來的重點和訊息用同一把金鑰加密，訊息的內文改了或刪了就一起刪。訊息是資料，模型的回答只當文字，多出來的連結不收。金鑰和內文不進 log。每人和每個工作區每天有上限，不能拿掉 | `hub_summary_open`、`hub_summary_save`、`message_summaries_drop`（`M/20261226110000_message_summaries.sql`）；`request`、`clean`（`F/api/summary.ts`） | `T/message_summaries.sql`「a kept one is given to someone who can''t read the message」「a 🔒 channel」「it outlives an edit」「not encrypted」；`F/api/summary_test.ts`「a link that is not in the message」；`T/http_message_summaries.py`「the service heard of none of these」「summary_person_limit」 |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 

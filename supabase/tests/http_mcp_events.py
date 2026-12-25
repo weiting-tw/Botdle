@@ -35,6 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from http_attachment_sweep import DB_API_URL, sql
 from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, results
+from http_message_summaries import function_settings
 
 HOST, PORT = "receiver.test", int(os.environ.get("RECEIVER_PORT", "58443"))
 SECRET = "whsec_" + base64.b64encode(os.urandom(32)).decode()
@@ -50,6 +51,7 @@ def setup(directory, address):
                     "-keyout", directory + "/key.pem", "-out", directory + "/cert.pem"], check=True, capture_output=True)
     print(f"MCP_WEBHOOK_TEST_HOST={HOST}={address}")
     print('MCP_WEBHOOK_TEST_CA="' + open(directory + "/cert.pem").read().strip().replace("\n", "\\n") + '"')
+    print(function_settings(address))  # the stack has one file of settings; http_message_summaries.py needs these
 
 
 class Receiver(BaseHTTPRequestHandler):
