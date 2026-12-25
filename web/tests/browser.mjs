@@ -1145,6 +1145,88 @@ await Promise.all([
   }),
 ]);
 
+// The page reads everything again and is drawn anew while the mouse button is down: the click still counts.
+async function pressThroughRead({ page, $ }, target, change, at) {
+  await target.hover(at && { position: at });
+  await page.mouse.down();
+  const drawn = await change();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // as on coming back to the window
+  const redrawn = await until(() => drawn.count());
+  await page.mouse.up();
+  return !!redrawn;
+}
+await part("pressed while drawn", {}, async (b) => {
+  const { page, $, p } = b;
+  await enter(b);
+  const [scout, coder] = p.tables.agents, conn = p.tables.connectors[1];
+  let renamed = 0;
+  const rename = () => { const name = `Scout ${++renamed}`; scout.display_name = name; return $("#bots li").filter({ hasText: name }); };
+  const bot = $("#bots li").filter({ hasText: coder.display_name }), sheet = () => until(() => $("#bot-sheet").isVisible(), 3000);
+  const shut = async (id) => { if (await $(`#${id}`).isVisible()) await $(`#${id} .sheet-close`).click(); };
+  // Coder has a drawn face: its eyes follow the pointer, which is no change of the row.
+  check("pressed: the page is drawn anew under a bot", await pressThroughRead(b, bot.locator("button"), rename));
+  check("pressed: and the bot's window still opens", await sheet());
+  await shut("bot-sheet");
+  // A row that stays is the old element: what it opens has to be as it is now.
+  await bot.evaluate((n) => { n.stayed = true; });
+  conn.version = "botdle-py/0.12.7"; // in the window, not in the row
+  const drawn = rename();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await drawn.waitFor();
+  check("pressed: a row that says the same is the same element", await bot.evaluate((n) => n.stayed === true));
+  await bot.locator("button").click();
+  check("pressed: and opens the bot as it is now", await until(async () => (await $("#bot-body").innerText()).includes("0.12.7"), 3000));
+  await shut("bot-sheet");
+  conn.last_heartbeat_at = conn.last_poll_at = iso(86400);
+  const gone = rename();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await gone.waitFor();
+  check("pressed: a bot that stopped is marked asleep", await until(async () => await $("#bots li.bot.off .face.asleep").count() === 1));
+  await page.waitForTimeout(100); // its animation is at another place by now
+  check("pressed: the page is drawn anew under a sleeping bot", await pressThroughRead(b, bot.locator("button"), rename));
+  check("pressed: and its window still opens", await sheet());
+  await shut("bot-sheet");
+  for (const what of ["name", "face"]) { // WebKit drops the click when the text under the pointer is written again, also unchanged
+    check(`pressed: the page is drawn anew under one's own ${what}`, await pressThroughRead(b, $(`#me-${what}`), rename, what === "name" ? { x: 6, y: 8 } : undefined)); // on the letters
+    check(`pressed: and the account window still opens, from the ${what}`, await until(() => $("#me-sheet").isVisible(), 3000));
+    await shut("me-sheet");
+  }
+});
+
+await part("pressed while drawn, a channel", {}, async (b) => {
+  const { $, p } = b;
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-random", name: "random" });
+  await enter(b);
+  const another = () => { p.tables.channels.push({ ...p.tables.channels[0], id: "c-zeta", name: "zeta" }); return $("#channels li").filter({ hasText: "zeta" }); };
+  check("pressed: the page is drawn anew under a channel", await pressThroughRead(b, $("#channels li").filter({ hasText: "random" }).locator("button").first(), another));
+  check("pressed: and the channel still opens", await until(async () => await $("#channel-title").innerText() === "# random", 3000), await $("#channel-title").innerText());
+});
+
+// Signing out loads the page again. A read that ends before the new page is there must not draw the old one.
+// How long that takes is not the test's to say, so here the test is what loads the page again.
+for (const table of ["channels", "messages", "message_state_log"]) {
+  site.change = (path, body) => path.endsWith("/app.js") ? String(body).replace("location.reload();\n    return true;", "window.loadAgain = () => location.reload();\n    return true;") : body;
+  await part(`sign-out during a read of ${table}`, { answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
+    const { page, $ } = b;
+    await enter(b);
+    let open;
+    const shut = new Promise((ok) => (open = ok)), held = [];
+    await page.route(`${SUPABASE_URL}/rest/v1/${table}?*`, async (route) => { held.push(route.request()); await shut; await route.fallback(); });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    check(`sign-out during a read of ${table}: the read is under way`, await until(() => held.length));
+    await $("#me").click();
+    await $("#signout").click();
+    check(`sign-out during a read of ${table}: the page is about to be loaded again`, await until(() => page.evaluate(() => !!window.loadAgain)));
+    const answered = held.map((r) => r.response());
+    open();
+    await Promise.all(answered);
+    await page.waitForTimeout(500); // what the old page does with the answer
+    await page.evaluate(() => window.loadAgain());
+    check(`sign-out during a read of ${table}: the sign-in page is there`, await until(() => $("#login").isVisible()));
+  });
+}
+site.change = (path, body) => body;
+
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
   const { page, log } = b, hub = new URL(SUPABASE_URL).host;
