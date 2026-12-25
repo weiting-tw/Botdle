@@ -69,13 +69,15 @@ function tab(B, { session = null, hash = "", local = {} } = {}) {
     const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
       reload() { T.shownAtReload = !d.getElementById("app").hidden; setTimeout(() => { if (T.w === w) T.open(w.location.href, Object.entries(w.localStorage), Object.entries(w.sessionStorage)); }, 20); } };
     const from = (t) => {
-      const tests = []; let change = null;
+      const tests = []; let change = null, columns = "";
       const q = { then: (ok, no) => Promise.resolve().then(() => {
         const rows = seen(B, T.session?.user.id, t).filter((r) => tests.every((f) => f(r)));
         if (change) { T.updates.push([t, change]); for (const r of rows) Object.assign(r, change); return { data: [], error: null }; }
+        if (T.refuse === `${t}:${columns}`) return { data: null, error: { message: "refused" } };
         return B.unreadable === t ? { data: null, error: { message: "unreadable" } } : { data: structuredClone(rows), error: null };
       }).then(ok, no) };
-      for (const m of ["select", "order", "limit", "gte", "lte", "gt"]) q[m] = () => q;
+      q.select = (c) => { columns = c; return q; };
+      for (const m of ["order", "limit", "gte", "lte", "gt"]) q[m] = () => q;
       q.insert = (row) => { T.inserts.push([t, row]); return T.insert?.(t, row) ?? q; };
       q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
       q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
@@ -84,7 +86,7 @@ function tab(B, { session = null, hash = "", local = {} } = {}) {
     };
     let tell;
     const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) },
-      channel: () => { const sub = { filters: [], on: (_e, c) => { if (c.filter) sub.filters.push(c.filter); return sub; }, subscribe: () => sub }; T.subs.push(sub); return sub; },
+      channel: () => { const sub = { filters: [], heard: {}, on: (_e, c, f) => { if (c.filter) sub.filters.push(c.filter); if (c.table) sub.heard[c.table] = { filter: c.filter, f }; return sub; }, subscribe: () => sub }; T.subs.push(sub); return sub; },
       rpc: async (fn) => ({ data: fn === "audit_people" ? B.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name ?? m.user_id.slice(2), role: m.role })) : [], error: null }),
       auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signInWithOtp: async () => ({ error: T.otp ?? null }), signOut: async () => (T.auth("SIGNED_OUT", null), { error: null }) } });
     const fetch = async (address, { body } = {}) => {
@@ -95,7 +97,7 @@ function tab(B, { session = null, hash = "", local = {} } = {}) {
         "/owner/workspace-invites/list": () => ({ invites: B.links ?? [] }),
       };
       const got = await (T.hub[p] ?? usual[p])?.(b) ?? {};
-      return got instanceof Error ? { ok: false, status: 409, json: async () => ({ message: got.message }) } : { ok: true, json: async () => got };
+      return got instanceof Error ? { ok: false, status: 409, json: async () => ({ message: got.message }) } : { ok: true, json: async () => structuredClone(got) }; // as over the wire: not the same object as in the tables
     };
     const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" },
       fetch, createClient, setInterval: (f) => { T.tick = f; return 0; }, console: { ...console, error: (...x) => T.errors.push(x.map((y) => y?.stack ?? y).join(" ")), warn() {} } };
@@ -202,12 +204,17 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   check("opened another day: the workspace they were in last", await again.at("from the lab"));
   const other = tab(world({ benIn: {} }), { session: ANN, local: Object.fromEntries(Object.entries(T.w.localStorage)) });
   check("... which says nothing about the next person", await other.at("from the lab") && other.did("/owner/bootstrap").length === 1);
+  check("... and the hub is told the page's language, for a workspace it may make", other.did("/owner/bootstrap")[0].lang === "en", JSON.stringify(other.did("/owner/bootstrap")));
+  const zh = tab(world({ benIn: {} }), { session: BEN, local: { "botdle.lang": "zh-Hant" } });
+  check("... also in Chinese", await zh.at("from my place") && zh.did("/owner/bootstrap")[0]?.lang === "zh-Hant", JSON.stringify(zh.did("/owner/bootstrap")));
 }
 {
   const B = world({ benIn: {} }); B.workspaces.pop(); B.workspace_members.splice(1, 1); B.channels.pop();
   const T = tab(B, { session: BEN }); await T.at("from the lab");
   T.hub["/owner/workspaces/own"] = () => { B.workspaces.push({ id: "wn", name: "My Botdle", owner_id: "u-ben" }); B.workspace_members.push({ workspace_id: "wn", user_id: "u-ben", role: "owner" }); B.channels.push({ id: "cn", workspace_id: "wn", name: "general" }); return { workspace: { id: "wn" } }; };
   T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Create a workspace of your own");
+  await until(() => T.did("/owner/workspaces/own").length);
+  check("... asked for in the page's language", T.did("/owner/workspaces/own")[0]?.lang === "en", JSON.stringify(T.did("/owner/workspaces/own")));
   check("someone with no workspace of their own can make one, and it opens", await until(() => T.pages === 2 && T.$("ws-name").textContent === "My Botdle"), T.$("ws-name").textContent);
 }
 
@@ -273,8 +280,6 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   T.hub["/owner/members/u-ben/remove"] = () => { B.workspace_members = B.workspace_members.filter((m) => !(m.workspace_id === "wa" && m.user_id === "u-ben")); return {}; };
   T.press("Remove from workspace", ben()); await wait(); T.$("ask-yes").click(); await until(() => !ben());
   check("removed: gone from the list", !ben() && T.did("/owner/members/u-ben/remove")[0]?.workspace_id === "wa");
-  T.type(T.$("ws-rename"), "The lab"); T.submit(T.$("ws-rename").closest("form")); await until(() => T.$("ws-name").textContent === "The lab");
-  check("the workspace gets another name", T.$("ws-name").textContent === "The lab" && T.updates.some(([t, x]) => t === "workspaces" && x.name === "The lab"));
 }
 {
   const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
@@ -282,6 +287,93 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   T.$("ws-open").click(); await until(() => T.$("link-form"));
   const text = T.$("ws-people").textContent;
   check("an admin: invites members, not admins; removes members; makes nobody an admin", !T.$("link-role") && /Remove from workspace/.test(text) && !/Make admin/.test(text), text);
+}
+
+// ---- the workspace's name: only its owner changes it, and everyone sees it at once ----
+const inWa = () => ({ "botdle.workspace.u-ben": "wa" });
+const RENAME = "/owner/workspaces/rename";
+const renames = (B, T) => { T.hub[RENAME] = ({ workspace_id, name }) => { B.workspaces.find((w) => w.id === workspace_id).name = name; return { workspace_id, name }; }; };
+const said = (T, name) => T.subs.at(-1).heard.workspaces?.f({ eventType: "UPDATE", new: { id: "wa", name, owner_id: "u-ann" }, old: {} });
+const minuteLater = (T) => { const now = Date.now; Date.now = () => now() + 61000; try { T.tick(); } finally { Date.now = now; } };
+const ready = (T) => until(() => T.$("ws-rename") && T.d.activeElement === T.$("ws-rename"));
+const allSelected = (n) => !!n && n.selectionStart === 0 && n.selectionEnd === n.value.length;
+{
+  const B = world({ benIn: {} }), T = tab(B, { session: ANN }); await T.at("from the lab"); renames(B, T);
+  const head = () => T.$("ws-name");
+  check("owner: the name in the side bar is a button, named by the workspace, that says it renames", head().tagName === "BUTTON" && head().type === "button" && head().textContent === "Ann's lab" && head().title === "Rename workspace" && !head().hasAttribute("aria-label"), head().outerHTML);
+  head().click();
+  check("... pressed, the sheet opens with the name focused and selected", await ready(T) && T.$("ws-sheet").open && allSelected(T.$("ws-rename")), T.d.activeElement?.outerHTML);
+  T.$("ws-sheet").close(); await wait();
+  T.$("me").click();
+  const row = () => T.$("me-ws");
+  check("owner: the account sheet has the name and a button to rename it", !!row() && !row().hidden && row().textContent.includes("Ann's lab") && T.$("me-ws-rename").textContent === "Rename workspace", row()?.outerHTML);
+  T.$("me-ws-rename")?.click();
+  check("... which closes it and reaches the same one form, focused", await ready(T) && !T.$("me-sheet").open && T.$("ws-sheet").open && T.d.querySelectorAll("#ws-rename").length === 1 && allSelected(T.$("ws-rename")), T.d.activeElement?.outerHTML);
+  T.$("ws-sheet").close(); await wait(); T.$("ws-open").click(); await until(() => T.$("ws-rename"));
+  check("opened the usual way, nothing is focused by itself", T.d.activeElement !== T.$("ws-rename"));
+  const inp = () => T.$("ws-rename"), save = () => T.submit(inp().closest("form"));
+  T.type(inp(), "   "); save(); await wait();
+  check("a blank name is refused where it can be seen, and nothing is asked", !T.did(RENAME).length && !T.updates.length && !!inp().validationMessage && head().textContent === "Ann's lab", inp().validationMessage);
+  T.type(inp(), "  The lab  ");
+  check("... typing again takes the refusal away", !inp().validationMessage);
+  save(); await until(() => head().textContent === "The lab");
+  check("saved through the hub with the trimmed name, and not in the table", JSON.stringify(T.did(RENAME)) === JSON.stringify([{ workspace_id: "wa", name: "The lab" }]) && !T.updates.length, JSON.stringify([T.did(RENAME), T.updates]));
+  check("... the side bar, the account row and the list show it", head().textContent === "The lab" && T.$("me-ws-name")?.textContent === "The lab" && await until(() => /The lab.*Open now/.test(T.$("ws-mine")?.textContent)) && inp().value === "The lab", head().textContent);
+  T.hub[RENAME] = () => new Error("only the owner");
+  T.type(inp(), "Mine now"); save();
+  check("refused by the hub: it says so and the name stays", await until(() => /Not saved/.test(T.$("toast").textContent)) && head().textContent === "The lab", T.$("toast").textContent);
+
+  // Someone else renames it while this person is typing.
+  await until(() => T.$("link-form"));
+  const at = inp(); T.type(at, "half a na"); at.focus(); T.type(T.$("link-uses"), "7");
+  const uses = T.$("link-uses");
+  check("live: the page listens to its own workspace", T.subs.at(-1).heard.workspaces?.filter === "id=eq.wa", T.subs.at(-1).heard.workspaces?.filter);
+  B.workspaces[0].name = "Elsewhere"; said(T, "Elsewhere");
+  check("renamed by someone else: side bar, account row and list change at once, with no reload", head().textContent === "Elsewhere" && T.$("me-ws-name")?.textContent === "Elsewhere" && /Elsewhere.*Open now/.test(T.$("ws-mine").textContent) && T.pages === 1, head().textContent);
+  check("... and what is half typed and the focus stay", inp() === at && at.value === "half a na" && T.d.activeElement === at && T.$("link-uses") === uses && uses.value === "7", `${at.value} ${T.d.activeElement?.id}`);
+  T.hub["/owner/workspace-invites/create"] = () => ({ id: "i2", token: "tok" }); T.submit(T.$("link-form")); await until(() => T.$("link-url"));
+  check("... also when the sheet is drawn again", inp().value === "half a na", inp().value);
+  T.type(inp(), "Elsewhere"); said(T, "Once more");
+  check("a field nobody changed follows", inp().value === "Once more" && head().textContent === "Once more", inp().value);
+}
+{
+  const B = world({ benIn: {} }), T = tab(B, { session: ANN }); await T.at("from the lab"); renames(B, T);
+  const inp = () => T.$("ws-rename"), gate = () => { let open; const held = new Promise((ok) => { open = ok; }); return { held, open }; };
+  // The names are read at once, the links later; a rename comes in between.
+  const links = gate(); T.hub["/owner/workspace-invites/list"] = async () => { await links.held; return { invites: [] }; };
+  T.$("ws-open").click(); await until(() => T.did("/owner/workspace-invites/list").length); await wait();
+  B.workspaces[0].name = "Newer"; said(T, "Newer");
+  links.open(); await until(inp);
+  check("renamed while the sheet is still being read: the new name stays, in it too", T.$("ws-name").textContent === "Newer" && inp().value === "Newer" && /Newer.*Open now/.test(T.$("ws-mine").textContent), [T.$("ws-name").textContent, inp().value, T.$("ws-mine").textContent].join(" | "));
+  const saving = gate(), save = T.hub[RENAME]; T.hub[RENAME] = async (b) => { await saving.held; return save(b); };
+  const old = inp(); T.type(old, "First"); T.submit(old.closest("form")); await until(() => T.did(RENAME).length);
+  T.type(old, "First and more"); old.focus(); old.setSelectionRange(2, 4);
+  saving.open(); await until(() => inp() !== old && inp());
+  check("typed on while it was being saved: the text and the place in it stay", T.$("ws-name").textContent === "First" && inp().value === "First and more" && T.d.activeElement === inp() && inp().selectionStart === 2 && inp().selectionEnd === 4, [T.$("ws-name").textContent, inp().value, inp().selectionStart, inp().selectionEnd].join(" | "));
+}
+for (const role of ["member", "admin"]) {
+  const B = world({ benIn: { role } }), T = tab(B, { session: BEN, local: inWa() }); await T.at("from the lab");
+  const head = T.$("ws-name");
+  check(`${role}: the name is a button with no word of renaming`, head.tagName === "BUTTON" && head.textContent === "Ann's lab" && !/rename/i.test(head.title + (head.getAttribute("aria-label") ?? "")), head.outerHTML);
+  T.$("me").click();
+  check(`${role}: none in the account sheet`, !!T.$("me-ws") && T.$("me-ws").hidden);
+  T.$("me-sheet").close(); head.click(); await until(() => T.$("ws-people"));
+  check(`${role}: pressing the name opens the sheet, with no form to rename`, T.$("ws-sheet").open && !T.$("ws-rename") && !/Workspace name/.test(T.$("ws-body").textContent), T.$("ws-body").textContent);
+  B.workspaces[0].name = "Renamed"; said(T, "Renamed");
+  check(`${role}: a rename shows live`, T.$("ws-name").textContent === "Renamed" && /Renamed.*Open now/.test(T.$("ws-mine").textContent) && T.pages === 1, T.$("ws-name").textContent);
+  B.workspaces[0].name = "Missed"; minuteLater(T);
+  check(`${role}: an event that was missed is made up by the read once a minute`, await until(() => T.$("ws-name").textContent === "Missed"), T.$("ws-name").textContent);
+  T.refuse = "workspaces:name"; B.workspaces[0].name = "Unread";
+  B.channels[0].name = "still-read"; minuteLater(T);
+  check(`${role}: a name that can't be read leaves the rest of the page working`, await until(() => T.$("channels").textContent.includes("still-read")) && T.$("ws-name").textContent === "Missed", T.$("ws-name").textContent);
+}
+
+{
+  const B = world(), T = tab(B, { hash: "?pair=ABCD", session: ANN });
+  T.hub["/owner/pair/lookup"] = () => ({ requested_name: "Mine", capabilities: [], expires_at: new Date().toISOString() });
+  await until(() => !T.$("pair-review").hidden);
+  said(T, "New lab");
+  check("a bot waiting to be approved: the form says the new name", /New lab/.test(T.$("pair-info").textContent) && !/Ann's lab/.test(T.$("pair-info").textContent), T.$("pair-info").textContent);
 }
 
 // ---- whom a bot listens to ----
@@ -332,6 +424,7 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
   T.type(T.$("invite-code"), "AAAA"); T.submit(T.$("invite-form")); await until(() => T.$("invite-form").querySelector("[role=status]").textContent);
   fails = false; T.submit(T.$("invite-form"));
   check("... and when the code was taken but the rest failed, trying again doesn't use the code twice", await until(() => T.$("ws-name").textContent === "My Botdle") && codes === 1, codes);
+  check("... with the language each time, also after the code", T.did("/owner/workspaces/own").length >= 3 && T.did("/owner/workspaces/own").every((b) => b.lang === "en"), JSON.stringify(T.did("/owner/workspaces/own")));
 }
 {
   const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN }); await T.at("from my place");
@@ -379,7 +472,7 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
   T.hub["/owner/workspace-invites/create"] = () => new Error("too many open invite links; take some back first"); T.submit(T.$("link-form")); await until(() => T.$("link-form").textContent.includes("Not"));
   check("too many open links: it says so in the reader's language", T.$("link-form").textContent.includes("There are too many open invite links. Take some back first"), T.$("link-form").textContent);
   let done; T.hub["/owner/workspace-invites/create"] = () => new Promise((go) => { done = () => go({ id: "i2", token: "late-tok" }); }); T.submit(T.$("link-form")); await until(() => done);
-  B.links[0].status = "open"; await wait(100); T.$("ws-rename").value = "Lab"; T.submit(T.$("ws-rename").closest("form")); await wait(100); done();
+  B.links[0].status = "open"; await wait(100); renames(B, T); T.$("ws-rename").value = "Lab"; T.submit(T.$("ws-rename").closest("form")); await wait(100); done();
   check("a new link shows, also when the sheet was read again meanwhile", await until(() => T.$("link-url")?.textContent.includes("late-tok")), T.$("ws-links").textContent);
 }
 {
