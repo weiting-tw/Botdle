@@ -118,6 +118,25 @@ b, strong { font-weight: 650; }
 .help { color: var(--muted); font-size: 13px; line-height: 1.5; text-wrap: pretty; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .center-note { margin: auto; text-align: center; color: var(--muted); padding: 24px; }
+/* Before the page is ready: the name and what is going on. With .frame around it the outline of the main page, in the
+   places where the side bar, the head of the channel and the text box will be. */
+.f-words strong { display: block; margin-bottom: 4px; font-size: 22px; color: var(--text); }
+#loading-text::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 9px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+#loading.over #loading-text::before { content: none; } /* nothing goes on any more */
+#loading:not(.frame) :is(.f-side, .f-head, .f-box) { display: none; }
+#loading.frame { flex: 1; min-height: 0; margin: 0; padding: 0; display: flex; }
+.f-side { flex: none; width: 292px; padding: calc(18px + env(safe-area-inset-top)) 20px 0; background: var(--bg-sidebar); color: var(--on-sidebar); }
+.f-side > div { display: flex; align-items: center; gap: 12px; margin-bottom: 40px; font-size: 19px; }
+.f-side > i { display: block; height: 12px; margin: 0 40px 28px 0; border-radius: 6px; background: var(--sidebar-hover); } .f-side > i:last-child { margin-right: 96px; }
+.f-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.f-words { margin: auto; }
+.f-head { flex: none; display: flex; align-items: center; height: calc(64px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 28px 0; border-bottom: 1px solid var(--line); }
+.f-head i { width: 120px; height: 14px; border-radius: 7px; background: var(--chip); }
+.f-box { flex: none; height: 56px; margin: 8px max(28px, calc((100% - 800px) / 2)) max(16px, env(safe-area-inset-bottom)); border: 1px solid var(--edge); border-radius: 26px; }
+/* While the first answers are on their way the main page is laid out behind it, unseen: the first time takes a phone a while. */
+#loading.frame.ahead:not([hidden]) ~ #app[hidden] { display: flex !important; visibility: hidden; position: fixed; inset: 0; }
+#loading.no-side .f-side { display: none; }
+@media (max-width: 760px) { .f-side { display: none; } .f-head { padding-inline: 16px; } .f-box { margin-inline: 12px; } }
 
 /* Icons: drawn in the text colour. */
 .i { display: inline-block; flex: none; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
@@ -297,11 +316,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-invited { margin: 16px 0 8px; text-align: left; }
 #login-invited:not([hidden]) ~ #login-form .help { display: none; } /* it says that an invite is needed, and this person has one */
 #join { width: min(420px, 100%); text-align: left; color: var(--text); } #join form { display: grid; gap: 14px; } #join :is(h2, p, ul) { margin: 0; overflow-wrap: anywhere; } #join ul { max-height: 30dvh; overflow: auto; padding-left: 20px; } #join > .row { margin-top: 16px; }
-#login-paste { display: none; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
-.in-app #login-paste { display: grid; }
-.ios-app #login-paste-other, body:not(.ios-app) #login-paste-ios { display: none; }
+#login-code, #login-link { display: grid; gap: 14px; margin-top: 8px; }
+#login-digits { font-size: 24px; font-weight: 600; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
+.ios-app #login-code .other, body:not(.ios-app) #login-code .ios { display: none; }
 /* One column, as wide as the form: what is written under it is centred on it, and the languages are a field like the email. */
-#login-card :is(.help, #login-msg, #login-paste-msg) { text-align: center; text-wrap: balance; }
+#login-card :is(.help, #login-msg, #login-code-msg, #login-link p) { text-align: center; text-wrap: balance; }
 #login-card .install { justify-self: center; }
 #login-card .lang { position: relative; justify-self: stretch; } #login-card .lang .i { position: absolute; left: 14px; pointer-events: none; } #login-card .lang .i-fold { left: auto; right: 14px; }
 #login-card .lang select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 48px; padding: 10px 42px; border-color: var(--edge); background: var(--paper); color: var(--text); } #login-card .lang select:focus { border-color: var(--accent); }
@@ -312,7 +331,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* The left side, the conversation, and a file on the right (#viewer.beside).
    app.js, layout, decides what is a column and what lies over the page. */
 #app { flex: 1 1 auto; min-height: 0; display: flex; }
-#sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; background: var(--bg-sidebar); color: var(--on-sidebar); }
+#sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scroll-padding-bottom: calc(61px + max(8px, env(safe-area-inset-bottom))); scrollbar-color: var(--on-sidebar-muted) transparent; background: var(--bg-sidebar); color: var(--on-sidebar); }
 #side-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 12px 12px 20px; }
 #side-head > div { flex: 1; min-width: 0; line-height: 1.3; }
 #side-head strong { display: block; font-size: 19px; }
@@ -323,9 +342,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #menu-close { color: var(--on-sidebar-muted); }
 #sound { margin-right: -12px; } #sound .i { width: 20px; height: 20px; } /* close to the next one */
 /* Channels and bots scroll each on their own. The grid shares the height between the two: a short list takes only
-   its own, the other gets the rest. The whole scrolls only on a screen too low for both at their smallest. */
-#side-scroll { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(auto, max-content) auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px 8px; scrollbar-color: var(--on-sidebar-muted) transparent; }
-.side-rows { min-height: 44px; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; }
+   its own, the other gets the rest. Both keep a row in sight (217px with their headings): on a screen too low for that the
+   whole side bar scrolls, wherever the wheel or the finger is, and only the account stays at its foot. */
+#side-scroll { flex: 1; min-height: 217px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(auto, max-content) auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px 8px; scrollbar-color: var(--on-sidebar-muted) transparent; }
+.side-rows { min-height: 48px; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; }
 #bots-rows { min-height: 56px; }
 #bots-rows:has(#bots:empty) { min-height: 0; } /* folded: no blank left */
 .side-rows + .side-list { border-top: 1px solid var(--sidebar-hover); } /* where the channels are cut off */
@@ -383,7 +403,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .side-add .i { width: 18px; height: 18px; }
 #plan-line { flex: none; padding: 8px 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); }
 #plan-line button { min-height: 44px; margin: -8px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; }
-#side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); }
+#side-foot { flex: none; position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); background: var(--bg-sidebar); }
 #me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
 #me .person { font-size: 15px; }
 #me .me-who { flex: 1; min-width: 0; }
@@ -567,12 +587,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channel.welcome #messages { display: none; }
 #channel.welcome #guide { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; padding: 20px; border: 0; background: none; }
 .guide-page { display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 440px; margin: auto; text-align: center; }
-.guide-page > .face { --s: 72px; margin-bottom: 6px; } .guide-page h2 { font-size: 22px; line-height: 1.3; }
+.guide-page > .face { --s: 72px; margin-bottom: 6px; } .guide-page h2 { max-width: 100%; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 .guide-page ol { display: grid; gap: 4px; width: 100%; margin: 14px 0 4px; padding: 0; list-style: none; text-align: left; }
 .guide-page li { display: flex; gap: 12px; padding: 12px 14px; border-radius: 14px; color: var(--muted); } .guide-page li > div { flex: 1; min-width: 0; display: grid; gap: 8px; }
 .guide-page li.now { background: var(--mist); color: var(--text); }
 .guide-page .num { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 99px; background: var(--chip); font-size: 14px; font-weight: 650; }
 .guide-page .now .num { background: var(--accent); color: var(--on-accent); } .guide-page .done .num { background: var(--ok-soft); color: var(--ok); } .guide-page .num .i { width: 16px; height: 16px; }
+.guide-one { display: grid; gap: 12px; width: 100%; margin: 14px 0 4px; padding: 14px; border-radius: 14px; background: var(--mist); text-align: left; }
+.guide-bots { display: grid; gap: 8px; max-width: 440px; margin: 0; padding: 0; list-style: none; } .guide-bots li { display: flex; align-items: center; gap: 10px; padding: 0; color: var(--muted); }
+.guide-bots .face { --s: 28px; flex: none; } .guide-bots li > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .guide-bots b { color: var(--text); } .guide-bots span.help { display: block; } .guide-bots .pill { flex: none; }
 /* On a phone the strip is one line. The button lies over the title, up to the ✕, and unfolds the rest. */
 .guide-fold, .guide-wait { display: none; }
 @media (max-width: 760px) {
@@ -593,10 +616,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* Where a message is with each bot. */
 .chain { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.5; }
 .msg.me .chain { align-items: flex-end; }
-/* On the right, open or closed. The boxes for a bot that is stuck keep their own lines. */
-.msg.me .target:not(.stuck, .fail) { text-align: right; } .msg.me .target:not(.stuck, .fail) :is(summary, .steps) { justify-content: flex-end; }
+/* On the right, open or closed. What to do about a bot that is stuck reads from the left. */
+.msg.me .target { text-align: right; } .msg.me .target:not(.stuck, .fail) .steps, .msg.me .target summary { justify-content: flex-end; }
 .chain .target { max-width: 100%; }
-.chain summary { list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
+.chain summary { overflow-wrap: anywhere; list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
 .chain summary::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
 .chain details[open] > summary::after { transform: rotate(-90deg); }
@@ -609,8 +632,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
 .chain .step.fail { background: var(--bad-soft); color: var(--bad); }
 .chain .hint { color: var(--muted); padding: 0 4px; overflow-wrap: anywhere; }
-.chain .stuck, .chain .fail { width: min(560px, 100%); padding: 8px 12px 10px; border-radius: var(--r); background: var(--warn-soft); }
-.chain .fail { background: var(--bad-soft); }
+.chain :is(.stuck, .fail) .body { width: 560px; max-width: 100%; margin-top: 4px; padding: 8px 12px; border-radius: var(--r); background: var(--warn-soft); text-align: left; }
+.chain .fail .body { background: var(--bad-soft); }
 .chain .stuck summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
 .chain .hint .cmd { margin: 8px 0; }
@@ -859,7 +882,15 @@ label.duty-line { display: grid; gap: 6px; }
 /* The rows above the account line up with it: their icons under the faces, their words under the names. */
 #sidebar :is(#audit-open, .install, .side-tool) { gap: 12px; font-weight: 450; } #sidebar :is(#audit-open, .install, .side-tool) .i { margin: 0 9px; }
 #more-fold { flex: none; width: auto; margin: 4px 10px 0; } #sidebar #more-fold { color: var(--on-sidebar-muted); }
-#more { flex: none; display: flex; flex-direction: column; } /* a press anywhere in their rows */
+#more { flex: none; display: flex; flex-direction: column; padding-bottom: 4px; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; } /* a press anywhere in their rows */
+#more > * { flex: none; }
+/* Open, it gives way to the lists above: they keep 280px, the headings and a few rows, and what is under More scrolls,
+   down to one row and half of the next, which shows that there is more. Only then do the lists get less. */
+#more:has(> :not([hidden]) ~ :not([hidden])) { flex: 0 1000 auto; min-height: 72px; }
+#side-scroll:has(~ #more:not([hidden])) { flex-basis: 280px; container-type: size; }
+#side-scroll:has(~ #more:not([hidden])):has(ul:empty) { flex-basis: 200px; } /* one is folded */
+/* Two channels, on a low screen one, but never so many that the first bot (169px with both headings) is pushed out. */
+#side-scroll:has(~ #more:not([hidden])) #channels-rows:has(li:nth-child(3)) { min-height: clamp(48px, 100cqh - 169px, 96px); }
 #audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
 #audit-filter-box { margin: 8px 0; } #audit-filter-box > summary { min-height: 44px; padding: 10px 0; line-height: 24px; font-weight: 600; cursor: pointer; }
 #audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 12px; }

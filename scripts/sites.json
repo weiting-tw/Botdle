@@ -1,0 +1,7 @@
+{
+  "moved": false,
+  "old": { "url": "https://weiting-tw.github.io/Botdle/", "branch": "gh-pages" },
+  "app": { "url": "https://app.botdle.com/", "branch": "site-app", "worker": "botdle-app" },
+  "www": { "url": "https://botdle.com/", "branch": "site-www", "worker": "botdle-www" },
+  "mcp": { "shown": false, "url": "https://mcp.botdle.com/mcp" }
+}

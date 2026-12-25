@@ -35,6 +35,10 @@ jobs:
           BREAK: ${{ inputs.break }}
           EXPECT_FAIL: ${{ inputs.expect_text && matrix.engine }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
+      - run: node web/tests/browser.mjs webkit # web.yml runs all of it, in chromium
+        if: matrix.engine == 'webkit' && !inputs.expect_text
+        env:
+          ONLY: side bar
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
