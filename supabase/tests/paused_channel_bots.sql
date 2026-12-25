@@ -66,6 +66,10 @@ create function pg_temp.add(p_user uuid, p_ws uuid, p_ch uuid, p_agent uuid) ret
   select pg_temp.as_user(p_user, format(
     'insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission, added_by) values (%L, %L, ''agent'', %L, ''post'', %L)', p_ws, p_ch, p_agent, p_user));
 $$;
+create function pg_temp.add_as_agent(p_user uuid, p_ws uuid, p_ch uuid, p_agent uuid, p_client uuid) returns text language sql as $$
+  select pg_temp.as_user(p_user, format(
+    'insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission, added_by) values (%L, %L, ''agent'', %L, ''post'', %L)', p_ws, p_ch, p_agent, p_user), p_client::text);
+$$;
 create function pg_temp.connect(p_user uuid, p_ws uuid, p_handle text, p_chs uuid[]) returns text language sql as $$
   select pg_temp.hub(format('select public.hub_connect_create(%L, %L, %L, null, %L::uuid[], ''[]'')', p_user, p_ws, p_handle, p_chs));
 $$;
@@ -128,6 +132,7 @@ begin
     perform pg_temp.ok('whoever manages the channel is refused, and told why', got like '55000 channel_paused%', got);
   end loop;
   perform pg_temp.ok('a member who manages nothing gets the same answer as before the pause', pg_temp.add(q, ws, side, new_) = none, pg_temp.add(q, ws, side, new_));
+  perform pg_temp.ok('nor an agent with the owner''s sign-in', pg_temp.add_as_agent(u, ws, side, new_, client) = none, pg_temp.add_as_agent(u, ws, side, new_, client));
   perform pg_temp.ok('nor does anyone learn of a pause they can''t see', pg_temp.add(x, ws, side, new_) = none and pg_temp.add(q, ws, secret, new_) = none, pg_temp.add(x, ws, side, new_));
   got := pg_temp.hub(format('insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission) values (%L, %L, ''agent'', %L, ''post'') returning id', ws, side, new_));
   perform pg_temp.ok('server code is refused as well', got like '55000 channel_paused%', got);

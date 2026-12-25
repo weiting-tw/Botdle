@@ -175,6 +175,8 @@ check("it can once the channel goes on", !$("add-hosted-echo").disabled && !$("a
 dev().paused_at = iso(); await reread();
 $("pair-code").value = "ABCD-EFGH"; $("pair-lookup").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await wait(100);
 check("a pairing code: the open channel is paused, so it is neither picked nor to be picked", box("pair-channels", "c-dev")?.disabled && ticked("pair-channels") === "" && !box("pair-channels", "c-trip").disabled, $("pair-channels").innerHTML);
+calls.length = 0; $("pair-approve").click(); await wait(100);
+check("approved with no channel picked: it asks for one, and sends nothing", $("pair-msg").textContent === "請至少勾一個頻道。" && !calls.some(([p]) => p === "/owner/pair/approve"), $("pair-msg").textContent);
 dev().paused_at = null; await reread();
 check("resumed meanwhile, it can be", !box("pair-channels", "c-dev").disabled);
 T.channels.find((c) => c.id === "c-trip").paused_at = iso(); await reread();

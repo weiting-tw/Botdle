@@ -22,7 +22,9 @@ begin
   -- people who can't see the channel that it is paused. Refused here and not left
   -- to the policy, because hub functions write past it: a signed roster can take
   -- out the one who sends it before it brings the bots in.
-  if (select auth.role()) = 'authenticated' and not coalesce(private.is_channel_manager(new.channel_id), false) then
+  -- An agent with its owner's sign-in (client_id) adds no bots at all.
+  if (select auth.role()) = 'authenticated'
+     and ((select auth.jwt() ->> 'client_id') is not null or not coalesce(private.is_channel_manager(new.channel_id), false)) then
     raise exception 'new row violates row-level security policy for table "channel_members"' using errcode = '42501';
   end if;
   raise exception 'channel_paused: this channel is paused; no bot can be added to it until an owner or admin of the workspace resumes it'

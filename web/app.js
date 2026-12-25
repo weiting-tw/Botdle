@@ -4413,14 +4413,14 @@ function restoreConnect() {
     if (user === S.session.user.id && Date.now() < new Date(c.expiresAt).getTime()) { S.connect = c; showCode(); } else dropCode();
   } catch { dropCode(); }
 }
+// A bot that is here already stays in its channels: it may be in none but paused ones, which can't be picked.
+const staysPut = (handle) => S.agents.some((a) => a.handle === handle) && S.channels.some((c) => isPaused(c));
 async function createConnect(e, again = null) {
   e?.preventDefault();
   const handle = $("connect-handle").value.trim() || slug($("connect-name").value);
   const channel_ids = again ?? [...document.querySelectorAll("#connect-channels input:checked")].map((i) => i.value);
   say($("connect-msg"), () => "");
-  // A bot that is here already stays in its channels: it may be in none but paused ones, which can't be picked.
-  const stays = S.agents.some((a) => a.handle === handle) && S.channels.some((c) => isPaused(c));
-  if (!channel_ids.length && !stays) { say($("connect-msg"), () => t("add.nochannel")); return; }
+  if (!channel_ids.length && !staysPut(handle)) { say($("connect-msg"), () => t("add.nochannel")); return; }
   const btn = $("connect-submit");
   btn.disabled = true; say(btn, () => t("add.busy"));
   try {
@@ -4569,6 +4569,8 @@ async function pairLookup(e) {
 async function pairApprove() {
   const p = S.pending; if (!p || !$("pair-handle").reportValidity()) return;
   const channel_ids = [...document.querySelectorAll("#pair-channels input:checked")].map((i) => i.value);
+  if (!channel_ids.length && !staysPut($("pair-handle").value.trim())) { say($("pair-msg"), () => t("add.nochannel")); return; }
+  say($("pair-msg"), () => "");
   try {
     const r = await hub("/owner/pair/approve", {
       user_code: p.code, workspace_id: S.workspace.id, handle: $("pair-handle").value.trim(),
