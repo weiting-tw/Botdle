@@ -317,7 +317,7 @@ begin
   end if;
   if p_to = 'r2' then
     insert into private.files (bucket, path, mime, size, created_at) values (n.bucket, n.path, n.mime, n.size, n.created_at)
-    on conflict (bucket, path) do nothing;
+    on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size;
   end if;
   return to_jsonb(n);
 end;
