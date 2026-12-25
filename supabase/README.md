@@ -438,6 +438,25 @@ takes the mark out of the address again. Not used instead:
 The mark is 13 characters long; that number is in the template and in both
 subjects. `web/tests/sign-in-mail.test.mjs` compares them.
 
+**The code and the button.** Both are one one-time token: using either ends the
+other, and so does a newer mail. Some mail programs open links to check them, so
+the button does not go to `.ConfirmationURL`, which signs in at once. It opens
+the page with `#token_hash=…`; the page takes that out of the address and signs
+in only when its own button is pressed. The page still takes the links of
+Supabase's own mail, which has no code: opened, or pasted where the code goes.
+
+These numbers of Supabase are in the texts (`login.*` in `web/locales/`, and the
+template) and in `web/app.js`; read 2026-12-25 in its docs on
+[rate limits](https://supabase.com/docs/guides/auth/rate-limits) and
+[the settings](https://supabase.com/docs/guides/local-development/cli/config):
+
+| | | Setting |
+|---|---|---|
+| Length | 6 digits | Email OTP length |
+| Works for | 1 hour | Email OTP expiration (3600) |
+| Tries | 30 in 5 minutes for each IP address; no limit for each code | Rate limits → token verification |
+| Send again | after 60 seconds | Minimum interval per user |
+
 **What mail programs keep.** Only inline CSS that Gmail, Apple Mail, Outlook and
 Yahoo keep, by the tables of [caniemail.com](https://www.caniemail.com) (read
 2026-12-25); the test has the list. No picture, so nothing can be blocked: the
@@ -450,6 +469,10 @@ takes them out.
 Templates, paste the file into both **Confirm sign up** and **Magic link or OTP**,
 and the `subject` from `config.toml` into both subjects. "1 hour" in the text is
 Authentication → Sign In / Providers → Email → Email OTP expiration (3600).
+Email OTP length, next to it, must be 6.
+Publish the page before pasting: a page from before the code ignores
+`#token_hash`, so the button would do nothing there. Going back is the other way
+round: first the old template, then the old page.
 A new project on the Free plan can change templates only once it has its own SMTP.
 Turn off click tracking at the mail service: it rewrites the links.
 
