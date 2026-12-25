@@ -6,6 +6,8 @@
 #   midway  the same, but the change has only taken its first lock when the deletion starts
 #   after   the deletion is open when the change starts: the change waits, and is then refused
 #   two     two people who are in each other's workspaces are deleted at once
+#   cancel  waits for a deletion that is open, and what the person does waits for the cancel; when Auth
+#           is deleting the account right now, it waits for that and answers account_gone
 #   trial   someone with the same address, written differently, asks for a trial while the
 #           deletion of the one who had it is open: trial_used
 #
@@ -231,6 +233,32 @@ two() { # <first> <second>
   codes+=" $code_o"; nothing_works; passes
 }
 
+cancel_after_deletion() {
+  step="cancel, while the deletion is open: waits, and then cancels it"; people; local cancel="select public.hub_delete_account_cancel('$N')"
+  deletion "$N"; must $B "begin"; must $B "$delete"
+  send $A "$cancel"; waits $A $B
+  must $B "commit"
+  answer $A; want "the cancel" '"state": "cancelled"'
+  passes
+}
+change_after_cancel() {
+  step="a change, while the cancel is open: waits, and then goes through"; people; change accept; local cancel="select public.hub_delete_account_cancel('$N')"
+  deletion "$N"; must $B "$delete"
+  must $B "begin"; must $B "$cancel"
+  send $A "$sql"; waits $A $B
+  must $B "commit"
+  answer $A; changed; passes
+}
+cancel_after_auth() {
+  step="cancel, while Auth deletes the account: waits, and answers account_gone"; people; local cancel="select public.hub_delete_account_cancel('$N')"
+  deletion "$N"; must $B "$delete"; local deleted=$got
+  must $B "reset role"; must $B "begin"; must $B "delete from auth.users where id = '$N'"
+  send $A "$cancel"; waits $A $B
+  must $B "commit"; must $B "set role service_role"
+  answer $A; want "the cancel" 'ERROR 55000 account_gone'
+  got=$deleted; finish "$N"; passes
+}
+
 trial() {
   step="a trial for the same address, after the deletion began"; codes= tokens=
   local one two
@@ -251,5 +279,8 @@ for x in accept own insert approve approve_own exchange exchange_own rename exch
 for x in approve approve_own exchange exchange_own rename exchange_other accept_other reply reply_other call call_other poll poll_other; do midway $x; done
 two P O
 two O P
+cancel_after_deletion
+change_after_cancel
+cancel_after_auth
 trial
 echo "account_deletion_race: all $passed checks passed"

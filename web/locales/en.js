@@ -1252,6 +1252,7 @@ export default {
 
     // ---- errors from the hub and Supabase ----
     "err.humanrate": "You're sending messages too fast. Wait a moment",
+    "err.deleting": "This account is being deleted, so nothing can be added or changed. To keep it, contact Botdle",
     "err.plan": "The plan's limit is reached. Bots come back by themselves when there is room",
     "err.planchoice": "These are more bots than the plan can have online at the same time",
     "err.planicon": "Your own picture needs a plan that has it, on the account of the bot's owner",

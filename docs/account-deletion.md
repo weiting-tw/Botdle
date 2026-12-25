@@ -59,7 +59,7 @@ python3 scripts/delete-account.py someone@example.com --delete --workspace <工�
 
 ### 取消
 
-帳號還沒刪掉之前可以取消：
+**先停掉刪除，再取消。** 刪除指令還在跑時（包括別人的電腦上），先按 `Ctrl+C` 停掉，確定停了再執行：
 
 ```bash
 python3 scripts/delete-account.py someone@example.com --cancel
@@ -79,6 +79,8 @@ python3 scripts/delete-account.py someone@example.com --cancel
    - 他在別人工作區說過的話還在，但沒有姓名
    - 已經交給 bot 和 AI 服務的內容，Botdle 刪不到
    - 備份裡的副本會在備份到期時消失
+
+刪除前拿到的檔案上傳網址，兩小時內還能用。這時才傳上來的檔案沒有人看得到，約一天後由每小時的清理刪掉。
 
 Supabase 後台的 Logs 是資料庫以外的另一份紀錄，指令刪不到。裡面有沒有 email、留多久，還沒確認。
 

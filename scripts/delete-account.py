@@ -97,6 +97,10 @@ def delete(a, o):
         print(f"deleted {len(r['deleted_workspaces'])} workspaces, left {r['left_workspaces']}")
     delete_files(uid)
     if a["exists"]:
+        now = rpc("hub_delete_account_look", p_user_id=uid)  # deleting the files takes a while
+        if now["exists"] and now["state"] != "running":
+            print("Stopped: the deletion was cancelled meanwhile. The account was not deleted.")
+            return 1
         call("DELETE", "/auth/v1/admin/users/" + uid)
     done = rpc("hub_delete_account_done", p_user_id=uid)
     print(f"Done. Write this down outside the database's backups: {uid} {done['done_at']}")

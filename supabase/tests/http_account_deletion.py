@@ -12,13 +12,16 @@ Standard library only.
 import base64
 import hashlib
 import hmac
+import http.server
 import json
 import os
 import pathlib
 import shlex
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -50,10 +53,44 @@ def through_client(token, client):
 SERVICE = signed({"role": "service_role", "exp": int(time.time()) + 3600})
 
 
-def run(account, *args, typed=None):
+def run(account, *args, typed=None, base=BASE):
     r = subprocess.run([sys.executable, str(SCRIPT), account, *args], input=(typed if typed is not None else account) + "\n",
-                       capture_output=True, text=True, timeout=120, env={**os.environ, "SUPABASE_URL": BASE, "SUPABASE_SECRET_KEY": SERVICE})
+                       capture_output=True, text=True, timeout=120, env={**os.environ, "SUPABASE_URL": base, "SUPABASE_SECRET_KEY": SERVICE})
     return r.returncode, r.stdout + r.stderr
+
+
+def cancelled_meanwhile(email):
+    """--delete, and someone else's --cancel that is through when the first files go: what both said."""
+    said = []
+
+    class Between(http.server.BaseHTTPRequestHandler):
+        def pass_on(self):
+            if self.command == "DELETE" and self.path.startswith("/storage/") and not said:
+                said.append(run(email, "--cancel"))
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) or None
+            headers = {k: v for k, v in self.headers.items() if k.lower() in ("apikey", "authorization", "content-type")}
+            try:
+                r = urllib.request.urlopen(urllib.request.Request(BASE + self.path, data=body, method=self.command, headers=headers), timeout=60)
+            except urllib.error.HTTPError as e:
+                r = e
+            answer = r.read()
+            self.send_response(r.status)
+            self.send_header("Content-Type", r.headers.get("Content-Type", "application/json"))
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+        do_GET = do_POST = do_DELETE = pass_on
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Between)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        return run(email, "--delete", "--workspace", sql(f"select w.id from public.workspaces w join auth.users u on u.id = w.owner_id where u.email = '{email}'"),
+                   base=f"http://127.0.0.1:{server.server_port}"), said[0] if said else None
+    finally:
+        server.shutdown()
 
 
 def main():
@@ -155,6 +192,15 @@ def main():
     code, out = run(email, "--delete", "--shared-workspace", shared)
     check("unless that is said", code == 0 and not there(dan_id) and there(eve_id), out)
 
+    # Cancelled while the deletion still runs somewhere else.
+    ida_email, ida, ida_id = person("ida")
+    own, own_gen = workspace(ida)
+    send_file(bot(ida, own, own_gen, "mine"), own_gen, "a.png")
+    (code, out), other = cancelled_meanwhile(ida_email)
+    check("cancelled while it runs: the cancel says so", other and other[0] == 0 and "can be used again" in other[1], other)
+    check("and the deletion stops before the account", code == 1 and "cancelled meanwhile" in out and "Done." not in out and there(ida_id), out)
+    check("which can be used again", call("POST", API + "/owner/bootstrap", {}, ida)[0] == 200)
+
     # Between the database's part and the end, with a login that still works.
     def database_part(uid, *own):
         st, r = call("POST", BASE + "/rest/v1/rpc/hub_delete_account", {"p_user_id": uid, "p_workspaces": list(own)}, SERVICE, headers={"apikey": SERVICE})
@@ -210,6 +256,7 @@ def main():
                          ("a new name", call("POST", API + "/owner/me/name", {"workspace_id": theirs, "name": "Fay again"}, fay)),
                          ("an agent signed in through OAuth", mcp(agent))):
         check(f"being deleted: {name} is refused", answer[0] >= 400, answer)
+    check("being deleted: and that agent is told why", deleting(mcp(agent)), mcp(agent))
     tries = [exchange(c) for c in unused + [late["device_code"]]]
     check("being deleted: no code gives a token", not any((r or {}).get("token") for _, r in tries), tries)
     check("being deleted: nothing was made", has(fay_id) == "0|0|0|0|0", has(fay_id))
