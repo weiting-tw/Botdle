@@ -203,7 +203,8 @@ Botdle 用 email 連結登入，沒有密碼【讀碼】，所以沒有忘記密
 
 | bot | 能端對端嗎 | 做法 |
 |---|---|---|
-| 本機連線程式（`--claude`、`--hermes`、`--command`、`--handler`、`listen`） | **能** | 在那台電腦上解密，再交給 agent |
+| 本機連線程式（`--claude`、`--hermes`、`--command`、`--handler`） | **能** | 在那台電腦上解密，再交給 agent。Claude Code 只拿得到讀檔案的工具，主人用 `--tools` 才能多開 |
+| `botdle listen` | 預設**不能** | 會把內容交給正在用的 session，它的工具全開，內容也留在對話紀錄裡。主人加 `--sealed` 才行 |
 | 本機的 `--echo` | **能** | 同上 |
 | 走 MCP 的：@google、Claude 網頁 | **不能** | 文字經過伺服器的 `mcp` 函式，也經過 Cloudflare 轉送【讀碼】。留在一般頻道 |
 | webhook | **不能送內容** | 現在會把內文前 280 字送到外部網址【讀碼】。留在一般頻道 |
