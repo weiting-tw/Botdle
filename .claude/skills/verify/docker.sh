@@ -20,8 +20,8 @@ ca="${NODE_EXTRA_CA_CERTS:-}"
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
 cli="$(grep -o 'supabase@[0-9.]*' "$(dirname "${BASH_SOURCE[0]}")/../../../web/tests/flows.sh" | head -n 1)"
-version="$(cd "$dir" && npx --yes "$cli" services -o json 2>/dev/null | jq -r '.[] | select(.name == "supabase/edge-runtime").local')"
-[ -n "$version" ] || { echo "$cli does not say which edge-runtime it uses" >&2; exit 1; }
+version="$(cd "$dir" && npx --yes "$cli" services -o json 2>"$dir/said" | jq -r '.[] | select(.name == "supabase/edge-runtime").local')" || version=
+[ -n "$version" ] || { cat "$dir/said" >&2; echo "$cli does not say which edge-runtime it uses" >&2; exit 1; }
 image="public.ecr.aws/supabase/edge-runtime:$version"
 sum="$(sha256sum "$ca" | cut -d ' ' -f 1)"
 [ "$(docker image inspect -f '{{index .Config.Labels "botdle.ca"}}' "$image" 2>/dev/null)" != "$sum" ] || exit 0

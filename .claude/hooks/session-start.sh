@@ -15,7 +15,8 @@ step() { # what it is for, then the command; its output only when it fails
 # test_approvals.py and test_channel_context.py run connectors of old commits; test_version_bump.py compares with main.
 if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
   step "the whole git history (connector tests)" git fetch --quiet --unshallow origin main
-elif ! git rev-parse --quiet --verify origin/main >/dev/null; then
+fi
+if ! git rev-parse --quiet --verify origin/main >/dev/null; then
   step "origin/main (connector tests)" git fetch --quiet origin main:refs/remotes/origin/main
 fi
 

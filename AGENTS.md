@@ -19,7 +19,7 @@
 
 ## 改哪裡，跑哪些
 
-都在 repo 根目錄執行。先跑相關的那支（`python3 connector/tests/<檔名>`、`node web/tests/<檔名>`；用你改到的元素 id 或函式名在測試資料夾裡搜尋就找得到），送 PR 前再跑整組。標「要 Docker」的各自起獨立的環境，跑完會自己移除，不會連到正式的 hub。
+都在 repo 根目錄執行。先跑相關的那支（`python3 connector/tests/<檔名>`、`node web/tests/<檔名>`；用你改到的元素 id 或函式名在測試資料夾裡搜尋就找得到），送 PR 前再跑整組。標「要 Docker」的各自起獨立的環境，跑完會自己移除，不會連到正式的 hub；只有「加密加資料庫」例外，見下方。
 
 | 代號 | 指令 | 雲端 VM 約需 |
 |---|---|---|
@@ -30,7 +30,7 @@
 | 瀏覽器 | `node web/tests/browser.mjs` | 2 分 |
 | 加密 | `tests/e2e/run.sh` | 15 秒 |
 | 加密加資料庫 | 見下方 | 15 秒，要 Docker |
-| 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel`（或 `drafts`、`switch`、`phone`、`bots`、`rename`） | 2 分，要 Docker |
+| 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel`（或 `mail`、`drafts`、`switch`、`phone`、`bots`、`rename`） | 2 分，要 Docker |
 | 走一遍 | `.claude/skills/verify/verify.sh`（說明見該資料夾的 `SKILL.md`） | 第一次 2 分，之後 30 秒，要 Docker。會留下截圖 |
 
 | 改了 | 跑 |
@@ -40,11 +40,12 @@
 | `supabase/migrations/`、`supabase/db-functions/` | 資料庫、加密加資料庫、走一遍 |
 | `supabase/functions/` | 函式、資料庫、走一遍 |
 | `web/` | 相關的 `web/tests/*.test.mjs`、瀏覽器、走一遍；送 PR 前跑整組網頁 |
+| `web/install.sh` | 加跑 `python3 connector/tests/test_install.py` |
 | `web/vendor/` | 先看 `web/vendor/README.md`，再跑 `node web/tests/vendor.test.mjs` 和瀏覽器 |
 
 動到草稿、切換頻道、手機版面或多個 bot 的顯示、工作區名稱，再跑「流程」；其餘的由 GitHub 跑。只改文件不用在本機跑測試。
 
-加密加資料庫（先跑過一次 `tests/e2e/run.sh`，它會準備 Python 套件）：
+加密加資料庫（先跑過一次 `tests/e2e/run.sh`，它會準備 Python 套件）。**它用的是本機預設的 `botdle` 資料庫，最後一行會把裡面的資料一起刪掉**；自己的電腦上已經有在用的，就不要跑，交給 GitHub：
 
 ```bash
 npx --yes supabase@3.8.0 db start
@@ -60,7 +61,7 @@ npx --yes supabase@3.8.0 stop --no-backup
 - 雲端只有 Chromium。WebKit 的流程測試由 GitHub 跑。
 - 在 `web/tests` 用 `npm install --no-save` 一次裝齊 `jsdom` 和 `playwright`，分兩次裝，後一次會刪掉前一次的。
 - 改 `supabase/db-functions/` 裡有的函式，要改那個檔再產生 migration，步驟見 [supabase/README.md](supabase/README.md#functions-kept-in-full)。
-- `web/index.html` 的 CSP 寫死了 `web/config.js` 裡的 Supabase 網址，要一起改。
+- `web/index.html` 和 `web/oauth/consent/index.html` 的 CSP 都寫死了 `web/config.js` 裡的 Supabase 網址，要一起改。
 
 ## 規則
 

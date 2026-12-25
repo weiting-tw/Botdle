@@ -11,7 +11,7 @@ rm -f "$shots"/chromium-channel.png "$shots"/chromium-channel-failed.png # an ol
 
 .claude/hooks/session-start.sh || true # does nothing outside a cloud machine; what is missing for this is noticed below
 [ -d web/tests/node_modules/playwright ] || { echo "Playwright is missing: README.md, Tests, has the line that installs it" >&2; exit 1; }
-.claude/skills/verify/docker.sh
+.claude/skills/verify/docker.sh || { echo "VERIFY FAILED: Docker is not ready"; exit 1; }
 
 status=0
 ONLY=channel SHOTS="$shots" web/tests/flows.sh chromium || status=$?
