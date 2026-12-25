@@ -94,22 +94,29 @@ difference (`migration` shows it too, on stderr):
 CI runs `check` on every pull request. It asks for a file for every
 function whose current body no migration has in full.
 
-Before every update of the hosted database, compare its functions' md5s with the repo's.
-This query only reads (SQL editor or psql):
+Three cases CI can't catch:
+
+1. A function without a full-text file is changed only with `alter function`
+   (`search_path` or `security definer`): nothing notices.
+2. A function is changed back by text replacement to a body that an older migration has in
+   full: the body is found there, so no file is asked for.
+3. Somebody changes the hosted database directly: CI can't see it.
+
+So before every update of the hosted database, compare the md5s of its functions with the
+repo's. This query only reads:
 
 ```sql
 set search_path = '';
-select n.nspname || '.' || p.proname as name,
-       md5(rtrim(pg_get_functiondef(p.oid), E'\n') || E';\n') as md5
-from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-where n.nspname in ('public', 'private') and p.prokind = 'f'
+select p.oid::regprocedure::text as function, md5(pg_get_functiondef(p.oid)) as md5
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+where n.nspname in ('public', 'private') and p.prokind = 'f' and l.lanname in ('sql', 'plpgsql')
+  and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
 order by 1;
 ```
 
-Each file's md5 (`md5sum supabase/db-functions/*.sql`, on macOS `md5 -r`) must be the one
-listed for its function. Use the files as they were before the change you are about to
-apply, which is what the hosted database should have now. When one differs, stop and find
-out why before applying anything.
+Run it in both places and compare the two results: on a local database built from the
+commit that is deployed (check it out, then `supabase db reset`), and on the hosted one
+(SQL editor or psql). When a line differs, stop and find out why before applying anything.
 
 ## Tables
 
