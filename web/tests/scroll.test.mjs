@@ -20,7 +20,8 @@ const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
 
 // --- the layout
 const VIEW = 600, BOX = 100; // the list is 600 high and starts 100 from the top
-const tall = (li) => 40 + 22 * Math.ceil(li.textContent.length / 30) + 280 * li.querySelectorAll("img").length;
+let onTheWay = false; // pictures: not here yet, so without a height
+const tall = (li) => 40 + 22 * Math.ceil(li.textContent.length / 30) + (onTheWay ? 0 : 280) * li.querySelectorAll("img").length;
 const total = () => [...ol.children].reduce((sum, li) => sum + tall(li), 0);
 let top = 0;
 Object.defineProperties(ol, {
@@ -30,8 +31,8 @@ Object.defineProperties(ol, {
 });
 // The note about old messages takes some of the height, and the page is told of that.
 Object.defineProperty(ol, "offsetHeight", { get: () => VIEW - (d.getElementById("old-note").hidden ? 0 : 40) });
-const sized = [];
-globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe(box) { if (box === ol) sized.push(this.fn); } };
+const sized = [], watched = []; // who is told of the list's size, and of another box's
+globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe(box) { if (box === ol) sized.push(this.fn); else watched.push([box, this.fn]); } };
 w.HTMLElement.prototype.scrollIntoView = function () { if (this.parentNode === ol) { ol.scrollTop += at(this.dataset.id) - BOX - 100; ol.dispatchEvent(new w.Event("scroll")); } };
 const rect = (y, height) => ({ x: 0, y, top: y, bottom: y + height, height, left: 0, right: 0, width: 0 });
 w.HTMLElement.prototype.getBoundingClientRect = function () {
@@ -170,12 +171,29 @@ check("so are emoji on it", li("m138").querySelectorAll(".reaction").length === 
 await arrives();
 check("so is a new message", li("m139") && fromBottom() === 0, fromBottom());
 check("and the oldest ones are let go again", !li("m30") && ol.querySelectorAll(".msg").length === 100, ol.querySelectorAll(".msg").length);
-scrollTo(ol.scrollTop - 50); // the start of scrolling up
+// A picture gets its height, and the page is drawn again before a browser tells it of that: in between the end is
+// further down, though nobody went up. The new message pushes out the oldest one, so every row moves.
+const pictured = (now) => { onTheWay = now; T.messages.at(-1).attachments = [{ path: photo, name: "photo.png", mime: "image/png", size: 1000 }]; };
+const told = () => { ol.dispatchEvent(new w.Event("scroll")); for (const [box, fn] of watched) if (ol.contains(box)) fn(); };
+pictured(true); await push("messages");
+const waiting = li("m139").querySelector("img") && fromBottom() === 0;
+onTheWay = false;
+const further = fromBottom();
+await arrives(); const drawn = fromBottom(); told();
+check("at the bottom, a picture that arrives just before a new message is followed", waiting && further === 280 && li("m140") && drawn === 0 && fromBottom() === 0, `${further}, then ${drawn} and ${fromBottom()} from the bottom`);
+// The same with someone who has just gone up, which the page is not told of yet either.
+pictured(true); await push("messages");
+onTheWay = false; ol.scrollTop -= 100;
 id = "m139"; y = at(id);
-await goesOn("m100", "processing");
+await goesOn("m100", "processing"); told();
+check("but not by someone who has just begun to scroll up", at(id) === y && fromBottom() === 380, `${id} went from ${y} to ${at(id)}, ${fromBottom()} from the bottom`);
+scrollTo(ol.scrollHeight);
+scrollTo(ol.scrollTop - 50); // the start of scrolling up
+id = "m140"; y = at(id);
+await goesOn("m101", "processing");
 check("scrolling up is not pulled back down by a status", at(id) === y, `${id} went from ${y} to ${at(id)}`);
 await arrives();
-check("a new message this close to the bottom is still followed", li("m140") && fromBottom() === 0, fromBottom());
+check("a new message this close to the bottom is still followed", li("m141") && fromBottom() === 0, fromBottom());
 
 // --- a very long time further up
 scrollTo(500);

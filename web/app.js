@@ -2626,8 +2626,9 @@ const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.datase
 function renderMessages() {
   const ol = $("messages"), rows = [];
   // Go down with a new message, or with one that grows while you are right at
-  // the bottom. Everywhere else what you read stays where it is.
-  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  // the bottom. Everywhere else what you read stays where it is. A picture may
+  // just have got its height, and `grown` not be told yet: still at the bottom.
+  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4 || (atEnd && ol.scrollTop >= endTop - 1);
   if (!atBottom) settle();
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
