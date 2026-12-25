@@ -71,9 +71,9 @@ globalThis.__mock = {
 const workspace = { id: WS, name: "My Botdle", owner_id: U };
 const hubCalls = [];
 const stored = {}; // signed URL -> bytes "Storage" serves
-let pruned = false; // the folder of this page is no longer online
+let head = () => ({ status: 200 }); // whether a file of this page is still online
 globalThis.fetch = async (url, opts) => {
-  if (opts?.method === "HEAD") return { ok: !pruned, status: pruned ? 404 : 200 };
+  if (opts?.method === "HEAD") return head();
   if (url in stored) return new Response(stored[url]);
   if (url.endsWith("/main/connector/botdle.py")) return new Response('#!/usr/bin/env python3\nVERSION = "botdle-py/0.10.0"\n');
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
@@ -692,12 +692,29 @@ for (const code of ["toString", "constructor", "other"]) {
   viewer.close();
 }
 
+// Only a 404 says a file is gone: without a connection the request fails, and nothing is claimed.
+const openWord = async () => { of("合約.docx").querySelector("button").click(); await wait(); frame = vbody.querySelector("iframe"); };
+head = () => { throw new TypeError("Failed to fetch"); };
+await openWord();
+check("without a connection, a preview does not speak of a new version", !!frame && vbody.querySelector("iframe") === frame && !vbody.textContent.includes("有新版本"), vbody.innerHTML);
+viewer.close();
 // A page left open through many publishes: the frame's page is not online any more.
-pruned = true;
-of("合約.docx").querySelector("button").click(); await wait();
+head = () => ({ status: 404 });
+await openWord();
 check("a preview that is no longer online says to reload, instead of loading for ever", !vbody.querySelector("iframe") && vbody.textContent.includes("有新版本")
   && vbody.querySelector("button")?.textContent === "更新", vbody.innerHTML);
-pruned = false; viewer.close();
+viewer.close();
+// The answer can come late: after the frame has shown its document, or with another file open.
+let late;
+head = () => new Promise((r) => { late = r; });
+await openWord(); office({ type: "shown" });
+late({ status: 404 }); await wait();
+check("a late 404 leaves a document that did show", !!frame && vbody.querySelector("iframe") === frame, vbody.innerHTML);
+viewer.close();
+await openWord(); of("x.html").querySelector("button").click(); await wait();
+late({ status: 404 }); await wait();
+check("a late 404 leaves the file opened meanwhile", !!vbody.querySelector("pre") && !vbody.textContent.includes("有新版本"), vbody.innerHTML);
+head = () => ({ status: 200 }); viewer.close();
 
 d.querySelectorAll("#attach-list button.x").forEach((b) => b.click());
 pick(new File(["x"], "IMG.MOV", { type: "video/quicktime" }), new File(["x"], "v.m4a", { type: "audio/x-m4a" }), new File(["x"], "p.HEIC", { type: "" }), new File(["PK"], "b.xlsx", { type: "" }));

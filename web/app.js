@@ -2586,7 +2586,7 @@ function showInFrame(box, kind, bytes) {
   frameView = { frame, kind, bytes, status, slow };
   box.replaceChildren(frame, status);
   gone(src).then((yes) => {
-    if (!yes || frameView?.frame !== frame) return;
+    if (!yes || !status.isConnected) return; // its document did show, or another file is open by now
     clearTimeout(slow);
     box.replaceChildren(el("p", { class: "center-note", role: "status" }, reloadNote()));
   });
