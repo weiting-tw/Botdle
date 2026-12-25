@@ -2897,7 +2897,7 @@ function decodeText(bytes, cut) {
 // publishes may ask for a file that is not there. Only a 404 says so: without a
 // connection the fetch fails, and nothing is claimed.
 const gone = (url) => fetch(url, { method: "HEAD", cache: "no-store" }).then((r) => r.status === 404, () => false);
-const reloadNote = () => el("span", {}, t("update.note"), " ", el("button", { type: "button", class: "link-btn", onclick: () => location.reload() }, t("update.now")));
+const reloadNote = () => el("span", {}, t("update.stale"), " ", el("button", { type: "button", class: "link-btn", onclick: () => $("update-now").click() }, t("update.now")));
 // The codes each frame can answer with; the words are "viewer.<kind>.<code>".
 const FRAMES = {
   pdf: { src: new URL("pdf-view.html?v=4", import.meta.url).href, errors: ["password", "invalid"] },

@@ -57,8 +57,10 @@ export default {
     "install.step2": "往下滑，按「加入主畫面」，再按「加入」。",
     "install.after": "之後從主畫面的 Botdle 圖示打開，第一次要在裡面再登入一次。如果你是在 LINE 之類的 app 裡看到這一頁，請先改用 Safari 打開。",
     "install.done": "不用再顯示",
-    "update.note": "Botdle 有新版本。",
-    "update.now": "更新",
+    "update.note": "Botdle 有新版本",
+    "update.stale": "Botdle 有新版本。",
+    "update.now": "立即更新",
+    "update.later": "稍後提醒",
     "update.wait": "還有沒送出的內容。先送出或拿掉，再更新。",
     // What the bots beside it say. Short: each fits in one bubble on a phone.
     "home.trip.ask": "週末去哪？",

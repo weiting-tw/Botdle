@@ -98,7 +98,11 @@
     </div>
     <div id="plan-note" role="status" hidden></div>
     <div id="live-note" role="status" data-i18n="live.lost" hidden></div>
-    <div id="update-note" role="status" hidden><span data-i18n="update.note"></span><button id="update-now" type="button" class="link-btn" data-i18n="update.now"></button></div>
+    <div id="update-note" role="status" hidden>
+      <p><b><span data-i18n="update.note"></span> <span id="update-version"></span></b><span id="update-news" hidden></span></p>
+      <button id="update-now" type="button" class="small-btn" data-i18n="update.now"></button>
+      <button id="update-later" type="button" class="small-btn" data-i18n="update.later"></button>
+    </div>
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>

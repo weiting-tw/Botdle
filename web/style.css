@@ -8,6 +8,7 @@
   --ok: #1a7340; --ok-soft: #e2f4e8; --warn: #855200; --warn-soft: #fff2d6; --bad: #b3261e; --bad-soft: #fdeae7;
   --busy: #cf7f00; --idle: #8b8c95;
   --r: 14px;
+  --banner-bg: #102A43; --banner-text: #FFFFFF; --banner-btn-bg: #FFFFFF; --banner-btn-text: #102A43; --shadow-md: 0 8px 24px rgba(15, 23, 42, .14);
   --up: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 19V5M6 11l6-6 6 6%22/%3E%3C/svg%3E"); --next: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M9 5l7 7-7 7%22/%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; }
@@ -303,7 +304,17 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #plan-body fieldset { margin: 16px 0; } #plan-body fieldset .help { margin: 6px 0 10px; }
 #plan-body .plan { padding: 12px 0; border-top: 1px solid var(--line); }
 #live-note { flex: none; padding: 8px 20px; font-size: 13px; color: var(--warn); background: var(--warn-soft); }
-#old-note, #update-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; padding: 0 20px; font-size: 14px; color: var(--muted); background: var(--mist); }
+#old-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; padding: 0 20px; font-size: 14px; color: var(--muted); background: var(--mist); }
+/* A new version: a card of the system, nothing like a message. The rows are a little further apart than the buttons, for fingers. */
+#update-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 8px; margin: 8px 12px; padding: 12px 16px; border-radius: var(--r); background: var(--banner-bg); color: var(--banner-text); box-shadow: var(--shadow-md); }
+#update-note p { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+#update-note b { display: block; }
+#update-news { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 14px; }
+#update-now { border: 0; background: var(--banner-btn-bg); color: var(--banner-btn-text); }
+#update-later { border-color: var(--banner-text); background: transparent; color: var(--banner-text); }
+#update-note :focus-visible { outline: 2px solid var(--banner-text); outline-offset: 2px; }
+@media (max-width: 760px) { #update-note p { flex-basis: 100%; } }
+@media (max-height: 400px) { #update-note { margin-block: 4px; padding-block: 8px; } #update-news { display: none; } } /* a small phone with its keyboard up: the text box has to fit */
 #archived-note { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--mist); color: var(--muted); }
 #messages { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) 24px; overscroll-behavior: contain; }
 #messages > li { margin-top: 22px; }

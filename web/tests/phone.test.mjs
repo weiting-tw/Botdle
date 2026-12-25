@@ -137,6 +137,47 @@ await open({ newest: newer }); await wait(20); await back(); check("a browser ha
 await open({ app: "ios", page: fs.readFileSync(dir + "index.html", "utf8") }); await wait(20); await back();
 check("web/ opened as it is, with no number: no note, no reload and no error", !note() && !reloads);
 
+// The card: which version, what is new in it, and "later". The clock is ours, so that ten minutes take no time.
+const realTimeout = globalThis.setTimeout, realNow = Date.now;
+let time = realNow(), timers = [];
+globalThis.setTimeout = (fn, ms, ...a) => ms >= 60000 ? timers.push({ at: time + ms, fn }) : realTimeout(fn, ms, ...a);
+Date.now = () => time;
+const pass = async (ms) => { time += ms; const due = timers.filter((x) => x.at <= time); timers = timers.filter((x) => x.at > time); for (const x of due) x.fn(); await wait(20); };
+const withNews = (content) => newer.replace("</head>", `<meta name="botdle-news" content="${content}"></head>`);
+const SAID = "修好了 <b>貼圖</b>，100% 可以用";
+const card = () => $("update-note").querySelector("p")?.textContent;
+const news = () => $("update-news")?.hidden === false ? $("update-news").textContent : null;
+const later = () => $("update-later")?.click();
+await open({ app: "ios" }); await wait(20); $("body").value = "half a sentence"; $("body").focus();
+served = withNews(encodeURIComponent(SAID)); await back();
+check("the card says which version", note() && card() === `Botdle 有新版本 v99999${SAID}`, card());
+check("and what is new, as text", news() === SAID && !$("update-news").children.length, $("update-news")?.innerHTML);
+check("without taking the focus", d.activeElement === $("body"), d.activeElement?.outerHTML);
+let changes = 0; new w.MutationObserver((x) => { changes += x.length; }).observe($("update-note"), { subtree: true, childList: true, characterData: true });
+await back(); check("the same again is not written again, or it would be read out again", changes === 0, `${changes}`);
+served = newer; await back(); check("no sentence: only the version", note() && news() === null && card() === "Botdle 有新版本 v99999", card());
+served = withNews("100%"); await back(); check("a sentence that can't be read: only the version", note() && news() === null && card() === "Botdle 有新版本 v99999", card());
+served = withNews(encodeURIComponent(SAID)); later();
+check("“later” puts the card away", !note());
+check("pressed with a key, the focus goes to the button before it", d.activeElement === $("channel-gear"), d.activeElement?.outerHTML);
+$("body").focus();
+$("body").value = ""; await pass(540000); await back(); await back();
+check("it stays away when they come back nine minutes on, and nothing moves by itself", !note() && !reloads, `${reloads}`);
+w.dispatchEvent(new w.Event("online")); await wait(20); check("also when the connection comes back", !note());
+$("body").value = "half a sentence"; await pass(61000);
+check("after ten minutes it is there again by itself", note() && news() === SAID && !reloads && $("body").value === "half a sentence");
+later(); await pass(601000); check("and after “later” once more", note() && $("body").value === "half a sentence");
+$("update-now").click(); check("its button still loads the new version", reloads === 1);
+await open({ app: "ios" }); await wait(20);
+const answer = globalThis.fetch; let arrive;
+globalThis.fetch = (url) => new Promise((r) => { arrive = () => r(answer(url)); });
+$("body").value = "half a sentence"; served = newer; await back(); arrive(); await wait(20);
+await back(); later(); $("body").value = ""; arrive(); await wait(20);
+check("a look already on its way as they pressed brings nothing back", !note() && !reloads, `${reloads}`);
+globalThis.fetch = answer; await pass(601000); await back();
+check("after the ten minutes, coming back works as before", reloads === 1, `${reloads}`);
+globalThis.setTimeout = realTimeout; Date.now = realNow;
+
 // --- signing in with a pasted link
 const paste = async (text) => { $("login-link").value = text; $("login-paste").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-paste-msg").textContent; };
 const T = "0123456789abcdef0123456789abcdef0123456789abcdef01234567";
