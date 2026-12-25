@@ -2,10 +2,10 @@
 // Humans read and write through Supabase with Row Level Security; owner-only
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
-import { createClient } from "./supabase.js?v=102";
+import { createClient } from "./supabase.js?v=103";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=102";
-import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=102";
+import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js?v=103";
+import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js?v=103";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   const r = await fetch(...args);
@@ -765,7 +765,7 @@ async function pickIcon(a, state, file) {
   if (!ICON_TYPES.split(",").includes(type)) return showIcon(a, state, t("icon.badtype"));
   if (file.size > 25 << 20) return showIcon(a, state, t("err.toobig", { n: 25 }));
   let tool, picture;
-  try { tool = await import("./icon.js?v=102"); picture = await tool.openPicture(file); } catch (e) {
+  try { tool = await import("./icon.js?v=103"); picture = await tool.openPicture(file); } catch (e) {
     console.error(e);
     return S.iconId === a.id && showIcon(a, state, t("icon.unreadable"));
   }
@@ -3914,7 +3914,7 @@ function showConnect() {
 // while someone is in another app handing the code to their bot, so the tab keeps it
 // until it is used, has expired, or they sign out.
 const CONNECT = "botdle.connect";
-const dropCode = () => { try { sessionStorage.removeItem(CONNECT); } catch { /* storage may be blocked */ } };
+const dropCode = () => { try { sessionStorage.removeItem(CONNECT); sessionStorage.removeItem(RESUME); } catch { /* storage may be blocked */ } };
 function showCode() {
   const c = S.connect;
   showConnect();
@@ -4292,7 +4292,7 @@ let home = null;
 function showHome(on) {
   if (!on) { home?.then((h) => h?.stop()); return; }
   if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true) return;
-  home ??= import("./home.js?v=102").catch(() => null); // they just stand still then
+  home ??= import("./home.js?v=103").catch(() => null); // they just stand still then
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
@@ -4310,10 +4310,40 @@ function askInvite() {
   });
   $("loading").replaceChildren(form);
 }
+// The installed app moves to a new version by loading the page again (phone.js),
+// and asks here first. No, while something is on its way or would be lost. By
+// itself it also leaves alone someone who is typing, reading older messages,
+// playing something or has a window open. The channel, and on their own press the
+// text in the box, are kept for that one load, for the same person only.
+const RESUME = "botdle.resume";
+let picking = false; // the phone's file picker is over the page
+const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.value.trim());
+document.addEventListener("botdle:reload", (e) => {
+  const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
+  let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
+    || $("login-send").disabled || $("login-paste-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-link");
+  if (!asked) no ||= picking || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
+  if (!no && S.session) {
+    try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
+  }
+  if (!no) return;
+  e.preventDefault();
+  if (asked) toast(t("update.wait"));
+});
+function resume() {
+  try {
+    const was = JSON.parse(sessionStorage.getItem(RESUME));
+    sessionStorage.removeItem(RESUME);
+    if (was?.user !== S.session.user.id || !was.channel) return;
+    S.channelId = was.channel; // loadWorkspace opens another one if it is gone
+    if (was.body) S.drafts.set(was.channel, { body: was.body, files: [], replyTo: null });
+  } catch { /* storage may be blocked */ }
+}
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox]), textarea")) n.value = ""; }
 async function signedIn(session) {
   S.session = session;
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
+  resume();
   showHome(false);
   $("login").hidden = true; $("signout").hidden = false;
   $("me-mail").textContent = session.user.email ?? "";
@@ -4473,7 +4503,9 @@ $("signout").addEventListener("click", async () => {
   if ($("me-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
 });
 $("composer").addEventListener("submit", send);
-$("attach-input").addEventListener("change", (e) => { addFiles([...e.target.files], !touch); e.target.value = ""; });
+$("attach-input").addEventListener("click", () => { picking = true; });
+$("attach-input").addEventListener("cancel", () => { picking = false; });
+$("attach-input").addEventListener("change", (e) => { picking = false; addFiles([...e.target.files], !touch); e.target.value = ""; });
 // A finger has no drag, and focusing the box would bring up its keyboard.
 $("paste-btn").hidden = !(touch && navigator.clipboard?.read);
 if (touch) { $("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); $("attach-btn").title = t("attach.title.touch"); }
