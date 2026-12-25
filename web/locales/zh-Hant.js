@@ -1301,6 +1301,8 @@ export default {
     "share.record.missing": "在那個頻道找不到這則。可能沒有送出，或已經刪掉。",
     "share.record.away": "你看不到那個頻道。",
     "search.e2e": "🔒 頻道的訊息，只找得到這次打開頁面後讀過的",
+    "search.seen": "找全部頻道時，伺服器看得到你打的字。",
+    "search.seen.not": "只在這台裝置上找，你打的字不會送出去。",
     "new.kind": "哪一種頻道",
     "new.kind.open": "一般頻道",
     "new.kind.open.help": "所有 bot 都能加入，透過 MCP 連線的也可以。訊息在資料庫裡會加密，但伺服器讀得到。",

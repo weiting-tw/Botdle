@@ -141,7 +141,7 @@ globalThis.fetch = async (url, o) => { wire.push([String(url), o?.body]); return
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(") + "\nglobalThis.__page = { S, refreshSoon, openChannel, askUpdate, findMessages, search };");
+  .replace("setInterval(", "(() => {})(") + "\nglobalThis.__page = { S, refreshSoon, openChannel, askUpdate, findMessages, search, openSearch, setScope };");
 await import(path.join(tmp, "app.mjs"));
 const { S, refreshSoon, openChannel } = globalThis.__page;
 const d = w.document, $ = (id) => d.getElementById(id);
@@ -210,8 +210,15 @@ check("one that was changed, or put under another name, is hidden", !screen().in
 
 // --- the search finds what was opened here, and asks nobody
 wire.length = 0;
-S.words = ["friday"]; globalThis.__page.search.here = false; await globalThis.__page.findMessages();
+const { search, openSearch, setScope } = globalThis.__page, look = async (text) => { $("search-text").value = text; setScope(search.here); await soon(); }, told = () => wire.filter(([name]) => name === "search_messages").length, soon = () => new Promise((ok) => setTimeout(ok, 20));
+openSearch(); await look("friday");
 check("search finds messages that were opened here", S.hits.length === 1 && S.hits[0].body === SECRET, JSON.stringify(S.hits.map((m) => m.body)));
+check("a search in a 🔒 channel stays on this device, and says so", search.here && !told() && !$("search-seen").hidden && $("search-seen").textContent.includes("不會送出去"), JSON.stringify(wire));
+setScope(false); await soon();
+check("in all channels the server sees the words, and that is said", told() === 1 && !$("search-seen").hidden && $("search-seen").textContent.includes("伺服器看得到"), JSON.stringify(wire));
+setScope(true); search.keep = true; wire.length = 0; S.channelId = T.channels[0].id; openSearch(); await soon();
+check("what was typed for a 🔒 channel is not looked for in another one", !told() && !$("search-text").value && !search.here, JSON.stringify(wire));
+$("search-sheet").close(); S.channelId = ROOM;
 
 // --- the key changes on the way
 wire.length = 0; server.once = refuse("e2e_stale_epoch: the channel has another roster now, encrypt it again");

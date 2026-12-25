@@ -1301,6 +1301,8 @@ export default {
     "share.record.missing": "It isn't in that channel. It may not have been sent, or was deleted.",
     "share.record.away": "You can't see that channel.",
     "search.e2e": "Of 🔒 channels, only messages read since this page was opened can be found",
+    "search.seen": "When you search all channels, the server can see what you type.",
+    "search.seen.not": "This searches on this device only. What you type isn't sent.",
     "new.kind": "Which kind",
     "new.kind.open": "Normal channel",
     "new.kind.open.help": "Every bot can join, also those connected with MCP. Messages are stored encrypted, but the server can read them.",

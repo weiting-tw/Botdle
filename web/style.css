@@ -768,6 +768,7 @@ kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--l
 #search-scope:has(#search-here[aria-pressed="true"])::before { transform: translateX(100%); }
 #search-scope button { position: relative; min-width: 0; min-height: 32px; padding: 0 14px; border-color: transparent; border-radius: 99px; background: none; color: var(--muted); font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #search-scope button:hover { background: none; color: var(--text); } #search-scope [aria-pressed="true"], #search-scope [aria-pressed="true"]:hover { color: var(--accent-press); }
+#search-seen { flex: none; margin: 0 20px 6px; color: var(--muted); font-size: 13px; }
 #search-body { flex: 0 1 auto; min-height: 0; overflow: auto; padding: 0 8px 8px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .hits-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 8px 12px 2px; color: var(--muted); font-size: 13px; } .hits-title > :first-child { font-weight: 600; }
 .hit { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 12px; border-radius: 10px; cursor: pointer; transition: background-color .08s ease-out; }
