@@ -40,13 +40,13 @@ const db = { allowed: true, identities: [], backups: [], sent: [], lose: false }
 const T = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10 }], workspace_members: [{ workspace_id: "ws1", user_id: ME, role: "owner", display_name: "weiting" }] };
 function from(t) {
   let rows = t === "e2e_identities" ? db.identities.filter((i) => !i.retired_at) : t === "e2e_backups" ? db.backups.toReversed() : T[t] ?? [];
-  const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
+  const q = { then: (ok, no) => t === "e2e_identities" && db.reading ? db.reading.then(() => ({ data: structuredClone(rows), error: null })).then(ok, no) : t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
   for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in", "is"]) q[m] = () => q;
   q.eq = (k, v) => { if (k === "identity_id") rows = rows.filter((r) => r.identity_id === v); return q; };
   return q;
 }
 async function rpc(name, a) {
-  if (name === "e2e_enabled") return { data: db.allowed, error: null };
+  if (name === "e2e_enabled") { const data = db.allowed; await db.asking; return { data, error: null }; }
   if (name !== "e2e_set_identity") return { data: [], error: null };
   db.sent.push(a);
   const now = db.identities.find((i) => !i.retired_at);
@@ -72,15 +72,22 @@ const d = w.document, $ = (id) => d.getElementById(id);
 const press = (text, box = $("e2e-body")) => { const b = [...box.querySelectorAll("button")].find((x) => x.textContent.includes(text)); b?.click(); return !!b; };
 const enter = async (text) => { const f = $("e2e-body").querySelector("form"); f.querySelector("input").value = text; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await until(() => !$("e2e-body").querySelector("form button[disabled]")); await wait(); };
 const said = () => $("e2e-body").querySelector(".error")?.textContent ?? "";
-const signIn = async () => { authCb("SIGNED_IN", session); await until(() => !$("app").hidden); await wait(150); };
+const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); // as supabase-js does
+  await until(() => !$("app").hidden); await wait(150); };
 
 // --- nobody else sees any of it
 db.allowed = false;
 authCb("INITIAL_SESSION", null); await signIn();
 check("an account that isn't in the trial sees nothing of it", !$("me-e2e") && !$("e2e-sheet"));
 authCb("SIGNED_OUT", null); await wait();
-db.allowed = true; await signIn();
-await until(() => $("me-e2e"));
+db.allowed = true;
+// The first messages can't be read, and by then the keys are there already.
+let fail; db.failing = new Promise((ok) => { fail = () => ok({ data: null, error: { message: "Failed to fetch" } }); });
+authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session));
+await until(() => $("me-e2e")); const early = !!$("me-e2e"); fail();
+const retry = await until(() => $("loading").querySelector("button")); db.failing = null; retry?.click();
+await until(() => !$("app").hidden && $("loading").hidden); await wait(300);
+check("loading again after an error leaves one place for the keys, not two", early && retry && d.querySelectorAll("#me-e2e").length === 1 && d.querySelectorAll("#e2e-sheet").length === 1, `${early} ${!!retry} ${d.querySelectorAll("#me-e2e").length} ${d.querySelectorAll("#e2e-sheet").length}`);
 check("one that is finds it in the account window, before signing out", $("me-e2e")?.nextElementSibling?.id === "me-out" && $("me-e2e").textContent.includes("還沒有鑰匙"), $("me-e2e")?.textContent);
 
 // --- setting up
@@ -153,6 +160,28 @@ check("keys that were changed elsewhere: it warns, and keeps the old ones", $("e
 authCb("SIGNED_OUT", null); await until(() => $("left-keys"));
 press("刪掉鑰匙", $("left-keys")); await wait(); $("ask-yes").click(); await wait(150);
 check("deleting them from the login page", !kept.keys.size && !$("left-keys"));
+
+// --- someone else signs in, who isn't in the trial: nothing of the last person's keys may be there for them
+const NEXT = { access_token: "jwt2", user: { id: "22222222-2222-4222-8222-222222222222", email: "next@example.com" } };
+T.workspace_members.push({ workspace_id: "ws1", user_id: NEXT.user.id, role: "member", display_name: "next" });
+const next = async () => {
+  authCb("SIGNED_OUT", null); await wait(); db.allowed = false;
+  authCb("SIGNED_IN", NEXT); authCb("INITIAL_SESSION", structuredClone(NEXT));
+  await until(() => !$("app").hidden); await wait(150);
+};
+const theirs = () => [...d.querySelectorAll("#me-e2e, #e2e-sheet")].map((n) => n.id).join(" ");
+db.allowed = true; await signIn(); await until(() => $("me-e2e"));
+const had = theirs(); await next();
+check("the next person finds nothing of the last one's keys", had === "me-e2e e2e-sheet" && !theirs(), `${had} / ${theirs()}`);
+// The last person left while their keys were still loading, and that ends only now.
+for (const [what, at] of [["the server's yes", "asking"], ["their keys", "reading"]]) {
+  authCb("SIGNED_OUT", null); await wait();
+  let go; db[at] = new Promise((ok) => { go = ok; }); db.allowed = true;
+  authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session));
+  await until(() => !$("app").hidden); await wait(150);
+  const held = db[at]; db[at] = null; await next(); go(); await held; await wait(150);
+  check(`... nor when ${what} came only after they had left`, $("me-mail").textContent.includes(NEXT.user.email) && !theirs(), `${$("me-mail").textContent} ${theirs()}`);
+}
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

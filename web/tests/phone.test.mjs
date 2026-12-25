@@ -70,7 +70,7 @@ async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = 
   verify = []; sent = []; served = newest;
   globalThis.__mock = { answer: { error: null }, createClient: () => ({ auth: {
     onAuthStateChange: (cb) => cb("INITIAL_SESSION", null), signOut: async () => {},
-    signInWithOtp: async (o) => { sent.push(o); return {}; }, verifyOtp: async (o) => { verify.push(o); return globalThis.__mock.answer; } } }) };
+    signInWithOtp: async (o) => { sent.push(o); return globalThis.__mock.mailAnswer ?? {}; }, verifyOtp: async (o) => { verify.push(o); return globalThis.__mock.answer; } } }) };
   globalThis.fetch = async (url) => { if (url === "./") asks++; if (url === "./" && served === null) throw new TypeError("Failed to fetch"); return new Response(url === "./" ? served : ""); };
   await import(path.join(tmp, "phone.js")); await import(path.join(tmp, "app.mjs"));
 }
@@ -178,47 +178,107 @@ globalThis.fetch = answer; await pass(601000); await back();
 check("after the ten minutes, coming back works as before", reloads === 1, `${reloads}`);
 globalThis.setTimeout = realTimeout; Date.now = realNow;
 
-// --- signing in with a pasted link
-const paste = async (text) => { $("login-link").value = text; $("login-paste").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-paste-msg").textContent; };
+// --- signing in with the code from the mail
+const send = async (email = "me@example.com") => { $("email").value = email; $("login-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-msg").textContent; };
+const enter = async (text) => { $("login-digits").value = text; $("login-code").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-code-msg").textContent; };
+const step = () => ["login-form", "login-code", "login-link"].filter((id) => !$(id).hidden).join();
+const fault = (code, message) => { globalThis.__mock.answer = { error: Object.assign(new Error(message), { code }) }; };
 const T = "0123456789abcdef0123456789abcdef0123456789abcdef01234567";
 const LINK = `https://x.supabase.co/auth/v1/verify?token=${T}&type=magiclink&redirect_to=${encodeURIComponent(HOME)}`;
-await open({ app: "ios" });
+const OURS = `${HOME}?mail=zh-Hant#token_hash=${T}`;
+for (const app of ["ios", ""]) {
+  await open({ app });
+  check(`${app || "browser"}: first the address, and nothing else`, step() === "login-form", step());
+  const said = await send();
+  check("sent: the mail comes back here, with the language", sent[0].email === "me@example.com" && sent[0].options.emailRedirectTo === `${HOME}?mail=zh-Hant`);
+  check("then the code, and where the mail went", step() === "login-code" && said.includes("已寄到 me@example.com") && said.includes("1 小時") && d.activeElement === $("login-digits"), step() + said);
+  check("a phone offers the code from the mail, on a keyboard of digits", $("login-digits").autocomplete === "one-time-code" && $("login-digits").inputMode === "numeric");
+  check("it can be sent again after a minute", $("login-again").disabled && /60 秒/.test($("login-again").textContent), $("login-again").textContent);
+}
+await open({ app: "ios" }); await send();
 check("the app on an iPhone is marked as such", d.body.classList.contains("in-app") && d.body.classList.contains("ios-app"));
 const steps = w.history.length;
+for (const [name, text] of [["six digits", "482913"], ["with spaces", " 482 913\n"], ["with a dash", "482-913"], ["typed with a Chinese keyboard", "４８２９１３"]]) {
+  verify = []; const said = await enter(text);
+  check(`signs in: ${name}`, verify.length === 1 && verify[0].email === "me@example.com" && verify[0].token === "482913" && verify[0].type === "email" && !said, JSON.stringify(verify) + said);
+}
+// A mail without a code: Supabase's own, or ours from before the codes. Its link goes into the same box.
 for (const [name, text] of [
-  ["the link", LINK], ["with spaces and a line break around it", `\n  ${LINK} \n`], ["the link for a new account", LINK.replace("magiclink", "signup")],
+  ["the link", LINK], ["with spaces and a line break around it", `\n  ${LINK} \n`], ["the link for a new account", LINK.replace("magiclink", "signup")], ["the link of the mail with a code", OURS],
   ["a link from the other sign-in flow", LINK.replace(T, `pkce_${T}`)], ["the whole email", `Magic Link\n\nFollow this link to login:\nLog In <${LINK}>\n\nhttps://example.com/unsubscribe`],
   ["wrapped by Outlook", `https://apc01.safelinks.protection.outlook.com/?url=${encodeURIComponent(LINK)}&data=05%7C02&reserved=0`],
   ["wrapped by Gmail", `https://www.google.com/url?q=${encodeURIComponent(LINK)}&source=gmail`]]) {
-  verify = []; const said = await paste(text), want = text.includes("pkce_") ? `pkce_${T}` : T;
-  check(`signs in: ${name}`, verify.length === 1 && verify[0].token_hash === want && verify[0].type === "email" && !said, JSON.stringify(verify) + said);
+  verify = []; const said = await enter(text), want = text.includes("pkce_") ? `pkce_${T}` : T;
+  check(`signs in: ${name}`, verify.length === 1 && verify[0].token_hash === want && !verify[0].token && verify[0].type === "email" && !said, JSON.stringify(verify) + said);
 }
 for (const [name, text] of [
-  ["not a link", "hello"], ["nothing but spaces", "   "], ["Botdle's own address", HOME], ["another project's link", LINK.replace("x.supabase", "y.supabase")],
+  ["not a code", "hello"], ["nothing but spaces", "   "], ["five digits", "48291"], ["seven digits", "4829130"], ["Botdle's own address", HOME], ["another project's link", LINK.replace("x.supabase", "y.supabase")],
   ["a name that only starts like ours", LINK.replace("x.supabase.co", "x.supabase.co.evil.example")], ["ours as a user name", LINK.replace("x.supabase.co", "x.supabase.co@evil.example")],
+  ["our mail's link on another host", OURS.replace(new URL(HOME).host, "evil.example")],
   ["not encrypted", LINK.replace("https:", "http:")], ["another address of the project", LINK.replace("/verify", "/authorize")], ["a link without its token", LINK.replace(`token=${T}&`, "")],
   ["broken off", "https://"], ["a script", `javascript:alert("${T}")`]]) {
-  verify = []; const said = await paste(text);
-  check(`refused, and says why: ${name}`, verify.length === 0 && said.includes("這不是 Botdle 的登入連結"), JSON.stringify(verify) + said);
-  check(`  and nothing is left in the box`, $("login-link").value === "");
+  verify = []; const said = await enter(text);
+  check(`refused, and says why: ${name}`, verify.length === 0 && said === "請輸入信裡的 6 位數驗證碼。", JSON.stringify(verify) + said);
+  check(`  and nothing is left in the box`, $("login-digits").value === "");
 }
-globalThis.__mock.answer = { error: Object.assign(new Error("Email link is invalid or has expired"), { code: "otp_expired" }) };
-check("used or expired: says so and what to do", (await paste(LINK)).includes("已經用過或過期"));
-globalThis.__mock.answer = { error: new Error("Email link is invalid or has expired") };
-check("also when the answer has no code", (await paste(LINK)).includes("已經用過或過期"));
-globalThis.__mock.answer = { error: new Error("Failed to fetch") };
-const offline = await paste(LINK);
+fault("otp_expired", "Token has expired or is invalid");
+const wrong = await enter("111111");
+check("a wrong code, an old one and a used one: Supabase says the same for all, so it names each", ["不對", "最新", "登入過", "重寄過", "1 小時"].every((x) => wrong.includes(x)), wrong);
+check("and another can be entered", step() === "login-code" && !$("login-code-go").disabled && d.activeElement === $("login-digits"));
+check("a used link: says so", (await enter(LINK)).includes("這個登入連結已經失效"));
+fault(undefined, "Email link is invalid or has expired");
+check("also when the answer has no code", (await enter(LINK)).includes("這個登入連結已經失效"));
+fault("over_request_rate_limit", "Request rate limit reached");
+check("too many tries: says how long to wait, and not that mails were sent too often", await enter("111111") === "試太多次了，5 分鐘內最多 30 次。請等 5 分鐘再試。");
+fault(undefined, "Failed to fetch");
+const offline = await enter("482913");
 check("no connection: says so", offline.includes("沒有登入成功") && !offline.includes("Failed to fetch"), offline);
-check("and it can be tried again", !$("login-paste-go").disabled);
 const kept = [w.location.href, JSON.stringify(w.history.state), JSON.stringify({ ...w.localStorage }), JSON.stringify({ ...w.sessionStorage }), d.documentElement.outerHTML, ...logged].join("\n");
-check("the link is not in the address, the history, the storage, the page or the log", w.history.length === steps && w.location.href === HOME && !kept.includes(T) && $("login-link").value === "");
+check("neither code nor link is in the address, the history, the storage, the page or the log", w.history.length === steps && w.location.href === HOME && !kept.includes(T) && !kept.includes("482913") && $("login-digits").value === "");
 
-const send = async () => { $("email").value = "me@example.com"; $("login-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-msg").textContent; };
-check("the app on an iPhone says to copy the link, not to open it", /^已寄到 me@example\.com。在信裡長按.*拷貝連結/.test(await send()));
-await open(); const usual = await send();
-check("in a browser signing in is as before", !d.body.classList.contains("in-app") && usual.includes("按裡面的連結就會登入") && sent[0].email === "me@example.com" && sent[0].options.emailRedirectTo === HOME, usual);
+// The iPhone closed the app while its owner was in their mail.
+const MAILED = w.localStorage.getItem("botdle.mailed");
+await open({ app: "ios", kept: { "botdle.mailed": MAILED } });
+check("opened again: still waiting for the code, for the same address", step() === "login-code" && $("login-msg").textContent.includes("已寄到 me@example.com"), step());
+await enter("482913"); check("which works", verify[0]?.email === "me@example.com" && verify[0].token === "482913");
+check("the minute goes on, it does not start again", /秒/.test($("login-again").textContent) && $("login-again").disabled);
+$("login-other").click();
+check("another address: back to the first step, and the old one is forgotten", step() === "login-form" && !w.localStorage.getItem("botdle.mailed") && !$("login-msg").textContent && d.activeElement === $("email"));
+const ago = (ms) => ({ "botdle.mailed": JSON.stringify({ email: "me@example.com", at: Date.now() - ms }) });
+await open({ app: "ios", kept: ago(3601000) });
+check("after an hour the code is over: the address again, and nothing kept", step() === "login-form" && !w.localStorage.getItem("botdle.mailed"));
+await open({ app: "ios", kept: ago(61000) });
+check("after a minute it can be sent again", !$("login-again").disabled && $("login-again").textContent === "再寄一次");
+await enter("111111"); $("login-again").click(); await wait(5);
+check("which it is, to the same address, and the minute starts", sent.length === 1 && sent[0].email === "me@example.com" && $("login-again").disabled && step() === "login-code" && !$("login-code-msg").textContent);
+await open({ blocked: true }); await send();
+check("blocked storage: the code all the same", step() === "login-code");
+globalThis.__mock.mailAnswer = { error: Object.assign(new Error("For security purposes, you can only request this after 42 seconds."), { code: "over_email_send_rate_limit" }) };
+$("login-other").click(); const soon = await send();
+check("sent again too soon: says 60 seconds, and stays on the address", soon.includes("60 秒") && step() === "login-form", soon);
+globalThis.__mock.mailAnswer = null;
 await open({ ua: UA.android, app: "standalone" });
-check("on Android too: the app and Chrome share the sign-in", d.body.classList.contains("in-app") && !d.body.classList.contains("ios-app") && (await send()).includes("按裡面的連結就會登入"));
+check("on Android too: the app and Chrome share the sign-in", d.body.classList.contains("in-app") && !d.body.classList.contains("ios-app"));
+
+// --- opened with the button in the mail
+await open({ at: OURS });
+check("the button in the mail: one more press, and the token is out of the address", step() === "login-link" && w.location.href === HOME && !verify.length, step() + w.location.href);
+const press = async () => { $("login-link").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-msg").textContent; };
+check("which signs in", !await press() && verify.length === 1 && verify[0].token_hash === T && verify[0].type === "email");
+await open({ at: OURS }); fault(undefined, "Failed to fetch");
+check("no connection: it can be pressed again", (await press()).includes("沒有登入成功") && step() === "login-link" && !$("login-link-go").disabled);
+fault("otp_expired", "Email link is invalid or has expired"); const over = await press();
+check("signed in with the code before: the link says that it is over, and the address can be entered", ["登入過", "重寄過", "1 小時", "再寄一次"].every((x) => over.includes(x)) && step() === "login-form", over);
+await open({ at: OURS }); $("login-link-no").click();
+check("or not with this link", step() === "login-form" && !verify.length);
+await open(); await send();
+w.location.hash = `token_hash=${T}`; await wait(20);
+check("in a tab that has the page already: the same, also while it waits for the code", step() === "login-link" && w.location.href === HOME && !$("login-msg").textContent && !verify.length, step() + w.location.href);
+await press(); check("and signs in", verify[0]?.token_hash === T);
+await open({ at: `${HOME}?mail=zh-Hant#kept` });
+check("back from the mail: its language mark is gone from the address, and nothing else", w.location.href === `${HOME}#kept`, w.location.href);
+await open({ app: "standalone", newest: newer, at: OURS }); await wait(20);
+check("a new version does not take the link away", reloads === 0 && step() === "login-link", `${reloads}`);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

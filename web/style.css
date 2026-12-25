@@ -295,13 +295,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
 #login-form, #invite-form { display: grid; gap: 14px; margin-top: 8px; }
 #login-invited { margin: 16px 0 8px; text-align: left; }
-#login-invited:not([hidden]) ~ #login-form .help { display: none; } /* "nothing to register first" is not true for an invited person while sign-up is closed */
+#login-invited:not([hidden]) ~ #login-form .help { display: none; } /* it says that an invite is needed, and this person has one */
 #join { width: min(420px, 100%); text-align: left; color: var(--text); } #join form { display: grid; gap: 14px; } #join :is(h2, p, ul) { margin: 0; overflow-wrap: anywhere; } #join ul { max-height: 30dvh; overflow: auto; padding-left: 20px; } #join > .row { margin-top: 16px; }
-#login-paste { display: none; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
-.in-app #login-paste { display: grid; }
-.ios-app #login-paste-other, body:not(.ios-app) #login-paste-ios { display: none; }
+#login-code, #login-link { display: grid; gap: 14px; margin-top: 8px; }
+#login-digits { font-size: 24px; font-weight: 600; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
+.ios-app #login-code .other, body:not(.ios-app) #login-code .ios { display: none; }
 /* One column, as wide as the form: what is written under it is centred on it, and the languages are a field like the email. */
-#login-card :is(.help, #login-msg, #login-paste-msg) { text-align: center; text-wrap: balance; }
+#login-card :is(.help, #login-msg, #login-code-msg, #login-link p) { text-align: center; text-wrap: balance; }
 #login-card .install { justify-self: center; }
 #login-card .lang { position: relative; justify-self: stretch; } #login-card .lang .i { position: absolute; left: 14px; pointer-events: none; } #login-card .lang .i-fold { left: auto; right: 14px; }
 #login-card .lang select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 48px; padding: 10px 42px; border-color: var(--edge); background: var(--paper); color: var(--text); } #login-card .lang select:focus { border-color: var(--accent); }
@@ -567,12 +567,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channel.welcome #messages { display: none; }
 #channel.welcome #guide { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; padding: 20px; border: 0; background: none; }
 .guide-page { display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 440px; margin: auto; text-align: center; }
-.guide-page > .face { --s: 72px; margin-bottom: 6px; } .guide-page h2 { font-size: 22px; line-height: 1.3; }
+.guide-page > .face { --s: 72px; margin-bottom: 6px; } .guide-page h2 { max-width: 100%; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 .guide-page ol { display: grid; gap: 4px; width: 100%; margin: 14px 0 4px; padding: 0; list-style: none; text-align: left; }
 .guide-page li { display: flex; gap: 12px; padding: 12px 14px; border-radius: 14px; color: var(--muted); } .guide-page li > div { flex: 1; min-width: 0; display: grid; gap: 8px; }
 .guide-page li.now { background: var(--mist); color: var(--text); }
 .guide-page .num { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 99px; background: var(--chip); font-size: 14px; font-weight: 650; }
 .guide-page .now .num { background: var(--accent); color: var(--on-accent); } .guide-page .done .num { background: var(--ok-soft); color: var(--ok); } .guide-page .num .i { width: 16px; height: 16px; }
+.guide-one { display: grid; gap: 12px; width: 100%; margin: 14px 0 4px; padding: 14px; border-radius: 14px; background: var(--mist); text-align: left; }
+.guide-bots { display: grid; gap: 8px; max-width: 440px; margin: 0; padding: 0; list-style: none; } .guide-bots li { display: flex; align-items: center; gap: 10px; padding: 0; color: var(--muted); }
+.guide-bots .face { --s: 28px; flex: none; } .guide-bots li > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .guide-bots b { color: var(--text); } .guide-bots span.help { display: block; } .guide-bots .pill { flex: none; }
 /* On a phone the strip is one line. The button lies over the title, up to the ✕, and unfolds the rest. */
 .guide-fold, .guide-wait { display: none; }
 @media (max-width: 760px) {
@@ -859,7 +862,15 @@ label.duty-line { display: grid; gap: 6px; }
 /* The rows above the account line up with it: their icons under the faces, their words under the names. */
 #sidebar :is(#audit-open, .install, .side-tool) { gap: 12px; font-weight: 450; } #sidebar :is(#audit-open, .install, .side-tool) .i { margin: 0 9px; }
 #more-fold { flex: none; width: auto; margin: 4px 10px 0; } #sidebar #more-fold { color: var(--on-sidebar-muted); }
-#more { flex: none; display: flex; flex-direction: column; } /* a press anywhere in their rows */
+#more { flex: none; display: flex; flex-direction: column; padding-bottom: 4px; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; } /* a press anywhere in their rows */
+#more > * { flex: none; }
+/* Open, it gives way to the lists above: they keep 280px, the headings and a few rows, and what is under More scrolls,
+   down to one row and half of the next, which shows that there is more. Only then do the lists get less. */
+#more:has(> :not([hidden]) ~ :not([hidden])) { flex: 0 1000 auto; min-height: 72px; }
+#side-scroll:has(~ #more:not([hidden])) { flex-basis: 280px; container-type: size; }
+#side-scroll:has(~ #more:not([hidden])):has(ul:empty) { flex-basis: 200px; } /* one is folded */
+/* Two channels at least, but never so many that the heading of the bots (105px with the other one) is pushed out. */
+#side-scroll:has(~ #more:not([hidden])) #channels-rows:has(li:nth-child(3)) { min-height: clamp(44px, 100cqh - 105px, 96px); }
 #audit-sheet { width: min(640px, 100vw); height: min(86dvh, 780px); }
 #audit-filter-box { margin: 8px 0; } #audit-filter-box > summary { min-height: 44px; padding: 10px 0; line-height: 24px; font-weight: 600; cursor: pointer; }
 #audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 12px; }

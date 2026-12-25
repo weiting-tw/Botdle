@@ -1,9 +1,10 @@
 // Whole flows in a real browser against a real local Supabase stack: the sign-in mail, RLS, the live connection,
 // Storage, the edge functions and the connector as it is in this repository. flows.sh starts the stack and runs it.
-//   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 node web/tests/flows.mjs [chromium|webkit]
+//   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
-// must end with 1; BREAK=list prints the names. Leaves its throwaway users in the scratch database.
-import { spawn } from "node:child_process";
+// must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
+// phone, bots or rename. Leaves its throwaway users in the scratch database.
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -15,6 +16,8 @@ import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "
 
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
 const BREAKS = {
+  "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
+  "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
   "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
   "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
   "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", '{ S.drafts.set(S.channelId, { body, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
@@ -62,6 +65,8 @@ const stop = (why) => { console.log(why); process.exit(2); };
 if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.exit(0); }
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
+const only = broken ? BREAKS[broken][0] : process.env.ONLY;
+if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots or rename)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -70,6 +75,7 @@ const local = (name) => {
 };
 const stack = local("SUPABASE_URL"), mailpit = local("MAILPIT_URL"), KEY = process.env.SUPABASE_ANON_KEY;
 if (!KEY) stop("set SUPABASE_ANON_KEY");
+if (!process.env.PSQL) stop("set PSQL to a command that runs psql on the stack's database");
 const started = Date.now(), run = `${Date.now().toString(36)}${process.pid.toString(36)}`;
 const word = (name) => `${name}${run}`;
 const SHOTS = process.env.SHOTS;
@@ -151,14 +157,14 @@ const NOISE = /^error: Viewport argument key "interactive-widget" not recognized
 const URLS = "/functions/v1/api/owner/attachments/urls";
 
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
-async function open({ width, height, touch = false, noTick = false, motion = "reduce" }) {
+async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW" }) {
   const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
-  const context = await browser.newContext({ locale: "zh-TW", reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
+  const context = await browser.newContext({ locale, reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
   context.setDefaultTimeout(15000);
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text))) log.push(text); };
+  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.wrongCodes && /status of 403/.test(text))) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
@@ -196,26 +202,40 @@ async function part(name, options, walk) {
 }
 
 // ---- signing in, through the mail ----
+// Auth goes by when it sent the mail.
+const later = (email, minutes) => execFileSync("sh", ["-c", `${process.env.PSQL} -v ON_ERROR_STOP=1 -v email=${email} -v minutes=${minutes}`], { input: "update auth.users set recovery_sent_at = recovery_sent_at - make_interval(mins => :minutes) where email = :'email';\n" });
 const seenMail = new Set();
 const mailed = async (email) => (await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json()).messages ?? [];
-async function signIn(b, email) {
-  const { page, $, press } = b;
+// The page asks for the mail; the mail and the link in it.
+async function askMail({ page, $, press }, email) {
   if (page.url() !== home) await page.goto(home);
   await press($("#email"));
   await page.keyboard.type(email);
   // The mail can be there before the page has its answer, and its link before it holds: a person is slower than that.
   await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/v1/otp" && r.request().method() === "POST"), press($("#login-send"))]);
+  return nextMail(email, () => $("#login-msg").innerText());
+}
+async function nextMail(email, said = () => "") {
   const mail = await until(async () => (await mailed(email)).find((m) => !seenMail.has(m.ID)), 20000);
-  if (!mail) throw new Error(`no sign-in mail for ${email} in Mailpit; the page says: ${await $("#login-msg").innerText()}`);
+  if (!mail) throw new Error(`no sign-in mail for ${email} in Mailpit; the page says: ${await said()}`);
   seenMail.add(mail.ID);
   const { HTML, Text } = await (await fetch(`${mailpit}/api/v1/message/${mail.ID}`)).json();
-  const link = /https?:\/\/[^\s"'<>()]+\/auth\/v1\/verify\?[^\s"'<>()]+/.exec(`${HTML}\n${Text}`)?.[0].replaceAll("&amp;", "&");
-  if (!link) throw new Error(`no sign-in link in the mail: ${Text}`);
-  const to = new URL(link).searchParams.get("redirect_to");
-  if (new URL(link).origin !== stack || to !== home) throw new Error(`the link goes to ${new URL(link).origin} and back to ${to}, not ${stack} and ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
-  await page.goto(link);
+  const link = /href="([^"]+#token_hash=[^"]+)"/.exec(HTML)?.[1].replaceAll("&amp;", "&"), code = /(?<!\d)\d{6}(?!\d)/.exec(Text)?.[0];
+  if (!link || !code) throw new Error(`no sign-in link or no code in the mail: ${Text}`);
+  if (link.split(/[?#]/)[0] !== home) throw new Error(`the link goes to ${link.split(/[?#]/)[0]}, not ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
+  return { ID: mail.ID, Subject: mail.Subject, HTML, link, code };
+}
+async function signedIn({ $ }) {
   await $("#app").waitFor();
   await until(async () => (await $("#channel-title").innerText()).startsWith("#"), 15000);
+}
+async function enter({ $, press }, text) {
+  await $("#login-digits").fill(text);
+  await press($("#login-code-go"));
+}
+async function signIn(b, email) {
+  await enter(b, (await askMail(b, email)).code);
+  await signedIn(b);
 }
 async function loadAgain(b) {
   b.leaving = true;
@@ -241,6 +261,109 @@ async function pickFile({ page, $, press }, file) {
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), press($("#attach-btn"))]);
   await chooser.setFiles(file);
 }
+
+// ---- the sign-in mail: ours, in the language of the page, with a code and a button of which only one works ----
+const MAILS = {
+  "zh-TW": { subject: "登入 Botdle", lang: "zh-Hant", words: ["驗證碼：", "1 小時內有效", "不是你要登入的？"], not: "Your code", wrong: "驗證碼不對，或已經失效", over: "這個登入連結已經失效" },
+  "en-US": { subject: "Sign in to Botdle", lang: "en", words: ["Your code:", "within 1 hour", "Didn't ask for this?"], not: "驗證碼", wrong: "That code is wrong or no longer works", over: "This sign-in link no longer works" },
+};
+const mail = (locale) => async (b) => {
+  const { page, $, press } = b, want = MAILS[locale], email = `flows-mail-${want.lang.toLowerCase()}-${run}@example.test`;
+  b.wrongCodes = true; // Supabase answers them with 403, and the browser notes that
+  // The mail as a mail program without pictures and scripts shows it.
+  const reader = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const read = async (when) => {
+    const m = await askMail(b, email), p = await reader.newPage();
+    await p.setContent(m.HTML);
+    const text = await p.locator("body").innerText(), links = await p.locator("a").evaluateAll((n) => n.map((a) => ({ href: a.href, text: a.textContent })));
+    check(`mail ${locale}, ${when}: the subject`, m.Subject === want.subject, m.Subject);
+    check(`mail ${locale}, ${when}: the text, in this language only`, want.words.every((w) => text.replaceAll("’", "'").includes(w)) && !text.includes(want.not), text.replace(/\d{6}|token_hash=\w+/g, "…"));
+    check(`mail ${locale}, ${when}: a button, and the same link to copy`, links.length === 2 && links.every((l) => l.href === m.link) && links[0].text === want.subject && links[1].text === m.link, links.map((l) => l.text.split("#")[0]));
+    check(`mail ${locale}, ${when}: fits a phone`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (SHOTS) writeFileSync(join(SHOTS, `mail-${want.lang}-${when.replace(/\W+/g, "-")}.html`), m.HTML);
+    await p.close();
+    return m;
+  };
+  const leave = async () => {
+    await page.evaluate(() => { window.beforeSignOut = true; });
+    b.signingOut = b.leaving = true;
+    await page.evaluate(() => document.getElementById("signout").click());
+    // The old page shows the sign-in card too, just before it is loaded again: what it was still reading is cut off then.
+    await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
+    await $("#login-form").waitFor();
+    b.signingOut = b.leaving = false;
+    later(email, 2); // the next mail is not asked for in the same second
+  };
+  const says = (where, words) => until(async () => (await $(where).innerText()).includes(words));
+  const other = (code) => code === "111111" ? "222222" : "111111";
+
+  const first = await read("the first time");
+  await enter(b, other(first.code));
+  check(`mail ${locale}: a wrong code: refused, and it says so`, await says("#login-code-msg", want.wrong), await $("#login-code-msg").innerText());
+  await fetch(first.link); // a mail program that opens links to check them
+  await enter(b, first.code);
+  await signedIn(b);
+  check(`mail ${locale}: the right code signs a new person in, also after a wrong one and after the link was checked`, page.url() === home, page.url().split("#")[0]);
+  // The code was used: the button says that it is over.
+  await leave();
+  await page.goto(first.link);
+  await press($("#login-link-go"));
+  check(`mail ${locale}: the button after the code: over, and it says so`, await says("#login-msg", want.over) && await $("#login-form").isVisible(), await $("#login-msg").innerText());
+
+  const again = await read("coming back"), browserTab = await b.context.newPage();
+  await browserTab.goto(again.link);
+  await browserTab.waitForLoadState("networkidle");
+  check(`mail ${locale}: the button alone signs nobody in, and its token is out of the address`, await browserTab.locator("#login-link").isVisible() && browserTab.url() === home, browserTab.url().split("#")[0]);
+  // Another device waits for the code while the button is pressed here.
+  const far = await browser.newContext({ locale }), there = await far.newPage();
+  await there.goto(home);
+  await there.evaluate((to) => localStorage.setItem("botdle.mailed", JSON.stringify({ email: to, at: Date.now() })), email);
+  await there.reload();
+  await browserTab.locator("#login-link-go").click();
+  await browserTab.locator("#app").waitFor();
+  await there.locator("#login-digits").fill(again.code);
+  await there.locator("#login-code-go").click();
+  check(`mail ${locale}: the code after the button: over, and it says so`, await until(async () => (await there.locator("#login-code-msg").innerText()).includes(want.wrong)));
+  await far.close(); await browserTab.close();
+  await signedIn(b); // this tab shares the sign-in
+  await leave();
+
+  // Sent again: the page is opened anew, as an iPhone does with an app that was closed, a minute later.
+  const old = await askMail(b, email);
+  later(email, 2);
+  await page.evaluate(() => { const m = JSON.parse(localStorage.getItem("botdle.mailed")); localStorage.setItem("botdle.mailed", JSON.stringify({ ...m, at: m.at - 120000 })); });
+  await page.reload();
+  await $("#login-again").waitFor();
+  await press($("#login-again"));
+  const newer = await nextMail(email);
+  await until(() => $("#login-again").isDisabled());
+  await enter(b, old.code);
+  check(`mail ${locale}: sent again: the older code is over`, old.code !== newer.code && await says("#login-code-msg", want.wrong), await $("#login-code-msg").innerText());
+  await enter(b, newer.code);
+  await signedIn(b);
+  check(`mail ${locale}: and the newer one signs in`, await $("#app").isVisible());
+  await leave();
+
+  // An hour later, by the clock of the database.
+  const late = await askMail(b, email);
+  later(email, 61);
+  await enter(b, late.code);
+  check(`mail ${locale}: after an hour the code is over`, await says("#login-code-msg", want.wrong), await $("#login-code-msg").innerText());
+
+  // Before the hosted project has this mail, the one that arrives has only a link that signs in at once.
+  later(email, 2);
+  await press($("#login-other"));
+  await $("#email").fill("");
+  const direct = (m) => `${stack}/auth/v1/verify?token=${m.link.split("token_hash=")[1]}&type=magiclink&redirect_to=${encodeURIComponent(home)}`;
+  await enter(b, direct(await askMail(b, email)));
+  await signedIn(b);
+  check(`mail ${locale}: a mail without a code: its link, pasted where the code goes, signs in`, page.url() === home);
+  await leave();
+  await page.goto(direct(await askMail(b, email)));
+  await signedIn(b);
+  check(`mail ${locale}: and opened, too`, page.url() === home, page.url().split("#")[0]);
+  await reader.close();
+};
 
 // ---- drafts: what is typed in one channel stays there, and only in memory ----
 // What this page's storages hold, as one text each. Throws where they can't be read.
@@ -390,9 +513,61 @@ function walker({ page, width, height, press }, say) {
   return { fits, tap: async (step, next) => { await fits(step, next); await press(next); } };
 }
 
+// ---- the product from end to end: sign in, make a channel with a bot in it, talk, and be answered ----
+async function channel(b) {
+  const { page, $ } = b;
+  const f = await ready(b, `flows-channel-${run}@example.test`);
+  check("channel: signed in through the mail, in #general", await $("#channel-title").innerText() === "# general", await $("#channel-title").innerText());
+  const { connect_code } = await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "flowbot", channel_ids: [f.general], capabilities: ["echo"] });
+  const bot = startBot(connect_code);
+  const up = await until(async () => bot.child.exitCode !== null || (await api(f.token, "GET", `/rest/v1/connectors?workspace_id=eq.${f.ws}&select=last_poll_at`)).some((c) => c.last_poll_at), 30000);
+  if (!up || bot.child.exitCode !== null) throw new Error(`the connector did not come up:\n${bot.said}`);
+  await loadAgain(b);
+
+  await $("#new-open").click();
+  await $("#new-channel-name").click();
+  await page.keyboard.type("launch");
+  await $("#new-channel-bots label", { hasText: "flowbot" }).click();
+  await $("#new-channel-submit").click();
+  check("channel: the new channel opens", await until(async () => await $("#channel-title").innerText() === "# launch", 15000), [await $("#channel-title").innerText(), await $("#new-channel-msg").textContent()]);
+  const [made] = await api(f.token, "GET", `/rest/v1/channels?workspace_id=eq.${f.ws}&name=eq.launch&select=id`);
+  if (!made) throw new Error("the new channel is not in the database");
+  // Sent before the server listens, a reply could be missed by the live connection.
+  await until(() => b.live.has(made.id), 15000);
+
+  const say = async (text) => { await $("#body").click(); await page.keyboard.type(text); await $("#send-btn").click(); };
+  const plain = word("plain"), asked = word("asked");
+  await say(`good morning ${plain}`);
+  check("channel: a message without a name shows", await until(() => $("#messages .msg.human").filter({ hasText: plain }).count(), 15000));
+  await say(`@flowbot ${asked}`);
+  check("channel: the message to the bot shows", await until(() => $("#messages .msg.human").filter({ hasText: asked }).count(), 15000));
+  // Without the page's timed re-read, only the live connection brings this in.
+  const reply = $("#messages .msg.agent").filter({ hasText: "echo（收到" });
+  const inDatabase = async () => (await f.messages()).filter((m) => m.channel_id === made.id && m.body?.includes("echo（收到")).map((m) => m.body);
+  check("channel: the bot's reply shows, without a reload", await until(() => reply.filter({ hasText: asked }).filter({ visible: true }).count(), 30000), { "replies in the database": await inDatabase(), live: [...b.live], bot: bot.said });
+  check("channel: it answered once, and only what was said to it", await reply.count() === 1 && !(await reply.allInnerTexts()).join().includes(plain), await reply.allInnerTexts());
+}
+
 // ---- a phone ----
 async function phone(b) {
   const { page, $, press, width, height } = b, say = `phone ${width}`;
+  // What a bot said that the live connection told the page of, and the page's reads of messages: `gate` holds them back.
+  const told = new Set(), reads = { open: new Set(), gate: null };
+  page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => {
+    if (!String(payload).includes('"postgres_changes"')) return;
+    const frame = JSON.parse(payload), { type, table, record } = (frame.payload ?? frame[4])?.data ?? {};
+    if (type !== "INSERT" || table !== "messages" || record.sender_kind !== "agent") return;
+    told.add(record.id);
+    reads.gate?.release();
+  }));
+  for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => reads.open.delete(r));
+  page.on("framenavigated", () => reads.open.clear()); // what the page before was still reading may never be said to end
+  await page.route((url) => url.href.startsWith(`${stack}/rest/v1/messages?`), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await reads.gate?.held;
+    reads.open.add(route.request());
+    await route.fallback().catch(() => {}); // the page may have been loaded again meanwhile
+  });
   const f = await ready(b, `flows-phone${width}-${run}@example.test`);
   const needle = word("needle");
   await api(f.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id: f.general, sender_kind: "human", sender_user_id: f.uid, body: `keep ${needle} here` });
@@ -413,7 +588,10 @@ async function phone(b) {
   check(`${say}: and the title is that channel's`, await until(async () => await title.innerText() === "# lab", 5000), await title.innerText());
 
   // Sent before the server listens, a reply could be missed by the live connection.
-  await until(() => b.live.has(f.lab), 15000);
+  check(`${say}: the live connection of the channel is up`, await until(() => b.live.has(f.lab), 15000), [...b.live]);
+  // The page reads again by itself after sending, and a quick bot's reply can be in that. So the bot sleeps until those
+  // reads are answered, and any later one waits until the live connection has told of the reply: without that, never.
+  bot.child.kill("SIGSTOP");
   const said = word("hello");
   await tap("in the channel", $("#body"));
   await page.keyboard.type(`@flowbot ${said}`);
@@ -422,11 +600,15 @@ async function phone(b) {
   const sent = Date.now();
   const mine = $("#messages .msg.human").filter({ hasText: said });
   check(`${say}: the message shows`, await until(() => mine.count(), 15000));
-  // Without the page's timed re-read, only the live connection brings this in.
+  if (!await until(() => mine.and($(':not([data-id^="out-"])')).count(), 15000)) throw new Error("the page never read its own message back");
+  reads.gate = hold();
+  if (!await until(() => !reads.open.size, 15000)) throw new Error("a read of the messages was never answered");
+  bot.child.kill("SIGCONT");
   const reply = $("#messages .msg.agent").filter({ hasText: "echo（收到" }).filter({ hasText: said });
   const replied = await until(() => reply.count(), 30000);
   if (replied) console.log(`     the bot's reply showed after ${((Date.now() - sent) / 1000).toFixed(1)} s`);
-  check(`${say}: the bot's reply shows without a reload, over the live connection`, replied, { live: [...b.live], bot: bot.said });
+  check(`${say}: the bot's reply shows without a reload, over the live connection`, replied && told.has(await reply.getAttribute("data-id")), { live: [...b.live], told: [...told], bot: bot.said });
+  reads.gate.release();
   const loaded = () => mine.locator("img").evaluateAll((n, from) => n.map((i) => i.src.startsWith(from) ? i.naturalWidth : 0), `${stack}/storage/v1/`);
   check(`${say}: its picture loads from Storage`, await until(async () => (await loaded()).includes(64), 15000), [await loaded(), await mine.innerHTML().catch(() => "")]);
 
@@ -798,6 +980,14 @@ async function rename(b) {
     await api(m.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token: link });
     await member.page.evaluate(([uid, ws]) => localStorage.setItem(`botdle.workspace.${uid}`, ws), [m.uid, f.ws]);
     await loadAgain(member);
+    // What only a real server shows: that someone invited, who said nothing here, is welcomed, and that the account keeps it.
+    const welcome = await until(async () => (await member.$("#guide").isVisible()) && member.$("#guide").innerText(), 10000);
+    check("member: someone invited gets the one step, about this workspace, and not how to connect a bot", welcome && welcome.includes(await member.$("#ws-name").innerText()) && await member.$("#add-open").isHidden() && !await member.$("#guide ol").count(), welcome);
+    await member.press(member.$("#guide").getByRole("button", { name: /^(先跳過|Skip for now)$/ }));
+    const kept = await until(async () => (await api(m.token, "GET", "/auth/v1/user")).user_metadata?.guide_member === "off", 10000);
+    await member.page.evaluate((id) => localStorage.removeItem(`botdle.guide.member.${id}`), m.uid);
+    await loadAgain(member); await until(() => member.$("#messages > li").first().isVisible(), 10000);
+    check("member: put away, it stays away when only the account knows", kept && await member.$("#guide").isHidden(), kept);
     const out = await ready(outsider, `flows-outsider-${run}@example.test`);
     await until(() => member.live.has(f.general), 15000);
     await listen(member.page, m.token);
@@ -838,7 +1028,8 @@ async function rename(b) {
   }
 }
 
-const only = broken && BREAKS[broken][0];
+for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, noTick: true, locale }, mail(locale));
+if (!only || only === "channel") await part("channel", { width: 1440, height: 900, noTick: true }, channel);
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
 for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
   if (!only || only === "switch") await part(`switch ${width}`, { width, height, touch, motion: "no-preference" }, switching);
