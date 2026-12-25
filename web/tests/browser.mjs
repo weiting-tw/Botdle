@@ -1568,7 +1568,7 @@ async function toEnd(page, id) {
   const at = await page.evaluate((id) => { const r = (document.getElementById(`${id}-rows`) ?? document.getElementById("side-scroll")).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
   try { await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, 20000); }
   catch { await page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); if (n && /auto|scroll/.test(getComputedStyle(n).overflowY)) n.scrollTop = n.scrollHeight; }, id); }
-  await until(() => page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); return n && n.scrollTop + n.clientHeight >= n.scrollHeight - 1; }, id), 2000);
+  await until(() => page.evaluate((id) => { const n = document.getElementById(`${id}-rows`); return n && n.scrollTop > n.scrollHeight - n.clientHeight - .5; }, id), 2000); // all the way: WebKit glides there, and 1px before the end the last row is not all in sight
 }
 async function sideBar(b, where) {
   const { page, $, p } = b, phone = where === "phone";
@@ -1674,7 +1674,12 @@ async function sideBar(b, where) {
   // On a screen too low for all of it, the whole side bar scrolls, also from the rows and headings between the lists.
   const cdp = phone && engine === "chromium" ? await page.context().newCDPSession(page) : null;
   const roll = async (id, by) => {
-    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))); // drawn where it was scrolled to: WebKit goes by that
+    // Drawn where it was scrolled to, WebKit goes by that; and the glide of the wheel before this one is over.
+    await until(async () => {
+      const was = JSON.stringify(await tops());
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      return JSON.stringify(await tops()) === was;
+    }, 2000);
     const at = await $(`#${id}`).evaluate((n) => { const r = n.getBoundingClientRect(), foot = document.getElementById("side-foot").getBoundingClientRect().top, top = Math.max(r.top, 0), end = Math.min(r.bottom, foot); return { x: r.x + r.width / 2, y: (top + end) / 2, seen: end - top > 8 }; });
     if (!at.seen) return false;
     if (cdp) {
