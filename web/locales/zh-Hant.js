@@ -396,6 +396,7 @@ export default {
     "archived.pill": "已封存",
     "archived.empty": "這個頻道沒有訊息。",
     "live.lost": "即時更新斷線了，正在重新連線。這段時間約每 15 秒更新一次。",
+    "stale.note": "讀不到最新內容，畫面上的可能是舊的。會自動再試。",
     "latest": "回到最新訊息",
     "attach": "附加檔案",
     "attach.title": "附加檔案，也可以直接貼上或拖曳進來（圖片最多 10 MB，影片 50 MB，PDF 和其他檔案 25 MB）",

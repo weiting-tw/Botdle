@@ -32,7 +32,7 @@ let slow = () => 0, failing = false;
 function from(t) {
   const test = []; let down = false, ch = null, most = Infinity;
   const q = { then: async (ok, no) => {
-    const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), fail = failing;
+    const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), fail = typeof failing === "function" ? failing(t) : failing;
     const ms = slow(t, ch); if (ms) await wait(ms);
     return Promise.resolve(fail ? { data: null, error: new Error("Failed to fetch") } : { data: (down ? rows.reverse() : rows).slice(0, most), error: null }).then(ok, no);
   } };
@@ -74,6 +74,7 @@ const turns = () => moves.filter((m) => m.node === box), marks = () => moves.fil
 
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(300); subs.at(-1).status("SUBSCRIBED"); await wait(400);
+check("it listens once from the start", subs.length === 1, subs.length);
 check("the page starts without the movement of a change of channel", on() === "g1,g2" && !turns().length, on());
 
 // --- opened for the first time
@@ -170,7 +171,11 @@ w.document.dispatchEvent(new w.Event("wheel")); top = 1500; loads();
 check("but who scrolls on is not taken back", top === 1500, top); tall = 5000;
 await follow("near"); click("many");
 check("the open channel pressed again: at its newest, nothing marked", top === 4500 && !box.querySelector(".found") && !S.found, `${top} ${S.found}`); await wait(300); await settle();
+w.HTMLElement.prototype.scrollIntoView = function () { if (this.parentNode === box) { top = 4500; setTimeout(() => box.dispatchEvent(new Event("scroll"))); } }; // one of the last: the page is at its end then, and told of it a moment later
+await follow("near"); const end = top; loads();
+check("a quote leads to one of the last messages: a picture below it doesn't take the page down", end === 4500 && top === 4500, `${end} ${top}`); tall = 5000;
 w.HTMLElement.prototype.scrollIntoView = () => {};
+w.document.dispatchEvent(new w.Event("wheel"));
 
 // --- what waits for a bot counts for all channels
 T.delivery_events = [{ id: "e1", message_id: "g1", connector_id: "k1", state: "dispatched", attempt: 1, workspace_id: WS }]; S.refreshedAt = 0; tick(); await wait(400);
@@ -178,8 +183,29 @@ slow = () => 100; click("general"); check("a change of channel leaves it as it i
 
 // --- the open channel is deleted
 click("few"); await settle(); scroll(1000);
-T.channels = T.channels.filter((c) => c.name !== "few"); S.refreshedAt = 0; tick(); await wait(500);
+T.channels = T.channels.filter((c) => c.name !== "few"); subs.length = 0; S.refreshedAt = 0; tick(); await wait(500);
 check("the first one opens instead, at its newest", $("channel-title").textContent === "# general" && top === 4500, `${$("channel-title").textContent} ${top}`);
+check("and is listened to", subs.length === 1 && subs[0].name.startsWith("botdle-ch1-") && S.realtime === subs[0], subs.map((c) => c.name.slice(0, 11)).join()); await settle();
+
+// --- deleted while it is being opened
+const gone = (id, name) => { T.channels.push({ id, name, workspace_id: WS, hop_limit: 10 }); S.refreshedAt = 0; tick(); return wait(400); };
+await gone("ch8", "brief"); subs.length = 0; slow = (_t, ch) => ch === "ch8" ? 300 : 0;
+click("brief"); await wait(20); T.channels = T.channels.filter((c) => c.name !== "brief"); S.refreshedAt = 0; tick(); await wait(700); slow = () => 0;
+check("deleted while it is being opened: the other one is listened to, once", $("channel-title").textContent === "# general" && subs.length === 1 && subs[0].name.startsWith("botdle-ch1-"), subs.map((c) => c.name.slice(0, 11)).join()); await settle();
+await gone("ch9", "short"); click("short"); await wait(200); await settle();
+T.channels = T.channels.filter((c) => c.name !== "short"); failing = (t) => t === "messages"; S.refreshedAt = 0; tick(); await wait(400);
+check("the one that opens instead can't be read: that is said as well", $("channel-title").textContent === "# general" && on().startsWith("g1") && !$("stale-note").hidden, on());
+failing = false; S.refreshedAt = 0; tick(); await wait(400); check("until it was", $("stale-note").hidden); await settle();
+
+// --- back in one that was open before, and it can't be read again
+click("ops"); await wait(200); await settle();
+check("nothing is said while reading works", $("stale-note").hidden);
+failing = true; click("general"); await wait(100);
+check("what is shown may be old: it says so, and stays there", on().startsWith("g1") && !$("stale-note").hidden && $("stale-note").textContent.includes("可能是舊的"), on());
+S.refreshedAt = 0; tick(); await wait(400); check("also when the next try fails", !$("stale-note").hidden);
+failing = false; S.refreshedAt = 0; tick(); await wait(500); check("until it was read", $("stale-note").hidden); await settle();
+failing = true; click("ops"); await wait(100); failing = false; const said = !$("stale-note").hidden; click("general"); await wait(200);
+check("it is about the open channel only", said && $("stale-note").hidden); await settle();
 
 // --- I write while a channel is read for the first time
 T.channels.push({ id: "ch7", name: "fresh", workspace_id: WS, hop_limit: 10 }); T.messages.push(msg("w1", "ch7", 3, { sender_kind: "human", sender_user_id: U, sender_agent_id: null, idempotency_key: "k9", body: "only once" })); S.refreshedAt = 0; tick(); await wait(400);

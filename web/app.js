@@ -42,6 +42,7 @@ const S = {
   quoted: new Map(), // messages that shown ones answer and that are not loaded themselves; null: asked for and not there
   at: null, // reading around this time instead of the latest messages
   shown: null, // the channel these messages are of; not the open one while its first read runs
+  stale: false, // the open channel could not be read since it was opened: what is shown may be old
   filling: false, // the messages are here, how far they are and their emoji not yet
   found: null, // the message a quote or a search hit led to, marked until it was seen
   reactions: null, // emoji on the shown messages; null: the database doesn't have them yet
@@ -3145,7 +3146,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("live-note").hidden = !liveLost(); $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3203,8 +3204,11 @@ async function loadWorkspace() {
   const before = S.channelId, gone = before && !channelById();
   if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
   if (!before || gone) S.channelId = homeChannel()?.id ?? null;
-  if (gone) { takeChannel(); renderMessages.first = true; }
-  if (gone) subscribe(); // the live connection was for the one that is gone
+  if (gone) {
+    openChannel.turn = (openChannel.turn ?? 0) + 1; // one that is still being opened doesn't count anymore
+    takeChannel(); renderMessages.first = true;
+    if (S.realtime) subscribe(); // the live connection was for the one that is gone; signing in, openChannel() does it
+  }
   bringBack(); // the open one may be another now
 }
 // The latest 100 messages, or the 50 up to `at` and the 50 after it. With fewer
@@ -3256,9 +3260,12 @@ function keepChannel() {
 // Another channel is the open one now: what is known of it, and nothing of the one before.
 function takeChannel() {
   const had = S.at ? null : kept.get(S.channelId);
-  Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false });
+  Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false, stale: false });
+  takeChannel.turn = readChannel.turn ?? 0;
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
+// A read failed. If the open channel was not read since it was opened, what is shown may be old.
+function readFailed() { S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
 let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
   loads++;
@@ -3306,7 +3313,7 @@ async function readChannel() {
   if (gone()) return;
   noteArrivals(ch, at, messages, began, up);
   readChannel.done = turn;
-  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false });
+  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false, stale: false });
   // One that was sent before this read and is not in it was deleted again.
   S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
   emptyOutbox();
@@ -3516,7 +3523,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -3545,6 +3552,7 @@ async function readNow() {
     ensureUrls();
   } catch (e) {
     console.error(e);
+    readFailed();
     S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
   }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
@@ -3676,7 +3684,7 @@ async function openChannel(id, at = null) {
   if (other) { slideTo(was); if (S.shown) comeIn(); }
   if (S.shown && !at) { toBottom(); ensureUrls(); }
   try { await loadChannel(); } catch (e) {
-    if (turn === openChannel.turn) { S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
+    if (turn === openChannel.turn) { readFailed(); S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
     throw e;
   }
   if (turn !== openChannel.turn) return;
@@ -4954,7 +4962,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu();
-  kept.clear(); Object.assign(S, NOTHING(), { shown: null, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
+  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
@@ -5199,8 +5207,9 @@ let stick = true, size = null;
 // is here moves the end away; only going up leaves it.
 let atEnd = true, endTop = 0;
 const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
-  if (atEnd) toBottom();
-  else if (held) $("messages").querySelector(".found")?.scrollIntoView({ block: "center" });
+  const li = held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
+  if (li) li.scrollIntoView({ block: "center" });
+  else if (atEnd) toBottom();
 });
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled() {

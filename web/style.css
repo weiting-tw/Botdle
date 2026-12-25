@@ -363,7 +363,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #plan-note { flex: none; padding: 8px 20px; font-size: 14px; background: var(--warn-soft); }
 #plan-body fieldset { margin: 16px 0; } #plan-body fieldset .help { margin: 6px 0 10px; }
 #plan-body .plan { padding: 12px 0; border-top: 1px solid var(--line); }
-#live-note { flex: none; padding: 8px 20px; font-size: 13px; color: var(--warn); background: var(--warn-soft); }
+#live-note, #stale-note { flex: none; padding: 8px 20px; font-size: 13px; color: var(--warn); background: var(--warn-soft); }
 #old-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; padding: 0 20px; font-size: 14px; color: var(--muted); background: var(--mist); }
 /* A new version: a card of the system, nothing like a message. The rows are a little further apart than the buttons, for fingers. */
 #update-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 8px; margin: 8px 12px; padding: 12px 16px; border-radius: var(--r); background: var(--banner-bg); color: var(--banner-text); box-shadow: var(--shadow-md); }
