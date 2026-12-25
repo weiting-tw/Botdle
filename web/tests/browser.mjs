@@ -475,6 +475,9 @@ await part("sound and faces", {}, async (b) => {
   const bot = (name) => $("#bots li.bot").filter({ hasText: name }), own = (name) => bot(name).locator(".face.own img");
   check("faces: a bot's own picture comes from Storage", await until(() => own("Scout").count()) && await loaded(own("Scout")) === 256 && (await own("Scout").getAttribute("src")).startsWith("blob:"));
   await bot("Coder").click();
+  // Only a browser lays it out: the buttons once had no height at all here.
+  const acts = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = [...document.querySelectorAll("#bot-body .hero-acts button")].map((x) => x.getBoundingClientRect()), g = r("#bot-body .hero-acts"), f = r("#bot-face .face"), t = r("#bot-title"); return { high: Math.min(g.height, ...b.map((x) => x.height)), row: new Set(b.map((x) => x.top)).size, n: b.length, beside: t.left > f.right && t.top >= f.top - 4 && t.bottom < f.bottom }; });
+  check("faces: a bot's window has its buttons in one row, 44px high, and its name beside its face", acts.high >= 44 && acts.row === 1 && acts.n === 3 && acts.beside, acts);
   await $("#bot-body .dress-open").click();
   const face = () => $(".dress-stage svg").innerHTML(), was = await face();
   await $(".dress-any").click();

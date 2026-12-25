@@ -231,10 +231,10 @@ function health(c) {
   // A bot that checks every few minutes is not late between two checks. The
   // measured gap also holds the last outage, so it counts for 10 minutes at most.
   const every = Math.min(c.observed_poll_interval_seconds ?? 0, 600);
-  if (c.status === "offline" || age > Math.max(300, every * 3)) return { label: t("health.offline"), cls: "bad", online: false, offline: true };
+  if (c.status === "offline" || age > Math.max(300, every * 3)) return { label: t("health.offline"), cls: "off", online: false, offline: true };
   if (age > Math.max(90, every * 2)) return { label: t("health.slow"), cls: "warn", online: true };
   if (c.self_status === "model_auth_failed") return { label: t("health.auth"), cls: "bad", online: true, authFailed: true };
-  if (c.self_status === "busy") return { label: t("health.busy"), cls: "warn", online: true };
+  if (c.self_status === "busy") return { label: t("health.busy"), cls: "warn", online: true, busy: true };
   return { label: t("health.online"), cls: "ok", online: true };
 }
 const everyText = (secs) => howLong(secs, "every.");
@@ -411,12 +411,18 @@ function faceColor(handle) {
 // one to show, or else its built-in face.
 const lookOf = (a, handle = a?.handle) => readFace(a?.face) ?? looks(handle, a?.created_at);
 function face(handle, h, a = S.agents.find((x) => x.handle === handle)) {
-  const asleep = h && !h.online ? " asleep" : "", own = ownIcon(handle);
-  if (own) return el("span", { class: `face own${asleep}`, "data-bot": handle, "aria-hidden": "true" }, el("img", { src: own, alt: "", draggable: "false" }), h ? el("span", { class: `dot ${h.cls}` }) : null);
-  const f = drawFace(handle, faceColor(handle), { cls: asleep, look: lookOf(a, handle) });
-  if (h) f.append(el("span", { class: `dot ${h.cls}` }));
+  const asleep = h && !h.online, state = asleep ? " asleep" : h?.busy ? " busy" : "", own = ownIcon(handle);
+  const f = own ? el("span", { class: `face own${state}`, "data-bot": handle, "aria-hidden": "true" }, el("img", { src: own, alt: "", draggable: "false" }))
+    : drawFace(handle, faceColor(handle), { cls: state, look: lookOf(a, handle) });
+  if (h) f.append(statusDot(h));
+  if (asleep) f.append(el("span", { class: "zzz" }, el("span"), el("span"), el("span"))); // the letters come from style.css: a row's text stays as it is
+  // The page is drawn again every few seconds: the animations go on where they were.
+  // Not in a message row (h.still), which is kept only while it stays the same.
+  if (state && !h.still) f.style.setProperty("--zz", `${-(Date.now() % 3000)}ms`);
   return f;
 }
+// Busy: a wider dot with three small ones in it, so the shape tells it too.
+const statusDot = (h) => el("span", { class: `dot ${h.cls}` }, h.busy ? [el("span"), el("span"), el("span")] : null);
 // ---- people's own pictures for their bots ----
 // agents.icon is the path, or null when the built-in face is to be shown: no
 // picture, or a plan without them. A path is never used for another picture, so
@@ -458,14 +464,26 @@ function toggleFold(id) {
   try { if (foldedLists.size) localStorage.setItem(FOLDED, [...foldedLists].join(" ")); else localStorage.removeItem(FOLDED); } catch { /* kept until the page closes */ }
   if (id === "channels") renderChannels(); else renderBots();
 }
+// The channel just made here: its row slides in, and its empty conversation
+// greets once. Pages are redrawn meanwhile, so both go by the clock.
+const ROW_IN = 1100, GREET = 700;
+let created = null; // { id, at, shown: scrolled to, greeted: when its empty view was first drawn }
 function renderChannels() {
   const ul = $("channels"); ul.replaceChildren();
   const folded = showFold("channels", S.channels.length);
   for (const c of S.channels) {
     const on = c.id === S.channelId;
     if (folded && !on) continue; // where you are stays in sight
-    ul.append(el("li", { class: on ? "active" : "", onclick: () => { closeMenu(); openChannel(c.id); } },
-      el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name))));
+    const li = el("li", { class: on ? "active" : "", onclick: () => { closeMenu(); openChannel(c.id); } },
+      el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name)));
+    ul.append(li);
+    if (c.id !== created?.id || Date.now() - created.at >= ROW_IN) continue;
+    li.classList.add("arriving");
+    li.style.setProperty("--in", `${created.at - Date.now()}ms`);
+    if (created.shown) continue;
+    created.shown = true; // once: a long list is brought to the new row
+    const box = $("side-scroll"), row = li.getBoundingClientRect(), view = box.getBoundingClientRect();
+    if (row.top < view.top || row.top + 48 > view.bottom) box.scrollTop += row.top - view.top - view.height / 2;
   }
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "command"));
@@ -486,14 +504,14 @@ function renderBots() {
   const ul = $("bots"); ul.replaceChildren();
   // A bot that stopped working is still noticed, also one that hasn't come by for
   // long. A revoked one was stopped on purpose.
-  const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.overdue); };
+  const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.offline || h.overdue); };
   const folded = showFold("bots", S.agents.length, S.agents.filter(stopped).length);
   if (!folded && !S.agents.length) ul.append(el("li", { class: "side-note" }, t("side.nobots")));
   for (const a of folded ? [] : S.agents) {
     const main = liveConnector(a.id), h = botHealth(a);
     const update = botUpdate(a)?.[1].todo;
     const pending = main ? waitingFor(main) : 0;
-    ul.append(el("li", { class: "bot", onclick: () => openBot(a.id) },
+    ul.append(el("li", { class: h.online ? "bot" : "bot off", onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
           el("span", { class: "bot-head" }, el("b", {}, a.display_name),
@@ -607,7 +625,7 @@ async function loadPlan() {
   try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
   if (S.session?.user.id === id) { S.plan = plan; renderPlan(); renderPlanSheet(); }
 }
-function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); fromTop("bot-body"); loadGuard(); loadSeats(id); sayHi("bot-body"); }
+function openBot(id) { S.botId = id; $("bot-body").replaceChildren(); renderBotSheet(); openSheet("bot-sheet"); fromTop("bot-body"); loadGuard(); loadSeats(id); sayHi("bot-sheet"); }
 // The browser keeps how far a closed window was scrolled, emptied or not. Only
 // once it is shown again can that be undone.
 function fromTop(id) { $(id).scrollTop = 0; }
@@ -636,20 +654,21 @@ function renderBotSheet() {
   }
   // The hub decides whose bot it is; this is only who gets a field to type in.
   const mine = a.created_by === S.session.user.id || (owner && !a.created_by);
-  const box = [el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
-    el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null, planPill(a)),
-    el("div", {}, el("b", {}, `@${a.handle}`)),
-    bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null),
-    mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts" }, el("button", { type: "button", class: "small-btn rename", onclick: () => renameBot(a) }, t("rename")),
+  // The face and who it is stay in the title row, which does not scroll.
+  $("bot-face").replaceChildren(face(a.handle, h));
+  $("bot-state").replaceChildren(...[el("span", { class: `pill ${h.cls}` }, h.label), el("b", {}, `@${a.handle}`),
+    a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null, planPill(a)].filter(Boolean));
+  const box = [mine || owner || person(S.session.user.id)?.role === "admin" ? el("div", { class: "hero-acts" }, el("button", { type: "button", class: "rename", onclick: () => renameBot(a) }, t("rename")),
       // Its own picture covers the built-in face: another one of those would not be seen.
-      a.icon ? null : el("button", { type: "button", class: "small-btn dress-open", onclick: () => dressBot(a) }, t("face.change")),
-      iconPlan() ? el("button", { type: "button", class: "small-btn change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null)];
+      a.icon ? null : el("button", { type: "button", class: "dress-open", onclick: () => dressBot(a) }, t("face.change")),
+      iconPlan() ? el("button", { type: "button", class: "change-icon", "aria-haspopup": "dialog", onclick: () => openIcon(a) }, t("icon.change")) : null) : null,
+    bits.length ? el("div", { class: "muted small" }, bits.join(" · ")) : null].filter(Boolean);
   if (a.plan_pause) box.push(el("div", { class: "fix" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
     a.plan_pause === "rate" && !onlyMember() ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
     a.plan_pause === "choice" && botOwner(a) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(revokedCount ? "fix.revoked" : "fix.none"), cmd: null };
-  if (fix) box.push(el("div", { class: "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null,
-    neverCame(a) ? el("div", {}, el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete"))) : null));
+  // Yellow is for what needs someone now; the rest only says how things are.
+  if (fix) box.push(el("div", { class: main && health(main).authFailed ? "fix" : "fix quiet" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
   const stale = botUpdate(a);
   if (stale) box.push(updateBox(a, ...stale, (mine || owner || person(S.session.user.id)?.role === "admin")
     && (a.audience !== "owner" || botOwner(a) === S.session.user.id))); // it would not hear them ask
@@ -669,17 +688,16 @@ function renderBotSheet() {
     if (live.some(isProgram)) manage.append(el("p", { class: "help" }, t("bot.revoke.keep")));
     manage.append(el("p", { class: "help" }, t("bot.revoke.help")));
     if (revokedCount) manage.append(el("p", { class: "help" }, t("bot.revoke.past", { n: revokedCount })));
-  } else { // revoked or never connected: it can be deleted
-    manage.append(el("div", { class: "conn" },
-      el("span", { class: "muted small" }, t(revokedCount ? "bot.revoked.all" : "bot.never")),
-      revokedCount ? el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete")) : null), // else it is at the top
-    el("p", { class: "help" }, t("bot.delete.help")));
   }
+  // Revoked or never connected: it can be deleted, at the very bottom.
+  const last = live.length ? manage : el("div", { class: "section danger-zone" }, el("h3", {}, t("bot.danger")),
+    el("p", { class: "help" }, t("bot.delete.help")),
+    el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete")));
   // The keyboard stays in the update box, though all of it is drawn anew. What
   // it was on may be gone, such as the button once the bot has been asked.
   const stops = () => [...$("bot-body").querySelectorAll(".fix.update :is(button, summary, a, [tabindex])")];
   const at = stops().indexOf(document.activeElement), kind = document.activeElement?.dataset.upd;
-  $("bot-body").replaceChildren(...box, ...(onlyMember() ? [] : [manage])); // the hub takes these from an owner or admin only
+  $("bot-body").replaceChildren(...box, ...(onlyMember() ? [] : [last])); // the hub takes these from an owner or admin only
   if (at < 0) return;
   const now = stops(), to = (k) => now.find((n) => n.dataset.upd === k);
   // preventScroll: a redraw must not pull the sheet back to this box.
@@ -705,7 +723,7 @@ function renameBot(a) {
     } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
     save.disabled = false;
   });
-  $("bot-body").querySelector(".bot-hero").after(form);
+  $("bot-body").prepend(form);
   inp.focus(); inp.select?.();
 }
 // ---- a picture of one's own for a bot ----
@@ -2065,6 +2083,17 @@ function emptyView() {
     button(t("empty.nobots.button"), () => openSheet("channel-sheet")));
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.first")), el("p", {}, t("empty.first.help")), button(t("add.title"), openAdd));
 }
+// Its face breathes. In a channel just made it also comes in, once.
+function welcome(li) {
+  li.style.setProperty("--breath", `${-(Date.now() % 4200)}ms`);
+  if (created?.id !== S.channelId || follow.channel !== S.channelId) return li; // not read yet
+  created.greeted ??= Date.now();
+  if (Date.now() - created.greeted < GREET) {
+    li.classList.add("fresh");
+    li.style.setProperty("--in", `${created.greeted - Date.now()}ms`);
+  }
+  return li;
+}
 // Beside the name, which opens the same: the keyboard only stops at the name.
 function faceButton(a) {
   const b = pressBot(a, "face-btn", face(a.handle));
@@ -2257,7 +2286,7 @@ function renderMessages() {
   const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
   // Only bots coming and going so far: still say how to start.
   const all = S.at ? S.messages : [...S.messages, ...S.outbox.filter((o) => o.channel_id === S.channelId).map(outMessage)];
-  const empty = all.every((m) => m.sender_kind === "system") ? emptyView() : null;
+  const empty = all.every((m) => m.sender_kind === "system") ? welcome(emptyView()) : null;
   let last = null, above = null; // above: the last message that is no notice
   for (const m of all) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
@@ -2275,7 +2304,7 @@ function renderMessages() {
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
     const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
-      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false })),
+      me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
@@ -3650,6 +3679,7 @@ async function newChannel(e) {
     }
     await loadWorkspace();
     closeSheet("new-sheet"); closeMenu();
+    created = { id: c.id, at: Date.now() };
     await openChannel(c.id);
     toast(missed ? t("new.done.nobots", { channel: c.name, why: friendly(missed) }) : t("new.done", { channel: c.name }));
   } catch (err) { msg.textContent = t("new.failed", { why: friendly(err) }); }
@@ -3848,7 +3878,11 @@ function renderConnectStatus() {
   addStep(conn ? 3 : 2);
   $("connect-again").classList.toggle("primary", !!expired);
   if (conn && !h.notStarted) c.online = true;
-  if (same) { const dot = box.querySelector(".dot"); if (dot && conn) dot.className = `dot ${h.cls}`; return; }
+  if (same) {
+    const dot = box.querySelector(".dot");
+    if (dot && conn) { dot.className = `dot ${h.cls}`; dot.replaceChildren(...statusDot(h).childNodes); dot.parentNode.classList.toggle("busy", !!h.busy); }
+    return;
+  }
   box.className = "status-box"; box.style.minHeight = "";
   if (!conn) {
     box.classList.add(expired ? "bad" : "wait");

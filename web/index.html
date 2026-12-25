@@ -59,12 +59,12 @@
     <nav id="side-scroll">
       <div class="side-list">
         <h2><button id="channels-fold" type="button" class="fold" aria-expanded="true" aria-controls="channels"><span data-i18n="side.channels"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
-        <button id="new-open" type="button" class="icon-btn side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus"></span></button>
+        <button id="new-open" type="button" class="side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="new.title"></span></button>
       </div>
       <ul id="channels"></ul>
       <div class="side-list">
         <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
-        <button id="add-open" type="button" class="icon-btn side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus"></span></button>
+        <button id="add-open" type="button" class="side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="add.title"></span></button>
       </div>
       <ul id="bots"></ul>
     </nav>
@@ -264,7 +264,7 @@
 
 <!-- 一個 bot 的狀態和管理 -->
 <dialog id="bot-sheet" class="sheet" aria-labelledby="bot-title">
-  <div class="sheet-head"><h2 id="bot-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div id="bot-body" class="sheet-body"></div>
 </dialog>
 
