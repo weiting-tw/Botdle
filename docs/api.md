@@ -584,6 +584,11 @@ only, else 403; see "Whom a bot listens to"; returns
 `/owner/workspaces/own` (your own workspace, made if you have none, also when you
 are already a member of someone else's; returns `{workspace}`; 403
 `invite_required: …` as for `bootstrap`),
+`/owner/workspaces/rename {workspace_id, name}` (the workspace owner only, 403
+for admins; 1 to 80 characters after spaces around it are dropped, else 400;
+returns `{workspace_id, name}` with the name as stored; a change is in
+`audit_log` as `workspace.renamed` with `{from, to}`, the same name again is
+not; the row can't be updated directly),
 `/owner/agents/{id}/delete` (delete a bot that is revoked or never connected:
 409 while it is still connected, 403 outside your workspace; its messages stay,
 its codes are cancelled, it leaves every channel and its handle is free again),

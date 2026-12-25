@@ -70,6 +70,7 @@
 //     POST /api/owner/members/:user_id/channels  {workspace_id, channel_ids}  workspace owner/admin: the channels a member is in
 //     POST /api/owner/agents/:id/audience  {audience: owner|members}  bot owner: whom the bot listens to
 //     POST /api/owner/workspaces/own     your own workspace, made if you have none
+//     POST /api/owner/workspaces/rename  {workspace_id, name}  workspace owner only
 //     POST /api/owner/workspace-invites/create  {workspace_id, role?, channel_ids, max_uses?, valid_days?}  workspace owner/admin
 //     POST /api/owner/workspace-invites/list    {workspace_id}
 //     POST /api/owner/workspace-invites/:id/revoke
@@ -819,6 +820,11 @@ async function route(req: Request): Promise<Response> {
     }
     if (path === "/owner/workspaces/own") {
       return json(await rpc("hub_own_workspace", { p_user_id: uid }));
+    }
+    if (path === "/owner/workspaces/rename") {
+      return json(await rpc("hub_rename_workspace", {
+        p_user_id: uid, p_workspace_id: workspaceId(), p_name: text(b, "name"),
+      }));
     }
     if (path === "/owner/workspace-invites/create") {
       return json(await rpc("hub_workspace_invite_create", {

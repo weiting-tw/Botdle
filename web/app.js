@@ -3222,7 +3222,7 @@ function renderConnectChannels() {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3244,6 +3244,7 @@ function setConnectors(connectors) {
     newcomers.set(c.agent_id, { first: !before.some((x) => x.agent_id === c.agent_id), party });
   }
 }
+const readWsName = async (ws) => must(await sb.from("workspaces").select("name").eq("id", ws))[0]?.name;
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
 // Removed from here meanwhile: the page opens again, in the usual workspace.
 function stillIn(people) {
@@ -3258,8 +3259,8 @@ async function loadAgents(ws) {
   return must(r.error?.code === "42703" ? await read("*") : r);
 }
 async function loadWorkspace() {
-  const ws = S.workspace.id;
-  const [channels, agents, people, connectors, manages] = await Promise.all([
+  const ws = S.workspace.id, called = S.workspace.name;
+  const [channels, agents, people, connectors, manages, name] = await Promise.all([
     sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
     loadAgents(ws),
@@ -3270,12 +3271,16 @@ async function loadWorkspace() {
     // Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
     // Without them only the buttons to archive and restore are missing.
     sb.from("channel_members").select("channel_id").eq("workspace_id", ws).eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; }),
+    // For a rename that no live event told of. Unread, the one the page has stays.
+    readWsName(ws).catch((e) => { console.error(e); }),
   ]);
   stillIn(people);
   setChannels(channels);
   Object.assign(S, { people, manages: new Set(manages.map((m) => m.channel_id)),
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
+  // A name that came while this was read, live or saved here, is the newer one.
+  if (name && S.workspace.name === called) setWsName(name);
   // One that was archived meanwhile stays open, to read.
   const before = S.channelId, gone = before && !channelById();
   if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
@@ -3435,7 +3440,7 @@ async function mayDecide() {
 // the workspace's owner and admins only, and lets nobody change them.
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
-  members: ["workspace_invite.created", "workspace_invite.revoked", "member.joined", "member.channels_changed", "member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  members: ["workspace_invite.created", "workspace_invite.revoked", "member.joined", "member.channels_changed", "member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped", "workspace.renamed"],
   bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.audience_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
@@ -3469,6 +3474,7 @@ const auditAsked = (x) => ({ by: x.requested_by_agent_id ? botName(x.requested_b
 // reason) is not repeated here: it is in the entry itself, one press further.
 const AUDIT_SAYS = {
   "workspace.bootstrapped": () => ["audit.is.created"],
+  "workspace.renamed": (e, x) => ["audit.is.renamed.ws", { from: x.from, to: x.to }],
   "workspace_invite.created": (e, x) => ["audit.is.link", { role: auditRole(x.role) }],
   "workspace_invite.revoked": (e, x) => x.reason === "creator_changed" ? ["audit.is.link.gone", { by: x.created_by ? auditPerson(x.created_by) : t("audit.noaccount") }] : ["audit.is.link.off"],
   "member.joined": (e, x) => ["audit.is.entered", { by: x.invited_by ? auditPerson(x.invited_by) : t("audit.noaccount") }],
@@ -3723,6 +3729,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, logChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, deliveryChanged);
   sub.on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "workspaces", filter: `id=eq.${ws}` }, ({ new: row }) => { if (row?.name) setWsName(row.name); })
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     // Deletes don't pass a filter; the timed read in tick() finds those.
     .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
@@ -4509,7 +4516,7 @@ async function pairLookup(e) {
     const info = await hub("/owner/pair/lookup", { user_code: code });
     S.pending = { code, info };
     const caps = info.capabilities || [];
-    say($("pair-info"), () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
+    say($("pair-info"), S.pairSays = () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
       ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["version", info.connector_version || "?"], ["until", fmtTime(info.expires_at)]]
       .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
     $("pair-handle").value = slug(info.requested_name);
@@ -4775,9 +4782,32 @@ async function goToWorkspace(id, said) {
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
 const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
-function openWs() { closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
+// The name in the side bar and in the account sheet. Only the owner is told it can be changed, here and there.
+function renderWsName() {
+  const owner = isOwner(), put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  put("ws-name", S.workspace.name); put("me-ws-name", S.workspace.name);
+  $("ws-name").title = t(owner ? "ws.rename" : "ws.title");
+  $("me-ws").hidden = !owner;
+}
+// Its name, wherever the page shows it. Someone else's rename must not cost what is being typed, or move the focus:
+// so the open sheet is changed in place, not drawn again.
+function setWsName(name) {
+  const was = S.workspace.name;
+  if (name === was) return;
+  S.workspace.name = name;
+  const mine = S.ws?.mine.find((w) => w.id === S.workspace.id);
+  if (mine) mine.name = name;
+  const line = $("ws-mine")?.querySelector(".pill")?.closest(".member"), inp = $("ws-rename");
+  if (line) { line.querySelector("b").textContent = name; line.querySelector(".person").textContent = first(name); }
+  if (inp) { if (inp.value === was) inp.value = name; inp.defaultValue = name; } // one that was typed in keeps its text
+  if (!$("pair-review").hidden && S.pairSays) say($("pair-info"), S.pairSays);
+  renderWsName();
+}
+let toRename = false; // the sheet was opened to change the name: the field gets the focus when it is there
+function renameHere() { openWs(); toRename = true; }
+function openWs() { toRename = false; closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
 async function loadWs() {
-  const ws = S.workspace.id;
+  const ws = S.workspace.id, called = S.workspace.name;
   try {
     const [mine, people, names, links, inChannels] = await Promise.all([
       sb.from("workspaces").select("id,name,owner_id").order("created_at").then(must),
@@ -4789,7 +4819,10 @@ async function loadWs() {
     stillIn(people); S.people = people;
     if (!$("ws-sheet").open) return;
     S.ws = { mine, names, links, inChannels };
+    const here = mine.find((w) => w.id === ws);
+    if (here && S.workspace.name === called) setWsName(here.name); else if (here) here.name = S.workspace.name; // as in loadWorkspace()
     renderWs();
+    if (toRename) { toRename = false; $("ws-rename")?.focus(); $("ws-rename")?.select(); }
   } catch (err) { if ($("ws-sheet").open) $("ws-body").replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
 }
 const nameOf = (id) => id === S.session.user.id ? personName(id) : person(id)?.display_name ?? S.ws.names.find((x) => x.user_id === id)?.name ?? t("member");
@@ -4800,19 +4833,20 @@ const channelPicks = (who, channels, on, change) => el("div", { class: "picks" }
   if (change) inp.addEventListener("change", () => change(inp));
   return el("label", {}, inp, el("span", {}, `# ${c.name}${c.archived_at ? ` · ${t("archived.pill")}` : ""}`));
 }));
+const first = (text) => [...text][0]?.toUpperCase() ?? "";
 const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
 function renderWs() {
   const me = S.session.user.id, open = $("ws-body").querySelector("details[open]")?.dataset.user;
   const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
-  const first = (text) => [...text][0]?.toUpperCase() ?? "";
   const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
     : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
   if (!S.ws.mine.some((w) => w.owner_id === me)) mine.push(el("button", { type: "button", class: "link-btn", onclick: ownWorkspace }, t("ws.own")));
   const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
   const said = document.activeElement?.id;
+  const old = $("ws-rename"), typed = old && old.value !== old.defaultValue ? old.value : null, at = old && [old.selectionStart, old.selectionEnd];
   const value = (n) => n.type === "checkbox" ? "checked" : "value", half = [...$("link-form")?.querySelectorAll("input, select") ?? []].map((n) => [n.id, n[value(n)]]);
   $("ws-body").replaceChildren(
-    ...(mayInvite() ? [renameWs()] : []),
+    ...(isOwner() ? [renameWs()] : []),
     el("div", { class: "section", id: "ws-people" }, el("h3", {}, t("people.title")), others.map((p) => {
       const name = nameOf(p.user_id), line = row(first(name), name, roleName(p.role));
       const acts = memberActs(p, name);
@@ -4821,20 +4855,25 @@ function renderWs() {
     ...(mayInvite() ? [linkSection()] : []),
     el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
   for (const [id, was] of half) { const n = $(id); if (n) n[value(n)] = was; } // a link that is being filled in stays as it is
+  if (typed !== null && $("ws-rename")) $("ws-rename").value = typed; // and so does a new name
   $("link-role")?.onchange();
   if (said) $(said)?.focus();
+  if (said === "ws-rename") $(said)?.setSelectionRange(...at);
 }
 function renameWs() {
   const inp = el("input", { id: "ws-rename", required: true, maxlength: 80, autocomplete: "off", value: S.workspace.name });
   const form = el("form", { class: "field-row" }, el("label", { class: "field" }, el("span", {}, t("ws.name")), inp), el("button", {}, t("brief.save")));
+  inp.addEventListener("input", () => inp.setCustomValidity(""));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const name = inp.value.trim();
-    if (!name || name === S.workspace.name) return;
+    const sent = inp.value, name = sent.trim();
+    if (!name) { inp.setCustomValidity(t("ws.name.blank")); inp.reportValidity(); return; }
+    if (name === S.workspace.name) return;
     try {
-      must(await sb.from("workspaces").update({ name }).eq("id", S.workspace.id));
-      S.workspace.name = $("ws-name").textContent = name;
-      toast(t("ws.renamed", { name })); loadWs();
+      const saved = (await hub("/owner/workspaces/rename", { workspace_id: S.workspace.id, name })).name;
+      if (inp.value === sent) inp.value = saved; // as it is stored, cleaned; not over what was typed since
+      setWsName(saved);
+      toast(t("ws.renamed", { name: saved })); loadWs();
     } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
   });
   return form;
@@ -5315,6 +5354,8 @@ $("channel-gear").addEventListener("click", async () => {
 });
 $("audit-open").addEventListener("click", openAudit);
 $("ws-open").addEventListener("click", openWs);
+$("ws-name").addEventListener("click", renameHere); // only the owner has a field there to focus
+$("me-ws-rename").addEventListener("click", () => { closeSheet("me-sheet"); renameHere(); });
 $("ws-sheet").addEventListener("close", () => { S.ws = null; $("ws-body").replaceChildren(); }); // a link that was made is shown once
 for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => { countAuditFilters(); loadAudit(); });
 // Before the box opens or closes: only a press is the person's own choice.
