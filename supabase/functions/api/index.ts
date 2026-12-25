@@ -39,6 +39,8 @@
 //     POST /api/owner/agents/:id/duty    {duty}  bot owner only: what the bot is there for, in a few words
 //     POST /api/owner/channels/:id/bots/:agent_id/duty  {duty}  workspace owner/admin: the same, for one channel
 //     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
+//     POST /api/owner/channels/:id/archive  {archived: true|false}  who manages the channel: only reading is left in it, or back
+//     POST /api/owner/channels/:id/delete   {name}  who manages the channel: gone for good; name: the channel's, exactly
 //     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
@@ -171,8 +173,11 @@ function sqlError(fn: string, error: { code?: string; message: string }): HttpEr
   return new HttpError(500, "internal_error", "internal error");
 }
 
-async function rpc(fn: string, args: Record<string, unknown>) {
-  const { data, error } = await admin.rpc(fn, args);
+async function rpc(fn: string, args: Record<string, unknown>, session?: string | null) {
+  const call = admin.rpc(fn, args);
+  // Which run of a connector asks. SQL reads it from the request's headers.
+  if (session) call.setHeader("X-Botdle-Session", session);
+  const { data, error } = await call;
   if (error) throw sqlError(fn, error);
   return data;
 }
@@ -448,7 +453,8 @@ async function route(req: Request): Promise<Response> {
       const deadline = Date.now() + wait * 1000;
       let touch = true;
       while (true) {
-        const res = await rpc("hub_poll", { p_token: token, p_cursor: cursor, p_limit: limit, p_touch: touch });
+        const res = await rpc("hub_poll", { p_token: token, p_cursor: cursor, p_limit: limit, p_touch: touch },
+          req.headers.get("x-botdle-session"));
         touch = false;
         if ((res?.events?.length ?? 0) > 0 || Date.now() + 2000 > deadline) {
           await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ev?.message?.reply_to, ...(ev?.recent ?? [])]));
@@ -734,6 +740,14 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_set_channel_brief", {
         p_user_id: uid, p_channel_id: br[1], p_brief: brief, p_version: version ?? null,
       }));
+    }
+    const cd = path.match(/^\/owner\/channels\/([0-9a-f-]{36})\/(archive|delete)$/);
+    if (cd && UUID.test(cd[1])) {
+      if (cd[2] === "delete") {
+        return json(await rpc("hub_delete_channel", { p_user_id: uid, p_channel_id: cd[1], p_name: text(b, "name") }));
+      }
+      if (typeof b.archived !== "boolean") throw new HttpError(400, "bad_request", "archived must be true or false");
+      return json(await rpc("hub_archive_channel", { p_user_id: uid, p_channel_id: cd[1], p_archived: b.archived }));
     }
     const pm = path.match(/^\/owner\/agents\/([0-9a-f-]{36})\/permissions$/);
     if (pm) {

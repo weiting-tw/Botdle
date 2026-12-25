@@ -26,6 +26,7 @@
   <div id="login-card">
     <h1 data-i18n="login.title"></h1>
     <p class="muted"><span class="whole" data-i18n="login.lead1"></span><wbr><span class="whole" data-i18n="login.lead2"></span></p>
+    <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b><span data-i18n="join.signin.help"></span></div>
     <form id="login-form">
       <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
@@ -61,12 +62,14 @@
         <button id="new-open" type="button" class="side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="new.title"></span></button>
       </div>
       <ul id="channels"></ul>
+      <button id="archived-open" type="button" aria-haspopup="dialog" hidden><span class="i i-archive" aria-hidden="true"></span><span></span></button>
       <div class="side-list">
         <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
         <button id="add-open" type="button" class="side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="add.title"></span></button>
       </div>
       <ul id="bots"></ul>
     </nav>
+    <button id="ws-open" type="button" class="side-tool" aria-haspopup="dialog"><span class="i i-people" aria-hidden="true"></span><span data-i18n="ws.title"></span></button>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <button type="button" id="more-fold" class="fold" aria-expanded="false" aria-controls="more"><span data-i18n="side.more"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button>
     <div id="more" hidden>
@@ -119,6 +122,7 @@
         <button class="primary" id="send-btn" aria-disabled="true" data-i18n="send"></button>
       </div>
     </form>
+    <div id="archived-note" role="status" hidden></div>
     <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
   </section>
 
@@ -313,11 +317,45 @@
 <dialog id="channel-sheet" class="sheet" aria-labelledby="channel-sheet-title">
   <div class="sheet-head"><h2 id="channel-sheet-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div id="channel-panel" class="sheet-body">
+    <div id="channel-options"></div>
     <div id="channel-brief"></div>
     <div id="channel-bots"></div>
     <div id="channel-guard"></div>
     <div id="channel-settings"></div>
   </div>
+</dialog>
+
+<!-- 工作區：成員、邀請連結、切換到別的工作區 -->
+<dialog id="ws-sheet" class="sheet" aria-labelledby="ws-title">
+  <div class="sheet-head"><h2 id="ws-title" data-i18n="ws.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div id="ws-body" class="sheet-body"></div>
+</dialog>
+
+<!-- 一個頻道的選單，從左邊那一列打開（app.js 決定位置） -->
+<div id="channel-menu" role="menu" hidden></div>
+
+<!-- 已封存的頻道 -->
+<dialog id="archived-sheet" class="sheet" aria-labelledby="archived-title">
+  <div class="sheet-head"><h2 id="archived-title" data-i18n="archived.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div class="sheet-body">
+    <p class="help" data-i18n="archived.help"></p>
+    <ul id="archived-list"></ul>
+    <p id="archived-none" class="muted" data-i18n="archived.none" hidden></p>
+  </div>
+</dialog>
+
+<!-- 永久刪除頻道：要打出頻道名稱才能按 -->
+<dialog id="delete-sheet" class="sheet small-sheet" aria-labelledby="delete-title" aria-describedby="delete-what">
+  <form id="delete-form" class="sheet-body" novalidate>
+    <h2 id="delete-title"></h2>
+    <p id="delete-what" data-i18n="option.delete.what"></p>
+    <p data-i18n="option.delete.more"></p>
+    <p class="help" data-i18n="option.delete.audit"></p>
+    <label class="field"><span id="delete-label"></span><input id="delete-name" maxlength="81" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+    <p id="delete-msg" class="error" role="alert"></p>
+    <div class="row"><button id="delete-no" type="button" data-i18n="cancel"></button><button id="delete-yes" class="primary danger" disabled></button></div>
+    <button id="delete-instead" type="button" class="link-btn" data-i18n="option.delete.instead"></button>
+  </form>
 </dialog>
 
 <!-- 稽核紀錄：只給工作區的擁有者和管理員看，資料庫也只給他們 -->
@@ -357,7 +395,7 @@
 <dialog id="ask" class="sheet small-sheet" aria-labelledby="ask-title" aria-describedby="ask-text">
   <div class="sheet-body">
     <h2 id="ask-title"></h2>
-    <p id="ask-text"></p>
+    <div id="ask-text"></div>
     <div class="row"><button id="ask-no" type="button" data-i18n="cancel"></button><button id="ask-yes" type="button" class="primary danger"></button></div>
   </div>
 </dialog>

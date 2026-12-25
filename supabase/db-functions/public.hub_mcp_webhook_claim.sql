@@ -26,6 +26,7 @@ begin
       and (s.channel_id is null or s.channel_id = e.channel_id)
     join public.channel_members cm on cm.channel_id = e.channel_id and cm.kind = 'agent' and cm.agent_id = c.agent_id
     where d.attempt < 5
+      and not exists (select 1 from public.channels x where x.id = e.channel_id and x.archived_at is not null)
       and exists (select 1 from public.connector_credentials k
                   where k.connector_id = c.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()))
   ), taken as (
