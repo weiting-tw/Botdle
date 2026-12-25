@@ -20,7 +20,7 @@ type Slot = { path: string; mime: string; size: number };
 // What the database says about one file: its name in R2, and its workspace's key.
 export type Sealed = { object: string; key: string; mime: string; size: number };
 
-const TIMEOUT = 120000;
+const TIMEOUT = 60000;
 
 // Read at each request, so a changed secret counts at once. Null: not all are there.
 function settings() {
@@ -37,7 +37,13 @@ async function r2(method: string, object: string, headers: Record<string, string
     method, url: `${s.root}/${object}`, headers, accessKeyId: s.id, secretAccessKey: s.secret, service: "s3", region: "auto", allHeaders: true,
   }).sign();
   signed.headers.set("Accept-Encoding", "identity"); // not signed, as something on the way may change it
-  return await fetch(signed.url, { method, headers: signed.headers, body: body as BodyInit | undefined, signal: AbortSignal.timeout(TIMEOUT) });
+  // For the answer to begin: how long the file then takes is up to whoever is downloading it.
+  const wait = new AbortController(), timer = setTimeout(() => wait.abort(new Error(`R2 ${method}: no answer`)), TIMEOUT);
+  try {
+    return await fetch(signed.url, { method, headers: signed.headers, body: body as BodyInit | undefined, signal: wait.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function done(r: Response, what: string, also: number[] = []): Promise<number> {
@@ -47,7 +53,7 @@ async function done(r: Response, what: string, also: number[] = []): Promise<num
 }
 
 // ---- one file in R2: `place` is <bucket>/<path> ----
-// False when something is there already; `over` replaces it.
+// "taken" when something is there already; `over` replaces it.
 export async function put(f: Sealed, place: string, parts: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, over = false): Promise<"stored" | "size" | "taken"> {
   const bytes = await seal(parts, f.size, fromHex(f.key), place);
   if (!bytes) return "size";
