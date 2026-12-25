@@ -1078,8 +1078,14 @@ const sweeper = ({ page }, size, modes) => async (where, within, must, ...more) 
     await page.emulateMedia({ colorScheme: device });
     const on = await until(async () => await mode(page) === device);
     const none = await page.evaluate(([within, must]) => must.filter((s) => ![...document.querySelector(within).querySelectorAll(s)].some((n) => n.checkVisibility({ visibilityProperty: true }))), [within, must]);
-    const { count, bad } = await contrasts(page, within, ...more);
-    check(`contrast: ${where}, ${device}, ${size}: enough for all of ${count}`, on && count && !bad.length && !none.length, [...new Set(bad), ...none.map((s) => `not there: ${s}`)].map((x) => `\n  ${x}`).join(""));
+    const bad = [];
+    let count = 0;
+    for (const theme of [...await page.$$eval("input[name=theme]", (all) => all.map((n) => n.value)), "blue"]) { // blue again: it is what stays
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      const got = await contrasts(page, within, ...more);
+      count += got.count; bad.push(...got.bad.map((x) => `${theme}: ${x}`));
+    }
+    check(`contrast: ${where}, ${device}, ${size}, every set of colours: enough for all of ${count}`, on && count && !bad.length && !none.length, [...new Set(bad), ...none.map((s) => `not there: ${s}`)].map((x) => `\n  ${x}`).join(""));
   }
 };
 await Promise.all([
@@ -1125,6 +1131,15 @@ await Promise.all([
     check("light or dark: back to the device", await is("dark") && await picked() === "system", [await mode(page), await picked()]);
     await device("light");
     check("light or dark: which it follows again", await is("light"), await mode(page));
+    const theme = () => page.evaluate(() => [document.documentElement.dataset.theme, document.querySelector("input[name=theme]:checked")?.value, getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()]);
+    const [blue, , was] = await theme();
+    await $("input[name=theme][value=pink]").check();
+    const [pink, , now] = await theme(), [colour] = await bar();
+    check("colours: blue at first; picking another changes the page and the bar at once", blue === "blue" && pink === "pink" && now !== was && colour !== light, [blue, pink, was, now, colour]);
+    const samples = await $(".swatch").evaluateAll((all) => all.map((n) => getComputedStyle(n).getPropertyValue("--accent").trim()));
+    check("colours: each sample shows its own", new Set(samples).size === 5 && samples[0] === was && samples[2] === now, samples);
+    await page.reload(); await $("#messages .msg").first().waitFor();
+    check("colours: a reload keeps it, and the mode stays the device's", (await theme()).join() === ["pink", "pink", now].join() && (await bar())[0] === colour && await mode(page) === "light", await theme());
   }),
   part("contrast", { ...LOOK, colorScheme: "light" }, async (b) => {
     await tour(b, sweeper(b, "wide", ["light", "dark"]));

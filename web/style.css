@@ -32,16 +32,49 @@
   --scrim: rgba(0, 0, 0, .65);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .40); --shadow-md: 0 8px 24px rgba(0, 0, 0, .55); --shadow-lg: 0 16px 40px rgba(0, 0, 0, .65);
   --sidebar-active: color-mix(in srgb, var(--on-sidebar) 16%, var(--bg-sidebar)); --on-sidebar-active: var(--on-sidebar);
-  --accent-soft-elevated: color-mix(in srgb, var(--accent) 20%, var(--paper-elevated));
+  --accent-soft-elevated: color-mix(in srgb, var(--accent) 18%, var(--paper-elevated));
 }
-/* The accent and the left side. --on-accent: on anything filled with the accent or a state. --accent-text: words, --accent-press: under the pointer. */
-:root {
+/* The accent and the left side, one set for each <html data-theme>; all of a set, so that anything with data-theme
+   (the samples under Appearance) can show another one. --on-accent: on anything filled with the accent or a state. --accent-text: words, --accent-press: under the pointer. */
+:root, [data-theme="blue"] {
   --accent: #3A4FE0; --on-accent: #FFFFFF; --accent-press: #2C3EC0; --accent-text: #3144C8; --accent-soft: #EEF0FD;
   --bg-sidebar: #191A2E; --on-sidebar: #F4F6FC; --on-sidebar-muted: #B6BDD4; --sidebar-hover: #262847;
 }
-:root[data-mode="dark"] {
+:root[data-mode="dark"], [data-mode="dark"] [data-theme="blue"] {
   --accent: #7C93FA; --on-accent: #0F1419; --accent-press: #99AAFC; --accent-text: #93A6FC; --accent-soft: #1B223C;
   --bg-sidebar: #101120; --on-sidebar: #F0F3FA; --on-sidebar-muted: #A7AFC9; --sidebar-hover: #1B1D36;
+}
+[data-theme="green"] {
+  --accent: #047857; --on-accent: #FFFFFF; --accent-press: #065F46; --accent-text: #047857; --accent-soft: #ECFDF5;
+  --bg-sidebar: #0F2A22; --on-sidebar: #F0FAF6; --on-sidebar-muted: #A7D3C5; --sidebar-hover: #193E33;
+}
+[data-mode="dark"][data-theme="green"], [data-mode="dark"] [data-theme="green"] {
+  --accent: #34D399; --on-accent: #0F1419; --accent-press: #6EE7B7; --accent-text: #6EE7B7; --accent-soft: #122923;
+  --bg-sidebar: #091A15; --on-sidebar: #ECF7F3; --on-sidebar-muted: #98C4B6; --sidebar-hover: #122A22;
+}
+[data-theme="pink"] {
+  --accent: #BE185D; --on-accent: #FFFFFF; --accent-press: #9D174D; --accent-text: #BE185D; --accent-soft: #FDF2F8;
+  --bg-sidebar: #2E1424; --on-sidebar: #FCF2F8; --on-sidebar-muted: #DAB4C9; --sidebar-hover: #421F35;
+}
+[data-mode="dark"][data-theme="pink"], [data-mode="dark"] [data-theme="pink"] {
+  --accent: #F472B6; --on-accent: #0F1419; --accent-press: #F9A8D4; --accent-text: #F9A8D4; --accent-soft: #2D1725;
+  --bg-sidebar: #1C0C16; --on-sidebar: #FAF0F6; --on-sidebar-muted: #CAA3B9; --sidebar-hover: #2E1525;
+}
+[data-theme="purple"] {
+  --accent: #6D28D9; --on-accent: #FFFFFF; --accent-press: #5B21B6; --accent-text: #6D28D9; --accent-soft: #F5F3FF;
+  --bg-sidebar: #211536; --on-sidebar: #F6F3FC; --on-sidebar-muted: #C3B6DF; --sidebar-hover: #32214F;
+}
+[data-mode="dark"][data-theme="purple"], [data-mode="dark"] [data-theme="purple"] {
+  --accent: #A78BFA; --on-accent: #0F1419; --accent-press: #C4B5FD; --accent-text: #C4B5FD; --accent-soft: #221A37;
+  --bg-sidebar: #140C22; --on-sidebar: #F3F0FA; --on-sidebar-muted: #B4A7D1; --sidebar-hover: #23163B;
+}
+[data-theme="amber"] {
+  --accent: #B45309; --on-accent: #FFFFFF; --accent-press: #92400E; --accent-text: #B45309; --accent-soft: #FFFBEB;
+  --bg-sidebar: #2E1D0E; --on-sidebar: #FCF6EF; --on-sidebar-muted: #D7BEA4; --sidebar-hover: #432B16;
+}
+[data-mode="dark"][data-theme="amber"], [data-mode="dark"] [data-theme="amber"] {
+  --accent: #FBBF24; --on-accent: #0F1419; --accent-press: #FCD34D; --accent-text: #FCD34D; --accent-soft: #2D2112;
+  --bg-sidebar: #1C1108; --on-sidebar: #FAF3EC; --on-sidebar-muted: #C8AE94; --sidebar-hover: #2E1D0F;
 }
 /* The same in both. --ink: what is dark in both (the sign-in page, the toast), as the left side is. */
 :root {
@@ -490,7 +523,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .quote-head .when { flex: none; } .quote-head .i { width: 18px; height: 18px; margin-left: auto; } .quote.open .quote-head .i { rotate: 180deg; }
 .quote-gist { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .quote-all { max-height: min(240px, 40vh); overflow-y: auto; padding: 0 12px 8px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
-.quote .quote-go { padding: 0 12px; border-top: 1px solid var(--quote-line); color: var(--accent-text); }
+.quote .quote-go { padding: 0 12px; border-top: 1px solid var(--quote-line); color: var(--text); }
 .msg.me > .quote { max-width: min(86%, 560px); }
 /* It comes at once and fades. No width without it: forced colours would show a transparent one. */
 .msg > :is(.text, .card, .attachments) { outline: 0 solid transparent; outline-offset: 2px; transition: outline-color .6s, outline-width 0s .6s; }
@@ -516,7 +549,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .guide-now { display: grid; gap: 10px; padding-right: 20px; }
 #guide .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; } #guide .row:empty { display: none; } #guide .row > button { flex: none; } #guide .row > .link-btn:first-child { margin-left: -4px; }
 #guide .help b { color: var(--text); }
-#guide .wait::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 9px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+#guide .wait::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 9px; background: var(--muted); animation: pulse 1.4s ease-in-out infinite; }
 #channel.welcome #messages { display: none; }
 #channel.welcome #guide { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; padding: 20px; border: 0; background: none; }
 .guide-page { display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 440px; margin: auto; text-align: center; }
@@ -709,7 +742,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .notes b { display: block; }
 .status-box { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: var(--mist); font-size: 14px; }
 .status-box b { font-size: 16px; }
-.status-box.wait { background: var(--accent-soft); } .status-box.wait b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 9px; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.status-box.wait { background: var(--accent-soft); } .status-box.wait b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 9px; background: var(--muted); animation: pulse 1.4s ease-in-out infinite; }
 .status-box.warn { background: var(--warn-soft); } .status-box.ok { background: var(--ok-soft); } .status-box.bad { background: var(--bad-soft); }
 .status-box.wait { grid-template-columns: auto 1fr; gap: 14px; } .status-box.wait .face { --s: 44px; margin: 6px 0 0; --ring: var(--accent-soft); }
 .status-box.ok { justify-items: center; align-content: center; text-align: center; padding-top: 28px; } .status-box.ok .face { --s: 104px; margin-bottom: 16px; --ring: var(--ok-soft); } .status-box.ok .wide { justify-self: stretch; }
@@ -833,6 +866,8 @@ label.duty-line { display: grid; gap: 6px; }
 .looks label { position: relative; display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 76px; padding: 10px 6px; border: 1px solid var(--edge); border-radius: 12px; font-size: 14px; line-height: 1.3; text-align: center; cursor: pointer; }
 .looks input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
 .looks label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+.looks.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.swatch { width: 28px; height: 28px; border-radius: 99px; background: linear-gradient(135deg, var(--bg-sidebar) 50%, var(--accent) 50%); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--edge); }
 .looks label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---- one file: over everything, or beside the conversation ---- */

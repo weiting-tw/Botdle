@@ -1,5 +1,5 @@
 // The colours of the page: every one is a token at the top of style.css, and what is
-// read or told apart by them has enough contrast (WCAG 2.1) in light and dark.
+// read or told apart by them has enough contrast (WCAG 2.1) in light and dark, with every set of colours.
 //   cd web/tests && node theme.test.mjs       (needs nothing installed)
 import fs from "fs";
 import path from "path";
@@ -25,11 +25,11 @@ check("the scripts write no colour either", !code.length, code.join(" "));
 // --- the tokens as a browser has them, for each mode and each part of the page with values of its own
 const blocks = [...tokens.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sel: sel.trim(), set: Object.fromEntries([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()])) }));
 const part = (word) => Object.assign({}, ...blocks.filter((b) => b.sel.split(/,\s*/).includes(word)).map((b) => b.set));
-const MODES = ["light", "dark"];
-function page(mode, inside) {
-  const on = blocks.filter(({ sel }) => sel.startsWith(":root") && [...sel.matchAll(/\[data-(\w+)="(\w+)"\]/g)].every(([, k, v]) => k === "mode" && v === mode));
-  // As in CSS, a selector with more attributes wins.
-  on.sort((a, b) => a.sel.split("[").length - b.sel.split("[").length);
+const MODES = ["light", "dark"], THEMES = [...new Set([...tokens.matchAll(/\[data-theme="(\w+)"\]/g)].map((m) => m[1]))];
+function page(mode, theme, inside) {
+  // What counts for <html>: selectors of one element, with these attributes. As in CSS, more of them win, and then the later one.
+  const weight = (sel) => Math.max(0, ...sel.split(/,\s*/).filter((s) => /^(:root)?(\[[^\]]*\])*$/.test(s) && [...s.matchAll(/\[data-(\w+)="(\w+)"\]/g)].every(([, k, v]) => v === { mode, theme }[k])).map((s) => s.match(/:root|\[/g).length));
+  const on = blocks.filter((b) => weight(b.sel)).sort((a, b) => weight(a.sel) - weight(b.sel));
   const root = Object.assign({}, ...on.map((b) => b.set)), own = inside ? part(inside) : {};
   const split = (s) => { const out = [""]; let deep = 0; for (const c of s) { if (c === "(") deep++; if (c === ")") deep--; if (c === "," && !deep) out.push(""); else out[out.length - 1] += c; } return out.map((x) => x.trim()); };
   const value = (v, from) => {
@@ -42,7 +42,7 @@ function page(mode, inside) {
       const [, a, b] = split(mix), [, first, share] = /^(.*?)\s+([\d.]+)%$/.exec(a), [x, y] = [value(first, from), value(b, from)];
       return x.map((n, i) => n * share / 100 + y[i] * (1 - share / 100));
     }
-    throw new Error(`${mode}: can't read the colour ${v}`);
+    throw new Error(`${mode}, ${theme}: can't read the colour ${v}`);
   };
   return (name) => value(own[name] ?? `var(${name})`, own[name] ? root : own);
 }
@@ -55,9 +55,9 @@ check("both modes have the same tokens", (() => { const [l, d] = MODES.map((m) =
 const TEXT = 4.5, SHAPE = 3, GROUNDS = ["--paper", "--mist"];
 const pairs = (least, on, ...names) => names.flatMap((n) => on.map((o) => [n, o, least]));
 const PAGE = [
-  ...pairs(TEXT, [...GROUNDS, "--bubble", "--accent-soft", "--chip", "--quote", "--warn-soft", "--bad-soft", "--ok-soft"], "--text"),
-  ...pairs(TEXT, [...GROUNDS, "--bubble", "--chip", "--quote"], "--muted"),
-  ...pairs(TEXT, [...GROUNDS, "--accent-soft", "--bubble", "--quote"], "--accent-text"),
+  ...pairs(TEXT, [...GROUNDS, "--bubble", "--accent-soft", "--chip", "--quote", "--quote-hover", "--warn-soft", "--bad-soft", "--ok-soft"], "--text"),
+  ...pairs(TEXT, [...GROUNDS, "--bubble", "--chip", "--quote", "--quote-hover"], "--muted"),
+  ...pairs(TEXT, [...GROUNDS, "--accent-soft", "--bubble"], "--accent-text"),
   ...pairs(TEXT, ["--accent", "--accent-press", "--ok", "--bad"], "--on-accent"),
   ...pairs(TEXT, [...GROUNDS], "--ok", "--bad", "--warn"),
   ["--ok", "--ok-soft", TEXT], ["--warn", "--warn-soft", TEXT], ["--bad", "--bad-soft", TEXT], ["--e2e", "--e2e-soft", TEXT], ["--e2e", "--paper", TEXT],
@@ -71,32 +71,36 @@ const PAGE = [
   ["--on-busy", "--busy", SHAPE],
 ];
 const RAISED = [ // sheets and menus
-  ...pairs(TEXT, ["--paper", "--mist", "--accent-soft", "--chip", "--tab"], "--text"), ...pairs(TEXT, ["--paper", "--mist", "--chip"], "--muted"),
+  ...pairs(TEXT, ["--paper", "--mist", "--accent-soft", "--chip", "--tab"], "--text"), ...pairs(TEXT, ["--paper", "--mist", "--chip", "--accent-soft"], "--muted"),
   ...pairs(TEXT, ["--paper", "--mist", "--accent-soft", "--tab"], "--accent-text"), ...pairs(TEXT, ["--paper"], "--ok", "--bad", "--warn"),
   ...pairs(SHAPE, ["--paper"], "--edge", "--accent", "--ok", "--busy", "--idle", "--bad", "--face-asleep"),
 ];
 const SIDE = [
   ...pairs(TEXT, ["--bg-sidebar", "--sidebar-hover"], "--on-sidebar", "--on-sidebar-muted"), ["--on-sidebar-active", "--sidebar-active", TEXT], ["--accent-text", "--sidebar-active", TEXT],
   // The ring around what the keyboard is at, and how a bot is: words and dots.
-  ["--on-sidebar", "--bg-sidebar", SHAPE], ...pairs(6, ["--bg-sidebar"], "--ok", "--busy", "--idle", "--bad", "--warn"), ...pairs(SHAPE, ["--sidebar-hover"], "--ok", "--busy", "--idle", "--bad"),
+  ["--on-sidebar", "--bg-sidebar", SHAPE], ...pairs(TEXT, ["--bg-sidebar"], "--ok", "--busy", "--idle", "--bad", "--warn"), ...pairs(SHAPE, ["--sidebar-hover"], "--ok", "--busy", "--idle", "--bad"),
   ["--on-busy", "--busy", SHAPE], ["--face-asleep", "--bg-sidebar", SHAPE],
 ];
-for (const mode of MODES) {
+const inputs = [...read("index.html").matchAll(/name="theme" value="(\w+)"/g)].map((m) => m[1]);
+check("every set of colours can be picked, and theme.js knows it", THEMES.length === 5 && inputs.join() === THEMES.join() && read("theme.js").includes(`theme: [${THEMES.map((x) => `"${x}"`).join(", ")}]`), `${THEMES} / ${inputs}`);
+const sets = blocks.filter((b) => b.sel.includes("data-theme")).map((b) => Object.keys(b.set).sort().join());
+check("each has all of its tokens, for light and for dark, and no state", sets.length === THEMES.length * 2 && new Set(sets).size === 1 && !/--(ok|warn|bad|busy|idle|e2e|face)/.test(sets[0]), sets.join("\n"));
+for (const mode of MODES) for (const theme of THEMES) {
   for (const [where, inside, list] of [["the page", "", PAGE], ["sheets and menus", ".sheet", RAISED], ["the left side", "#sidebar", SIDE]]) {
-    const of = page(mode, inside), got = list.map(([a, b, least]) => ({ a, b, least, is: contrast(of(a), of(b)) }));
+    const of = page(mode, theme, inside), got = list.map(([a, b, least]) => ({ a, b, least, is: contrast(of(a), of(b)) }));
     const bad = got.filter((g) => g.is < g.least).map((g) => `${g.a} on ${g.b}: ${g.is.toFixed(2)} < ${g.least}`);
-    check(`${mode}: ${where}, ${list.length} pairs`, !bad.length, `\n  ${bad.join("\n  ")}`);
+    check(`${mode}, ${theme}: ${where}, ${list.length} pairs`, !bad.length, `\n  ${bad.join("\n  ")}`);
   }
   // A bot's colour is fixed. Its eyes stand out from its head, and the head or the eyes from the ground.
-  const of = page(mode, ""), blind = [];
+  const of = page(mode, theme, ""), blind = [];
   for (const [ground, inside] of [["--paper", ""], ["--mist", ""], ["--paper", ".sheet"], ["--bg-sidebar", "#sidebar"], ["--sidebar-hover", "#sidebar"]]) {
-    const under = page(mode, inside)(ground);
+    const under = page(mode, theme, inside)(ground);
     for (let i = 0; i < 8; i++) {
       const head = of(`--face-${i}`), eyes = of(i === 4 ? "--face-dark" : "--face-light");
       if (contrast(eyes, head) < 3 || Math.max(contrast(head, under), contrast(eyes, under)) < 3) blind.push(`--face-${i} on ${ground} ${inside}`);
     }
   }
-  check(`${mode}: every bot's face can be made out`, !blind.length, blind.join(", "));
+  check(`${mode}, ${theme}: every bot's face can be made out`, !blind.length, blind.join(", "));
 }
 
 // --- before the first picture

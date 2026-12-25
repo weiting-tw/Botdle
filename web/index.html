@@ -389,7 +389,7 @@
   </div>
 </dialog>
 
-<!-- 外觀：深色、淺色（theme.js） -->
+<!-- 外觀：深色、淺色和配色（theme.js） -->
 <dialog id="look-sheet" class="sheet small-sheet" aria-labelledby="look-title">
   <div class="sheet-head"><h2 id="look-title" data-i18n="look.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div class="sheet-body">
@@ -398,6 +398,15 @@
         <label><input type="radio" name="mode" value="system"><span class="i i-device" aria-hidden="true"></span><span data-i18n="look.system"></span></label>
         <label><input type="radio" name="mode" value="light"><span class="i i-sun" aria-hidden="true"></span><span data-i18n="look.light"></span></label>
         <label><input type="radio" name="mode" value="dark"><span class="i i-moon" aria-hidden="true"></span><span data-i18n="look.dark"></span></label>
+      </div>
+    </fieldset>
+    <fieldset><legend data-i18n="look.theme"></legend>
+      <div class="looks five">
+        <label><input type="radio" name="theme" value="blue"><span class="swatch" data-theme="blue" aria-hidden="true"></span><span data-i18n="look.blue"></span></label>
+        <label><input type="radio" name="theme" value="green"><span class="swatch" data-theme="green" aria-hidden="true"></span><span data-i18n="look.green"></span></label>
+        <label><input type="radio" name="theme" value="pink"><span class="swatch" data-theme="pink" aria-hidden="true"></span><span data-i18n="look.pink"></span></label>
+        <label><input type="radio" name="theme" value="purple"><span class="swatch" data-theme="purple" aria-hidden="true"></span><span data-i18n="look.purple"></span></label>
+        <label><input type="radio" name="theme" value="amber"><span class="swatch" data-theme="amber" aria-hidden="true"></span><span data-i18n="look.amber"></span></label>
       </div>
     </fieldset>
     <p class="help" data-i18n="look.help"></p>
