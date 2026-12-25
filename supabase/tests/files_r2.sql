@@ -1,5 +1,5 @@
 -- Checks for 20261226120000_files_r2.sql: nothing changes without a key; who can reach the keys
--- and functions; what a key in use changes; what a message may name. Files themselves are in
+-- and functions; what a key in use changes; what a message may name; which file is moved next. Files themselves are in
 -- http_files_r2.py. Runs in one transaction that is rolled back. Every check prints PASS or
 -- FAIL; the last line is "FILES R2 PASSED: n checks", or psql exits non-zero.
 --   psql -v ON_ERROR_STOP=1 -f supabase/tests/files_r2.sql
@@ -119,23 +119,65 @@ select pg_temp.want('the job''s functions need its key', pg_temp.hub('select pub
 -- The key of the job is made up here, and goes with the rest.
 delete from vault.secrets where name = 'botdle_attachment_sweep_key';
 select vault.create_secret('files-r2-test', 'botdle_attachment_sweep_key') is not null as made \gset
--- Files that are there already are out of the way, and two are there to move.
+-- Files that are there already are out of the way, and three are there to move; the key of the oldest is missing.
 update private.files set read_from = 'supabase' where read_from = 'r2';
 insert into private.files (bucket, path, mime, size, key_id, created_at, stored_at)
-select 'attachments', pg_temp.v('ws') || '/' || pg_temp.v('ch') || '/' || n, 'image/png', 100, pg_temp.v('k2')::uuid, now() - interval '1 day' + n * interval '1 minute', now()
-from generate_series(1, 2) n;
-create function pg_temp.next() returns text language sql volatile as $$
-  select right(pg_temp.hub('select public.hub_file_move_next(''files-r2-test'', ''supabase'')->>''path'''), 2) $$;
+select 'attachments', pg_temp.v('ws') || '/' || pg_temp.v('ch') || '/' || n, 'image/png', 100, pg_temp.v(case n when 0 then 'k1' else 'k2' end)::uuid, now() - interval '1 day' + n * interval '1 minute', now()
+from generate_series(0, 2) n;
+create temp table got (n int generated always as identity, j jsonb);
+create function pg_temp.next(p_to text default 'supabase') returns text language plpgsql as $$
+declare r text := pg_temp.hub(format('select public.hub_file_move_next(''files-r2-test'', %L)', p_to));
+begin
+  if r = 'null' or r !~ '^{' then return r; end if;
+  insert into got (j) values (r::jsonb);
+  return right(r::jsonb->>'path', 2);
+end $$;
 create function pg_temp.at(p_n int) returns text language sql as $$ select pg_temp.v('ws') || '/' || pg_temp.v('ch') || '/' || p_n $$;
-select pg_temp.want('the oldest file is moved first', pg_temp.next(), '/1');
-select pg_temp.want('another round gets none meanwhile', pg_temp.next(), 'll');
+create function pg_temp.claim(p_got int) returns text language sql as $$ select j->>'claim' from got where n = p_got $$;
+create function pg_temp.moved(p_n int, p_got int) returns text language sql as $$
+  select pg_temp.hub(format('select public.hub_file_moved(''attachments'', %L, %L, ''supabase'', ''x'', null)', pg_temp.at(p_n), pg_temp.claim(p_got))) $$;
+create function pg_temp.done(p_n int, p_got int, p_problem text) returns text language sql as $$
+  select pg_temp.hub(format('select public.hub_file_move_end(''attachments'', %L, %L, %L)', pg_temp.at(p_n), pg_temp.claim(p_got), p_problem)) $$;
+select pg_temp.want('a file whose key is missing does not stop the others', pg_temp.next(), '/1');
+select pg_temp.want('and is named in the report', (select count(*)::text from private.files_report() where what = 'problem' and detail like '%/0: files_key: file key % is missing%'), '1');
+select pg_temp.want('another round gets none meanwhile', pg_temp.next(), 'null');
 update private.files set moving_at = now() - interval '8 minutes' where moving_at is not null;
 select pg_temp.want('a round was stopped at it: later the others go first', pg_temp.next(), '/2');
-select pg_temp.want('one is moved', pg_temp.hub(format('select public.hub_file_moved(''attachments'', %L, ''supabase'', ''x'', null)', pg_temp.at(2))), 'true');
-select pg_temp.want('then that one again', pg_temp.next(), '/1');
-select pg_temp.hub(format('select public.hub_file_problem(''attachments'', %L, ''x'')', pg_temp.at(1))) as said \gset
-select pg_temp.want('a problem ends its turn', (select count(*)::text from private.files where moving_at is not null), '0');
-select pg_temp.want('and it is left out', pg_temp.next(), 'll');
+select pg_temp.want('one is moved', pg_temp.moved(2, 2), 'moved');
+select pg_temp.want('until that round has cleaned up, others get none', pg_temp.next(), 'null');
+select pg_temp.done(2, 2, null) as ended \gset
+select pg_temp.want('then the one that was left', pg_temp.next(), '/1');
+select pg_temp.want('the round that had it before changes nothing', pg_temp.moved(1, 1) || (select read_from from private.files where path = pg_temp.at(1)), 'takenr2');
+select pg_temp.done(1, 1, 'late') as ended \gset
+select pg_temp.want('nor ends the other''s claim, nor names a problem', pg_temp.next() || (select count(*) from private.files_problems where path = pg_temp.at(1)), 'null0');
+select pg_temp.done(1, 3, 'x') as ended \gset
+select pg_temp.want('a problem ends its turn, and it is left out', pg_temp.next() || (select count(*) from private.files where moving is not null or moving_at is not null), 'null0');
+select pg_temp.want('a file that was deleted meanwhile', pg_temp.moved(9, 1), 'gone');
+
+-- The original is still in Supabase Storage, and its hash on record: no key is needed.
+delete from private.files_problems;
+update private.files set sha256 = 'h' where path = pg_temp.at(0);
+select pg_temp.in_storage(pg_temp.at(0));
+select pg_temp.want('back without the key where the original is still there', pg_temp.next(), '/0');
+select pg_temp.want('its hash comes along, and nothing of R2', (select concat_ws(' ', j->>'sha256', j->>'was', j->>'old') from got order by n desc limit 1), 'h');
+select pg_temp.moved(0, 4) as moved, pg_temp.done(0, 4, null) as ended \gset
+delete from private.files where path in (pg_temp.at(1), pg_temp.at(2));
+
+-- To R2: a file with no size does not stop the others; a copy under another key is named as the one that is replaced.
+select private.file_key_use(pg_temp.v('k2')::uuid);
+insert into private.files_problems (bucket, path, problem) select bucket, path, 'not of this test' from private.files_left('r2') where path <> pg_temp.at(0);
+insert into storage.objects (bucket_id, name, metadata, created_at) values ('attachments', pg_temp.at(3), '{"size": 0, "mimetype": "image/png"}', now() - interval '9 days');
+update private.files set read_from = 'r2' where path = pg_temp.at(0);
+update private.files set key_id = pg_temp.v('k2')::uuid, read_from = 'supabase' where path = pg_temp.at(0);
+select pg_temp.want('a file of no size does not stop the others', pg_temp.next('r2'), '/0');
+select pg_temp.want('and is named', (select count(*)::text from private.files_problems where path = pg_temp.at(3)), '1');
+select pg_temp.want('a copy under the same key is not one to delete', (select coalesce(j->>'old', 'none') from got order by n desc limit 1), 'none');
+select pg_temp.done(0, 5, null) as ended \gset
+update private.files set key_id = pg_temp.v('k1')::uuid where path = pg_temp.at(0);
+select pg_temp.want('one that has a copy under the key from before', pg_temp.next('r2'), '/0');
+select pg_temp.want('that copy is, and no other', (select j->>'old' from got order by n desc limit 1), private.file_object(pg_temp.v('k1')::uuid, 'attachments', pg_temp.at(0)));
+select vault.update_secret(secret_id, repeat('0', 64)) is null as wrong from private.file_keys where id = pg_temp.v('k2')::uuid \gset
+select pg_temp.want('the report says that the key in use is wrong', (select count(*)::text from private.files_report() where detail like 'file key % is in use, and is missing%'), '1');
 
 select case when ok then 'PASS ' || name else 'FAIL ' || name || ': ' || detail end from results order by n;
 do $$

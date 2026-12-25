@@ -49,8 +49,10 @@ create table private.files (
   -- Of a file that was moved: the hash of the file as people get it, the same in both places at that time.
   sha256 text,
   checked_at timestamptz,
-  -- When a round of moving took this file. Emptied when it is done with it.
+  -- When a round of moving took this file, and that round's claim on it. Emptied when it is done with the file,
+  -- also with deleting the copy that was replaced.
   moving_at timestamptz,
+  moving uuid,
   primary key (bucket, path)
 );
 create index files_created_at_idx on private.files (created_at);
@@ -438,6 +440,10 @@ $$;
 
 -- The next file for the api function, or null. The row is there before the copy is, so that
 -- the hourly clean-up finds the copy if the file is deleted in the middle of this.
+--   was: it is read from R2; else from Supabase Storage. into: its name and key in R2, or null for the way back.
+--   old: the copy that this one replaces. sha256: the original is still in Supabase Storage, and must have this hash;
+--   nothing in R2 is needed then, and no key.
+-- A file that can't be made ready is named in the report, and the next one is taken.
 create function public.hub_file_move_next(p_key text, p_to text)
 returns jsonb
 language plpgsql
@@ -447,6 +453,9 @@ as $$
 declare
   n record;
   k uuid;
+  claim uuid;
+  f private.files;
+  here boolean;
 begin
   if not exists (select 1 from vault.decrypted_secrets s
                  where s.name = 'botdle_attachment_sweep_key' and s.decrypted_secret = p_key) then
@@ -456,54 +465,77 @@ begin
   -- A round can take longer than the minute until the next one. One file at a time in all: two of 50 MB are
   -- more than a function has memory for. A function is stopped after 400 seconds at the latest.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('botdle-files-move'));
-  if exists (select 1 from private.files f where f.moving_at > now() - interval '7 minutes') then
-    return null;
-  end if;
-  select l.*, trim(split_part(lower(l.mime), ';', 1)) as type into n from private.files_left(p_to) l
-  where not exists (select 1 from private.files_problems x where x.bucket = l.bucket and x.path = l.path)
-  -- Last, one that a round was stopped at: it must not keep the others waiting.
-  order by exists (select 1 from private.files f where f.bucket = l.bucket and f.path = l.path and f.moving_at is not null), l.created_at
-  limit 1;
-  if n.path is null then
+  if exists (select 1 from private.files m where m.moving_at > now() - interval '7 minutes') then
     return null;
   end if;
   if p_to = 'r2' then
     select id into k from private.file_keys where active;
-    insert into private.files (bucket, path, mime, size, created_at, key_id) values (n.bucket, n.path, n.type, n.size, n.created_at, k)
-    on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size;
   end if;
-  update private.files f set moving_at = now() where f.bucket = n.bucket and f.path = n.path;
-  return jsonb_build_object('bucket', n.bucket, 'path', n.path, 'mime', n.type, 'size', n.size,
-    'was', case when n.key_id is not null then private.file_sealed(n.bucket, n.path, n.type, n.size, n.key_id) end,
-    'into', case when k is not null then private.file_sealed(n.bucket, n.path, n.type, n.size, k) end);
+  loop
+    select l.*, trim(split_part(lower(l.mime), ';', 1)) as type into n from private.files_left(p_to) l
+    where not exists (select 1 from private.files_problems x where x.bucket = l.bucket and x.path = l.path)
+    -- Last, one that a round was stopped at: it must not keep the others waiting.
+    order by exists (select 1 from private.files m where m.bucket = l.bucket and m.path = l.path and m.moving_at is not null), l.created_at
+    limit 1;
+    if n.path is null then
+      return null;
+    end if;
+    begin
+      if k is not null then
+        insert into private.files (bucket, path, mime, size, created_at, key_id) values (n.bucket, n.path, n.type, n.size, n.created_at, k)
+        on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size;
+      end if;
+      claim := gen_random_uuid();
+      update private.files m set moving_at = now(), moving = claim where m.bucket = n.bucket and m.path = n.path returning * into f;
+      here := p_to = 'supabase' and f.sha256 is not null
+              and exists (select 1 from storage.objects o where o.bucket_id = n.bucket and o.name = n.path);
+      return jsonb_build_object('bucket', n.bucket, 'path', n.path, 'mime', n.type, 'size', n.size, 'claim', claim,
+        'was', case when n.key_id is not null and not here then private.file_sealed(n.bucket, n.path, n.type, n.size, n.key_id) end,
+        'into', case when k is not null then private.file_sealed(n.bucket, n.path, n.type, n.size, k) end,
+        'old', case when k is not null and f.stored_at is not null and f.key_id <> k then private.file_object(f.key_id, n.bucket, n.path) end,
+        'sha256', case when here then f.sha256 end);
+    exception when others then
+      insert into private.files_problems (bucket, path, problem) values (n.bucket, n.path, left(sqlerrm, 300))
+      on conflict (bucket, path) do update set problem = excluded.problem, at = now();
+    end;
+  end loop;
 end;
 $$;
 
 -- Both places have the file, with this hash: from now on it is read from p_to. p_object: its name in R2,
--- which says the key. False when it was deleted meanwhile.
-create function public.hub_file_moved(p_bucket text, p_path text, p_to text, p_sha256 text, p_object text)
-returns boolean
+-- which says the key. The claim stays until hub_file_move_end.
+--   moved; gone: the file was deleted meanwhile; taken: the claim is another round's now, and nothing is changed.
+create function public.hub_file_moved(p_bucket text, p_path text, p_claim uuid, p_to text, p_sha256 text, p_object text)
+returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
 begin
-  update private.files set read_from = p_to, stored_at = coalesce(stored_at, now()), sha256 = p_sha256, checked_at = now(), moving_at = null,
+  update private.files set read_from = p_to, stored_at = coalesce(stored_at, now()), sha256 = p_sha256, checked_at = now(),
          key_id = coalesce(split_part(p_object, '/', 1)::uuid, key_id)
-  where bucket = p_bucket and path = p_path;
-  return found;
+  where bucket = p_bucket and path = p_path and moving = p_claim;
+  if found then
+    return 'moved';
+  end if;
+  return case when exists (select 1 from private.files where bucket = p_bucket and path = p_path) then 'taken' else 'gone' end;
 end;
 $$;
 
-create function public.hub_file_problem(p_bucket text, p_path text, p_problem text)
+-- The round is done with this file, also with deleting what it replaced. p_problem: what went wrong, or null.
+create function public.hub_file_move_end(p_bucket text, p_path text, p_claim uuid, p_problem text)
 returns void
-language sql
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  update private.files set moving_at = null where bucket = p_bucket and path = p_path;
-  insert into private.files_problems (bucket, path, problem) values (p_bucket, p_path, left(p_problem, 300))
-  on conflict (bucket, path) do update set problem = excluded.problem, at = now();
+begin
+  update private.files set moving_at = null, moving = null where bucket = p_bucket and path = p_path and moving = p_claim;
+  if found and p_problem is not null then
+    insert into private.files_problems (bucket, path, problem) values (p_bucket, p_path, left(p_problem, 300))
+    on conflict (bucket, path) do update set problem = excluded.problem, at = now();
+  end if;
+end;
 $$;
 
 -- Into R2 only with a key in use, out of it only without: otherwise one undoes the other.
@@ -714,7 +746,10 @@ as $$
   union all
   select 'moving now', count(*), 0, max(j.command) from cron.job j where j.jobname = 'botdle-files-move'
   union all
-  select 'problem', 1, 0, x.bucket || '/' || x.path || ': ' || x.problem from private.files_problems x;
+  select 'problem', 1, 0, x.bucket || '/' || x.path || ': ' || x.problem from private.files_problems x
+  union all
+  select 'problem', 1, 0, 'file key ' || k.id || ' is in use, and is missing or is not the right one: nothing can be moved'
+    from private.file_keys k where k.active and private.file_key_secret(k.id) is null;
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -732,11 +767,11 @@ grant execute on function private.icon_place(text) to authenticated;
 revoke all on function public.hub_file_new(text, text, text, bigint), public.hub_file(text, text, boolean),
   public.hub_file_arrived(text, text), public.hub_files_in_r2(text, text[]), public.hub_file_orphans(text),
   public.hub_file_objects(text, text[]), public.hub_files_gone(text, text[]), public.hub_file_move_next(text, text),
-  public.hub_file_moved(text, text, text, text, text), public.hub_file_problem(text, text, text),
+  public.hub_file_moved(text, text, uuid, text, text, text), public.hub_file_move_end(text, text, uuid, text),
   public.icon_files_for_me(text[]) from public, anon, authenticated;
 grant execute on function public.hub_file_new(text, text, text, bigint), public.hub_file(text, text, boolean),
   public.hub_file_arrived(text, text), public.hub_files_in_r2(text, text[]), public.hub_file_orphans(text),
   public.hub_file_objects(text, text[]), public.hub_files_gone(text, text[]), public.hub_file_move_next(text, text),
-  public.hub_file_moved(text, text, text, text, text), public.hub_file_problem(text, text, text) to service_role;
+  public.hub_file_moved(text, text, uuid, text, text, text), public.hub_file_move_end(text, text, uuid, text) to service_role;
 revoke all on function public.icon_files_for_me(text[]) from service_role;
 grant execute on function public.icon_files_for_me(text[]) to authenticated;

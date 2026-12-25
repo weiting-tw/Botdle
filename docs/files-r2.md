@@ -110,7 +110,7 @@
 ### 金鑰出問題時
 
 - **金鑰不見、內容不對，或 R2 的設定少一個：新檔案一律拒收，不會改存沒加密的。** 頁面顯示「現在不能傳檔案，請通知管理這個 Botdle 的人」。文字訊息照常。資料庫也會擋：開始用金鑰之後才出現在 Supabase Storage 的檔案，不能掛上訊息。
-- **沒有備份而金鑰真的不見：R2 裡的檔案永遠打不開。** 所以設定步驟先備份才啟用。還沒刪掉的 Supabase Storage 原檔仍在，可以救回搬移前的檔案。
+- **沒有備份而金鑰真的不見：R2 裡的檔案永遠打不開。** 所以設定步驟先備份才啟用。搬移前就有、原檔還沒從 Supabase Storage 刪掉的檔案可以救回：照「切回 Supabase Storage」做步驟 1 和 2，不需要金鑰，也不需要 R2，只核對原檔的 SHA-256。其他檔案會列成 `problem`。
 - **有備份：** 到 Vault 把備份存成新的 secret，執行 `select private.file_key_relink('<key_id>', '<secret 的名稱>');`。不是同一把會回 `false`，什麼都不改。
 
 ### 換金鑰
@@ -206,7 +206,7 @@ SQL 都在 Supabase Dashboard → SQL Editor 執行。不要把金鑰寫進 SQL�
 
 ### 搬舊檔案
 
-9. `select private.files_move('r2');` 之後每分鐘搬一輪，頁面照常使用。59 MB 大約幾分鐘。每個檔案都會從 R2 讀回來、解密，大小和 SHA-256 都和原檔相同才算搬完。一次只搬一個檔案，一輪超過一分鐘時，下一輪會讓它搬完。一輪中途斷掉的話，7 分鐘後自動繼續，斷掉的那個檔案排到最後再試。
+9. `select private.files_move('r2');` 之後每分鐘搬一輪，頁面照常使用。59 MB 大約幾分鐘。每個檔案都會從 R2 讀回來、解密，大小和 SHA-256 都和原檔相同才算搬完。一次只搬一個檔案，一輪超過一分鐘時，下一輪會讓它搬完。一輪中途斷掉的話，7 分鐘後自動繼續，斷掉的那個檔案排到最後再試。有問題的檔案會記下原因，然後繼續搬下一個。
 10. `select * from private.files_report();` 看進度。做完時 `left to move to R2` 是 0，也沒有 `problem`。有 `problem` 就再執行一次步驟 9，只會重做沒完成的。
 
 ### 之後再決定
@@ -228,6 +228,7 @@ R2 裡的密文會留著。確定不再用之後，把 bucket 刪掉。
 | [`http_files_r2.py`](../supabase/tests/http_files_r2.py) | 整個流程對 MinIO 跑：上傳、真的連線程式、MCP、圖示、清理、金鑰不見或不對、搬移、換金鑰、切回來 |
 | [`files_r2.sql`](../supabase/tests/files_r2.sql) | 沒有金鑰時什麼都不變；誰能碰金鑰和函式；訊息能附什麼 |
 | [`seal_test.ts`](../supabase/functions/_shared/seal_test.ts)、[`files_test.ts`](../supabase/functions/_shared/files_test.ts) | 加密格式、網址簽名、Range |
+| [`move_test.ts`](../supabase/functions/_shared/move_test.ts) | 搬移時刪哪一份、什麼時候才換下一輪 |
 | [`files-r2.mjs`](../web/tests/files-r2.mjs) | 真的瀏覽器：傳圖、文字、影片、圖示、拒收時的訊息 |
 
 **只在 MinIO 驗過、要在真正的 R2 再確認的：** 簽名被接受、`If-None-Match: *` 擋住覆蓋、Range、刪除、最小權限的金鑰夠用。步驟 8 和 9 會全部用到。

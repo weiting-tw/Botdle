@@ -507,6 +507,17 @@ def run(r2):
     sql("select private.file_key_stop()")
     later = send(owner, owner_id, lab, "later.png", "image/png", png(45, 8))
     check("no key in use: new files go to Supabase Storage, those in R2 are still read", in_storage(later) and noted(later) == "0" and reads(owner, sent) and reads(owner, later))
+    # The key is lost: what still has its original in Supabase Storage goes back without it, and the rest is named.
+    secret = sql(f"select secret_id from private.file_keys where id = '{k2}'")
+    kept = sql(f"select decrypted_secret from vault.decrypted_secrets where id = '{secret}'")
+    sql(f"select vault.update_secret('{secret}', '{'0' * 64}')")
+    start("supabase")
+    while step("supabase"):
+        pass
+    now, problems = report(), sql("select detail from private.files_report() where what = 'problem'")
+    check("without the key, files whose original is still there go back", in_storage(memo) and reads(owner, memo) and STORAGE in links(owner, memo)[memo["path"]], now)
+    check("the others stay in R2, each named with the reason", now["problem"] == now["read from R2, encrypted"] > 0 and sent["path"] in problems and memo["path"] not in problems and "is missing or is not the right one" in problems, now)
+    sql(f"select vault.update_secret('{secret}', '{kept}')")
     start("supabase")
     many = report()["read from R2, encrypted"]
     # A round can take longer than the minute until the next one. Two files of 50 MB at once are more than a function has memory for.
