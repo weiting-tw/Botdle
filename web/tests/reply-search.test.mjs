@@ -50,11 +50,11 @@ const inserts = [], searches = [], selected = [], askedFor = []; // askedFor: id
 let refuse = null, delays = [], signedOut = 0;
 let reads = null, answersOnly = false; // what the next reads of messages wait for, or fail with; only of those that others answer
 function from(t) {
-  let test = [], sort = null, max = Infinity;
+  let test = [], sort = [], max = Infinity;
   const q = { then: async (ok, no) => {
     if (t === "messages" && reads && (q.asked || !answersOnly)) try { await reads; } catch (error) { return Promise.resolve({ data: null, error }).then(ok, no); }
     let rows = structuredClone(T[t]).filter((r) => test.every((f) => f(r)));
-    if (sort) rows.sort((a, b) => (a[sort[0]] < b[sort[0]] ? -1 : a[sort[0]] > b[sort[0]] ? 1 : 0) * (sort[1] ? 1 : -1));
+    rows.sort((a, b) => sort.reduce((so, [k, up]) => so || (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0) * (up ? 1 : -1), 0));
     return Promise.resolve({ data: rows.slice(0, max), error: null }).then(ok, no);
   } };
   const has = (k, f) => (r) => !(k in r) || f(r[k]);
@@ -65,7 +65,7 @@ function from(t) {
   q.gte = (k, v) => { test.push(has(k, (x) => x >= v)); return q; };
   q.gt = (k, v) => { test.push(has(k, (x) => x > v)); return q; };
   q.lte = (k, v) => { test.push(has(k, (x) => x <= v)); return q; };
-  q.order = (k, { ascending = true } = {}) => { sort = [k, ascending]; return q; };
+  q.order = (k, { ascending = true } = {}) => { sort.push([k, ascending]); return q; };
   q.limit = (n) => { max = n; return q; };
   q.insert = (row) => { q.then = async (ok, no) => { const no_ = refuse; await wait(30); if (no_) return Promise.resolve({ data: null, error: new Error(no_) }).then(ok, no); inserts.push(row); return Promise.resolve({ data: null, error: null }).then(ok, no); }; return q; };
   return q;

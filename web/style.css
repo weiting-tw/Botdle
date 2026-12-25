@@ -300,7 +300,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-paste { display: none; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
 .in-app #login-paste { display: grid; }
 .ios-app #login-paste-other, body:not(.ios-app) #login-paste-ios { display: none; }
-#login-about { justify-self: start; padding: 10px 0; color: var(--accent-text); font-weight: 550; text-decoration: none; }
+/* One column, as wide as the form: what is written under it is centred on it, and the languages are a field like the email. */
+#login-card :is(.help, #login-msg, #login-paste-msg) { text-align: center; text-wrap: balance; }
+#login-card .install { justify-self: center; }
+#login-card .lang { position: relative; justify-self: stretch; } #login-card .lang .i { position: absolute; left: 14px; pointer-events: none; } #login-card .lang .i-fold { left: auto; right: 14px; }
+#login-card .lang select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 48px; padding: 10px 42px; border-color: var(--edge); background: var(--paper); color: var(--text); } #login-card .lang select:focus { border-color: var(--accent); }
+#login-about { justify-self: center; padding: 10px 0; color: var(--accent-text); font-weight: 550; text-decoration: none; }
 #login-about:hover { text-decoration: underline; }
 
 /* ---- frame ---- */
