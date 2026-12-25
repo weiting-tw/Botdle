@@ -128,7 +128,7 @@ check("a refusal is told, what was chosen stays", form()?.querySelector(".error"
 hubError = null; await submit(form());
 const [to, sent] = hubCalls.at(-1);
 check("saved as its parts", to === "/owner/agents/a2/face" && F.readFace(sent.face)?.ears === "point", JSON.stringify(sent));
-check("the list, the chat and the bot's page show it", !form() && inList("coder") === mine && art(li("b1")) === mine && art(sheet.querySelector(".bot-hero")) === mine);
+check("the list, the chat and the bot's page show it", !form() && inList("coder") === mine && art(li("b1")) === mine && art($("bot-sheet").querySelector(".bot-hero")) === mine);
 pen().click();
 check("next time it begins with that one", stage() === mine && !can("儲存") && can("換回原本的臉"));
 press("換回原本的臉"); await submit(form());

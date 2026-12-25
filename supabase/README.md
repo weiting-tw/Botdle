@@ -55,6 +55,47 @@ project's migration history.
 | `20261224160000_redeliver_unreceived` | A message whose answer got lost comes again after 3 seconds instead of 60 or more, when the same cursor asks again and only one program can have it. `connectors.registered_at`, `delivery_events.handed_at`, `handed_cursor`, `handed_twice`; edits `hub_poll` and `hub_register` |
 | `20261224180000_poll_session` | The same by the header `X-Botdle-Session` (connector 0.17.0): the program a message was handed to gets it again also after a restart, at cursor 0 and after a message that waited for its lease; any other waits. `delivery_events.handed_session`; edits `hub_poll`. The `api` function passes the header on; either can go first |
 
+## Functions kept in full
+
+`db-functions/<schema>.<name>.sql` is the current text of a function that older
+migrations changed by search and replace, exactly as the database has it. To change one
+(no need for the whole stack):
+
+```bash
+supabase db start
+# edit supabase/db-functions/<schema>.<name>.sql, then:
+python3 supabase/db_functions.py migration >> supabase/migrations/<version>_<name>.sql
+supabase db reset
+python3 supabase/db_functions.py check
+```
+
+Run `migration` before `db reset`; `>>` may create the file. Its name must sort last.
+It prints a full `create or replace` for each file that differs from the database, with a
+guard that stops if the function was changed after you wrote it. Don't use
+`pg_get_functiondef` with `replace` any more; old migrations stay as they are.
+
+`create or replace` keeps the owner and the grants. `security definer` and `search_path`
+are in the file: keep them. `migration` refuses a file that lost one of them, or whose
+first line (name, arguments, defaults) changed. For that, or for another return type,
+write `drop`, `create`, `revoke` and `grant` in the migration yourself, apply it, then run
+`write`.
+
+When `check` fails, or after merging `main`, find out where the database got the
+difference (`migration` shows it too, on stderr):
+
+- You edited the file and have no migration for it yet: run `migration`.
+- A migration edited the function's text directly, and nobody recorded it: run `write` and
+  commit the files. This comes first: a `migration` from a file without that change would
+  take the change out again. If you edited the same function, delete the generated part
+  from your own migration and commit your edit, then `supabase db reset`, `write`, put your
+  edit back into the file and run `migration`.
+- `main` changed the same function, in its file too: resolve any conflict in the file,
+  delete the generated part from your migration, `supabase db reset`, run `migration`
+  again. Your migration's name still has to sort last.
+
+CI runs `check` when migrations or function files change. It asks for a file for every
+function whose current body no migration has in full.
+
 ## Tables
 
 | Table | Purpose |
@@ -341,6 +382,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/m
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
+python3 supabase/db_functions.py check              # function files match the database; set PSQL to change the connection
+python3 supabase/tests/db_functions.py              # the tool for those files; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connect_and_revoke.py  # over HTTP: api and mcp functions
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
