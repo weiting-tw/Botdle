@@ -697,7 +697,7 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 201 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 46 checks: the published copy and the publisher, against a repository on disk (needs only git)
-npm install playwright && npx playwright install && node browser.mjs   # 130 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
+npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
