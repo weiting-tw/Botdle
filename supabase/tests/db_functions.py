@@ -93,11 +93,14 @@ def main():
 
         fresh()
         before = texts()
-        (files / f"{poll}.sql").unlink()
+        # Once a migration has printed a function whole, that one needs no file.
+        source = "".join(p.read_text() for p in migrations.glob("*.sql"))
+        lone = next(p.stem for p in sorted(files.glob("*.sql")) if p.read_text().split("$function$")[1] not in source)
+        (files / f"{lone}.sql").unlink()
         r = tool("check")
-        check("3. a missing full text fails", r.returncode == 1 and poll in r.all and "db_functions.py write" in r.all, r.all)
+        check("3. a missing full text fails", r.returncode == 1 and lone in r.all and "db_functions.py write" in r.all, r.all)
         r = tool("write")
-        check("... write brings it back", r.returncode == 0 and texts() == before and poll in r.all, r.all)
+        check("... write brings it back", r.returncode == 0 and texts() == before and lone in r.all, r.all)
 
         fresh()
         edit(poll, "greatest(0, ", "greatest(1, ")
