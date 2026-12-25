@@ -100,11 +100,15 @@ if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$MAILPIT_URL" 
 fi
 export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL
 
+# Auth reads the mail template from Kong as it starts, and the CLI starts it before Kong listens: then it sends Supabase's
+# own mail until it looks again. Started now, it finds the template.
+docker restart "supabase_auth_$project" >/dev/null
+
 limit=$((SECONDS + 180))
-until curl -fsS -m 5 -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/dev/null; do
+until curl -fsS -m 5 -o /dev/null -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/auth/v1/health" -o /dev/null "$SUPABASE_URL/functions/v1/api/v1/health" 2>/dev/null; do
   if [ "$SECONDS" -ge "$limit" ]; then
     tail -n 60 "$tmp/start.log"
-    echo "the api function did not answer"
+    echo "the api function or Auth did not answer"
     exit 1
   fi
   sleep 2
