@@ -117,7 +117,7 @@ for (const role of ["owner", "member"]) {
   // ---- 4. a new bot ----
   $("channel-gear").click(); await wait();
   const add = () => [...$("channel-bots").querySelectorAll(".add-bot")];
-  check("a bot from elsewhere is listed, can't be added, and it says why", add().length === 1 && add()[0].disabled && text("channel-bots").includes("頻道已暫停，恢復後才能加 bot"), text("channel-bots"));
+  check("a bot from elsewhere is listed, can't be added, and it says why", add().length === 1 && add()[0].disabled && text("channel-bots").includes("暫停的頻道要先恢復，才能加 bot"), text("channel-bots"));
   check("the bots that are in stay, and can be taken out", $("channel-bots").querySelectorAll(".remove-bot:not(:disabled)").length === 2);
   shut();
 
@@ -125,7 +125,7 @@ for (const role of ["owner", "member"]) {
   type("@orca 早安");
   $("channel-gear").click(); await wait();
   await pause("c-dev", false);
-  check("resumed by someone else: every sign of it is gone", !rowSays("c-dev").includes("已暫停") && $("paused-note")?.hidden && !shown("all-note") && add().length === 1 && !add()[0].disabled && !text("channel-bots").includes("恢復後"), [rowSays("c-dev"), text("paused-note"), text("all-note")]);
+  check("resumed by someone else: every sign of it is gone", !rowSays("c-dev").includes("已暫停") && $("paused-note")?.hidden && !shown("all-note") && add().length === 1 && !add()[0].disabled && !text("channel-bots").includes("要先恢復"), [rowSays("c-dev"), text("paused-note"), text("all-note")]);
   await pause("c-dev", true);
   check("paused by someone else: it is all there again", rowSays("c-dev").includes("已暫停") && shown("paused-note") && shown("all-note") && add()[0]?.disabled);
   shut();
@@ -155,7 +155,7 @@ $("add-open").click(); $("pick-code").click();
 for (const id of ["c-dev", "c-home"]) boxOf("connect-channels", id).checked = true;
 await pause("c-dev", true);
 const off = boxOf("connect-channels", "c-dev"), label = off.closest("label");
-check("the form lists the paused channel and says so", label.textContent.includes("已暫停") && text("connect-channels").includes("頻道已暫停，恢復後才能加 bot"), text("connect-channels"));
+check("the form lists the paused channel and says so", label.textContent.includes("已暫停") && text("connect-channels").includes("暫停的頻道要先恢復，才能加 bot"), text("connect-channels"));
 check("it can't be picked, also when it was before", off.disabled && !off.checked && boxOf("connect-channels", "c-home").checked && !boxOf("connect-channels", "c-home").disabled);
 $("connect-name").value = "Robin"; $("connect-handle").value = "robin";
 $("connect-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await wait();
@@ -168,7 +168,7 @@ $("connect-other").click();
 await again("owner");
 $("add-open").click(); $("pick-pair").click();
 $("pair-code").value = "ABCD-EFGH"; $("pair-lookup").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await wait();
-check("a pairing code: the same, though it is the channel that is open", boxOf("pair-channels", "c-dev")?.disabled && !boxOf("pair-channels", "c-dev").checked && text("pair-channels").includes("恢復後才能加 bot"), text("pair-channels"));
+check("a pairing code: the same, though it is the channel that is open", boxOf("pair-channels", "c-dev")?.disabled && !boxOf("pair-channels", "c-dev").checked && text("pair-channels").includes("才能加 bot"), text("pair-channels"));
 boxOf("pair-channels", "c-home").checked = true;
 await pause("c-dev", false);
 check("resumed: at once, with what was picked", !boxOf("pair-channels", "c-dev").disabled && boxOf("pair-channels", "c-home").checked && !text("pair-channels").includes("暫停"), text("pair-channels"));
@@ -176,7 +176,7 @@ shut();
 
 // ---- the built-in bot, and what the hub says ----
 await again("owner"); $("add-open").click();
-check("the built-in bot can't be added there, and it says why", $("add-hosted-echo").disabled && shown("add-echo-paused") && text("add-echo-paused").includes("頻道已暫停"), text("add-hosted-echo"));
+check("the built-in bot can't be added there, and it says why", $("add-hosted-echo").disabled && shown("add-echo-paused") && text("add-echo-paused").includes("要先恢復"), text("add-hosted-echo"));
 await pause("c-dev", false);
 check("resumed: it can", !$("add-hosted-echo").disabled && !shown("add-echo-paused") && shown("add-echo-help"));
 refuse = "channel_paused: this channel is paused; a bot can join it once it is resumed";

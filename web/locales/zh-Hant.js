@@ -627,7 +627,7 @@ export default {
     "limits.paused.note.member": "頻道已暫停，bot 不會回覆。擁有者或管理員可以恢復。",
     "limits.paused.mention": "頻道已暫停，{who} 收不到這則訊息。",
     "limits.paused.deaf": "收不到",
-    "limits.paused.nobot": "頻道已暫停，恢復後才能加 bot。",
+    "limits.paused.nobot": "暫停的頻道要先恢復，才能加 bot。",
     "limits.paused.done": "#{channel} 已暫停",
     "limits.resumed.done": "#{channel} 已恢復",
     "limits.admins": "只有 workspace 的擁有者和管理員能改每日則數和暫停。",

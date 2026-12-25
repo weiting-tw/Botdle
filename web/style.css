@@ -342,7 +342,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar button:hover, #sidebar li button:hover { background: var(--sidebar-hover); }
 #sidebar :focus-visible { outline-color: var(--on-sidebar); outline-offset: -2px; }
 #channels button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 12px; font-weight: 450; color: var(--on-sidebar); text-align: left; border-radius: 10px; }
-#channels button span:first-child { color: var(--on-sidebar-muted); width: 14px; text-align: center; }
+#channels button span:first-child { color: var(--on-sidebar-muted); flex: none; width: 14px; text-align: center; }
 #channels .active button:first-child, #channels .active button:first-child:hover { position: relative; isolation: isolate; background: none; color: var(--on-sidebar-active); font-weight: 650; }
 #channels .active button:first-child::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--sidebar-active); }
 #channels .active button:first-child span:first-child { color: var(--accent-text); }

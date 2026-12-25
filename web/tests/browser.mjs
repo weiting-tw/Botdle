@@ -879,6 +879,18 @@ part("touch, bots and channels", PHONE, async (b) => {
   await fits(b, "adding a bot, what to tell it", "#add-sheet", "[role=tab]", "#connect-prompt", "#connect-other", "#connect-cancel");
   await $("#way-cmd-tab").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-cmd", "#connect-copy");
 }),
+part("touch, a paused channel", PHONE, async (b) => {
+  const { page, $, p } = b;
+  p.tables.channels[0].paused_at = iso(600); // and so is the one that busy() copies from it
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-long", name: "a-channel-with-quite-a-long-name-that-has-to-be-cut" });
+  await onPhone(b);
+  await fits(b, "that it is paused, above the text box", "#paused-note", "button");
+  await $("#menu").click();
+  await fits(b, "paused channels in the side", "#channels", "li button");
+  check("phone: the word stays whole next to a long name", await $("#channels .pill.paused").evaluateAll((all) => all.length === 3 && all.every((n) => n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().right <= n.closest("li").querySelector(".channel-more").getBoundingClientRect().left)));
+  await $("#add-open").click(); await $("#pick-code").click();
+  check("phone: paused channels can't be picked for a new bot", await $("#connect-channels input:disabled").count() === 3 && await $("#connect-channels .help").isVisible());
+}),
 part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" }, async (b) => { // an iPhone has no install button of its own
   const { page, $, p } = b, free = { ...PLAN, plan: "free", source: "default", plans: [{ ...PLAN.plans[0], bots: 1 }, PLAN.plans[1]], choice: { plan: "free", units: 1, from: null, made: true, bots: p.tables.agents.map((a, i) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: !i })) } };
   await onPhone(b);
