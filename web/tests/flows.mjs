@@ -4,7 +4,7 @@
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. Leaves its throwaway users in the scratch database.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,6 +39,20 @@ const BREAKS = {
   "turn-gone": ["switch", "app.js", "comeIn.now = calm() ? null :", "comeIn.now = true ? null :"],
   "motion-not-reduced": ["switch", "app.js", "comeIn.now = calm() ? null :", "comeIn.now = false ? null :"],
   "older-read-wins": ["switch", "app.js", "const gone = () => S.channelId !== ch || S.at !== wanted || turn < (readChannel.done ?? 0);", "const gone = () => false;"],
+  "nothing-folds": ["bots", "app.js", "? folded(said) : null", "? null : null"],
+  "person-folded": ["bots", "app.js", 'm.sender_kind === "agent" && m.type === "text" ? folded(said)', 'm.type === "text" ? folded(said)'],
+  "last-paragraph-folded": ["bots", "app.js", "last = all.findLastIndex((p) => !p.whole)", "last = -1"],
+  "short-gets-button": ["bots", "app.js", 'cut ? el("button"', 'cut || m.sender_kind === "agent" ? el("button"'],
+  "button-dead": ["bots", "app.js", "if (open) opened.add(key); else opened.delete(key);", ""],
+  "no-refold": ["bots", "app.js", "if (open) opened.add(key); else opened.delete(key);", "opened.add(key);"],
+  // With an id of its own: the page keeps one element for each id, and would drop a copy at the next drawing.
+  "reply-twice": ["bots", "app.js", "li.append(chain);\n    rows.push(li);", 'li.append(chain);\n    rows.push(li); if (m.sender_kind === "agent") { const two = li.cloneNode(true); two.dataset.id += "-2"; rows.push(two); }'],
+  "no-summary": ["bots", "app.js", "if (quiet.length < 2)", "if (true)"],
+  "counts-wrong": ["bots", "app.js", "counts.set(b.state, (counts.get(b.state) ?? 0) + 1)", "counts.set(b.state, 1)"],
+  "no-names": ["bots", "app.js", 'el("b", {}, who)', 'el("b", {}, "bot")'],
+  "no-steps": ["bots", "app.js", "if (hit) steps.append(", "if (0) steps.append("],
+  "failed-hidden": ["bots", "app.js", "const quiet = bots.filter((b) => !b.stuck);", "const quiet = bots;", "all, bots.filter((b) => b.stuck).map((b) => b.line));", "all);"],
+  "no-reason": ["bots", "app.js", "why: t(`why.${code}`) }", 'why: "" }'],
 };
 
 const engine = process.argv[2] ?? "chromium";
@@ -91,9 +105,12 @@ function endBot(bot) {
 }
 process.on("exit", () => { for (const b of [...bots]) endBot(b); });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(130));
-function startBot(code) {
+// script: given the bot's own folder, the Python that answers a message (stdin -> stdout); without one, the built-in echo.
+function startBot(code, script) {
   const dir = mkdtempSync(join(tmpdir(), "botdle-flows-"));
-  const child = spawn("python3", ["-u", fileURLToPath(new URL("../../connector/botdle.py", import.meta.url)), "connect", code, "--hub", `${stack}/functions/v1/api`, "--echo", "--interval", "2"], {
+  if (script) writeFileSync(join(dir, "reply.py"), script(dir));
+  const how = script ? ["--command", `python3 "${join(dir, "reply.py")}"`] : ["--echo"];
+  const child = spawn("python3", ["-u", fileURLToPath(new URL("../../connector/botdle.py", import.meta.url)), "connect", code, "--hub", `${stack}/functions/v1/api`, ...how, "--interval", "2"], {
     env: { ...process.env, BOTDLE_CONFIG_DIR: join(dir, "config"), BOTDLE_STATE_DIR: join(dir, "state"), PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring" },
   });
   const bot = { child, dir, said: "" };
@@ -201,6 +218,12 @@ async function signIn(b, email) {
 }
 async function loadAgain(b) {
   b.leaving = true;
+  // A request the old page starts while the new one is on its way can get past context.route, to the proxy: the old
+  // page starts none outside from here on.
+  await b.page.evaluate(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = (to, ...more) => String(to).startsWith("https://raw.githubusercontent.com/") ? new Promise(() => {}) : real(to, ...more);
+  });
   await b.page.reload();
   await b.$("#app").waitFor();
   await until(async () => (await b.$("#channel-title").innerText()).startsWith("#"), 15000);
@@ -352,6 +375,20 @@ async function drafts(b) {
   check("drafts: signed in again, both boxes are empty", empty(open) && empty(await box()), [open, await box()]);
 }
 
+// Nothing wider than the screen, and what is tapped next is on it.
+function walker({ page, width, height, press }, say) {
+  const fits = async (step, next) => {
+    let got;
+    const ok = await until(async () => {
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth), r = await next.boundingBox();
+      got = { wide, next: r };
+      return wide <= width && r && r.x >= -0.5 && r.y >= -0.5 && r.x + r.width <= width + 0.5 && r.y + r.height <= height + 0.5;
+    }, 5000);
+    check(`${say}: ${step}: nothing runs off the side, and what to tap next is on the screen`, ok, got);
+  };
+  return { fits, tap: async (step, next) => { await fits(step, next); await press(next); } };
+}
+
 // ---- a phone ----
 async function phone(b) {
   const { page, $, press, width, height } = b, say = `phone ${width}`;
@@ -364,17 +401,7 @@ async function phone(b) {
   if (!up || bot.child.exitCode !== null) throw new Error(`the connector did not come up:\n${bot.said}`);
   await loadAgain(b);
 
-  // Nothing wider than the screen, and what is tapped next is on it.
-  const fits = async (step, next) => {
-    let got;
-    const ok = await until(async () => {
-      const wide = await page.evaluate(() => document.documentElement.scrollWidth), r = await next.boundingBox();
-      got = { wide, next: r };
-      return wide <= width && r && r.x >= -0.5 && r.y >= -0.5 && r.x + r.width <= width + 0.5 && r.y + r.height <= height + 0.5;
-    }, 5000);
-    check(`${say}: ${step}: nothing runs off the side, and what to tap next is on the screen`, ok, got);
-  };
-  const tap = async (step, next) => { await fits(step, next); await press(next); };
+  const { fits, tap } = walker(b, say);
   const title = $("#channel-title"), lab = $("#channels button", { hasText: "lab" });
   const within = async (sheet) => { const r = await $(sheet).boundingBox(); return r && r.x >= -0.5 && r.y >= -0.5 && r.x + r.width <= width + 0.5 && r.y + r.height <= height + 0.5; };
 
@@ -637,6 +664,104 @@ async function switching(b) {
   check(`${say}: and no error in the console`, !b.log.length, b.log);
 }
 
+// ---- several bots: long answers fold, their statuses become one line (#136) ----
+// The words of each rule are fold.test.mjs; here the real connector, hub and live connection.
+const BOTS = ["ada", "bob", "cyd"];
+const rows = Array.from({ length: 8 }, (_, i) => `row mid${i + 1} of the walk`);
+// What each bot says, by the round named in the message. ada at length, cyd not before the test lets it, bob fails in round two.
+const answers = (name) => (dir) => `import os, sys, time
+asked = sys.stdin.read()
+turn = "two" if "round-two" in asked else "one"
+name = ${JSON.stringify(name)}
+if name == "bob" and turn == "two":
+    sys.exit(1)
+if name == "cyd":
+    gate, began = ${JSON.stringify(join(dir, "go"))}, time.time()
+    while not os.path.exists(gate):
+        if time.time() - began > 120 or not os.path.isdir(os.path.dirname(gate)):
+            sys.exit(1)
+        time.sleep(0.1)
+if name == "ada":
+    print("ada-" + turn + " starts here\\n\\n" + ${JSON.stringify(rows.join("\n"))} + "\\n\\nThe walk ends at the zebra")
+else:
+    print(name + "-" + turn + " is here")
+`;
+
+async function several(b) {
+  const { page, $, press, width } = b, say = `bots ${width}`;
+  const f = await ready(b, `flows-bots${width}-${run}@example.test`);
+  const started = {};
+  for (const handle of BOTS) {
+    const { connect_code } = await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle, channel_ids: [f.general], capabilities: [] });
+    started[handle] = startBot(connect_code, answers(handle));
+  }
+  const said = () => Object.entries(started).map(([name, bot]) => `${name}: ${bot.said}`).join("\n");
+  const up = await until(async () => (await api(f.token, "GET", `/rest/v1/connectors?workspace_id=eq.${f.ws}&select=last_poll_at`)).filter((c) => c.last_poll_at).length === BOTS.length, 30000);
+  if (!up || Object.values(started).some((bot) => bot.child.exitCode !== null)) throw new Error(`the connectors did not come up:\n${said()}`);
+  await loadAgain(b);
+  // Sent before the server listens, a reply could be missed by the live connection.
+  await until(() => b.live.has(f.general), 15000);
+
+  const walk = walker(b, say);
+  // A conversation is scrolled to what is tapped next.
+  const tap = async (step, next) => { await next.scrollIntoViewIfNeeded(); await walk.tap(step, next); };
+  const send = async (step, lines) => {
+    await tap(step, $("#body"));
+    for (const [i, line] of lines.entries()) { if (i) await page.keyboard.press("Shift+Enter"); await page.keyboard.type(line); }
+    await tap(`${step}, typed`, $("#send-btn"));
+  };
+  const mention = BOTS.map((h) => `@${h}`).join(" ");
+  const first = word("round-one"), second = word("round-two");
+  const own = Array.from({ length: 8 }, (_, i) => `my own line ${i + 1}`);
+  await send("to all three", [`${mention} ${first}`, "", ...own, "", "my own last words"]);
+
+  const mine = $("#messages .msg.human").filter({ hasText: first });
+  const reply = (token) => $("#messages .msg.agent").filter({ has: page.locator(".text", { hasText: token }) });
+  const counts = async (turn) => Promise.all(BOTS.map((h) => reply(`${h}-${turn}`).count()));
+  const summary = mine.locator(".chain > details.all > summary"), alone = mine.locator(":scope > .chain > .target"), inside = mine.locator("details.all .target");
+  const line = async () => (await summary.allInnerTexts()).join("|").trim();
+
+  check(`${say}: the replies of those that are done arrive without a reload`, await until(async () => (await counts("one")).join() === "1,1,0", 30000), [await counts("one"), said()]);
+  check(`${say}: while one works, the statuses are one line that says so`, await until(async () => { const t = await line(); return t.includes("3 個 bot") && t.includes("2 已回覆") && t.includes("1 處理中"); }, 15000), await line());
+  check(`${say}: and no bot has a line of its own outside it`, !await alone.count() && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
+  writeFileSync(join(started.cyd.dir, "go"), "");
+  check(`${say}: the last reply arrives without a reload`, await until(() => reply("cyd-one").count(), 30000), said());
+  check(`${say}: and the line's count follows`, await until(async () => await line() === "查看 3 個 bot 狀態：3 已回覆", 15000), await line());
+  check(`${say}: each bot's reply is there once`, (await counts("one")).join() === "1,1,1", await counts("one"));
+
+  const own1 = mine.locator(":scope > .text");
+  check(`${say}: a person's own long message is not folded`, !await mine.locator(".fold-btn").count() && await own1.innerText().then((t) => own.every((x) => t.includes(x))), await own1.innerText());
+
+  await tap("the line of the statuses", summary);
+  check(`${say}: opening it shows each bot by name`, await until(async () => { const t = await inside.filter({ visible: true }).locator("summary").allInnerTexts(); return t.length === 3 && BOTS.every((h) => t.some((x) => x.includes(`@${h}`))); }, 5000), await inside.locator("summary").allInnerTexts());
+  const one = inside.first();
+  await tap("the line of one bot", one.locator("summary"));
+  const steps = async () => (await one.locator(".steps").filter({ visible: true }).allInnerTexts()).join(" ");
+  check(`${say}: opening one shows its steps`, await until(async () => { const t = await steps(); return /已派送/.test(t) && /處理中/.test(t) && /已回覆/.test(t) && /\d:\d\d/.test(t); }, 5000), await steps());
+
+  const long = reply("ada-one"), text = long.locator(".text"), button = long.locator(".fold-btn");
+  const shows = async () => { const t = await text.first().innerText(); return { start: t.includes("starts here"), middle: rows.filter((x) => t.includes(x)).length, end: t.includes("ends at the zebra") }; };
+  const folded = (s) => s.start && s.end && s.middle <= 4;
+  const whole = (s) => s.start && s.end && s.middle === rows.length;
+  check(`${say}: the long reply shows its start and its last paragraph only`, await until(async () => folded(await shows()), 5000), await shows());
+  check(`${say}: the short replies have no button`, !await reply("bob-one").locator(".fold-btn").count() && !await reply("cyd-one").locator(".fold-btn").count(), [await reply("bob-one").locator(".fold-btn").count(), await reply("cyd-one").locator(".fold-btn").count()]);
+  if (!await button.count()) throw new Error("no button to open the long reply with");
+  await tap("the long reply", button.first());
+  check(`${say}: the button opens all of it, to the last word`, await until(async () => whole(await shows()) && (await button.first().getAttribute("aria-expanded")) === "true", 5000), await shows());
+  await tap("the long reply, open", button.first());
+  check(`${say}: and folds it again`, await until(async () => folded(await shows()) && (await button.first().getAttribute("aria-expanded")) === "false", 5000), await shows());
+
+  await send("to all three again", [`${mention} ${second}`]);
+  const again = $("#messages .msg.human").filter({ hasText: second });
+  const failed = again.locator(":scope > .chain > .target.fail");
+  check(`${say}: the two that can still answer do`, await until(async () => (await counts("two")).join() === "1,0,1", 30000), [await counts("two"), said()]);
+  const rest = async () => (await again.locator(".chain > details.all > summary").allInnerTexts()).join("|").trim();
+  check(`${say}: the line counts only the two`, await until(async () => await rest() === "查看 2 個 bot 狀態：2 已回覆", 15000), await rest());
+  const why = async () => (await failed.filter({ visible: true }).allInnerTexts()).join("|");
+  check(`${say}: the one that failed is listed by itself, with its reason`, await until(async () => { const t = await why(); return await failed.count() === 1 && t.includes("@bob") && t.includes("失敗：bot 回報失敗") && t.includes("看 bot 那邊的日誌"); }, 15000), [await why(), await again.innerText()]);
+  await walk.fits("at the end", $("#send-btn"));
+}
+
 const only = broken && BREAKS[broken][0];
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
 for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
@@ -645,6 +770,10 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
 for (const [width, height] of [[360, 740], [390, 844]]) {
   if (only && (only !== "phone" || width !== 390)) continue;
   await part(`phone ${width}`, { width, height, touch: true, noTick: true }, phone);
+}
+for (const [width, height, touch] of [[390, 844, true], [1440, 900, false]]) {
+  if (only && (only !== "bots" || width !== 390)) continue;
+  await part(`bots ${width}`, { width, height, touch, noTick: true }, several);
 }
 
 await browser.close(); server.close(); proxy.close();
