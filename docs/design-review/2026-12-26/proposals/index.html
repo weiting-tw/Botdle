@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="blue">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>兩個改法的示意圖</title>
+<script>document.documentElement.dataset.mode = /dark/.test(location.search) || (!/light/.test(location.search) && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";</script>
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="mock.css">
+</head>
+<body class="ab2">
+<main class="w" style="padding:40px 0"><h1>兩個改法的示意圖</h1><p class="muted">只是示意圖，按鈕多半不會動。網址後面加 ?dark 或 ?light 可以指定明暗。</p><h2>A：一個設定頁</h2><ul><li><a href="a-main.html">主畫面</a></li><li><a href="a-channel.html">頻道內</a></li><li><a href="a-channel-settings.html">頻道設定</a></li><li><a href="a-bot.html">bot 設定</a></li><li><a href="a-bot-empty.html">bot 還沒寫職務</a></li><li><a href="a-settings.html">設定頁</a></li><li><a href="a-about.html">介紹頁</a></li></ul><h2>B：四個分頁</h2><ul><li><a href="b-main.html">主畫面</a></li><li><a href="b-channel.html">頻道內</a></li><li><a href="b-channel-info.html">頻道設定</a></li><li><a href="b-bots.html">bot 清單</a></li><li><a href="b-bot.html">bot 設定</a></li><li><a href="b-settings.html">設定</a></li><li><a href="b-about.html">介紹頁</a></li></ul></main>
+<script>
+// 示意圖：只有換頁、分頁和開關會動，不會存任何東西
+for (const d of document.querySelectorAll("dialog[data-modal]")) { d.showModal(); document.activeElement.blur(); }
+addEventListener("click", (e) => {
+  const b = e.target.closest("button, [data-shut]"); if (!b) return;
+  if (b.dataset.go) location.href = b.dataset.go.replace(/(\.html)/, "$1" + location.search);
+  if ("shut" in b.dataset) document.body.classList.remove("menu-open");
+  if ("open" in b.dataset) document.body.classList.add("menu-open");
+  if ("tog" in b.dataset) b.setAttribute("aria-checked", b.classList.toggle("on"));
+  if (b.role === "tab") pick(b.dataset.tab);
+});
+function pick(n) { for (const t of document.querySelectorAll("[role=tab]")) t.setAttribute("aria-selected", t.dataset.tab === (n === "duty" ? "set" : n)); for (const p of document.querySelectorAll("[data-pane]")) p.hidden = p.dataset.pane !== n; }
+if (location.hash === "#end") { const b = document.querySelector(".sheet-body"); b.scrollTop = b.scrollHeight; }
+if (document.querySelector("[role=tab]")) pick(location.hash.slice(1) || document.querySelector("[role=tab]").dataset.tab);
+const m = document.querySelector("#messages"); if (m) m.scrollTop = m.dataset.at === "top" ? 0 : m.scrollHeight;
+</script>
+</body>
+</html>

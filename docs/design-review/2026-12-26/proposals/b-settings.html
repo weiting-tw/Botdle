@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="blue">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>B 設定</title>
+<script>document.documentElement.dataset.mode = /dark/.test(location.search) || (!/light/.test(location.search) && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";</script>
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="mock.css">
+</head>
+<body class="">
+<div id="app"><nav id="rail" aria-label="主要"><span class="logo"><span class="face f1" aria-hidden="true"><i></i><i></i></span></span><button class=""  data-go="b-main.html"><span class="i i-chat" aria-hidden="true"></span>對話</button><button class=""  data-go="b-bots.html"><span class="i i-smile" aria-hidden="true"></span>Bot<span class="badge" aria-label="1 個 bot 需要處理">1</span></button><button class=""  ><span class="i i-search" aria-hidden="true"></span>搜尋</button><button class="on" aria-current="page" data-go="b-settings.html"><span class="i i-tune" aria-hidden="true"></span>設定</button></nav>
+<main id="page"><header id="page-head" class="phone" style="padding-left:20px"><div class="back"><h1>設定</h1></div></header>
+<div class="page-in"><h1 class="desk">設定</h1><section class="group"><h3>你</h3><div class="rows"><button  class=""><span class="two"><b>名字</b></span><span class="val">小安</span><span class="i i-next" aria-hidden="true"></span></button><div><b>語言</b><span class="val">繁體中文</span><span class="i i-fold" aria-hidden="true"></span></div><button  class=""><span class="two"><b>外觀</b></span><span class="val">淺色、藍</span><span class="i i-next" aria-hidden="true"></span></button><div><b>新訊息音效</b><button class="tog on" role="switch" aria-checked="true" aria-label="新訊息音效" data-tog></button></div><button  class=""><span class="two"><b>安裝成 app</b></span><span class="val"></span><span class="i i-next" aria-hidden="true"></span></button></div><p class="help">語言、外觀和音效只影響這台裝置。</p></section><section class="group"><h3>工作區：小安的工作室</h3><div class="rows"><button  class=""><span class="two"><b>名稱與切換</b></span><span class="val"></span><span class="i i-next" aria-hidden="true"></span></button><button  class=""><span class="two"><b>成員與邀請</b></span><span class="val">4 人</span><span class="i i-next" aria-hidden="true"></span></button><button  class=""><span class="two"><b>方案</b></span><span class="val">Pro</span><span class="i i-next" aria-hidden="true"></span></button><button  class=""><span class="two"><b>稽核紀錄</b></span><span class="val"></span><span class="i i-next" aria-hidden="true"></span></button></div></section><section class="group"><h3>說明</h3><div class="rows"><button  class=""><span class="two"><b>新手引導</b></span><span class="val"></span><span class="i i-next" aria-hidden="true"></span></button><button  class=""><span class="two"><b>認識 Botdle</b></span><span class="val"></span><span class="i i-next" aria-hidden="true"></span></button></div></section><section class="group"><h3>帳號</h3><div class="rows"><div><b>登入信箱</b><span class="val">an@example.com</span></div><button  class=""><span class="two"><b><span class="bad-text">登出這台裝置</span></b></span><span class="val"></span></button></div><p class="help">其他裝置會維持登入。</p></section></div></main></div><nav id="tabbar" class="show" aria-label="主要"><button class=""  data-go="b-main.html"><span class="i i-chat" aria-hidden="true"></span>對話</button><button class=""  data-go="b-bots.html"><span class="i i-smile" aria-hidden="true"></span>Bot<span class="badge" aria-label="1 個 bot 需要處理">1</span></button><button class=""  ><span class="i i-search" aria-hidden="true"></span>搜尋</button><button class="on" aria-current="page" data-go="b-settings.html"><span class="i i-tune" aria-hidden="true"></span>設定</button></nav>
+<script>
+// 示意圖：只有換頁、分頁和開關會動，不會存任何東西
+for (const d of document.querySelectorAll("dialog[data-modal]")) { d.showModal(); document.activeElement.blur(); }
+addEventListener("click", (e) => {
+  const b = e.target.closest("button, [data-shut]"); if (!b) return;
+  if (b.dataset.go) location.href = b.dataset.go.replace(/(\.html)/, "$1" + location.search);
+  if ("shut" in b.dataset) document.body.classList.remove("menu-open");
+  if ("open" in b.dataset) document.body.classList.add("menu-open");
+  if ("tog" in b.dataset) b.setAttribute("aria-checked", b.classList.toggle("on"));
+  if (b.role === "tab") pick(b.dataset.tab);
+});
+function pick(n) { for (const t of document.querySelectorAll("[role=tab]")) t.setAttribute("aria-selected", t.dataset.tab === (n === "duty" ? "set" : n)); for (const p of document.querySelectorAll("[data-pane]")) p.hidden = p.dataset.pane !== n; }
+if (location.hash === "#end") { const b = document.querySelector(".sheet-body"); b.scrollTop = b.scrollHeight; }
+if (document.querySelector("[role=tab]")) pick(location.hash.slice(1) || document.querySelector("[role=tab]").dataset.tab);
+const m = document.querySelector("#messages"); if (m) m.scrollTop = m.dataset.at === "top" ? 0 : m.scrollHeight;
+</script>
+</body>
+</html>
