@@ -271,11 +271,11 @@ with 核准 and 拒絕; an emoji on it decides nothing. The answer is the reques
   A bot that listens only to its owner and speaks of its own accord does so for
   that owner. Where nobody is known to have started one of those events, no
   member can be named (400): leave `approver_ids` out, and the owner and admins
-  decide. So it is with the decision on a request a bot made of its own accord,
-  until the bot has answered that decision. An owner or admin decides anyway and is left out of
-  `approver_ids`. Not caught, as the hub goes by what bots report: a bot that
-  asks after its event ended (answered, or failed as in a pause) without giving
-  it. An event that timed out before the bot was connected anew keeps counting.
+  decide. That includes the decision on an earlier request of the bot, when
+  nobody is known to have started that request, until the bot has answered it.
+  An owner or admin decides anyway and is left out of `approver_ids`. Not
+  caught, as the hub goes by what bots report: a bot that asks after its event
+  ended (answered, or failed as in a pause) without giving it. An event that timed out before the bot was connected anew keeps counting.
 - **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
   `cancelled` and stays there. Of two people at the same moment the first
   counts, the other gets 409.
