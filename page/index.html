@@ -4,12 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#191a2e">
+<!-- What this page may load and talk to: its own files, the Supabase project of
+     config.js, and the newest connector (loadLatestVersion in app.js). Nothing
+     from another site runs here. GitHub Pages can't send headers, and a <meta>
+     can't say frame-ancestors (who may show this page in a frame). -->
+
 <title>Botdle</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
-<link rel="stylesheet" href="style.css?v=69">
+<link rel="stylesheet" href="style.css?v=103">
 <script type="importmap">{"imports":{"https://esm.sh/@supabase/supabase-js@2.49.4":"../kit/mock.js","./config.js":"../kit/mock.js"}}</script><script>
 // Preview only: stands in for a phone. The page thinks it is installed, and the button stands for coming back to it.
 { const q = new URLSearchParams(location.search), mm = window.matchMedia.bind(window), f = window.fetch, pic = q.get("scene") === "upd";
@@ -67,23 +72,26 @@ addEventListener("load", () => {
     <nav id="side-scroll">
       <div class="side-list">
         <h2><button id="channels-fold" type="button" class="fold" aria-expanded="true" aria-controls="channels"><span data-i18n="side.channels"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
-        <button id="new-open" type="button" class="icon-btn side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus"></span></button>
+        <button id="new-open" type="button" class="side-add" data-i18n-label="new.title" data-i18n-title="new.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="new.title"></span></button>
       </div>
       <ul id="channels"></ul>
       <div class="side-list">
         <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
-        <button id="add-open" type="button" class="icon-btn side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus"></span></button>
+        <button id="add-open" type="button" class="side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus" aria-hidden="true"></span><span data-i18n="add.title"></span></button>
       </div>
       <ul id="bots"></ul>
     </nav>
-    <button id="audit-open" type="button" aria-haspopup="dialog" hidden><span class="i i-check" aria-hidden="true"></span><span data-i18n="audit.title"></span></button>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
-    <button type="button" id="guide-open" class="side-tool"><span class="i i-flag" aria-hidden="true"></span><span data-i18n="guide.open"></span></button>
+    <button type="button" id="more-fold" class="fold" aria-expanded="false" aria-controls="more"><span data-i18n="side.more"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button>
+    <div id="more" hidden>
+      <button id="audit-open" type="button" aria-haspopup="dialog" hidden><span class="i i-check" aria-hidden="true"></span><span data-i18n="audit.title"></span></button>
+      <button type="button" id="guide-open" class="side-tool"><span class="i i-flag" aria-hidden="true"></span><span data-i18n="guide.open"></span></button>
+    </div>
     <div id="plan-line" hidden></div>
     <div id="side-foot">
       <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="me.title">
         <span id="me-face" class="person" aria-hidden="true"></span>
-        <span class="me-who"><b id="me-name"></b><span id="me-mail"></span></span>
+        <span class="me-who"><b id="me-name"></b></span>
         <span class="i i-next" aria-hidden="true"></span>
       </button>
     </div>
@@ -105,6 +113,7 @@ addEventListener("load", () => {
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
+    <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
     <form id="composer">
@@ -213,13 +222,14 @@ addEventListener("load", () => {
           </div>
           <div id="way-cmd" role="tabpanel" aria-labelledby="way-cmd-tab" hidden>
             <label class="field"><span data-i18n="add.run"></span>
-              <select id="connect-run">
+              <select id="connect-run" aria-describedby="connect-run-help">
                 <option value="" data-i18n="add.run.none"></option>
                 <option value="--hermes --autostart" data-i18n="add.run.hermes"></option>
                 <option value="--claude --interval 10 --autostart" data-i18n="add.run.claude"></option>
                 <option value="--echo" data-i18n="add.run.echo"></option>
               </select>
             </label>
+            <p id="connect-run-help" class="help"></p>
             <pre id="connect-cmd" class="copyable" data-i18n-title="copy.tap"></pre>
             <button id="connect-copy" type="button" class="primary copy" data-i18n="add.copy.cmd"></button>
           </div>
@@ -230,6 +240,7 @@ addEventListener("load", () => {
           <button id="connect-done" type="button"></button>
         </div>
         <button id="connect-other" type="button" class="link-btn" data-i18n="add.other"></button>
+        <button id="connect-cancel" type="button" class="link-btn" data-i18n="add.cancel" hidden></button>
       </div>
     </div>
 
@@ -268,7 +279,7 @@ addEventListener("load", () => {
 
 <!-- 一個 bot 的狀態和管理 -->
 <dialog id="bot-sheet" class="sheet" aria-labelledby="bot-title">
-  <div class="sheet-head"><h2 id="bot-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div id="bot-body" class="sheet-body"></div>
 </dialog>
 
@@ -300,7 +311,9 @@ addEventListener("load", () => {
         <label class="pref"><span data-i18n="lang.label"></span><select data-lang data-i18n-label="lang.label"></select></label>
       </div>
     </section>
-    <div id="me-out"><button id="signout" type="button" class="danger wide" data-i18n="side.signout" hidden></button></div>
+    <div id="me-out">
+      <p id="me-account"><span class="help" data-i18n="me.mail"></span><span id="me-mail"></span></p>
+      <button id="signout" type="button" class="danger wide" data-i18n="side.signout" aria-describedby="signout-help" hidden></button><p id="signout-help" class="help" data-i18n="signout.help"></p></div>
   </div>
 </dialog>
 
@@ -326,12 +339,15 @@ addEventListener("load", () => {
   <div class="sheet-head"><h2 id="audit-title" data-i18n="audit.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div class="sheet-body">
     <p class="help" data-i18n="audit.help"></p>
-    <div id="audit-filters">
-      <label class="field"><span data-i18n="audit.kind"></span><select id="audit-kind"></select></label>
-      <label class="field"><span data-i18n="audit.person"></span><select id="audit-person"></select></label>
-      <label class="field"><span data-i18n="audit.from"></span><input id="audit-from" type="date"></label>
-      <label class="field"><span data-i18n="audit.to"></span><input id="audit-to" type="date"></label>
-    </div>
+    <details id="audit-filter-box">
+      <summary id="audit-filter-title"></summary>
+      <div id="audit-filters">
+        <label class="field"><span data-i18n="audit.kind"></span><select id="audit-kind"></select></label>
+        <label class="field"><span data-i18n="audit.person"></span><select id="audit-person"></select></label>
+        <label class="field"><span data-i18n="audit.from"></span><input id="audit-from" type="date"></label>
+        <label class="field"><span data-i18n="audit.to"></span><input id="audit-to" type="date"></label>
+      </div>
+    </details>
     <ol id="audit-list"></ol>
     <p id="audit-note" class="muted" role="status"></p>
     <button id="audit-more" type="button" class="wide" data-i18n="audit.more" hidden></button>
@@ -361,9 +377,9 @@ addEventListener("load", () => {
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="i18n.js?v=69"></script>
-<script type="module" src="phone.js?v=69"></script>
-<script type="module" src="sound.js?v=69"></script>
-<script type="module" src="app.js?v=69"></script>
+<script type="module" src="i18n.js?v=103"></script>
+<script type="module" src="phone.js?v=103"></script>
+<script type="module" src="sound.js?v=103"></script>
+<script type="module" src="app.js?v=103"></script>
 </body>
 </html>
