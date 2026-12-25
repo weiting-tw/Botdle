@@ -218,6 +218,9 @@ T.messages.pop(); T.message_state_log.pop(); T.delivery_events.pop();
 push("messages", "INSERT", {}); await wait();
 
 // --- the live connection
+// All read just now: 15 s after the last time the page would read again before it says anything, and on a busy computer
+// what came before takes seconds of the 5 that the steps here leave.
+await quiet(60);
 check("no warning while it is up", !note());
 const first = sub();
 first.status("CHANNEL_ERROR"); globalThis.__tick();
