@@ -2,7 +2,7 @@
 --
 -- A Custom Access Token hook: Auth calls public.password_sign_in(event) each time it gives out a
 -- token, also when it renews one. It looks at how the sign-in began (claims.amr), so one that began
--- with a password is also not renewed. The message is the one for a wrong password.
+-- with a password is also not renewed. It is refused with the message "Invalid login credentials".
 --
 -- Applying this file changes nothing yet: the hook has to be switched on in the dashboard
 -- (supabase/README.md, "Password sign-in").

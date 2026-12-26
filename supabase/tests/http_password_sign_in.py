@@ -74,7 +74,7 @@ def main():
         st, r = by_password()
         wrong = by_password(os.urandom(6).hex())
         check("a password is refused", st == 400 and "access_token" not in r, (st, r))
-        check("with the message for a wrong one", (st, r["msg"]) == (wrong[0], wrong[1]["msg"]), (st, r, wrong))
+        check("with the message Invalid login credentials", (st, r["msg"]) == (wrong[0], wrong[1]["msg"]), (st, r, wrong))
         check("and no sign-in is left of it", sessions() == had, (sessions(), had))
         st, r = renew(began)
         check("a sign-in that began with a password is not renewed", st == 400 and "access_token" not in r, (st, r))
