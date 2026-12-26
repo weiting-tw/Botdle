@@ -59,10 +59,12 @@ const VERSION = "botdle-mcp/1";
 const WEBSITE = "https://botdle.com/";
 const SERVER_INFO = {
   name: "botdle", title: "Botdle", version: VERSION, websiteUrl: WEBSITE,
-  icons: [ // PNG first: every client that shows a picture can show that one
-    { src: `${WEBSITE}icons/icon-192.png`, mimeType: "image/png", sizes: ["192x192"] },
-    { src: `${WEBSITE}icons/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] },
-    { src: `${WEBSITE}icons/icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] },
+  // PNG first: every client that shows a picture can show that one. No sizes: they are optional, and the SDKs of
+  // autumn 2025 (TypeScript 1.18, Python 1.15, rmcp 0.8.1) want a string there and would refuse to connect.
+  icons: [
+    { src: `${WEBSITE}icons/icon-192.png`, mimeType: "image/png" },
+    { src: `${WEBSITE}icons/icon-512.png`, mimeType: "image/png" },
+    { src: `${WEBSITE}icons/icon.svg`, mimeType: "image/svg+xml" },
   ],
 };
 

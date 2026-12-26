@@ -122,7 +122,8 @@ Deno.test(`${MODERN}: so does every answer`, async () => {
   pictures(icons);
 });
 // Every client that shows a picture can show PNG, so that comes first. That the files are there: web/tests/mcp-address.test.mjs.
+// Nothing else is said of a picture: with sizes, some older clients can't connect (see SERVER_INFO).
 function pictures(icons: any[]) {
   equal(icons.map((i) => i.mimeType), ["image/png", "image/png", "image/svg+xml"]);
-  for (const i of icons) equal([Object.keys(i), i.src.startsWith("https://botdle.com/icons/"), Array.isArray(i.sizes)], [["src", "mimeType", "sizes"], true, true], i.src);
+  for (const i of icons) equal([Object.keys(i), i.src.startsWith("https://botdle.com/icons/")], [["src", "mimeType"], true], i.src);
 }
