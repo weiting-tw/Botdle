@@ -29,7 +29,7 @@ site.answer = (path, req, res) => {
     res.writeHead(body ? 200 : 404).end(body);
     return true;
   }
-  if (site.root === built) asked.push(req.url);
+  if (site.root === built || site.root === site.policies) asked.push(req.url);
   return false;
 };
 const tried = []; // the hosts a browser asked the proxy for
@@ -436,6 +436,72 @@ await part("consent, signed out", { signedIn: false }, async ({ page, $ }) => {
   await page.goto(consent);
   await $("#msg a").waitFor();
   check("consent: says to sign in, with a way there", await $("#msg a").evaluate((a) => a.href) === home && await $("#details").isHidden());
+});
+
+// ---- signing in with a password: only for an address that asks for it, docs/reviewer-account.md ----
+const BY_PASSWORD = "signin=password", SECRET = "sample-pass-1", RIGHT = "demo@example.com";
+// As Auth answers: the same for a wrong password and for an address without an account.
+const passwords = (p, req) => {
+  const url = new URL(req.url());
+  if (url.pathname !== "/auth/v1/token" || url.searchParams.get("grant_type") !== "password") return answer(p, req);
+  const { email, password } = req.postDataJSON();
+  return email === RIGHT && password === SECRET ? [200, session] : [400, { code: "invalid_credentials", msg: "Invalid login credentials" }];
+};
+const byPassword = async ({ $ }, email, password) => { await $("#password-email").fill(email); await $("#password").fill(password); await $("#password-go").click(); };
+await part("password, not asked for", { signedIn: false }, async ({ page, $ }) => {
+  for (const [what, address] of [["the usual address", home], ["another word", `${home}?signin=mail`], ["the word in other letters", `${home}?signin=Password`]]) {
+    await page.goto(address); await $("#login-form").waitFor();
+    check(`password, ${what}: no field for one`, await $("#login-password").isHidden() && await $("input[type=password]:visible").count() === 0);
+  }
+  await page.goto(consent); await $("#msg a").waitFor();
+  check("password, the consent page: nothing about it", !/密碼/.test(await $("body").innerText()));
+});
+await part("password, signing in", { signedIn: false, answers: passwords, fine: /status of (400|429|503)/ }, async (b) => {
+  const { page, $, call } = b;
+  await page.goto(`${home}?${BY_PASSWORD}`); await $("#login-password").waitFor();
+  await shot(b, "password");
+  check("password: the fields, and not the form for the mail", await $("#login-form").isHidden() && await $("#login-code").isHidden() && await $("#password").getAttribute("autocomplete") === "current-password");
+  const said = [];
+  for (const [email, password] of [[RIGHT, "not-it"], ["nobody@example.com", SECRET]]) {
+    await byPassword(b, email, password);
+    await until(async () => await $("#password-msg").isVisible() && await $("#password-msg").innerText());
+    said.push(await $("#password-msg").innerText());
+    check(`password, ${email}: refused, the box is empty and has the focus`, await $("#password").inputValue() === "" && await page.evaluate(() => document.activeElement.id) === "password");
+  }
+  check("password: a wrong one and an unknown address get the same words", said[0] === "Email 或密碼不對。" && said[1] === said[0], said);
+  await shot(b, "password-wrong");
+  await byPassword(b, ` ${RIGHT} `, SECRET);
+  await $("#messages .msg").first().waitFor();
+  check("password: the right one signs in, and the address no longer asks for it", page.url() === home, page.url());
+  check("password: no mail was sent and no account made", !call("POST", "/auth/v1/otp").length && !call("POST", "/auth/v1/signup").length);
+  const kept = await page.evaluate(() => [location.href, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), JSON.stringify(history.state), document.getElementById("password").value].join("\n"));
+  check("password: it is kept nowhere", !kept.includes(SECRET));
+});
+for (const [what, got, words] of [["too many tries", [429, { code: "over_request_rate_limit", msg: "Request rate limit reached" }], "試太多次了"], ["the server is down", [503, { msg: "down" }], "沒有登入成功"], ["no network", null, "沒有登入成功"]]) {
+  await part(`password, ${what}`, { signedIn: false, fine: /status of (429|503)|ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/token" ? got : answer(p, req) }, async (b) => {
+    await b.page.goto(`${home}?${BY_PASSWORD}`); await b.$("#login-password").waitFor();
+    await byPassword(b, RIGHT, SECRET);
+    check(`password, ${what}: says that, and not that the password is wrong`, await until(async () => (await b.$("#password-msg").innerText()).includes(words)), await b.$("#password-msg").innerText());
+  });
+}
+// The three ways from the consent page; docs/reviewer-account.md names the first two.
+for (const [what, walk] of [
+  ["its address with the word added", async ({ page, $ }) => { await page.goto(consent); await $("#msg a").waitFor(); await page.goto(`${consent}&${BY_PASSWORD}`); await $("#msg a").click(); }],
+  ["the sign-in address in the same browser", async ({ page, $ }) => { await page.goto(consent); await $("#msg a").waitFor(); await page.goto(`${home}?${BY_PASSWORD}`); }],
+  ["Auth's redirect to the main page", async ({ page, $ }) => { await page.goto(`${home}?authorization_id=auth1&${BY_PASSWORD}`); await $("#msg a").click(); }],
+]) await part(`password, from the consent page: ${what}`, { signedIn: false, answers: passwords }, async (b) => {
+  await walk(b);
+  await b.$("#login-password").waitFor();
+  await byPassword(b, RIGHT, SECRET);
+  await b.$("#approve").waitFor();
+  check(`password, ${what}: back on the consent page, for the same request`, b.page.url() === consent, b.page.url());
+});
+await part("password, consent never leads elsewhere", { signedIn: false }, async ({ page, $ }) => {
+  for (const word of ["https://evil.example/", "//evil.example", "password&next=https://evil.example/"]) {
+    await page.goto(`${consent}&signin=${word}`); await $("#msg a").waitFor();
+    const href = await $("#msg a").evaluate((a) => a.href);
+    check(`password, consent with signin=${word}: the link stays here`, href === home || href === `${home}?${BY_PASSWORD}`, href);
+  }
 });
 for (const [button, action] of [["#approve", "approve"], ["#deny", "deny"]]) {
   let down = [[500, { msg: "down" }], null]; // first an error, then no network, then it works
@@ -928,6 +994,7 @@ await part("several workspaces", {}, async (b) => {
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why
   [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
+  [".po article a", "as above, in a policy page"],
   [".msg.cont.talk .face-btn", "behind the cover of .msg.cont until it is scrolled to; the bot's name above opens the same"],
 ];
 const reaches = (page, within) => page.evaluate(([pressed, smaller, within]) => {
@@ -1243,6 +1310,9 @@ for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: 
   await code("login column, desktop, English, the code");
   await $("#login-other").click();
   await address("login column, desktop, English");
+  await page.goto(`${home}?signin=password`); await $("#login-password").waitFor();
+  await $("#login-card .install").evaluate((n) => { n.hidden = false; });
+  await column(b, "login column, desktop, English, a password", "#login-password", "#password", under);
 });
 
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
@@ -1252,6 +1322,8 @@ await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: t
   await fits(b, "the code from the mail", "#login", "#login-digits", "#login-code-go", "#login-again", "#login-other", "[data-lang]");
   await b.page.goto(`${home}?mail=en#token_hash=abc`); await b.$("#login-link").waitFor();
   await fits(b, "the button in the mail", "#login", "#login-link-go", "#login-link-no", "[data-lang]");
+  await b.page.goto(`${home}?signin=password`); await b.$("#login-password").waitFor();
+  await fits(b, "signing in with a password", "#login", "#password-email", "#password", "#password-go", "[data-lang]");
 }),
 part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
   await b.page.goto(`${home}about/`); await b.$(".ab-foot a").first().waitFor();
@@ -2056,6 +2128,85 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
   await page.waitForTimeout(100);
   log.length = 0;
 });
+
+// ---- the policy pages ----
+// Made from docs/policies/ with everything filled in, as they go online then (scripts/policies.mjs), with the links to them.
+{
+  const { NAMES, sample } = await import("../../scripts/policies.mjs");
+  const filled = mkdtempSync(join(tmpdir(), "botdle-policies-")), site2 = join(filled, "site"), values = join(filled, "values.json");
+  writeFileSync(values, sample(readFileSync(new URL("../../docs/policies/values.json", import.meta.url), "utf8")));
+  execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", site2, "81"], { stdio: "inherit", env: { ...process.env, PUBLISH_POLICY_VALUES: values } });
+  site.root = site.policies = site2;
+  const shown = (page) => page.evaluate(() => [...document.querySelectorAll("article")].filter((a) => a.checkVisibility()).map((a) => a.lang).join());
+  const go = async ({ page }, name, more = "") => { await page.goto(`${home}${name}/${more}`); await page.waitForFunction(() => document.documentElement.lang && document.querySelector("[data-lang] option")); };
+  await part("policy pages", { signedIn: false, locale: "zh-TW", reducedMotion: "reduce" }, async (b) => {
+    const { page, $ } = b;
+    for (const name of NAMES) for (const lang of ["zh-Hant", "en"]) {
+      const wide = [];
+      for (const width of [360, 390, 701, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        await go(b, name, `?lang=${lang}`);
+        wide.push(...await page.evaluate(() => { const w = innerWidth; return [...document.querySelectorAll("body *")].filter((n) => n.checkVisibility() && !n.closest("thead") && n.getBoundingClientRect().right > w + .5).map((n) => `${w}: ${n.localName} ${n.textContent.slice(0, 30)}`).concat(document.documentElement.scrollWidth > w ? [`${w}: the page`] : []); }));
+        if (width === 390 || width === 1440) await shot(b, `policy-${name}-${lang}-${width}`);
+      }
+      check(`policy pages: ${name}, ${lang}: from 360 to 1440 wide nothing is wider than the page`, !wide.length, wide.slice(0, 5));
+      check(`policy pages: ${name}, ${lang}: only that language is shown, also in the title and around the text`, await shown(page) === lang && await page.evaluate(() => document.title.replace(/ · Botdle$/, "") === [...document.querySelectorAll("h1")].find((h) => h.checkVisibility()).textContent) && !mixed(lang, await $("header, footer").allInnerTexts().then((all) => all.flatMap((s) => s.split("\n")))).length);
+      const links = await page.$$eval("a[data-keep]", (all) => all.map((a) => a.href));
+      check(`policy pages: ${name}, ${lang}: every link to another page keeps the language`, links.length > 5 && links.every((u) => new URL(u).searchParams.get("lang") === lang), links);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await go(b, "terms");
+    check("policy pages: the language of the device", await shown(page) === "zh-Hant");
+    await $("[data-lang]").selectOption("en");
+    check("policy pages: another can be picked", await shown(page) === "en" && await $(".policies a").first().textContent() === en.text["policy.privacy"]);
+    await $(".policies a").first().click(); await page.waitForURL("**/privacy/");
+    check("policy pages: and stays on the next page", await until(async () => await shown(page) === "en"));
+    // An address made in one language, opened in the other.
+    const id = await page.evaluate(() => [...document.querySelectorAll('article[lang="zh-Hant"] h2')].at(-1).id);
+    const near = (id) => until(() => page.evaluate((id) => { const top = document.getElementById(id).getBoundingClientRect().top; return top >= 60 && top < innerHeight; }, id));
+    for (const [lang, asked, want] of [["en", id, `${id}-en`], ["zh-Hant", `${id}-en`, id], ["en", `${id}-en`, `${id}-en`]]) {
+      await page.goto("about:blank"); await go(b, "privacy", `?lang=${lang}#${asked}`);
+      check(`policy pages: #${asked} in ${lang} leads to the heading in that language`, !!await near(want));
+    }
+    await go(b, "privacy"); await $(".ab-brand").click(); await page.waitForURL("**/about/");
+    check("policy pages: the name leads to the page about Botdle, which has the links at its foot", await $("footer .policies a").count() === 4);
+    await $("footer .policies a").nth(1).click(); await page.waitForURL("**/terms/");
+    await $(".ab-signin").click(); await page.waitForURL(home);
+    await $("#login-card .policies a").nth(3).click(); await page.waitForURL("**/support/");
+    check("policy pages: from the sign-in page to the support page", await until(async () => !!await shown(page)));
+  });
+  await part("policy pages without scripts", { signedIn: false, javaScriptEnabled: false }, async ({ page, $ }) => {
+    await page.goto(`${home}privacy/`);
+    check("policy pages: without scripts both languages can be read, and every link has words", await $("article >> visible=true").count() === 2 && await $(".policies a, .ab-signin").evaluateAll((all) => all.every((a) => a.textContent.trim())) && await $(".lang").isHidden());
+  });
+  await part("policy pages from the settings", {}, async (b) => {
+    const { page, $, context } = b;
+    await enter(b); await $("#me").click(); await $("#help-open").click(); await $("#set-help .policies a").first().waitFor();
+    await shot(b, "policy-settings");
+    const [beside] = await Promise.all([context.waitForEvent("page"), $("#set-help .policies a").first().click()]);
+    await beside.waitForURL("**/privacy/");
+    check("policy pages: from the settings they open beside the app", await until(async () => !!await shown(beside)) && await $("#settings-sheet").isVisible());
+    await beside.close();
+  });
+  await part("touch, policy pages", { ...PHONE, signedIn: false }, async (b) => {
+    for (const name of NAMES) { await go(b, name); await fits(b, `the ${name} page`, "body", ".ab-brand", ".ab-signin", "[data-lang]", ".policies a"); }
+    await b.page.goto(home); await b.$("#login-card .policies a").first().waitFor();
+    await fits(b, "signing in, with the policy pages", "#login", ".policies a");
+    await shot(b, "policy-signin");
+  });
+  await part("contrast, policy pages", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
+    for (const name of NAMES) for (const width of [1440, 390]) {
+      await b.page.setViewportSize({ width, height: 900 });
+      await go(b, name);
+      await sweeper(b, `${width} wide`, ["light", "dark"])(`the ${name} page`, "body", ["h1", "article p", ".policies a"], undefined, "a");
+      await shot(b, `policy-${name}-dark-${width}`);
+    }
+    await b.page.goto(`${home}about/`);
+    await sweeper(b, "wide", ["light", "dark"])("the policy links of the page about Botdle", ".policies", ["a"], undefined, "a");
+  });
+  site.root = built;
+  rmSync(filled, { recursive: true, force: true });
+}
 
 // ---- pages that are already out, while a new version is published ----
 // GitHub Pages does not look at the query: an old page gets whatever is at the path it asks for. The real

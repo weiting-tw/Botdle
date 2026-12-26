@@ -150,6 +150,17 @@ box().value = "寫到一半"; button("改這一句")?.click();
 check("left half-written for another page, it is still there", box()?.value === "寫到一半" && !page().hidden && d.activeElement === box());
 others().querySelector("textarea").value = ""; box().value = "寫程式、改網頁"; await submit();
 check("emptying another channel's gives it the usual one again", JSON.stringify(duties().at(-1)) === JSON.stringify(["/owner/channels/ch2/bots/a2/duty", { duty: "" }]), JSON.stringify(duties().at(-1)));
+// What was read of its other channels is read again each time it is opened.
+Object.assign(T.channel_members.find((x) => x.id === "m2"), { duty: "寫程式、改網頁" }); T.channel_members.find((x) => x.id === "m5").duty = "訂車"; await settle(); shut(); li("n1").querySelector("button").click(); button("改這一句")?.click(); await wait();
+check("another channel's duty is the one of now, not of the last time", others()?.querySelector("textarea").value === "訂車", others()?.innerHTML);
+{ // typed on while it is being sent, and the next one fails
+  const real = globalThis.fetch; let nth = 0;
+  globalThis.fetch = async (u, o) => { if (!u.endsWith("/duty")) return real(u, o); if (nth++ === 0) { const r = await real(u, o); box().value = "一加一"; return r; } return { ok: false, status: 409, json: async () => ({ message: "boom" }) }; };
+  box().value = "一"; others().querySelector("textarea").value = "二"; await submit(); globalThis.fetch = real; hubCalls.length = 0; await submit();
+  Object.assign(T.channel_members.find((x) => x.id === "m2"), { duty: "寫程式、改網頁" }); await settle();
+  check("what is typed while it is sent is sent the next time", duties().some(([p, b]) => p.endsWith("/ch1/bots/a2/duty") && b.duty === "一加一"), JSON.stringify(duties()));
+}
+await press(li("n1").querySelector("button"));
 button("改這一句")?.click(); await press(li("b1").querySelector(".avatar button"));
 check("a half-written text does not follow to the next bot", !box() && $("bot-title").textContent === "SCOUT2");
 button("改這一句")?.click();

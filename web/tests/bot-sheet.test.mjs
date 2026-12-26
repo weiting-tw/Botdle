@@ -121,6 +121,14 @@ check("and it is still there on coming back", q(".rename-form input")?.value ===
 q(".rename-form .row button").click();
 check("cancel gives the keyboard back to what opened it", !q("form") && d.activeElement === q(".rename"), d.activeElement.outerHTML);
 T.connectors[0].self_status = null;
+q(".rename").click(); q(".rename-form input").value = "half"; await open("quiet");
+check("a half-written name does not follow to the next bot", !q("form") && $("bot-title").textContent === "QUIET", page("set").innerHTML);
+// Paired anew while the page slept: it reads the old connection gone and the new one there at once.
+await open("coder"); tab("link").click();
+T.connectors.splice(0, 1, conn("k9", "a2", { last_poll_at: iso(1), version: T.connectors[0].version }), { ...T.connectors[0], status: "revoked" }); await settle();
+hubCalls.length = 0; q(".danger-zone .revoke").click(); await wait(50); $("ask-yes").click(); await wait(100);
+check("a new connection: revoking takes that one, not the one from before", hubCalls.some(([p]) => p === "/owner/connectors/k9/revoke") && !hubCalls.some(([p]) => p.includes("/k2/")), JSON.stringify(hubCalls));
+T.connectors.splice(0, 2, { ...T.connectors[1], status: "online" }); await settle(); hubCalls.length = 0;
 
 T.workspace_members[0].role = "member"; await settle(); // so far an admin
 await open("coder");

@@ -320,15 +320,20 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-invited { margin: 16px 0 8px; text-align: left; }
 #login-invited:not([hidden]) ~ #login-form .help { display: none; } /* it says that an invite is needed, and this person has one */
 #join { width: min(420px, 100%); text-align: left; color: var(--text); } #join form { display: grid; gap: 14px; } #join :is(h2, p, ul) { margin: 0; overflow-wrap: anywhere; } #join ul { max-height: 30dvh; overflow: auto; padding-left: 20px; } #join > .row { margin-top: 16px; }
-#login-code, #login-link { display: grid; gap: 14px; margin-top: 8px; }
+#login-code, #login-link, #login-password { display: grid; gap: 14px; margin-top: 8px; }
 #login-digits { font-size: 24px; font-weight: 600; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
 .ios-app #login-code .other, body:not(.ios-app) #login-code .ios { display: none; }
 /* One column, as wide as the form: what is written under it is centred on it, and the languages are a field like the email. */
-#login-card :is(.help, #login-msg, #login-code-msg, #login-link p) { text-align: center; text-wrap: balance; }
+#login-card :is(.help, #login-msg, #login-code-msg, #password-msg, #login-link p) { text-align: center; text-wrap: balance; }
 #login-card .lang { position: relative; justify-self: stretch; } #login-card .lang .i { position: absolute; left: 14px; pointer-events: none; } #login-card .lang .i-fold { left: auto; right: 14px; }
 #login-card .lang select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 48px; padding: 10px 42px; border-color: var(--edge); background: var(--paper); color: var(--text); } #login-card .lang select:focus { border-color: var(--accent); }
 #login-about { justify-self: center; padding: 10px 0; color: var(--accent-text); font-weight: 550; text-decoration: none; }
 #login-about:hover { text-decoration: underline; }
+/* The links to the policy pages, once those are online (scripts/policies.mjs): here, in the settings, and at the foot of other pages. */
+.policies { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px; font-size: 14px; color: var(--muted); }
+.policies a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: inherit; text-underline-offset: 3px; }
+#set-help .policies { margin-top: 12px; }
+.ab-end .policies { width: min(1120px, 100% - 40px); margin: 8px auto 0; color: var(--on-ink-2); }
 
 /* ---- frame ---- */
 /* The left side, the conversation, and a file on the right (#viewer.beside).
@@ -794,6 +799,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--chip); }
 .tabs button { border: 0; background: none; border-radius: 11px; padding: 0 8px; color: var(--muted); }
 .tabs [aria-selected="true"] { background: var(--tab); color: var(--text); box-shadow: var(--shadow-sm); }
+@media (forced-colors: active) { .tabs [aria-selected="true"]:not(:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; } #bot-rights-dot::before { forced-color-adjust: none; } }
 .notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; font-size: 14px; }
 .notes b { display: block; }
 .status-box { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: var(--mist); font-size: 14px; }
@@ -829,6 +835,7 @@ details.self { display: block; } details.self > .self { margin-top: 10px; }
 #bot-sheet > .sheet-head { flex-wrap: wrap; row-gap: 12px; padding-right: 24px; } #bot-sheet .sheet-close { margin-right: -14px; }
 #bot-tabs { flex: 0 0 100%; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: auto; }
 #bot-tabs button { padding: 0 4px; font-size: 14px; white-space: nowrap; }
+@media (max-width: 359px) { #bot-tabs { gap: 0; } #bot-tabs button { padding: 0 2px; font-size: 13px; } }
 #bot-rights-dot::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 2px; border-radius: 9px; background: var(--warn); vertical-align: 1px; }
 #bot-body [role="tabpanel"] p, #bot-body h3 { margin: 0; } #bot-body [role="tabpanel"] > .section:first-child { padding-top: 0; border-top: 0; }
 .set-rows { display: grid; border: 1px solid var(--line); border-radius: 14px; }

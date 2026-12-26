@@ -63,6 +63,13 @@
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
+    <!-- Only for ?signin=password -->
+    <form id="login-password" hidden>
+      <label class="field"><span data-i18n="login.email"></span><input id="password-email" type="email" required autocomplete="username" inputmode="email"></label>
+      <label class="field"><span data-i18n="login.password"></span><input id="password" type="password" required autocomplete="current-password" aria-describedby="password-msg"></label>
+      <p id="password-msg" class="error" role="alert"></p>
+      <button class="primary wide" id="password-go" data-i18n="login.password.go"></button>
+    </form>
     <!-- After the mail was sent -->
     <form id="login-code" hidden>
       <label class="field"><span data-i18n="login.code"></span><input id="login-digits" type="text" inputmode="numeric" required autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-code-msg"></label>
@@ -83,6 +90,7 @@
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select><span class="i i-fold" aria-hidden="true"></span></label>
+    <!-- policies -->
   </div>
 </section>
 
@@ -421,6 +429,7 @@
       <section id="set-help" hidden>
         <div class="set-row"><span id="guide-label" data-i18n="guide.open"></span><button type="button" id="guide-open" aria-describedby="guide-label" data-i18n="set.show"></button></div>
         <div class="set-row"><span id="about-label" data-i18n="login.about"></span><a class="btn" href="about/" target="_blank" rel="noopener" aria-describedby="about-label" data-i18n="set.show"></a></div>
+        <!-- policies -->
       </section>
     </div>
   </div>
