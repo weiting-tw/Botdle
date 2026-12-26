@@ -1081,6 +1081,17 @@ async function devices(b) {
     if (SHOTS) { await page.emulateMedia({ colorScheme: "dark" }); await picture(b, "devices-list-dark"); await page.emulateMedia({ colorScheme: "light" }); }
     await press(iphone.locator("button")); await $("#ask").waitFor();
     await asked(b, "devices-asked");
+    // Whichever comes first takes the phone to the sign-in page: a refused request, or the page's own question to Auth.
+    // Here that has to be the message, so all that the page asks by itself waits for it.
+    let sent = false;
+    const own = [], itself = (url) => url.origin === stack && /^\/(rest|functions|auth)\/v1\//.test(url.pathname), toAuth = (route) => new URL(route.request().url()).pathname.startsWith("/auth/");
+    await phone.page.route(itself, async (route) => {
+      if (route.request().method() === "POST" && new URL(route.request().url()).pathname === "/rest/v1/messages") {
+        sent = true;
+        for (const r of own.filter(toAuth)) await r.fallback();
+      } else if (!sent || !toAuth(route)) return own.push(route);
+      return route.fallback();
+    });
     await press($("#ask-yes"));
     check("devices: signed out, it leaves the list", await until(async () => await rows.count() === 1 && await iphone.count() === 0) && signsIn(signIns(), 2), signIns());
     // The phone sends what was typed: its next request is refused, and the page asks no later than that. That request may
@@ -1088,6 +1099,7 @@ async function devices(b) {
     await Promise.race([phone.press(phone.$("#send-btn")).catch(() => {}), phone.$("#login").waitFor()]);
     const why = async (x) => await until(async () => await x.$("#login").isVisible() && /已經登出/.test(await x.$("#login-msg").innerText()), 15000);
     check("devices: the phone, whose page was open, is at the sign-in page and told why", await why(phone), await phone.$("body").innerText());
+    await phone.page.unroute(itself); for (const route of own) await route.abort().catch(() => { /* let go before, or its page is gone */ });
     check("devices: the message never arrived", sql(`select count(*) from public.messages where sender_user_id = '${uid}'`) === "0");
     check("devices: what was typed there and not sent is gone, as after any signing out", !await phone.$("#body").inputValue() && !await phone.page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not sent yet")));
     await picture(phone, "devices-phone-out");
