@@ -942,8 +942,8 @@ async function several(b) {
   const line = async () => (await summary.allInnerTexts()).join("|").trim();
 
   check(`${say}: the replies of those that are done arrive without a reload`, await until(async () => (await counts("one")).join() === "1,1,0", 30000), [await counts("one"), said()]);
-  const eyes = mine.locator(".acts > .eyes"), words = async () => (await eyes.evaluateAll((all) => all.map((n) => n.getAttribute("aria-label")))).join("|");
-  check(`${say}: while one works, it has 👀, and those that answered are one line`, await until(async () => await line() === "查看 2 個 bot 狀態：2 已回覆" && await words() === "👀：@cyd 處理中", 15000), [await line(), await words()]);
+  const eyes = mine.locator(".acts > .eyes > .eyes-open"), words = async () => (await eyes.evaluateAll((all) => all.map((n) => n.getAttribute("aria-label")))).join("|");
+  check(`${say}: while one works, it has 👀, and those that answered are one line`, await until(async () => await line() === "查看 2 個 bot 狀態：2 已回覆" && await words() === "看細節：@cyd 處理中", 15000), [await line(), await words()]);
   check(`${say}: and no other bot has a line of its own`, await alone.count() === 0 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
   writeFileSync(join(started.cyd.dir, "go"), "");
   check(`${say}: the last reply arrives without a reload`, await until(() => reply("cyd-one").count(), 30000), said());

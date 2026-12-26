@@ -201,7 +201,7 @@ for (const k of ["scrollHeight", "clientHeight", "scrollTop"]) delete box[k];
 const sum = (id) => li(id).querySelector(".chain details.all > summary");
 const out = (id) => [...li(id).querySelectorAll(":scope > .chain > .target")];
 check("one bot: its line as before", !sum("one") && out("one").length === 1);
-check("three bots: one line for those that answered, and 👀 for the one at work", sum("three")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && !li("three").querySelector("details.all").open && !out("three").length && li("three").querySelector(".acts > .eyes").getAttribute("aria-label") === "👀：@boss 處理中" && li("three").querySelectorAll("details.all .target").length === 2, li("three").querySelector(".chain").textContent);
+check("three bots: one line for those that answered, and 👀 for the one at work", sum("three")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && !li("three").querySelector("details.all").open && !out("three").length && li("three").querySelector(".acts > .eyes > .eyes-open").getAttribute("aria-label") === "看細節：@boss 處理中" && li("three").querySelectorAll("details.all .target").length === 2, li("three").querySelector(".chain").textContent);
 check("each still has its steps", li("three").querySelectorAll(".target details.more .step, .eyes-all .step").length >= 6);
 check("one failed, one fine: both lines, no summary", !sum("two") && out("two").length === 2 && out("two").some((x) => x.classList.contains("fail") && x.textContent.includes("@muse") && !!x.querySelector(".hint")), li("two").querySelector(".chain").textContent);
 check("a failed one and one that timed out stay in sight and are not counted among the others", sum("mixed")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && out("mixed").length === 2 && out("mixed").every((x) => x.classList.contains("fail") && x.querySelector(".hint")) && ["@boss", "@away"].every((h) => out("mixed").some((x) => x.textContent.includes(h))), li("mixed").querySelector(".chain").textContent);
@@ -250,10 +250,10 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
 // ---- 👀: who has the message ----
 {
   const app0 = { log: app.S.log, messages: app.S.messages, connectors: app.S.connectors, reactions: app.S.reactions };
-  // What stands under a message: the 👀 chip by its accessible name, then the lines.
-  const text = (id) => [li(id).querySelector(".eyes")?.getAttribute("aria-label"), ...[...li(id).querySelector(":scope > .chain")?.children ?? []].map((x) => x.querySelector("summary").textContent)].filter(Boolean), said = (id) => text(id).join(" | ");
+  // What stands under a message: 👀 by what its arrow is called, then the lines.
+  const text = (id) => [arrow(id)?.getAttribute("aria-label").replace("看細節", "👀"), ...[...li(id).querySelector(":scope > .chain")?.children ?? []].map((x) => x.querySelector("summary").textContent)].filter(Boolean), said = (id) => text(id).join(" | ");
   const mine = app.S.messages.find((m) => m.id === "one"), ask = (id) => ({ ...mine, id, body: `@orca ${id}`, created_at: iso(3) });
-  const eye = (id) => li(id).querySelector(".eyes"), chips = (id) => [...li(id).querySelectorAll(".reaction:not(.eyes)")].map((x) => x.textContent).join(), about = (id) => li(id).querySelector(".eyes-all"), badge = (id) => ["busy", "later"].filter((x) => eye(id).querySelector(`.emoji > .badge.${x}`)).join();
+  const eye = (id) => li(id).querySelector(".eyes"), arrow = (id) => li(id).querySelector(".eyes-open"), own = (id) => [...li(id).querySelectorAll("[data-emoji]")].filter((x) => x.textContent.startsWith("👀"))[0], chips = (id) => [...li(id).querySelectorAll("[data-emoji]")].map((x) => x.textContent).join(), about = (id) => li(id).querySelector(".eyes-all"), badge = (id) => ["busy", "later"].filter((x) => eye(id).querySelector(`.emoji > .badge.${x}`)).join();
   const read = (id, agent, reaction) => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id: id, connector_id: null, state: "replied", at: iso(50), detail: { agent_id: agent, no_reply: true, ...(reaction && { reaction }) } });
   const show = async (log, more = {}) => { app.S.messages = [...app0.messages, ask("s1")]; Object.assign(app.S, more); app.S.log = log; app.redraw(); await wait(20); };
 
@@ -262,13 +262,15 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   for (const state of ["delivered", "accepted", "processing"]) { await show(chain("s1", "a1", "dispatched", state)); check(`${state}: 👀 with its name`, said("s1") === "👀：@orca 處理中" && eye("s1").textContent === "👀@orca" && badge("s1") === "busy" && eye("s1").querySelectorAll(".badge > span").length === 3, said("s1")); }
   await show(["a1", "a2", "a3"].flatMap((a, i) => chain("s1", a, "dispatched", ["delivered", "accepted", "processing"][i])));
   check("several that have it are one chip, their names as in the others", said("s1") === "👀：@orca、@muse、@boss 處理中" && eye("s1").textContent === "👀@orca、@muse、@boss" && li("s1").querySelectorAll(".eyes").length === 1, said("s1"));
-  check("it stands first among the emoji, a button that opens and nothing to press in", eye("s1") === li("s1").querySelector(":scope > .acts").firstChild && eye("s1").matches("button.reaction[aria-expanded=false]:not([aria-pressed], :disabled)") && eye("s1").title === "看細節" && eye("s1").getAttribute("aria-controls") === about("s1").id && about("s1").hidden, eye("s1").outerHTML);
-  eye("s1").focus(); eye("s1").click();
-  check("it opens every bot at once: its name, its state and its steps with their time", !about("s1").hidden && eye("s1").getAttribute("aria-expanded") === "true" && [...about("s1").children].map((x) => x.textContent.replace(/\d\d:\d\d(:\d\d)?/g, "T").replace(/\s+/g, " ")).join(" | ") === "@orca 處理中已派送 T已送達 T | @muse 處理中已派送 T已接受 T | @boss 處理中已派送 T處理中 T" && !about("s1").querySelector("summary, button"), about("s1").textContent);
+  check("it stands first among the emoji: one frame, and in it two buttons, one to add yours and one that opens", eye("s1") === li("s1").querySelector(":scope > .acts").firstChild && eye("s1").matches("span.reaction") && [...eye("s1").children].every((x) => x.matches("button")) && eye("s1").children.length === 2 && own("s1").matches("[aria-pressed=false]:not([aria-expanded], :disabled)")
+    && arrow("s1").matches("[aria-expanded=false]:not([aria-pressed], :disabled)") && arrow("s1").getAttribute("aria-controls") === about("s1").id && about("s1").hidden, eye("s1").outerHTML);
+  check("a screen reader hears which is which", own("s1").getAttribute("aria-label") === "👀：@orca、@muse、@boss" && own("s1").title === "我也按一個" && arrow("s1").getAttribute("aria-label") === "看細節：@orca、@muse、@boss 處理中" && arrow("s1").title === "看細節", eye("s1").outerHTML);
+  arrow("s1").focus(); arrow("s1").click();
+  check("it opens every bot at once: its name, its state and its steps with their time", !about("s1").hidden && arrow("s1").getAttribute("aria-expanded") === "true" && [...about("s1").children].map((x) => x.textContent.replace(/\d\d:\d\d(:\d\d)?/g, "T").replace(/\s+/g, " ")).join(" | ") === "@orca 處理中已派送 T已送達 T | @muse 處理中已派送 T已接受 T | @boss 處理中已派送 T處理中 T" && !about("s1").querySelector("summary, button"), about("s1").textContent);
   app.S.log = [...app.S.log, ...chain("s1", "a1", "processing")]; app.redraw(); await wait(20);
-  check("drawn anew it is still open, and the keyboard still on it", !about("s1").hidden && about("s1").textContent.includes("@orca 處理中") && about("s1").firstChild.querySelectorAll(".step").length === 3 && eye("s1").getAttribute("aria-expanded") === "true" && w.document.activeElement === eye("s1"), w.document.activeElement?.outerHTML.slice(0, 80));
-  eye("s1").click(); app.redraw(); await wait(20);
-  check("closed by hand, it stays closed", about("s1").hidden && eye("s1").getAttribute("aria-expanded") === "false");
+  check("drawn anew it is still open, and the keyboard still on it", !about("s1").hidden && about("s1").textContent.includes("@orca 處理中") && about("s1").firstChild.querySelectorAll(".step").length === 3 && arrow("s1").getAttribute("aria-expanded") === "true" && w.document.activeElement === arrow("s1"), w.document.activeElement?.outerHTML.slice(0, 80));
+  arrow("s1").click(); app.redraw(); await wait(20);
+  check("closed by hand, it stays closed", about("s1").hidden && arrow("s1").getAttribute("aria-expanded") === "false");
   await show([...chain("s1", "a1", "dispatched", "processing"), read("s1", "a2"), read("s1", "a3", "👀"), ...chain("s1", "a4", "dispatched")]);
   check("at work, on it and seen are told apart in its name, and one that has not come for it is not among them", text("s1")[0] === "👀：@orca 處理中；@boss 在做了，晚點回覆；@muse 看過了" && eye("s1").textContent === "👀@orca、@boss、@muse" && badge("s1") === "busy" && text("s1").length === 2 && text("s1")[1].startsWith("@away 已送出"), said("s1"));
   await show([...["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing")), ...chain("s1", "a3", "dispatched", "failed")]);
@@ -319,7 +321,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   check("given to another bot: as before", said("s1").includes("任務已改派給別的 bot") && !!li("s1").querySelector(".target.fail") && other.includes("已改派給 @orca"), [said("s1"), other]);
   app.S.assignments = [];
   await show(["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing")));
-  eye("s1").focus();
+  arrow("s1").focus();
   await show(["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing", "replied")));
   check("answered: 👀 is gone, and the keyboard stays under the message", !said("s1").includes("👀") && said("s1") === "查看 2 個 bot 狀態：2 已回覆" && w.document.activeElement === li("s1").querySelector(".chain summary"), [said("s1"), w.document.activeElement?.outerHTML.slice(0, 80)]);
 
@@ -331,19 +333,29 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   await show(chain("s1", "a1", "dispatched"));
   li("s1").querySelector(".chain summary").focus(); li("s1").querySelector(".chain summary").click(); await wait(20);
   app.S.log = chain("s1", "a1", "dispatched", "processing"); app.redraw(); await wait(20);
-  check("an open line that becomes 👀: open too, with the keyboard on it, and no line is left", !about("s1").hidden && w.document.activeElement === eye("s1") && !li("s1").querySelector(".chain"), li("s1").innerHTML);
-  eye("s1").click(); await wait(20);
+  check("an open line that becomes 👀: open too, with the keyboard on it, and no line is left", !about("s1").hidden && w.document.activeElement === arrow("s1") && !li("s1").querySelector(".chain"), li("s1").innerHTML);
+  arrow("s1").click(); await wait(20);
 
   // The 👀 a bot puts there itself: "on it, I answer later".
   const eyes = { message_id: "s1", channel_id: "ch1", emoji: "👀", user_id: null, agent_id: "a1" }, person = { ...eyes, agent_id: null, user_id: U };
   await show([...chain("s1", "a1", "dispatched"), read("s1", "a1", "👀")], { reactions: [eyes, { ...eyes, emoji: "👌", agent_id: "a2" }] });
-  check("a bot's own 👀 is in that chip, with a badge of its own, and not a second time", said("s1") === "👀：@orca 在做了，晚點回覆" && badge("s1") === "later" && chips("s1") === "👌@muse", [said("s1"), chips("s1")]);
-  app.S.reactions = [eyes, person]; app.redraw(); await wait(20);
-  const own = () => [...li("s1").querySelectorAll(".reaction:not(.eyes)")][0];
-  check("a person's 👀 stays their emoji: a chip of its own beside it, to press", chips("s1") === "👀你" && own().getAttribute("aria-pressed") === "true" && !own().hasAttribute("aria-expanded") && eye("s1").textContent === "👀@orca", chips("s1"));
+  check("a bot's own 👀 is in that chip, with a badge of its own, and not a second time", said("s1") === "👀：@orca 在做了，晚點回覆" && badge("s1") === "later" && chips("s1") === "👀@orca,👌@muse", [said("s1"), chips("s1")]);
+  app.S.reactions = [person, eyes, { ...person, user_id: "u7" }, { ...eyes, agent_id: "a2" }]; app.redraw(); await wait(20);
+  check("people who pressed 👀, the bots that have it and one that only pressed it are in one, each once, in their order", chips("s1") === "👀你、@orca、成員、@muse" && own("s1").getAttribute("aria-pressed") === "true" && eye("s1").classList.contains("mine") && badge("s1") === "later" && said("s1") === "👀：@orca 在做了，晚點回覆", chips("s1"));
+  app.S.reactions = [person, eyes]; app.redraw(); await wait(20);
+  arrow("s1").click(); await wait(20); arrow("s1").focus();
   const answer = { ...mine, id: "later", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", reply_to_id: "s1", body: "好了", created_at: iso(-600) };
   app.S.messages = [...app.S.messages, answer]; app.redraw(); await wait(20);
-  check("the answer has come: 👀 gives way to it, though the log has no line for that", said("s1").startsWith("✓@orca 已回覆（") && li("s1").querySelector(".steps").textContent.includes("已回覆") && !li("s1").querySelector(".steps").textContent.includes("看過了") && !chips("s1").includes("@orca"), [said("s1"), chips("s1")]);
+  check("the answer has come: 👀 gives way to it, though the log has no line for that", said("s1").startsWith("✓@orca 已回覆（") && li("s1").querySelector(".steps").textContent.includes("已回覆") && !li("s1").querySelector(".steps").textContent.includes("看過了"), [said("s1"), chips("s1")]);
+  check("and one's own 👀 stays, an emoji like any other: no arrow, no badge, nothing open, and the keyboard is on it", chips("s1") === "👀你" && !eye("s1") && !arrow("s1") && !about("s1") && own("s1").matches("button.reaction[aria-pressed=true]") && !own("s1").querySelector(".badge") && own("s1") === li("s1").querySelector(":scope > .acts").firstChild && w.document.activeElement === own("s1"), li("s1").innerHTML);
+  app.S.reactions = [{ ...person, emoji: "👌", user_id: "u7" }, person]; app.redraw(); await wait(20);
+  check("it is first without a bot too, so it does not move when one comes or goes", chips("s1") === "👀你,👌成員", chips("s1"));
+  app.S.reactions = [person]; app.redraw(); await wait(20);
+  app.S.log = [...app.S.log, ...chain("s1", "a2", "dispatched", "processing")]; app.redraw(); await wait(20);
+  check("another bot joins: the same one, with the arrow, and the keyboard stays on the names", chips("s1") === "👀你、@muse" && !!arrow("s1") && w.document.activeElement === own("s1"), chips("s1"));
+  app.S.reactions = null; app.redraw(); await wait(20);
+  check("when the emoji can't be read: who has it shows and opens, and nothing can be added", chips("s1") === "👀@muse" && own("s1").disabled && !own("s1").title && !arrow("s1").disabled && (arrow("s1").click(), !about("s1").hidden), eye("s1").outerHTML);
+  arrow("s1").click();
 
   // It has the message, and then its program stops.
   const at = (l) => ({ ...l, connector_id: "c4", detail: {} });
@@ -439,7 +451,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   Object.assign(app.S, { approvals, agents, members, connectors: back });
 
   const crowd = Array.from({ length: 8 }, (_, i) => ({ id: `b${i}`, handle: `bot${i}`, display_name: `bot${i}`, workspace_id: WS })), few = app.S.agents;
-  await show(crowd.flatMap((a) => chain("s1", a.id, "dispatched", "accepted")), { agents: [...few, ...crowd], members: [...members, ...crowd.map((a) => ({ id: `m-${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch1" }))] });
+  await show(crowd.flatMap((a) => chain("s1", a.id, "dispatched", "accepted")), { reactions: [], agents: [...few, ...crowd], members: [...members, ...crowd.map((a) => ({ id: `m-${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch1" }))] });
   check("many: every name, as in any other emoji", eye("s1").textContent === `👀${crowd.map((a) => `@${a.handle}`).join("、")}` && about("s1").children.length === 8, said("s1"));
   Object.assign(app.S, app0, { agents: few, members }); app.redraw(); await wait(20);
 }

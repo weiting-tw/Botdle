@@ -989,6 +989,7 @@ export default {
     "seen.expired": "核准請求已過期",
     "seen.later": "在做了，晚點回覆",
     "seen.done": "看過了",
+    "seen.show": "看細節：{who}",
     "arrived.one": "{who}：{text}",
     "arrived.many": "{n} 則新訊息",
     "typing.one": "{who} 正在處理",

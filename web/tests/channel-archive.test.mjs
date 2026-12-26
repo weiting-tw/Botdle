@@ -238,8 +238,8 @@ await again("admin", "c-home", (t) => { old("c-trip")(t); t.message_state_log = 
 await openArchived(); $("archived-list").querySelector("button").click(); await wait(100);
 check("pressing its name opens it", title() === "# trip" && !$("settings-sheet").open && $("messages").textContent.includes("t1 說的話"), title());
 check("it says that it can only be read, in place of the message box", $("composer").hidden && !$("archived-note").hidden && $("archived-note").textContent.includes("這個頻道已封存，只能看") && $("channel-sub").textContent === "已封存", $("archived-note").textContent);
-check("no replying, no emoji, no deciding", !$("messages").querySelector(".reply-btn, .react-btn, .card-decide") && $("messages").querySelector(".reaction:not(.eyes)").disabled && $("messages").querySelector(".card"));
-$("messages").querySelector(".eyes").click();
+check("no replying, no emoji, no deciding", !$("messages").querySelector(".reply-btn, .react-btn, .card-decide") && $("messages").querySelector(".reaction:not(.eyes)").disabled && $("messages").querySelector(".eyes > [data-emoji]").disabled && $("messages").querySelector(".card"));
+$("messages").querySelector(".eyes > [data-emoji]").click(); $("messages").querySelector(".eyes-open").click();
 check("who has seen a message can still be opened", !$("messages").querySelector(".eyes-all").hidden && $("messages").querySelector(".eyes-all .step") && !writes.length, writes);
 check("a message that was waiting says why it ended", $("messages").querySelector(".chain").textContent.includes("頻道已封存") && $("messages").querySelector(".chain").textContent.includes("還原頻道"), $("messages").querySelector(".chain").textContent);
 $("body").value = "還是想說"; $("composer").dispatchEvent(new Event("submit", { cancelable: true })); await wait(100);

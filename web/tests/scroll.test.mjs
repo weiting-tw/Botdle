@@ -168,7 +168,7 @@ scrollTo(ol.scrollHeight);
 await goesOn("m138", "processing");
 check("at the bottom, a status that makes the last message taller is followed", li("m138").querySelector(".eyes") && fromBottom() === 0, fromBottom());
 await reacted("m138");
-check("so are emoji on it", li("m138").querySelectorAll(".reaction:not(.eyes)").length === 8 && fromBottom() === 0, fromBottom());
+check("so are emoji on it", li("m138").querySelectorAll(".reaction").length === 8 && fromBottom() === 0, fromBottom());
 await arrives();
 check("so is a new message", li("m139") && fromBottom() === 0, fromBottom());
 check("and the oldest ones are let go again", !li("m30") && ol.querySelectorAll(".msg").length === 100, ol.querySelectorAll(".msg").length);
@@ -191,7 +191,7 @@ check("but not by someone who has just begun to scroll up", at(id) === y && from
 // Opening what is folded in the last message makes it taller too, and the page isn't told of that at all.
 scrollTo(ol.scrollHeight);
 await goesOn("m140", "processing");
-li("m140").querySelector(".eyes").click(); opened = "m140";
+li("m140").querySelector(".eyes-open").click(); opened = "m140";
 id = "m140"; y = at(id);
 await goesOn("m100", "replied");
 check("nor away from what someone has just opened at the bottom", fromBottom() === 240 && at(id) === y, `${id} went from ${y} to ${at(id)}, ${fromBottom()} from the bottom`);

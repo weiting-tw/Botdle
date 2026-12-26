@@ -389,7 +389,7 @@ const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_aga
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // 👀 is the page's own sign that a bot has the message. A bot puts one there itself to say
-// "on it, I answer later" (mark_read): that is in the same chip, not a second one.
+// "on it, I answer later" (mark_read): that is in the same chip, as are the people who put one there.
 // SEEN: those in the chip. ASKED: it asked for approval, which someone may have to act on: a line in words, with this icon.
 const EYES = "👀", SEEN = ["work", "later", "done"], ASKED = { asks: "user", rejected: "x", expired: "clock" };
 const isEyes = (emoji) => !!emoji?.startsWith(EYES);
@@ -425,8 +425,8 @@ const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), f
 const addItHint = (agent) => isArchived() ? undefined : !managesChannel() ? t("chain.addit.ask")
   : el("span", {}, t("chain.addit"), el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
 
-// Where the message is with each @mentioned bot: `eyes` is the 👀 chip for those that have it, `all` what the
-// chip opens, and `chain` a line for each of the others, which says why if it is stuck or has failed. Tapping
+// Where the message is with each @mentioned bot: `eyes` is for the 👀 of those that have it (see
+// eyesOf), and `chain` a line for each of the others, which says why if it is stuck or has failed. Tapping
 // a line shows what to do about it, and every step with its time.
 function chainFor(msg) {
   const entries = S.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id);
@@ -509,7 +509,7 @@ function chainFor(msg) {
     if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
     else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const body = [hint ? el("div", { class: "hint" }, hint) : null, steps], key = `${msg.id}|${g.connectorId ?? g.agentId}`;
-    if (SEEN.includes(seen) && !left) { bots.push({ key, seen, who: botName(g.agentId), body }); continue; }
+    if (SEEN.includes(seen) && !left) { bots.push({ key, seen, agentId: g.agentId, who: botName(g.agentId), body }); continue; }
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
       const alone = `${key}|alone`; // open and in sight
       if (!e.target.open) { S.openSteps.delete(key); S.openSteps.delete(alone); return; }
@@ -524,6 +524,7 @@ function chainFor(msg) {
     bots.push({ key, own, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
   const eyes = bots.filter((b) => b.seen).sort((a, b) => SEEN.indexOf(a.seen) - SEEN.indexOf(b.seen));
+  if (!eyes.length) S.openSteps.delete(`${msg.id}|eyes`); // what it had open is over with it
   const lines = bots.filter((b) => !b.seen), quiet = lines.filter((b) => !b.own);
   // Several others that are fine are one line, which opens theirs. One that failed, is stuck or asked for approval
   // keeps a line of its own, which says why: it is never put away.
@@ -537,28 +538,28 @@ function chainFor(msg) {
     } }, el("summary", { title: t("steps.show") }, el("span", {}, t("chain.bots", { n: quiet.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
     el("div", { class: "chain" }, rest));
   }
-  return { ...(eyes.length && eyesChip(msg, eyes)), chain: lines.length ? el("div", { class: "chain" }, rest, lines.filter((b) => b.own).map((b) => b.line)) : null };
+  return { eyes: eyes.length ? eyesOf(msg, eyes) : null, chain: lines.length ? el("div", { class: "chain" }, rest, lines.filter((b) => b.own).map((b) => b.line)) : null };
 }
 // A bot whose line was open is still in sight when it comes to be among several.
 function stillOpen(key, some) {
   if (some.some((b) => S.openSteps.has(`${b.key}|alone`))) S.openSteps.add(key);
   return key;
 }
-// 👀 with the names of the bots that have the message, first among its emoji and like them. Pressing it adds nothing
-// and takes nothing back: it shows how each one is doing. At its corner is what a picture can say of that: three dots
-// while one is at work, a clock while one answers later, nothing once all have only seen it.
-function eyesChip(msg, bots) {
+// What the 👀 under a message has more than another emoji while bots have the message: `badge`, at its corner, says what a
+// picture can (three dots while one is at work, a clock while one answers later, nothing once all have only seen it), and
+// `button`, a button of its own beside the names, shows in `all` how each one is doing.
+function eyesOf(msg, bots) {
   const key = stillOpen(`${msg.id}|eyes`, bots), id = `eyes-${msg.id}`, open = S.openSteps.has(key), has = (seen) => bots.some((b) => b.seen === seen);
-  const states = SEEN.filter(has).map((x) => `${bots.filter((b) => b.seen === x).map((b) => b.who).join(t("list.comma"))} ${t(`seen.${x}`)}`);
+  const states = SEEN.filter(has).map((x) => `${[...new Set(bots.filter((b) => b.seen === x).map((b) => b.who))].join(t("list.comma"))} ${t(`seen.${x}`)}`);
   const all = el("div", { class: "eyes-all", id, hidden: !open }, bots.map((b) => el("div", {}, el("b", {}, b.who), " ", t(`seen.${b.seen}`), b.body)));
-  const eyes = el("button", { type: "button", class: "reaction eyes", "data-key": key, "aria-expanded": String(open), "aria-controls": id, "aria-label": t("react.chip", { emoji: EYES, who: states.join(t("list.semi")) }), title: t("steps.show"), onclick: () => {
+  const button = el("button", { type: "button", class: "eyes-open", "data-key": key, "aria-expanded": String(open), "aria-controls": id, "aria-label": t("seen.show", { who: states.join(t("list.semi")) }), title: t("steps.show"), onclick: () => {
     const opens = all.hidden;
-    all.hidden = !opens; eyes.setAttribute("aria-expanded", String(opens));
+    all.hidden = !opens; button.setAttribute("aria-expanded", String(opens));
     if (opens) return S.openSteps.add(key);
     S.openSteps.delete(key); for (const b of bots) for (const k of [b.key, `${b.key}|alone`]) S.openSteps.delete(k);
-  } }, el("span", { class: "emoji" }, EYES, has("work") ? el("span", { class: "badge busy" }, el("span"), el("span"), el("span")) : has("later") ? el("span", { class: "badge later" }) : null),
-  el("span", {}, bots.map((b) => b.who).join(t("list.comma"))));
-  return { eyes, all };
+  } });
+  const badge = has("work") ? el("span", { class: "badge busy" }, el("span"), el("span"), el("span")) : has("later") ? el("span", { class: "badge later" }) : null;
+  return { all, badge, button, agents: bots.map((b) => b.agentId) };
 }
 
 // The bots at work on an answer right now, the first to start first. Only what
@@ -2570,18 +2571,27 @@ const replyButton = (m) => !isArchived() && el("button", { type: "button", class
 // They wake nobody and use up no round. A bot that has nothing to add puts one in place of a reply;
 // the database takes any one emoji, these are the ones to pick from here.
 const EMOJI = ["👌", "👍", "👎", "❤️", "😂", "🎉", "👀", "🙏"];
-const isMine = (r, m, emoji) => r.message_id === m.id && r.emoji === emoji && r.user_id === S.session.user.id;
-// One chip for each emoji, with everyone who put it there. Pressing it adds yours
-// or takes it back. `eyes`, the chip of the bots that have the message, comes first.
+const sameEmoji = (a, b) => a === b || (isEyes(a) && isEyes(b)); // 👀 is one emoji, however it was written
+const isMine = (r, m, emoji) => r.message_id === m.id && sameEmoji(r.emoji, emoji) && r.user_id === S.session.user.id;
+// One chip for each emoji, with everyone who put it there. Pressing it adds yours or takes it back. In 👀 are also the
+// bots that have the message (`eyes`, see eyesOf). It always comes first, so that it stays where it is as they come and go.
 function reactionChips(m, eyes) {
-  const all = new Map();
-  for (const r of S.reactions ?? []) if (r.message_id === m.id && !(r.agent_id && isEyes(r.emoji) && saidLater(m, r.agent_id))) all.set(r.emoji, [...all.get(r.emoji) ?? [], r]);
-  return [eyes, ...[...all].map(([emoji, by]) => {
-    const mine = by.some((r) => isMine(r, m, emoji));
-    const who = by.map((r) => r.user_id ? personName(r.user_id) : botName(r.agent_id)).join(t("list.comma"));
-    return el("button", { type: "button", class: "reaction", "aria-pressed": String(mine), "aria-label": t("react.chip", { emoji, who }), disabled: isArchived(), title: isArchived() ? null : t(mine ? "react.back" : "react.too"),
-      onclick: () => react(m, emoji) }, el("span", { class: "emoji" }, emoji), el("span", {}, who));
-  })];
+  const all = new Map([[EYES, []]]);
+  for (const r of S.reactions ?? []) {
+    if (r.message_id !== m.id || (r.agent_id && isEyes(r.emoji) && saidLater(m, r.agent_id) && !eyes?.agents.includes(r.agent_id))) continue;
+    const emoji = isEyes(r.emoji) ? EYES : r.emoji;
+    all.set(emoji, [...all.get(emoji) ?? [], r]);
+  }
+  return [...all].map(([emoji, by]) => {
+    const more = emoji === EYES ? eyes : null;
+    if (!by.length && !more) return null;
+    const mine = by.some((r) => isMine(r, m, emoji)), off = isArchived() || !S.reactions;
+    // Each once, by id: a bot may have a status and have put the emoji there too.
+    const who = [...new Map([...by.map((r) => [r.user_id ?? r.agent_id, r.user_id ? personName(r.user_id) : botName(r.agent_id)]), ...(more?.agents ?? []).map((id) => [id, botName(id)])]).values()].join(t("list.comma"));
+    const chip = el("button", { type: "button", ...(!more && { class: "reaction" }), "data-emoji": emoji, "aria-pressed": String(mine), "aria-label": t("react.chip", { emoji, who }), disabled: off, title: off ? null : t(mine ? "react.back" : "react.too"),
+      onclick: () => react(m, emoji) }, el("span", { class: "emoji" }, emoji, more?.badge), el("span", {}, who));
+    return more ? el("span", { class: `reaction eyes${mine ? " mine" : ""}` }, chip, more.button) : chip;
+  });
 }
 const reactButton = (m) => S.reactions && !isArchived() && el("button", { type: "button", class: "react-btn", "aria-haspopup": "true", "aria-expanded": String(emojiFor === m.id), "aria-label": t("react.label", { who: senderName(m) }), title: t("react"), onclick: (e) => openEmoji(m, e.currentTarget) }, icon("smile"));
 const reacting = new Set(); // on their way: a second press waits for the first
@@ -2589,16 +2599,13 @@ async function react(m, emoji) {
   const key = `${m.id}|${emoji}`, me = S.session.user.id;
   if (!S.reactions || reacting.has(key) || isArchived(m.channel_id)) return;
   reacting.add(key);
-  const had = S.reactions.some((r) => isMine(r, m, emoji));
+  const had = S.reactions.filter((r) => isMine(r, m, emoji));
   // Shown at once, and put right again if the database says no.
-  const show = (on) => {
-    S.reactions = [...(S.reactions ?? []).filter((r) => !isMine(r, m, emoji)), ...(on ? [{ message_id: m.id, emoji, user_id: me, agent_id: null }] : [])];
-    redraw();
-  };
-  show(!had);
+  const show = (mine) => { S.reactions = [...(S.reactions ?? []).filter((r) => !isMine(r, m, emoji)), ...mine]; redraw(); };
+  show(had.length ? [] : [{ message_id: m.id, emoji, user_id: me, agent_id: null }]);
   try {
     const table = sb.from("message_reactions");
-    const { error } = await (had ? table.delete().eq("message_id", m.id).eq("user_id", me).eq("emoji", emoji) : table.insert({ message_id: m.id, emoji, user_id: me }));
+    const { error } = await (had.length ? table.delete().eq("message_id", m.id).eq("user_id", me).in("emoji", had.map((r) => r.emoji)) : table.insert({ message_id: m.id, emoji, user_id: me }));
     if (error && error.code !== "23505") throw error; // 23505: it is there already
   } catch (err) {
     if (S.session?.user.id === me) { show(had); toast(t("react.failed", { why: friendly(err) })); }
@@ -3466,7 +3473,7 @@ function renderMessages() {
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above), point = pointView(m), { eyes, all: about, chain } = chainFor(m) ?? {};
+    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above), point = pointView(m), { eyes, chain } = chainFor(m) ?? {};
     const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
@@ -3482,7 +3489,7 @@ function renderMessages() {
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
       m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out) :
       me ? el("div", { class: "acts" }, reactionChips(m, eyes)) : el("div", { class: "acts" }, reactionChips(m, eyes), replyButton(m), reactButton(m)),
-      about, chain);
+      eyes?.all, chain);
     above = m;
     rows.push(li);
   }
@@ -3495,18 +3502,22 @@ function renderMessages() {
   const typing = document.activeElement?.dataset.why ? document.activeElement : null;
   const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
   const onPoint = document.activeElement?.closest?.(".point")?.closest("li").dataset.id;
-  // So does the line under a message, or its 👀, that the keyboard is on.
-  const onLine = () => document.activeElement?.closest?.(".chain summary, .eyes")?.closest("[data-key]").dataset.key, line = onLine();
+  // So does the line or the emoji under a message that the keyboard is on.
+  const held = document.activeElement?.closest?.("#messages :is(.chain summary, .eyes-open, [data-emoji])"), heldOf = held?.closest("li").dataset.id;
   // And the buttons that answer a message or mark it: a mouse or the keyboard on them is all that keeps them in sight.
   const act = document.activeElement?.closest?.(".reply-btn, .react-btn"), actOf = act?.closest("li").dataset.id;
   const retry = retried || !!document.activeElement?.closest?.("#messages > .empty button");
   putRows(ol, rows);
   if (here || S.stale) retried = false;
   if (retry && !here && S.stale && document.activeElement === document.body) ol.querySelector(".empty button")?.focus({ preventScroll: true });
-  if (line && !onLine()) {
-    // 👀 and the line for several are gone once all have answered: then the first one under that message.
-    const at = ol.querySelector(`[data-key="${line}"]`) ?? ol.querySelector(`[data-key^="${line.split("|")[0]}|"]`); // put away among the others, closed: the line for all of them
-    const on = at?.parentNode.closest("details.all:not([open])") ?? at; (on?.querySelector("summary") ?? on)?.focus({ preventScroll: true });
+  if (held && !held.isConnected) {
+    const li = [...ol.children].find((x) => x.dataset.id === heldOf), key = held.closest("[data-key]")?.dataset.key, emoji = held.matches(".eyes-open") ? EYES : held.dataset.emoji;
+    // Gone, as 👀 and the line for several are once all have answered: what shows how the bots are doing, or another
+    // emoji. An arrow that is gone leaves the emoji it was at.
+    const at = (key && li?.querySelector(`[data-key="${key}"]`)) || [...li?.querySelectorAll("[data-emoji]:enabled") ?? []].find((n) => n.dataset.emoji === emoji)
+      || li?.querySelector("[data-key]") || li?.querySelector("[data-emoji]:enabled, .react-btn");
+    const on = at?.parentNode.closest("details.all:not([open])") ?? at; // put away among the others, closed: the line for all of them
+    (on?.querySelector("summary") ?? on)?.focus({ preventScroll: true });
   }
   if (act && !act.isConnected) [...ol.children].find((li) => li.dataset.id === actOf)?.querySelector(`.${act.className}`)?.focus({ preventScroll: true });
   // The button gives way to what came of it, and the keyboard goes on from there.
@@ -6816,9 +6827,9 @@ function scrolled() {
 $("messages").addEventListener("scroll", scrolled);
 // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
 $("messages").addEventListener("click", (e) => {
-  const line = e.target.closest("summary, .eyes"); if (!line) return;
+  const line = e.target.closest("summary, .eyes-open"); if (!line) return;
   atEnd = false;
-  if (line.matches(".eyes")) return line.closest(".msg").querySelector(".eyes-all").scrollIntoView?.({ block: "nearest" }); // open by now, or without a place
+  if (line.matches(".eyes-open")) return line.closest(".msg").querySelector(".eyes-all").scrollIntoView?.({ block: "nearest" }); // open by now, or without a place
   // Under the last message it would open out of sight. The click comes before it opens.
   if (line.closest(".chain")) setTimeout(() => { if (line.isConnected && line.parentNode.open) line.parentNode.scrollIntoView?.({ block: "nearest" }); });
 });

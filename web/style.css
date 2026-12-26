@@ -599,10 +599,18 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (pointer: coarse) and (forced-colors: none) { .reply-btn .word { display: none; } /* forced colors paint over the picture, so the word stays */ .reply-btn { justify-content: center; min-width: 40px; } .reply-btn .i { width: 18px; height: 18px; } }
 .reaction { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 2px 10px 2px 8px; border: 1px solid var(--line); border-radius: 99px; background: var(--paper); color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
 .reaction .emoji { font-size: 16px; line-height: 1.2; }
-.reaction[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.reaction:is([aria-pressed="true"], .mine) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .reaction:disabled { opacity: 1; }
-/* 👀, with the bots that have the message: it opens how each one is doing. What it says of that lies over the corner of the
-   emoji and takes no room: three dots as in the side bar while one is at work, a clock while one answers later. */
+/* 👀 while bots have the message: the same frame, with two buttons side by side in it. The names add yours or take it back,
+   the arrow opens how each bot is doing. What it says of that lies over the corner of the emoji and takes no room: three
+   dots as in the side bar while one is at work, a clock while one answers later. */
+.eyes { align-items: stretch; gap: 0; padding: 0; }
+.eyes > button { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 0; padding: 2px 8px; border: 0; border-radius: 99px 0 0 99px; background: none; color: inherit; font: inherit; text-align: inherit; }
+.eyes > button:hover { background: var(--mist); } .mine > button:hover { background: none; }
+.eyes:not(.mine) > button:disabled { background: var(--disabled-bg); color: var(--disabled-text); }
+.eyes > button:focus-visible { outline-offset: -1px; }
+.eyes > .eyes-open { flex: none; justify-content: center; width: 32px; padding: 0 3px 0 0; border-left: 1px solid; border-color: inherit; border-radius: 0 99px 99px 0; }
+.mine .badge { border-color: var(--accent-soft); }
 .eyes .emoji { position: relative; }
 .eyes .badge { position: absolute; right: -5px; bottom: -4px; display: flex; align-items: center; justify-content: center; gap: 1.5px; height: 9px; border: 1.5px solid var(--paper); border-radius: 99px; box-sizing: content-box; }
 .eyes .busy { width: 14px; background: var(--busy); }
@@ -613,12 +621,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .eyes-all { width: fit-content; max-width: min(100%, 560px); margin-top: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); color: var(--muted); font-size: 13px; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
 .eyes-all b { color: var(--text); } .eyes-all > div + div { margin-top: 8px; }
 .msg.me > .eyes-all { max-width: min(86%, 560px); }
-@media (forced-colors: active) { .eyes .badge, .eyes::after { forced-color-adjust: none; --paper: ButtonFace; --busy: ButtonText; --on-busy: ButtonFace; --muted: ButtonText; } }
+@media (forced-colors: active) { .eyes { border-color: ButtonBorder; } .eyes .badge, .eyes-open::after { forced-color-adjust: none; --paper: ButtonFace; --busy: ButtonText; --on-busy: ButtonFace; --muted: ButtonText; } }
 #emoji-pick { position: fixed; z-index: 4; display: flex; gap: 2px; width: min(362px, calc(100vw - 16px)); padding: 5px; border: 1px solid var(--line); border-radius: 99px; background: var(--paper); box-shadow: var(--shadow-md); }
 #emoji-pick[hidden] { display: none; }
 #emoji-pick button { flex: 0 1 42px; min-width: 0; height: 42px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 23px; line-height: 1; }
 #emoji-pick button:hover { background: var(--mist); } #emoji-pick button[aria-pressed="true"] { background: var(--accent-soft); }
-@media (pointer: coarse), (max-width: 760px) { :is(.reply-btn, .react-btn, .reaction) { min-height: 36px; font-size: 14px; } .react-btn { min-width: 40px; } }
+@media (pointer: coarse), (max-width: 760px) { :is(.reply-btn, .react-btn, .reaction) { min-height: 36px; font-size: 14px; } .eyes > .eyes-open { width: 45px; } .react-btn { min-width: 40px; } }
 /* Its own colour, warmer than the page, both kinds of bubbles and the bots' frames. */
 .quote { justify-self: start; width: fit-content; max-width: min(100%, 560px); margin: 4px 0; border-left: 3px solid var(--quote-edge); border-radius: 4px 12px 12px 4px; background: var(--quote); color: var(--muted); font-size: 14px; line-height: 1.45; overflow: hidden; }
 .quote.gone { padding: 8px 12px; }
@@ -695,8 +703,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .target { max-width: 100%; }
 .chain summary { overflow-wrap: anywhere; list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
-.chain summary::after, .eyes::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
-.chain details[open] > summary::after, .eyes[aria-expanded="true"]::after { transform: rotate(-90deg); }
+.chain summary::after, .eyes-open::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
+.chain details[open] > summary::after, .eyes-open[aria-expanded="true"]::after { transform: rotate(-90deg); }
 .chain .all > .chain { margin-top: 6px; }
 .msg.me .chain .all > summary { justify-content: flex-end; }
 .chain .icon { flex: none; width: 1.1em; text-align: center; }
@@ -1221,6 +1229,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   :is(.small-btn, .btn, .reply-btn, .react-btn, .reaction, .fold-btn, summary) { position: relative; }
   :is(.small-btn, .btn, .reply-btn, .react-btn, .reaction, .fold-btn, summary)::before, .tile .x::before { content: ""; position: absolute; inset: -5px 0; }
   .btn::before { inset: -2px 0; }
+  .eyes::before { content: none; } .eyes > button { position: relative; } .eyes > button::before { content: ""; position: absolute; inset: -6px 0; }
   #channels .channel-more { width: 44px; min-height: 44px; }
   /* A message: its name and face, then what is under it. */
   .msg .name-btn::before { inset: -17px -4px -6px; } .msg .face-btn::before { inset: -12px -4px -4px -12px; }

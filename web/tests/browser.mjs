@@ -785,13 +785,13 @@ await part("reactions", {}, async (b) => {
   check("reactions: and is still there when it is read again", await chips() === "👌 @scout,🎉 你*", await chips());
   await row.locator(".reaction", { hasText: "🎉" }).click();
   const gone = await until(() => sent("DELETE")[0]), asked = gone && new URL(gone.url()).searchParams;
-  check("reactions: pressing it again takes it back", await shows("👌 @scout") && ["message_id", "user_id", "emoji"].map((k) => asked?.get(k)).join() === `eq.m4,eq.${U},eq.🎉` && p.tables.message_reactions.length === 1, [await chips(), gone?.url()]);
+  check("reactions: pressing it again takes it back", await shows("👌 @scout") && ["message_id", "user_id", "emoji"].map((k) => asked?.get(k)).join() === `eq.m4,eq.${U},in.(🎉)` && p.tables.message_reactions.length === 1, [await chips(), gone?.url()]);
   await page.waitForTimeout(800);
   p.tables.message_reactions.push(given("👀", "a2"));
   await page.waitForTimeout(500);
   const before = await chips();
   tell(p, "UPDATE", "m4");
-  check("reactions: one from elsewhere comes over the live connection", before === "👌 @scout" && await shows("👌 @scout,👀 @coder"), [before, await chips()]);
+  check("reactions: one from elsewhere comes over the live connection", before === "👌 @scout" && await shows("👀 @coder,👌 @scout"), [before, await chips()]);
 });
 
 // "Reply" and the emoji button: with a mouse only on the message under it, or that the keyboard is in; for fingers always.
@@ -1459,7 +1459,7 @@ const misplaced = ($) => $("#messages").evaluate((box) => {
     return [buttons.some((r) => r.left < room.left || r.right > room.right || r.width < 30 || r.height < 30) && "off the screen, or squeezed", buttons.some((r, i) => buttons.some((o, j) => j > i && on(r, o))) && "on each other", buttons.some((r) => rest.some((o) => on(r, o))) && "on something else"].filter(Boolean).map((x) => `${li.dataset.id}: ${x}`);
   })];
 });
-// ---- 👀: the bots that have a message, as one emoji among the others ----
+// ---- 👀: one for the bots that have a message and the people who pressed it ----
 for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) await part(`👀, ${size}, ${locale}`, { ...options, locale, reducedMotion: "no-preference" }, async (b) => {
   const { page, $, p } = b, say = (what, ...rest) => check(`👀, ${size}, ${locale}: ${what}`, ...rest), zh = locale === "zh-TW", T = p.tables;
   T.agents.push({ ...T.agents[1], id: "a3", handle: "writer", display_name: "Writer" });
@@ -1477,53 +1477,83 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   }
   step("still", "k1", "dispatched");
   await enter(b); await settled($);
-  const row = (id) => $(`#messages [data-id="${id}"]`), eyes = (id) => row(id).locator(".acts > .eyes"), about = (id) => row(id).locator(".eyes-all");
-  const looks = (id) => row(id).locator(":scope > .acts").evaluate((n) => [...n.querySelectorAll(".reaction")].map((x) => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return { eyes: x.matches(".eyes"), top: r.top, high: r.height, same: [c.fontSize, c.fontWeight, c.color, c.backgroundColor, c.border, c.borderRadius, c.padding].join(), name: x.lastElementChild.getBoundingClientRect().left - r.left }; }));
+  const row = (id) => $(`#messages [data-id="${id}"]`), eyes = (id) => row(id).locator(".acts > .eyes"), names = (id) => row(id).locator(".acts [data-emoji=👀]"), arrow = (id) => row(id).locator(".eyes-open"), about = (id) => row(id).locator(".eyes-all");
+  const looks = (id) => row(id).locator(":scope > .acts").evaluate((n) => [...n.querySelectorAll(".reaction")].map((x) => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return { eyes: x.matches(".eyes"), top: r.top, high: r.height, same: [c.fontSize, c.fontWeight, c.color, c.backgroundColor, c.border, c.borderRadius].join(), name: (x.querySelector("[data-emoji]") ?? x).lastElementChild.getBoundingClientRect().left - r.left }; }));
   for (const id of ["mine", "theirs"]) {
     const [first, second, ...others] = await looks(id);
     say(`${id}: it is the first of the emoji and wraps with them, as high as the others and like them`, first.eyes && !second.eyes && others.length === 2 && Math.abs(second.top - first.top - (size === "wide" ? 0 : first.high + 10)) < .1 && Math.abs(first.high - second.high) < .1 && first.same === second.same && Math.abs(first.name - second.name) < .1, [first, second]);
   }
   say("nothing is off the screen or lies on something", !(await misplaced($)).length, await misplaced($));
   say("the one that failed keeps its line, with the reason", /@writer .*(模型認證失敗|model)/.test(await row("mine").locator(".chain > .fail summary").innerText()) && !(await eyes("mine").innerText()).includes("@writer"), await row("mine").innerText());
-  const name = zh ? "👀：@scout 處理中；@coder 看過了" : "👀: @scout working on it; @coder read it";
-  say("its name says who does what, and that it opens", await row("mine").getByRole("button", { name, exact: true, expanded: false }).count() === 1, await eyes("mine").getAttribute("aria-label"));
+  const [hears, does] = zh ? ["👀：@scout、@coder", "看細節：@scout 處理中；@coder 看過了"] : ["👀: @scout, @coder", "Show details: @scout working on it; @coder read it"];
+  say("two buttons, and a screen reader hears which is which: who is in it, and how each one is doing", await row("mine").getByRole("button", { name: hears, exact: true, pressed: false }).count() === 1 && await row("mine").getByRole("button", { name: does, exact: true, expanded: false }).count() === 1, await eyes("mine").innerHTML());
+  // Side by side in one frame: neither takes a press that is meant for the other, and the ring of each is all in sight.
+  const parts = () => eyes("mine").evaluate((n) => {
+    n.scrollIntoView({ block: "center" });
+    const frame = n.getBoundingClientRect(), [a, z] = [...n.children].map((x) => x.getBoundingClientRect()), y = (z.top + z.bottom) / 2, on = (x, y) => document.elementFromPoint(x, y)?.closest("button");
+    return { apart: z.left - a.right, inside: a.left >= frame.left && z.right <= frame.right, at: [z.left - 1, z.left + 1].map((x) => [y - 17, y, y + 17].map((y) => on(x, y) === n.children[0] ? "names" : on(x, y) === n.children[1] ? "arrow" : "-").join()), wide: z.width, line: getComputedStyle(n.children[1]).borderLeftWidth };
+  });
+  const lie = await parts(), all = (s) => s.split(",").every((x) => x === (lie.at[0] === s ? "names" : "arrow"));
+  say("the arrow is beside the names, with a line between, and neither lies on the other", Math.abs(lie.apart) < .1 && lie.inside && lie.line === "1px" && (size === "wide" ? lie.at.map((x) => x.split(",")[1]).join() === "names,arrow" && lie.wide >= 24 : all(lie.at[0]) && all(lie.at[1]) && lie.wide >= 44), lie);
 
   // At work: a badge with three dots that move, unless someone wants no motion. The shape stays, also in forced colours.
-  const badge = () => eyes("mine").locator(".badge.busy").evaluate((n) => { const r = n.getBoundingClientRect(), c = getComputedStyle(n), dots = [...n.children].map((x) => getComputedStyle(x)); return { wide: r.width, high: r.height, dots: dots.map((d) => d.width).join(), moves: dots.map((d) => d.animationName).join(), apart: new Set([c.backgroundColor, dots[0].backgroundColor, getComputedStyle(n.closest("button")).backgroundColor]).size }; });
+  const badge = () => eyes("mine").locator(".badge.busy").evaluate((n) => { const r = n.getBoundingClientRect(), c = getComputedStyle(n), dots = [...n.children].map((x) => getComputedStyle(x)); return { wide: r.width, high: r.height, dots: dots.map((d) => d.width).join(), moves: dots.map((d) => d.animationName).join(), apart: new Set([c.backgroundColor, dots[0].backgroundColor, getComputedStyle(n.closest(".eyes")).backgroundColor]).size }; });
   const moving = await badge(); await page.emulateMedia({ reducedMotion: "reduce" }); const calm = await badge();
   say("at work it has a badge with three dots that move", moving.wide > moving.high && moving.high > 8 && moving.dots.split(",").length === 3 && moving.moves === "hopdot,hopdot,hopdot" && moving.apart >= 2, moving);
   say("with less motion they stand still, and the badge stays", calm.moves === "none,none,none" && calm.wide === moving.wide && calm.high === moving.high && calm.dots === moving.dots, calm);
   if (engine !== "webkit") { await page.emulateMedia({ forcedColors: "active" }); const forced = await badge(); await page.emulateMedia({ forcedColors: "none" }); say("in forced colours the badge and its dots can be told from the button", forced.apart === 2, forced); }
   await shot(b, `eyes-${size}-${locale}`);
 
-  // Pressed, it opens; it never adds or takes back an emoji.
+  // The arrow opens, and never adds or takes back an emoji.
   const sent = () => p.calls.filter((r) => r.method() !== "GET" && r.url().includes("/rest/v1/message_reactions"));
-  await eyes("mine").click();
+  await arrow("mine").click();
   const says = (await about("mine").innerText()).replace(/\s+/g, " ");
-  say("pressed, it shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已派送 [\d:]+ 處理中 [\d:]+ @coder 看過了 已派送 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.* @coder read it Sent [\d:]+.* Read, no reply [\d:]+/).test(says)
+  say("the arrow shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已派送 [\d:]+ 處理中 [\d:]+ @coder 看過了 已派送 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.* @coder read it Sent [\d:]+.* Read, no reply [\d:]+/).test(says)
     && await row("mine").evaluate((n) => { const [acts, all, chain] = [":scope > .acts", ".eyes-all", ".chain"].map((s) => n.querySelector(s).getBoundingClientRect()); return acts.bottom <= all.top && all.bottom <= chain.top && all.left >= 0 && all.right <= innerWidth; }), says);
   await shot(b, `eyes-${size}-${locale}-open`);
   await page.waitForTimeout(500);
-  say("and sends nothing", !sent().length && await eyes("mine").getAttribute("aria-pressed") === null, sent().map((r) => r.method()));
-  const pick = async () => { await row("mine").hover(); await row("mine").locator(".react-btn").click(); await $("#emoji-pick button", { hasText: "👀" }).click(); };
-  await pick();
-  const own = row("mine").locator(".reaction:not(.eyes)", { hasText: "👀" });
-  say("a person's own 👀 goes on, as an emoji of its own beside it", await until(() => sent().length === 1) && sent()[0].method() === "POST" && await own.getAttribute("aria-pressed") === "true" && await eyes("mine").count() === 1 && !await misplaced($).then((x) => x.length), [sent().length, await row("mine").locator(".reaction").allInnerTexts()]);
-  await own.click(); say("and off again", await until(() => sent().length === 2) && sent()[1].method() === "DELETE" && await until(async () => !await own.count()) && await eyes("mine").count() === 1, sent().map((r) => r.method()));
+  say("and sends nothing", !sent().length, sent().map((r) => r.method()));
+  // The names add one's own to the same 👀, as in any other emoji, and nobody else's is touched.
+  const us = (id) => names(id).locator("> :last-child").innerText(), ones = async (id) => (await row(id).locator(".acts .emoji").allInnerTexts()).filter((x) => x.startsWith("👀")).length, you = zh ? "你、" : "You, ", others = () => T.message_reactions.filter((r) => r.user_id !== U).length, had = others();
+  const pressed = async (id) => [await us(id), await names(id).getAttribute("aria-pressed"), await ones(id)].join("|"), pair = zh ? "@scout、@coder" : "@scout, @coder", on = `${you}${pair}|true|1`, off = `${pair}|false|1`;
+  await names("mine").click();
+  say("the names add one's own to it", await until(async () => await pressed("mine") === on) && await until(() => sent().length === 1) && sent()[0].method() === "POST" && await about("mine").isVisible(), [await pressed("mine"), sent().length]);
+  const blue = (id) => row(id).locator(":scope > .acts").evaluate((n, id) => { const like = n.appendChild(document.createElement("button")); like.className = "reaction"; like.ariaPressed = "true"; const [a, b] = [like, n.querySelector(".eyes")].map((x) => { const c = getComputedStyle(x); return [c.borderColor, c.backgroundColor, c.color].join(); }); like.remove(); return [a, b]; });
+  const [like, frame] = await blue("mine"); say("the whole frame is blue then, as with any other emoji", like === frame, [like, frame]);
+  await shot(b, `eyes-${size}-${locale}-mine`);
+  await names("mine").click();
+  say("and take it back, and only that", await until(async () => await pressed("mine") === off) && await until(() => sent().length === 2) && sent()[1].method() === "DELETE" && others() === had, [await pressed("mine"), sent().map((r) => r.method())]);
+  await row("mine").hover(); await row("mine").locator(".react-btn").click(); await $("#emoji-pick button", { hasText: "👀" }).click();
+  say("picked from the list, it is in the same one", await until(async () => await pressed("mine") === on) && await until(() => sent().length === 3) && !(await misplaced($)).length, [await pressed("mine"), await misplaced($)]);
+  // The same with the keyboard, which stays where it is.
+  const at = (n) => n.evaluate((x) => x === document.activeElement);
+  await names("mine").focus(); await page.keyboard.press("Enter");
+  say("the keyboard takes it back at the names, and stays there", await until(async () => await pressed("mine") === off) && await until(() => sent().length === 4) && await at(names("mine")), await pressed("mine"));
+  await page.keyboard.press("Tab"); const next = await at(arrow("mine")), ring = await arrow("mine").evaluate((n) => { const c = getComputedStyle(n); return n.matches(":focus-visible") && c.outlineStyle !== "none" && parseFloat(c.outlineWidth) >= 2; });
+  await page.keyboard.press("Space"); const shut = await about("mine").isHidden(); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
+  say("Tab leads on to the arrow, which has a ring and closes and opens with the keyboard, and sends nothing", next && ring && shut && await about("mine").isVisible() && sent().length === 4, [next, ring, shut, sent().length]);
 
   // Drawn anew: it stays open, and the keyboard stays on it. All have seen it: no badge, and nothing in it moves.
-  await eyes("mine").focus(); const [was] = await looks("mine");
+  await arrow("mine").focus(); const [was] = await looks("mine");
   step("mine", "k1", "replied", { detail: { no_reply: true } }); tell(p, "UPDATE", "mine");
   const calmed = await until(async () => !await eyes("mine").locator(".badge").count()), [now] = await looks("mine");
   say("seen by all: the badge is gone, and the names and the height stay", calmed && now.high === was.high && now.name === was.name, [was, now]);
-  say("drawn anew, it is still open, with the keyboard on it", await about("mine").isVisible() && await eyes("mine").evaluate((n) => n === document.activeElement && n.getAttribute("aria-expanded") === "true"));
+  say("drawn anew, it is still open, with the keyboard on it", await about("mine").isVisible() && await arrow("mine").evaluate((n) => n === document.activeElement && n.getAttribute("aria-expanded") === "true"));
   await page.keyboard.press("Enter"); say("the keyboard closes it", await about("mine").isHidden());
   // A line gives way to it, and it gives way to a line.
   const high = () => row("still").evaluate((n) => n.getBoundingClientRect().height), line = await high();
   step("still", "k1", "processing"); tell(p, "UPDATE", "still"); await eyes("still").waitFor(); const chip = await high();
-  await eyes("still").focus(); step("still", "k1", "replied"); tell(p, "UPDATE", "still"); await row("still").locator(".chain .ok").waitFor();
+  await arrow("still").focus(); step("still", "k1", "replied"); tell(p, "UPDATE", "still"); await row("still").locator(".chain .ok").waitFor();
   say("when it comes and goes, the message grows by a few pixels at most", chip - line <= 8 && !await eyes("still").count(), [line, chip, await high()]);
   say("once it is gone, the keyboard is at what came in its place", await row("still").locator(".chain summary").evaluate((n) => n === document.activeElement));
+  // The bots answer: their names go, and one's own stays, a 👀 like any other emoji, in its place.
+  await names("mine").click(); await until(async () => await pressed("mine") === on); await arrow("mine").focus();
+  const left = async () => (await looks("mine"))[0], placed = await left();
+  for (const k of ["k1", "k2"]) step("mine", k, "replied", { detail: {}, at: iso(-5) }); T.message_state_log = T.message_state_log.filter((l) => l.message_id !== "mine" || !l.detail.no_reply); tell(p, "UPDATE", "mine");
+  const alone = await until(async () => !await arrow("mine").count()), plain = await left();
+  say("the bots have answered: one's own 👀 stays, without an arrow, a badge or anything open", alone && await pressed("mine") === `${zh ? "你" : "You"}|true|1` && !await row("mine").locator(".badge, .eyes-all").count() && await names("mine").evaluate((n) => n.matches(".reaction")), await row("mine").innerText());
+  say("it looks as before and did not move up or down, and the keyboard is on it", plain.same === placed.same && Math.abs(plain.high - placed.high) < .1 && Math.abs(plain.name - placed.name) < .1 && await at(names("mine")), [placed, plain]);
+  await names("mine").click(); say("taken back, it is gone", await until(async () => !await ones("mine")), await row("mine").innerText());
 });
 
 for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], ["a narrow window, English", true, { viewport: { width: 390, height: 800 }, locale: "en-US" }]]) await part(`message buttons stay put, ${size}${third ? ", a third one" : ""}`, options, async (b) => {
@@ -1776,7 +1806,7 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
   await $("#toast").evaluate((n) => { n.hidden = true; }); // it goes by itself, and lies over what is measured here
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction:not(.eyes)", ".eyes", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#paste-btn", "#at-btn");
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction:not(.eyes)", ".eyes > [data-emoji]", ".eyes-open", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#paste-btn", "#at-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
   // What holds a bot up is one line, until a tap or the keyboard opens it.
   const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
@@ -1784,7 +1814,7 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const chromium = page.context().browser().browserType().name() === "chromium";
   const seen = $("#messages [data-id=m5]");
   check("touch: the bots that have the message are one 👀 chip, a bot's own 👀 is not there twice, and nothing is left as a line", (await seen.locator(".acts > .reaction").allInnerTexts()).map((x) => x.replace(/\s+/g, "")).join() === "👀@coder、@scout,👍@scout" && !await seen.locator(".chain").count(), await seen.innerText());
-  check("touch: a screen reader hears who has it, what they do, and that it opens", await seen.getByRole("button", { name: "👀：@coder 在做了，晚點回覆；@scout 看過了", exact: true, expanded: false }).count() === 1, await seen.locator(".eyes").getAttribute("aria-label"));
+  check("touch: a screen reader hears who has it, what they do, and that it opens", await seen.getByRole("button", { name: "看細節：@coder 在做了，晚點回覆；@scout 看過了", exact: true, expanded: false }).count() === 1, await seen.locator(".eyes").getAttribute("aria-label"));
   // A long reason may take two lines, by the width of the letters: what counts is that the line is all there is.
   const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
   check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
@@ -1802,7 +1832,7 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const near = await overlaps(page, "#messages", ".point button");
   check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
   await $('[data-id="m16"] .point button').click(); await $(".point.failed").waitFor();
-  await open($(".chain details")); await open($(".card details")); await seen.locator(".eyes").tap();
+  await open($(".chain details")); await open($(".card details")); await seen.locator(".eyes-open").tap();
   await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight; }); await $("#to-latest").waitFor({ state: "hidden" }); // it lies over the last ones until the page hears that it is at the end
   await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]", ".point.failed button");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
@@ -2531,7 +2561,7 @@ async function tour({ page, $, p }, sweep) {
   await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
   p.down = false;
   await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .msg:has(.reply-btn)").last().hover(); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
-  await unfold("#messages"); await $(".eyes").evaluateAll((all) => all.forEach((n) => n.click()));
+  await unfold("#messages"); await $(".eyes-open").evaluateAll((all) => all.forEach((n) => n.click()));
   await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".eyes", ".eyes .badge", ".eyes-all .step", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]"]);
   await $("#body").fill(""); await drawer();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me", "#me-line", "#set-open"], ".face .dot", "button");

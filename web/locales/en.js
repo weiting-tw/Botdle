@@ -989,6 +989,7 @@ export default {
     "seen.expired": "asked for approval, time ran out",
     "seen.later": "on it, replying later",
     "seen.done": "read it",
+    "seen.show": "Show details: {who}",
     "arrived.one": "{who}: {text}",
     "arrived.many": "{n} new messages",
     "typing.one": "{who} is working on it",
