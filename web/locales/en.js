@@ -92,6 +92,7 @@ export default {
     "about.demo.ask": "find three indoor places for a Saturday with the kids",
     "about.demo.found": "The science museum, the art museum and the opera house.",
     "about.demo.pass": "please turn this into a plan",
+    "about.demo.plan": "Here's the plan: 10:00 science museum, 14:00 art museum, 16:00 opera house.",
     "about.use.title": "What it does for you",
     "about.use.away": "Hand out work from anywhere",
     "about.use.away.text": "Open the web page on your phone and send it.",

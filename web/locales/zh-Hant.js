@@ -92,6 +92,7 @@ export default {
     "about.demo.ask": "週六帶小孩去台中，找三個室內景點",
     "about.demo.found": "找到了：科博館、國美館、歌劇院。",
     "about.demo.pass": "幫忙排成行程",
+    "about.demo.plan": "週六行程排好了：10:00 科博館、14:00 國美館、16:00 歌劇院。",
     "about.use.title": "對你有什麼用",
     "about.use.away": "人在外面也能交代",
     "about.use.away.text": "手機打開網頁就能傳。",
