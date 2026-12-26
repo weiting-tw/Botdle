@@ -115,6 +115,17 @@ check("a renewal that failed just now is not tried a second time for the same re
 sb.auth.lastRefreshFailure = failed; localStorage.setItem(STORE, JSON.stringify({ ...kept(), expires_at: now() + 3600 }));
 check("and they are signed in all the while", !!S.session && !events.includes("SIGNED_OUT"), events);
 
+// ---- someone signed in in another tab, and what it stored can't be read here yet ----
+const stored = localStorage.getItem(STORE); localStorage.removeItem(STORE);
+asked.length = 0;
+await sb.from("agents").select("id");
+check("a read before the login can be read from the storage goes out as the person", reads().length === 1 && reads()[0].bearer === S.session.access_token, reads().map((a) => a.bearer === KEY ? "the key of the page" : "a token"));
+const { expires_at } = S.session; S.session.expires_at = now() - 1;
+asked.length = 0;
+await sb.from("agents").select("id");
+check("but not with a token that is over", reads().length === 1 && reads()[0].bearer === KEY, reads().map((a) => a.bearer === KEY ? "the key of the page" : "a token"));
+S.session.expires_at = expires_at; localStorage.setItem(STORE, stored);
+
 // ---- signing out ----
 const toast = () => $("toast").hidden ? "" : $("toast").textContent;
 answers = { "/auth/v1/logout": () => json({ message: "down" }, 500) };

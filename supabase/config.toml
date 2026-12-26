@@ -20,3 +20,13 @@ content_path = "./supabase/functions/_mail/sign-in.html"
 [auth.email.template.magic_link]
 subject = '{{ if and (ge (len .RedirectTo) 13) (eq (slice .RedirectTo (len (slice .RedirectTo 13))) "?mail=zh-Hant") }}登入 Botdle{{ else }}Sign in to Botdle{{ end }}'
 content_path = "./supabase/functions/_mail/sign-in.html"
+
+# Passkeys, for a local stack only: the hosted project has its own values in the dashboard. A passkey belongs to
+# rp_id, and a browser takes no IP address for it: open the page at localhost, not at 127.0.0.1.
+[auth.passkey]
+enabled = true
+
+[auth.webauthn]
+rp_display_name = "Botdle"
+rp_id = "localhost"
+rp_origins = ["http://localhost:3000"]
