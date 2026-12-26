@@ -1381,8 +1381,10 @@ begin
     perform private.task_end_delivery(t, c.agent_id, 'hub');
   end if;
   -- It may be one of the bots the message went to.
+  -- Locked: an answer of this bot that is on its way closes it.
   select a.id into own_id from public.task_assignments a
-   where a.message_id = t.message_id and a.agent_id = c.agent_id and a.state in ('open', 'timeout', 'plan_paused');
+   where a.message_id = t.message_id and a.agent_id = c.agent_id and a.state in ('open', 'timeout', 'plan_paused')
+     for no key update;
   update public.tasks x
      set state = 'doing', state_at = now(), agent_id = c.agent_id, claimed_until = private.task_due_at(x.channel_id, null),
          used_tools = true, assignment_id = own_id, reason_code = null
@@ -1579,9 +1581,12 @@ declare
   was text;
   result boolean;
 begin
-  select * into t from public.tasks x where x.id = private.task_of_reply(new);
+  -- Locked since messages_a_answer_task, unless the bot took the task only after that. Then
+  -- it does not wait for who is changing it, as the bots are locked by now, and what they do
+  -- counts: the bot had begun to answer before it had the task.
+  select * into t from public.tasks x where x.id = private.task_of_reply(new) for no key update skip locked;
   was := t.state;
-  if t.id is null or was = 'done' then
+  if t.id is null or was = 'done' or t.id is distinct from private.task_of_reply(new) then
     return null;
   end if;
   result := new.type = 'task_result'
@@ -1727,7 +1732,10 @@ begin
        where g.why is not null and x.state in ('doing', 'blocked')
        order by x.id for no key update of x skip locked
     loop
+      -- Looked at again under the lock: the bot may be back, with this task, since the search.
       select * into t from public.tasks where id = r.id;
+      r.why := private.task_bot_gone(t.agent_id, t.channel_id);
+      continue when r.why is null;
       perform private.task_release(t, 'released', r.why);
     end loop;
   end if;
@@ -1855,6 +1863,7 @@ as $$
 declare
   t public.tasks;
   r record;
+  seen record;
 begin
   for t in
     select x.* from public.tasks x join public.channels c on c.id = x.channel_id
@@ -1870,18 +1879,21 @@ begin
   -- events of its own, so there is no need to compare times: those of two transactions
   -- that ran at once are in no order.
   for r in
-    select x.id, f.why from public.tasks x
+    select x.id from public.tasks x
      cross join lateral (
-       select bool_and(d.state = 'failed') as lost,
-              (array_agg(d.last_error_code order by d.updated_at desc))[1] as why
-         from public.delivery_events d
+       select bool_and(d.state = 'failed') as lost from public.delivery_events d
         where d.workspace_id = x.workspace_id and d.message_id = x.message_id and d.agent_id = x.agent_id) f
      where x.state = 'doing' and not x.used_tools and f.lost
      order by x.claimed_until limit 1000
        for no key update of x skip locked
   loop
+    -- Looked at again under the lock: it may have been given anew since the search.
     select * into t from public.tasks where id = r.id;
-    perform private.task_release(t, 'released', coalesce(r.why, 'other'));
+    select bool_and(d.state = 'failed') as lost, (array_agg(d.last_error_code order by d.updated_at desc))[1] as why into seen
+      from public.delivery_events d
+     where d.workspace_id = t.workspace_id and d.message_id = t.message_id and d.agent_id = t.agent_id;
+    continue when seen.lost is not true;
+    perform private.task_release(t, 'released', coalesce(seen.why, 'other'));
   end loop;
   perform private.tasks_mend();
 end;

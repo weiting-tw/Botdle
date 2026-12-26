@@ -665,10 +665,14 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   owner; a task that waits for someone gone waits for who checks it. A task in use at
   that moment follows within a minute. The triggers for this run at the end of the
   transaction: in a test that rolls back, `set constraints … immediate`.
+- Read a task's state under its lock, also in a job that has just looked for it: between the
+  search and the lock it may have been given anew.
 - The order of locks: the bot's token, workspace, channel, delivery events, task, its
   assignment, bots, connectors, other assignments. Keep to it, also in a function that has
   nothing to do with tasks. `task_claim_race.py` has a check for each, with two sessions in a
-  fixed order.
+  fixed order. One exception: a bot that takes the task while its answer is on the way holds
+  bots by then, so `messages_task_reply` locks that task only if nobody else has it (`skip
+  locked`), never waits, and otherwise leaves it as it is.
 
   | Who | Takes, in this order |
   |---|---|
