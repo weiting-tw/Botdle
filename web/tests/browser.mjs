@@ -2734,6 +2734,8 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
 const PASSKEYS = [["k1", "Windows · Chrome", 4000, null], ["k2", "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer", 90000, 3000], ["k3", "iCloud Keychain", 9000000, 86400]]
   .map(([id, friendly_name, ago, used]) => ({ id, friendly_name, created_at: iso(ago), ...(used !== null && { last_used_at: iso(used) }) }));
 // WebKit on Linux knows none. Whether this one suggests any for the address is not what is looked at here: it doesn't.
+// What stands in for the browser's own window goes on navigator.credentials, which `window.kept` holds on to: WebKit
+// throws away such an object when nobody has it, makes a new one the next time, and the real function is back.
 const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
 await part("passkeys, where there are none", { signedIn: false }, async (b) => {
   const { page, $, call, p, context } = b, about = () => p.calls.filter((r) => /passkeys|\/settings$/.test(new URL(r.url()).pathname)).map((r) => new URL(r.url()).pathname);
@@ -2835,7 +2837,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
     if (options.hasTouch) await fits(b, `${what}: the sign-in page`, "#login", "#email", "#login-send", "#login-passkey");
     await sweep("the sign-in page with passkeys", "#login-card", ["#login-send", "#login-passkey"], undefined, "button");
     // Someone who never added one sees the button, presses it, and the browser says only that nothing came of it.
-    await page.evaluate(() => { navigator.credentials.get = async () => { throw new DOMException("no", "NotAllowedError"); }; });
+    await page.evaluate(() => { (window.kept = navigator.credentials).get = async () => { throw new DOMException("no", "NotAllowedError"); }; });
     await $("#login-passkey").click(); await until(async () => await $("#login-msg").innerText());
     const [how, sets, account] = await page.evaluate(() => ["#login-msg", '[data-i18n="set.title"]', '[data-i18n="set.me"]'].map((s) => document.querySelector(s).textContent));
     check(`${what}: no passkey yet: it says to sign in by email first, and where to add one, by the names that are there`, /email|信/.test(how) && how.includes(`${sets} › ${account}`), how);
@@ -2873,7 +2875,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
 const devicePasskeys = ([device, id]) => {
   window.device = { device, id, says: null, gave: [] };
   const four = new Uint8Array(4).buffer, base64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
-  navigator.credentials.get = async (o) => {
+  (window.kept = navigator.credentials).get = async (o) => {
     const { device, id, says } = window.device;
     if (says) throw new DOMException("not now", says);
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(device + id), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
