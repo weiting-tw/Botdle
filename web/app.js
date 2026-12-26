@@ -151,11 +151,18 @@ const ERRORS = [
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
   [/^e2e_member/, "err.e2e.member"],
   [/^e2e_(not_yet|required)/, "err.e2e.notyet"],
+  [/^e2e_off/, "err.e2e.off"],
+  [/^e2e_limit/, "err.e2e.limit"],
+  [/^e2e_identity_changed/, "err.e2e.keys"],
+  [/^e2e_too_large/, "e2e.why.long"],
+  [/^e2e_sender/, "e2e.why.notin"],
+  [/^only who manages this channel/i, "e2e.why.notmanager"],
+  [/^e2e_/, "e2e.why.other"],
   [/^default_channel/, "err.channel.default"],
   [/^last_channel/, "err.channel.last"],
   [/^name_mismatch/, "err.channel.name"],
   [/^channel_archived/, "err.channel.archived"],
-  [/^channel not found/i, "err.channel.gone"],
+  [/^channel not (found|in workspace)/i, "err.channel.gone"],
   [/or an admin of the channel, can do this/i, "err.channel.manage"],
   [/^human_rate/, "err.humanrate"],
   [/^plan_limit/, "err.plan"],
@@ -183,25 +190,42 @@ const ERRORS = [
   [/a name takes/i, "err.namelength"],
   [/programs and installers/i, "err.program"],
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
-  [/was not uploaded|upload did not finish/i, "err.upload"],
+  [/^size .* is required/i, "err.emptyfile"],
   [/at most 10 attachments/i, "err.toomany"],
+  [/was not uploaded|upload did not finish|^attachment /i, "err.upload"],
   [/cannot post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
   [/^no answer in time$/, "err.timeout"],
-  [/failed to fetch|networkerror|load failed|network request failed|(signal|operation) timed out|fetch is aborted|aborted a request|operation was aborted|^\{\}$/i, "err.network"],
-  [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
+  [/failed to fetch|networkerror|load failed|network request failed|network connection|internet connection|(signal|operation) timed out|fetch is aborted|aborted a request|operation was aborted|^\{\}$/i, "err.network"],
+  [/sign in again|jwt|unauthorized|invalid claim|refresh token|auth session/i, "err.session"],
   [/too many attempts on this code/i, "err.codeused"],
+  [/too many wrong codes/i, "pair.blocked"],
+  [/^code not found or expired/i, "pair.gone"],
+  [/request rate limit|too many requests/i, "err.invite.wait"],
   [/security purposes/i, "err.toosoon"], [/rate limit/i, "err.rate"], // sign-in e-mails
   [/duplicate key|already exists/i, "err.taken"],
   [/not in (that|this) channel/i, "err.notinchannel"],
   [/default duty/i, "err.duty"],
+  [/only the owner of the bot/i, "err.botowner"],
+  [/^(bot|connector) not found/i, "err.botgone"],
+  [/^(approval request|invite link|member) not found|violates foreign key/i, "err.gone"],
+  [/(not a member of|not in|no longer in) this workspace/i, "err.left"],
+  [/workspace owner required|only an owner can/i, "err.owner"],
+  [/at least one owner/i, "err.lastowner"],
+  [/owner or admin sees every channel/i, "err.seesall"],
+  [/too many reactions/i, "err.reactions"],
+  [/character limit|message too long|value too long|"messages_body_check"/i, "err.toolong"],
   [/request is already/i, "err.decided"],
   [/may decide it/i, "err.decide"],
   [/owner or admin required/i, "err.admin"],
   [/is reserved/i, "err.reserved"],
   [/handle/i, "err.handle"],
   [/invalid.*email|email.*invalid/i, "err.email"],
+  [/^no right to change this channel$/, "hops.denied"],
+  [/row-level security|permission denied/i, "err.denied"],
+  [/^internal (server )?error$|^could not (prepare|store) the|^HTTP 5\d\d$|statement timeout|^error sending|^database error|service unavailable|bad gateway|gateway time-?out|schema cache|^\{\}$/i, "err.server"],
 ];
+const noWords = new WeakSet(); // errors that are in the console by now: one can be drawn many times
 function friendly(err) {
   const e2e = S.secret?.why(err);
   if (e2e) return e2e;
@@ -209,7 +233,11 @@ function friendly(err) {
   const limit = raw.match(/over the (\d+) MB limit/i);
   if (limit) return t("err.toobig", { n: limit[1] });
   const known = ERRORS.find(([re]) => re.test(raw));
-  return known ? t(known[1]) : raw || t("err.unknown");
+  if (known) return t(known[1]);
+  // Never shown as it came, in any language: what it says is for whoever helps.
+  const e = Object(err);
+  if (!noWords.has(e)) { noWords.add(e); console.error("no words for this error:", e.code ?? "", raw); }
+  return t("err.unknown");
 }
 const hhmm = (iso) => iso ? time(iso) : "";
 const fmtTime = (iso) => iso ? time(iso, true) : "";
@@ -1218,7 +1246,7 @@ async function openBotCard(id) {
   S.cardId = id; cardWhy = null;
   $("bot-card-body").replaceChildren();
   renderBotCard(); openSheet("bot-card"); fromTop("bot-card-body"); sayHi("bot-card-body");
-  try { await loadAbout(); } catch (err) { cardWhy = friendly(err); }
+  try { await loadAbout(); } catch (err) { cardWhy = err; }
   if (S.cardId === id) renderBotCard();
 }
 // The description is the duty: the one written for this channel, else the
@@ -1242,7 +1270,7 @@ function renderBotCard() {
       canWrite ? el("button", { type: "button", class: "small-btn", onclick: () => writeDuty(a, m, ch) }, t(duty ? "botcard.edit" : "botcard.write")) : null),
     ...(m ? [el("div", { class: "section" }, el("h3", {}, t("botcard.now")),
       r && !cardWhy ? el("ul", { class: "facts" }, facts.map((x) => el("li", {}, x)))
-        : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: cardWhy }) : t("loading")))]
+        : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: friendly(cardWhy) }) : t("loading")))]
       : [el("p", { class: "help" }, t("botcard.away", { channel: ch.name }))]),
     el("div", { class: "row" }, el("button", { type: "button", onclick: () => { closeSheet("bot-card"); openBot(a.id); } }, t("botcard.manage")),
       m && !ch.archived_at ? el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-card"); mention(a.handle); } }, t("search.mention")) : null));
@@ -1308,7 +1336,7 @@ async function loadGuard() {
       sb.from("bot_permission_blocks").select("agent_id,channel_id,layer,action").eq("workspace_id", S.workspace.id).then(must),
       sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
     S.guard = { blocks, people };
-  } catch (err) { S.guard = { failed: friendly(err) }; } // said where the settings would be
+  } catch (err) { S.guard = { failed: err }; } // said where the settings would be
   const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
   renderBotSheet(); renderChannelGuard();
   if (at) document.querySelector(`dialog[open] [data-guard="${at}"]`)?.focus();
@@ -1343,7 +1371,7 @@ function guardToggles(a, layer, channel, mayChange) {
 }
 const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
   el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
-const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: S.guard.failed }));
+const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: friendly(S.guard.failed) }));
 function guardSection(a) {
   if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
   const mine = ownerOf(a) === S.session.user.id, admin = isAdmin();
@@ -1869,7 +1897,7 @@ async function saveHopLimit(ch, inp) {
   }
   try {
     const [row] = must(await sb.from("channels").update({ hop_limit: n }).eq("id", ch.id).select("id, hop_limit"));
-    if (!row) throw new Error(t("hops.denied"));
+    if (!row) throw new Error("no right to change this channel");
     ch.hop_limit = row.hop_limit;
     toast(t("hops.saved", { channel: ch.name, n: row.hop_limit }));
   } catch (e) {
@@ -1881,7 +1909,7 @@ async function saveLimits(ch, change, said) {
   const had = document.activeElement?.id;
   try {
     const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
-    if (!row) throw new Error(t("hops.denied"));
+    if (!row) throw new Error("no right to change this channel");
     ch = channelById(ch.id) ?? ch; // read again since, maybe
     Object.assign(ch, row);
     toast(said);
@@ -2069,7 +2097,7 @@ function cardView(m) {
 
   if (m.type === "task_request") {
     const spec = ["goal", "done_when"].filter((k) => m.task?.[k]);
-    const body = [spec.length ? el("dl", { class: "brief" }, spec.flatMap((k) => [el("dt", {}, t(`task.${k}`)), el("dd", {}, m.task[k])])) : null, text];
+    const body = [spec.length ? el("dl", { class: "brief" }, spec.flatMap((k) => [el("dt", {}, t(`task.${k}`)), el("dd", {}, m.task[k] === UNREADABLE ? t("message.unreadable") : m.task[k])])) : null, text];
     // Bots that were @mentioned, plus any the channel woke without a mention.
     const ids = [...new Set([...(m.mentioned_agent_ids ?? []),
       ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
@@ -2079,7 +2107,7 @@ function cardView(m) {
   }
   if (m.type === "task_result") {
     const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
-    const about = task ? t("task.about", { text: task.body.length > 80 ? task.body.slice(0, 80) + "…" : task.body })
+    const about = task ? t("task.about", { text: saidOf(task).length > 80 ? saidOf(task).slice(0, 80) + "…" : saidOf(task) })
       : m.reply_to_id ? t("task.about.earlier") : null;
     return card(pill(notUsed(m) ? notUsedPill() : taskPill("result")), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
   }
@@ -2381,8 +2409,10 @@ function toggleText(btn, key, opened = S.unfolded) {
   stick = nearBottom(); atEnd = false;
 }
 // @all means something only when a person writes it.
-// A decision is told in this page's language; the note is under the hub's first line.
-const saidOf = (m) => m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
+// A decision is told in this page's language; the note is under the hub's first line. So is what the hub
+// has in place of a text it can't read.
+const UNREADABLE = "（這則訊息無法解密）", DECIDED = /^已(核准|拒絕)(\n|$)/;
+const saidOf = (m) => m.body === UNREADABLE ? t("message.unreadable") : m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
 function textView(m) {
   const said = saidOf(m);
   const everyone = m.sender_kind === "human";
@@ -3912,6 +3942,9 @@ async function findMessages() {
   try {
     // Never the words to the server when only a 🔒 channel is meant: it has nothing to look in.
     const rows = search.here && isLocked(S.channelId) ? [] : must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
+    // Whether a person wrote these words or the hub did, about a decision: saidOf needs to know.
+    const decided = rows.filter((m) => m.sender_kind === "human" && DECIDED.test(m.body)).map((m) => m.id);
+    if (decided.length) for (const { id, meta } of must(await sb.from("messages").select("id,meta").in("id", decided))) rows.find((m) => m.id === id).meta = meta;
     if (id !== searching) return; // something else was typed meanwhile
     // The server can't look into 🔒 channels; what was opened here can be found here.
     const own = [...unsealed.values()].filter((m) => hasAll(m.body, words) && (!search.here || m.channel_id === S.channelId));
@@ -4036,7 +4069,7 @@ function renderHits() {
     el("span", { class: "hit-body" },
       el("span", { class: "hit-head" }, el("b", {}, hitSender(m)), el("span", { class: "pill" }, channelMark(m.channel_id), channelName(m.channel_id)), isArchived(m.channel_id) ? el("span", { class: "pill off" }, t("archived.pill")) : null,
         el("span", { class: "when", title: date(m.created_at, { dateStyle: "short", timeStyle: "short" }) }, shortWhen(m.created_at))),
-      el("span", { class: "hit-text" }, excerpt(m.body))))), note));
+      el("span", { class: "hit-text" }, excerpt(saidOf(m)))))), note));
 
   const nothing = state === "done" && !search.rows.size, ask = here && !state;
   $("search-none").hidden = !nothing && !ask;
@@ -5844,7 +5877,7 @@ sb.auth.onAuthStateChange((event, session) => {
   if (session) lastUser(session.user.id);
   if (session && (!booted || event === "SIGNED_IN") && S.session?.user?.id !== session.user.id) {
     booted = true;
-    signedIn(session).catch((e) => toast(t("load.failed", { why: e.message }), 8000));
+    signedIn(session).catch((e) => toast(t("load.failed", { why: friendly(e) }), 8000));
   } else if (session) {
     S.session = session; // token refresh
   } else {

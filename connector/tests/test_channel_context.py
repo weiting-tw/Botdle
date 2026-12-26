@@ -6,11 +6,14 @@ new ones. Needs the repo's history (runs the connector from e971f8c).
 """
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+os.environ["LC_ALL"] = "zh_TW.UTF-8"    # the checks below read the Chinese texts
 
 HERE = Path(__file__).resolve().parent
 BOT = HERE.parent / "botdle.py"

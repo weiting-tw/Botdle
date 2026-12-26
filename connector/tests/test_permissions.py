@@ -3,9 +3,12 @@
     python3 connector/tests/test_permissions.py
 """
 import importlib.util
+import os
 import sys
 import tempfile
 from pathlib import Path
+
+os.environ["LC_ALL"] = "zh_TW.UTF-8"    # the checks below read the Chinese texts
 
 spec = importlib.util.spec_from_file_location("botdle", Path(__file__).resolve().parent.parent / "botdle.py")
 botdle = importlib.util.module_from_spec(spec)
