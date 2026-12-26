@@ -980,13 +980,24 @@ if (engine === "chromium") {
     const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.tag, n.body, n.data.url]));
     const deliver = (data) => cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data }), reply = `botdle:reply:${ROOM}`, SECRET = "11111111-1111-4111-8111-111111111111";
     const REPLY = JSON.stringify({ web_push: 8030, notification: { title: "Botdle", body: "@coder 在 #trip 回覆了你", navigate: `${home}#c=${ROOM}`, lang: "zh-Hant", tag: reply } });
+    const worker = await until(() => context.serviceWorkers().find((w) => w.url() === `${home}sw.js`));
+    check("notifications: sw.js is at its fixed address", !!worker, context.serviceWorkers().map((w) => w.url()));
+    // Wait until sw.js has shown it, and only then read the list. Reading it over and over meanwhile is no way to wait:
+    // Chromium forgets a notification that it has noted down but not put up yet when getNotifications() comes in between.
+    await worker.evaluate(() => {
+      const show = self.registration.showNotification.bind(self.registration);
+      self.done = [];
+      self.registration.showNotification = async (title, options) => { await show(title, options); self.done.push(options.tag); };
+    });
     for (const [what, data, want] of [
       ["a reply", REPLY, [reply, "@coder 在 #trip 回覆了你", `${home}#c=${ROOM}`]],
       ["a 🔒 channel", JSON.stringify({ botdle: { v: 1, kind: "new", channel: SECRET, lang: "zh-Hant" } }), [`botdle:new:${SECRET}`, "有新訊息", `${home}#c=${SECRET}`]],
       ["what can't be read", "garbage", ["botdle:new", "有新訊息", home]],
-    ]) { await deliver(data); check(`notifications: ${what} is shown`, await until(async () => (await shown()).some((n) => n.join() === want.join())), await shown()); }
-    const worker = context.serviceWorkers().find((w) => w.url() === `${home}sw.js`);
-    check("notifications: sw.js is at its fixed address", !!worker, context.serviceWorkers().map((w) => w.url()));
+    ]) {
+      await deliver(data);
+      const done = await until(() => worker.evaluate((tag) => self.done.includes(tag), want[0])), now = await shown();
+      check(`notifications: ${what} is shown`, done && now.some((n) => n.join() === want.join()), { done, now });
+    }
     await page.evaluate(() => { window.same = true; });
     await worker.evaluate(async (tag) => { const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
     check("notifications: pressing it goes to the channel in the open page, out of the settings", await until(async () => !await $("#settings-sheet").isVisible() && (await $("#channel-title").innerText()).includes("trip")) && await page.evaluate(() => window.same) && !(await shown()).some(([tag]) => tag === reply), await shown());
