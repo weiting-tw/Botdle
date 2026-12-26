@@ -301,7 +301,7 @@ await part("sign-in", { signedIn: false }, async (b) => {
   await shot(b, "signin");
   await $("#login-about").click();
   await page.waitForURL("**/about/");
-  check("sign-in: the about page opens with its example, the bot's face drawn", await until(() => $(".ab-demo .face.drawn").isVisible()));
+  check("sign-in: the about page opens with its example, the face of both bots drawn", await until(async () => await $(".ab-demo .face.drawn").count() === 2) && await $(".ab-demo .msg").last().isVisible());
   await page.goto("about:blank");
   await page.goto(`${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`);
   await $("#messages .msg").first().waitFor();
