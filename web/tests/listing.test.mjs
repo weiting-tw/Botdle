@@ -61,10 +61,14 @@ check("the icon is Botdle's", icon.equals(fs.readFileSync(at("web/icons/icon-512
 for (const p of [shown.logo, shown.composerIcon, cursor.logo]) check(`${p} is in the folder`, !p.includes("..") && fs.existsSync(at(path.join(DIR, p))));
 const files = fs.readdirSync(at(DIR), { recursive: true }).map(String).filter((f) => fs.statSync(at(path.join(DIR, f))).isFile());
 const text = files.filter((f) => /\.(json|md)$/.test(f));
-same("no link leads out of the folder", text.filter((f) => /\]\((\.\.|\/)/.test(read(`${DIR}/${f}`))), []);
+const links = text.filter((f) => f.endsWith(".md")).flatMap((f) => [...read(`${DIR}/${f}`).matchAll(/\]\(([^)\s]+)\)/g)].map(([, to]) => [f, to.split("#")[0]])).filter(([, to]) => to && !/^(https:|mailto:)/.test(to));
+same("every link goes to a file in the folder", links.filter(([f, to]) => { const p = path.join(path.dirname(f), to); return path.isAbsolute(to) || p.startsWith("..") || !files.includes(p); }), []);
+const named = read(`${DIR}/README.md`).match(/https:\/\/[\w.-]+\/mcp\b/g) ?? [];
+check("README.md names the address, and no other one", named.length > 0 && named.every((u) => u === URL_), named.join(" "));
 // Undecided: they are left out, not made up (SUBMITTING.md).
 same("no license, no name of a person and no page that is not decided yet", [files.filter((f) => /licen[sc]e/i.test(f)), [plugin, gemini, cursor].filter((f) => "license" in f).length, "name" in plugin.author, "author" in cursor,
   ["developerName", "supportURL", "privacyPolicyURL", "termsOfServiceURL", "category"].filter((k) => k in shown)], [[], 0, false, false, []]);
+same("nor anything else that is not decided", [[plugin, gemini, cursor].filter((f) => "repository" in f).length, Object.keys(review), "publication" in plugin.extensions["com.openai"]], [0, ["test_cases", "commerce"], false]);
 check("no token or password", !text.some((f) => /bdl_[A-Za-z0-9]|test_credentials|reviewer_instructions|"headers"/.test(read(`${DIR}/${f}`))));
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

@@ -37,7 +37,7 @@ zip -r ../botdle-openai.zip plugin.json mcp.json assets
 ## 未確認
 
 - **還沒在任何平台實際安裝過。** 只對過官方頁面和格式檔。
-- `mcp.json` 裡的 `extensions` 是 OpenAI 要的登入設定，照它的官方範例寫。但 Agent Plugins 1.0.0 的格式檔不接受伺服器底下有這個欄位，兩邊的說法不同。以 OpenAI 的為準，因為這個檔是給它用的。
+- `mcp.json` 裡的 `extensions` 是 OpenAI 要的登入設定，照它的官方範例寫。但 Agent Plugins 1.0.0 的格式檔不接受伺服器底下有這個欄位，1.1.0 的才接受。OpenAI 的文件只寫 1.0.0，所以先照它。送件前確認它收不收 1.1.0。
 - Cursor 的文件頁現在會轉到 `docs.grok.com`，內容寫的是 Grok Build，送件頁仍是 `cursor.com`。送件前再看一次它收的是哪一種。
-- `plugin.json` 和 `.cursor-plugin/plugin.json` 同時存在時，Cursor 先讀哪一個，文件沒有寫。兩個指到同一個伺服器。
+- `plugin.json` 和 `.cursor-plugin/plugin.json` 同時存在時，Cursor 先讀哪一個，文件沒有寫。如果先讀 `plugin.json`，又照格式檔跳過不合格的伺服器，可能會連不到 Botdle。**送件前一定要在 Cursor 裡裝一次。**
 - Gemini 的登入照文件是自動找到的，所以沒有寫登入設定。`gemini-extension.json` 哪些欄位必填，文件沒有寫。

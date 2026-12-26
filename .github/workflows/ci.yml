@@ -35,10 +35,10 @@ jobs:
           touched() { if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- "$@"; then echo false; else echo true; fi; }
           # Documents that no test reads, but for docs/e2e-format.md, which is for e2e below. Not the .md files in web/:
           # vendor.test.mjs and the publisher's tests read those. A document that is not named here counts as code.
-          code=$(touched . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' ':(exclude)supabase/README.md' ':(exclude)video/README.md' ':(exclude)tests/e2e/README.md')
+          code=$(touched . ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' ':(exclude)supabase/README.md' ':(exclude)video/README.md' ':(exclude)tests/e2e/README.md' ':(exclude)integrations/plugin')
           # The documents the policy pages are made from (scripts/policies.mjs), and the one that listing.test.mjs holds
-          # the plugin files against, matter to the web tests, and to no others.
-          web=$code; [ "$(touched ':(glob)docs/policies/*.*.md' docs/mcp-listing.md)" = true ] && web=true
+          # the plugin files against, and those files, matter to the web tests, and to no others.
+          web=$code; [ "$(touched ':(glob)docs/policies/*.*.md' docs/mcp-listing.md integrations/plugin)" = true ] && web=true
           flows=$(touched web supabase ':(exclude)supabase/README.md' connector/botdle.py .github/workflows/flows.yml .github/workflows/ci.yml .github/run-tests.sh .github/pull-supabase-images.sh .github/actions)
           e2e=$(touched web/e2e 'web/vendor/hpke-*' connector/botdle_e2e.py connector/requirements-e2e.txt docs/e2e-format.md tests/e2e .github/workflows/e2e.yml .github/workflows/ci.yml)
           printf 'code=%s\nweb=%s\nflows=%s\ne2e=%s\n' "$code" "$web" "$flows" "$e2e" | tee -a "$GITHUB_OUTPUT"
