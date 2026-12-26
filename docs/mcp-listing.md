@@ -1,6 +1,6 @@
 # MCP 伺服器上架資料
 
-**結論：程式面的要求大致備齊，還不能送件。** 還缺政策網址、支援頁面、開發者的真實姓名，以及 OpenAI 審查員怎麼登入。這份只是草稿，還沒向任何平台送件或發佈。
+**結論：程式面的要求大致備齊，還不能送件。** 還缺政策和支援頁面的網址、開發者的真實姓名，以及在正式環境建好審查用的測試帳號。這份只是草稿，還沒向任何平台送件或發佈。
 
 主人在 2026-12-26 決定：
 
@@ -15,10 +15,10 @@
 
 | 決定什麼 | 為什麼卡住 |
 |---|---|
-| **審查員怎麼登入** | OpenAI 要求測試帳號不靠信箱驗證碼、登入連結或 MFA 就能用，也不收固定的 token。Botdle 的網頁只有信箱驗證碼或連結這一種登入。已決定另做密碼登入，還沒做好 |
-| 隱私權政策網址 | Claude 和 OpenAI 都要。介紹頁的「隱私」段落只有四句，不是政策。草稿在 [#190](https://github.com/weiting-tw/Botdle/pull/190)，還沒合併 |
-| 服務條款網址 | OpenAI 要。草稿同上 |
-| 支援頁面的網址 | OpenAI 的 `supportURL` 要 `https` 網址，不能只給信箱 |
+| **建立審查用的測試帳號** | OpenAI 要求測試帳號不靠信箱驗證碼、登入連結或 MFA 就能用，也不收固定的 token。密碼登入已經做好，網頁發佈後照[步驟](reviewer-account.md)建立帳號、放範例資料 |
+| 隱私權政策網址 | Claude 和 OpenAI 都要。草稿在 [policies/](policies/README.md)，待填的值和檢查都完成才會發佈，現在還打不開。發佈後是 `/privacy/` |
+| 服務條款網址 | OpenAI 要。狀況同上，發佈後是 `/terms/` |
+| 支援頁面的網址 | OpenAI 的 `supportURL` 要 `https` 網址，不能只給信箱。狀況同上，發佈後是 `/support/` |
 | 開發者的真實姓名（待填） | OpenAI 要先在後台完成個人驗證，顯示的名稱從那裡來。Claude 也要主要聯絡人。直接填在後台，不寫進 repo |
 | Claude 的公司名稱欄怎麼填 | 送件頁要公司名稱和網站，用個人名義時填什麼，官方頁面沒有寫 |
 | 上架的國家、分類 | 各平台的選項在後台選 |
@@ -60,7 +60,7 @@
 | `defaultPrompt` | 最多 3 個，各 128 字元內 | 用範例提示的前 3 個 |
 | 測試案例 | 5 個正面、3 個反面 | 已有[草稿](#openai-測試案例)，還沒用測試帳號跑過 |
 | 圖示 | PNG、JPEG、WebP 或 SVG，正方形，至少 48×48，5 MiB 內 | `web/icons/icon-512.png` 是 512×512 |
-| 測試帳號 | **一開始送件就要給。** 不用驗證碼、連結或 MFA，立刻能用。帳密只填在後台 | **缺**，等密碼登入做好 |
+| 測試帳號 | **一開始送件就要給。** 不用驗證碼、連結或 MFA，立刻能用。帳密只填在後台 | **缺**，照[步驟](reviewer-account.md)在正式環境建立 |
 | `websiteURL` | `https` | `https://botdle.com/`，送件前確認打得開 |
 | `supportURL`、`privacyPolicyURL`、`termsOfServiceURL` | `https`，必填 | 待定 |
 | `developerName` | 80 字元內，來自驗證過的個人身分 | 待填，不寫進 repo |
@@ -227,7 +227,7 @@
 
 ## server.json 草稿
 
-還沒放進 repo 當正式檔案，也沒有發佈。
+檔案在 [`integrations/plugin/server.json`](../integrations/plugin/server.json)，內容要和這裡一樣，測試會檢查。還沒發佈。OpenAI、Gemini CLI、Cursor 的外掛檔案在同一個資料夾，還缺什麼見 [SUBMITTING.md](../integrations/plugin/SUBMITTING.md)。
 
 ```json
 {
