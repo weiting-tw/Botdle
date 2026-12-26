@@ -228,6 +228,16 @@ const ERRORS = [
   [/^no right to change this channel$/, "hops.denied"],
   [/row-level security|permission denied/i, "err.denied"],
   [/^internal (server )?error$|^could not (prepare|store) the|^HTTP 5\d\d$|statement timeout|^error sending|^database error|service unavailable|bad gateway|gateway time-?out|schema cache|^\{\}$/i, "err.server"],
+  // Notifications (docs/api.md, /owner/push).
+  [/^push_session/, "push.err.session"],
+  [/^push_(off|keys)\b/, "push.err.off"],
+  [/^push_host/, "push.err.host"],
+  [/^push_site/, "push.err.site"],
+  [/^push_channel/, "push.err.channel"],
+  [/^push_gone/, "push.gone"],
+  [/^push_rate/, "push.test.often"],
+  [/^push_refused/, "push.test.refused"],
+  [/^push_(key|malformed)\b/, "push.failed"],
 ];
 const noWords = new WeakSet(); // errors that are in the console by now: one can be drawn many times
 function friendly(err) {
