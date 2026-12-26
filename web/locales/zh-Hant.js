@@ -420,6 +420,8 @@ export default {
     "archived.pill": "已封存",
     "archived.empty": "這個頻道沒有訊息。",
     "live.lost": "即時更新斷線了，正在重新連線。這段時間約每 15 秒更新一次。",
+    "unread.title": "讀不到這個頻道的訊息",
+    "unread.help": "會自動再試，也可以現在就試。",
     "stale.note": "讀不到最新內容，畫面上的可能是舊的。會自動再試。",
     "latest": "回到最新訊息",
     "attach": "附加檔案",

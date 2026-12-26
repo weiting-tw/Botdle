@@ -2925,6 +2925,31 @@ function emptyView() {
     button(t("empty.nobots.button"), () => openSheet("channel-sheet")));
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.first")), el("p", {}, t("empty.first.help")), button(t("add.title"), openAdd));
 }
+// ---- while the messages of a channel are on their way ----
+// The outline of index.html, in the place of the messages. When the page has just opened it takes over from the one there
+// at once. After a change of channel it comes only if that takes a moment, and then not for an instant only.
+const SOON = 250, STAYS = 300; // ms
+const waitRow = el("li", { class: "wait" }, el("div", { class: "f-words" }, el("p", {})), $("loading").querySelector(".f-rows").cloneNode(true));
+let waitFrom = 0, waitTimer = 0, waitSaid = false; // since when it shows; is a screen reader told
+function startWait(ms) {
+  clearTimeout(waitTimer);
+  waitFrom = ms && Date.now() + ms;
+  waitRow.classList.toggle("soon", ms > 0);
+  if (ms) waitTimer = setTimeout(() => {
+    waitRow.classList.remove("soon");
+    if (waitRow.isConnected) { waitSaid = true; $("arrived").textContent = t("loading"); }
+  }, ms);
+}
+const waitSeen = () => { const left = waitFrom + STAYS - Date.now(); return left > 0 && left <= STAYS && waitRow.isConnected && new Promise((ok) => { setTimeout(ok, left); }); };
+function waitView() {
+  const p = waitRow.querySelector("p");
+  if (p.textContent !== t("loading")) p.textContent = t("loading");
+  return waitRow;
+}
+function unreadView() {
+  const again = () => { const at = S.at; S.stale = false; startWait(0); redraw(); openChannel(S.channelId, at).catch((e) => toast(t("load.failed", { why: friendly(e) }))); };
+  return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("unread.title")), el("p", {}, t("unread.help")), el("button", { type: "button", class: "primary", onclick: again }, t("retry")));
+}
 // Its face breathes. In a channel just made it also comes in, once.
 function welcome(li) {
   li.style.setProperty("--breath", `${-(Date.now() % 4200)}ms`);
@@ -2942,7 +2967,8 @@ function faceButton(a) {
   b.setAttribute("tabindex", "-1"); b.setAttribute("aria-label", b.title);
   return b;
 }
-const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
+const fromEnd = () => { const ol = $("messages"); return ol.scrollHeight - fitted - ol.scrollTop - ol.clientHeight; }; // with the usual room under the last message
+const nearBottom = () => fromEnd() < 80;
 // ---- a message that comes in while someone is here ----
 // It moves into place and makes a sound (sound.js). What was there already does
 // neither: not when a channel is opened, nor what is read after a time away.
@@ -3086,10 +3112,70 @@ function greetNew() {
   }
   if (here.some((x) => x.first)) window.dispatchEvent(new Event("botdle:joined"));
 }
-function toBottom() { const box = $("messages"); box.scrollTop = box.scrollHeight; atEnd = true; endTop = box.scrollTop; $("to-latest").hidden = !S.at; }
+// ---- what the top edge of the conversation falls on ----
+// At the newest message it would fall anywhere, also through a name. So the room under the last message gives or takes a
+// little (--fit): the edge then falls before a message, or else between two lines. Its 24px become 12 to 60. That is less
+// than two lines more, and enough: the highest piece that must stay whole is a face with the room around it, 46px.
+const LESS = 12, MORE = 36;
+let fitted = 0, fitFor = null; // --fit, and how high the conversation was then
+let opening = true; // a channel was just opened and nobody did anything yet: what still comes in is fitted as well
+const highOf = ({ firstElementChild: a, lastElementChild: z }) => z ? z.offsetTop + z.offsetHeight - a.offsetTop : 0;
+// How far to move an edge that is at y, counted from the start of what scrolls, so that it cuts nothing: to where a
+// message starts, if there is one so near, else as little as will do. Counted without what moves just now.
+function clearOf(box, y) {
+  const pad = parseFloat(getComputedStyle(box).paddingTop) || 0, pieces = [], starts = [], line = document.createRange();
+  let end = 0; // of the row before
+  for (const li of box.children) {
+    const top = pad + li.offsetTop - box.firstElementChild.offsetTop, bottom = top + li.offsetHeight, from = li.getBoundingClientRect().top - top;
+    if (top - 22 > y + MORE) break;
+    if (top > end) starts.push([Math.max(end, top - 22), Math.max(end, top - 4)]);
+    end = bottom;
+    if (bottom < y - LESS) continue;
+    const piece = (r, less = 0, more = 0) => { if (r.height > 0) pieces.push([r.top - from + less, r.bottom - from - more]); };
+    // The face beside a text goes down with the edge, as far as the text goes.
+    for (const n of li.querySelectorAll(".msg > :is(.text, .card), .attachments > *")) { const r = n.getBoundingClientRect(); piece(r, Math.max(0, r.height - (n.matches(".avatar ~ .text") ? 40 : 10))); }
+    for (const n of li.querySelectorAll(".msg:not(.talk) > .avatar > *, button, .pill")) {
+      if (n.closest(".talk > .avatar") || (!touch && n.matches(".acts > :not(.reaction)"))) continue; // those only show under the mouse
+      const r = n.getBoundingClientRect(); if (r.height <= LESS + MORE) piece(r);
+    }
+    const texts = document.createTreeWalker(li, 4); // NodeFilter.SHOW_TEXT
+    while (texts.nextNode()) {
+      const { parentElement: around } = texts.currentNode, quote = around.closest(".quote")?.getBoundingClientRect();
+      if (around.closest(".sr, .avatar")) continue;
+      line.selectNodeContents(texts.currentNode);
+      // Above and under the letters there is some room. A quote shows only its first lines.
+      for (const r of line.getClientRects?.() ?? []) if (!quote || r.bottom <= quote.bottom + 1) piece(r, 1, 1);
+    }
+  }
+  const near = (list) => list.filter((d) => d >= -LESS && d <= MORE).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+  const start = near(starts.map(([a, b]) => Math.round(Math.min(Math.max(y, a), b) - y)));
+  if (start !== undefined) return start;
+  return near([0, ...pieces.flatMap(([a, b]) => [Math.floor(a - y), Math.ceil(b - y)])].filter((d) => !pieces.some(([a, b]) => a < y + d && b > y + d))) ?? 0;
+}
+function fitEnd(box) {
+  const high = fitFor = highOf(box);
+  if (!high) return; // out of sight, or nothing there
+  const style = getComputedStyle(box);
+  const y = (parseFloat(style.paddingTop) || 0) + high + (parseFloat(style.paddingBottom) || 0) - fitted - box.clientHeight;
+  const fit = y > 0 ? clearOf(box, y) : 0;
+  if (fit !== fitted) box.style.setProperty("--fit", `${fitted = fit}px`);
+}
+// fit: not when only the list got higher or lower, as by a keyboard or a longer text being written. The messages would hop.
+function toBottom(fit = !held && highOf($("messages")) !== fitFor) {
+  const box = $("messages");
+  if (fit) fitEnd(box);
+  box.scrollTop = box.scrollHeight; atEnd = true; endTop = box.scrollTop; $("to-latest").hidden = !S.at;
+}
+// A message that was looked for, in the middle. The room under the last one is the usual again, or one near the end would
+// stand elsewhere, and it stays that way while the page keeps to that message.
+function toMiddle(li) {
+  if (fitted) $("messages").style.setProperty("--fit", `${fitted = 0}px`);
+  opening = false;
+  li.scrollIntoView({ block: "center" });
+}
 async function toLatest() {
   if (S.at) { S.at = S.found = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
-  toBottom();
+  toBottom(true);
 }
 // Show one message where it was said, wherever that is.
 async function goTo({ id, channel_id, created_at }) {
@@ -3109,7 +3195,7 @@ async function goTo({ id, channel_id, created_at }) {
   if (S.found !== id) return; // on the way somewhere else by now
   const li = [...$("messages").children].find((x) => x.dataset.id === id);
   if (!li) { unmark(); toast(t("reply.gone")); return; }
-  li.scrollIntoView({ block: "center" });
+  toMiddle(li);
   atEnd = false; stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
   foundAt = Date.now(); held = true;
 }
@@ -3123,7 +3209,7 @@ function unmark() {
   $("messages").querySelector(".found")?.classList.remove("found"); // the very row, so that it fades
 }
 function acted(e) {
-  held = false;
+  held = opening = false;
   if (foundAt && Date.now() - foundAt >= MARKED && !(e.type === "pointerdown" && e.target.closest?.(".msg.found"))) unmark();
 }
 // A picture or recording that is on the page stays in its row while the new one is made, with this in its place there:
@@ -3211,7 +3297,8 @@ function renderMessages() {
     rows.push(li);
   }
   if (empty) rows.push(empty);
-  if (!here) rows.push(el("li", { class: "wait" }, t("loading")));
+  if (!here) rows.unshift(S.stale ? unreadView() : waitView()); // what I just wrote stands under it
+  if (waitSaid && (here || S.stale)) { waitSaid = false; $("arrived").textContent = ""; }
   const busy = typingRow();
   if (busy) rows.push(busy);
   // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
@@ -3241,7 +3328,7 @@ function renderMessages() {
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
   if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
-    toBottom(); renderMessages.first &&= !here;
+    toBottom(renderMessages.first || opening || undefined); renderMessages.first &&= !here;
     if (arriving.size) moveIn(ol, end?.dataset.id, was);
     return;
   }
@@ -3782,7 +3869,7 @@ function renderBotChannels(box) {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if (setOpen("archived")) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale || S.shown !== S.channelId; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if (setOpen("archived")) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3913,6 +4000,7 @@ function takeChannel() {
   const had = S.at ? null : kept.get(S.channelId);
   Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false, stale: false });
   takeChannel.turn = readChannel.turn ?? 0;
+  if (!had) startWait(SOON);
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
 // A read failed. If the open channel was not read since it was opened, what is shown may be old.
@@ -3940,6 +4028,7 @@ async function readChannel() {
   ]);
   if (gone()) return;
   await unseal(ch, messages);
+  if (S.shown !== ch) await waitSeen();
   if (gone()) return;
   if (S.shown !== ch) { // opened for the first time: the messages at once, the rest when it is here
     Object.assign(S, NOTHING(), { shown: ch, filling: true, at, members, messages });
@@ -4353,7 +4442,7 @@ function tick() {
 async function openChannel(id, at = null) {
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
   if (other) { keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
-  S.channelId = id;
+  S.channelId = id; opening = true;
   setAddress(id);
   S.at = at;
   if (!at) unmark(); // not on the way to a message (anymore)
@@ -4364,7 +4453,7 @@ async function openChannel(id, at = null) {
   redraw(); // what is in the box goes there, also while it is still being read
   S.push?.looks();
   if (other) { slideTo(was); if (S.shown) comeIn(); }
-  if (S.shown && !at) { toBottom(); ensureUrls(); }
+  if (S.shown && !at) { toBottom(true); ensureUrls(); }
   try { await loadChannel(); } catch (e) {
     if (turn === openChannel.turn) { readFailed(); S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
     throw e;
@@ -5809,7 +5898,7 @@ async function openLink() {
 const outline = [...$("loading").children], loadingText = $("loading-text"); // as in index.html
 function showLoading(text) {
   const box = $("loading");
-  if (text === null) { box.hidden = true; box.classList.remove("ahead"); return; } // laid out once is enough
+  if (text === null) { box.hidden = true; box.classList.remove("ahead"); startWait(0); return; } // laid out once is enough
   loadingText.removeAttribute("data-i18n");
   if (loadingText.textContent !== text) loadingText.textContent = text;
   box.classList.remove("over"); box.classList.add("frame"); // only for who is signed in
@@ -5937,7 +6026,10 @@ async function signedIn(session) {
     loadPlan();
     S.secretReady = loadSecret(session);
     if (link && S.channelId !== link.id) toast(t("link.missing"), 6000);
-    await openChannel(S.channelId);
+    try { await openChannel(S.channelId); } catch (e) {
+      if (S.session?.user.id !== session.user.id || !S.stale) throw e;
+      toast(t("load.failed", { why: friendly(e) })); // the page is there, and says it in the place of the messages
+    }
     if (linked) openLink(); // another one came while this was loading
   } catch (e) {
     if (S.session?.user.id !== session.user.id) return; // signed out while it opened: the page is about to be loaded again
@@ -6470,7 +6562,7 @@ let stick = true, size = null;
 let atEnd = true, endTop = 0;
 const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
   const li = held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
-  if (li) li.scrollIntoView({ block: "center" });
+  if (li) toMiddle(li);
   else if (atEnd) toBottom();
 });
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
@@ -6480,7 +6572,7 @@ function scrolled() {
   atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 4 || (atEnd && box.scrollTop >= endTop - 1);
   endTop = box.scrollTop;
   stick = atEnd || nearBottom();
-  $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
+  $("to-latest").hidden = !S.at && fromEnd() < 400;
 }
 $("messages").addEventListener("scroll", scrolled);
 // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
@@ -6495,8 +6587,11 @@ document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Dat
 $("mention-chips").addEventListener("scroll", chipsEdge);
 $("mention-chips").addEventListener("wheel", chipsWheel, { passive: false });
 $("mention-chips").addEventListener("focusin", chipSeen);
+// Another window or a turned phone: once it stays as it is, not at every step on the way.
+let still = 0;
+window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd && !held) toBottom(true); }, 250); });
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(); else scrolled(); }).observe($("messages"), { box: "border-box" });
+  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
   new ResizeObserver(chipsEdge).observe($("mention-chips"));
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {

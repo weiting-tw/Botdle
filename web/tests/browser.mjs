@@ -1316,6 +1316,199 @@ for (const width of [320, 360, 390]) for (const locale of ["zh-TW", "en-US"]) aw
   check(`${name}: each has its room, and takes nothing of a neighbour's`, !wrong.length && !near.length, [...wrong, ...near].join("\n  "));
 });
 
+// ---- the conversation while it is read, and where its top edge falls ----
+const TRIP = "c-trip";
+// A second channel with a lot in it: names, several in a row from one sender, one's own, a notice, a long one, a table, pictures.
+function talkative(p) {
+  const { messages, channels } = p.tables, mine = { sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 };
+  channels.push({ ...channels[0], id: TRIP, name: "trip" }, { ...channels[0], id: "c-quiet", name: "quiet" });
+  p.tables.channel_members.push(...["a1", "a2"].map((agent_id) => ({ ...p.tables.channel_members[0], id: `t-${agent_id}`, agent_id, channel_id: TRIP })));
+  const words = ["好", "我查過了，週末兩天都有空位。", "路線先這樣排：上午看展，中午在附近吃飯，下午去河邊走走，晚上再決定要不要留下來看表演。",
+    `可以。\n\n${"這一段比較長，說明為什麼要早一點出門，還有路上可能會遇到的狀況。".repeat(4)}\n\n最後再確認一次時間。`];
+  for (let i = 0; i < 60; i++) {
+    const kind = [{ sender_agent_id: "a1" }, { sender_agent_id: "a1" }, mine, { sender_agent_id: "a2" }, { sender_agent_id: "a2" }, { sender_agent_id: "a2" }, { sender_agent_id: "a1", reply_to_id: `t${i - 3}` }, mine, mine][i % 9];
+    messages.push({ ...messages[0], id: `t${i}`, channel_id: TRIP, body: i === 40 ? TEXT : words[(i * 5 + (i >> 2)) % 4], created_at: iso(9000 - i * 100), ...kind, ...(i === 31 && { body: "加入了", sender_kind: "system", sender_agent_id: null, meta: { event: "bot_joined", agent_id: "a2", handle: "coder", display_name: "Coder" } }) });
+  }
+}
+const goInto = async ({ page, $ }, name) => {
+  if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+  await $("#channels button").filter({ hasText: name }).first().click();
+};
+// What the conversation shows, before each picture the browser draws: [state, how long it was there], in order.
+const watchTalk = (page) => page.addInitScript(() => {
+  const seen = globalThis.__talk = [], shows = (n) => !!n?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && n.getBoundingClientRect().height > 0;
+  const now = () => {
+    const get = (s) => document.querySelector(s);
+    if (!shows(get("#app"))) return "loading";
+    for (const [state, what] of [["messages", "#messages .msg .text"], ["empty", "#messages .empty b, #messages .empty p"], ["waiting", "#messages > .wait"]]) if ([...document.querySelectorAll(what)].some(shows)) return state;
+    return "blank";
+  };
+  const look = () => {
+    const state = document.body ? now() : "nothing", at = performance.now();
+    if (seen.at(-1)?.[0] !== state) seen.push([state, 0, at]);
+    seen.at(-1)[1] = Math.round(at - seen.at(-1)[2]);
+    const bar = [...document.querySelectorAll(".f-rows > :last-child > :last-child")].find(shows); if (bar) (globalThis.__bars ??= []).push(bar.getBoundingClientRect().bottom);
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+});
+const talkSeen = async ({ page }, from = 0) => (await page.evaluate(() => globalThis.__talk.map(([state, ms]) => [state, ms]))).slice(from);
+// What the page asks for there waits from hold() to go(), and fails while `down`.
+async function holdBack(page, what) {
+  const it = { down: false, held: null, go() {}, hold() { it.held = new Promise((ok) => { it.go = () => { it.held = null; ok(); }; }); } };
+  await page.route(what, async (route) => { await it.held; await (it.down ? route.abort() : route.fallback()); });
+  return it;
+}
+const MESSAGES = /\/rest\/v1\/messages\?/;
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`waiting for messages, ${size}`, { ...options, fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/ }, async (b) => {
+  const { page, $, p } = b, say = (what, ok, detail) => check(`waiting for messages, ${size}: ${what}`, ok, detail);
+  talkative(p); await watchTalk(page);
+  const read = await holdBack(page, MESSAGES); read.hold();
+  await page.goto(home, { waitUntil: "commit" });
+  await until(() => $("#app").isVisible()); await page.waitForTimeout(150);
+  await shot(b, `waiting-reload-${size}`);
+  await page.waitForTimeout(800);
+  const rows = await page.evaluate(() => { const list = document.getElementById("messages"), l = list.getBoundingClientRect(), bars = [...list.querySelectorAll(".f-rows i")].map((n) => n.getBoundingClientRect()); return { bars: bars.length, inside: bars.every((r) => r.top >= l.top && r.bottom <= l.bottom && r.left >= l.left && r.right <= l.right), still: list.scrollHeight <= list.clientHeight, text: list.innerText.trim(), hidden: [...list.querySelectorAll(".f-rows")].every((n) => n.getAttribute("aria-hidden") === "true") }; });
+  say("the outline of messages is there, with words that a screen reader finds", rows.bars > 4 && rows.inside && rows.still && rows.hidden && rows.text === "載入中…", rows);
+  read.go(); await $("#messages .msg").first().waitFor(); await page.waitForTimeout(300);
+  let seen = await talkSeen(b);
+  say("the page opens without anything white between the outline and the messages", seen.filter(([x]) => x !== "nothing").map(([x]) => x).join() === "loading,waiting,messages", seen);
+  const bars = await page.evaluate(() => globalThis.__bars ?? []);
+  say("and the outline stays where it is meanwhile", bars.length > 1 && Math.max(...bars) - Math.min(...bars) <= 4, [Math.min(...bars), Math.max(...bars)]);
+  // Read at once: no outline that flashes. On a busy computer even this takes longer, and then it comes late and stays.
+  const patient = (seen) => { const i = seen.findIndex(([x]) => x === "waiting"); return i < 0 || (seen[i - 1]?.[0] === "blank" && seen[i - 1][1] >= 200 && seen[i][1] >= 250); };
+  await page.waitForLoadState("networkidle");
+  let from = (await talkSeen(b)).length - 1; await goInto(b, "quiet"); await $("#messages .empty").waitFor(); await page.waitForTimeout(500);
+  seen = await talkSeen(b, from); say("a channel that is there at once shows no outline, and one without messages says so", patient(seen) && seen.at(-1)[0] === "empty", seen);
+  // A slow one: the outline comes after a moment, and once it is there it stays long enough to be seen.
+  read.hold();
+  from = (await talkSeen(b)).length - 1; await goInto(b, "trip");
+  await until(async () => (await talkSeen(b, from)).some(([x]) => x === "waiting"));
+  say("a screen reader is told once that it is being read", await $("#arrived").textContent() === "載入中…");
+  await shot(b, `waiting-switch-${size}`);
+  read.go(); await $("#messages .msg").first().waitFor(); await page.waitForTimeout(300);
+  seen = await talkSeen(b, from); const ms = Object.fromEntries(seen);
+  say("a slow one shows the outline after a moment, not for an instant only, and never says that it is empty", seen.map(([x]) => x).join() === "empty,blank,waiting,messages" && ms.blank < 1000 && patient(seen), seen);
+  say("what was said about it is gone", await $("#arrived").textContent() === "");
+  await page.waitForLoadState("networkidle");
+  // One that was open before is there at once, however long it takes to read it again.
+  read.hold();
+  from = (await talkSeen(b)).length - 1; await goInto(b, "general"); await page.waitForTimeout(700);
+  seen = await talkSeen(b, from); say("one that was open before never shows the outline", seen.map(([x]) => x).join() === "messages", seen);
+  read.go(); await page.waitForLoadState("networkidle");
+  // It can't be read: nothing that looks as if it still came.
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-new", name: "newer" }); await page.reload(); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle");
+  read.down = true;
+  await goInto(b, "newer"); await $("#messages .empty").waitFor(); await page.waitForTimeout(700);
+  const failed = await page.evaluate(() => ({ wait: !!document.querySelector("#messages > .wait"), says: document.getElementById("messages").innerText }));
+  await shot(b, `waiting-failed-${size}`);
+  say("one that can't be read says so instead", !failed.wait && failed.says.includes("讀不到") && !failed.says.includes("載入中"), failed);
+  read.down = false; await $("#messages button").click();
+  await until(() => $("#messages .empty b").filter({ hasNotText: "讀不到" }).isVisible());
+  say("and is read when it is tried again", await until(() => $("#messages .empty b").filter({ hasNotText: "讀不到" }).isVisible()), await $("#messages").innerText());
+  // The same when the page opens: in its place, not in a strip above the page.
+  read.down = true; await page.reload(); await $("#messages .empty button").waitFor();
+  say("a page that opens and can't read the messages says so in their place", !await $("#loading").isVisible() && (await $("#messages").innerText()).includes("讀不到"), await $("body").innerText());
+  read.down = false; await $("#messages button").click();
+  say("and shows them when it is tried again", await $("#messages .msg").first().waitFor().then(() => true, () => false));
+});
+
+// What the top edge of the conversation cuts through: names, faces and lines of text. 2px of a line are above and under its letters.
+const cutAtTop = (page) => page.evaluate(() => {
+  const list = document.getElementById("messages"), edge = list.getBoundingClientRect().top, cut = [];
+  const look = (r, what) => { if (r.height && r.top + 2 < edge - .5 && r.bottom - 2 > edge + .5) cut.push(`${what} ${Math.round(edge - r.top)}/${Math.round(r.height)}`); };
+  for (const li of list.children) {
+    const box = li.getBoundingClientRect(); if (box.bottom < edge || box.top > edge) continue;
+    for (const n of li.querySelectorAll(".msg-head, .avatar > *")) look(n.getBoundingClientRect(), n.className);
+    const texts = document.createTreeWalker(li, NodeFilter.SHOW_TEXT), range = document.createRange();
+    while (texts.nextNode()) if (texts.currentNode.parentElement.checkVisibility({ opacityProperty: true })) { range.selectNodeContents(texts.currentNode); const quote = texts.currentNode.parentElement.closest(".quote")?.getBoundingClientRect(); for (const r of range.getClientRects()) if (!quote || r.bottom <= quote.bottom + 1 /* the rest of it is out of sight */) look(r, texts.currentNode.data.slice(0, 12)); }
+  }
+  const last = list.lastElementChild.getBoundingClientRect(), frame = list.getBoundingClientRect();
+  return { cut, end: list.scrollHeight - list.scrollTop - list.clientHeight, under: Math.round(frame.bottom - last.bottom), first: [...list.children].some((li) => { const d = li.getBoundingClientRect().top - edge; return d >= 0 && d <= 30; }) };
+});
+const atRest = (page) => page.evaluate(async () => { const n = document.getElementById("messages"); for (let was = "", same = 0; same < 6; await new Promise((r) => setTimeout(r, 50))) { const now = [n.scrollTop, n.scrollHeight, n.clientHeight, n.getAnimations().length].join(); same = now === was ? same + 1 : 0; was = now; } });
+for (const [size, options, heights] of [["wide", {}, [700, 717, 733, 748, 764, 781, 800, 823, 850, 877, 900]], ["phone", PHONE, [600, 619, 640, 655, 673, 690, 712, 740, 761, 780]]]) await part(`top of the conversation, ${size}`, options, async (b) => {
+  const { page, $, p } = b, say = (what, ok, detail) => check(`top of the conversation, ${size}: ${what}`, ok, detail), width = page.viewportSize().width;
+  talkative(p); await enter(b);
+  const bad = [], whole = [], under = [];
+  for (const height of heights) {
+    await page.setViewportSize({ width, height });
+    await goInto(b, "general"); await goInto(b, "trip"); await page.waitForLoadState("networkidle"); await atRest(page);
+    const got = await cutAtTop(page); under.push(got.under); whole.push(got.first);
+    if (got.cut.length || got.end > 1) bad.push([height, got]);
+    if (height === heights[0]) await shot(b, `top-${size}`);
+  }
+  say("after a change of channel no name, face or line is cut in half, at the very bottom", !bad.length, bad);
+  say("the last message has room under it, not much", under.every((x) => x >= 8 && x <= 64), under);
+  // Where nothing was said by the page, it leaves the edge alone.
+  const list = $("#messages"), where = () => list.evaluate((n) => [Math.round(n.scrollTop), n.scrollHeight, n.clientHeight].join());
+  const steps = async (act, ms) => { // the places the page goes through meanwhile
+    await list.evaluate((n) => { const all = globalThis.__steps = []; let on = true; globalThis.__stop = () => { on = false; }; const look = () => { const now = `${Math.round(n.scrollTop)}/${n.style.getPropertyValue("--fit")}`; if (all.at(-1) !== now) all.push(now); if (on) requestAnimationFrame(look); }; look(); });
+    await act(); await page.waitForTimeout(ms); await atRest(page);
+    return page.evaluate(() => { globalThis.__stop(); return globalThis.__steps; });
+  };
+  await list.evaluate((n) => { n.scrollTop -= 777; }); await page.waitForTimeout(300);
+  let was = await where(); await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await page.waitForLoadState("networkidle"); await page.waitForTimeout(300);
+  say("who scrolls up stays exactly there", await where() === was, [was, await where()]);
+  const row = await list.evaluate((n) => { const t = n.getBoundingClientRect().top, li = [...n.children].find((x) => x.getBoundingClientRect().top > t); return li.dataset.id; }), y = () => $(`[data-id="${row}"]`).evaluate((n) => n.getBoundingClientRect().top);
+  const before = await y(); arrive(p, { ...p.tables.messages.find((m) => m.id === "t0"), id: "late", body: "後來才說的", created_at: iso() }); await $('[data-id="late"]').waitFor({ state: "attached" }); await atRest(page);
+  say("also when a message comes in", Math.abs(await y() - before) <= 1, [before, await y()]);
+  // Back at the newest: the box to write in grows, as for a longer text. The end stays in sight, and nothing hops afterwards.
+  await $("#to-latest").click(); await atRest(page);
+  say("the button that leads down ends the same way", !(await cutAtTop(page)).cut.length, await cutAtTop(page));
+  let went = await steps(() => $("#body").fill("一行\n兩行\n三行\n四行"), 500);
+  say("the box to write in grows: the newest message stays in sight and nothing hops", went.every((x, i) => !i || parseInt(x) >= parseInt(went[i - 1])) && new Set(went.map((x) => x.split("/")[1])).size === 1 && (await cutAtTop(page)).end <= 1, went);
+  await $("#body").fill("");
+  // A window that gets lower in several steps, as by a keyboard.
+  const { height } = page.viewportSize();
+  went = await steps(async () => { for (let i = 1; i <= 6; i++) await page.setViewportSize({ width, height: height - i * 23 }); }, 600);
+  let got = await cutAtTop(page);
+  say("a window that gets lower: one more step once it stays, and nothing is cut", !got.cut.length && got.end <= 1 && new Set(went.map((x) => x.split("/")[1])).size <= 2, [went, got]);
+  was = await where(); await page.waitForTimeout(500); say("and then it is still", await where() === was, [was, await where()]);
+  // A picture that gets its height late.
+  went = await steps(async () => { arrive(p, { ...p.tables.messages[0], id: "pic", channel_id: TRIP, body: "照片", attachments: [{ path: "ws1/c/photo.png", name: "photo.png", mime: "image/png", size: FILES["photo.png"].body.length }], created_at: iso() }); await loaded($('[data-id="pic"] .photo img')); }, 400);
+  got = await cutAtTop(page);
+  say("a picture that comes late is in sight, and nothing is cut", !got.cut.length && got.end <= 1, [went, got]);
+  // Larger letters.
+  await page.evaluate(() => { document.body.style.fontSize = "20px"; }); await goInto(b, "general"); await goInto(b, "trip"); await page.waitForLoadState("networkidle"); await atRest(page);
+  got = await cutAtTop(page); say("larger letters: nothing is cut", !got.cut.length && got.end <= 1, got);
+  await page.evaluate(() => { document.body.style.fontSize = ""; });
+  // What the page goes by further up is counted as if the room under the last message were the usual one.
+  const usual = size === "wide" ? 24 : 20, fit = () => list.evaluate((n) => parseFloat(n.style.getPropertyValue("--fit")) || 0);
+  for (let less = 0; Math.abs(await fit()) < 6 && less < 80; less += 7) { await page.setViewportSize({ width, height: height - less }); await goInto(b, "general"); await goInto(b, "trip"); await atRest(page); }
+  const off = await fit(), up = (far) => list.evaluate((n, d) => { n.scrollTop = n.scrollHeight - n.clientHeight - d; }, far + off).then(() => page.waitForTimeout(150));
+  await up(397); const near = await $("#to-latest").isVisible(); await up(403);
+  say("the button that leads down comes at 400px from the end, whatever the room there is", Math.abs(off) >= 6 && !near && await $("#to-latest").isVisible(), [off, near]);
+  const say2 = (id, body, more) => arrive(p, { ...p.tables.messages.find((m) => m.id === "t0"), id, body, created_at: iso(), ...more });
+  await up(120); await up(83); /* the button goes first, and gives its room to the list */ const stood = await list.evaluate((n) => n.scrollTop); say2("far", "離底部遠一點"); await $('[data-id="far"]').waitFor({ state: "attached" }); await atRest(page);
+  const stays = await list.evaluate((n) => n.scrollTop) === stood; await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight; }); await page.waitForTimeout(150);
+  await goInto(b, "general"); await goInto(b, "trip"); await atRest(page); const again = await fit();
+  await list.evaluate((n, d) => { n.scrollTop = n.scrollHeight - n.clientHeight - d; }, 77 + again); await page.waitForTimeout(150); say2("near", "離底部很近"); await $('[data-id="near"]').waitFor({ state: "attached" }); await atRest(page);
+  say("a new message is followed from less than 80px, not from more", stays && (await cutAtTop(page)).end <= 1, [off, stays, again, await cutAtTop(page)]);
+  await list.evaluate((n) => { n.scrollTop -= 900; }); await goInto(b, "general"); await goInto(b, "trip"); await atRest(page);
+  got = await cutAtTop(page); say("left further up, a channel is at its newest message again", got.end <= 1 && !got.cut.length, got);
+  // To what someone answered, or what was searched for: right in the middle, wherever the top edge falls. At the end of
+  // the list as near to it as the usual room allows.
+  const place = async (id) => { await $(`[data-id="${id}"].found`).waitFor(); await atRest(page); return $(".found").evaluate((n) => { const l = document.getElementById("messages"), a = l.getBoundingClientRect(), r = n.getBoundingClientRect(); return { aside: (r.top + r.bottom - a.top - a.bottom) / 2, end: l.scrollHeight - l.scrollTop - l.clientHeight, under: a.bottom - l.lastElementChild.getBoundingClientRect().bottom }; }); };
+  const away = [], middle = ({ aside }) => Math.abs(aside) <= 1.5, done = async () => { await page.mouse.move(5, 5); await page.keyboard.press("Shift"); };
+  for (const id of ["t51", "t42", "t33", "t24", "t15"]) {
+    await $(`[data-id="${id}"] .quote-fold`).click(); await $(`[data-id="${id}"] .quote-go`).click();
+    const at = await place(`t${id.slice(1) - 3}`); if (!middle(at)) away.push([id, at]);
+    await done();
+  }
+  say("a message that was answered is right in the middle", !away.length, away);
+  const look = async (id) => {
+    p.rpc.search_messages = p.tables.messages.filter((m) => m.id === id);
+    await $("#search-open").click(); await $("#search-text").fill(id); await $("#search-results .hit").first().click(); await $("#search-sheet").waitFor({ state: "hidden" });
+    const at = await place(id); await done(); return at;
+  };
+  for (const id of ["t44", "t37", "t20", "t11"]) { const at = await look(id); if (!middle(at)) away.push([id, at]); }
+  await goInto(b, "general"); const across = await look("t29"); if (Math.abs(across.aside) > 4) /* the row of the button that leads down comes in after it */ away.push(["t29", across]);
+  say("so is one that was searched for, also from another channel", !away.length, away);
+  await goInto(b, "general"); await goInto(b, "trip"); await atRest(page);
+  const last = await look("near"); say("one at the end is in sight, with the usual room under it", last.end <= 1 && Math.abs(last.under - usual) <= 1.5 && last.aside > 0, [await fit(), last]);
+});
+
 // Three at a time: they have nothing to do with each other.
 await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const { page, $, p } = b, open = (all) => all.evaluateAll((list) => list.forEach((n) => { n.open = true; }));
