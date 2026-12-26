@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v94/theme.js">
-<link rel="preload" as="script" href="v94/early.js">
-<link rel="modulepreload" href="v94/config.js">
-<link rel="preload" as="style" href="v94/style.css">
-<link rel="preload" as="script" href="v94/boot.js">
-<link rel="modulepreload" href="v94/i18n.js">
-<link rel="modulepreload" href="v94/locales/zh-Hant.js">
-<link rel="modulepreload" href="v94/locales/en.js">
-<link rel="modulepreload" href="v94/phone.js">
-<link rel="modulepreload" href="v94/sound.js">
-<link rel="modulepreload" href="v94/faces.js">
-<link rel="modulepreload" href="v94/supabase.js">
-<link rel="preload" as="script" href="v94/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v94/app.js?v=94">
-<script src="v94/theme.js"></script>
+<link rel="preload" as="script" href="v95/theme.js">
+<link rel="preload" as="script" href="v95/early.js">
+<link rel="modulepreload" href="v95/config.js">
+<link rel="preload" as="style" href="v95/style.css">
+<link rel="preload" as="script" href="v95/boot.js">
+<link rel="modulepreload" href="v95/i18n.js">
+<link rel="modulepreload" href="v95/locales/zh-Hant.js">
+<link rel="modulepreload" href="v95/locales/en.js">
+<link rel="modulepreload" href="v95/phone.js">
+<link rel="modulepreload" href="v95/sound.js">
+<link rel="modulepreload" href="v95/faces.js">
+<link rel="modulepreload" href="v95/supabase.js">
+<link rel="preload" as="script" href="v95/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v95/app.js?v=95">
+<script src="v95/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v94/early.js"></script>
-<link rel="stylesheet" href="v94/style.css">
-<meta name="botdle-news" content="%E6%89%8B%E6%A9%9F%E7%9A%84%E5%81%B4%E9%82%8A%E6%AC%84%E4%B8%8D%E5%86%8D%E5%BE%80%E4%B8%8A%E8%B7%91%EF%BC%8C%E6%89%93%20%40%20%E6%89%8D%E6%9C%83%E8%B7%B3%E5%87%BA%20bot%20%E5%90%8D%E5%96%AE%EF%BC%8C%E6%99%82%E9%96%93%E6%94%B9%E6%88%90%2024%20%E5%B0%8F%E6%99%82%E5%88%B6"></head>
+<script src="v95/early.js"></script>
+<link rel="stylesheet" href="v95/style.css">
+<meta name="botdle-news" content="%E6%8E%A5%E5%A5%BD%20MCP%20%E7%9A%84%20bot%20%E5%BE%8C%EF%BC%8C%E7%95%AB%E9%9D%A2%E6%9C%83%E7%B5%A6%E4%B8%80%E6%AE%B5%E8%A9%B1%E6%95%99%E5%AE%83%E5%AE%9A%E6%99%82%E4%BE%86%E7%9C%8B%E8%A8%8A%E6%81%AF%EF%BC%9Bbot%20%E4%B9%9F%E8%83%BD%E6%8F%90%E5%88%B0%E4%BA%BA%E4%B8%A6%E9%80%9A%E7%9F%A5%E5%B0%8D%E6%96%B9"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v94/boot.js"></script>
+<script src="v95/boot.js"></script>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
@@ -152,6 +152,13 @@
     <div id="e2e-note" role="status" hidden></div>
     <div id="push-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
+    <!-- passkeys.js, once, after signing in by mail -->
+    <div id="passkey-tip" role="status" hidden>
+      <p data-i18n="passkeys.tip"></p>
+      <button type="button" id="passkey-tip-go" data-i18n="passkeys.add"></button>
+      <button type="button" id="passkey-tip-no" data-i18n="passkeys.tip.no"></button>
+      <p id="passkey-tip-msg" class="error" role="alert"></p>
+    </div>
     <ol id="messages"></ol>
     <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
@@ -256,6 +263,13 @@
       </form>
       <div id="connect-result" hidden>
         <div id="connect-status" class="status-box" role="status"></div>
+        <section id="connect-schedule" class="schedule" aria-labelledby="connect-schedule-title" hidden>
+          <h3 id="connect-schedule-title" data-i18n="schedule.title"></h3>
+          <pre id="connect-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+          <button id="connect-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+          <p class="help" data-i18n="schedule.often"></p>
+          <p class="help" data-i18n="schedule.try"></p>
+        </section>
         <div id="connect-howto">
           <div class="tabs" role="tablist" data-i18n-label="add.way">
             <button id="way-prompt-tab" type="button" role="tab" aria-selected="true" aria-controls="way-prompt" data-i18n="add.way.prompt"></button>
@@ -298,6 +312,13 @@
         <li data-i18n="mcp.header"></li>
         <li data-i18n="mcp.wake"></li>
       </ul>
+      <section class="schedule" aria-labelledby="mcp-schedule-title">
+        <h3 id="mcp-schedule-title" data-i18n="schedule.title"></h3>
+        <pre id="mcp-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+        <button id="mcp-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+        <p class="help" data-i18n="schedule.often"></p>
+        <p class="help" data-i18n="schedule.try"></p>
+      </section>
     </div>
 
     <div id="add-pair" hidden>
@@ -521,11 +542,11 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v94/i18n.js"></script>
-<script type="module" src="v94/phone.js"></script>
-<script type="module" src="v94/sound.js"></script>
+<script type="module" src="v95/i18n.js"></script>
+<script type="module" src="v95/phone.js"></script>
+<script type="module" src="v95/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v94/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v94/app.js?v=94"></script>
+<script defer src="v95/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v95/app.js?v=95"></script>
 </body>
 </html>
