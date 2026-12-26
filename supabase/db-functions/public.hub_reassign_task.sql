@@ -41,7 +41,7 @@ begin
   -- Events before the assignment, the order hub_send_message locks them in.
   perform 1 from public.delivery_events e
   where e.message_id = a.message_id and e.agent_id = a.agent_id order by e.id for update;
-  -- What the list says of it, if it is there (20261227020000).
+  -- What the list says of it, if it is there (20261227040000).
   select * into t from public.tasks x where x.message_id = a.message_id for no key update;
   old_state := t.state;
   -- The same people as in hub_task_give.
