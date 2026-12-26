@@ -111,7 +111,7 @@ check("a bot's emoji shows on the message, with its name", chips("q1").join() ==
 check("everyone who gave the same one is named, in one chip", chips("r1")[0] === "👍成員、@orca", chips("r1").join("|"));
 check("what is stored goes in as text, never as HTML", chips("r1")[1]?.startsWith(EVIL) && !li("r1").querySelector("img"));
 check("one from another channel isn't mixed in", !$("messages").textContent.includes("🎉"));
-check("the chain says that the bot answered with an emoji", li("q1").querySelector(".chain summary").textContent.includes("按了 👌，沒有另外回覆"), li("q1").querySelector(".chain")?.textContent);
+check("the chain says that the bot has seen it, and opened, that it answered with an emoji", li("q1").querySelector(".chain summary").textContent === "👀@orca 看過了" && li("q1").querySelector(".chain .hint").textContent.includes("按了 👌，沒有另外回覆"), li("q1").querySelector(".chain")?.textContent);
 check("every message has the button, a notice has not", li("q1").querySelector(".react-btn") && li("r1").querySelector(".react-btn") && !$("messages").querySelector(".notice-line .react-btn"));
 
 // ---- adding and taking back ----
