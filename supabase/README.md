@@ -979,6 +979,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_password_sign_in.py   # a password only for the accounts on the list; mails, passkeys, renewing and AI assistants go on, also when the check fails. Starts an Auth of its own with the hook; set PSQL (with the container of the database) and MAILPIT_URL
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_human_check.py        # which requests of Auth need a token of the human check once that is on, each good once, with a stand-in for Cloudflare. Starts an Auth of its own; set PSQL (with the container of the database) and MAILPIT_URL
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_reviewer_workspace.py  # scripts/reviewer-workspace.py twice, and the accounts it leaves alone; switches invite codes on for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection

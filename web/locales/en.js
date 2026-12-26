@@ -60,6 +60,12 @@ export default {
     "login.password": "Password",
     "login.password.go": "Sign in with password",
     "login.password.wrong": "Wrong email or password.",
+    "human.title": "Check that you are human",
+    "human.working": "Checking that you are human…",
+    "human.ask": "Tick the box to show you are human.",
+    "human.blocked": "We couldn't tell that you are human. Try again. If it still fails, use another browser or network.",
+    "human.failed": "The check that you are human didn't open. An ad blocker or an office network may be in the way. Turn the blocker off or change networks, then try again.",
+    "human.retry": "Try again",
     "login.about": "See what Botdle does",
     "install.open": "Install as an app",
     "install.title": "Put Botdle on your Home Screen",
@@ -1527,6 +1533,7 @@ export default {
     "err.task.title": "The title needs 1 to 200 characters",
     "err.goal.name": "The name of a goal needs 1 to 80 characters",
     "err.task.cant": "This bot can't get the task now, try another one",
+    "err.human": "We couldn't tell that you are human. Reload this page and try again",
     "err.unknown": "Something went wrong. Try again",
 
     // ---- letting an MCP agent in (oauth/consent/) ----

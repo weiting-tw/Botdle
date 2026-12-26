@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
-import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
+import { standIn } from "./turnstile.mjs";
+import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY, HUMAN_CHECK } from "../config.js";
 
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
 const BREAKS = {
@@ -169,6 +170,9 @@ const REFUSED = "securitypolicyviolation";
 const NOISE = /^error: Viewport argument key "interactive-widget" not recognized and ignored\.$/;
 const URLS = "/functions/v1/api/owner/attachments/urls";
 
+// Cloudflare's check for robots at the sign-in, played here: everybody passes, and the stack doesn't ask for it.
+const playCheck = (context) => standIn(context, [origin, process.env.PASSKEY_ORIGIN].filter(Boolean));
+
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
 async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW", userAgent }) {
   const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
@@ -196,12 +200,13 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
   });
+  const human = await playCheck(context);
   const page = await context.newPage();
   page.on("websocket", (ws) => {
     if (!ws.url().startsWith(`${stack.replace("http:", "ws:")}/realtime/`)) strays.push(ws.url());
     ws.on("framereceived", ({ payload }) => { const id = String(payload).includes("Subscribed to PostgreSQL") && /botdle-([0-9a-f-]{36})-/.exec(payload)?.[1]; if (id) live.add(id); });
   });
-  Object.assign(b, { page, $: (...s) => page.locator(...s), press: (where) => touch ? where.tap() : where.click() });
+  Object.assign(b, { page, human, $: (...s) => page.locator(...s), press: (where) => touch ? where.tap() : where.click() });
   return b;
 }
 async function part(name, options, walk) {
@@ -342,7 +347,9 @@ const mail = (locale) => async (b) => {
     };
   });
   // Another device waits for the code while the button is pressed here.
-  const far = await browser.newContext({ locale }), there = await far.newPage();
+  const far = await browser.newContext({ locale });
+  await playCheck(far);
+  const there = await far.newPage();
   await there.goto(home);
   await there.evaluate((to) => localStorage.setItem("botdle.mailed", JSON.stringify({ email: to, at: Date.now() })), email);
   await there.reload();
@@ -1350,7 +1357,7 @@ async function update(b) {
   // version has its own address: under one address, a browser that keeps files would go on with the old one.
   const file = /vendor\/supabase-js-[^/"]+\/supabase\.js/g, address = `vendor/supabase-js-${BEFORE.version}/supabase.js`, answer = site.answer;
   site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address)
-    : path === "app.js" ? once(String(change(path, body)), "showHome(true); offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
+    : path === "app.js" ? once(String(change(path, body)), "showHome(true); checkHere(); offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
   site.answer = (path, req, res) => path.endsWith(`/${address}`) ? (res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "max-age=600" }).end(old), true) : answer(path, req, res);
   let was, uid;
   try {
@@ -1358,7 +1365,10 @@ async function update(b) {
     was = await kept();
     check(`update: signed in with supabase-js ${BEFORE.version}`, was?.refresh_token && !await newer(), Object.keys(was ?? {}));
   } finally { Object.assign(site, { change, answer }); }
+  const forLogin = b.human.asked.splice(0).length;
   await loadAgain(b);
+  await page.waitForLoadState("networkidle");
+  check("update: the check for robots is asked for on the sign-in page, and nothing of it once signed in", forLogin && !b.human.asked.length && !await $("#login-check iframe").count(), [forLogin, b.human.asked]);
   check("update: the new version opens signed in, with the same sign-in", await newer() && of(await kept()) === of(was) && await mine(uid), [await newer(), of(await kept()) === of(was)]);
   // Closed for longer than a token lasts, as over a night: the old one kept is over when the new version opens.
   await page.evaluate((s) => localStorage.setItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)), JSON.stringify({ ...s, expires_at: Math.floor(Date.now() / 1000) - 60 })), was);
@@ -1452,8 +1462,9 @@ for (const [width, height, touch] of [[390, 844, true], [1440, 900, false]]) {
 
 await browser.close(); server.close(); proxy.close();
 // The page asks this one for the connector's version. The answer above is missed now and then, when the page is loaded
-// again at that moment; any other address there still ends up in strays.
-const out = tried.filter((host) => host !== "raw.githubusercontent.com:443");
+// again at that moment; any other address there still ends up in strays. So is that of the check for robots: signing out
+// shows the sign-in page just before the page is loaded again.
+const out = tried.filter((host) => !["raw.githubusercontent.com:443", `${new URL(HUMAN_CHECK).hostname}:443`].includes(host));
 check("nothing tried to leave this computer", !out.length, out);
 check("every file the pages ask for is there", !site.missing.length, site.missing);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}${broken ? `, BREAK=${broken}` : ""}, ${Math.round((Date.now() - started) / 1000)} s)`);

@@ -77,12 +77,17 @@ const hub = /SUPABASE_URL = "([^"]+)"/.exec(read("config.js"))[1], connector = /
   release = /RELEASE_URL = "([^"]+)"/.exec(read("app.js"))[1];
 const KNOWN = [hub, hub.replace("https:", "wss:"), connector, release, "https://weiting-tw.github.io/Botdle/", "https://github.com/", "http://www.w3.org/"];
 const EXACT = ["https://", String.raw`https:\/\/\S+|bdd_\S+|--[a-z]+`, String.raw`https:\/\/[^/]+\/`]; // the start of an address to type (index.html), and what showCopyable looks for
-const strange = (text) => [...text.matchAll(/(?:(?:https?|wss?):[\\/]|["'\x60(=]\s*(?:\/\/|\\{2,})(?=[\w[]))[^\s"'\x60)<>;]*|<base\b|["']?importmap\b/gi)].map((m) => m[0]).filter((a) => !EXACT.includes(a) && !KNOWN.some((k) => a === k || a.startsWith(k.replace(/\/?$/, "/"))));
+// In these files alone. The human check runs Cloudflare Turnstile at an origin of its own, away from the page with the keys; that page only names it, for a frame.
+const TURNSTILE = "https://challenges.cloudflare.com", CHECK = "https://botdle.com/human-check/";
+const only = (f) => f.startsWith("human-check/") ? [TURNSTILE] : f === "config.js" ? [CHECK] : f === "index.html" ? [new URL(CHECK).origin] : [];
+const strange = (text, more = []) => [...text.matchAll(/(?:(?:https?|wss?):[\\/]|["'\x60(=]\s*(?:\/\/|\\{2,})(?=[\w[]))[^\s"'\x60)<>;]*|<base\b|["']?importmap\b/gi)].map((m) => m[0]).filter((a) => !EXACT.includes(a) && ![...KNOWN, ...more].some((k) => a === k || a.startsWith(k.replace(/\/?$/, "/"))));
 const hidden = ['s.src = "https://x.test/a.js"', 'import(/* c */ "https://x.test/a.js")', 'import("HTTPS://x.test/a.js")', 'const LIB = "https://x.test/pdfjs/";', 's.src = "//x.test/a.js"', 's.src = "https:/x.test/a.js"',
-  String.raw`s.src = "\\\\x.test/a.js"`, `s.src = "${hub}.x.test/a.js"`, '<base href="/other/">', '<script type="importmap">{}</script>'].filter((t) => !strange(t).length);
+  String.raw`s.src = "\\\\x.test/a.js"`, `s.src = "${hub}.x.test/a.js"`, '<base href="/other/">', '<script type="importmap">{}</script>'].filter((t) => !strange(t, only("human-check/check.js")).length);
 check("an address the page doesn't know is caught, however it is used", !hidden.length, hidden.join(" | "));
-const unknown = pages.flatMap((f) => strange(read(f)).map((a) => `${f}: ${a}`));
+const unknown = pages.flatMap((f) => strange(read(f), only(f)).map((a) => `${f}: ${a}`));
 check("every address in the page is a known one", !unknown.length, unknown.join(" | "));
+const beside = pages.filter((f) => !f.startsWith("human-check/")).filter((f) => /challenges\.cloudflare|\bturnstile\b/i.test(read(f).replace(/^\s*\/\/.*$|<!--[\s\S]*?-->/gm, "")));
+check("Cloudflare Turnstile is nowhere but in human-check/", !beside.length && ["app.js", "config.js", "index.html", "oauth/consent/index.html"].every((f) => strange(`"${TURNSTILE}/turnstile/v0/api.js"`, only(f)).length), beside.join(" "));
 
 // --- the PDF frame narrows its CSP to the folder of PDF.js before it does anything else with the network
 const frame = read("pdf-view.html"), rules = /Content-Security-Policy" content="([^"]*)"/.exec(frame)[1], script = /<script>([\s\S]*?)<\/script>/.exec(frame)[1];
@@ -94,7 +99,7 @@ check("pdf-view.html: only PDF.js's own folder is left before anything is loaded
 const sameEverywhere = { "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "manifest-src": "'self'", "object-src": "'none'", "base-uri": "'none'", "form-action": "'none'" };
 const stored = `${hub}/storage/v1/ ${hub}/functions/v1/api/files/`;
 for (const [page, own] of Object.entries({
-  "index.html": { "img-src": `'self' data: blob: ${stored}`, "media-src": `blob: ${stored}`, "connect-src": `'self' ${hub} ${hub.replace("https:", "wss:")} ${connector} ${release}`, "frame-src": "'self'" },
+  "index.html": { "img-src": `'self' data: blob: ${stored}`, "media-src": `blob: ${stored}`, "connect-src": `'self' ${hub} ${hub.replace("https:", "wss:")} ${connector} ${release}`, "frame-src": `'self' ${new URL(CHECK).origin}` },
   "oauth/consent/index.html": { "img-src": "'self' data:", "connect-src": hub },
 })) {
   const html = read(page), csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html);
@@ -102,6 +107,10 @@ for (const [page, own] of Object.entries({
   check(`${page}: the CSP allows this site, the hub of config.js and nothing else`, csp?.[1].split("; ").sort().join("; ") === want, `should have ${want}`);
   check(`${page}: the CSP comes before anything is loaded, and nothing in the page needs an exception`, csp?.index < html.search(/<(link|script|style)\b/) && !/<style\b|<script(?![^>]*\bsrc=)|<[^>]*\s(style|on\w+)=/.test(html.replace(/<!--[\s\S]*?-->/g, "")));
 }
+
+// --- the CSP of the human check, the one page with a program from elsewhere: Turnstile's host and nothing more
+const human = read("human-check/index.html"), its = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(human);
+check("human-check/index.html: the CSP allows this site, Turnstile and nothing else, before anything is loaded", its?.[1] === `default-src 'none'; script-src 'self' ${TURNSTILE}; frame-src ${TURNSTILE}; style-src 'self'; base-uri 'none'; form-action 'none'` && its.index < human.search(/<(link|script|style)\b/), its?.[1]);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

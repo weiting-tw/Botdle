@@ -181,6 +181,8 @@ const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while 
 // person can do about them, in their language.
 const ERRORS = [
   [/^signed_out/, "err.signedout"],
+  [/^captcha protection/, "err.human"],
+  [/^captcha verification/, "err.server"], // Cloudflare did not answer it
   [/^confirm_first/, "err.confirmfirst"],
   [/^e2e_stopped/, "err.e2e.stopped"],
   [/^e2e_dedicated/, "err.e2e.dedicated"],
@@ -1745,7 +1747,9 @@ let passkeyLogin = null, passkeys = null;
 async function offerPasskey() {
   const m = await passkeysPart();
   if (!m || S.session || $("login").hidden) return;
-  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
+  await loadCheck();
+  if (S.session || $("login").hidden) return;
+  passkeyLogin ??= m.openLogin({ sb, friendly, asPerson, unseen: async () => check?.take(), tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
   passkeyLogin.show();
 }
 async function openKeys() {
@@ -6419,7 +6423,7 @@ async function signedIn(session) {
   leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume(); useLink();
-  showHome(false); passkeyLogin?.stop();
+  showHome(false); passkeyLogin?.stop(); check?.stop();
   setMailed(null); clearTimeout(waiting);
   dropByPassword();
   if (mailLink) alreadyIn();
@@ -6554,7 +6558,7 @@ function signedOut() {
   showLogin();
   keepLink();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
-  syncLayout(); showHome(true); offerPasskey();
+  syncLayout(); showHome(true); checkHere(); offerPasskey();
   offerLeftKeys();
   // Not when only the connection is gone: the browser then still has the login, and the page goes on with it later.
   try { if (!Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) dropPush(); } catch { /* storage may be blocked */ }
@@ -6681,6 +6685,7 @@ function showLogin() {
   $("login-link").hidden = !mailLink; $("login-password").hidden = !!mailLink || !byPassword;
   $("login-code").hidden = !!mailLink || byPassword || !mailed; $("login-form").hidden = !!mailLink || byPassword || !!mailed;
   if (mailed) countAgain();
+  check?.tidy(); checkHere();
 }
 function saySent() {
   $("login-msg").className = "ok-text";
@@ -6695,9 +6700,26 @@ function countAgain() {
   say(btn, () => n > 0 ? t("login.wait", { n }) : t("login.again"));
   if (n > 0) waiting = setTimeout(countAgain, 1000);
 }
-async function sendMail(email) {
+// human.js, for as long as the sign-in page is shown and has something to send: not for the button in the mail, nor for
+// whoever is signed in. Without it everything goes on as before, and the server says if it wants it.
+let checkPart = null, check = null;
+const loadCheck = () => checkPart ??= import("./human.js").then((m) => (check = m.openCheck($("login-check")))).catch(() => (checkPart = null));
+async function checkHere() {
+  if (S.session || $("login").hidden || mailLink) return;
+  const here = await loadCheck();
+  if (here && !S.session && !$("login").hidden && !mailLink) here.start();
+}
+// run(captchaToken) gives back { error }. btn: the one that was pressed; while it is the person's turn it can be pressed again.
+async function asPerson(run, btn, word) {
+  const here = await loadCheck();
+  if (!here) return run();
+  const got = await here.pass(run, (yes) => { btn.disabled = !yes; if (word) say(btn, () => t(yes ? word : "login.sending")); });
+  return got;
+}
+async function sendMail(email, btn, word) {
   // The mail reads its language at the end of the address.
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } });
+  const { error, stopped } = await asPerson((captchaToken) => sb.auth.signInWithOtp({ email, options: { captchaToken, emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } }), btn, word);
+  if (stopped) return true;
   if (error) {
     $("login-msg").className = "error";
     const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
@@ -6714,20 +6736,23 @@ $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = $("login-send");
   btn.disabled = true; say(btn, () => t("login.sending"));
-  await sendMail($("email").value.trim());
+  if (await sendMail($("email").value.trim(), btn, "login.send")) return; // pressed again, or another address: that goes on
   btn.disabled = false; say(btn, () => t("login.send"));
+  if (!$("login-form").hidden && document.activeElement === document.body) btn.focus();
 });
 $("login-again").addEventListener("click", async () => {
   const btn = $("login-again");
   btn.disabled = true; say(btn, () => t("login.sending"));
-  await sendMail(mailed.email);
-  countAgain();
+  if (!await sendMail(mailed.email, btn, "login.again")) countAgain();
 });
 $("login-other").addEventListener("click", () => {
+  check?.cancel();
   setMailed(null); clearTimeout(waiting);
   say($("login-msg"), () => ""); $("login-digits").value = "";
   showLogin(); $("email").focus();
 });
+// What was typed is another now: what waits for the person must not go on with the one before.
+for (const id of ["email", "password-email", "password"]) $(id).addEventListener("input", () => check?.cancel());
 // The one-time token in a sign-in link of this project, "" for anything else: the link
 // in our mail, or the one in Supabase's own, which has no code. Some mail programs put
 // the link inside one of their own (?url=, ?q=).
@@ -6772,11 +6797,12 @@ $("login-password").addEventListener("submit", async (e) => {
   const btn = $("password-go"), msg = $("password-msg"), email = $("password-email").value.trim(), password = $("password").value;
   $("password").value = "";
   say(msg, () => ""); btn.disabled = true;
-  const error = await signIn(() => sb.auth.signInWithPassword({ email, password }));
+  const { error, stopped } = await asPerson(async (captchaToken) => ({ error: await signIn(() => sb.auth.signInWithPassword({ email, password, options: { captchaToken } })) }), btn);
+  if (stopped) return;
   btn.disabled = false;
   if (!error) return;
   // One text for every refusal: which part was wrong would tell who has an account.
-  const refused = error.status >= 400 && error.status < 500 && error.status !== 429;
+  const refused = error.code !== "captcha_failed" && error.status >= 400 && error.status < 500 && error.status !== 429;
   say(msg, () => refused ? t("login.password.wrong") : verifyWhy(error, "login.password.wrong"));
   $("password").focus();
 });
