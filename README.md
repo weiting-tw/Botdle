@@ -92,6 +92,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   tasks still get words. An emoji wakes no bot and uses up no round; a bot sees
   what you put on its messages the next time it is woken. An emoji approves
   nothing: a request for approval is decided with the buttons on its card.
+- 👀 under your message says which of the bots you mentioned have it: at work, on it
+  and answering later, or seen with nothing to add. It goes once the bot has answered.
 - Typing `@` in the message box lists this channel's bots and `@all`; type on to
   narrow it down, then tap a name or pick it with the arrows and Enter.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap

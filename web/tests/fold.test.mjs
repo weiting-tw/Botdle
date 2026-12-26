@@ -200,8 +200,8 @@ for (const k of ["scrollHeight", "clientHeight", "scrollTop"]) delete box[k];
 const sum = (id) => li(id).querySelector(".chain details.all > summary");
 const out = (id) => [...li(id).querySelectorAll(":scope > .chain > .target")];
 check("one bot: its line as before", !sum("one") && out("one").length === 1);
-check("three bots: one line for all", sum("three")?.textContent === "查看 3 個 bot 狀態：2 已回覆 · 1 處理中" && !li("three").querySelector("details.all").open && !out("three").length && li("three").querySelectorAll("details.all .target").length === 3, sum("three")?.textContent);
-check("each still has its steps", li("three").querySelectorAll("details.all .target details.more .step").length >= 6);
+check("three bots: one line for those that answered, and 👀 for the one at work", sum("three")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && !li("three").querySelector("details.all").open && out("three").map((x) => x.querySelector("summary").textContent).join() === "👀@boss 處理中" && li("three").querySelectorAll("details.all .target").length === 2, li("three").querySelector(".chain").textContent);
+check("each still has its steps", li("three").querySelectorAll(".target details.more .step").length >= 6);
 check("one failed, one fine: both lines, no summary", !sum("two") && out("two").length === 2 && out("two").some((x) => x.classList.contains("fail") && x.textContent.includes("@muse") && !!x.querySelector(".hint")), li("two").querySelector(".chain").textContent);
 check("a failed one and one that timed out stay in sight and are not counted among the others", sum("mixed")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && out("mixed").length === 2 && out("mixed").every((x) => x.classList.contains("fail") && x.querySelector(".hint")) && ["@boss", "@away"].every((h) => out("mixed").some((x) => x.textContent.includes(h))), li("mixed").querySelector(".chain").textContent);
 check("all failed: the lines, no summary", !sum("all-bad") && out("all-bad").length === 2);
@@ -245,6 +245,57 @@ check("closed by hand, it stays closed", shut(away()));
 away().querySelector("summary").focus(); app.S.connectors[0].last_poll_at = iso(5); app.redraw(); await wait(20);
 check("back online and closed, it is put away, and the keyboard goes to the line for all", !away() && w.document.activeElement === li("two").querySelector("details.all > summary"), w.document.activeElement?.outerHTML.slice(0, 120));
 app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
+
+// ---- 👀: who has the message ----
+{
+  const app0 = { log: app.S.log, messages: app.S.messages, connectors: app.S.connectors, reactions: app.S.reactions };
+  const text = (id) => [...li(id).querySelector(".chain").children].map((x) => x.querySelector("summary").textContent), said = (id) => text(id).join(" | ");
+  const mine = app.S.messages.find((m) => m.id === "one"), ask = (id) => ({ ...mine, id, body: `@orca ${id}`, created_at: iso(3) });
+  const eye = (id) => li(id).querySelector("details.eyes > summary"), chips = (id) => [...li(id).querySelectorAll(".reaction")].map((x) => x.textContent).join();
+  const read = (id, agent, reaction) => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id: id, connector_id: null, state: "replied", at: iso(50), detail: { agent_id: agent, no_reply: true, ...(reaction && { reaction }) } });
+  const show = async (log, more = {}) => { app.S.messages = [...app0.messages, ask("s1")]; Object.assign(app.S, more); app.S.log = log; app.redraw(); await wait(20); };
+
+  await show(chain("s1", "a1", "dispatched"));
+  check("sent and not picked up: words, no 👀", !said("s1").includes("👀") && said("s1").includes("@orca 已送出"), said("s1"));
+  for (const state of ["delivered", "accepted", "processing"]) { await show(chain("s1", "a1", "dispatched", state)); check(`${state}: 👀 with its name`, said("s1") === "👀@orca 處理中", said("s1")); }
+  await show(["a1", "a2", "a3"].flatMap((a, i) => chain("s1", a, "dispatched", ["delivered", "accepted", "processing"][i])));
+  check("several that have it are one line", said("s1") === "👀@orca @muse @boss 處理中", said("s1"));
+  check("a screen reader hears the names and the words, not the sign", eye("s1").querySelector("[aria-hidden=true]").textContent === "👀" && eye("s1").lastChild.textContent === "@orca @muse @boss 處理中");
+  eye("s1").click(); await wait(20); app.redraw(); await wait(20);
+  check("it opens each bot's line, with its steps", li("s1").querySelector("details.eyes").open && li("s1").querySelectorAll(".eyes .target .steps").length === 3);
+  eye("s1").click(); await wait(20);
+  await show([...chain("s1", "a1", "dispatched", "processing"), read("s1", "a2"), read("s1", "a3", "👀"), ...chain("s1", "a4", "dispatched")]);
+  check("at work, on it and seen are told apart in words, and one that has not come for it is not among them", text("s1")[0] === "👀@orca 處理中 · @boss 在做了，晚點回覆 · @muse 看過了" && text("s1").length === 2 && text("s1")[1].startsWith("@away 已送出"), said("s1"));
+  await show([...["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing")), ...chain("s1", "a3", "dispatched", "failed")]);
+  check("one that failed keeps its own line, with the reason", text("s1").join(" | ").startsWith("👀@orca @muse 處理中 | ✗@boss 失敗"), said("s1"));
+  eye("s1").focus();
+  await show(["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing", "replied")));
+  check("answered: 👀 is gone, and the keyboard stays under the message", !said("s1").includes("👀") && said("s1") === "查看 2 個 bot 狀態：2 已回覆" && w.document.activeElement === li("s1").querySelector(".chain summary"), [said("s1"), w.document.activeElement?.outerHTML.slice(0, 80)]);
+
+  // The 👀 a bot puts there itself: "on it, I answer later".
+  const eyes = { message_id: "s1", channel_id: "ch1", emoji: "👀", user_id: null, agent_id: "a1" }, person = { ...eyes, agent_id: null, user_id: U };
+  await show([...chain("s1", "a1", "dispatched"), read("s1", "a1", "👀")], { reactions: [eyes, { ...eyes, emoji: "👌", agent_id: "a2" }] });
+  check("a bot's own 👀 is said in that line, and not a second time as an emoji", said("s1") === "👀@orca 在做了，晚點回覆" && chips("s1") === "👌@muse", [said("s1"), chips("s1")]);
+  app.S.reactions = [eyes, person]; app.redraw(); await wait(20);
+  check("a person's 👀 stays their emoji", /^👀/.test(chips("s1")) && !chips("s1").includes("@orca"), chips("s1"));
+  const answer = { ...mine, id: "later", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", reply_to_id: "s1", body: "好了", created_at: iso(-600) };
+  app.S.messages = [...app.S.messages, answer]; app.redraw(); await wait(20);
+  check("the answer has come: 👀 gives way to it, though the log has no line for that", said("s1").startsWith("✓@orca 已回覆（") && li("s1").querySelector(".steps").textContent.includes("已回覆") && !li("s1").querySelector(".steps").textContent.includes("看過了") && !chips("s1").includes("@orca"), [said("s1"), chips("s1")]);
+
+  // It has the message, and then its program stops.
+  const at = (l) => ({ ...l, connector_id: "c4", detail: {} });
+  await show(chain("s1", "a4", "dispatched", "processing").map(at), { reactions: app0.reactions, connectors: [{ ...app0.connectors[0], last_poll_at: iso(90000) }] });
+  check("gone since it took it: no 👀, but what happened, and inside what to do", said("s1") === "@away 收到了，但後來沒有回應" && li("s1").querySelector(".stuck .hint").textContent.includes("botdle run --profile away"), said("s1"));
+  await show([...chain("s1", "a4", "dispatched").map(at)], { connectors: [{ ...app0.connectors[0], version: "x", capabilities: ["mcp"], last_poll_at: iso(5) }] });
+  check("an MCP bot that has not come to read: no 👀", said("s1") === "@away 等它自己來讀訊息，到時就會收到", said("s1"));
+  app.S.log = chain("s1", "a4", "dispatched", "accepted").map(at); app.redraw(); await wait(20);
+  check("and once it has read it, 👀", said("s1") === "👀@away 處理中", said("s1"));
+
+  const crowd = Array.from({ length: 8 }, (_, i) => ({ id: `b${i}`, handle: `bot${i}`, display_name: `bot${i}`, workspace_id: WS })), few = app.S.agents;
+  await show(crowd.flatMap((a) => chain("s1", a.id, "dispatched", "accepted")), { agents: [...few, ...crowd] });
+  check("many: the first names and how many more", said("s1") === "👀@bot0 @bot1 @bot2 @bot3 @bot4 和另外 3 個 處理中" && li("s1").querySelectorAll(".eyes .target").length === 8, said("s1"));
+  Object.assign(app.S, app0, { agents: few }); app.redraw(); await wait(20);
+}
 
 // ---- English ----
 const { setLang } = await import(path.join(tmp, "i18n.js"));
