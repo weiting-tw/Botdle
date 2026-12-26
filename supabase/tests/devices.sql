@@ -133,6 +133,7 @@ begin
   -- 4. The AI assistants --------------------------------------------------------------------
   claude := pg_temp.client('Claude'); gone := pg_temp.client('Gone'); back_ := pg_temp.client('Back'); unused := pg_temp.client('Unused');
   s_claude := pg_temp.sign_in(a, '5 days', claude, 'python-httpx', '1 hour'); s_gone := pg_temp.sign_in(a, '5 days', gone); s_back := pg_temp.sign_in(a, '5 days', back_);
+  perform pg_temp.ok('the sign-in of an assistant is no device, also when its token does not say so', pg_temp.page(a, s_claude, 'select public.my_sign_ins()') like '28000 signed_out%', '');
   s_unused := pg_temp.sign_in(a, '4 days', unused); s_unused2 := pg_temp.sign_in(a, '3 days', unused); s_bob := pg_temp.sign_in(b, '3 days', unused);
   s_claude2 := pg_temp.sign_in(a, '2 days', claude);
   perform public.hub_mcp_token_for(a, claude, s_claude), public.hub_mcp_token_for(a, gone, s_gone), public.hub_mcp_token_for(a, back_, s_back);

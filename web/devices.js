@@ -72,7 +72,8 @@ export function openDevices(what) {
     const done = await go().catch((err) => { toast(t("signout.failed", { why: friendly(err) }), 8000); return true; });
     b.disabled = false;
     if (done) await load();
-    if (document.activeElement === document.body && !box.closest("[hidden]")) document.getElementById("signout").focus(); // the pressed one is gone
+    // Closing the question gave the focus back to a button that was off, or the pressed one is gone. Not to "sign out": one more Enter would do it.
+    if (document.activeElement === document.body && !box.closest("[hidden]")) (b.isConnected ? b : document.getElementById("set-heading")).focus();
   }
   // What is true of every device that is signed out from here; docs/push-notifications.md has the hour.
   const life = () => howLong(what.lifetime());

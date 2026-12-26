@@ -56,7 +56,7 @@ const list = openDevices({ el, ago: (at) => `${Math.round((Date.now() - new Date
   ask: async (title, text, yes) => { asked.push({ title, text: text instanceof Array ? text.map((x) => x.textContent ?? x).join("\n") : text, yes }); return says; },
   revoke: async (...x) => revoked.push(x), stillIn: () => { stillAsked++; }, lifetime: () => 3600, locks: () => locked });
 onLang(() => list.draw());
-const rows = () => [...box.querySelectorAll("li")], press = async (n) => { calls = []; asked = []; toasts = []; n.click(); await wait(); };
+const rows = () => [...box.querySelectorAll("li")], press = async (n) => { calls = []; asked = []; toasts = []; document.activeElement?.blur(); n.click(); await wait(); };
 const button = (row) => row.querySelector("button");
 await list.load();
 check("this device is on the row that signs it out, with its name", $("me-out").textContent.startsWith("這台裝置Windows · Chrome · ") && !$("me-this").hidden, $("me-out").textContent);
@@ -73,6 +73,7 @@ check("it is written there that they and the bots are left alone", $("devices-ot
 says = false; await press(button(rows()[0]));
 check("asked first; no means nothing happens", asked.length === 1 && !calls.length && !button(rows()[0]).disabled, calls);
 check("the question names it and says what happens, and how long it may take", asked[0].title === "登出「iPhone · Safari」？" && ["重新登入", "5 分鐘", "60 分鐘", "還讀得到", "草稿"].every((x) => asked[0].text.includes(x)), asked[0]);
+check("no gives the keyboard back to the button that asked", document.activeElement === button(rows()[0]), document.activeElement?.outerHTML?.slice(0, 200));
 check("nothing about keys for who has none", !asked[0].text.includes("鑰匙"), asked[0].text);
 locked = true; await press(button(rows()[0]));
 check("with 🔒 keys: that they stay there, and what to do when it is lost", asked[0].text.includes("🔒 鑰匙不會跟著刪掉") && asked[0].text.includes("換一組新的鑰匙"), asked[0].text);
@@ -89,6 +90,8 @@ check("it fails: said, still in the list, can be pressed again", toasts.join() =
 ends.sign_out_device = new Error("signed_out: this sign-in has ended"); await press(button(rows()[0]));
 check("this device itself was signed out meanwhile: the page looks after that", stillAsked === 1, stillAsked);
 ends.sign_out_device = { signed_out: 1 };
+
+check("a pressed one that is gone does not leave the keyboard on \"sign out\": one more Enter would do it", document.activeElement === $("set-heading"), document.activeElement?.outerHTML?.slice(0, 200));
 
 // ---- all the others ----
 answer = { ...answer, devices: [here, phone, odd] }; await list.load();
