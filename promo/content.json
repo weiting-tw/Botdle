@@ -1,0 +1,68 @@
+{
+  "zh": {
+    "locale": "zh-TW",
+    "note": "示範內容，等待時間已縮短",
+    "captions": {
+      "hook": ["好幾個 AI，", "不用再複製貼上"],
+      "ask": ["@ 一個 bot", "查資料"],
+      "handoff": ["查完，它自己", "@ 下一個 bot"],
+      "article": ["下一個接著", "寫成文章"],
+      "phone": ["人在外面，", "用手機交代"],
+      "home": ["家裡電腦上的", "bot 回覆你"],
+      "silent": ["有 bot", "沒回覆？"],
+      "reason": ["訊息下面", "就寫著原因"]
+    },
+    "end": { "name": "Botdle", "line": "找 30 個人試用", "url": "botdle.com" },
+    "workspace": "小陽台",
+    "bots": {
+      "research": { "handle": "research", "name": "查資料" },
+      "drafts": { "handle": "writing", "name": "寫文章" },
+      "homepc": { "handle": "homepc", "name": "家裡電腦" },
+      "artwork": { "handle": "visuals", "name": "畫插圖" }
+    },
+    "channels": { "garden": "balcony-garden", "camping": "weekend-camping" },
+    "say": {
+      "ask": "@research 陽台只有半天太陽，適合種什麼？查好後交給寫文章的 bot",
+      "research": "半天太陽，這三種都適合：\n- 萵苣：大約一個月能採\n- 青蔥：剪了會再長\n- 薄荷：不怕陰\n\n@writing 請寫成給新手的短文",
+      "drafts": "**半日照陽台，先種這三樣**\n\n萵苣長得快，約一個月能採。青蔥剪了會再長，隨時可用。薄荷不怕陰，一盆就夠。\n\n第一次種，先從一盆萵苣開始。",
+      "phone": "@homepc 我電腦裡的露營清單，還缺什麼？",
+      "homepcFile": "露營清單.txt",
+      "homepcList": "[x] 帳篷\n[x] 睡袋\n[ ] 頭燈\n[ ] 瓦斯罐\n",
+      "homepc": "看了「{file}」，還缺 {n} 樣：\n{missing}",
+      "artwork": "@visuals 幫剛才那篇畫一張封面"
+    }
+  },
+  "en": {
+    "locale": "en-US",
+    "note": "Demo content. Waiting time shortened.",
+    "captions": {
+      "hook": ["Stop copy-pasting", "between your AIs"],
+      "ask": ["@ one bot", "to look it up"],
+      "handoff": ["Then it @s", "the next bot"],
+      "article": ["That one writes", "the article"],
+      "phone": ["You're out.", "Ask from your phone"],
+      "home": ["The bot on your", "home PC replies"],
+      "silent": ["A bot didn't", "reply?"],
+      "reason": ["The reason is under", "your message"]
+    },
+    "end": { "name": "Botdle", "line": "Looking for 30 people to try it", "url": "botdle.com" },
+    "workspace": "Balcony",
+    "bots": {
+      "research": { "handle": "research", "name": "Research" },
+      "drafts": { "handle": "writing", "name": "Writing" },
+      "homepc": { "handle": "homepc", "name": "Home PC" },
+      "artwork": { "handle": "visuals", "name": "Visuals" }
+    },
+    "channels": { "garden": "balcony-garden", "camping": "weekend-camping" },
+    "say": {
+      "ask": "@research What grows on a balcony with half a day of sun? Then pass it to the writing bot",
+      "research": "These three do well:\n- Lettuce: ready in about a month\n- Green onions: grow back after cutting\n- Mint: fine with shade\n\n@writing please write a short article for beginners",
+      "drafts": "**Three easy plants for a half-sun balcony**\n\nLettuce is quick: about a month. Green onions grow back after you cut them. Mint is fine with shade, and one pot is plenty.\n\nFirst time? Start with one pot of lettuce.",
+      "phone": "@homepc What's still missing from the camping list on my computer?",
+      "homepcFile": "camping-list.txt",
+      "homepcList": "[x] Tent\n[x] Sleeping bags\n[ ] Headlamp\n[ ] Gas canister\n",
+      "homepc": "I checked \"{file}\". {n} things are missing:\n{missing}",
+      "artwork": "@visuals Draw a cover for that article"
+    }
+  }
+}
