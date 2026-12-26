@@ -22,6 +22,7 @@ globalThis.fetch = async (input: any, init?: any) => {
   const body = req.method === "POST" ? await req.json() : null;
   if (path === "/rest/v1/rpc/hub_bot_check") return Response.json({});
   if (path === "/rest/v1/rpc/hub_bot_channels") return Response.json({ you: { handle: "test" }, channels: [{ name: "general" }] });
+  if (path === "/rest/v1/rpc/hub_bot_people") return Response.json({});
   if (path === "/rest/v1/rpc/hub_bot_attachment") return Response.json(files.find((f) => f.att.path === body.p_path)!.att);
   if (path === "/storage/v1/object/sign/attachments") {
     if (!signing) return Response.json({ message: "down" }, { status: 500 });

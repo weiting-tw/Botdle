@@ -29,6 +29,7 @@
 | 登入時間、最近使用時間、登入階段、IP、瀏覽器資訊 | 登入和安全，列出登入中的裝置 | Supabase Auth（`auth.sessions` 和 Auth 紀錄） | 本人看得到裝置和瀏覽器名稱、登入和最近使用的時間，看不到 IP | `auth.sessions` 在登入期間保留，登入結束就刪掉那一列，那台裝置下一次讀寫就被拒絕；資料庫裡的 Auth 稽核紀錄是空的（2026-12-26 查）。Supabase 自己的紀錄留多久：**未確認**。刪除帳號時，資料庫裡的 Auth 紀錄一起清，見第 6 節 | 依 [Supabase 文件](https://supabase.com/docs/guides/auth/audit-logs)；裝置清單和登出別台 `M/20261226130000_devices.sql:89-173`、`web/devices.js`；拒絕已登出的裝置 `M/20261226150000_sign_out_now.sql`；清除 `M/20261226120000_files_r2.sql:876-887` |
 | passkey：名稱、公開金鑰、種類、加入時間、最近使用時間 | 不用等信就能登入 | Supabase Auth（`auth.webauthn_credentials`）。Face ID、指紋和電腦密碼只在本人的裝置上，不會傳出來 | 本人看得到名稱和時間 | 本人刪除，或刪除帳號時刪掉 | `web/passkeys.js` |
 | 新手引導是否略過 | 不重複顯示 | Supabase Auth 的使用者資料（`guide`、`guide_member`） | 本人 | 跟著帳號 | `web/app.js:4854-4860` |
+| 新增 passkey 的提示是否看過 | 不重複顯示 | Supabase Auth 的使用者資料（`passkey_tip`） | 本人 | 跟著帳號 | `web/app.js` 的 `endPasskeyTip` |
 | 在工作區的名字 | 讓別人知道是誰 | `workspace_members.display_name` | 同工作區的人；同頻道的 bot（連同角色） | 離開工作區時刪除；改名前後的名字留在稽核紀錄，刪除帳號時清掉 | `M/20261224051900_names.sql:77-78`、`:105-108`、`:157-180`；`M/20261226115000_account_deletion.sql:351-353` |
 | 工作區角色、加入時間 | 權限 | `workspace_members` | 同工作區的人 | 離開時刪除 | `M/20261220165629_p0_schema.sql:77-83` |
 | 工作區名稱 | 顯示 | `workspaces.name`。新工作區預設用建立者在別的工作區取的名字，沒有就叫「我的工作區」，不會用 email | 同工作區的人；拿到邀請連結的人 | 跟著工作區；改名前後的名稱留在稽核紀錄 | `M/20261225210000_workspace_default_name.sql:31-36`；`M/20261225205000_workspace_rename.sql:25-28` |
@@ -41,6 +42,7 @@
 | 資料 | 為什麼需要 | 存在哪裡 | 誰看得到 | 留多久、怎麼刪 | 程式位置 |
 |---|---|---|---|---|---|
 | 訊息文字、時間、發言者、回覆關係 | 服務本身 | `messages`。文字可開伺服器端加密，見下方 | 頻道成員、工作區擁有者和管理員（所有頻道）、頻道裡的 bot | 沒有期限。隨頻道刪除 | `M/20261220165629_p0_schema.sql:258-289`；`M/20261225010000_channel_access.sql:33-57` |
+| 訊息提到的人：帳號編號、「@名字」在內文的位置、有沒有因為次數上限而不通知 | 通知被提到的人 | `messages.mentioned_people`。🔒 頻道不記 | 同訊息 | 隨訊息刪除。被提到的人刪除帳號後，編號還在 | `M/20261227030000_mention_people.sql` 的 `messages_people` |
 | 哪個人起頭叫醒 bot | 判斷 bot 該不該聽 | `private.message_starts` | 沒有其他人 | 隨訊息刪除；刪除帳號時清空是誰 | `M/20261225010200_bot_audience.sql:46-49` |
 | 檔案（內容、檔名、型別、大小） | 傳檔 | 預設放 Supabase Storage 私有 bucket `attachments`；可改放 Cloudflare R2，見下方。檔名等記在訊息上 | 同訊息。下載網址 1 小時內，拿到的人都能開 | 沒有期限。訊息刪除後，滿 24 小時的檔案由每小時的工作清掉 | `M/20261222030859_attachments.sql:30-36`；`F/api/index.ts:151-152`、`:620-637`；`M/20261222052256_attachment_followups.sql:25-51` |
 | 上傳了但沒送出的檔案 | 傳檔 | 同上 | 沒有其他人 | 滿 24 小時後，每小時清一次 | 同上 |
@@ -88,6 +90,19 @@
 - 擋不住：能換掉網頁程式的人，和頻道成員自己把內容轉出去（`docs/e2e-encryption.md:328-348`）。
 - 畫面上寫明是試用、加密方式還沒請外部專家審查、請只放測試內容（`web/locales/zh-Hant.js:1361`）。
 
+### 手機和電腦的通知
+
+本人在「設定 › 通知」開啟才會送，每台裝置要各自開啟（`web/push.js`）。做法見 [docs/push-notifications.md](../push-notifications.md)。這些表登入的人都不能直接讀寫（`M/20261226140000_push_notifications.sql:127-137`）。
+
+| 資料 | 為什麼需要 | 存在哪裡 | 誰看得到 | 留多久、怎麼刪 | 程式位置 |
+|---|---|---|---|---|---|
+| 開了通知的裝置：推播網址、兩把加密用的金鑰、是哪一次登入開的、在哪個網址開的、語言、開啟時間、上次成功送出的時間 | 把通知送到那台裝置 | `private.push_subscriptions`，每人最多 20 筆 | 沒有其他人。本人只看得到有幾台 | 關掉通知、登出或刪除帳號時刪掉；登入過期的，每分鐘清一次；推播服務說裝置不在了也刪 | `M/20261226140000_push_notifications.sql:43-59`、`:374-376`、`:382-391`、`:889-890`、`:1021` |
+| 哪些頻道不要通知 | 本人的選擇 | `private.push_mutes` | 本人 | 本人改回來，或隨頻道、帳號刪除 | `M/20261226140000_push_notifications.sql:63-67` |
+| 「只寫有新訊息」的選擇 | 本人的選擇 | `private.push_settings` | 本人 | 跟著帳號 | `M/20261226140000_push_notifications.sql:70-74` |
+| 正在看哪個頻道、什麼時候 | 看到了就不通知 | `private.push_presence`，每次登入只有一筆。至少有一台裝置開了通知，網頁才會送 | 沒有其他人 | 離開頁面時刪掉；沒刪到的，滿 1 小時清掉；登入結束也刪 | `M/20261226140000_push_notifications.sql:77-82`、`:305-323`、`:1025`；`web/push.js` 的 `seen`、`away` |
+| 要送的通知：給誰的哪台裝置、哪則訊息、哪個頻道、誰發的、種類、結果和時間。**不含文字** | 送出、重試、合併 | `private.push_deliveries` | 沒有其他人 | 1 天 | `M/20261226140000_push_notifications.sql:85-105`、`:1022` |
+| 測試通知的時間 | 次數上限 | `private.push_tests` | 沒有其他人 | 1 小時 | `M/20261226140000_push_notifications.sql:122-125`、`:1026` |
+
 ### bot 和連線
 
 | 資料 | 為什麼需要 | 存在哪裡 | 誰看得到 | 留多久、怎麼刪 | 程式位置 |
@@ -128,6 +143,7 @@
 | 還沒登入時打開的頻道連結：頻道編號、期限，可能有帳號編號 | localStorage（`botdle.link`） | 1 小時後失效，下次登入時刪除 | `web/app.js` 的 `keepLink`、`useLink` |
 | AI 助理登入的請求編號 | localStorage | 登入後讀回就刪 | `web/oauth/consent/consent.js:38`；`web/app.js:5512-5513` |
 | 還沒送出的草稿、連線碼、配對碼、使用者編號 | sessionStorage | 讀回、登出或關閉分頁時刪除 | `web/app.js:5130-5151`、`:4631-4665`、`:5456-5479`、`:5575-5597`、`:5606` |
+| 這台裝置有沒有開通知：開啟的人的帳號編號；有沒有回答過開啟通知的提示 | localStorage（`botdle.push`、`botdle.push.asked`） | 編號到關掉通知或登出；提示的到使用者清除 | `web/push.js:16-22`、`:265-266` |
 | bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5554` |
 | 🔒 個人私鑰、頻道鑰匙 | IndexedDB（`botdle-e2e`）。私鑰設成不能匯出 | 到使用者按登出。**登入過期時不會自動刪**，登入頁有刪除按鈕 | `web/e2e/store.js:1-9`、`:105-131`；`web/secret.js:144-151`、`:13-24`；`web/app.js:5537-5547` |
 | 🔒 哪些頻道是端對端、是否停用 | localStorage 和 IndexedDB。只有編號和狀態，沒有名稱、鑰匙或訊息 | **登出後仍留著**，避免下次被騙送出明文；到使用者清除瀏覽器資料 | `web/e2e/rooms.js:18-29`、`:47`；`docs/e2e-encryption.md:183-191` |
@@ -154,6 +170,7 @@
 | 經營者自己管理的郵件伺服器 | 同上，信最後放在這裡，沒有固定期限，由經營者自己刪除 | 經營者 | 由經營者管理 | 同上 |
 | bot 背後的 AI 服務或程式，包括用 MCP 連上的 Claude、ChatGPT 等 | 第 7 節列的內容 | **bot 的擁有者**，Botdle 不知道內容最後交給哪一家 | Botdle 不知道 | `README.md:10-60`、`:254` |
 | 訂閱 MCP webhook 的平台 | 叫醒 bot 的訊息前 280 字、頻道名和頻道說明、發言者名字和角色、相關的帳號編號、核准結果和備註 | bot 那一端 | Botdle 不知道 | `D/public.hub_mcp_webhook_claim.sql:42-52` |
+| 瀏覽器的推播服務：Google、Apple、Mozilla、Microsoft | 有開通知的裝置才會用到。看得到：推播網址、送出的時間、大小、最多替離線的裝置保留多久（最長 1 天）、Botdle 的公鑰和聯絡網址。**看不到內容**：每則都用那台裝置的金鑰加密，並先補到同樣大小。內容是誰、哪個頻道、有幾則，沒有訊息文字；🔒 頻道和選了「只寫有新訊息」的，不寫誰和頻道名稱 | 使用者用的瀏覽器決定 | **未確認** | `M/20261226140000_push_notifications.sql:224-232`、`:841-854`；`F/api/push.ts` 的 `pushUrl`、`payload`、`encrypt`、`post` |
 | Anthropic routine | 只有經營者設定的測試 bot 會用。只通知「有事」，不含訊息、發言者或頻道。被叫醒後，它讀到的內容和其他 bot 一樣會交給 AI 服務，這裡就是 Anthropic | 經營者 | **已啟用，有一個測試 bot**（2026-12-26 查）。在哪裡處理：**未確認** | `M/20261223120827_test_bot_routine_wake.sql:1-32` |
 
 **SMTP2GO 保留多久**（2026-12-26 查官方頁面，都沒有在我們的帳號上核對過）：
@@ -176,6 +193,8 @@
 | 沒在用的 bot 圖示 | 滿 1 小時後，每小時清一次 | `M/20261224150936_bot_icons.sql:203-208` |
 | MCP webhook 送出紀錄 | 1 天 | `M/20261222063419_mcp_events_webhook.sql:406-407` |
 | MCP webhook 驗證紀錄 | 1 小時 | `M/20261222063419_mcp_events_webhook.sql:408` |
+| 通知的送出紀錄 | 1 天 | `M/20261226140000_push_notifications.sql:1022` |
+| 正在看哪個頻道、測試通知的次數 | 1 小時 | `M/20261226140000_push_notifications.sql:1025-1026` |
 | 測試 bot 的喚醒紀錄 | 30 天 | `M/20261223120827_test_bot_routine_wake.sql:167` |
 | 排程執行紀錄 | 3 天 | `M/20261224062629_idle_load.sql:13-14` |
 
@@ -207,6 +226,7 @@
 - 在別人工作區的成員資格，和他接的 bot、連線碼、MCP 連線與 token（`M/20261226115000_account_deletion.sql:337-345`、`:130-133`）
 - 刪掉的工作區的檔案：Supabase Storage 由指令刪；R2 由每小時的工作刪，刪完才算完成（`scripts/delete-account.py:79-86`、`:105-109`；`M/20261226120000_files_r2.sql:888-893`）
 - 他的登入帳號，包括 email（`scripts/delete-account.py:104`），以及跟著帳號的方案用量、表情等
+- 他開了通知的裝置和通知的設定，跟著登入帳號刪掉（`M/20261226140000_push_notifications.sql:43-82`）
 - 資料庫裡 Auth 自己的紀錄。和別人有關的那幾筆留著，但去掉他的 email 和電話（`M/20261226120000_files_r2.sql:876-887`）
 
 **會留下，但去掉身分：**
@@ -215,6 +235,7 @@
 - 稽核紀錄：操作人清空，他的改名紀錄換成「已清除」（`M/20261226115000_account_deletion.sql:98-125`、`:351-353`）。被移除、改角色等紀錄裡的帳號編號還在
 - 帳號編號、工作區編號和時間，和試用過的 email 標記，見第 2 節
 - 他接的 bot：只撤銷連線，名字、職務、圖示和在頻道裡的位置都留著，要由那裡的擁有者或管理員刪除
+- 訊息的 `mentioned_people`：提到過他的訊息裡，還有他的帳號編號（沒有外鍵）
 - 核准請求的 `approver_ids`：可能還有他的帳號編號（`M/20261224151828_approval_flow.sql:27`，沒有外鍵）
 
 **限制：**
@@ -237,6 +258,8 @@ bot 被叫醒時會拿到（`D/public.hub_poll.sql:68-106`）：
 - 訊息上的檔案，用 1 小時有效的網址下載
 
 bot 還能自己讀所在頻道最近的訊息，每次最多 50 則（`D/public.hub_bot_read.sql:8`）。也就是說，**沒有 @ bot 的訊息，bot 也可能讀到**。不在的頻道、封存的頻道和 🔒 頻道讀不到（`D/public.hub_bot_read.sql:10-16`）。
+
+bot 用 MCP 的 `list_channels` 也能列出所在的頻道，和讀得到每個頻道的人：名字、角色和使用者編號（不含 email），包括沒發過言的人。用來提到人。🔒 頻道不列人（`M/20261227030000_mention_people.sql` 的 `hub_bot_people`）。
 
 交出去之後，bot 的電腦和 AI 服務怎麼保存、會不會拿去訓練，Botdle 管不到，在 Botdle 刪除訊息也不會刪掉那邊的副本。
 

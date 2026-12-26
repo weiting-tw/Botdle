@@ -26,7 +26,9 @@ begin
   end if;
 
   targets := new.mentioned_agent_ids;
-  if new.sender_kind = 'human' and new.type not in ('approval_request', 'status') and ch.human_wake_policy = 'all_agents' then
+  if new.sender_kind = 'human' and new.type not in ('approval_request', 'status') and ch.human_wake_policy = 'all_agents'
+     -- What gives a task to one bot (private.task_give) wakes no other.
+     and not exists (select 1 from public.tasks t where t.message_id = new.id) then
     targets := targets || array(
       select cm.agent_id from public.channel_members cm
       join public.agents a on a.id = cm.agent_id
