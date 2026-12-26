@@ -98,7 +98,8 @@ const more = async (id) => { li(id).querySelector(".channel-more").click(); awai
 const items = () => [...$("channel-menu").children].map((n) => n.dataset.do ?? "note").join();
 const pick = async (what) => { $("channel-menu").querySelector(`[data-do="${what}"]`).click(); await wait(100); };
 const settings = async () => { $("channel-gear").click(); await wait(150); };
-const offered = () => [...$("channel-options").querySelectorAll("button")].map((b) => b.id).join();
+const offered = () => [...$("channel-panel").querySelectorAll(".options button")].map((b) => b.id).join();
+const askDelete = async (id) => { if ($("channel-sheet").open) $("channel-sheet").close(); await go(id); await settings(); $("channel-delete").click(); await wait(); }; // the settings are the one way there
 const key = (k, at = d.activeElement) => { const e = new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }); at.dispatchEvent(e); return e; };
 const type = (text) => { $("delete-name").value = text; $("delete-name").dispatchEvent(new Event("input", { bubbles: true })); };
 const enter = async () => { $("delete-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await wait(150); };
@@ -133,11 +134,14 @@ await again("member"); await more("c-home");
 check("a member is told nothing about the default channel", items() === "settings", items());
 await again("admin");
 await more("c-dev");
-check("an admin gets the three, in this order, under the settings", items() === "settings,pause,archive,delete", items());
+check("an admin can pause and archive it from there, not delete it", items() === "settings,pause,archive" && !$("channel-menu").querySelector(".danger") && !$("channel-menu").textContent.includes("永久刪除"), items());
 const said3 = (box) => [...box.querySelectorAll("small")].map((n) => n.textContent).join("|");
-check("each with its sentence in the menu, and deleting in the danger colour", said3($("channel-menu")) === [PAUSE, ARCHIVE, DELETE].join("|") && $("channel-menu").lastChild.className === "danger" && $("channel-menu").lastChild.querySelector("b").textContent === "永久刪除", said3($("channel-menu")));
+check("each with its sentence in the menu", said3($("channel-menu")) === [PAUSE, ARCHIVE].join("|"), said3($("channel-menu")));
 await pick("settings");
-check("and in the settings, before everything else there", offered() === "channel-pause,channel-archive,channel-delete" && said3($("channel-options")) === [PAUSE, ARCHIVE, DELETE].join("|") && $("channel-panel").firstElementChild.id === "channel-options" && $("channel-delete").className === "danger", offered());
+check("the settings have them after everything else, and deleting last of all, in a box of its own and the danger colour", offered() === "channel-pause,channel-archive,channel-delete" && said3($("channel-options")) === [PAUSE, ARCHIVE].join("|") && said3($("channel-panel").lastElementChild) === DELETE
+  && $("channel-panel").lastElementChild.querySelectorAll("button").length === 1 && $("channel-delete").className === "danger" && $("channel-delete").querySelector("b").textContent === "永久刪除", offered());
+const sections = [...$("channel-panel").children].filter((x) => x.children.length).map((x) => x.id).join();
+check("the bots come first", sections.startsWith("channel-bots,") && sections.endsWith(",channel-settings,channel-options,channel-end"), sections);
 $("channel-sheet").close(); $("channel-panel").scrollTop = 300; await settings();
 check("the settings open at their top, also after they were left further down", $("channel-panel").scrollTop === 0, $("channel-panel").scrollTop);
 $("channel-sheet").close(); await more("c-home");
@@ -145,10 +149,10 @@ check("the default channel can be paused, and is said to stay", items() === "set
 $("channel-menu").lastChild.click(); await wait();
 check("pressing that note does nothing", !d.querySelector("dialog[open]") && !calls.length);
 await pick("settings");
-check("the same in its settings", offered() === "channel-pause" && $("channel-stays")?.textContent.includes("預設頻道不能封存或刪除"), $("channel-options").textContent);
+check("the same in its settings, with no box for deleting", offered() === "channel-pause" && $("channel-end") && !$("channel-end").children.length && $("channel-stays")?.textContent.includes("預設頻道不能封存或刪除"), $("channel-options").textContent);
 await again("admin", "c-home", (t) => { t.channels[0].paused_at = iso(60); });
 await more("c-dev");
-check("a paused channel can be resumed instead", items() === "settings,resume,archive,delete" && $("channel-menu").textContent.includes("恢復") && !$("channel-menu").textContent.includes(PAUSE), items());
+check("a paused channel can be resumed instead", items() === "settings,resume,archive" && $("channel-menu").textContent.includes("恢復") && !$("channel-menu").textContent.includes(PAUSE), items());
 await pick("resume"); await wait(200);
 check("that doesn't ask", !$("ask").open && writes.length === 1 && writes[0][1].paused_at === null, writes);
 
@@ -160,7 +164,7 @@ await more("c-dev");
 check("opening it doesn't open the channel", title() === "# lobby" && !$("channel-menu").hidden && button().getAttribute("aria-expanded") === "true", title());
 check("the keyboard is on the first entry", $("channel-menu").getAttribute("role") === "menu" && d.activeElement.dataset.do === "settings" && [...$("channel-menu").children].every((n) => n.getAttribute("role") === "menuitem"));
 const moves = ["ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((k) => { key(k); return d.activeElement.dataset.do; }).join();
-check("the arrow keys, Home and End go through it and around", moves === "pause,archive,delete,settings,delete,settings", moves);
+check("the arrow keys, Home and End go through it and around", moves === "pause,archive,archive,settings,archive,settings", moves);
 await reread();
 check("it stays when the list is drawn again with the same in it", !$("channel-menu").hidden && button().getAttribute("aria-expanded") === "true");
 T.workspace_members[0].display_name = "安安"; await reread();
@@ -177,6 +181,13 @@ await more("c-dev"); await more("c-mine");
 check("another one's button takes it over", !$("channel-menu").hidden && button().getAttribute("aria-expanded") === "false" && li("c-mine").querySelector(".channel-more").getAttribute("aria-expanded") === "true");
 await more("c-mine"); await more("c-dev"); T.channels = T.channels.filter((c) => c.id !== "c-dev"); await reread();
 check("it closes when its channel is gone", $("channel-menu").hidden && !li("c-dev"));
+
+// ---- a paused one ----
+for (const role of ["admin", "member"]) {
+  await again(role, "c-dev", (t) => { t.channels[0].paused_at = iso(60); }); await settings();
+  const top = [...$("channel-panel").children].find((x) => x.children.length);
+  check(`${role}: that it is paused stands on top of the settings, not among what can be done with it`, top.id === "channel-state" && top.textContent.includes("已暫停") && !$("channel-options").querySelector("#channel-paused"), top.id);
+}
 
 // ---- pausing ----
 await again("admin");
@@ -285,8 +296,8 @@ T.channels.find((c) => c.id === "c-trip").archived_at = null; await reread();
 check("and once it is restored it can be sent again", failed()?.querySelectorAll(".out-failed button").length === 2, failed()?.textContent);
 
 // ---- deleting ----
-await again("admin", "c-dev");
-await more("c-dev"); await pick("delete");
+await again("admin", "c-home");
+await askDelete("c-dev");
 const text = $("delete-sheet").textContent;
 check("deleting says what is lost, and what is kept", $("delete-sheet").open && text.includes(DELETE) && text.includes("附件") && text.includes("救不回來") && text.includes("一天左右") && text.includes("備份") && text.includes("稽核紀錄"), text);
 check("its button waits for the name", $("delete-yes").disabled);
@@ -295,7 +306,7 @@ type("#dev"); check("the name with its # is", !$("delete-yes").disabled);
 type(" dev "); check("so is the name alone", !$("delete-yes").disabled);
 $("delete-no").click(); await wait();
 check("cancel sends nothing", !$("delete-sheet").open && !calls.length && li("c-dev"));
-await more("c-dev"); await pick("delete");
+await askDelete("c-dev");
 check("asked again, the name is to be typed again", $("delete-name").value === "" && $("delete-yes").disabled);
 refuse = "name_mismatch: the name given is not the name of this channel"; type("dev"); await enter();
 check("a refusal is said in the dialog, which can be sent again", $("delete-sheet").open && $("delete-msg").textContent.includes("名稱不對") && !$("delete-yes").disabled && $("delete-name").value === "dev", $("delete-msg").textContent);
@@ -306,7 +317,7 @@ check("sent once, however often it is pressed", calls.length === 1 && $("delete-
 free(); hold = null; await wait(300);
 check("exactly the path and the name", JSON.stringify(calls) === '[["/owner/channels/c-dev/delete",{"name":"dev"}]]', calls);
 check("it is gone, and the default channel is open", !$("delete-sheet").open && !li("c-dev") && $("archived-open").hidden && title() === "# lobby" && toast().includes("#dev 已永久刪除"), [title(), toast()]);
-await more("c-trip"); await pick("delete"); calls.length = 0;
+await askDelete("c-trip"); calls.length = 0;
 check("a channel in use can be archived instead", !$("delete-instead").hidden);
 $("delete-instead").click(); await wait();
 check("which asks its own question, and sends nothing yet", !$("delete-sheet").open && $("ask").open && $("ask-title").textContent.includes("封存 #trip") && !calls.length, $("ask-title").textContent);
@@ -358,8 +369,10 @@ check("they can be picked in the filter", ["archived", "restored", "deleted"].ev
 // ---- the other language ----
 await again("admin", "c-dev"); setLang("en");
 await more("c-dev");
-check("the three in English", $("channel-menu").textContent.includes("Pause") && $("channel-menu").textContent.includes("Archive") && $("channel-menu").textContent.includes("Delete permanently") && !/[\u4e00-\u9fff]/.test($("channel-menu").textContent), $("channel-menu").textContent);
-await pick("delete"); setLang("zh-Hant");
+check("the menu in English", $("channel-menu").textContent.includes("Pause") && $("channel-menu").textContent.includes("Archive") && !/[\u4e00-\u9fff]/.test($("channel-menu").textContent), $("channel-menu").textContent);
+await pick("settings");
+check("and all three in the settings", ["Pause", "Archive", "Delete permanently"].every((x) => $("channel-panel").textContent.includes(x)) && !/[\u4e00-\u9fff]/.test($("channel-options").textContent + $("channel-end").textContent), $("channel-options").textContent + $("channel-end").textContent);
+$("channel-delete").click(); await wait(); setLang("zh-Hant");
 check("the question follows a change of language", $("delete-title").textContent === "永久刪除 #dev？");
 
 // ---- a page that is published before the migration is applied ----
@@ -370,6 +383,24 @@ await pick("settings");
 check("the same in the settings, with no word about the default channel", offered() === "channel-pause" && !$("channel-stays"), offered());
 T.channels = T.channels.filter((c) => c.id !== "c-dev"); await reread();
 check("and #general is where one ends up", title() === "# general", title());
+
+// ---- the settings of one channel after those of another that looks the same ----
+const after = async (change = {}) => { await again("admin", "c-dev", (t) => t.channels.forEach((c) => Object.assign(c, change))); await settings(); $("channel-sheet").close(); await go("c-trip"); await settings(); calls.length = writes.length = 0; };
+const of = (id) => T.channels.find((c) => c.id === id);
+await after();
+for (const [id, no] of [["channel-pause", "ask-no"], ["channel-archive", "ask-no"], ["channel-delete", "delete-no"]]) {
+  $(id).click(); await wait(20); const asked = $(id === "channel-delete" ? "delete-title" : "ask-title").textContent;
+  check(`${id} asks about the channel on the screen, not the one before`, asked.includes("#trip") && !asked.includes("#dev"), asked);
+  $(no).click(); await wait(20);
+}
+$("channel-settings").querySelector(".stepper button:last-of-type").click(); await wait(100);
+check("its number of rounds is changed, not the other's", of("c-trip").hop_limit === 11 && of("c-dev").hop_limit === 10, T.channels.map((c) => c.hop_limit));
+await after({ paused_at: iso(300) });
+$("channel-pause").click(); await wait(100);
+check("it goes on again, the other stays paused", !of("c-trip").paused_at && of("c-dev").paused_at, T.channels.map((c) => c.paused_at));
+await after(); of("c-trip").name = "journey"; await reread(); $("channel-delete").click(); await wait(20);
+check("renamed meanwhile, deleting it asks for the new name", $("delete-title").textContent.includes("#journey"), $("delete-title").textContent);
+$("delete-no").click();
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

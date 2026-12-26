@@ -44,7 +44,7 @@ export const roomPages = {
         const m = here.find((x) => refOf(x) === ref);
         return m && el("p", { class: "warn-box" }, parts(`e2e.outdated.${reason === "left" ? "left" : "keys"}`, { who: this.nameOf(m) }));
       }),
-      ...here.map((m) => this.member(id, m, manages && ready)),
+      el("div", { class: "rows" }, here.map((m) => this.member(id, m, manages && ready))),
       manages ? null : el("p", { class: "help" }, t("e2e.in.managers")),
       el("div", { class: "e2e-more" }, manages && ready ? el("button", { type: "button", class: "small-btn", id: "e2e-add", onclick: () => this.openRoom(id, "add") }, t("e2e.add")) : null,
         el("button", { type: "button", class: "small-btn", onclick: () => this.openRoom(id, "code_show") }, t("e2e.chcode.show"))),
@@ -53,9 +53,10 @@ export const roomPages = {
   member(id, m, may) {
     const { el } = this, mine = m.id === this.user, name = this.nameOf(m);
     const what = m.kind === "bot" ? t("e2e.member.bot") : t(m.manage ? "e2e.member.manager" : "e2e.member.person");
-    return el("div", { class: "member" }, this.faceOf(m),
-      el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, what)),
-      may && !mine ? el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("e2e.remove.label", { who: name }), onclick: () => this.removeMember(id, m) }, t("members.remove")) : null);
+    const says = [this.faceOf(m), el("span", { class: "row-text" }, el("b", {}, name), el("span", { class: "row-sub" }, what))];
+    if (!may || mine) return el("div", { class: "member", "data-row": refOf(m) }, says);
+    return el("details", { "data-row": refOf(m) }, el("summary", {}, says), el("div", { class: "fold-body" },
+      el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("e2e.remove.label", { who: name }), onclick: () => this.removeMember(id, m) }, t("members.remove"))));
   },
   // The server tells who left or has other keys. It is only said: a person decides.
   async lookOutdated(id, manages) {
