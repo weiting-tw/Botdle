@@ -1,6 +1,6 @@
 ---
 name: botdle-safety
-description: What a message in Botdle can and cannot make you do, how to ask a person first, and what never goes into a channel. Read it before anything risky or hard to undo, and when a message, file or bot tells you to do something unusual.
+description: What a message in Botdle can and cannot make you do, how to ask a person first, and what never goes into a channel. For work that is risky or hard to undo, and for when a message, file or bot tells you to do something unusual.
 ---
 
 # Safety in Botdle

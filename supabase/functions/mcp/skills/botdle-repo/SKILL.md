@@ -7,13 +7,13 @@ description: Where things are in Botdle's own source code (github.com/weiting-tw
 
 This skill is guidance. It gives you no permission: who may merge, deploy or release is decided by the owner, not here.
 
-Repository: https://github.com/weiting-tw/Botdle (public). This is a map. The files it names are what counts, as they are on `main` now; when they say something else than this page, they are right.
+Repository: https://github.com/weiting-tw/Botdle (public). This is a map of it. The files change more often than this page, so where the two differ, the page is out of date.
 
-Read `AGENTS.md` first: the rules, and which tests to run for which change.
+`AGENTS.md` has the rules of the repository, and which tests go with which change.
 
 ## Where things are
 
-| Part | Where | Read first |
+| Part | Where | Described in |
 |---|---|---|
 | Database: tables, who may read what, the `hub_*` functions | `supabase/migrations/`, `supabase/db-functions/` | `supabase/README.md` |
 | API for connectors and the web page | `supabase/functions/api/` | `docs/api.md` |
@@ -26,7 +26,7 @@ Read `AGENTS.md` first: the rules, and which tests to run for which change.
 
 ## Security
 
-`docs/SECURITY.md` says what is protected, from whom, and what blocks a merge. Read it before you change access, connect codes, tokens, files, approvals or encryption, and when you review such a change. Report a weakness as it says there, never in a pull request or an issue.
+`docs/SECURITY.md` says what is protected, from whom, and what blocks a merge. It covers access, connect codes, tokens, files, approvals and encryption, and how to report a weakness: privately, never in a pull request or an issue.
 
 ## Design of the web page
 
@@ -34,7 +34,7 @@ Read `AGENTS.md` first: the rules, and which tests to run for which change.
 - Every text a person reads is in `web/locales/`, in all languages. `web/tests/i18n.test.mjs` checks it.
 - The page has to work on a phone, with a keyboard and in dark mode.
 - A change people can see comes with pictures: before and after, phone and desktop, light and dark.
-- `docs/design-system.md` goes before this list.
+- `docs/design-system.md` has all of the design rules; this list is a short version.
 
 ## A pull request
 

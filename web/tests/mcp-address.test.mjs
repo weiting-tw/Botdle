@@ -15,7 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-mcp-address-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const SITES = JSON.parse(read("scripts/sites.json")), URL_ = SITES.mcp.url, OLD = "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp";
-const config = JSON.parse(read("proxy/wrangler.jsonc").replace(/^\/\/.*$/gm, ""));
+const config = JSON.parse(read("proxy/wrangler.jsonc").replace(/(^|\s)\/\/.*$/gm, ""));
 check("the Worker is put at the address in sites.json, and at no other", config.routes.length === 1 && config.routes[0].pattern === new URL(URL_).host && config.routes[0].custom_domain && config.workers_dev === false && config.preview_urls === false, JSON.stringify(config));
 
 // --- what the pages show
@@ -57,7 +57,7 @@ const logged = [];
 for (const k of ["log", "info", "warn", "error", "debug"]) { const was = console[k]; console[k] = (...a) => { if (!/^(PASS|FAIL) /.test(a[0])) logged.push(a.map(String).join(" ")); was.apply(console, a); }; }
 check("the Worker passes calls on to the server at Supabase, and to no other", source.includes(`\nconst SUPABASE = "${new URL(OLD).origin}";\nconst UPSTREAM = \`\${SUPABASE}${new URL(OLD).pathname}\`;\n`) && (source.match(/https?:\/\//g) ?? []).length === 1);
 const { default: worker } = await import(`data:text/javascript,${encodeURIComponent(source.replace(/^const SUPABASE = ".*";$/m, `const SUPABASE = "${behind}";`))}`);
-const ask = (where, init = {}) => worker.fetch(new Request(new URL(where, URL_), { ...(init.body && { method: "POST", duplex: "half" }), ...init }));
+const ask = (where, init = {}, env) => worker.fetch(new Request(new URL(where, URL_), { ...(init.body && { method: "POST", duplex: "half" }), ...init }), env);
 const WITH = { Authorization: "Bearer bdl_x", "Content-Type": "application/json" }, HINT = `Bearer resource_metadata="${new URL(URL_).origin}/.well-known/oauth-protected-resource/mcp"`;
 const untouched = async (f) => { got = null; const r = await f(); return got === null && r; };
 
@@ -76,6 +76,24 @@ r = await ask("/mcp", { body: '{"id":1}', headers: { ...WITH, "Mcp-Session-Id": 
 check("a call goes through with its token, headers and body, and so does the answer", got.method === "POST" && got.url === "/functions/v1/mcp" && got.body === '{"id":1}' && got.headers.authorization === "Bearer bdl_x" && got.headers["mcp-session-id"] === "s0" && got.headers["mcp-protocol-version"] === "2025-06-18"
   && r.status === 200 && (await r.json()).id === 1 && r.headers.get("mcp-session-id") === "s1" && r.headers.get("www-authenticate") === null, JSON.stringify(got));
 check("nothing else of the function can be reached here", await untouched(() => ask("/mcp/internal/webhooks/send", { body: "{}", headers: WITH })).then((x) => x?.status === 404) && await untouched(() => ask("/", { headers: WITH })).then((x) => x?.status === 404));
+
+// The text OpenAI gives to show that the address is ours. It is a variable of the Worker, never in this repository.
+const PROOF = "/.well-known/openai-apps-challenge", proof = `test-${Math.random()}`;
+r = await untouched(() => ask(PROOF, {}, { OPENAI_APPS_CHALLENGE: proof }));
+check("with the variable set, the proof for OpenAI is exactly it, as plain text, and nothing is asked behind it", r && r.status === 200 && /^text\/plain\b/.test(r.headers.get("content-type")) && r.headers.get("cache-control") === "no-store" && await r.text() === proof, r?.status);
+r = await untouched(() => ask(PROOF, { method: "HEAD" }, { OPENAI_APPS_CHALLENGE: proof }));
+check("HEAD finds it too", r && r.status === 200 && await r.text() === "", r?.status);
+const nowhere = await (await ask("/nowhere")).text();
+for (const [what, env] of [["no variables at all", undefined], ["the variable not set", {}], ["an empty one", { OPENAI_APPS_CHALLENGE: "" }], ["one of spaces", { OPENAI_APPS_CHALLENGE: " \n" }]]) {
+  r = await untouched(() => ask(PROOF, {}, env));
+  check(`${what}: 404, as for every address that is not there`, r && r.status === 404 && await r.text() === nowhere, r?.status);
+}
+for (const [where, init, status] of [["/", {}, 404], [`${PROOF}/x`, {}, 404], [PROOF, { method: "POST" }, 404], ["/mcp", {}, 401], ["/.well-known/oauth-protected-resource", {}, 200]]) {
+  r = await untouched(() => ask(where, init, { OPENAI_APPS_CHALLENGE: proof }));
+  check(`${init.method ?? "GET"} ${where} is the same with the variable set`, r && r.status === status && !(await r.text()).includes(proof), r?.status);
+}
+check("the proof is written nowhere here, and a deploy leaves the one that is set", source.split("OPENAI_APPS_CHALLENGE").length === 2 && source.includes("env?.OPENAI_APPS_CHALLENGE;") && !("vars" in config) && config.keep_vars === true
+  && read("docs/domain-move.md").includes(`"compatibility_date":"${config.compatibility_date}","keep_bindings":["plain_text"]}`));
 
 const lie = "203.0.113.9", said = Object.fromEntries(["X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP", "Forwarded"].map((k) => [k, lie]));
 await ask("/mcp", { body: "{}", headers: { ...WITH, ...said } });

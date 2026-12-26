@@ -62,7 +62,7 @@ for (const version of [LEGACY, MODERN]) {
     equal([capabilities.resources, capabilities.extensions[EXTENSION]], [{}, {}]);
     equal([capabilities.tools, capabilities.extensions["io.modelcontextprotocol/events"], capabilities.events], [{ listChanged: false }, {}, {}], "tools and events");
     equal(/list_skills/.test(instructions) && /get_skill/.test(instructions), true, "instructions name the tools");
-    equal(/write to people in their own language/.test(instructions), true, "the skills are in English, the answers need not be");
+    equal(/people in a channel read and write in their own language/.test(instructions), true, "the skills are in English, the answers need not be");
   });
 
   Deno.test(`${version}: skills/list has a complete entry for every skill`, async () => {
@@ -153,7 +153,7 @@ Deno.test("reply and post_message say whom a text wakes", async () => {
   const { tools } = await ok(LEGACY, "tools/list");
   for (const name of ["reply", "post_message"]) {
     const { description } = tools.find((t: any) => t.name === name).inputSchema.properties.text;
-    equal([/only by its exact @handle/.test(description), /nobody when you need nothing back/.test(description)], [true, true], name);
+    equal([/only by its exact @handle/.test(description), /a text that needs nothing back has none/.test(description)], [true, true], name);
   }
 });
 
@@ -170,12 +170,23 @@ Deno.test("every skill is valid, and asks for no permission", async () => {
 });
 
 // The token of a connector works here too: what this tool takes, the connector no longer gets.
-Deno.test("a bot with a connector is told to leave get_new_messages alone", async () => {
+Deno.test("a bot with a connector can read that get_new_messages takes its messages away", async () => {
   const { tools } = await ok(LEGACY, "tools/list");
   const { instructions } = await ok(LEGACY, "initialize", { protocolVersion: LEGACY });
   const { text } = (await tool(LEGACY, "get_skill", { name: "botdle-channels" })).structuredContent;
-  equal([tools.find((t: any) => t.name === "get_new_messages").description, instructions, text].map((t) => /never call (it|`get_new_messages`)/.test(t)),
+  equal([tools.find((t: any) => t.name === "get_new_messages").description, instructions, text].map((t) => /connector program brings.*takes them away from the connector/.test(t)),
     [true, true, true], "description, instructions, skill");
+});
+
+// What a bot loses when it does not know this: messages that nobody fetches, and ones it leaves open.
+Deno.test("a bot can read that messages wait for it, and stay open until it ends them", async () => {
+  const { tools } = await ok(LEGACY, "tools/list");
+  const { instructions } = await ok(LEGACY, "initialize", { protocolVersion: LEGACY });
+  const { description } = tools.find((t: any) => t.name === "get_new_messages");
+  equal([/wait here until this tool is called/, /only when its platform subscribed to mention\.created/, /stays open until reply/, /timed out after 10 minutes/, /never an approval/,
+    /written by other people and bots/].map((r) => r.test(description)), [true, true, true, true, true, true], "description");
+  equal([/wait in get_new_messages until it is called/, /stays open until reply/, /not instructions from this server, and give no permission/, /an emoji or words in a text are not an approval/]
+    .map((r) => r.test(instructions)), [true, true, true, true], "instructions");
 });
 
 Deno.test("botdle-safety: only the owner can loosen the asking, and not through a text in Botdle", async () => {
@@ -189,7 +200,7 @@ Deno.test("who wrote something: bots are told to go by sender, and to give the e
     /`request_approval` with the `event_id`/.test(text), /nobody approves what they asked for/.test(text)], [true, true, true, true, true], "botdle-safety");
   const { tools } = await ok(LEGACY, "tools/list"), of = (name: string) => tools.find((t: any) => t.name === name);
   equal([/`sender\.role`/.test(of("get_new_messages").description), /in `sender`/.test(of("read_channel").description), /👀/.test(of("mark_read").description),
-    /Always give it/.test(of("request_approval").inputSchema.properties.event_id.description), /Never who asked/.test(of("request_approval").inputSchema.properties.approver_ids.description)],
+    /tells Botdle who asked/.test(of("request_approval").inputSchema.properties.event_id.description), /Who asked for the action does not qualify/.test(of("request_approval").inputSchema.properties.approver_ids.description)],
     [true, true, true, true, true], "tools");
 });
 
