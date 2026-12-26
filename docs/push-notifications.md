@@ -28,7 +28,7 @@
 | 2 | 第一版推哪些？ | **直接回覆你的訊息，和等你決定的核准請求。** 核准請求有指名就推給指名的人，沒有就推給工作區擁有者和管理員。@ 人另外做一個 PR |
 | 3 | 通知要不要顯示訊息內容？ | **不要。** 鎖定畫面旁人看得到。核准請求的內容也不放。另外給每個人一個選項：連誰和哪個頻道都不寫，只寫「有新訊息」 |
 | 4 | 登出一台裝置，其他裝置要不要一起登出？ | **已決定：只登出這一台。** 由另一個 PR 修改 |
-| 5 | 要不要加一個「登出所有裝置」按鈕？ | **要。** 只登出這一台之後，手機掉了就沒有辦法從別台把它登出。按下去也會刪掉這個人的全部推播訂閱 |
+| 5 | 要不要加一個「登出所有裝置」按鈕？ | **已決定：要。** 做成「登入中的裝置」：可以登出單獨一台，或其他所有裝置。登出的裝置，推播訂閱要一起刪 |
 
 ## 1. FCM 和標準 Web Push 比
 
@@ -262,7 +262,7 @@ flowchart LR
 private.push_subscriptions (
   id uuid primary key,
   user_id uuid not null references auth.users on delete cascade,
-  session_id uuid not null,        -- 哪一次登入，登出後用來判斷失效
+  session_id uuid not null references auth.sessions on delete cascade, -- 哪一次登入，登出時一起刪
   kind text not null,              -- 現在只有 'webpush'，以後可加 'fcm'、'apns'
   endpoint text not null unique,
   p256dh text not null,
@@ -379,11 +379,12 @@ private.push_deliveries (id, subscription_id, user_id, message_id, state, attemp
 
 **關掉已跳出的通知也不一定成功。** Safari 顯示後 [30 秒內不能關](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/Modules/notifications/Notification.cpp)，也有人回報[關了還留在通知中心](https://bugs.webkit.org/show_bug.cgi?id=321668)。通知不寫訊息內容，所以留下來的影響有限。
 
-**「登出所有裝置」按鈕（待 Weiting 決定，決定 5）：**
+**登出別台裝置（決定 5，已同意）：** 資料庫的部分在 `supabase/migrations/20261226130000_devices.sql`。
 
-- 放在「我的設定」，按下後先確認一次。
-- 先刪掉這個人的全部推播訂閱，再呼叫 `signOut({ scope: "global" })`。同樣要處理失敗。
-- 掉了的手機不會馬上變成登出畫面。它手上的 token 到期前（[預設 1 小時](https://supabase.com/docs/guides/auth/sessions)）仍可能讀得到資料。
+- 不用 `signOut({ scope: "global" })` 或 `"others"`：它們會連 AI 助理的登入一起結束。
+- **推播訂閱的 `session_id` 要用外鍵指到 `auth.sessions (id)`，加上 `on delete cascade`。** 這樣不管從別台登出、在這台按登出，還是刪除帳號，訂閱都會跟著刪，不用另外寫程式。`supabase/tests/devices.sql` 和 `http_devices.py` 已經驗證過這個做法。登出時還要做別的事，就加在 `private.end_sign_ins`。
+- 登記訂閱時，用 `private.signed_in_now()` 取得登入編號。它會擋下已經登出的裝置和 AI 助理。
+- 掉了的手機拿不到新的 token，但手上的 token 到期前（[預設 1 小時](https://supabase.com/docs/guides/auth/sessions)）仍可能讀得到資料。
 
 同一台裝置換人登入時，要刪掉舊訂閱再新增一筆，不能直接改主人。這樣前一個人還沒送出的通知會一起刪掉，不會送到新的人手上。
 
@@ -395,7 +396,7 @@ private.push_deliveries (id, subscription_id, user_id, message_id, state, attemp
 | 1 | 網頁：頻道網址。登出只登出這一台，已由另一個 PR 處理 | 可以把頻道連結存起來 |
 | 2 | 資料庫和 `api`：表、trigger、送出、重試、清理，附測試 | 沒有變化。沒設金鑰就不送 |
 | 3 | 網頁：`sw.js`、設定開關、提示、記錄正在看、登出清理。先只開給 Weiting 實機試 | 可以開啟通知 |
-| 4 | 頻道靜音、「只寫有新訊息」選項、和小喇叭的配合。決定 5 同意的話，加上「登出所有裝置」。再開放給所有人 | 全部的人可用 |
+| 4 | 頻道靜音、「只寫有新訊息」選項、和小喇叭的配合。登出別台裝置（決定 5）已另外做好。再開放給所有人 | 全部的人可用 |
 | 5 | @人：輸入框可選人，資料庫記錄被 @ 的人，並推播 | 可以 @ 人 |
 
 - 1 和 2 可以同時做，也不用等 0。2 的核准請求要等 PR #95 先合併。3 要等 0、1、2，和只登出這一台的那個 PR。
@@ -408,7 +409,7 @@ private.push_deliveries (id, subscription_id, user_id, message_id, state, attemp
 
 現在：
 
-1. 回覆最上面還沒決定的四件事（1、2、3、5）。
+1. 回覆最上面還沒決定的三件事（1、2、3）。
 2. 要換網域的話，買網域並設定 DNS。
 
 PR 2 上線前：

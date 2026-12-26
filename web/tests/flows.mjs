@@ -3,7 +3,7 @@
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
-// phone, bots, rename or password. Leaves its throwaway users in the scratch database.
+// phone, bots, rename, password or devices. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -57,6 +57,8 @@ const BREAKS = {
   "no-steps": ["bots", "app.js", "if (hit) steps.append(", "if (0) steps.append("],
   "failed-hidden": ["bots", "app.js", "const quiet = bots.filter((b) => !b.stuck);", "const quiet = bots;", "all, bots.filter((b) => b.stuck).map((b) => b.line));", "all);"],
   "no-reason": ["bots", "app.js", "why: t(`why.${code}`) }", 'why: "" }'],
+  "out-not-noticed": ["devices", "app.js", "try { await sb.auth.getUser(S.session.access_token); }", "try { await 0; }"],
+  "out-without-reason": ["devices", "app.js", 'if (out && !mailLink', "if (false && !mailLink"],
   "rename-not-live": ["rename", "app.js", "if (row?.name) setWsName(row.name);", ";"],
 };
 
@@ -67,7 +69,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename or password)`);
+if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password or devices)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -159,9 +161,9 @@ const NOISE = /^error: Viewport argument key "interactive-widget" not recognized
 const URLS = "/functions/v1/api/owner/attachments/urls";
 
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
-async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW" }) {
+async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW", userAgent }) {
   const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
-  const context = await browser.newContext({ locale, reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
+  const context = await browser.newContext({ locale, userAgent, reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
   context.setDefaultTimeout(15000);
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
@@ -972,7 +974,7 @@ const heard = (page) => page.evaluate(() => window.heard.map(({ id, name }) => (
 async function picture(b, name) {
   if (!SHOTS) return;
   const from = b.log.length;
-  await b.page.screenshot({ path: join(SHOTS, `${engine}-rename-${name}.png`) }).catch((e) => console.log(`no picture: ${e.message}`));
+  await b.page.screenshot({ path: join(SHOTS, `${engine}-${name}.png`) }).catch((e) => console.log(`no picture: ${e.message}`));
   await b.page.waitForTimeout(300);
   b.log.push(...b.log.splice(from).filter((line) => !/Refused to apply a stylesheet|securitypolicyviolation: style-src/.test(line)));
 }
@@ -1008,7 +1010,7 @@ async function rename(b) {
     await press($("#ws-name"));
     const focused = await until(() => page.evaluate(() => { const n = document.activeElement; return n?.id === "ws-rename" && n.selectionStart === 0 && n.selectionEnd === n.value.length; }), 8000);
     check("rename: the name in the side bar opens the form, focused, with the name selected", focused);
-    await picture(b, "owner-form");
+    await picture(b, "rename-owner-form");
     await page.keyboard.type(name);
     const sent = Date.now();
     await page.keyboard.press("Enter");
@@ -1016,7 +1018,7 @@ async function rename(b) {
     if (seen) console.log(`     the member saw the new name after ${((Date.now() - sent) / 1000).toFixed(1)} s`);
     check("rename: the member's side bar changes by itself", seen && before !== name && await member.page.evaluate(() => window.stayed === true), [before, await member.$("#ws-name").innerText(), [...member.live]]);
     check("rename: and the owner's", await until(async () => await $("#ws-name").innerText() === name));
-    await picture(member, "member");
+    await picture(member, "rename-member");
     const got = await until(async () => (await heard(member.page)).find((w) => w.id === f.ws && w.name === name), 10000);
     check("rename: a member who listens to the whole table hears of it", got, await heard(member.page));
     await new Promise((ok) => setTimeout(ok, 2000));
@@ -1037,6 +1039,63 @@ async function rename(b) {
   }
 }
 
+// One person in three browsers: one signs the others out, one while its page is open and one while it is closed.
+async function devices(b) {
+  const { page, $, press } = b, email = `flows-devices-${run}@example.test`, sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim();
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+  const { uid } = await ready(b, email);
+  const phone = await open({ width: 390, height: 844, touch: true, userAgent: IPHONE }), shut = await open({ width: 1024, height: 768 });
+  for (const other of [phone, shut]) other.signingOut = other.wrongCodes = other.leaving = true; // refused from the moment they are signed out
+  try {
+    for (const other of [phone, shut]) { later(email, 5); await signIn(other, email); }
+    if (SHOTS) {
+      await phone.press(phone.$("#menu")); await phone.press(phone.$("#me")); await phone.press(phone.$("#me-open")); await phone.$("#devices-others").waitFor();
+      for (const mode of ["light", "dark"]) {
+        await phone.page.emulateMedia({ colorScheme: mode });
+        for (const [at, id] of [["top", "me-form"], ["end", "devices"]]) {
+          await phone.page.evaluate(([id, at]) => document.getElementById(id).scrollIntoView({ block: at === "top" ? "start" : "end" }), [id, at]);
+          await picture(phone, `devices-phone-${mode}-${at}`);
+        }
+      }
+      await phone.page.emulateMedia({ colorScheme: "light" });
+      await phone.page.keyboard.press("Escape"); await phone.page.keyboard.press("Escape"); await phone.press(phone.$("#menu-close"));
+    }
+    await phone.$("#body").fill("not sent yet");
+    await shut.page.goto("about:blank");
+    // An assistant that signed in with the same account, as Auth writes it down.
+    sql(`insert into auth.oauth_clients (id, registration_type, redirect_uris, grant_types, client_name, client_type, token_endpoint_auth_method) values (gen_random_uuid(), 'dynamic', 'https://a.example/cb', 'authorization_code', 'Flow Assistant ${run}', 'public', 'none');
+      insert into auth.sessions (id, user_id, created_at, updated_at, oauth_client_id) select gen_random_uuid(), '${uid}', now(), now(), id from auth.oauth_clients where client_name = 'Flow Assistant ${run}';`);
+    const signIns = () => sql(`select count(*) filter (where oauth_client_id is null) || ' ' || count(oauth_client_id) from auth.sessions where user_id = '${uid}'`);
+    await press($("#me")); await $("#devices-others").waitFor();
+    const rows = $("#devices ul").first().locator("li"), iphone = rows.filter({ hasText: "iPhone · Safari" });
+    check("devices: the two others are listed by name, the assistant apart from them", await rows.count() === 2 && await iphone.count() === 1 && (await $("#devices ul").nth(1).innerText()).includes(`Flow Assistant ${run}`) && signsIn(signIns(), 3), await $("#devices").innerText());
+    await picture(b, "devices-list");
+    if (SHOTS) { await page.emulateMedia({ colorScheme: "dark" }); await picture(b, "devices-list-dark"); await page.emulateMedia({ colorScheme: "light" }); }
+    await press(iphone.locator("button")); await $("#ask").waitFor();
+    await picture(b, "devices-asked");
+    await press($("#ask-yes"));
+    check("devices: signed out, it leaves the list", await until(async () => await rows.count() === 1 && await iphone.count() === 0) && signsIn(signIns(), 2), signIns());
+    // Back to the page a minute later: that is when it asks.
+    await phone.page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61000; dispatchEvent(new Event("focus")); });
+    const why = async (x) => await until(async () => await x.$("#login").isVisible() && /已經登出/.test(await x.$("#login-msg").innerText()), 15000);
+    check("devices: the phone, whose page was open, is at the sign-in page and told why", await why(phone), await phone.$("body").innerText());
+    check("devices: what was typed there and not sent is gone, as after any signing out", !await phone.$("#body").inputValue() && !await phone.page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not sent yet")));
+    await picture(phone, "devices-phone-out");
+    await press($("#devices-others")); await press($("#ask-yes"));
+    check("devices: all others out: only this one is left, and the assistant", await until(async () => /只有這台裝置登入/.test(await $("#devices").innerText())) && signsIn(signIns(), 1) && (await $("#devices").innerText()).includes(`Flow Assistant ${run}`), [signIns(), await $("#devices").innerText()]);
+    await shut.page.goto(home);
+    check("devices: one whose page was closed is told why when it opens again", await why(shut), await shut.$("body").innerText());
+    b.leaving = b.signingOut = true;
+    await press($("#signout")); await $("#login").waitFor();
+    await new Promise((ok) => setTimeout(ok, 1000));
+    check("devices: who pressed it here is told no reason", !await $("#login-msg").innerText() && signsIn(signIns(), 0), await $("#login-msg").innerText());
+  } finally { for (const [who, other] of [["phone", phone], ["closed", shut]]) {
+    check(`devices: the ${who} one: nothing else refused, no error in the console, no other host`, !other.log.length && !other.strays.length, [...other.log, ...other.strays].join("\n  "));
+    await other.context.close();
+  } }
+}
+const signsIn = (got, people) => got === `${people} 1`; // and the assistant, always
+
 // ---- a reviewer: an account with a password, an agent that asks for access, and Auth's own answers ----
 async function password(b) {
   const { page, $, press } = b, email = `flows-password-${run}@example.test`, secret = word("pass-");
@@ -1044,7 +1103,11 @@ async function password(b) {
   await signIn(b, email);
   const { token } = await fixtures(page);
   await api(token, "PUT", "/auth/v1/user", { password: secret }); // as the operator gives it one
+  // Signed out behind the conversation's back: from a page that reads nothing, or what is still being read is refused.
+  b.leaving = true;
+  await page.goto(`${home}about/`);
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  b.leaving = false;
   // As an MCP client does it: Auth sends the browser to the consent page with an id.
   const callback = `${home}about/`;
   const client = await api(token, "POST", "/auth/v1/oauth/clients/register", { client_name: "Flows Agent", redirect_uris: [callback], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" });
@@ -1082,6 +1145,7 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
 }
 if (!only || only === "password") await part("password", { width: 1280, height: 800 }, password);
 if (!only || only === "rename") await part("rename", { width: 1280, height: 800 }, rename);
+if (!only || only === "devices") await part("devices", { width: 1280, height: 800 }, devices);
 for (const [width, height] of [[360, 740], [390, 844]]) {
   if (only && (only !== "phone" || width !== 390)) continue;
   await part(`phone ${width}`, { width, height, touch: true, noTick: true }, phone);
