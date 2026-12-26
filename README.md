@@ -701,6 +701,13 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `scripts/compare-summary-models.mjs`, `scripts/summary-samples.json` | Tries models for 「看重點」 on ten sample messages: answers, seconds and cost side by side (needs a Cloudflare key; see `supabase/README.md`) |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
+### The address of a channel
+
+`#c=<channel id>` at the end of the page's address opens that channel, also in
+another workspace you are in. The address follows the open channel, so it can be
+bookmarked or sent to someone who can read the channel; for anyone else it opens
+nothing. Opened before signing in, it waits on that device for up to an hour.
+
 ### Languages
 
 The web page speaks 繁體中文 and English. It follows the device's language
@@ -778,6 +785,7 @@ node account.test.mjs                                          # 41 checks: the 
 node devices.test.mjs                                          # 45 checks: where you are signed in, signing one or all others out, and the AI assistants
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
+node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
 node signout.test.mjs                                     # 55 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
 node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
