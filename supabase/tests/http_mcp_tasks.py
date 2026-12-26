@@ -212,6 +212,15 @@ def main():
     check("the next call posts it, once, and records nothing twice", r.get("posted") is True and r2.get("already_replied") is True
           and replies(broken["message_id"]) == "task_result:here" and len(handed) == 1, (r, r2, handed))
 
+    # Handed in without its message (as when the call broke off between the two), then ended by a person.
+    over = add("ended before the reply", agent_id=one_id)
+    call("POST", f"{API}/v1/tasks/{over['task_id']}/report", {"state": "review", "text": "ready"}, one)
+    post(f"/owner/tasks/{over['task_id']}/decide", {"decision": "done"})
+    r = tool(one, "finish_task", task_id=over["task_id"], text="ready")
+    check("a done task is not handed in again", "task_state" in r.get("error", "") and state(over["task_id"])[0] == "done", r)
+    m = tool(one, "get_new_messages")["messages"]
+    check("... and its message does not come, so nobody does the work twice", m == [] and delivery(over["message_id"], one_id) != "dispatched", m)
+
     # At the same moment as a person changes it. Whoever is first: one reply at most, and what comes new is not answered unread.
     wrong = []
     for i in range(8):
