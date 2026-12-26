@@ -68,6 +68,7 @@ project's migration history.
 | `20261226115000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, `hub_delete_account_cancel`, for `service_role` only. While an account is being deleted it gets nothing new: triggers on the tables refuse it workspaces, memberships, names, codes, bots, 🔒 keys and invite codes (`42501 account_deleting`). `hub_delete_account` waits for what began before; `account_busy` means run it again. `hub_delete_account_cancel` opens the account again while it still exists; what was deleted does not come back. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row, and the last step takes the account's lines out of Auth's own log; a line that is also about someone else stays, without this person's address. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; refusing works without a deploy, and `mcp` and the page say why in their own words once they are deployed |
 | `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 | `20261226130000_devices` | A person sees where their account is signed in and signs other devices out: `my_sign_ins`, `sign_out_device`, `sign_out_other_devices`, called by the signed-in page directly. They answer for the person of the token only, refuse OAuth clients and a device that is itself signed out, and give no IP address; `auth.sessions` stays closed. AI assistants are listed apart and are not among "the others"; one whose bot is connected is stopped with `hub_revoke_connector`, as before. `private.end_sign_ins` is the one place that ends sign-ins, `private.signed_in_now` says which sign-in is asking. Changes no data. Apply it before publishing the web page; no function needs a deploy |
+| `20261226140000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();`, then only for `private.push_people` (see "Notifications"). Apply it before deploying `api` |
 
 ## Functions kept in full
 
@@ -336,6 +337,24 @@ is in this project's Vault. The server can still decrypt.
 A moved file was read back, decrypted, and has the size and SHA-256 of the original.
 The original is not deleted.
 
+## Notifications
+
+Web Push ([docs/push-notifications.md](../docs/push-notifications.md), in Chinese). Off until
+the owner runs this in the SQL editor:
+
+```sql
+select private.push_start();    -- on; the first time the api function makes the key pair
+select private.push_status();   -- wait for "keys": true; also devices, error codes of the last day
+select private.push_stop();     -- off; keeps keys and subscriptions
+```
+
+The private key goes straight into Vault (`botdle_push_private_key`) and is never shown; there
+is nothing to put into the Edge Function secrets. It needs the Vault secret `botdle_api_url`.
+Only people in `private.push_people` are offered notifications until
+`private.push_setup.open_to_all` is true, and only at the address in `private.push_setup.site`.
+A key pair that is there is never replaced: with a new one everyone would have to switch
+notifications on again. `PUSH_TEST_HOST` is for local tests; never set it on a real project.
+
 ## End-to-end encrypted channels
 
 Design: [docs/e2e-encryption.md](../docs/e2e-encryption.md); what is stored:
@@ -578,6 +597,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/files_r2.sql                    # rolled back; keys, rights, what a message may name
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/push.sql                        # rolled back; who is told, when it waits, what is asked again before a send
+python3 supabase/tests/push_race.py                 # two senders, two people on one browser, two key pairs; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_limits.sql              # rolled back
 bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
@@ -661,6 +682,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 python3 supabase/tests/http_message_summaries.py       # main points against a stand-in for Workers AI; needs the same `setup` first
+python3 supabase/tests/http_push.py                    # Web Push against a stand-in push service; needs the same `setup` first, and Node
 deno test --allow-net supabase/functions/api/summary_test.ts   # what Workers AI is sent and which answers are accepted; no stack needed
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 deno test --no-lock --allow-env supabase/functions/mcp/get_attachment_test.ts   # what get_attachment returns for an image, a text file and a PDF; no stack needed
