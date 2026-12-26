@@ -2833,12 +2833,13 @@ const CLOCK = "(?:(?:[01]?\\d|2[0-3]):[0-5]\\d|24:00|(?:0?[1-9]|1[0-2]):[0-5]\\d
 const HOURS = new RegExp(`^${CLOCK}(?: ?[-\u2013\u2014~\uff5e] ?${CLOCK})?$`, "i");
 const isItinerary = (head, rows) => ["\u6642\u9593", "Time"].includes(head?.[0]) && head.length >= 2 && head.length <= 4 && rows.length >= 2 && rows.length <= 20
   && rows.every((r) => r.length <= head.length && r[1] && HOURS.test(r[0]));
-// The emoji a place starts with, and the rest. None when there is nothing after it.
-const EMOJI_FIRST = /^[\p{Emoji_Presentation}\p{Regional_Indicator}]|^(?=[\u{1f000}-\u{1faff}])\p{Extended_Pictographic}|^\p{Extended_Pictographic}.*\ufe0f|\u20e3$/u;
+// The emoji a place starts with, and the rest; also when both are in bold. None when no name comes right after it.
+const EMOJI_FIRST = /^\p{Emoji_Presentation}|^(?=[\u{1f000}-\u{1faff}])\p{Extended_Pictographic}|^\p{Extended_Pictographic}.*\ufe0f|\u20e3$/u;
 function pictured(text) {
-  const [, bold, said] = /^(\*\*)?(.*)$/s.exec(text), first = signs?.segment(said).containing(0)?.segment ?? "", rest = said.slice(first.length);
-  if (first.length > 32 || !EMOJI_FIRST.test(first) || !rest.replace(/<br ?\/?>|\*/gi, "").trim()) return [null, text];
-  return [first, (bold ?? "") + rest];
+  const bold = /^\*\*(?=(?:(?!<br)[^*\n])+\*\*)/i.exec(text)?.[0] ?? "", said = text.slice(bold.length);
+  const first = signs?.segment(said).containing(0)?.segment ?? "", rest = said.slice(first.length);
+  if (first.length > 32 || !EMOJI_FIRST.test(first) || !rest.replaceAll("*", "").trim() || /^\s*<br/i.test(rest) || (bold && /^\s*\*/.test(rest))) return [null, text];
+  return [first, bold + rest];
 }
 // The same table either way, so it is read out and found the same: a timeline is only another look (style.css), and says
 // what it is because some browsers forget that of a table that is laid out differently.
