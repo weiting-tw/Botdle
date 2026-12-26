@@ -2,15 +2,15 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:d2b7446f-99e2-8b9b-ade5-715bd85b03ac",
+  "serialNumber": "urn:uuid:ecef2105-a675-8822-84bd-fe1b57163cdb",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-26T11:34:31.000Z",
+    "timestamp": "2026-12-26T12:54:07.000Z",
     "component": {
       "type": "application",
       "bom-ref": "botdle",
       "name": "Botdle",
-      "version": "91"
+      "version": "92"
     }
   },
   "components": [
@@ -63,10 +63,10 @@
         },
         {
           "type": "library",
-          "bom-ref": "web:pkg:npm/%40supabase/supabase-js@2.49.4",
+          "bom-ref": "web:pkg:npm/%40supabase/supabase-js@2.121.0",
           "group": "@supabase",
           "name": "supabase-js",
-          "version": "2.49.4",
+          "version": "2.121.0",
           "scope": "required",
           "licenses": [
             {
@@ -75,15 +75,15 @@
               }
             }
           ],
-          "purl": "pkg:npm/%40supabase/supabase-js@2.49.4",
+          "purl": "pkg:npm/%40supabase/supabase-js@2.121.0",
           "externalReferences": [
             {
               "type": "distribution",
-              "url": "https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.49.4.tgz",
+              "url": "https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.121.0.tgz",
               "hashes": [
                 {
                   "alg": "SHA-512",
-                  "content": "8d4174b915264bc04ab77eedd35a9a67cf07f7257599b1989ea2deb8558b71d57ec753f87e5d323fd0c6b5a12114f65cc12a26eeed7a1a42c41fd40964ea8e93"
+                  "content": "4afb0eb336701015a4dd4165b7cb9a45caca8cf5672f9eab8f7a9311593b169a01e277897d969ce1c73dc8a4a9bd27986a6b495002f6de791e75c7f38c065abd"
                 }
               ]
             }
@@ -91,10 +91,10 @@
           "components": [
             {
               "type": "library",
-              "bom-ref": "web:pkg:npm/%40supabase/auth-js@2.69.1",
+              "bom-ref": "web:pkg:npm/%40supabase/auth-js@2.121.0",
               "group": "@supabase",
               "name": "auth-js",
-              "version": "2.69.1",
+              "version": "2.121.0",
               "scope": "required",
               "licenses": [
                 {
@@ -103,15 +103,15 @@
                   }
                 }
               ],
-              "purl": "pkg:npm/%40supabase/auth-js@2.69.1",
+              "purl": "pkg:npm/%40supabase/auth-js@2.121.0",
               "externalReferences": [
                 {
                   "type": "distribution",
-                  "url": "https://registry.npmjs.org/@supabase/auth-js/-/auth-js-2.69.1.tgz",
+                  "url": "https://registry.npmjs.org/@supabase/auth-js/-/auth-js-2.121.0.tgz",
                   "hashes": [
                     {
                       "alg": "SHA-512",
-                      "content": "1482edb795a308dce645e7912eae7046cde24a1c269d6801bf11dfa9aa42fd5a258c997e5bc8430321667f5355c37cc7f998d9d3900ac622b155e6f41cd59131"
+                      "content": "3453b03c3ac627ea23b53876300a61dd745a941a70802220dfda303b124bfcc246a7430dd5228efff27c3745d59b2035af373ec6728133f3705bc4577571bc0b"
                     }
                   ]
                 }
@@ -119,16 +119,16 @@
               "properties": [
                 {
                   "name": "botdle:file",
-                  "value": "vendor/supabase-js-2.49.4/supabase.js"
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
                 }
               ]
             },
             {
               "type": "library",
-              "bom-ref": "web:pkg:npm/%40supabase/functions-js@2.4.4",
+              "bom-ref": "web:pkg:npm/%40supabase/functions-js@2.121.0",
               "group": "@supabase",
               "name": "functions-js",
-              "version": "2.4.4",
+              "version": "2.121.0",
               "scope": "required",
               "licenses": [
                 {
@@ -137,15 +137,15 @@
                   }
                 }
               ],
-              "purl": "pkg:npm/%40supabase/functions-js@2.4.4",
+              "purl": "pkg:npm/%40supabase/functions-js@2.121.0",
               "externalReferences": [
                 {
                   "type": "distribution",
-                  "url": "https://registry.npmjs.org/@supabase/functions-js/-/functions-js-2.4.4.tgz",
+                  "url": "https://registry.npmjs.org/@supabase/functions-js/-/functions-js-2.121.0.tgz",
                   "hashes": [
                     {
                       "alg": "SHA-512",
-                      "content": "58bda9eabe005cd1b0a29ee2c2fba5d81bceb6e275610cbc11b39dd1d846d68375abc7a5fc12114850859d600c33fbc92651d62e2e1a776dac29b2abf66be3a0"
+                      "content": "212f186951cb9b50a75a0921738a8a3cbe6ed7f3054f0a56a0bbe2c041dc8b7bc805cbb4938a530274ed1dca0c10df80ce205d57e4caa403f13ab914f41c99c4"
                     }
                   ]
                 }
@@ -153,16 +153,16 @@
               "properties": [
                 {
                   "name": "botdle:file",
-                  "value": "vendor/supabase-js-2.49.4/supabase.js"
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
                 }
               ]
             },
             {
               "type": "library",
-              "bom-ref": "web:pkg:npm/%40supabase/node-fetch@2.6.15",
+              "bom-ref": "web:pkg:npm/%40supabase/phoenix@0.4.5",
               "group": "@supabase",
-              "name": "node-fetch",
-              "version": "2.6.15",
+              "name": "phoenix",
+              "version": "0.4.5",
               "scope": "required",
               "licenses": [
                 {
@@ -171,15 +171,15 @@
                   }
                 }
               ],
-              "purl": "pkg:npm/%40supabase/node-fetch@2.6.15",
+              "purl": "pkg:npm/%40supabase/phoenix@0.4.5",
               "externalReferences": [
                 {
                   "type": "distribution",
-                  "url": "https://registry.npmjs.org/@supabase/node-fetch/-/node-fetch-2.6.15.tgz",
+                  "url": "https://registry.npmjs.org/@supabase/phoenix/-/phoenix-0.4.5.tgz",
                   "hashes": [
                     {
                       "alg": "SHA-512",
-                      "content": "d626d579851a7315988bd8b471fe5e7e297a69d27d591c9904b8af823b3e014a5ec31d45df13e2ee02e0680488d929884313e80848c0b0b03328f80c25580e51"
+                      "content": "6809fd1fda2f572780a4acb5d4e58eaeb386abc0d5ebcc96787e2e77694df5fce7e1a3bc65be462cbf66d69520f672ea21c4fe6437c072c65ed04fe7a9dbf697"
                     }
                   ]
                 }
@@ -187,20 +187,20 @@
               "properties": [
                 {
                   "name": "botdle:note",
-                  "value": "Only its browser entry."
+                  "value": "Supabase's fork of the JavaScript client of Phoenix. realtime-js uses it."
                 },
                 {
                   "name": "botdle:file",
-                  "value": "vendor/supabase-js-2.49.4/supabase.js"
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
                 }
               ]
             },
             {
               "type": "library",
-              "bom-ref": "web:pkg:npm/%40supabase/postgrest-js@1.19.4",
+              "bom-ref": "web:pkg:npm/%40supabase/postgrest-js@2.121.0",
               "group": "@supabase",
               "name": "postgrest-js",
-              "version": "1.19.4",
+              "version": "2.121.0",
               "scope": "required",
               "licenses": [
                 {
@@ -209,15 +209,15 @@
                   }
                 }
               ],
-              "purl": "pkg:npm/%40supabase/postgrest-js@1.19.4",
+              "purl": "pkg:npm/%40supabase/postgrest-js@2.121.0",
               "externalReferences": [
                 {
                   "type": "distribution",
-                  "url": "https://registry.npmjs.org/@supabase/postgrest-js/-/postgrest-js-1.19.4.tgz",
+                  "url": "https://registry.npmjs.org/@supabase/postgrest-js/-/postgrest-js-2.121.0.tgz",
                   "hashes": [
                     {
                       "alg": "SHA-512",
-                      "content": "3b8b282aa2ad6485b7a25aa66d75db2ae814b41c83da33daf242f69b6735a28cc03b5d6e09c1ab4619192f4915c6304bad71c4d26752905b0c8fb8c349fc8da7"
+                      "content": "83bd74556e5315aa218a45f85bff9901d209f0299456071f8165b03d449a3a31c8ca5538b2e438ee66989952b844455f55c7b826cfe3600ba56bf304ceaa97e2"
                     }
                   ]
                 }
@@ -225,16 +225,16 @@
               "properties": [
                 {
                   "name": "botdle:file",
-                  "value": "vendor/supabase-js-2.49.4/supabase.js"
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
                 }
               ]
             },
             {
               "type": "library",
-              "bom-ref": "web:pkg:npm/%40supabase/realtime-js@2.11.2",
+              "bom-ref": "web:pkg:npm/%40supabase/realtime-js@2.121.0",
               "group": "@supabase",
               "name": "realtime-js",
-              "version": "2.11.2",
+              "version": "2.121.0",
               "scope": "required",
               "licenses": [
                 {
@@ -243,15 +243,15 @@
                   }
                 }
               ],
-              "purl": "pkg:npm/%40supabase/realtime-js@2.11.2",
+              "purl": "pkg:npm/%40supabase/realtime-js@2.121.0",
               "externalReferences": [
                 {
                   "type": "distribution",
-                  "url": "https://registry.npmjs.org/@supabase/realtime-js/-/realtime-js-2.11.2.tgz",
+                  "url": "https://registry.npmjs.org/@supabase/realtime-js/-/realtime-js-2.121.0.tgz",
                   "hashes": [
                     {
                       "alg": "SHA-512",
-                      "content": "bbf5deb8bd98d101215d2a083d967047ac0c5e007e4506c9cc6f5512b037560855b7bb917d256c8dea9dee6e46857dc947a74cfd64662db551f144690d61b8fb"
+                      "content": "824d408a2975eb10b2b1befc124eff8e11d08291e68c416ed07723be8c79af80313f63a671e6089f8071c223ab7b43018e5a62bbe03ccb014f4a5e2d785839f0"
                     }
                   ]
                 }
@@ -259,31 +259,66 @@
               "properties": [
                 {
                   "name": "botdle:file",
-                  "value": "vendor/supabase-js-2.49.4/supabase.js"
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
                 }
               ]
             },
             {
               "type": "library",
-              "bom-ref": "web:pkg:npm/%40supabase/storage-js@2.7.1",
+              "bom-ref": "web:pkg:npm/%40supabase/storage-js@2.121.0",
               "group": "@supabase",
               "name": "storage-js",
-              "version": "2.7.1",
+              "version": "2.121.0",
               "scope": "required",
               "licenses": [
                 {
-                  "expression": "MIT AND Apache-2.0"
+                  "license": {
+                    "id": "MIT"
+                  }
                 }
               ],
-              "purl": "pkg:npm/%40supabase/storage-js@2.7.1",
+              "purl": "pkg:npm/%40supabase/storage-js@2.121.0",
               "externalReferences": [
                 {
                   "type": "distribution",
-                  "url": "https://registry.npmjs.org/@supabase/storage-js/-/storage-js-2.7.1.tgz",
+                  "url": "https://registry.npmjs.org/@supabase/storage-js/-/storage-js-2.121.0.tgz",
                   "hashes": [
                     {
                       "alg": "SHA-512",
-                      "content": "6ac6077320d1d5f2aaacca72b404b5ce3c847efc6e388a750885d7ee38b89471dc24aab293eb0b97f571826e2c37abbccefb94b5a7bd7b8903c503f6aabc1604"
+                      "content": "b4c93076585acd5b0f96fbed154988f57a9ad27c4081a20219dd04bee7e9ca034f65d53d24854de132fd540e59980066ae9392ec6ecb6765def5bd1e813d269f"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/iceberg-js@0.8.1",
+              "name": "iceberg-js",
+              "version": "0.8.1",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/iceberg-js@0.8.1",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/iceberg-js/-/iceberg-js-0.8.1.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "d5d8554195e17078deefbf7c21533ec68a3fd597557f338c21cf3fae05528a344adfc103a8e2681ae95af4dffc648e510fc413c4d42d2bf1a8ce9afea94a9144"
                     }
                   ]
                 }
@@ -291,11 +326,48 @@
               "properties": [
                 {
                   "name": "botdle:note",
-                  "value": "Its package.json says MIT, and the license file in the package is Apache-2.0."
+                  "value": "storage-js uses it."
                 },
                 {
                   "name": "botdle:file",
-                  "value": "vendor/supabase-js-2.49.4/supabase.js"
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/tslib@2.8.1",
+              "name": "tslib",
+              "version": "2.8.1",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "0BSD"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/tslib@2.8.1",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "a0916ef781d06fe29576e49440bef09e99aa9df98bb0e03f9c087a6fa107d30084a0ad3f98f79753a737c0a0d5f373243ae1cf447b525ca294f7d2016b34bfdb"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Only `__rest` and `__awaiter`. auth-js and functions-js import them."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
                 }
               ]
             }
@@ -303,15 +375,15 @@
           "properties": [
             {
               "name": "botdle:file",
-              "value": "vendor/supabase-js-2.49.4/supabase.js"
+              "value": "vendor/supabase-js-2.121.0/supabase.js"
             },
             {
               "name": "botdle:file",
-              "value": "vendor/supabase-js-2.49.4/LICENSE"
+              "value": "vendor/supabase-js-2.121.0/LICENSE"
             },
             {
               "name": "botdle:file",
-              "value": "vendor/supabase-js-2.49.4/LICENSES-bundled.txt"
+              "value": "vendor/supabase-js-2.121.0/LICENSES-bundled.txt"
             }
           ]
         },
@@ -2480,7 +2552,7 @@
       "ref": "web",
       "dependsOn": [
         "web:pkg:npm/hpke@1.1.10",
-        "web:pkg:npm/%40supabase/supabase-js@2.49.4",
+        "web:pkg:npm/%40supabase/supabase-js@2.121.0",
         "web:pkg:npm/pdfjs-dist@5.4.530"
       ]
     },
@@ -2489,31 +2561,39 @@
       "dependsOn": []
     },
     {
-      "ref": "web:pkg:npm/%40supabase/supabase-js@2.49.4",
+      "ref": "web:pkg:npm/%40supabase/supabase-js@2.121.0",
       "dependsOn": []
     },
     {
-      "ref": "web:pkg:npm/%40supabase/auth-js@2.69.1",
+      "ref": "web:pkg:npm/%40supabase/auth-js@2.121.0",
       "dependsOn": []
     },
     {
-      "ref": "web:pkg:npm/%40supabase/functions-js@2.4.4",
+      "ref": "web:pkg:npm/%40supabase/functions-js@2.121.0",
       "dependsOn": []
     },
     {
-      "ref": "web:pkg:npm/%40supabase/node-fetch@2.6.15",
+      "ref": "web:pkg:npm/%40supabase/phoenix@0.4.5",
       "dependsOn": []
     },
     {
-      "ref": "web:pkg:npm/%40supabase/postgrest-js@1.19.4",
+      "ref": "web:pkg:npm/%40supabase/postgrest-js@2.121.0",
       "dependsOn": []
     },
     {
-      "ref": "web:pkg:npm/%40supabase/realtime-js@2.11.2",
+      "ref": "web:pkg:npm/%40supabase/realtime-js@2.121.0",
       "dependsOn": []
     },
     {
-      "ref": "web:pkg:npm/%40supabase/storage-js@2.7.1",
+      "ref": "web:pkg:npm/%40supabase/storage-js@2.121.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/iceberg-js@0.8.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/tslib@2.8.1",
       "dependsOn": []
     },
     {
