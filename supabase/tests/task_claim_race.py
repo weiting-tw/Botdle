@@ -547,6 +547,34 @@ def main():
                   waited and "ERROR" not in r1 + r2 and now["state"] == "doing" and now["agent_id"] == bot[1 if what == "given anew" else 0], (waited, r1, r2, now, kinds(many[-1])))
         first.run("set role service_role")
 
+        # Two of the bots, in the order in which a message to both locks their connectors.
+        low, high = sorted((0, 1), key=lambda i: bot[i])
+
+        def reply(i, to):
+            """Bot i answers something it was asked, and asks bot `to`."""
+            say(f"@b{i} hello")
+            event = admin.run(f"select max(id) from public.delivery_events where agent_id = '{bot[i]}'")
+            return f"select public.hub_send_message('{token[i]}', null, '@b{to} over to you', null, {event}, 'text')->>'duplicate'"
+
+        def to_both(kind):
+            return ("with x as (insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) values "
+                    f"('{ws}', '{ch}', 'human', '{owner}', '{kind}', '@b{low} @b{high} go') returning id) select 'false' from x")
+
+        for name, one, two in (("a bot answers and asks another, while a person asks both", reply(low, high), to_both("text")),
+                               ("... and gives a task to both", reply(low, high), to_both("task_request")),
+                               ("... the other way round", reply(high, low), to_both("text")),
+                               ("two bots answer and ask each other", reply(low, high), reply(high, low))):
+            # Both come for the connector of `high`, one after the other, and go on when it is free.
+            admin.run("begin")
+            admin.run(f"select 1 from public.connectors where agent_id = '{bot[high]}' for no key update")
+            first.send(one)
+            waited = waiting(first)
+            second.send(two)
+            waited = waiting(second) and waited
+            admin.run("commit")
+            r1, r2 = first.answer(), second.answer()
+            check(f"{name}: no deadlock", waited and (r1, r2) == ("false", "false"), (waited, r1, r2))
+
         # 7. What the api answers with a 4xx is fine; a deadlock (40P01) or a broken check is not.
         tasks = [new() for _ in range(4)]
         unknown, counts, lock = [], {}, threading.Lock()
