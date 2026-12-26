@@ -1134,8 +1134,10 @@ async function password(b) {
     check(`password: ${who === email ? "a wrong one" : "an address without an account"}: refused, in the same words`, await until(async () => await $("#password-msg").innerText() === "Email 或密碼不對。"), await $("#password-msg").innerText());
   }
   check("password: no account was made", people() === had);
+  b.leaving = true; // signed in, the app goes on to the consent page while it is still reading
   await enterPassword(email, secret);
   await $("#approve").waitFor();
+  b.leaving = false;
   check("password: signed in, and back on the consent page for the same request", page.url() === `${home}oauth/consent/?authorization_id=${id}`, page.url());
   check("password: it names the agent", (await $("#title").innerText()).includes("Flows Agent"), await $("#title").innerText());
   await press($("#approve"));
