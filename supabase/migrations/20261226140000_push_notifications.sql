@@ -43,9 +43,10 @@ create table private.push_people (
 create table private.push_subscriptions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
-  -- Which sign-in made it. No foreign key: a sign-out must not wait for us, and the row is
-  -- looked at before each send.
-  session_id uuid not null,
+  -- Which sign-in made it. It goes with that sign-in, however that ends: signed out here, from
+  -- another device, or with the account. One that ran out keeps its row in Auth: that is looked
+  -- at before each send.
+  session_id uuid not null references auth.sessions (id) on delete cascade,
   kind text not null default 'webpush' check (kind = 'webpush'),
   endpoint text not null unique check (char_length(endpoint) <= 2048),
   p256dh text not null,
@@ -57,6 +58,7 @@ create table private.push_subscriptions (
   last_ok_at timestamptz
 );
 create index push_subscriptions_user_idx on private.push_subscriptions (user_id);
+create index push_subscriptions_session_idx on private.push_subscriptions (session_id);
 
 create table private.push_mutes (
   user_id uuid not null references auth.users (id) on delete cascade,
@@ -71,9 +73,9 @@ create table private.push_settings (
   hide_names boolean not null default false
 );
 
--- The channel a sign-in is looking at. Gone after an hour.
+-- The channel a sign-in is looking at. Gone after an hour, or with the sign-in.
 create table private.push_presence (
-  session_id uuid primary key,
+  session_id uuid primary key references auth.sessions (id) on delete cascade,
   user_id uuid not null references auth.users (id) on delete cascade,
   channel_id uuid not null,
   seen_at timestamptz not null

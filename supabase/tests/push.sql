@@ -1,4 +1,4 @@
--- Checks for 20261226130000_push_notifications.sql: who is told of what, when it waits, what
+-- Checks for 20261226140000_push_notifications.sql: who is told of what, when it waits, what
 -- is asked again before a send, and that nothing leaves while it is off. Run as the database
 -- owner on a scratch database with every migration applied; everything is rolled back, so no
 -- call to the api function goes out. Two senders at once: push_race.py.
@@ -449,13 +449,14 @@ begin
   perform pg_temp.subscribes('ann', 'phone');
   m := pg_temp.says('codex', mine);
   delete from auth.sessions where id = la;
+  perform pg_temp.want('signed out: the subscription and what waits go at once', pg_temp.num(format('private.push_subscriptions where user_id = %L', a)) || pg_temp.num(format('private.push_deliveries where user_id = %L and message_id = %L', a, m)), '00');
   perform pg_temp.want('signed out: not sent, subscription gone', pg_temp.takes() || pg_temp.num(format('private.push_subscriptions where user_id = %L', a)), '0');
   insert into auth.sessions (id, user_id, created_at, updated_at) values (la, a, now(), now());
   perform pg_temp.subscribes('ann', 'phone');
-  delete from auth.sessions where id = la;
+  update auth.sessions set not_after = now() - interval '1 second' where id = la;
   perform private.push_tick();
-  perform pg_temp.want('signed out: the every-minute job removes it too', (select count(*)::text from private.push_subscriptions where user_id = a), '0');
-  insert into auth.sessions (id, user_id, created_at, updated_at) values (la, a, now(), now());
+  perform pg_temp.want('a sign-in past its time: the every-minute job removes it too', (select count(*)::text from private.push_subscriptions where user_id = a), '0');
+  update auth.sessions set not_after = null where id = la;
   perform pg_temp.subscribes('ann', 'phone');
   perform pg_temp.clear();
 end;
