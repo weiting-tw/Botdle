@@ -1326,6 +1326,7 @@ export default {
     "err.toolong": "The text is too long. Make it shorter and try again",
     "err.denied": "You don't have permission to do this",
     "err.server": "The server has a problem right now. Try again in a moment",
+    "err.files": "Files can't be sent right now. Tell whoever runs this Botdle",
     "err.unknown": "Something went wrong. Try again",
 
     // ---- letting an MCP agent in (oauth/consent/) ----

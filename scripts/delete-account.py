@@ -103,6 +103,10 @@ def delete(a, o):
             return 1
         call("DELETE", "/auth/v1/admin/users/" + uid)
     done = rpc("hub_delete_account_done", p_user_id=uid)
+    if waiting := done.get("files_waiting", 0):
+        print(f"Not finished: {waiting} files in R2 are left for the hourly clean-up. Run this in a few hours, it says when they are gone:\n"
+              f"  python3 scripts/delete-account.py {uid} --delete")
+        return 0
     print(f"Done. Write this down outside the database's backups: {uid} {done['done_at']}")
     return 0
 

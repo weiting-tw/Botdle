@@ -98,7 +98,7 @@ const TEXT_EXT = new Set(("txt md markdown csv tsv log json jsonl xml yaml yml t
 const BLOCKED_EXT = new Set(("exe msi msp msix appx com scr pif cpl hta lnk vbs vbe jse wsf wsh apk apks xapk aab ipa "
   + "dmg pkg deb rpm appimage jar").split(" "));
 const TEXT_PREVIEW = 512 * 1024; // bytes of a text file shown
-const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`;
+const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`, HUB_FILES = `${HUB_API}/files/`;
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -171,6 +171,7 @@ const ERRORS = [
   [/^plan_choice/, "err.planchoice"],
   [/^plan_icon/, "err.planicon"],
   [/^icon_/, "err.icon"],
+  [/^files_(key|off)/, "err.files"],
   [/^invite_required/, "invite.needed"],
   [/^invite_rate_limited/, "err.invite.wait"],
   [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
@@ -511,13 +512,20 @@ function ownIcon(handle) {
   if (!((S.icons.get(path)?.until ?? 0) > Date.now())) loadIcon(path);
   return S.icons.get(path).url ?? null;
 }
+// "r2/" before the path: the hub gives the link, if this person may see the picture.
+async function linkedIcon(path) {
+  const url = signedUrl({ url: (await hub("/owner/icons/urls", { paths: [path] })).urls[path] });
+  const r = url && await fetch(url);
+  if (!r?.ok) throw new Error(`no picture: ${r?.status ?? "no link"}`);
+  return r.blob();
+}
 async function loadIcon(path) {
   S.icons.set(path, { until: Infinity }); // on its way; the built-in face stands in
   const key = `/bot-icons/${path}`;
   let store, blob;
   try { store = await globalThis.caches?.open(ICON_STORE); blob = await (await store?.match(key))?.blob(); } catch { /* storage may be blocked */ }
   if (!blob) {
-    try { blob = must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
+    try { blob = path.startsWith("r2/") ? await linkedIcon(path.slice(3)) : must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
     if (blob) store?.put(key, new Response(blob, { headers: { "Content-Type": blob.type } })).catch(() => { /* it is full: downloaded again next time */ });
   }
   S.icons.set(path, blob ? { url: URL.createObjectURL(blob), until: Infinity } : { until: Date.now() + 300000 });
@@ -2874,10 +2882,10 @@ globalThis.ImageDecoder?.isTypeSupported?.("image/heic").then((ok) => { noHeic =
 // A video whose picture can't be decoded still "plays", as sound on black.
 const noPicture = (v) => v.videoWidth === 0;
 const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
-// Storage answers this address with Content-Disposition: attachment, so the
+// Storage and the hub answer this address with Content-Disposition: attachment, so the
 // browser saves the file instead of opening it.
 const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
-const signedUrl = (u) => u?.url?.startsWith(SIGNED_PREFIX) ? u.url : null;
+const signedUrl = (u) => [SIGNED_PREFIX, HUB_FILES].some((x) => u?.url?.startsWith(x)) ? u.url : null;
 
 // One attachment: an image (opens in the viewer), a video or audio player, a card
 // with preview and download, or a name chip while its link is on the way. A picture or
@@ -4296,6 +4304,12 @@ function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
   queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
 }
+// A slot without a token is for the hub, which encrypts the file.
+async function uploadToHub(slot, f) {
+  const r = await fetch(slot.upload_url, { method: slot.method, headers: slot.headers, body: f });
+  if (r.ok) return {};
+  throw new Error((await r.json().catch(() => null))?.message ?? `upload did not finish: ${r.status}`);
+}
 async function carry(out) {
   if (!waits(out)) return;
   try {
@@ -4309,7 +4323,8 @@ async function carry(out) {
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
-      const { error } = await within(uploadTime(f), sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }));
+      const { error } = await within(uploadTime(f), slot.token
+        ? sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }) : uploadToHub(slot, f));
       if (error) throw error;
       if (!waits(out)) return;
       out.uploaded.push(slot.attachment);

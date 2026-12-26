@@ -66,6 +66,7 @@ project's migration history.
 | `20261226100000_paused_channel_bots` | No new bot comes into a paused channel, whichever way it is added: a trigger on `channel_members` refuses it with `channel_paused` (409). Bots already in it stay, and people are added as before. An MCP agent that signs in while #general is paused starts in no channel. `hub_bot_channels` says which channels are paused. Apply it before deploying the `mcp` function, whose `list_channels` passes that on |
 | `20261226110000_message_summaries` | The main point of a long message (「看重點」): `hub_summary_open` and `hub_summary_save` decide who may have one, count them per person and workspace, and keep one per message and language, encrypted as the message is, until its text changes or it is deleted. Turns nothing on: that takes a key for the AI service, see "Main points of long messages". Apply it before deploying the `api` function and publishing the web page |
 | `20261226115000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, `hub_delete_account_cancel`, for `service_role` only. While an account is being deleted it gets nothing new: triggers on the tables refuse it workspaces, memberships, names, codes, bots, 🔒 keys and invite codes (`42501 account_deleting`). `hub_delete_account` waits for what began before; `account_busy` means run it again. `hub_delete_account_cancel` opens the account again while it still exists; what was deleted does not come back. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row, and the last step takes the account's lines out of Auth's own log; a line that is also about someone else stays, without this person's address. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; refusing works without a deploy, and `mcp` and the page say why in their own words once they are deployed |
+| `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 
 ## Functions kept in full
 
@@ -230,9 +231,11 @@ keys (the keys themselves are in Vault).
   it away or deletes the bot. The `api` function reads each file before storing
   it (`functions/api/icon.ts`): WebP or PNG by content, the right size, and
   without anything but the picture. The original's name is never sent. The files
-  are not encrypted by Botdle (Supabase encrypts its disks), and the database
+  are not encrypted by Botdle (Supabase encrypts its disks) unless they are in R2, and the database
   holds only the path. Replaced files are deleted at once; what that misses is
   deleted by `botdle-attachment-sweep` after an hour.
+- **Files in R2** (off by default, see "Files in R2") follow the same rules. Links lead
+  to the `api` function, which checks its own signature on them and decrypts.
 - Helper functions live in the `private` schema (not exposed by the Data API),
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
@@ -254,7 +257,7 @@ Still in the clear: who wrote when and in which channel, @mentions, names and
 topics of channels, names of bots, e-mail addresses (`auth.users`), names of
 attached files, emoji put on messages and by whom, channel briefs (also in `audit_log`), bots' duties, and who
 asked for and gave which approval (not what for, nor why). The files themselves
-are in Storage, not in a database dump. What a failed bot printed is no longer
+are in Storage, not in a database dump, and have an encryption of their own (next section). What a failed bot printed is no longer
 kept while encryption is on (`detail.message`, `last_error`); the bot's own
 computer logs it.
 
@@ -311,6 +314,26 @@ in the connectors, with a way to recover them; @mentions sent by the client;
 search on the device; and a decision about MCP bots and webhooks, which get
 their text from the server. Messages from before stay readable to the server
 unless a client encrypts them again.
+
+## Files in R2
+
+Off until a file key is in use. From then on the `api` and `mcp` functions encrypt
+every new file and put it in a private Cloudflare R2 bucket; files from before stay
+readable in Supabase Storage until they are moved. The design, the costs and the
+owner's steps are in [docs/files-r2.md](../docs/files-r2.md) (繁體中文).
+
+It is there for a stolen bucket: whoever has only R2 has only ciphertext, as the key
+is in this project's Vault. The server can still decrypt.
+
+| | |
+|---|---|
+| Secrets of the functions | `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+| Keys | `select * from private.file_key_new();`, save the copy from Vault, `select private.file_key_use('<key_id>');`. Also `file_key_status`, `file_key_stop`, `file_key_relink`, `file_key_drop`, as for messages |
+| Move files | `select private.files_move('r2');`, or `'supabase'` for the way back, `null` to stop; `select * from private.files_report();` |
+| A key or setting is missing | new files are refused (`files_key`, `files_off`), never stored in the clear |
+
+A moved file was read back, decrypted, and has the size and SHA-256 of the original.
+The original is not deleted.
 
 ## End-to-end encrypted channels
 
@@ -552,6 +575,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/t
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/files_r2.sql                    # rolled back; keys, rights, what a message may name
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_limits.sql              # rolled back
 bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
@@ -623,6 +647,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_files_r2.py            # encrypted files in R2, with MinIO in its place; needs Docker and Node, PSQL through the database container
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_plan_limits.py         # limits and invite codes over HTTP; switches both on while it runs, so run it alone; set PSQL to change the connection
@@ -639,6 +665,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
+deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
 ```
 
 `tests/routine_wake.sql` is rolled back too, and nothing it does is sent, so it

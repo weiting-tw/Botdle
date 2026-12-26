@@ -1326,6 +1326,7 @@ export default {
     "err.toolong": "內容太長了，縮短後再試一次",
     "err.denied": "你沒有權限做這件事",
     "err.server": "伺服器現在有問題，等一下再試",
+    "err.files": "現在不能傳檔案，請通知管理這個 Botdle 的人",
     "err.unknown": "發生錯誤，請再試一次",
 
     // ---- letting an MCP agent in (oauth/consent/) ----
