@@ -2862,7 +2862,10 @@ document.addEventListener("copy", (e) => {
   const chosen = getSelection(), drawn = inField(e.target) || !chosen.rangeCount ? [] : [...document.querySelectorAll(".itinerary")].filter((n) => chosen.containsNode(n, true));
   if (!drawn.length) return;
   for (const n of drawn) n.classList.remove("itinerary");
-  const box = el("div", {}, chosen.getRangeAt(0).cloneContents()), text = String(chosen);
+  const range = chosen.getRangeAt(0), text = String(chosen);
+  let part = range.cloneContents(), at = range.commonAncestorContainer;
+  for (; at.matches?.("table, thead, tbody, tr"); at = at.parentNode) { const around = at.cloneNode(false); around.append(part); part = around; } // rows alone are no table
+  const box = el("div", {}, part);
   for (const n of drawn) n.classList.add("itinerary");
   e.clipboardData.setData("text/plain", text); e.clipboardData.setData("text/html", box.innerHTML);
   e.preventDefault();
