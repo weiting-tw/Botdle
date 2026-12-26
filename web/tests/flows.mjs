@@ -118,7 +118,7 @@ function startBot(code, script) {
   if (script) writeFileSync(join(dir, "reply.py"), script(dir));
   const how = script ? ["--command", `python3 "${join(dir, "reply.py")}"`] : ["--echo"];
   const child = spawn("python3", ["-u", fileURLToPath(new URL("../../connector/botdle.py", import.meta.url)), "connect", code, "--hub", `${stack}/functions/v1/api`, ...how, "--interval", "2"], {
-    env: { ...process.env, BOTDLE_CONFIG_DIR: join(dir, "config"), BOTDLE_STATE_DIR: join(dir, "state"), PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring" },
+    env: { ...process.env, LC_ALL: "zh_TW.UTF-8", BOTDLE_CONFIG_DIR: join(dir, "config"), BOTDLE_STATE_DIR: join(dir, "state"), PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring" },
   });
   const bot = { child, dir, said: "" };
   for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { bot.said = (bot.said + d).slice(-2000); });

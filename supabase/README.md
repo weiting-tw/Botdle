@@ -62,6 +62,7 @@ project's migration history.
 | `20261225205000_workspace_rename` | `hub_rename_workspace`: only a workspace's owner renames it, each change in `audit_log` (`workspace.renamed`). The direct UPDATE policy and grant, which let admins do it without a trace, are gone. `workspaces` in the Realtime publication. Apply it before deploying the `api` function and the web page; a page from before can no longer rename, and says so |
 | `20261225210000_workspace_default_name` | A new workspace is named after its maker, in the language of their page (`hub_own_workspace` and `hub_bootstrap` take `p_lang`), not `My Botdle`. Existing ones keep their names. Apply it before deploying the `api` function, which sends `p_lang`; the one from before keeps working |
 | `20261225220000_wake_block` | `private.wake_block`: may this message wake this bot, or the reason why not. The one place for these rules, asked by `private.messages_dispatch` and `hub_reassign_task`, which had a copy each; what they decide, log and say is the same. Replaces functions only |
+| `20261226020000_echo_language` | The built-in @echo answers in the language of the message: Chinese when it has Chinese characters, otherwise English. A new one is called `Echo Bot`; existing ones keep their name. Edits `private.hosted_echo_run` and `private.hosted_echo_add`. Needs no deploy; can go before or after the web page |
 
 ## Functions kept in full
 
@@ -540,6 +541,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/w
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/wake_block.sql                  # rolled back; every combination of the rules that keep a message from a bot, for a new message and a reassigned task
 python3 supabase/tests/wake_block_race.py          # a bot or the budget changes while a message is on its way; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/echo_language.sql               # rolled back; the language of the built-in bot's answers
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
 tests/e2e/.venv/bin/python tests/e2e/database.py    # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection. tests/e2e/run.sh makes .venv

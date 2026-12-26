@@ -4,7 +4,7 @@
 (() => {
   const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } }; // storage may be blocked
   // As i18n.js picks it; web/tests/loading.test.mjs compares the two.
-  const LANGS = { "zh-Hant": /^zh\b/i, en: /^en\b/i };
+  const LANGS = { "zh-Hant": /^(zh|yue|cmn)\b/i, en: /^en\b/i };
   const known = (code) => code && Object.hasOwn(LANGS, code) ? code : "";
   const device = () => { for (const tag of navigator.languages ?? [navigator.language]) for (const code in LANGS) if (LANGS[code].test(tag ?? "")) return code; return "en"; };
   const lang = document.documentElement.lang = known(new URLSearchParams(location.search).get("lang")) || known(kept("botdle.lang")) || device();

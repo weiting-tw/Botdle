@@ -698,8 +698,13 @@ once. Messages in channels are never translated.
 - `web/tests/i18n.test.mjs` fails when a key is missing in a language or when text is written
   outside the language files.
 
-`install.sh`, `connector/` and the built-in echo bot still answer in Chinese
-only; `llms.txt` and hub errors are in English.
+`install.sh`, the connector and the Mac's Hermes service speak 繁體中文 on a
+Chinese computer (`LC_ALL`, `LC_MESSAGES` or `LANG`; on a Mac without one, its
+list of languages, on Windows the language of the system) and English on any
+other. In the code both texts stand side
+by side, and `connector/tests/test_language.py` fails when one is missing.
+The built-in echo bot answers in the language of the message. `llms.txt` and
+hub errors are in English; the page has its own words for the errors.
 
 See `supabase/README.md` for the data model and access rules, and
 `docs/api.md` for the connector contract.
@@ -720,6 +725,7 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
+python3 connector/tests/test_language.py                  # 475 checks, offline (Chinese or English, everything said)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
