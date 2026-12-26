@@ -13,6 +13,7 @@ declare
   new_hop smallint := 1;
   dup boolean := false;
   att jsonb := coalesce(p_attachments, '[]'::jsonb);
+  people jsonb := '{}';
 begin
   if jsonb_typeof(att) <> 'array' then
     raise exception 'attachments must be a list' using errcode = '22023';
@@ -110,7 +111,22 @@ begin
     update public.connectors set self_status = 'idle' where id = c.id;
   end if;
 
+  -- Whom the message called, when it was to call someone. For a repeated call: whom the first one did.
+  if p_body ~ private.person_token(true) then
+    people := jsonb_build_object(
+      'people', (select coalesce(jsonb_agg(jsonb_build_object(
+                   'user_id', x.id, 'display_name', private.hub_sender(msg.workspace_id, 'human', x.id, null, null)->>'display_name',
+                   'notified', not x.quiet) order by x.n), '[]')
+                   from (select (e->>'id')::uuid as id, bool_or(e ? 'quiet') as quiet, min(n) as n
+                           from jsonb_array_elements(msg.mentioned_people) with ordinality y (e, n) group by 1) x),
+      'people_not_called', (select coalesce(jsonb_agg(x.token order by x.n), '[]')
+                   from (select m[1] as token, min(n) as n
+                           from regexp_matches(p_body, private.person_token(true), 'g') with ordinality y (m, n) group by 1) x
+                  where not msg.mentioned_people @> jsonb_build_array(jsonb_build_object('id',
+                          case when lower(x.token) = 'owner' then private.bot_owner(c.agent_id) else x.token::uuid end))));
+  end if;
+
   return jsonb_build_object('message_id', msg.id, 'channel_id', msg.channel_id,
-                            'hop', msg.hop, 'duplicate', dup, 'attachments', msg.attachments);
+                            'hop', msg.hop, 'duplicate', dup, 'attachments', msg.attachments) || people;
 end;
 $function$;
