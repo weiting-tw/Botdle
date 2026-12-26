@@ -67,6 +67,7 @@ project's migration history.
 | `20261226110000_message_summaries` | The main point of a long message (「看重點」): `hub_summary_open` and `hub_summary_save` decide who may have one, count them per person and workspace, and keep one per message and language, encrypted as the message is, until its text changes or it is deleted. Turns nothing on: that takes a key for the AI service, see "Main points of long messages". Apply it before deploying the `api` function and publishing the web page |
 | `20261226115000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, `hub_delete_account_cancel`, for `service_role` only. While an account is being deleted it gets nothing new: triggers on the tables refuse it workspaces, memberships, names, codes, bots, 🔒 keys and invite codes (`42501 account_deleting`). `hub_delete_account` waits for what began before; `account_busy` means run it again. `hub_delete_account_cancel` opens the account again while it still exists; what was deleted does not come back. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row, and the last step takes the account's lines out of Auth's own log; a line that is also about someone else stays, without this person's address. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; refusing works without a deploy, and `mcp` and the page say why in their own words once they are deployed |
 | `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
+| `20261226130000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();`, then only for `private.push_people` (see "Notifications"). Apply it before deploying `api` |
 
 ## Functions kept in full
 
@@ -335,6 +336,24 @@ is in this project's Vault. The server can still decrypt.
 A moved file was read back, decrypted, and has the size and SHA-256 of the original.
 The original is not deleted.
 
+## Notifications
+
+Web Push ([docs/push-notifications.md](../docs/push-notifications.md), in Chinese). Off until
+the owner runs this in the SQL editor:
+
+```sql
+select private.push_start();    -- on; the first time the api function makes the key pair
+select private.push_status();   -- wait for "keys": true; also devices, error codes of the last day
+select private.push_stop();     -- off; keeps keys and subscriptions
+```
+
+The private key goes straight into Vault (`botdle_push_private_key`) and is never shown; there
+is nothing to put into the Edge Function secrets. It needs the Vault secret `botdle_api_url`.
+Only people in `private.push_people` are offered notifications until
+`private.push_setup.open_to_all` is true, and only at the address in `private.push_setup.site`.
+A key pair that is there is never replaced: with a new one everyone would have to switch
+notifications on again. `PUSH_TEST_HOST` is for local tests; never set it on a real project.
+
 ## End-to-end encrypted channels
 
 Design: [docs/e2e-encryption.md](../docs/e2e-encryption.md); what is stored:
@@ -576,6 +595,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/files_r2.sql                    # rolled back; keys, rights, what a message may name
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/push.sql                        # rolled back; who is told, when it waits, what is asked again before a send
+python3 supabase/tests/push_race.py                 # two senders, two people on one browser, two key pairs; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_limits.sql              # rolled back
 bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
