@@ -3587,6 +3587,10 @@ await part("side bar, whole", { ...PHONE, viewport: { width: 360, height: 740 },
   await whole("back from another app");
   // Another channel is opened with a finger, and the bar again.
   await $("#channels-rows").evaluate((n) => { n.scrollTop = 0; }); await $("#channels li").nth(1).locator("button").first().tap(); await until(() => $("#sidebar").evaluate((n) => getComputedStyle(n).visibility === "hidden")); await open(); await whole("opened again after a change of channel");
+  // On a computer it has no place of its own, and the whole page would go up.
+  await page.setViewportSize({ width: 1280, height: 720 }); await until(() => $("body").evaluate((n) => !n.classList.contains("side-drawer")));
+  await page.evaluate(() => { document.scrollingElement.scrollTop = 9999; document.body.scrollTop = 9999; });
+  await whole("on a computer");
 });
 
 // ---- a laptop with a mouse and a screen that is touched ----
