@@ -1,4 +1,5 @@
--- Checks for 20261226140000_push_notifications.sql: who is told of what, when it waits, what
+-- Checks for 20261226140000_push_notifications.sql, and for the notifications of
+-- 20261227030000_mention_people.sql (section 9b; the rest of it: mention_people.sql): who is told of what, when it waits, what
 -- is asked again before a send, and that nothing leaves while it is off. Run as the database
 -- owner on a scratch database with every migration applied; everything is rolled back, so no
 -- call to the api function goes out. Two senders at once: push_race.py.
@@ -614,6 +615,152 @@ begin
   perform pg_temp.pass('100 seconds');
   m2 := pg_temp.says('codex', mine);
   perform pg_temp.want('what was seen is not counted', pg_temp.takes(), 'phone:reply:1');
+  perform pg_temp.clear();
+end;
+$$;
+
+-- ---- 9b. Calling a person with @ -----------------------------------------------------------
+create function pg_temp.mentions(p_sender text, p_people text[], p_reply uuid default null, p_channel uuid default null, p_type text default 'text') returns uuid language plpgsql as $$
+declare
+  m uuid; b uuid := case p_sender when 'codex' then (select bot from t) when 'hermes' then (select other from t) end;
+begin
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, sender_agent_id, body, reply_to_id, type)
+  values ((select ws from t), coalesce(p_channel, (select gen from t)), case when b is null then 'human' else 'agent' end::public.sender_kind,
+          case when b is null then pg_temp.u(p_sender) end, b, 'secret words ' || (select string_agg('<@' || pg_temp.u(x) || '>', ' ') from unnest(p_people) x), p_reply, p_type::public.message_type)
+  returning id into m;
+  return m;
+end;
+$$;
+do $$
+declare
+  a uuid := pg_temp.u('ann'); la uuid := pg_temp.login('ann'); b uuid := pg_temp.u('ben'); o uuid := pg_temp.u('owner');
+  g uuid := (select gen from t); s uuid := (select side from t); w uuid := (select ws from t);
+  mine uuid := pg_temp.says('ann'); m uuid; m2 uuid; i jsonb; r jsonb; n int; tok text; two uuid;
+begin
+  perform pg_temp.clear();
+  m := pg_temp.mentions('codex', '{ann}');
+  perform pg_temp.want('a mention is queued, and called for once', pg_temp.states(m) || pg_temp.calls(), 'pending1');
+  r := public.hub_push_claim(pg_temp.k(), 50);
+  i := r->'items'->0;
+  perform pg_temp.want('mention: who and where', concat_ws(' ', i->>'kind', i->>'who', i->>'channel', i->>'count', i->>'ttl'), 'mention @codex general 1 86400');
+  perform pg_temp.want('mention: the words never leave', (r::text like '%secret words%')::text, 'false');
+  perform pg_temp.clear();
+  perform pg_temp.mentions('ben', '{ann,ben,owner,ann}');
+  perform pg_temp.want('a person''s: each of the called once, not the sender', pg_temp.calls() || ' ' || pg_temp.takes(), '1 owner:mention:1 phone:mention:1');
+  perform pg_temp.clear();
+  perform pg_temp.mentions('ann', '{ann}');
+  perform pg_temp.want('calling yourself tells nobody', pg_temp.calls() || pg_temp.takes(), '0');
+  perform pg_temp.mentions('codex', '{ben}', null, s);
+  perform pg_temp.want('who can''t read the channel is not told', pg_temp.takes(), '');
+  perform pg_temp.says('codex');
+  perform pg_temp.want('a message that calls nobody tells nobody', pg_temp.takes(), '');
+  perform pg_temp.mentions('codex', '{ann}', null, null, 'approval_request');
+  perform pg_temp.want('nor does what an approval request quotes', pg_temp.takes(), '');
+
+  -- A reply as well.
+  m := pg_temp.mentions('codex', '{ann}', mine);
+  perform pg_temp.want('a reply that also calls its person is one, a mention', pg_temp.states(m) || pg_temp.calls() || ' ' || pg_temp.takes(), 'pending1 phone:mention:1');
+  perform pg_temp.clear();
+  perform pg_temp.mentions('codex', '{ben}', mine);
+  perform pg_temp.want('a reply that calls someone else: a reply for one, a mention for the other', pg_temp.takes(), 'ben:mention:1 phone:reply:1');
+
+  -- What is asked again, and what keeps it back.
+  perform pg_temp.clear();
+  m := pg_temp.mentions('hermes', '{ann}');
+  perform public.hub_push_mute(a, la, g, true);
+  perform pg_temp.want('mention: muted meanwhile', pg_temp.takes() || pg_temp.states(m), 'dropped/muted');
+  perform pg_temp.want('mention: muted before, not queued', pg_temp.states(pg_temp.mentions('hermes', '{ann}')), null);
+  perform public.hub_push_mute(a, la, g, false);
+  m := pg_temp.mentions('hermes', '{ann}');
+  delete from public.channel_members where user_id = a and channel_id = g;
+  perform pg_temp.want('mention: left the channel meanwhile', pg_temp.takes() || pg_temp.states(m), 'dropped/no_access');
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id) values (w, g, 'human', a);
+  m := pg_temp.mentions('hermes', '{ann}');
+  delete from public.workspace_members where user_id = a and workspace_id = w;
+  perform pg_temp.want('mention: left the workspace meanwhile', pg_temp.takes() || pg_temp.states(m), 'dropped/no_access');
+  insert into public.workspace_members (workspace_id, user_id, role) values (w, a, 'member');
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id) values (w, g, 'human', a), (w, s, 'human', a) on conflict do nothing;
+  perform pg_temp.clear();
+  perform pg_temp.seen('ann', g);
+  m := pg_temp.mentions('hermes', '{ann}');
+  perform pg_temp.want('mention: looking at the channel, it waits', pg_temp.takes() || pg_temp.states(m) || pg_temp.calls(), 'pending0');
+  perform pg_temp.pass('5 seconds');
+  perform pg_temp.seen('ann', g);
+  perform pg_temp.want('mention: and seen, it is not sent', pg_temp.states(m), 'dropped/seen');
+  perform pg_temp.clear();
+  perform public.hub_push_settings(a, la, true);
+  perform pg_temp.mentions('hermes', '{ann}');
+  i := pg_temp.claim()->0;
+  perform pg_temp.want('mention: hide names', concat_ws(' ', i->>'kind', i->>'plain', coalesce(i->>'who', '-'), coalesce(i->>'channel', '-')), 'mention true - -');
+  perform public.hub_push_settings(a, la, false);
+
+  -- One after another. ben sends: a bot would come to its limit.
+  perform pg_temp.clear();
+  perform pg_temp.mentions('ben', '{ann}');
+  i := pg_temp.claim()->0;
+  perform pg_temp.says('ben', mine);
+  perform pg_temp.want('a mention is on its way: a reply waits', pg_temp.takes(), '');
+  perform pg_temp.result((i->>'id')::bigint, 1, 'sent');
+  perform pg_temp.pass('59 seconds');
+  perform pg_temp.mentions('ben', '{ann}');
+  perform pg_temp.want('59 seconds after it was sent: still', pg_temp.takes(), '');
+  perform pg_temp.pass('2 seconds');
+  i := pg_temp.claim();
+  perform pg_temp.want('after a minute one for both, mixed', concat_ws(' ', jsonb_array_length(i), i->0->>'kind', i->0->>'count', i->0->>'who'), '1 mixed 2 Ben Bell');
+  perform pg_temp.mentions('ben', '{ann}');
+  perform pg_temp.result((i->0->>'id')::bigint, 1, 'sent');
+  perform pg_temp.want('sent for both', (select string_agg(kind || ' ' || state, ', ' order by id) from private.push_deliveries), 'mention sent, reply sent, mention sent, mention pending');
+  perform pg_temp.want('what came meanwhile waits from now on', pg_temp.takes() || (select (next_attempt_at = now() + interval '1 minute')::text from private.push_deliveries where state = 'pending'), 'true');
+  perform pg_temp.clear();
+  perform pg_temp.mentions('ben', '{ann}'); perform pg_temp.mentions('ben', '{ann}'); perform pg_temp.mentions('codex', '{ann}');
+  perform pg_temp.asks('hermes', array[a]);
+  perform pg_temp.want('mentions alone stay mentions; other senders and approvals are apart', pg_temp.takes(), 'phone:approval:1 phone:mention:2 phone:mention:1');
+  perform pg_temp.clear();
+  perform pg_temp.says('ben', mine); perform pg_temp.says('ben', mine);
+  perform pg_temp.want('and replies replies', pg_temp.takes(), 'phone:reply:2');
+  perform pg_temp.clear();
+  m := pg_temp.says('ben', mine); m2 := pg_temp.mentions('ben', '{ann}');
+  update private.push_deliveries set created_at = now() - interval '30 minutes' where message_id = m;
+  perform pg_temp.want('a reply that is too old makes no mix', pg_temp.takes(), 'phone:mention:1');
+
+  -- A bot that calls too often.
+  perform pg_temp.clear();
+  delete from public.messages where sender_agent_id = (select bot from t);
+  for n in 1..7 loop
+    m := pg_temp.mentions('codex', '{ann,ben}');
+  end loop;
+  perform pg_temp.want('the seventh in an hour is posted and tells nobody', coalesce(pg_temp.states(m), '-') || ' ' || pg_temp.num('private.push_deliveries'), '- 12');
+  perform pg_temp.want('six are one', pg_temp.takes(), 'ben:mention:6 phone:mention:6');
+  perform pg_temp.clear();
+  m := pg_temp.mentions('codex', '{ann}', mine);
+  perform pg_temp.want('one that answers her tells of the answer, as it always did', pg_temp.takes(), 'phone:reply:1');
+
+  -- Through the hub: the same call twice, a task, and the task given to another bot.
+  perform pg_temp.clear();
+  tok := public.hub_pair_token(public.hub_connect_create(o, w, 'runner', null, array[g], '[]')->>'connect_code')->>'token';
+  perform public.hub_pair_token(public.hub_connect_create(o, w, 'walker', null, array[g], '[]')->>'connect_code');
+  perform public.hub_pair_token(public.hub_connect_create(o, w, 'rider', null, array[g], '[]')->>'connect_code');
+  select id into two from public.agents where workspace_id = w and handle = 'rider';
+  perform public.hub_send_message(tok, g, 'done <@owner>', 'once', null, null);
+  perform pg_temp.want('sent again it tells no second time', (public.hub_send_message(tok, g, 'done <@owner>', 'once', null, null)->>'duplicate') || ' ' || pg_temp.takes(), 'true owner:mention:1');
+  perform pg_temp.clear();
+  r := public.hub_send_task(tok, g, '@walker please, for <@' || a || '>', 'task', null, null, null);
+  perform pg_temp.want('a task that calls someone', pg_temp.takes(), 'phone:mention:1');
+  perform pg_temp.clear();
+  perform public.hub_reassign_task(o, (select id from public.task_assignments where message_id = (r->>'message_id')::uuid), two, null);
+  perform pg_temp.want('given to another bot: nobody is told again', pg_temp.takes(), '');
+  delete from public.agents where workspace_id = w and handle in ('runner', 'walker', 'rider');
+
+  -- Off, or broken.
+  perform pg_temp.clear();
+  perform private.push_stop();
+  perform pg_temp.mentions('hermes', '{ann}');
+  perform pg_temp.want('off: no mention is queued', pg_temp.num('private.push_deliveries') || pg_temp.calls(), '00');
+  perform private.push_start();
+  alter table private.push_deliveries add constraint broken check (false) not valid;
+  m := pg_temp.mentions('ben', '{ann}');
+  perform pg_temp.want('a broken queue stops no message that calls someone', (select count(*)::text from public.messages where id = m), '1');
+  alter table private.push_deliveries drop constraint broken;
   perform pg_temp.clear();
 end;
 $$;

@@ -196,7 +196,7 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   const D = device(), P = await open(D), s = P.settings();
   check("offered: it has a page of its own in the settings", shows(P.$("push-open")) && P.$("set-heading").textContent === "Notifications" && shows(s));
   check("nothing was asked or registered by itself", !D.asked && !D.registered && !P.hubbed("subscribe").length);
-  check("it starts with what it is good for, then what to know, then the switch", s.firstElementChild.textContent.startsWith("While this page is closed") && s.children[1].id === "push-know" && s.children[2].contains(P.$("push-on")) && !P.$("push-on").checked, s.textContent);
+  check("it starts with what it is good for, then what to know, then the switch", s.firstElementChild.textContent.startsWith("This device tells you when") && s.children[1].id === "push-know" && s.children[2].contains(P.$("push-on")) && !P.$("push-on").checked, s.textContent);
   check("and says beforehand that the browser will ask", hints(P) === "true,false", hints(P));
   check("what to know is about this device, and the others are folded away", P.$("push-know").textContent.includes("quit the whole browser") && !P.$("push-know").textContent.includes("iPhone") && !s.querySelector("details").open && s.querySelector("details").textContent.includes("iPhone"), P.$("push-know").textContent);
   check("no test and no other switch before it is on", !shows(P.$("push-test")) && !shows(P.$("push-hide")));

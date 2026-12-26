@@ -72,6 +72,7 @@ project's migration history.
 | `20261226150000_sign_out_now` | Signing a device out counts from its next request: a token whose sign-in is gone from `auth.sessions` is refused with 401 `signed_out`. PostgREST asks before every request (`pgrst.db_pre_request` = `public.check_sign_in`); Realtime and Storage ask through the policy `sign_in_not_ended`, on every table of the Realtime publication and on `storage.objects`. Requests without a sign-in, `service_role` and sign-ins that are still there, AI assistants' too, are not affected. When the check itself fails, the request is let through with a warning in the log. Off at once: `update private.sign_in_check set enabled = false;`. Changes no data. The web page may be published before or after; no function needs a deploy. How to verify it and take it back: "Signing out at once" |
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
 | `20261226200000_confirm_first_passkey` | Before a passkey is added, the person confirms that it is them: they signed in with a mail in the last 10 minutes. A trigger `confirm_first` on `auth.webauthn_credentials`, on INSERT only; Auth answers 403 `PT403` `confirm_first: ...`, and to supabase-js 500 `Database error creating passkey`. Signing in, mails, renewing, signing out and the other uses of a passkey don't pass it. When the question can't be answered, no passkey is added. Changes no data, and nothing has to be published or deployed with it. How to look at it and take it back: "Confirm first" |
+| `20261227030000_mention_people` | People are called with `@`: `<@USER_ID>` in a message, or `<@owner>` from a bot for the person who owns it, becomes `@Name` in the text and a row in `messages.mentioned_people` (`id`, and `at` and `len` in code points), written by the trigger `messages_s_people` only. Who can read the channel gets a notification (kind `mention`, which goes together with replies of the same sender within a minute); someone else is only named. At most 10 people a message, and 6 messages an hour from one bot to one person, after that `quiet`: posted, no notification. No bot is woken by a person's name or by `<@owner>`. Nothing is read in 🔒 channels, approval requests, the hub's own messages and a person's status. `hub_send_message` also says who was called (`people`, `people_not_called`), `hub_bot_channels` who can be (`people`). Changes no message that is there. Apply it before deploying `api` and `mcp`; an `api` from before calls a mention a reply. It gives up after 0.8 s without its locks: run it again |
 
 ## Signing out at once
 
@@ -255,7 +256,7 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
 | `pairing_codes` | Pairing codes (5 minutes to approve) and one-line connect codes (30 minutes): hashed, single use, attempt limit, cancellable |
-| `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key` |
+| `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key`; the people it calls in `mentioned_people` (ids and places, no names) |
 | `message_reactions` | One per (message, person or bot, emoji). Workspace and channel are filled in from the message. A trigger sets `messages.reacted_at`, which is how open pages hear of it: the table itself is not in the Realtime publication |
 | `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
 | `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
@@ -364,7 +365,7 @@ decrypt, so bots, webhooks and search work as before.
 | People and bots of a channel | read as before (Row Level Security, channel membership) |
 | Whoever can run SQL as the project's owner, has the database password, or has the service role key | can still get at the text. Only end-to-end encryption would change that |
 
-Still in the clear: who wrote when and in which channel, @mentions, names and
+Still in the clear: who wrote when and in which channel, @mentions of bots and people, names and
 topics of channels, names of bots, e-mail addresses (`auth.users`), names of
 attached files, emoji put on messages and by whom, channel briefs (also in `audit_log`), bots' duties, and who
 asked for and gave which approval (not what for, nor why). The files themselves
@@ -710,6 +711,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/r
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/files_r2.sql                    # rolled back; keys, rights, what a message may name
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mention_people.sql              # rolled back; what calls a person, the places in the text, the limits, which bots wake, what bots are told
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/push.sql                        # rolled back; who is told, when it waits, what is asked again before a send
 python3 supabase/tests/push_race.py                 # two senders, two people on one browser, two key pairs; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
@@ -803,6 +805,7 @@ python3 supabase/tests/http_push.py                    # Web Push against a stan
 deno test --allow-net supabase/functions/api/summary_test.ts   # what Workers AI is sent and which answers are accepted; no stack needed
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 deno test --no-lock --allow-env supabase/functions/mcp/get_attachment_test.ts   # what get_attachment returns for an image, a text file and a PDF; no stack needed
+deno test --no-lock --allow-env supabase/functions/mcp/people_test.ts   # calling a person with <@USER_ID>: what the tools pass on and say; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/skills_test.ts   # skills as tools and as MCP extension, unknown ones, digests; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/tools_test.ts   # every tool has a title and all four hints, names and arguments stay, texts give no orders; no stack needed
 node scripts/mcp-skills.mjs --check                    # skills_data.ts is made from the skills as they are now
@@ -810,6 +813,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_skills.py          # the same through the served function, and a revoked bot
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_mention_people.py      # a bot and a person call people with <@USER_ID>, over the api, MCP and the page's way; the hourly limit
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
 deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
 ```

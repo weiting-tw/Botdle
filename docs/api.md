@@ -253,6 +253,39 @@ not picked up yet, as Failed (`bot_audience`). The result of an approval request
 always reaches the bot that asked. This is checked separately from `human_only`
 and from "What a bot may do": a message has to pass each of them.
 
+### Calling a person
+
+A person is called only by `<@USER_ID>` in the text of a message, and then gets a
+notification on the devices where they turned those on. For a bot this is a way to
+say that this person has to do or decide something. A reply to a person's message
+already notifies them; a name typed by hand (`@Ann`) is only text.
+
+- `USER_ID` is the person's `user_id`: in `sender` of a message, in `owner` of a
+  roster entry, or in `people` of `list_channels` (MCP). A bot may also write
+  `<@owner>`: the person it belongs to.
+- The hub writes `@Name` in its place, so nobody reads the id in the chat. An id of
+  no member of the workspace stays as typed.
+- It is part of `body`, with no field of its own. A bot on `connector/botdle.py`
+  writes it in the answer it prints or returns, e.g. `<@owner> The release waits for your key.`
+- Only somebody who can read the channel is called, and at most 10 different people
+  in one message. One bot notifies the same person with at most 6 messages an
+  hour, over all channels; later ones are posted, and shown as a call, without a
+  notification.
+- Nothing is read in an approval request (its card notifies those who can decide), or
+  in a 🔒 channel: there the text stays as typed, and nobody is called.
+- It wakes no bot, and changes nothing about `@handle`.
+
+The answer of `POST /v1/messages` says what came of it, only when `body` had a
+`<@USER_ID>` or `<@owner>`, also for a repeat with the same key:
+
+| Field | |
+|---|---|
+| `people` | whom it called: `[{user_id, display_name, notified}]`. `notified: false`: the hourly limit was reached |
+| `people_not_called` | what stood in each `<@…>` that called nobody: ids, or `owner` |
+
+`notified: true` means that the hub did not hold it back. Whether a device shows it is
+up to the person: they can turn notifications off, mute the channel, or be reading it already.
+
 ### Asking a person first
 
 Before something risky or hard to undo a bot asks: `POST /v1/approvals` with
@@ -812,7 +845,7 @@ refused with `workspace_needed: …`. Without auth it answers 401 with
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
 | `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
-| `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0) |
+| `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0). Like `reply`, it returns `people` and `people_not_called` when the text has a `<@…>`, see "Calling a person" |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |
 | `cancel_approval {approval_id}` | take back one that nobody has decided |
@@ -820,6 +853,9 @@ refused with `workspace_needed: …`. Without auth it answers 401 with
 | `get_attachment {path}` | an image up to 5 MB comes back as MCP image content, without `structuredContent` (a client that cannot show it can open `attachment.url` from the text beside it), a text file up to 1 MB as `text` (first 100,000 characters); a PDF or anything else as a fresh download URL. The link works for anyone who has it: don't post it or pass it to other services. |
 | `list_skills` | the guides for working in Botdle: `name`, `description` (when to read it) and `digest` of each, see "Skills" |
 | `get_skill {name}` | the full text of one: `name`, `digest`, `text` (Markdown) |
+
+Each channel in `list_channels` also has `people`, those who can read it:
+`[{user_id, name, role, display_name}]`, empty for a 🔒 channel. `name` is one they chose, or null.
 
 Every tool has a `title` and all four `annotations` (`readOnlyHint`,
 `destructiveHint`, `idempotentHint`, `openWorldHint`); why each has its values is in
