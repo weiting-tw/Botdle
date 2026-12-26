@@ -112,6 +112,9 @@ function answer(p, req) { // -> [status, body, headers]
   };
   if (path.startsWith("/functions/v1/api/")) { const got = { ...HUB, ...p.hub }[path.slice(17)]?.(req.postDataJSON() ?? {}, p) ?? {}; return Array.isArray(got) ? got : [200, got]; }
   if (path === "/auth/v1/otp") return [200, {}];
+  if (path === "/auth/v1/settings") return [200, { passkeys_enabled: !!p.passkeys }]; // p.passkeys: the list of them, where they are on
+  if (path === "/auth/v1/passkeys" && p.passkeys) return [200, p.passkeys];
+  if (path === "/auth/v1/passkeys/authentication/options" && p.passkeys) return [200, { challenge_id: "ch1", options: { challenge: "Y2hhbGxlbmdl", rpId: "127.0.0.1", timeout: 300000, userVerification: "preferred" }, expires_at: expires_at }];
   if (path === "/auth/v1/user") return [200, user];
   if (path === "/auth/v1/verify" || path === "/auth/v1/token") return [200, session];
   if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
@@ -167,11 +170,12 @@ function arrive(p, row) { p.tables.messages.push(row); tell(p, "INSERT", row.id)
 function tell(p, type, id) {
   for (const s of p.sockets) for (const { topic, ids } of s.joined) if (ids.messages) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.messages], data: { type, schema: "public", table: "messages", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id }, ...(type === "UPDATE" && { old_record: { id } }), errors: null } } });
 }
+// The live connection, in version 2.0.0 of its protocol: [join_ref, ref, topic, event, payload].
 function socket(p, ws) {
-  const s = { joined: [], send: (m) => ws.send(JSON.stringify(m)) };
+  const s = { joined: [], send: ({ join = null, ref, topic, event, payload }) => ws.send(JSON.stringify([join, ref, topic, event, payload])) };
   p.sockets.push(s);
   ws.onMessage((text) => {
-    const { topic, event, ref, payload } = JSON.parse(text), reply = (response) => s.send({ topic, ref, event: "phx_reply", payload: { status: "ok", response } });
+    const [join, ref, topic, event, payload] = JSON.parse(text), reply = (response) => s.send({ join, ref, topic, event: "phx_reply", payload: { status: "ok", response } });
     if (event !== "phx_join") return reply({});
     const changes = payload.config.postgres_changes.map((c, i) => ({ ...c, id: i + 1 }));
     s.joined.push({ topic, ids: Object.fromEntries(changes.map((c) => [c.table, c.id])) });
@@ -978,13 +982,24 @@ if (engine === "chromium") {
     const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.tag, n.body, n.data.url]));
     const deliver = (data) => cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data }), reply = `botdle:reply:${ROOM}`, SECRET = "11111111-1111-4111-8111-111111111111";
     const REPLY = JSON.stringify({ web_push: 8030, notification: { title: "Botdle", body: "@coder 在 #trip 回覆了你", navigate: `${home}#c=${ROOM}`, lang: "zh-Hant", tag: reply } });
+    const worker = await until(() => context.serviceWorkers().find((w) => w.url() === `${home}sw.js`));
+    check("notifications: sw.js is at its fixed address", !!worker, context.serviceWorkers().map((w) => w.url()));
+    // Wait until sw.js has shown it, and only then read the list. Reading it over and over meanwhile is no way to wait:
+    // Chromium forgets a notification that it has noted down but not put up yet when getNotifications() comes in between.
+    await worker.evaluate(() => {
+      const show = self.registration.showNotification.bind(self.registration);
+      self.done = [];
+      self.registration.showNotification = async (title, options) => { await show(title, options); self.done.push(options.tag); };
+    });
     for (const [what, data, want] of [
       ["a reply", REPLY, [reply, "@coder 在 #trip 回覆了你", `${home}#c=${ROOM}`]],
       ["a 🔒 channel", JSON.stringify({ botdle: { v: 1, kind: "new", channel: SECRET, lang: "zh-Hant" } }), [`botdle:new:${SECRET}`, "有新訊息", `${home}#c=${SECRET}`]],
       ["what can't be read", "garbage", ["botdle:new", "有新訊息", home]],
-    ]) { await deliver(data); check(`notifications: ${what} is shown`, await until(async () => (await shown()).some((n) => n.join() === want.join())), await shown()); }
-    const worker = context.serviceWorkers().find((w) => w.url() === `${home}sw.js`);
-    check("notifications: sw.js is at its fixed address", !!worker, context.serviceWorkers().map((w) => w.url()));
+    ]) {
+      await deliver(data);
+      const done = await until(() => worker.evaluate((tag) => self.done.includes(tag), want[0])), now = await shown();
+      check(`notifications: ${what} is shown`, done && now.some((n) => n.join() === want.join()), { done, now });
+    }
     await page.evaluate(() => { window.same = true; });
     await worker.evaluate(async (tag) => { const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
     check("notifications: pressing it goes to the channel in the open page, out of the settings", await until(async () => !await $("#settings-sheet").isVisible() && (await $("#channel-title").innerText()).includes("trip")) && await page.evaluate(() => window.same) && !(await shown()).some(([tag]) => tag === reply), await shown());
@@ -1465,10 +1480,18 @@ await part("🔒 keys, back half way", LOCK, async (b) => {
   check(`${what}: done after all, 🔒 is chosen`, await chosen(b, "secret-trip"), await backTo(b));
 });
 await part("🔒 keys from the settings", LOCK, async (b) => {
-  const { $, p } = b, what = "🔒 keys from the settings", stays = async () => await $("#e2e-body .e2e-number span").first().waitFor().then(() => true, () => false) && await $("#e2e-sheet").isVisible() && await $("#settings-sheet").isVisible() && await $("#new-sheet").isHidden();
+  const { $, p } = b, what = "🔒 keys from the settings", back = ({ page, $ }) => until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#new-sheet").isHidden() && await page.evaluate(() => document.activeElement.closest("#me-e2e") !== null), 5000);
   lockable(p); await enter(b); await drawn(b); await openSettings(b); await $("#me-e2e button").click();
   const code = await makeKeys(b);
-  check(`${what}: done, it stays with the keys, over the settings`, await stays());
+  check(`${what}: done, it is the settings again, on the row it started from`, await back(b), await backTo(b));
+  await $("#me-e2e button").click(); await $("#e2e-body summary").first().waitFor();
+  const number = $("#e2e-body .e2e-number"), says = await $("#e2e-body").innerText();
+  check(`${what}: their page is short: the number and what 🔒 protects are put away`, await number.isHidden() && await $("#e2e-body .e2e-list").first().isHidden() && says.startsWith("這台裝置可以讀 🔒 頻道，不用再做什麼。"), says);
+  await fits(b, "the page of the keys", "#e2e-sheet", "summary", ".small-btn", ".e2e-last .link-btn");
+  await $("#e2e-body summary").first().click(); await number.waitFor();
+  check(`${what}: the number is there when it is asked for`, /^\d{5}( \d{5}){5}$/.test((await number.textContent()).trim()), await number.textContent());
+  await $("#e2e-body summary").nth(1).click(); await fits(b, "the page of the keys, all of it open", "#e2e-sheet", "summary");
+  await $("#e2e-sheet .sheet-close").click();
   check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
 
   // Another browser of the same person, where only the code opens the keys.
@@ -1489,15 +1512,68 @@ await part("🔒 keys from the settings", LOCK, async (b) => {
   });
   await there(async (other) => {
     await openSettings(other); await other.$("#me-e2e button").click(); await typeCode(other, code);
-    check("🔒 a recovery code from the settings: opened, it stays with the keys, over the settings", await other.$("#e2e-body .e2e-number span").first().waitFor().then(() => true, () => false) && await other.$("#settings-sheet").isVisible() && await other.$("#new-sheet").isHidden());
+    check("🔒 a recovery code from the settings: opened, it is the settings again", await back(other), await backTo(other));
     await other.close("🔒 a recovery code from the settings");
   });
+});
+// A new phone, and a 🔒 channel that is open: what is left to do comes by itself, and isn't behind a window.
+await part("🔒 a channel on a new device", LOCK, async (b) => {
+  const { $, p } = b, what = "🔒 a channel on a new device", on = ({ $ }) => $("#channel-title").innerText();
+  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("only-me"); await $("#new-kind-keys").click();
+  const code = await makeKeys(b); await chosen(b, "only-me"); await makesIt(b, "only-me", what);
+  const there = async (walk, change = () => {}) => {
+    const other = await open(LOCK); lockable(other.p);
+    for (const t of Object.keys(p.tables)) if (t.startsWith("e2e_") || ["channels", "channel_members"].includes(t)) other.p.tables[t] = structuredClone(p.tables[t]);
+    change(other.p.tables);
+    await enter(other); await drawn(other); await walk(other); await other.close(what);
+  };
+  const goTo = async ({ $ }, name) => { await $("#menu").click(); await $("#channels button", { hasText: name }).first().click(); await until(async () => (await $("#channel-title").innerText()).includes(name)); await $("#e2e-note button").waitFor(); }; // the title changes at once, the bar only when the messages are read
+  await there(async (other) => {
+    const { $ } = other;
+    await goTo(other, "only-me");
+    const bar = await $("#e2e-note").innerText();
+    check(`${what}: over the message box, that they have set it up before`, bar.includes("你設定過 🔒 頻道了") && bar.includes("輸入救援碼"), bar);
+    await $("#e2e-note button").click(); await $("#e2e-body form input").fill(code);
+    const box = await $("#e2e-body form .primary").boundingBox(), finger = [box.x + box.width / 2, box.y + box.height / 2], { mouse } = other.page;
+    await mouse.click(...finger);
+    const asks = await $("#e2e-title", { hasText: "only-me" }).waitFor({ timeout: 5000 }).then(() => true, () => false), text = await $("#e2e-body").innerText();
+    // Where the finger was, and where the button is now: a second press 0.7 seconds later reaches neither.
+    const goAt = await $("#e2e-body .primary").boundingBox(), said = await other.page.evaluate(() => document.activeElement.id);
+    await other.page.waitForTimeout(700); await mouse.click(...finger); await mouse.click(goAt.x + goAt.width / 2, goAt.y + goAt.height / 2); await other.page.waitForTimeout(200);
+    check(`${what}: a second press 0.7 seconds later confirms nothing`, await $("#e2e-sheet").isVisible() && await $("#e2e-note").isVisible() && await $("#e2e-body .primary").isVisible());
+    check(`${what}: the keyboard is on the title of the new page`, said === "e2e-title", said);
+    check(`${what}: opened, the check of that channel comes by itself`, asks && text.includes("只有你一個人") && (await $("#toast").innerText()).includes("打開了，這台裝置可以讀 🔒 頻道"), text);
+    check(`${what}: the code is kept nowhere`, !(await traces(other, code)).length, await traces(other, code));
+    await fits(other, "the check of a channel with nobody else", "#e2e-sheet", "summary", ".primary");
+    await $("#e2e-body summary").click(); await $("#e2e-body .e2e-code code").waitFor(); await fits(other, "the same with the code to compare", "#e2e-sheet", "summary", ".primary");
+    await $("#e2e-body .primary").click();
+    check(`${what}: confirmed, it is the channel, with nothing left to do`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#e2e-note").isHidden() && (await on(other)).includes("only-me"), 5000));
+  });
+  await there(async (other) => { // from the settings that channel waits
+    const { $ } = other;
+    await goTo(other, "only-me"); await openSettings(other); await $("#me-e2e button").click(); await typeCode(other, code);
+    check(`${what}: from the settings it is the settings again, and the channel still asks`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#e2e-note").evaluate((n) => !n.hidden && n.innerText.includes("先核對")), 5000));
+  });
+  await there(async (other) => { // closed while the code is being tried: what comes next waits for them
+    const { $, page } = other; let go, asked = 0; const held = new Promise((ok) => { go = ok; });
+    await page.route(/rest\/v1\/e2e_backups/, async (route) => { asked++; await held; await route.fallback(); });
+    await goTo(other, "only-me"); await $("#e2e-note button").click(); await typeCode(other, code);
+    await until(() => asked > 0); await $("#e2e-sheet .sheet-close").click(); go();
+    const done = await until(async () => (await $("#e2e-note").innerText()).includes("先核對"), 5000); await page.waitForTimeout(300);
+    check(`${what}: closed meanwhile, nothing comes up over what they are doing`, done && await $("#e2e-sheet").isHidden());
+  });
+  // Nothing to check: another channel's keys, here one that this person was let into and has no code for.
+  await there(async (other) => {
+    const { $ } = other;
+    await goTo(other, "only-me"); await $("#e2e-note button").click(); await typeCode(other, code);
+    check(`${what}: with nothing to check it is the channel again`, await until(async () => await $("#e2e-sheet").isHidden() && (await on(other)).includes("only-me") && await $("#e2e-note").isVisible(), 5000), await $("#e2e-body").innerText());
+  }, (T) => { T.e2e_states = []; });
 });
 // The bots that can't come into a 🔒 channel, and why.
 const lockedChannel = async (b) => { // a person with keys, in the settings of their 🔒 channel, where members are added
   const { $ } = b;
   await enter(b); await drawn(b); await openSettings(b); await $("#me-e2e button").click(); await makeKeys(b);
-  await $("#e2e-body .e2e-number span").first().waitFor(); await $("#e2e-sheet .sheet-close").click();
+  await $("#e2e-sheet").waitFor({ state: "hidden" });
   if (await $("#set-back").isVisible()) await $("#set-back").click();
   await $("#settings-sheet .sheet-close:visible").click();
   await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").check(); await $("#new-channel-submit").click();
@@ -2194,6 +2270,63 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   check(`signing out a device, ${size}: all others, as short`, await lines() === `另外 2 個登入會結束，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。|${LOST}`, await lines());
 });
 
+// Passkeys, where the browser and the server have them, and nothing of them where one doesn't. How they work is in flows.mjs.
+const PASSKEYS = [["k1", "Windows · Chrome", 4000, null], ["k2", "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer", 90000, 3000], ["k3", "iCloud Keychain", 9000000, 86400]]
+  .map(([id, friendly_name, ago, used]) => ({ id, friendly_name, created_at: iso(ago), ...(used !== null && { last_used_at: iso(used) }) }));
+// WebKit on Linux knows none. Whether this one suggests any for the address is not what is looked at here: it doesn't.
+const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
+await part("passkeys, where there are none", { signedIn: false }, async (b) => {
+  const { page, $, call, p, context } = b, about = () => p.calls.filter((r) => /passkeys|\/settings$/.test(new URL(r.url()).pathname)).map((r) => new URL(r.url()).pathname);
+  await context.addInitScript(knowsPasskeys, [true]);
+  await page.goto(home); await $("#login").waitFor(); await until(() => about().length);
+  await page.waitForTimeout(200);
+  check("passkeys: switched off at the server: one question, and nothing of them at the sign-in page", about().join() === "/auth/v1/settings" && await $("#login-passkey").isHidden() && !await $("#login-msg").innerText(), about());
+  await context.addInitScript(knowsPasskeys, [false]); p.passkeys = PASSKEYS; p.calls.length = 0;
+  await page.goto("about:blank"); await page.goto(home); await $("#login").waitFor(); await page.waitForTimeout(200);
+  check("passkeys: a browser that knows none: not even that question", !about().length && await $("#login-passkey").isHidden(), about());
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();
+  await $("#set-open").click(); await $("#devices-others").waitFor(); await page.waitForTimeout(200);
+  check("passkeys: nor anything in the settings", !about().length && await $("#passkeys").isHidden(), about());
+  await $("#devices li button").first().click(); await $("#ask").waitFor();
+  check("passkeys: nor in the question before signing out", !/passkey/i.test(await $("#ask").innerText()), await $("#ask").innerText());
+});
+for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
+  const what = `passkeys, ${size}, ${locale}`;
+  await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
+    const { page, $, p, context } = b, sweep = sweeper(b, what, ["light", "dark"]);
+    const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `passkeys-${name}-${size}-${locale}-${colorScheme}`); } };
+    const see = (id) => page.evaluate((id) => document.getElementById(id).scrollIntoView({ block: "end" }), id);
+    await context.addInitScript(knowsPasskeys, [true]); p.passkeys = [];
+    await page.goto(home); await $("#login-passkey").waitFor(); await pictures("login");
+    if (options.hasTouch) await fits(b, `${what}: the sign-in page`, "#login", "#email", "#login-send", "#login-passkey");
+    await sweep("the sign-in page with passkeys", "#login-card", ["#login-send", "#login-passkey"], undefined, "button");
+    await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").waitFor();
+    check(`${what}: not beside the code, when the mail is on its way`, await $("#login-passkey").isHidden());
+    await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();
+    if (options.hasTouch) await $("#menu").click();
+    await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click();
+    const open = async (list) => { p.passkeys = list; await $("#look-open").evaluate((n) => n.click()); await $("#me-open").evaluate((n) => n.click()); await $("#devices-others").waitFor(); await until(async () => await $("#passkeys li").count() === list.length && await $("#passkeys-add").count()); await see("passkeys"); };
+    for (const [name, list] of [["none", []], ["one", PASSKEYS.slice(0, 1)], ["many", PASSKEYS]]) { await open(list); await pictures(name); }
+    if (options.hasTouch) await fits(b, `${what}: the list`, "#settings-sheet", "#passkeys li button", "#passkeys-add");
+    check(`${what}: nothing is cut off or sticks out`, await page.evaluate(() => { const box = document.getElementById("set-body"); return box.scrollWidth <= box.clientWidth && [...document.querySelectorAll("#passkeys *")].every((n) => n.getBoundingClientRect().right <= box.getBoundingClientRect().right); }));
+    await sweep("the list of passkeys", "#passkeys", [".rename", ".danger", "#passkeys-add"], undefined, "button");
+    await $("#passkeys .rename").nth(1).click(); await pictures("rename");
+    if (options.hasTouch) await fits(b, `${what}: renaming`, "#settings-sheet", "#passkeys form button", "#passkeys form input");
+    await page.keyboard.press("Escape");
+    check(`${what}: Esc ends the renaming, not the settings`, !await $("#passkeys form").count() && await $("#settings-sheet").isVisible());
+    await $("#devices-others").click(); await $("#ask").waitFor(); await pictures("others");
+    check(`${what}: before signing out the others it says that passkeys stay`, /passkey/i.test(await $("#ask-text").innerText()), await $("#ask-text").innerText());
+    await $("#ask-no").click();
+    p.rpc.must_confirm = () => [200, true];
+    await see("passkeys"); await $("#passkeys-add").click(); await $("#confirm-sheet").waitFor(); await pictures("confirm");
+    await $("#confirm-go").click(); await $("#confirm-digits").waitFor(); await pictures("confirm-code");
+    if (options.hasTouch) await fits(b, `${what}: the code`, "#confirm-sheet", "#confirm-digits", "#confirm-no", "#confirm-go", "#confirm-again");
+    await sweep("the code before a passkey", "#confirm-sheet", ["#confirm-go", "#confirm-no"], undefined, "button");
+    await page.keyboard.press("Escape");
+    check(`${what}: Esc closes only the question`, await until(async () => await $("#confirm-sheet").isHidden() && await $("#passkeys-add").isEnabled()) && await $("#settings-sheet").isVisible());
+  });
+}
+
 // Signing out loads the page again. A read that ends before the new page is there must not draw the old one.
 // How long that takes is not the test's to say, so here the test is what loads the page again.
 for (const table of ["channels", "messages", "message_state_log"]) {
@@ -2888,8 +3021,9 @@ async function sideNames(b, where) {
   p.tables.agents.find((a) => a.id === "fresh").display_name = "workstation taipei 02";
   p.tables.agents.push({ ...bot, id: "more", handle: "more", display_name: "more" }); change("INSERT", "more");
   const anew = await until(async () => await $("#bots li.bot").count() === 5 && (await sideRows(page)).n0.head[0] !== cut);
-  // Closed right before the page is drawn: the browser lets go of the keyboard before the window says that it is closed.
-  await $("#bot-sheet").evaluate((n) => requestAnimationFrame(() => n.close())); await $("#bot-sheet").waitFor({ state: "hidden" });
+  // A browser that draws a frame before it says "close" has let go of the keyboard by then.
+  await page.evaluate(() => document.addEventListener("close", () => document.activeElement.blur(), { capture: true, once: true }));
+  await page.keyboard.press("Escape"); await $("#bot-sheet").waitFor({ state: "hidden" });
   say("drawn anew under the open window of the bot: closed, the keyboard is on its row again", anew && await until(() => row("n0").evaluate((n) => document.activeElement === n), 2000), { anew, at: await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)) });
 }
 await Promise.all([["desktop", { viewport: { width: 1280, height: 720 } }], ["phone", PHONE]].flatMap(([where, options]) =>

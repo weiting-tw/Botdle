@@ -187,10 +187,10 @@ a406cac82583bf98175cb62c87ed5e95c45fbb34eece63a10b0a13e793cb2e10  pdfjs-dist-5.4
 47967d055530e7357088a08403115425643ec2cdfd6201ba8af0fbd7116c1539  pdfjs-dist-5.4.530/standard_fonts/FoxitSymbol.pfb
 b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7  pdfjs-dist-5.4.530/standard_fonts/LICENSE_FOXIT
 93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b  pdfjs-dist-5.4.530/standard_fonts/LICENSE_LIBERATION
-361c61b82d575c5c35fd9157fda8b0194bcfcd0d88ea8521a4fb5dd53d33dddc  pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Bold.ttf
-a224075ac17495ad0a3af3bc0a419ac0704a8b3fd1095456201fb9b095fc281d  pdfjs-dist-5.4.530/standard_fonts/LiberationSans-BoldItalic.ttf
-832b4406dbef23628800d3aaad21048534ac84d7e3ad955be83b8172ed8ef512  pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Italic.ttf
-f8ace1f892b2bd9dc1792ba7f097fa7588f84fed48321480e04de5390828221f  pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Regular.ttf
+788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173  pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Bold.ttf
+698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee  pdfjs-dist-5.4.530/standard_fonts/LiberationSans-BoldItalic.ttf
+e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0  pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Italic.ttf
+76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8  pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Regular.ttf
 a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6  pdfjs-dist-5.4.530/wasm/LICENSE_OPENJPEG
 717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425  pdfjs-dist-5.4.530/wasm/LICENSE_PDFJS_OPENJPEG
 eb5104ca33552be007857a28351bc408f379ddd4bfacab1226b09c6d1e9fd7c4  pdfjs-dist-5.4.530/wasm/LICENSE_PDFJS_QCMS
@@ -198,6 +198,6 @@ eb5104ca33552be007857a28351bc408f379ddd4bfacab1226b09c6d1e9fd7c4  pdfjs-dist-5.4
 67b8e2b162da472e98cb48d3d32e3e38fff481b9b32ff4818e78bb248af88ab2  pdfjs-dist-5.4.530/wasm/openjpeg.wasm
 07c3c3361827308741bc31c561b59e705ebb4d1e8efb84e4d24884e230dbb894  pdfjs-dist-5.4.530/wasm/openjpeg_nowasm_fallback.js
 6017eca5939cde1836e88e6d8cd27ae039246f206515ea4487bdfd0e3fb16e26  pdfjs-dist-5.4.530/wasm/qcms_bg.wasm
-334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936  supabase-js-2.49.4/LICENSE
-66f8ecc4cba012565545e1c667e7a95bc93263c6c6cc6f832bbf548ec42aa15a  supabase-js-2.49.4/LICENSES-bundled.txt
-fda9d67f80cce4074f78d6373bb136e84c34cb235b8a91c5e4284068da6ddc42  supabase-js-2.49.4/supabase.js
+334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936  supabase-js-2.121.0/LICENSE
+66bd28d6bc4f1ab4c6d3f16ccf254b19c7e7b6ff25c61aadcfe726b80532c3c5  supabase-js-2.121.0/LICENSES-bundled.txt
+4ec3b7e87b1e41c3b11e62ff3a5a066bb8f35cc18a9f06ea97e03ed58952b782  supabase-js-2.121.0/supabase.js

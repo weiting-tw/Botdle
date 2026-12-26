@@ -1141,6 +1141,18 @@ begin
   perform pg_temp.ok('handed in, then ended: its work is over, p can be named', (pg_temp.t(t)).handed_in = 'result' and pg_temp.ask(k3, gen, p) not like 'ERROR%', pg_temp.ask(k3, gen, p));
   perform pg_temp.ok('... and the log says nothing of an end without a result', not exists (select 1 from public.message_state_log l where l.message_id = m and l.detail ? 'task_done'));
 
+  -- Nothing but a status, then a person ends it: no result, and the log says who ended it.
+  t := (pg_temp.of(pg_temp.say(gen, p, '@tres look at it', 'task_request'))).id;
+  m := (pg_temp.t(t)).message_id;
+  perform pg_temp.poll(k3);
+  perform pg_temp.hub('select public.hub_send_message(%L, null, ''seen'', null, %L, ''status'')', k3, (pg_temp.ev(m, three)).id::text);
+  perform pg_temp.decide(p, t, 'done');
+  perform pg_temp.ok('a status is no result: ended by a person, without one', (pg_temp.ev(m, three)).state = 'replied' and (pg_temp.a(m, three)).state = 'done'
+    and (pg_temp.a(m, three)).result_message_id is null and (select count(*) = 1 from public.message_state_log l where l.message_id = m and l.detail ? 'task_done'));
+  perform pg_temp.answer(k3, three, t, 'text');
+  perform pg_temp.ok('an answer after that is one', (pg_temp.a(m, three)).result_message_id is not null);
+  perform pg_temp.earlier(t, '25 hours');
+
   -- What another bot was given is not this one's.
   t := (pg_temp.of(pg_temp.say(gen, p, '@uno mop the stairs', 'task_request'))).id;
   perform pg_temp.decide(p, t, 'done');
@@ -1175,8 +1187,205 @@ begin
   perform pg_temp.hub('select public.hub_report_status(%L, %L, ''failed'', ''model_auth_failed'', null)', k3, (pg_temp.ev(m, three)).id::text);
   perform pg_temp.decide(p, t, 'done');
   perform pg_temp.ok('a message that failed still says so', (pg_temp.ev(m, three)).state = 'failed' and (pg_temp.said(m, three)).reason_code = 'model_auth_failed');
+
+  -- Sent back while the bot is at it: its event says that the task went to the same bot.
+  t := (pg_temp.of(pg_temp.say(gen, p, '@tres fold it', 'task_request'))).id;
+  m := (pg_temp.t(t)).message_id;
+  perform pg_temp.poll(k3);
+  perform pg_temp.report(k3, t, 'blocked', 'why?', p::text);
+  perform pg_temp.decide(p, t, 'return', 'like this');
+  perform pg_temp.ok('sent back to the bot that has it: to the same one', (pg_temp.t(t)).agent_id = three and (pg_temp.ev(m, three)).last_error = 'the task was given to this bot again'
+    and (pg_temp.said(m, three)).detail @> jsonb_build_object('agent_id', three, 'to_agent_id', three), (pg_temp.said(m, three))::text);
 end;
 $ended$;
+
+-- Whose work a bot has: whoever added, gave or titled the task, however the bot got it, whatever
+-- became of it and whatever the bot sent, until it hands the task in or answers.
+do $whose$
+declare
+  u uuid := gen_random_uuid();
+  p uuid; ws uuid; gen uuid; one uuid; two uuid; three uuid; k1 text; k2 text; m uuid; t uuid; r text; x record; n int := 0; answered boolean; counts boolean; bad text[] := '{}';
+begin
+  insert into auth.users (id, email, aud, role) values (u, 'whose-' || u || '@example.test', 'authenticated', 'authenticated');
+  ws := (public.hub_bootstrap(u)->'workspace'->>'id')::uuid;
+  select id into gen from public.channels where workspace_id = ws and name = 'general';
+  k1 := public.hub_pair_token(public.hub_connect_create(u, ws, 'uno', null, array[gen], '[]')->>'connect_code')->>'token';
+  k2 := public.hub_pair_token(public.hub_connect_create(u, ws, 'dos', null, array[gen], '[]')->>'connect_code')->>'token';
+  select id into one from public.agents where workspace_id = ws and handle = 'uno';
+  select id into two from public.agents where workspace_id = ws and handle = 'dos';
+  perform public.hub_connect_create(u, ws, 'tres', null, array[gen], '[]');
+  select id into three from public.agents where workspace_id = ws and handle = 'tres';
+  update public.agents set audience = 'members' where workspace_id = ws;
+  update public.connectors set status = 'connected' where workspace_id = ws;
+  update public.channels set daily_message_budget = null where id = gen;
+  for x in
+    select * from unnest(array['added', 'titled', 'gave']) who, unnest(array['given', 'claimed']) got, unnest(array[false, true]) tools,
+      unnest(array['has it', 'blocked', 'sent back', 'done', 'moved', 'ran out', 'ran out, done']) then_,
+      unnest(array['nothing', 'status', 'task_request', 'approval_request', 'text', 'task_result']) said, unnest(array[true, false]) early
+     where not (who = 'gave' and got = 'claimed') and not (who = 'titled' and got = 'given') and not (said = 'nothing' and early) and not (then_ in ('blocked', 'sent back') and not tools)
+       and not (then_ = 'has it' and early) and not (then_ in ('blocked', 'sent back') and early and said = 'task_result')
+  loop
+    if n % 100 = 0 then -- all in one transaction: nothing else tells the planner how much there is by now
+      analyze public.tasks, public.task_events, public.task_assignments, public.messages, public.delivery_events, public.message_state_log;
+    end if;
+    n := n + 1;
+    p := gen_random_uuid();
+    insert into auth.users (id, email, aud, role) values (p, 'whose-' || p || '@example.test', 'authenticated', 'authenticated');
+    insert into public.workspace_members (workspace_id, user_id, role) values (ws, p, 'member');
+    insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'post');
+    t := pg_temp.new(gen, case x.who when 'added' then p else u end, 'some work');
+    if x.who = 'titled' then
+      update public.tasks set confirm_user_id = p where id = t;
+      r := pg_temp.hub('select public.hub_task_edit(%L, %L, ''other work'')', p::text, t::text);
+      update public.tasks set confirm_user_id = u where id = t;
+    end if;
+    if x.got = 'claimed' then
+      r := concat(r, pg_temp.claim(k1, t));
+    else
+      r := concat(r, pg_temp.give(case x.who when 'gave' then p else u end, t, one));
+    end if;
+    m := coalesce((pg_temp.t(t)).message_id, (pg_temp.t(t)).source_message_id);
+    if x.tools then
+      r := concat(r, pg_temp.report(k1, t, 'progress', 'half'));
+    end if;
+    for i in 1..2 loop
+      if x.said <> 'nothing' and x.early = (i = 1) then
+        insert into public.messages (workspace_id, channel_id, sender_kind, sender_agent_id, sender_connector_id, type, body, reply_to_id)
+        select ws, gen, 'agent', one, c.id, x.said::public.message_type, 'words', m from public.connectors c where c.agent_id = one;
+      end if;
+      -- The events say nothing here: only the task does.
+      update public.delivery_events set state = 'replied' where agent_id = one and state <> 'replied';
+      if i = 1 then
+        case x.then_
+          when 'has it' then null;
+          when 'blocked' then r := concat(r, pg_temp.report(k1, t, 'blocked', 'why?', u::text));
+          when 'sent back' then r := concat(r, pg_temp.report(k1, t, 'blocked', 'why?', u::text), pg_temp.decide(u, t, 'return'));
+          when 'done' then r := concat(r, pg_temp.decide(u, t, 'done'));
+          when 'moved' then r := concat(r, pg_temp.give(u, t, two));
+          else
+            update public.tasks set claimed_until = now() where id = t;
+            update public.task_assignments set due_at = now() where task_id = t and state = 'open';
+            perform public.hub_task_sweep();
+            if x.then_ = 'ran out, done' then
+              r := concat(r, pg_temp.decide(u, t, 'done'));
+            end if;
+        end case;
+      end if;
+    end loop;
+    if r ~ 'ERROR' then
+      bad := bad || format('%s %s', x, substring(r from 'ERROR.*'));
+    end if;
+    r := '';
+    -- What a bot that uses the tools says is progress, while it has the task; it hands in with task_result.
+    answered := case when x.said = 'task_result' then true when x.said = 'text' then not x.tools or (x.then_ = 'ran out' and not x.early) else false end;
+    counts := exists (select 1 from private.task_work_people(one) w where w = p);
+    if not answered and not counts then
+      bad := bad || format('not counted: %s', x);
+    elsif answered and counts and x.got = 'given' and not x.tools then
+      bad := bad || format('still counted: %s', x);
+    end if;
+    if exists (select 1 from private.task_work_people(three)) then
+      bad := bad || format('of a bot that has nothing: %s', x);
+    end if;
+    perform pg_temp.earlier(t, '25 hours');
+    update public.tasks set state = 'done', claimed_until = null, reason = null, reason_enc = null, waiting_user_id = null, waiting_agent_id = null,
+      reason_code = null, state_at = now() - interval '25 hours' where id = t;
+    if exists (select 1 from private.task_work_people(one)) then
+      bad := bad || format('a day later: %s', x);
+    end if;
+  end loop;
+  perform pg_temp.ok('whose work a bot has, ' || n || ' ways', n > 250 and cardinality(bad) = 0, cardinality(bad) || ': ' || array_to_string(bad[1:25], chr(10)));
+
+  -- Given by one, sent back by another, and handed in once in between: of both.
+  p := gen_random_uuid();
+  insert into auth.users (id, email, aud, role) values (p, 'whose-' || p || '@example.test', 'authenticated', 'authenticated');
+  insert into public.workspace_members (workspace_id, user_id, role) values (ws, p, 'member');
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', p, 'post');
+  t := pg_temp.new(gen, u, 'more work');
+  perform pg_temp.give(p, t, one);
+  perform pg_temp.answer(k1, one, t);
+  perform pg_temp.ok('handed in: nobody''s', not exists (select 1 from private.task_work_people(one)));
+  perform pg_temp.decide(u, t, 'return');
+  perform pg_temp.ok('sent back: of who gave it first too', (select array_agg(w order by w) from private.task_work_people(one) w) = (select array_agg(w order by w) from unnest(array[u, p]) w));
+  perform pg_temp.give(u, t, two);
+  perform pg_temp.give(u, t, one);
+  perform pg_temp.ok('away and back again: still', exists (select 1 from private.task_work_people(one) w where w = p));
+  perform pg_temp.answer(k1, one, t);
+  perform pg_temp.ok('handed in at last: nobody''s, whatever it had not answered before', not exists (select 1 from private.task_work_people(one)));
+
+  -- Given to another bot with its message as it was: of who did that.
+  update public.workspace_members set role = 'admin' where workspace_id = ws and user_id = p;
+  t := pg_temp.new(gen, u, 'work passed on');
+  perform pg_temp.give(u, t, one);
+  r := pg_temp.hub('select public.hub_reassign_task(%L, %s, %L, null)', p::text, (select max(id)::text from public.task_assignments where task_id = t), two::text);
+  perform pg_temp.ok('passed on with hub_reassign_task: of who did that too', r !~ 'ERROR' and exists (select 1 from private.task_work_people(two) w where w = p), r);
+  update public.workspace_members set role = 'member' where workspace_id = ws and user_id = p;
+  perform pg_temp.decide(u, t, 'done');
+  perform pg_temp.earlier(t, '25 hours');
+
+  -- Two quiet days, and then it loses the task: for a day from then, whatever others do with it.
+  bad := '{}';
+  for x in select * from unnest(array['given', 'sent back', 'claimed', 'claimed again']) got, unnest(array['given', 'returned', 'done', 'expired', 'released']) lost loop
+    t := pg_temp.new(gen, p, 'long work');
+    if x.got <> 'claimed' then
+      perform pg_temp.give(p, t, one);
+    end if;
+    if x.got = 'sent back' then
+      perform pg_temp.answer(k1, one, t);
+      perform pg_temp.decide(u, t, 'return');
+    end if;
+    if x.got = 'claimed again' then
+      perform pg_temp.answer(k1, one, t);
+      update public.agents set audience = 'owner' where id = one;
+      perform pg_temp.decide(p, t, 'return');
+      update public.agents set audience = 'members' where id = one;
+    end if;
+    if x.got like 'claimed%' then
+      perform pg_temp.claim(k1, t);
+    end if;
+    if x.lost = 'returned' then
+      perform pg_temp.report(k1, t, 'blocked', 'why?', u::text);
+    end if;
+    update public.delivery_events set state = 'replied' where agent_id = one and state <> 'replied';
+    perform pg_temp.earlier(t, '2 days');
+    case x.lost
+      when 'given' then perform pg_temp.give(u, t, two);
+      when 'returned' then
+        update public.agents set audience = 'owner' where id = one;
+        perform pg_temp.decide(p, t, 'return');
+        update public.agents set audience = 'members' where id = one;
+      when 'done' then perform pg_temp.decide(u, t, 'done');
+      when 'expired' then
+        update public.tasks set claimed_until = now() where id = t;
+        update public.task_assignments set due_at = now() where task_id = t and state = 'open';
+        perform public.hub_task_sweep();
+      else
+        update public.channel_members set permission = 'read' where channel_id = gen and agent_id = one;
+        update public.channel_members set permission = 'post' where channel_id = gen and agent_id = one;
+    end case;
+    if (pg_temp.last(t)).kind <> x.lost then
+      bad := bad || format('%s: it is %s', x, (pg_temp.last(t)).kind);
+    end if;
+    if not exists (select 1 from private.task_work_people(one) w where w = p) then
+      bad := bad || format('%s: not counted', x);
+    end if;
+    if x.lost = 'given' then
+      perform pg_temp.report(k2, t, 'review');
+      if not exists (select 1 from private.task_work_people(one) w where w = p) then
+        bad := bad || format('%s: not counted once the other bot has handed it in', x);
+      end if;
+    end if;
+    perform pg_temp.earlier(t, '25 hours');
+    update public.tasks set state_at = now() where id = t; -- something else about it changes
+    if exists (select 1 from private.task_work_people(one)) then
+      bad := bad || format('%s: a day later', x);
+    end if;
+    update public.delivery_events set state = 'replied' where state <> 'replied' and workspace_id = ws;
+    update public.tasks set state_at = now() - interval '3 days' where id = t;
+  end loop;
+  perform pg_temp.ok('a task it lost after two quiet days, 20 ways', cardinality(bad) = 0, array_to_string(bad, chr(10)));
+end;
+$whose$;
 
 -- 22. Late, handed on, and who it is of -----------------------------------------------------
 do $late$

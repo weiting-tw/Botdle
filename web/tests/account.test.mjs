@@ -8,6 +8,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-account-"));
 const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
@@ -50,8 +51,8 @@ function from(t) {
 }
 let authCb, signedOut = 0, signOutWith, signOutAnswer = async () => ({ error: null });
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null }, removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); } },
+  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : ({ data: [], error: null }), removeChannel: () => {},
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
 }) };
 globalThis.fetch = async (url) => (url.endsWith("/owner/me/name")
@@ -95,7 +96,7 @@ $("set-open").click(); // as in Safari, a press does not focus the button by its
 check("pressing the settings button opens the window", $("settings-sheet").open && $("settings-title").textContent === "設定" && $("set-heading").textContent === "帳號" && !$("set-me").hidden, $("set-heading").textContent);
 check("the button has the focus before the window is opened, so that it is given back", focused.join() === "settings-sheet,set-open", JSON.stringify(focused));
 const zones = [...$("set-me").children].map((n) => `${n.localName}#${n.id}`).join();
-check("in this order: your name, your address, where you are signed in, this device first", zones === "form#me-form,div#me-account,h3#,div#me-out,div#devices", zones);
+check("in this order: your name, your address, where you are signed in, this device first", zones === "form#me-form,div#me-account,h3#,div#me-out,div#devices,div#passkeys", zones);
 check("the row of this device holds sign out, and says that it is for this device only", $("me-out").contains($("signout")) && $("signout").getAttribute("aria-describedby") === "signout-help" && $("me-out").textContent === "這台裝置其他裝置會維持登入。登出", $("me-out").textContent);
 const help = () => $("me-form").querySelector("small")?.textContent;
 check("under your name, who sees it", help() === "這個工作區的人和 bot 會看到，舊訊息也會更新。留空就顯示「成員」。", help());

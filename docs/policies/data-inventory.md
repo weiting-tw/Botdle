@@ -27,6 +27,7 @@
 |---|---|---|---|---|---|
 | Email | 寄登入信、辨認帳號 | Supabase Auth（`auth.users`） | 本人。沒設名字，或已經離開那個工作區時，@ 前面那段會給：拿到他邀請連結的人；工作區擁有者和管理員（在稽核紀錄，限他在那裡發過言或做過事） | 沒有期限，刪除帳號時刪掉 | `web/app.js:5688`；`M/20261225010100_workspace_invites.sql:253`；`M/20261224091657_audit_people.sql:46-50` |
 | 登入時間、最近使用時間、登入階段、IP、瀏覽器資訊 | 登入和安全，列出登入中的裝置 | Supabase Auth（`auth.sessions` 和 Auth 紀錄） | 本人看得到裝置和瀏覽器名稱、登入和最近使用的時間，看不到 IP | `auth.sessions` 在登入期間保留，登入結束就刪掉那一列，那台裝置下一次讀寫就被拒絕；資料庫裡的 Auth 稽核紀錄是空的（2026-12-26 查）。Supabase 自己的紀錄留多久：**未確認**。刪除帳號時，資料庫裡的 Auth 紀錄一起清，見第 6 節 | 依 [Supabase 文件](https://supabase.com/docs/guides/auth/audit-logs)；裝置清單和登出別台 `M/20261226130000_devices.sql:89-173`、`web/devices.js`；拒絕已登出的裝置 `M/20261226150000_sign_out_now.sql`；清除 `M/20261226120000_files_r2.sql:876-887` |
+| passkey：名稱、公開金鑰、種類、加入時間、最近使用時間 | 不用等信就能登入 | Supabase Auth（`auth.webauthn_credentials`）。Face ID、指紋和電腦密碼只在本人的裝置上，不會傳出來 | 本人看得到名稱和時間 | 本人刪除，或刪除帳號時刪掉 | `web/passkeys.js` |
 | 新手引導是否略過 | 不重複顯示 | Supabase Auth 的使用者資料（`guide`、`guide_member`） | 本人 | 跟著帳號 | `web/app.js:4854-4860` |
 | 在工作區的名字 | 讓別人知道是誰 | `workspace_members.display_name` | 同工作區的人；同頻道的 bot（連同角色） | 離開工作區時刪除；改名前後的名字留在稽核紀錄，刪除帳號時清掉 | `M/20261224051900_names.sql:77-78`、`:105-108`、`:157-180`；`M/20261226115000_account_deletion.sql:351-353` |
 | 工作區角色、加入時間 | 權限 | `workspace_members` | 同工作區的人 | 離開時刪除 | `M/20261220165629_p0_schema.sql:77-83` |
@@ -145,7 +146,7 @@
 | GitHub Pages | 只剩舊網址：轉到新網址的頁面、舊網頁和安裝程式；GitHub 會收到訪客的 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | `README.md:619-630` |
 | GitHub（`raw.githubusercontent.com`） | 網頁和連線程式檢查新版時，收到 IP；連線程式還會帶版本。不含訊息 | 經營者 | **未確認** | `web/app.js:1448-1453`；`connector/botdle.py:1856`、`:1978` |
 | Cloudflare Workers（網站） | 正式網站 `app.botdle.com`、`botdle.com`，提供網頁和安裝程式；Cloudflare 會收到訪客的 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | `scripts/sites.json:2-5`；`docs/domain-move.md` |
-| Cloudflare Worker（MCP 的新網址） | 走 `mcp.botdle.com` 的 MCP 請求和回應全部經過，包括登入憑證和訊息。程式原樣轉送，不讀內容，也不把來源 IP 往後傳 | 經營者 | 已部署，`https://mcp.botdle.com/mcp` 有回應（2026-12-26 查）；在哪裡處理：**未確認**。網頁還沒有顯示這個網址 | `proxy/mcp-worker.js:61-73`；`scripts/sites.json:6`；`docs/domain-move.md:240-244` |
+| Cloudflare Worker（MCP 的新網址） | 走 `mcp.botdle.com` 的 MCP 請求和回應全部經過，包括登入憑證和訊息。程式原樣轉送，不讀內容，也不把來源 IP 往後傳 | 經營者 | 已部署，`https://mcp.botdle.com/mcp` 有回應（2026-12-26 查）；在哪裡處理：**未確認**。網頁顯示的就是這個網址 | `proxy/mcp-worker.js:61-73`；`scripts/sites.json:6`；`docs/domain-move.md:240-244` |
 | Cloudflare Workers AI（看重點） | 有人按「看重點」時，那則訊息的全文和要用的語言。**不含**誰按的、哪個頻道、哪個工作區。結果會存起來，同一則同一語言不再送 | 經營者 | **沒有啟用**：沒設金鑰，從沒用過，沒有內容交給它（2026-12-26 查）。沒設金鑰時按鈕不出現 | `F/api/summary.ts:18-41`、`:59-85`、`:114-123`；`F/api/index.ts:273-290`、`:888` |
 | Cloudflare R2（檔案） | 加密後的檔案，見第 2 節 | 經營者 | **沒有啟用**（2026-12-26 查） | `M/20261226120000_files_r2.sql:3-15`；`docs/files-r2.md` |
 | SMTP2GO（公司在紐西蘭） | 代寄登入信和支援回信：收件人 email、主旨、內容，包括登入連結和驗證碼 | 經營者 | 資料中心在美國、荷蘭或澳洲，由帳號註冊地決定；我們的帳號在哪一個：**未確認**。[來源](https://www.smtp2go.com/blog/smtp2go-questions-answered/) | 不在 repo，經營者決定（2026-12-26），上線前要核對。保存期限見表下 |

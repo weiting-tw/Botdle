@@ -7,7 +7,7 @@
   4. it runs out while its bot reports progress, in both orders
   5. two people add the same message
   6. each lock by itself, in a fixed order: who comes second waits and sees what the first
-     did, and whoever takes several takes them in the order at the top of 20261226180000_tasks
+     did, and whoever takes several takes them in the order at the top of 20261227020000_tasks
   7. everything at once, on a few tasks: no deadlock, and every task as the rules have it
   8. a bot is revoked, a member removed, an account or channel deleted, a channel paused or
      archived, a hair before or after someone uses the bot's task: no deadlock, both are done

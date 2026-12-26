@@ -43,6 +43,6 @@ VERIFY PASSED in 28s
 
 ## 要看的不是這條流程
 
-- `ONLY=mail|drafts|switch|phone|bots|rename|devices web/tests/flows.sh chromium` 走其他部分，不加 `ONLY` 就全部走。
+- `ONLY=mail|drafts|switch|phone|bots|rename|devices|passkeys|update web/tests/flows.sh chromium` 走其他部分，不加 `ONLY` 就全部走。
 - 新功能要走到，就在 `web/tests/flows.mjs` 的 `channel` 或相近的部分加檢查。GitHub 也會跑它，所以不要另外寫一套腳本。
 - 要自己操作：`KEEP=1 ONLY=channel web/tests/flows.sh chromium` 會留著 Supabase，並印出重跑和移除的指令。用完要移除。

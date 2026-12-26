@@ -6,6 +6,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-reply-"));
 const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
@@ -86,7 +87,7 @@ async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit }) {
 let authCb;
 globalThis.__mock = { createClient: () => ({
   from, rpc,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { signedOut++; } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signedOut++; }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
   removeChannel: () => {},
 }) };
@@ -428,14 +429,14 @@ open(); await find("登出");
 check("the first message is picked instead", picked()?.id === "hit-m-about-out", picked()?.id);
 delays = [300]; type("search-text", "登出"); press("ArrowDown"); const byHand = picked(); await wait(900);
 check("one picked with the arrows stays picked when the messages come", byHand?.id === "hit-f-signout" && picked() === byHand && rows("m").length === 1, picked()?.id);
-press("Enter");
+press("Enter"); await wait(50);
 check("and then Enter signs out", signedOut === 1 && !$("search-sheet").open);
-for (const [q, times] of [["sign out", 2], ["登出", 3]]) { open(); await find(""); type("search-text", q); press("ArrowDown"); press("Enter"); check(`"${q}", down and Enter signs out`, signedOut === times); }
+for (const [q, times] of [["sign out", 2], ["登出", 3]]) { open(); await find(""); type("search-text", q); press("ArrowDown"); press("Enter"); await wait(50); check(`"${q}", down and Enter signs out`, signedOut === times); }
 open(); type("search-text", "語言"); press("ArrowDown"); press("Enter");
 check("the language too", w.document.documentElement.lang === "en");
 open(); type("search-text", "language"); press("ArrowDown"); press("Enter");
 check("and back", w.document.documentElement.lang === "zh-Hant");
-open(); await find("登出"); rows("f")[0].click();
+open(); await find("登出"); rows("f")[0].click(); await wait(50);
 check("pressing the row signs out at once", signedOut === 4);
 open(); await find("english"); rows("f")[0].click();
 check("and switching the language", w.document.documentElement.lang === "en" && $("search-all").textContent === "All channels");
