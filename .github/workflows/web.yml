@@ -72,9 +72,9 @@ jobs:
       - uses: ./.github/actions/playwright-deps
         with:
           engine: ${{ matrix.engine }}
-      - if: matrix.engine == 'firefox'
-        run: |
+      - run: |
+          node web/tests/probe.mjs
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q pulseaudio pulseaudio-utils > /dev/null
+          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink; pactl info | grep -i "default sink"
+          echo "== with a sound card"; node web/tests/probe.mjs
           ONLY="sound and faces" node web/tests/browser.mjs firefox || true
-          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q pulseaudio > /dev/null
-          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink || true
-          echo "== with a sound card"; ONLY="sound and faces" node web/tests/browser.mjs firefox || true
