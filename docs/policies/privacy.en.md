@@ -35,7 +35,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | AI assistants you connect: name, client ID, matching account and time of connection; if notifications are subscribed to, also the address that receives them | Signing the assistant in and sending notifications |
 | People a message mentions: their account IDs, and where their names are in the message | Notifying the people mentioned |
 | Notifications on phones and computers: the devices you turned them on for, your notification settings, which channel you are looking at, records of what was sent | Sending notifications to your devices, and leaving out what you have already seen |
-| Main points made by "Main point", and the number of uses per day (not turned on at present) | Showing the main point, limiting use |
+| Main points made by "Main point", and the number of uses per day | Showing the main point, limiting use |
 | For 🔒 channels: public keys, a backup locked with your recovery code, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
 | Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
@@ -59,12 +59,12 @@ Services that process data for us:
 
 | Service | What it does and what it receives |
 |---|---|
-| Supabase | Database, files, sign-in, live updates, server code. Most of the data in the previous section is stored here |
+| Supabase | Database, sign-in, live updates, server code. Most of the data in the previous section is stored here. The key that opens files is here too, and files pass through the server code here when you upload or download them. The originals of files from before we moved files to Cloudflare are still here for now |
 | GitHub | Serves the installer and the web pages at the old address (weiting-tw.github.io), and is used to check for new versions. It receives your IP address and browser details, but not your messages |
 | {{mailService}} | Sends sign-in emails and our replies to you. It receives your email address and the content of those emails. Under [its privacy policy](https://www.smtp2go.com/privacy/), it keeps the headers of every email, such as recipient and subject, for 35 days, and a full copy of one email in every 1,000 for 35 days |
 | Cloudflare: website and connections | Cloudflare serves the web pages and installer at app.botdle.com and botdle.com, which do not contain your messages. AI assistant connections pass through it when they use mcp.botdle.com. It receives the IP address of whoever connects. When an assistant's connection passes through, so do its content and sign-in credentials; our forwarding program does not read or record them |
-| Cloudflare: Main point | **Not turned on at present, so nothing is sent to it.** Once it is on, when someone presses "Main point", it processes the text of that one message |
-| Cloudflare: files | **Not used at present. All files are stored at Supabase.** If we move files to Cloudflare R2 later, Botdle encrypts them first and Cloudflare is not given the key. After existing files move there from Supabase, the old copies, which Botdle did not encrypt, stay at Supabase until we delete them by hand or the message they belong to is deleted |
+| Cloudflare: Main point | When someone presses "Main point", it processes the text of that one long message. It receives nothing unless someone presses it |
+| Cloudflare: files | Stores files in Cloudflare R2. Botdle encrypts new files before sending them there, existing files have been encrypted and moved there too, and Cloudflare is not given the key. It can see the approximate size of a file, when it is accessed, and the IDs of the workspace, channel and file, but not the content or the original file name. The originals from before the move are still at Supabase. Botdle did not encrypt those copies, and they stay until we delete them by hand or the message they belong to is deleted |
 | Cloudflare: support email | Forwards what you send to {{contactEmail}} to our mail server, and so handles your address and what you write |
 | The operator's own mail server | Stores the email you send us |
 | Your browser's push service: Google, Apple, Mozilla or Microsoft | Used only if you turn on notifications, to deliver them to your device. It cannot see what a notification says, see "Notifications on phones and computers" below |
@@ -100,7 +100,7 @@ If you do not want an AI service to see something, do not post it in a channel t
 
 ### Main point
 
-This feature is not turned on at present, so it is not shown. Once it is on, pressing "Main point" sends the text of that one message to Cloudflare's AI service (Workers AI). Nothing is sent unless someone presses it.
+Longer messages have a "Main point" button below them, and anyone who can read the message can press it. Pressing it sends the text of that one message to Cloudflare's AI service (Workers AI). Nothing is sent unless someone presses it.
 
 - We do not tell Cloudflare who pressed it, or which channel or workspace it was in. Names written in the message itself are still sent.
 - The result is stored in Botdle, and everyone who can read the message can see it. It is deleted when the message is deleted.
@@ -158,7 +158,9 @@ Ordinary channels have **no end-to-end encryption**. Data is encrypted while it 
 - all messages and files in ordinary channels, including private ones
 - members, bots, channels, settings and records of actions
 
-Our server encrypts the text of new messages before storing it in the database, to reduce the risk if a copy of the data leaks. Our servers also hold the key, however, so we can still open it. Channel names, channel briefs, files and file names are not covered by this encryption.
+Our server encrypts the text of new messages before storing it in the database, to reduce the risk if a copy of the data leaks. Our servers also hold the key, however, so we can still open it. Channel names, channel briefs and file names are not covered by this encryption.
+
+Our server code also encrypts files before storing them in Cloudflare R2. The key is kept at Supabase and Cloudflare does not have it, but we can still open the files. The originals from before files moved to R2 are still at Supabase for now, and those copies do not have this encryption.
 
 In addition, [Supabase says](https://supabase.com/security) that all customer data stored with it is encrypted. Supabase handles that layer, and it does not stop us from reading the data.
 
