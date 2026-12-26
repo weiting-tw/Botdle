@@ -33,6 +33,8 @@
 | 工作區角色、加入時間 | 權限 | `workspace_members` | 同工作區的人 | 離開時刪除 | `M/20261220165629_p0_schema.sql:77-83` |
 | 工作區名稱 | 顯示 | `workspaces.name`。新工作區預設用建立者在別的工作區取的名字，沒有就叫「我的工作區」，不會用 email | 同工作區的人；拿到邀請連結的人 | 跟著工作區；改名前後的名稱留在稽核紀錄 | `M/20261225210000_workspace_default_name.sql:31-36`；`M/20261225205000_workspace_rename.sql:25-28` |
 | 離開工作區的時間 | 舊邀請連結不能再用 | `private.workspace_departures` | 沒有其他人 | 沒有期限，跟著工作區或帳號 | `M/20261225010100_workspace_invites.sql:51-56` |
+| 上次打開各個工作區的時間 | 標出別的工作區有沒有新訊息 | `private.workspace_visits`，每人每個工作區一列，只留最近一次 | 沒有其他人 | 離開工作區時刪除；跟著工作區或帳號 | `M/20261227060000_many_workspaces.sql:36-42` |
+| 新增工作區的要求編號 | 重送時不多開一個 | `private.workspace_requests`，網頁隨機產生的編號 | 沒有其他人 | 跟著工作區或帳號 | `M/20261227060000_many_workspaces.sql:28-33` |
 
 ### 頻道裡的內容
 

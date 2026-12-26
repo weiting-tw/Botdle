@@ -612,6 +612,10 @@ is named after the `display_name` you chose in the workspace you joined last
 among those where you have one: 「名字的工作區」 for `lang: "zh-Hant"`, else
 "Name's workspace"; without a name 「我的工作區」 / "My workspace". Anything else in
 `lang` is English; signing in over MCP has none),
+`/owner/workspaces/create {name, request_id}` (one more workspace of your own, with
+#general; the name as for `rename`. `request_id` is a UUID you make up: the same one
+again returns the same workspace. Returns `{workspace}`; 429 `workspace_limit: …` when
+you own as many as the hub allows (5), 403 `invite_required: …` as for `bootstrap`),
 `/owner/workspaces/rename {workspace_id, name}` (the workspace owner only, 403
 for admins; 1 to 80 characters after spaces around it are dropped, else 400;
 returns `{workspace_id, name}` with the name as stored; a change is in
@@ -742,6 +746,16 @@ files, search results, approvals, tasks and briefs, and the bots that are in
 those channels or wrote there, plus the member's own bots. Owners and admins see
 every channel. When a member is taken out of a channel, or an owner or admin
 becomes a member, their bots leave the channels they are not in themselves.
+
+### Your workspaces
+
+Two calls the web page makes to the database itself (`/rest/v1/rpc/…`), as the signed-in
+person. An OAuth client gets 403, a device that is signed out 401.
+
+- `my_workspaces {}` → `{max_owned, owned, workspaces: [{id, name, owner_id, mine, role, created_at, news}]}`,
+  your own first, then the oldest. `news`: since you last had it open, someone else or a
+  bot wrote in a channel you can read. Not in archived channels, and not system messages.
+- `workspace_seen {p_workspace_id}`: you have it open now. 403 when you are not in it.
 
 ### Notifications on a device (Web Push)
 
