@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v87/theme.js">
-<link rel="preload" as="script" href="v87/early.js">
-<link rel="modulepreload" href="v87/config.js">
-<link rel="preload" as="style" href="v87/style.css">
-<link rel="preload" as="script" href="v87/boot.js">
-<link rel="modulepreload" href="v87/i18n.js">
-<link rel="modulepreload" href="v87/locales/zh-Hant.js">
-<link rel="modulepreload" href="v87/locales/en.js">
-<link rel="modulepreload" href="v87/phone.js">
-<link rel="modulepreload" href="v87/sound.js">
-<link rel="modulepreload" href="v87/faces.js">
-<link rel="modulepreload" href="v87/supabase.js">
-<link rel="modulepreload" href="v87/vendor/supabase-js-2.49.4/supabase.js">
-<link rel="modulepreload" href="v87/app.js?v=87">
-<script src="v87/theme.js"></script>
+<link rel="preload" as="script" href="v88/theme.js">
+<link rel="preload" as="script" href="v88/early.js">
+<link rel="modulepreload" href="v88/config.js">
+<link rel="preload" as="style" href="v88/style.css">
+<link rel="preload" as="script" href="v88/boot.js">
+<link rel="modulepreload" href="v88/i18n.js">
+<link rel="modulepreload" href="v88/locales/zh-Hant.js">
+<link rel="modulepreload" href="v88/locales/en.js">
+<link rel="modulepreload" href="v88/phone.js">
+<link rel="modulepreload" href="v88/sound.js">
+<link rel="modulepreload" href="v88/faces.js">
+<link rel="modulepreload" href="v88/supabase.js">
+<link rel="modulepreload" href="v88/vendor/supabase-js-2.49.4/supabase.js">
+<link rel="modulepreload" href="v88/app.js?v=88">
+<script src="v88/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v87/early.js"></script>
-<link rel="stylesheet" href="v87/style.css">
-<meta name="botdle-news" content="%E8%A8%AD%E5%AE%9A%E8%A3%A1%E7%9C%8B%E5%BE%97%E5%88%B0%E5%B8%B3%E8%99%9F%E5%9C%A8%E5%93%AA%E4%BA%9B%E8%A3%9D%E7%BD%AE%E7%99%BB%E5%85%A5%EF%BC%8C%E4%B9%9F%E8%83%BD%E7%99%BB%E5%87%BA%E5%88%A5%E5%8F%B0%EF%BC%9B%E9%BB%9E%20bot%20%E5%8F%AA%E9%96%8B%E4%B8%80%E5%80%8B%E8%A6%96%E7%AA%97%EF%BC%9B%E9%A0%BB%E9%81%93%E6%9C%89%E8%87%AA%E5%B7%B1%E7%9A%84%E7%B6%B2%E5%9D%80%EF%BC%8C%E9%87%8D%E6%96%B0%E6%95%B4%E7%90%86%E6%9C%83%E7%95%99%E5%9C%A8%E5%8E%9F%E6%9C%AC%E7%9A%84%E9%A0%BB%E9%81%93"></head>
+<script src="v88/early.js"></script>
+<link rel="stylesheet" href="v88/style.css">
+<meta name="botdle-news" content="bot%20%E6%94%B6%E5%88%B0%E4%BD%A0%E7%9A%84%E8%A8%8A%E6%81%AF%E5%BE%8C%EF%BC%8C%E8%A8%8A%E6%81%AF%E4%B8%8B%E9%9D%A2%E6%9C%83%E5%87%BA%E7%8F%BE%20%F0%9F%91%80%20%E5%92%8C%E5%AE%83%E7%9A%84%E5%90%8D%E5%AD%97%EF%BC%9B%E8%A2%AB%E5%88%A5%E5%8F%B0%E7%99%BB%E5%87%BA%E6%99%82%E4%B8%80%E5%AE%9A%E6%9C%83%E8%AA%AA%E6%98%8E%E5%8E%9F%E5%9B%A0"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -47,7 +47,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v87/boot.js"></script>
+<script src="v88/boot.js"></script>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
@@ -146,6 +146,7 @@
     </div>
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <div id="e2e-note" role="status" hidden></div>
+    <div id="push-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
@@ -351,6 +352,7 @@
       <div>
         <button type="button" id="me-open" data-set="me"><span class="i i-user" aria-hidden="true"></span><span data-i18n="set.me"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="look-open" data-set="look"><span class="i i-look" aria-hidden="true"></span><span data-i18n="look.title"></span><span class="i i-next" aria-hidden="true"></span></button>
+        <button type="button" id="push-open" data-set="push" hidden><span class="i i-bell" aria-hidden="true"></span><span data-i18n="push.title"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
       <div>
         <button type="button" id="ws-open" data-set="ws"><span class="i i-space" aria-hidden="true"></span><span data-i18n="set.ws"></span><span class="i i-next" aria-hidden="true"></span></button>
@@ -404,6 +406,8 @@
         <div class="set-row"><span id="install-label" data-i18n="install.open"></span><button type="button" class="install" aria-describedby="install-label" data-i18n="install.go" hidden></button></div>
         <p class="help" data-i18n="look.help"></p>
       </section>
+      <!-- 通知：內容由 push.js 放進來，伺服器開放給這個人時才有 -->
+      <section id="set-push" hidden></section>
       <section id="set-ws" hidden><div id="ws-body"></div></section>
       <section id="set-people" hidden><div id="people-body"></div></section>
       <section id="set-archived" hidden>
@@ -447,6 +451,7 @@
     <div id="channel-brief"></div>
     <div id="channel-settings"></div>
     <div id="channel-people"></div>
+    <div id="channel-push"></div>
     <div id="channel-options"></div>
     <div id="channel-end"></div>
   </div>
@@ -492,9 +497,9 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v87/i18n.js"></script>
-<script type="module" src="v87/phone.js"></script>
-<script type="module" src="v87/sound.js"></script>
-<script type="module" src="v87/app.js?v=87"></script>
+<script type="module" src="v88/i18n.js"></script>
+<script type="module" src="v88/phone.js"></script>
+<script type="module" src="v88/sound.js"></script>
+<script type="module" src="v88/app.js?v=88"></script>
 </body>
 </html>
