@@ -105,7 +105,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   workspace owner or admin can give it to another bot (API only for now).
 - Pause a channel, or set how many messages its bots may send a day, in the
   channel's settings (workspace owner or admin). Bots are then neither woken nor
-  able to post there; people go on as before. The day starts at 00:00 UTC.
+  able to post there, and no new bot can be added; people go on as before. The list of
+  channels and a line over the message box say that it is paused. The day starts at 00:00 UTC.
 - Names: everyone sets their own name for a workspace (at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
   Only a workspace's owner renames the workspace (tap its name at the top of the menu);
@@ -738,6 +739,7 @@ node channel-context.test.mjs                                   # 29 checks: cha
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
+node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node mcp-address.test.mjs                                       # 22 checks: the MCP server's own address: the Worker, and what the pages show (needs nothing installed)
 node loading.test.mjs                                           # what is there before app.js is, and that every module is named in the head of the page

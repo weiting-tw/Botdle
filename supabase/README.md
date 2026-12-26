@@ -63,6 +63,7 @@ project's migration history.
 | `20261225210000_workspace_default_name` | A new workspace is named after its maker, in the language of their page (`hub_own_workspace` and `hub_bootstrap` take `p_lang`), not `My Botdle`. Existing ones keep their names. Apply it before deploying the `api` function, which sends `p_lang`; the one from before keeps working |
 | `20261225220000_wake_block` | `private.wake_block`: may this message wake this bot, or the reason why not. The one place for these rules, asked by `private.messages_dispatch` and `hub_reassign_task`, which had a copy each; what they decide, log and say is the same. Replaces functions only |
 | `20261226020000_echo_language` | The built-in @echo answers in the language of the message: Chinese when it has Chinese characters, otherwise English. A new one is called `Echo Bot`; existing ones keep their name. Edits `private.hosted_echo_run` and `private.hosted_echo_add`. Needs no deploy; can go before or after the web page |
+| `20261226100000_paused_channel_bots` | No new bot comes into a paused channel, whichever way it is added: a trigger on `channel_members` refuses it with `channel_paused` (409). Bots already in it stay, and people are added as before. An MCP agent that signs in while #general is paused starts in no channel. `hub_bot_channels` says which channels are paused. Apply it before deploying the `mcp` function, whose `list_channels` passes that on |
 
 ## Functions kept in full
 
