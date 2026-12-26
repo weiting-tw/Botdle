@@ -218,7 +218,7 @@ await step("before the move", async () => {
   execFileSync("docker", ["exec", "supabase_db_botdle-flows", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `insert into private.e2e_people (user_id) values ('${uid}')`]);
   await ann.page.reload();
   await inside(ann);
-  await ann.$("#me").click();
+  await ann.$("#me").click(); if (await ann.$("#set-main").isHidden()) await ann.$("#me-open").click();
   await ann.$("#me-e2e button").click();
   await ann.$("#e2e-body button.primary").click();
   code = (await ann.$(".e2e-code code").innerText()).replace(/\s/g, "");
@@ -257,7 +257,8 @@ await step("the old address after the move", async () => {
   await bob.page.waitForURL((u) => u.href.startsWith(WWW));
   await bob.$(".ab-cta").first().waitFor();
   check("the page about Botdle goes to its new address with ?lang=, and its button to the new app", bob.page.url() === `${WWW}?lang=en` && await bob.$(".ab-cta").first().getAttribute("href") === `${NEW}?lang=en`, bob.page.url());
-  check("its pictures are there", await until(() => bob.page.evaluate(() => { const i = document.querySelector("[data-shot=wide]"); return i.complete && i.naturalWidth > 0; })));
+  await bob.$('.ab-foot a[href="#connect"]').click(); await bob.$("[data-shot=add]").scrollIntoViewIfNeeded(); // it is loaded when it comes near
+  check("its pictures are there", await until(() => bob.page.evaluate(() => { const i = document.querySelector("[data-shot=add]"); return i.complete && i.naturalWidth > 0; })));
   const to = (await fetch(`${NEW}about/?lang=en`, { redirect: "manual" })).headers.get("location");
   check("about/ of the new app goes there too", to === `${WWW.replace("http:", "https:")}?lang=en`, to);
 
@@ -291,7 +292,7 @@ await step("a browser with keys", async () => {
   await ann.page.goto(link);
   await enter(ann);
   await inside(ann);
-  await ann.$("#me").click();
+  await ann.$("#me").click(); if (await ann.$("#set-main").isHidden()) await ann.$("#me-open").click();
   await ann.$("#me-e2e button").click();
   await ann.$(".e2e-code-box").fill(code);
   await ann.$("#e2e-body form button.primary").click();
@@ -303,7 +304,7 @@ await step("a browser with keys", async () => {
   await old.page.goto(home);
   await old.$("#old").click();
   check("the old page is still there for keys that are only in this browser", await inside(old) && old.page.url() === `${home}old.html`, old.page.url());
-  await old.$("#me").click();
+  await old.$("#me").click(); if (await old.$("#set-main").isHidden()) await old.$("#me-open").click();
   await old.$("#me-e2e button").click();
   await old.$(".e2e-number").waitFor();
   await old.page.evaluate(() => document.getElementById("e2e-sheet").close());

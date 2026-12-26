@@ -737,7 +737,7 @@ pick(new File([new Uint8Array((25 << 20) + 1)], "long.mp3", { type: "audio/mpeg"
 check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
 
 // --- another language, picked in the account window while the page is in use
-const picker = d.querySelector("#me-sheet [data-lang]");
+const picker = d.querySelector("#settings-sheet [data-lang]");
 const pickLang = (code) => { picker.value = code; picker.dispatchEvent(new w.Event("change")); };
 check("the picker offers the device's language and every language by its own name", [...picker.children].map((o) => o.textContent).join() === "跟著裝置,繁體中文,English", picker.textContent);
 d.getElementById("body").value = "half a sentence";

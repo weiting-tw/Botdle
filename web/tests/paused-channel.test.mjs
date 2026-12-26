@@ -146,11 +146,11 @@ check("one that is archived as well is only archived", says("archived-note") && 
 // ---- letting people in: they may go into a paused one, and see that it is ----
 await again("owner", "c-home"); T.workspaces = [{ id: WS, name: "W", owner_id: BOSS }];
 $("ws-open").click(); await wait(150);
-const people = () => [...$("ws-body").querySelectorAll('input[value="c-dev"]')].map((i) => [i.disabled, !!i.closest("label").querySelector(".pill.paused:not([hidden])")].join()).join(" ");
+const people = () => [...$("people-body").querySelectorAll('input[value="c-dev"]')].map((i) => [i.disabled, !!i.closest("label").querySelector(".pill.paused:not([hidden])")].join()).join(" ");
 check("the channels a person can be let into say it, and can be picked", /^false,true( false,true)*$/.test(people()), people());
 dev().paused_at = null; await reread();
 check("resumed while that is open: it goes at once", /^false,false( false,false)*$/.test(people()), people());
-$("ws-sheet").close();
+$("settings-sheet").close();
 
 // ---- a new bot ----
 // Ticks stay from one bot to the next, and so did one on a channel paused since.
