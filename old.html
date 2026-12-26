@@ -17,25 +17,25 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v119/theme.js">
-<link rel="preload" as="script" href="v119/early.js">
-<link rel="modulepreload" href="v119/config.js">
-<link rel="preload" as="style" href="v119/style.css">
-<link rel="preload" as="script" href="v119/boot.js">
-<link rel="modulepreload" href="v119/i18n.js">
-<link rel="modulepreload" href="v119/locales/zh-Hant.js">
-<link rel="modulepreload" href="v119/locales/en.js">
-<link rel="modulepreload" href="v119/phone.js">
-<link rel="modulepreload" href="v119/sound.js">
-<link rel="modulepreload" href="v119/faces.js">
-<link rel="modulepreload" href="v119/supabase.js">
-<link rel="modulepreload" href="v119/vendor/supabase-js-2.49.4/supabase.js">
-<link rel="modulepreload" href="v119/app.js?v=119">
-<script src="v119/theme.js"></script>
+<link rel="preload" as="script" href="v120/theme.js">
+<link rel="preload" as="script" href="v120/early.js">
+<link rel="modulepreload" href="v120/config.js">
+<link rel="preload" as="style" href="v120/style.css">
+<link rel="preload" as="script" href="v120/boot.js">
+<link rel="modulepreload" href="v120/i18n.js">
+<link rel="modulepreload" href="v120/locales/zh-Hant.js">
+<link rel="modulepreload" href="v120/locales/en.js">
+<link rel="modulepreload" href="v120/phone.js">
+<link rel="modulepreload" href="v120/sound.js">
+<link rel="modulepreload" href="v120/faces.js">
+<link rel="modulepreload" href="v120/supabase.js">
+<link rel="preload" as="script" href="v120/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v120/app.js?v=120">
+<script src="v120/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v119/early.js"></script>
-<link rel="stylesheet" href="v119/style.css">
+<script src="v120/early.js"></script>
+<link rel="stylesheet" href="v120/style.css">
 <meta name="botdle-news" content="Botdle%20%E6%90%AC%E5%88%B0%20app.botdle.com%20%E4%BA%86"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
@@ -44,10 +44,11 @@
   <div class="f-main">
     <div class="f-head" aria-hidden="true"><i></i></div>
     <div class="f-words"><strong>Botdle</strong><p id="loading-text" role="status" data-i18n="loading"></p></div>
+    <div class="f-rows" aria-hidden="true"><div><i></i><i></i><i></i></div><div><i></i></div><div><i></i><i></i><i></i></div></div>
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v119/boot.js"></script>
+<script src="v120/boot.js"></script>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
@@ -58,8 +59,10 @@
     <p class="muted"><span class="whole" data-i18n="login.lead1"></span><wbr><span class="whole" data-i18n="login.lead2"></span></p>
     <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b></div>
     <form id="login-form">
-      <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
+      <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email webauthn" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
+      <!-- passkeys.js 在伺服器和瀏覽器都能用時才打開 -->
+      <button type="button" class="wide" id="login-passkey" data-i18n="passkeys.login" hidden></button>
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
@@ -149,16 +152,20 @@
     <div id="e2e-note" role="status" hidden></div>
     <div id="push-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
+    <!-- passkeys.js, once, after signing in by mail -->
+    <div id="passkey-tip" role="status" hidden>
+      <p data-i18n="passkeys.tip"></p>
+      <button type="button" id="passkey-tip-go" data-i18n="passkeys.add"></button>
+      <button type="button" id="passkey-tip-no" data-i18n="passkeys.tip.no"></button>
+      <p id="passkey-tip-msg" class="error" role="alert"></p>
+    </div>
     <ol id="messages"></ol>
+    <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
     <div id="paused-note" role="status" hidden></div>
     <form id="composer">
-      <div id="composer-top">
-        <div id="mention-chips"></div>
-        <button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button>
-      </div>
       <div id="reply-to" hidden></div>
       <div id="attach-list" hidden></div>
       <p id="all-note" class="help" role="status" hidden></p>
@@ -167,6 +174,7 @@
         <label id="attach-btn" data-i18n-title="attach.title"><span class="i i-clip" aria-hidden="true"></span><span class="sr" data-i18n="attach"></span>
           <input id="attach-input" type="file" multiple></label>
         <button id="paste-btn" type="button" data-i18n-label="paste.image" data-i18n-title="paste.image" hidden><span class="i i-paste" aria-hidden="true"></span></button>
+        <button id="at-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="mention-list" data-i18n-label="mention.list" data-i18n-title="mention.list" hidden><span class="i i-at" aria-hidden="true"></span></button>
         <textarea id="body" rows="1" aria-autocomplete="list" aria-controls="mention-list" data-i18n-placeholder="body.placeholder" data-i18n-label="body.label"></textarea>
         <button class="primary" id="send-btn" aria-disabled="true" data-i18n="send"></button>
       </div>
@@ -255,6 +263,13 @@
       </form>
       <div id="connect-result" hidden>
         <div id="connect-status" class="status-box" role="status"></div>
+        <section id="connect-schedule" class="schedule" aria-labelledby="connect-schedule-title" hidden>
+          <h3 id="connect-schedule-title" data-i18n="schedule.title"></h3>
+          <pre id="connect-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+          <button id="connect-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+          <p class="help" data-i18n="schedule.often"></p>
+          <p class="help" data-i18n="schedule.try"></p>
+        </section>
         <div id="connect-howto">
           <div class="tabs" role="tablist" data-i18n-label="add.way">
             <button id="way-prompt-tab" type="button" role="tab" aria-selected="true" aria-controls="way-prompt" data-i18n="add.way.prompt"></button>
@@ -297,6 +312,13 @@
         <li data-i18n="mcp.header"></li>
         <li data-i18n="mcp.wake"></li>
       </ul>
+      <section class="schedule" aria-labelledby="mcp-schedule-title">
+        <h3 id="mcp-schedule-title" data-i18n="schedule.title"></h3>
+        <pre id="mcp-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+        <button id="mcp-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+        <p class="help" data-i18n="schedule.often"></p>
+        <p class="help" data-i18n="schedule.try"></p>
+      </section>
     </div>
 
     <div id="add-pair" hidden>
@@ -370,7 +392,7 @@
   <div id="set-main">
     <div class="sheet-head"><button id="set-back" type="button" class="icon-btn" data-i18n-label="set.back" data-i18n-title="set.back"><span class="i i-back"></span></button><h2 id="set-heading" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
     <div id="set-body" class="sheet-body">
-      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登入中的裝置：這台先，其餘和 AI 助理由 devices.js 畫 -->
+      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登入中的裝置和 AI 助理（devices.js）。登出這台和語言在左下角的帳號選單 -->
       <section id="set-me" hidden>
         <form id="me-form" class="set-row">
           <label for="me-input"><span data-i18n="me.label"></span><small data-i18n="me.help"></small></label>
@@ -379,10 +401,12 @@
         </form>
         <div id="me-account" class="set-row"><span data-i18n="me.mail"></span><span id="me-mail" class="set-value"></span></div>
         <h3 data-i18n="devices.title"></h3>
-        <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="me-this" hidden></small><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
         <div id="devices"></div>
+        <!-- passkeys.js 畫，伺服器或瀏覽器不能用時不出現 -->
+        <div id="passkeys" hidden></div>
+        <div id="assistants" hidden></div>
       </section>
-      <!-- 只影響這台裝置：深淺和主色（theme.js）、語言、音效（sound.js）、安裝（phone.js） -->
+      <!-- 只影響這台裝置：深淺和主色（theme.js）、音效（sound.js）、安裝（phone.js） -->
       <section id="set-look" hidden>
         <h3 data-i18n="look.part"></h3>
         <div class="set-row" role="radiogroup" aria-labelledby="look-mode"><span id="look-mode" data-i18n="look.mode"></span>
@@ -402,10 +426,10 @@
           </div>
         </div>
         <h3 data-i18n="look.general"></h3>
-        <label class="set-row"><span data-i18n="lang.label"></span><select data-lang data-i18n-label="lang.label"></select></label>
         <label class="set-row"><span data-i18n="sound.label"></span><input id="sound" type="checkbox" role="switch" class="toggle"></label>
         <div class="set-row"><span id="install-label" data-i18n="install.open"></span><button type="button" class="install" aria-describedby="install-label" data-i18n="install.go" hidden></button></div>
         <p class="help" data-i18n="look.help"></p>
+        <p class="help"><span data-i18n="look.lang"></span> <button type="button" class="link-btn to-account" data-i18n="me.menu.go"></button></p>
       </section>
       <!-- 通知：內容由 push.js 放進來，伺服器開放給這個人時才有 -->
       <section id="set-push" hidden></section>
@@ -466,7 +490,7 @@
 <div id="account-menu" role="dialog" tabindex="-1" data-i18n-label="me.menu" hidden>
   <div id="account-who"><b id="account-name"></b><button id="account-set-name" type="button" data-i18n="me.none" hidden></button><span id="account-mail"></span></div>
   <label><span data-i18n="lang.label"></span><select id="account-lang" data-lang data-i18n-label="lang.label"></select></label>
-  <button id="account-out" type="button" class="danger" data-i18n="signout.here"></button>
+  <button id="signout" type="button" class="danger" data-i18n="signout.here"></button>
 </div>
 
 <!-- 永久刪除頻道：要打出頻道名稱才能按 -->
@@ -496,6 +520,18 @@
   </div>
 </dialog>
 
+<!-- 加 passkey 前先確認是本人：寄信、輸入驗證碼（passkeys.js） -->
+<dialog id="confirm-sheet" class="sheet small-sheet" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+  <form id="confirm-form" class="sheet-body" novalidate>
+    <h2 id="confirm-title" data-i18n="confirm.title"></h2>
+    <p id="confirm-text"></p>
+    <label id="confirm-field" class="field" hidden><span data-i18n="login.code"></span><input id="confirm-digits" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="confirm-msg"></label>
+    <p id="confirm-msg" class="error" role="alert"></p>
+    <div class="row"><button id="confirm-no" type="button" data-i18n="cancel"></button><button id="confirm-go" class="primary"></button></div>
+    <button id="confirm-again" type="button" class="link-btn" hidden></button>
+  </form>
+</dialog>
+
 <!-- 做不能反悔的事之前先問 -->
 <dialog id="ask" class="sheet small-sheet" aria-labelledby="ask-title" aria-describedby="ask-text">
   <div class="sheet-body">
@@ -506,9 +542,11 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v119/i18n.js"></script>
-<script type="module" src="v119/phone.js"></script>
-<script type="module" src="v119/sound.js"></script>
-<script type="module" src="v119/app.js?v=119"></script>
+<script type="module" src="v120/i18n.js"></script>
+<script type="module" src="v120/phone.js"></script>
+<script type="module" src="v120/sound.js"></script>
+<!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
+<script defer src="v120/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v120/app.js?v=120"></script>
 </body>
 </html>
