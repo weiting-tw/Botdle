@@ -182,9 +182,11 @@ async function addBot({ page, $ }, handle, host, where) {
 }
 const sql = (text) => execFileSync("docker", ["exec", "supabase_db_botdle-flows", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", text]);
 const PUSH_KEY = createECDH("prime256v1").generateKeys("base64url");
-// Loads the page with `go` and says whether its settings have notifications, once the page knows what the server offers.
-async function pushOffered(who, go) {
-  const [answer] = await Promise.all([who.page.waitForResponse((r) => new URL(r.url()).pathname === "/rest/v1/rpc/push_state" && r.request().method() === "POST"), go()]);
+// Loads the page anew and says whether its settings have notifications, once the page knows what the server offers.
+async function pushOffered(who) {
+  const url = who.page.url();
+  await who.page.goto("about:blank"); // what the page there still asked for is no answer to this
+  const [answer] = await Promise.all([who.page.waitForResponse((r) => new URL(r.url()).pathname === "/rest/v1/rpc/push_state" && r.request().method() === "POST"), who.page.goto(url)]);
   const state = await answer.json();
   if (state.offered !== true || state.site !== new URL(NEW).origin) throw new Error(`the server doesn't offer notifications: ${JSON.stringify(state)}`);
   await inside(who);
@@ -231,7 +233,7 @@ await step("before the move", async () => {
   sql(`insert into private.e2e_people (user_id) values ('${uid}')`);
   // And she may have notifications, which are for the new address, as the hosted project has it.
   sql(`update private.push_setup set enabled = true, public_key = '${PUSH_KEY}', site = '${new URL(NEW).origin}'; insert into private.push_people (user_id) values ('${uid}')`);
-  check("before: notifications are not offered at the old address", !await pushOffered(ann, () => ann.page.reload()));
+  check("before: notifications are not offered at the old address", !await pushOffered(ann));
   await settings(ann);
   await ann.$("#me-e2e button").click();
   await ann.$("#e2e-body button.primary").click();
@@ -317,7 +319,7 @@ await step("a browser with keys", async () => {
   await ann.$("#e2e-body form button.primary").click();
   check("the recovery code opens the keys at the new address", await ann.$(".e2e-number").waitFor().then(() => true));
   await ann.page.evaluate(() => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); });
-  check("notifications are offered at the new address", await pushOffered(ann, () => ann.page.reload()));
+  check("notifications are offered at the new address", await pushOffered(ann));
   check("and what shows them runs there", (await ann.page.evaluate(async () => { await navigator.serviceWorker.register("sw.js"); return (await navigator.serviceWorker.ready).scope; })) === NEW, await workers(ann));
   // What was left at the old address: still usable there, until she signs out.
   const old = { page: await ann.context.newPage() };
@@ -325,7 +327,7 @@ await step("a browser with keys", async () => {
   await old.page.goto(home);
   await old.$("#old").click();
   check("the old page is still there for keys that are only in this browser", await inside(old) && inChannel(old.page.url(), `${home}old.html`), old.page.url());
-  check("no notifications there either: not offered, nothing registered, and no file for it", !await pushOffered(old, () => old.page.reload()) && !(await workers(old)).length && (await fetch(`${home}sw.js`)).status === 404, await workers(old));
+  check("no notifications there either: not offered, nothing registered, and no file for it", !await pushOffered(old) && !(await workers(old)).length && (await fetch(`${home}sw.js`)).status === 404, await workers(old));
   await settings(old);
   await old.$("#me-e2e button").click();
   await old.$(".e2e-number").waitFor();

@@ -758,7 +758,7 @@ python3 connector/tests/test_claude.py                    # 31 checks, offline (
 python3 connector/tests/test_sync.py                      # 66 checks, offline (messages through the database RPC, pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_reactions.py                 # 32 checks, offline (emoji in place of a reply)
-python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
+python3 connector/tests/test_discussion.py                # 49 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
 python3 connector/tests/test_approvals.py                 # 24 checks, offline (asking for approval, being told; older connector)
 python3 connector/tests/test_permissions.py               # 18 checks, offline (what the bot may do, as the hub says)
@@ -772,7 +772,7 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 69 checks: the published copy and the publisher, against a repository on disk (needs only git)
-node move.test.mjs                                              # 44 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node move.test.mjs                                              # 46 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 node policies.test.mjs                                          # 130 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
