@@ -35,7 +35,7 @@
 | MCP 提供的 skills（`F/mcp/skills/`） | 跟程式一樣經過審查才上線，但只是說明：不給權限，也不能代替核准。擋得住的仍然只有第 3 節的檢查。它們影響每個 MCP bot 的行為，所以改 skills 的 PR 要和改權限一樣仔細審 |
 | 連線程式連到的 hub | 信任它派送訊息；它給的網址、編號和名稱要檢查過才用 |
 | 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容。有人按「看重點」時，Cloudflare 會收到那一則訊息的內文，不會收到是誰按的、哪個頻道或工作區 |
-| 能改 Botdle 的 Cloudflare 帳號或 `botdle.com` 網域的人 | 要信任：安裝指令和網頁從那裡來。`mcp.botdle.com` 開始用以後，走那裡的 bot token 和訊息也會經過 `proxy/mcp-worker.js`，它不看也不記錄內容 |
+| 能改 Botdle 的 Cloudflare 帳號或 `botdle.com` 網域的人 | 要信任：安裝指令和網頁從那裡來。走 `mcp.botdle.com` 的 bot token 和訊息也會經過 `proxy/mcp-worker.js`，它不看也不記錄內容 |
 | 能合併到 `main`，或推 `site-app`、`site-www`、`gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來。`gh-pages` 是舊網址，仍有安裝指令和舊網頁 |
 | 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道還在試用，也還沒經過專業的密碼學審查，見 [e2e-review.md](e2e-review.md) |
 
@@ -81,6 +81,7 @@
 | B12 | 登入信的按鈕只打開頁面，本人按下登入才會用掉；網頁一讀到就把 token 從網址列拿掉，也不存下來；已經登入的人不會因此換成別人。寄到哪個 email 只在這台裝置記最多 1 小時，登入或換 email 就刪 | `takeMailLink`、`setMailed`（`web/app.js`） | `W/phone.test.mjs`「one more press, and the token is out of the address」；`W/signout.test.mjs`「they stay, are told, and the link is not used」「the address the mail went to is no longer kept」 |
 | B13 | 只看得到、只能登出自己的登入。別人的、不存在的、已經結束的編號，答案都一樣。AI 助理的 token 和已經登出的裝置都不能用這些功能。畫面拿不到 IP | `my_sign_ins`、`sign_out_device`、`sign_out_other_devices`、`signed_in_now`（`M/20261226130000_devices.sql`） | `T/devices.sql`「someone else's: nothing」「who was signed out can't sign out the others」；`T/http_devices.py`「at once: the phone gets no new token」 |
 | B14 | 登出的裝置，下一次讀寫資料庫就被拒絕（401 `signed_out`）。已經連著的即時更新，從下一則異動起什麼都收不到；新的檔案連結、上傳和圖示下載也馬上被拒絕。沒登入的請求、service role、還登入著的裝置和 AI 助理不受影響。檢查本身出錯時放行，並在 log 留警告，不會把所有人鎖在外面 | `private.sign_in_ended`、`check_sign_in`（PostgREST 每個請求先問）、policy `sign_in_not_ended`（即時更新的每張表和 `storage.objects`）（`M/20261226150000_sign_out_now.sql`） | `T/sign_out_now.sql`；`T/http_sign_out_now.py` |
+| B15 | 加 passkey 前要先確認是本人：10 分鐘內用信登入過（連結或驗證碼）。用密碼、passkey 或 AI 助理登入不算，更新 token 也不算。檢查本身出錯時不能加，但登入、寄信、更新 token、登出和 passkey 的其他用法不受影響 | trigger `confirm_first`（`auth.webauthn_credentials`，只有 INSERT）、`private.confirmed_lately`（`M/20261226200000_confirm_first_passkey.sql`） | `T/confirm_first.sql`；`T/http_confirm_first.py` |
 
 ### 人的決定、bot 的上限
 

@@ -6,6 +6,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-keys-"));
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +41,7 @@ const db = { allowed: true, identities: [], backups: [], sent: [], lose: false }
 const T = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10, e2e: null }], workspace_members: [{ workspace_id: "ws1", user_id: ME, role: "owner", display_name: "weiting" }] };
 function from(t) {
   let rows = t === "e2e_identities" ? db.identities.filter((i) => !i.retired_at) : t === "e2e_backups" ? db.backups.toReversed() : T[t] ?? [];
-  const q = { then: (ok, no) => t === "e2e_identities" && db.reading ? db.reading.then(() => ({ data: structuredClone(rows), error: null })).then(ok, no) : t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
+  const q = { then: (ok, no) => t === "e2e_states" && db.down ? Promise.resolve({ data: null, error: { message: "Failed to fetch" } }).then(ok, no) : t === "e2e_identities" && db.reading ? db.reading.then(() => ({ data: structuredClone(rows), error: null })).then(ok, no) : t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
   for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in", "is"]) q[m] = () => q;
   q.eq = (k, v) => { if (k === "identity_id") rows = rows.filter((r) => r.identity_id === v); return q; };
   return q;
@@ -63,7 +64,7 @@ async function rpc(name, a) {
 let authCb, signOuts = 0, leaving;
 globalThis.indexedDB = { databases: async () => [{ name: "botdle-e2e" }] };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: "ws1", name: "W", owner_id: ME } }) });
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
@@ -119,9 +120,17 @@ const bare = code.replaceAll("-", ""), sent = JSON.stringify(db.sent);
 check("neither the code nor a private key went to the server", !sent.includes(bare) && !sent.includes(code) && !/"d":/.test(sent));
 check("the code is nowhere on the page any more", !d.documentElement.outerHTML.includes(bare) && !d.documentElement.outerHTML.includes(code.slice(0, 14)));
 check("no private key can be read out of what is kept", !kept.keys.get(ME).encPrivate.extractable && !kept.keys.get(ME).sigPrivate.extractable);
+check("done: the window is closed, and it says so", !$("e2e-sheet").open && !$("e2e-body").childElementCount && $("toast").textContent.includes("鑰匙做好了"), $("e2e-body").textContent);
+press("查看鑰匙", $("me-e2e"));
 await until(() => /^\d{5}( \d{5}){5}$/.test($("e2e-body").querySelector(".e2e-number")?.textContent));
 const number = $("e2e-body").querySelector(".e2e-number").textContent;
-check("the safety number to compare is shown", /^\d{5}( \d{5}){5}$/.test(number), number);
+check("the safety number to compare is there", /^\d{5}( \d{5}){5}$/.test(number), number);
+const folds = [...$("e2e-body").querySelectorAll("details")], [aNumber, facts] = folds;
+check("the page of the keys: first that nothing is left to do", $("e2e-body").firstElementChild.textContent === "這台裝置可以讀 🔒 頻道，不用再做什麼。");
+check("the number is put away, with when it is needed", folds.length === 2 && !aNumber.open && !!aNumber.querySelector(".e2e-number") && aNumber.querySelector("summary").textContent.includes("平常不用管") && !aNumber.querySelector("summary .e2e-number"));
+check("what 🔒 protects is put away too, all of it", !facts.open && facts.querySelectorAll("li").length === 7 && !$("e2e-body").querySelector(".e2e-facts"));
+const [checkIt, renewIt] = ["確認救援碼對不對", "換一組新的鑰匙"].map((x) => [...$("e2e-body").querySelectorAll("button")].find((b) => b.textContent === x));
+check("new keys: last, apart from the check of the code, and no button like it", checkIt.className === "small-btn" && renewIt.className === "link-btn" && checkIt.parentElement !== renewIt.parentElement && $("e2e-body").lastElementChild.contains(renewIt) && $("e2e-body").lastElementChild.textContent.includes("重新核對"));
 
 // --- is what I saved the right one?
 press("確認救援碼對不對"); await enter("B".repeat(32));
@@ -153,7 +162,7 @@ check("yes: the keys go, the record of the channels stays, then signed out", sig
 
 // --- another device: only the code opens them
 await signIn(); await until(() => $("me-e2e"));
-check("signed in without the keys", $("me-e2e").textContent.includes("還沒有你的鑰匙"), $("me-e2e").textContent);
+check("signed in without the keys", $("me-e2e").textContent.includes("你設定過 🔒 頻道了") && !$("me-e2e").querySelector("small").textContent.includes("鑰匙"), $("me-e2e").textContent);
 (await asksKeys())?.click?.(); await wait();
 check("signing out a device: the line is there too, the account has keys", $("e2e-body").textContent.includes("永遠讀不到"));
 $("e2e-sheet").querySelector(".sheet-close").click();
@@ -162,7 +171,8 @@ check("a wrong code opens nothing", said().includes("打不開") && !kept.keys.s
 const real = db.backups[0].backup; db.backups.push({ identity_id: "i1", backup: { ...real, ct: `${real.ct.slice(0, -4)}AAAA` } });
 await enter(code);
 check("the right one does, also when a newer backup is broken", kept.keys.size === 1 && $("me-e2e").textContent.includes("可以讀"), said());
-await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent.length > 20);
+check("opened: the window is closed, and it says so", !$("e2e-sheet").open && $("toast").textContent === "打開了，這台裝置可以讀 🔒 頻道", $("toast").textContent);
+press("查看鑰匙", $("me-e2e")); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent.length > 20);
 check("the same person as before: the same safety number", $("e2e-body").querySelector(".e2e-number").textContent === number);
 
 // --- new keys, and an answer that got lost
@@ -266,7 +276,7 @@ const slowly = async (name) => {
 let slow = await slowly("slow"); goBack(); const before = at(); await slow.go();
 check("back while saving: 🔒 can be picked once they are there, and isn't picked by itself", before === ASIS("slow") && at() === "new:true keys:false name:slow locked:false may:true link:false" && !traces(slow.c), `${before} / ${at()}`);
 slow = await slowly("slow"); closeAll(); press("開始設定", $("me-e2e")); await slow.go();
-check("... opened from the account window meanwhile: it stays there", $("e2e-sheet").open && !$("new-sheet").open && !!$("e2e-body").querySelector(".e2e-number") && !traces(slow.c), at());
+check("... opened from the account window meanwhile: closed there, and no new channel", !$("e2e-sheet").open && !$("new-sheet").open && !traces(slow.c), at());
 slow = await slowly("slow"); authCb("SIGNED_OUT", null); await wait(); await slow.go();
 check("... signed out meanwhile: nothing opens", !$("new-sheet").open && !$("e2e-sheet") && !traces(slow.c), traces(slow.c));
 
@@ -274,12 +284,29 @@ slow = await slowly("slow"); goBack(); $("toast").textContent = ""; db.full = tr
 check("... and not saved after all: it says so where they are, and 🔒 can't be picked", await until(() => $("toast").textContent.includes("沒存成功")) && at() === ASIS("slow") && !traces(slow.c), `${$("toast").textContent} / ${at()}`);
 db.full = false;
 
-// --- from the account window: it stays there
+// --- from the account window: back there
 await someone(); press("開始設定", $("me-e2e"));
 const noBack = !$("e2e-body").textContent.includes("返回"); await enter(await makeCode());
-check("from the account window it stays in the keys window", noBack && $("e2e-sheet").open && !$("new-sheet").open && !!$("e2e-body").querySelector(".e2e-number"), at());
-$("e2e-sheet").querySelector(".sheet-close").click(); $("new-open").click();
+check("from the account window: done, no page of the keys and no new channel", noBack && !$("e2e-sheet").open && !$("new-sheet").open, at());
+$("new-open").click();
 check("... and the next new channel starts with the normal kind", !$("new-kind-locked").disabled && !$("new-kind-locked").checked);
+
+// --- the code was right, and only what comes after it couldn't be read
+await someone(); press("開始設定", $("me-e2e")); const c9 = await makeCode(); await enter(c9);
+await someone(true); press("輸入救援碼", $("me-e2e")); db.down = true; await enter(c9);
+const half = $("toast").textContent;
+check("opened, and the channels can't be read: it says that, not that nothing was saved", !$("e2e-sheet").open && kept.keys.size === 1 && half.includes("已經存在這台裝置了") && !half.includes("沒存成功") && !said(), `${half} / ${said()}`);
+check("... and nothing says that all is well", $("me-e2e").textContent.includes("讀不到") && $("me-e2e").textContent.includes("再試一次") && !$("me-e2e").textContent.includes("可以讀"), $("me-e2e").textContent);
+db.down = false; press("再試一次", $("me-e2e")); await until(() => $("me-e2e").textContent.includes("可以讀"));
+check("... tried again, it is there, without the code", $("me-e2e").textContent.includes("這台裝置可以讀"), $("me-e2e").textContent);
+
+// --- the words, in both languages: a code to enter, not keys and a code to keep
+for (const [lang, never] of [["zh-Hant", "鑰匙"], ["en", "key"]]) {
+  const { text } = (await import(path.join(tmp, "locales", `${lang}.js`))).default;
+  const says = ["e2e.state.locked", "e2e.locked.lead", "e2e.bar.locked"].map((k) => text[k]);
+  check(`${lang}: set up elsewhere is said the same way in all three places`, says.every((x) => x && !x.includes(never) && x.includes(lang === "en" ? "before. Enter the recovery code you saved then" : "輸入當時存下的救援碼") && !/另一|別台|another/.test(x)) && new Set(says).size === 1, says.join(" / "));
+  check(`${lang}: never set up isn't called that`, !/另一|別台|another/.test(text["e2e.bar.nokeys"]) && !text["e2e.bar.nokeys"].includes(never), text["e2e.bar.nokeys"]);
+}
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

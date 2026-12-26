@@ -22,14 +22,15 @@ export class Vault {
   state = "new";
   rooms = null; // the 🔒 channels, while the keys are here and right
 
-  constructor(sb, user) { this.#sb = sb; this.#user = user; }
+  #tell;
+  constructor(sb, user, tell) { this.#sb = sb; this.#user = user; this.#tell = tell; } // tell: see Rooms
 
   async load() {
     this.#identity = await device.loadIdentity(this.#user);
     [this.#current = null] = must(await this.#sb.from("e2e_identities").select("id,enc,sig,created_at")
       .eq("user_id", this.#user).is("retired_at", null));
     this.#settle();
-    this.rooms = this.state === "ready" ? await new Rooms(this.#sb, this.#identity).load() : null;
+    this.rooms = this.state === "ready" ? await new Rooms(this.#sb, this.#identity, this.#tell).load() : null;
     return this;
   }
   #settle() {
@@ -48,6 +49,7 @@ export class Vault {
     return code;
   }
   // `typed`: the code as the person typed it from where they kept it. It has to open the backup.
+  // This and restore() end when the keys are kept here. Then load(): when that fails, they are not lost.
   async finish(typed) {
     const { identity, backup } = this.#draft;
     await restoreBackup(this.#user, typed, backup);
@@ -64,7 +66,6 @@ export class Vault {
     await device.saveIdentity(identity);
     this.#draft = null;
     keepStorage();
-    await this.load();
   }
   drop() { this.#draft = null; }
 
@@ -88,7 +89,6 @@ export class Vault {
     await Vault.leave(this.#user);
     await device.saveIdentity(identity);
     keepStorage();
-    await this.load();
   }
   // Is what they kept the right one? Changes nothing.
   async tryCode(code) { await this.#open(code); }
