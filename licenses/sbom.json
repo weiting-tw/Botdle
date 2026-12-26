@@ -2,15 +2,15 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:2d24c01c-dae3-8d14-b6b5-318bdd4daaa5",
+  "serialNumber": "urn:uuid:2d37fc0f-bd4d-8d04-9d65-78ed5e851897",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-26T09:30:09.000Z",
+    "timestamp": "2026-12-26T11:34:31.000Z",
     "component": {
       "type": "application",
       "bom-ref": "botdle",
       "name": "Botdle",
-      "version": "118"
+      "version": "119"
     }
   },
   "components": [
@@ -406,7 +406,7 @@
               "properties": [
                 {
                   "name": "botdle:note",
-                  "value": "Taken from PDFium. The fonts have no version of their own, so this is the version of PDF.js."
+                  "value": "Taken from PDFium. All the font files say version 001.001, so this is the version of PDF.js."
                 },
                 {
                   "name": "botdle:file",
@@ -452,9 +452,9 @@
             },
             {
               "type": "library",
-              "bom-ref": "web:pkg:generic/liberation-fonts@1.07.4",
+              "bom-ref": "web:pkg:github/liberationfonts/liberation-fonts@2.1.5",
               "name": "Liberation fonts",
-              "version": "1.07.4",
+              "version": "2.1.5",
               "scope": "required",
               "licenses": [
                 {
@@ -463,17 +463,23 @@
                   }
                 }
               ],
-              "purl": "pkg:generic/liberation-fonts@1.07.4",
+              "purl": "pkg:github/liberationfonts/liberation-fonts@2.1.5",
               "externalReferences": [
                 {
-                  "type": "vcs",
-                  "url": "https://github.com/mozilla/pdf.js/tree/v5.4.530/external/standard_fonts"
+                  "type": "distribution",
+                  "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-256",
+                      "content": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+                    }
+                  ]
                 }
               ],
               "properties": [
                 {
                   "name": "botdle:note",
-                  "value": "The license is the one PDF.js ships with them. The font files themselves name the older Liberation Fonts license: https://fedoraproject.org/wiki/Licensing/LiberationFontLicense"
+                  "value": "Not the files PDF.js ships: those are version 1.07.4, which has another license. These are from the release of the Liberation fonts."
                 },
                 {
                   "name": "botdle:file",
@@ -619,7 +625,7 @@
               "properties": [
                 {
                   "name": "botdle:note",
-                  "value": "Mozilla's build of qcms. It has no version of its own, so this is the version of PDF.js."
+                  "value": "Mozilla's build of qcms. It has no version of its own, so this is the version of PDF.js. The license is the one of the file PDF.js ships with it; the README of PDF.js and the repository mozilla/pdf.js.qcms say MIT."
                 },
                 {
                   "name": "botdle:file",
@@ -2523,7 +2529,7 @@
       "dependsOn": []
     },
     {
-      "ref": "web:pkg:generic/liberation-fonts@1.07.4",
+      "ref": "web:pkg:github/liberationfonts/liberation-fonts@2.1.5",
       "dependsOn": []
     },
     {
