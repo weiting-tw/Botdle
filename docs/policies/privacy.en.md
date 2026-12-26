@@ -28,6 +28,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 |---|---|
 | Your email address | Sending sign-in emails, identifying your account, answering your requests, telling you about major changes |
 | Sign-in records, including when you signed in, when it was last used, your IP address and browser details | Sign-in and security, and showing you where you are signed in |
+| Passkeys you add: name, public key, when it was added and last used. Your face, fingerprint and computer password stay on your device and are not sent to us | Letting you sign in without waiting for an email |
 | Your name and role in a workspace, and when you joined and left | Showing who is speaking, controlling access |
 | Messages, files, emoji reactions, tasks, approval decisions, channel names, topics and briefs | Providing chat and collaboration |
 | Bots you connect: name, icon, duty, settings, connection status, program version, type of operating system, errors | Running the bots and helping you find problems |
@@ -185,6 +186,7 @@ We provide the necessary data when a court or authority lawfully requires it.
 |---|---|
 | Normal use | Messages, files and the audit log **have no automatic deletion date at present** |
 | Sign-in records | Your IP address and browser details are kept while you are signed in, and deleted once that sign-in ends |
+| Passkeys | Deleted when you delete them or your account |
 | Notifications on phones and computers | When you turn them off or that sign-in ends, the device's push address and keys are deleted. Records of what was sent are deleted after about a day. Which channel you are looking at is deleted when you leave the page, and kept for about an hour at most. The channels you do not want to be notified about and your notification options stay until you change them or your account is deleted |
 | Files uploaded but never sent | Deleted automatically after about a day |
 | You leave or are removed from a workspace | You lose access at once and the bots you connected are disconnected. **Your messages, files and records of actions stay.** File links you already opened work for up to 1 more hour |

@@ -72,6 +72,7 @@ project's migration history.
 | `20261226150000_sign_out_now` | Signing a device out counts from its next request: a token whose sign-in is gone from `auth.sessions` is refused with 401 `signed_out`. PostgREST asks before every request (`pgrst.db_pre_request` = `public.check_sign_in`); Realtime and Storage ask through the policy `sign_in_not_ended`, on every table of the Realtime publication and on `storage.objects`. Requests without a sign-in, `service_role` and sign-ins that are still there, AI assistants' too, are not affected. When the check itself fails, the request is let through with a warning in the log. Off at once: `update private.sign_in_check set enabled = false;`. Changes no data. The web page may be published before or after; no function needs a deploy. How to verify it and take it back: "Signing out at once" |
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
 | `20261226200000_confirm_first_passkey` | Before a passkey is added, the person confirms that it is them: they signed in with a mail in the last 10 minutes. A trigger `confirm_first` on `auth.webauthn_credentials`, on INSERT only; Auth answers 403 `PT403` `confirm_first: ...`, and to supabase-js 500 `Database error creating passkey`. Signing in, mails, renewing, signing out and the other uses of a passkey don't pass it. When the question can't be answered, no passkey is added. Changes no data, and nothing has to be published or deployed with it. How to look at it and take it back: "Confirm first" |
+| `20261226220000_must_confirm` | `must_confirm('passkey')`: the page asks before it adds a passkey whether the person has to confirm first, by the same rule as the trigger, so that it can ask for the code from a mail and go on. Only for who is signed in on the web page, about themselves. Changes no data; apply it before the page is published. Without it the page still adds passkeys to who signed in just now, and can't ask the others for a code |
 | `20261227030000_mention_people` | People are called with `@`: `<@USER_ID>` in a message, or `<@owner>` from a bot for the person who owns it, becomes `@Name` in the text and a row in `messages.mentioned_people` (`id`, and `at` and `len` in code points), written by the trigger `messages_s_people` only. Who can read the channel gets a notification (kind `mention`, which goes together with replies of the same sender within a minute); someone else is only named. At most 10 people a message, and 6 messages an hour from one bot to one person, after that `quiet`: posted, no notification. No bot is woken by a person's name or by `<@owner>`. Nothing is read in 🔒 channels, approval requests, the hub's own messages and a person's status. `hub_send_message` also says who was called (`people`, `people_not_called`), `hub_bot_channels` who can be (`people`). Changes no message that is there. Apply it before deploying `api` and `mcp`; an `api` from before calls a mention a reply. It gives up after 0.8 s without its locks: run it again |
 
 ## Signing out at once
@@ -163,13 +164,26 @@ but the trigger goes with its function:
 drop function private.confirm_first_passkey() cascade;
 ```
 
+That alone ends the check. So that the migrations can be applied again, everything of them
+has to go, in one transaction (publish a page without passkeys first, it asks `must_confirm`):
+
+```sql
+drop function private.confirm_first_passkey() cascade;
+drop function public.must_confirm(text);
+drop function private.confirmed_lately(uuid);
+drop table private.confirm_first;
+delete from supabase_migrations.schema_migrations where version in ('20261226200000', '20261226220000');
+```
+
 The same line in a later migration would take the check away without a word. Change the
 function with `create or replace`, never `drop ... cascade`; `supabase/tests/confirm_first.sql`
 fails when the trigger is gone.
 
 Auth tells the reason, 403 `PT403`, only to a request without `X-Supabase-Api-Version`.
 supabase-js sends that header (2024-01-01) and gets 500 `Database error creating passkey`: a
-page can't tell from it what is wrong, so it has to ask the database.
+page can't tell from it what is wrong, so it asks the database, `must_confirm('passkey')`.
+To confirm, it signs in with the code from a mail beside the sign-in that is there, keeps
+that one only in memory, and ends it when the passkey is added.
 
 The migration holds for its lock only inside a transaction (`set local`): apply the whole
 file in one, as `supabase db push` does.
@@ -705,6 +719,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/a
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/devices.sql                     # rolled back; who sees and ends which sign-in, AI assistants apart
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sign_out_now.sql                # rolled back; a token whose sign-in is gone is refused, every live table has the policy, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/confirm_first.sql               # rolled back; which sign-ins confirm who it is, that a change in Auth's tables ends in no passkey, the switch
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/must_confirm.sql                # rolled back; what the page is told before it adds a passkey, and who is told nothing
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -781,7 +796,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
-  python3 supabase/tests/http_account_deletion.py    # scripts/delete-account.py with Auth and Storage, what the person can do meanwhile, cancelling; set PSQL to change the connection
+  python3 supabase/tests/http_account_deletion.py    # scripts/delete-account.py with Auth, passkeys and Storage, what the person can do meanwhile, cancelling; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_devices.py            # signing out another device: what stops at once, two at the same time; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
