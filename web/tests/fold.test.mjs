@@ -271,16 +271,36 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   const over = (agent) => { const l = read("s1", agent); l.detail.task_done = true; return l; };
   await show([...chain("s1", "a1", "dispatched"), over("a1"), ...chain("s1", "a2", "dispatched", "processing")]);
   const ended = li("s1").querySelector(".target.ok");
-  check("a person ended the task before the bot began: it says so, not that the bot read it, and is no failure", said("s1").includes("✓@orca 任務已完成，不用做了") && said("s1").includes("👀@muse 處理中")
-    && !li("s1").querySelector(".target.fail") && ended.querySelector(".steps").textContent.includes("任務已完成，不用做了") && !ended.textContent.includes("看過了"), said("s1"));
+  check("a person ended the task before the bot got it: it says so, not that the bot read it, and is no failure", said("s1").includes("✓@orca 任務已完成") && said("s1").includes("👀@muse 處理中")
+    && !li("s1").querySelector(".target.fail") && ended.querySelector(".steps").textContent.includes("任務已完成") && !ended.textContent.includes("看過了"), said("s1"));
   await show([...chain("s1", "a1", "dispatched"), over("a1")]);
   app.S.messages = [...app0.messages, ask("s1"), { ...mine, id: "late", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", reply_to_id: "s1", body: "done anyway", created_at: iso(1) }];
   app.redraw(); await wait(20);
   check("it answered all the same: that is what the line says", said("s1").includes("✓@orca 已回覆"), said("s1"));
-  const task = { ...ask("s1"), type: "task_request", mentioned_agent_ids: ["a1"] }, head = () => li("s1").querySelector(".card-head").textContent;
-  const card = async (...log) => { await show(log, { assignments: [{ id: 1, message_id: "s1", agent_id: "a1", state: "done", reassigned_to: null }] }); app.S.messages = [...app0.messages, task]; app.redraw(); await wait(20); return head(); };
-  const heads = [await card(...chain("s1", "a1", "dispatched"), over("a1")), await card(...chain("s1", "a1", "dispatched", "processing")), await card(...chain("s1", "a1", "dispatched", "processing", "replied"))];
-  check("the card of a task a person ended says a result is in only when the bot answered", heads[0].includes("已完成") && heads[1].includes("已完成") && !heads.slice(0, 2).some((x) => x.includes("已交回結果")) && heads[2].includes("已交回結果"), heads.join("|"));
+  // The card, with the rows as the hub writes them: an answer names its connector and message, no agent.
+  const task = { ...ask("s1"), type: "task_request", mentioned_agent_ids: ["a4"] }, head = () => li("s1").querySelector(".card-head").textContent;
+  const wrote = (state, component, detail, connector_id = "c4") => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id: "s1", delivery_event_id: connector_id && 1, connector_id, state, component, attempt: connector_id && 1, reason_code: null, detail, at: iso(50) });
+  const sent = () => [wrote("dispatched", "hub", { agent_id: "a4" })], got = () => [...sent(), wrote("delivered", "connector", {})], atWork = () => [...got(), wrote("accepted", "connector", {}), wrote("processing", "agent", {})];
+  const answered = () => wrote("replied", "connector", { reply_message_id: "far" }), byPerson = () => wrote("published", "owner", { agent_id: "a4", task_done: true }, null);
+  const card = async (log, more = {}, messages = []) => {
+    await show(log, { assignments: [{ id: 1, message_id: "s1", agent_id: "a4", state: "done", reassigned_to: null }], connectors: [{ ...app0.connectors[0], last_poll_at: iso(5) }], ...more });
+    app.S.messages = [...app0.messages, task, ...messages]; app.redraw(); await wait(20); return head();
+  };
+  const ended1 = await card([...sent(), wrote("replied", "owner", { agent_id: "a4", no_reply: true, task_done: true })]);
+  check("a card: a person ended the task before the bot got it: done, no result", ended1.includes("已完成") && !ended1.includes("已交回結果"), ended1);
+  for (const [what, log] of [["the bot has the message", got()], ["the bot is at work", atWork()]]) {
+    const x = await card([...log, byPerson()]);
+    check(`a card: a person ended the task when ${what}: done, no result`, x.includes("已完成") && !x.includes("已交回結果"), x);
+    check(`... and the line does not say that the work is off: ${what}`, said("s1").includes("處理中") && !said("s1").includes("不用做"), said("s1"));
+  }
+  const reply = { ...mine, id: "far", type: "task_result", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a4", reply_to_id: "s1", body: "here", created_at: iso(1) };
+  for (const [what, ...x] of [["answered", [...atWork(), answered()], {}, [reply]], ["answered, and the answer is not loaded", [...atWork(), answered()]],
+    ["answered, looking at old messages", [...atWork(), answered()], { at: "s1" }], ["handed in with the tool, a person has yet to look", atWork()],
+    ["a person ended it, then the answer came", [...atWork(), byPerson(), answered()]]]) {
+    const y = await card(...x);
+    app.S.at = app0.at;
+    check(`a card: ${what}: a result is in`, y.includes("已交回結果") && !y.includes("已完成"), y);
+  }
   app.S.assignments = [];
   await show(["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing")));
   eye("s1").focus();

@@ -25,42 +25,50 @@
 --                 has "tasks"): it is done (handed_in = 'result')
 --   text          of a bot that has used the tools: progress
 --   status        progress
--- Any other bot's answer, and one to an earlier message, changes nothing.
+-- When its time was over and nobody has the task since, the late answer of that bot
+-- (text, task_result) hands it in too. Any other bot's answer, and one to an earlier
+-- message, changes nothing.
 --
 -- Titles, names of goals, reasons and notes are stored as messages are: sealed
 -- while a message key is in use, also when keys change (private.messages_seal).
 --
 -- Locks, always in this order: a bot's token, workspace, channel (share), delivery
--- events, task, bot, connectors, assignments. The changes that follow from something
--- else (a bot or person is gone) are made at the end of its transaction, and skip
--- tasks that are in use; hub_task_sweep, every minute, does those. Revoking a bot and
--- removing a member took the connector first, before the bot's token and events: now
--- they take the order of a bot's own call, as hub_delete_account does.
+-- events, task, its assignment, bots, connectors, other assignments. The changes that
+-- follow from something else (a bot or person is gone) are made at the end of its
+-- transaction, and skip tasks that are in use; hub_task_sweep, every minute, does those.
+-- Revoking a bot and removing a member took the connector first, before the bot's token
+-- and events: now they take the order of a bot's own call. What changes a bot (its name,
+-- audience, duty, ...) took the bot first: now the workspace or its waiting events come
+-- before it. The jobs of every minute don't wait for events and assignments in use: they
+-- do those the next time.
 --
 -- Tasks from before are not brought over. Nothing here needs a deploy: apply it
 -- before the functions and the page that use it. It takes locks that stop writing to
 -- messages, members, channels and bots until it is through, which is quick; but it would
 -- wait for a long transaction, and everyone else behind it. So it gives up after
--- 3 seconds: then nothing has changed (it is one transaction), and it is run again.
+-- 0.8 seconds: then nothing has changed (it is one transaction), and it is run again.
 --
 -- To go back, in this order:
 -- 1. Put the api and mcp functions and the page back as they were before they used this.
 -- 2. Take back 20261226190000_waiting_on_me (its file says how): it reads public.tasks.
--- 3. Drop the triggers messages_a_task_lock and messages_task_reply on public.messages,
+-- 3. Drop the triggers messages_a_answer_task and messages_task_reply on public.messages,
 --    tasks_clock on public.channels, tasks_bot_left and tasks_person_left on
 --    public.channel_members, tasks_bot_revoked on public.connectors and
 --    tasks_person_changed on public.workspace_members.
 -- 4. Put these back as they were in the migrations before this one, before any table
 --    goes: private.messages_task_open, messages_dispatch, messages_seal, messages_unseal,
---    message_key_drop, message_encryption_status, push_on_message, holds_work_of_others
---    and revoke_connector; public.hub_send_task, hub_delete_channel, hub_request_approval,
---    hub_remove_member, hub_reassign_task and hub_task_sweep.
+--    message_key_drop, message_encryption_status, push_on_message, holds_work_of_others,
+--    revoke_connector, icon_agent and plan_close_waiting; public.hub_send_task,
+--    hub_delete_channel, hub_request_approval, hub_remove_member, hub_delete_account,
+--    hub_resume_agent, hub_delete_agent, hub_set_bot_duty, hub_set_bot_permission,
+--    hub_set_agent_face, hub_rename_agent, hub_set_bot_audience, hub_set_human_only,
+--    hub_reassign_task, hub_sweep and hub_task_sweep.
 -- 5. alter table public.task_assignments drop column task_id;
 --    drop table public.task_events, public.tasks, public.goals cascade;
 -- 6. Drop the functions made here.
 -- Messages and assignments are not touched; the list, its goals and its record are lost.
 
-set lock_timeout = '3s';
+set lock_timeout = '800ms';
 
 -- ---------------------------------------------------------------------------
 -- 1. Tables
@@ -445,7 +453,7 @@ as $$
              when t.state = 'doing' and not t.used_tools then (
                select case when bool_and(d.state in ('failed', 'timeout')) then (array_agg(d.last_error_code order by d.updated_at desc))[1] end
                  from public.delivery_events d
-                where d.workspace_id = t.workspace_id and d.message_id = t.message_id and d.agent_id = t.agent_id and d.updated_at >= t.state_at) end,
+                where d.workspace_id = t.workspace_id and d.message_id = t.message_id and d.agent_id = t.agent_id) end,
            'also', coalesce(o.also, '[]'))
          order by t.n), '[]')
     from t left join g on g.id = t.goal_id left join public.agents a on a.id = t.agent_id left join o on o.task_id = t.id;
@@ -616,6 +624,17 @@ as $$
     from public.channels c join public.workspaces w on w.id = c.workspace_id where c.id = p_channel_id;
 $$;
 
+create function private.task_bot_posts(p_agent_id uuid, p_channel_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.channel_members cm
+                  where cm.channel_id = p_channel_id and cm.kind = 'agent' and cm.agent_id = p_agent_id and cm.permission in ('post', 'task'));
+$$;
+
 -- Why a bot can't have work in a channel any more, or null.
 create function private.task_bot_gone(p_agent_id uuid, p_channel_id uuid)
 returns public.reason_code
@@ -627,9 +646,7 @@ as $$
   select case
     when not exists (select 1 from public.agents a join public.connectors c on c.workspace_id = a.workspace_id and c.agent_id = a.id
                       where a.id = p_agent_id and a.archived_at is null and c.status <> 'revoked') then 'revoked'
-    when not exists (select 1 from public.channel_members cm
-                      where cm.channel_id = p_channel_id and cm.kind = 'agent' and cm.agent_id = p_agent_id
-                        and cm.permission in ('post', 'task')) then 'not_in_channel'
+    when not private.task_bot_posts(p_agent_id, p_channel_id) then 'not_in_channel'
     when private.plan_enforced() and private.plan_block(p_agent_id) is not null then 'plan_paused' end::public.reason_code;
 $$;
 
@@ -637,7 +654,8 @@ $$;
 -- channel first: archiving, pausing and deleting it wait for this, or this for them.
 -- A person's call waits for one that removes them or changes their role, which holds the
 -- workspace (private.member_to_manage). A bot's must not: it has noted the use of its token
--- already, which the removal goes on to revoke. It needs only that the workspace stays.
+-- already, which the removal goes on to revoke. A workspace that is being deleted holds its
+-- channels first (hub_delete_account).
 create function private.task_lock(p_task_id uuid, p_for_bot boolean)
 returns public.tasks
 language plpgsql
@@ -651,9 +669,7 @@ begin
   loop
     begin
       select * into t from public.tasks where id = p_task_id;
-      if p_for_bot then
-        perform 1 from public.workspaces w where w.id = t.workspace_id for key share;
-      else
+      if not p_for_bot then
         perform 1 from public.workspaces w where w.id = t.workspace_id for share;
       end if;
       perform 1 from public.channels c where c.id = t.channel_id for share;
@@ -668,6 +684,7 @@ begin
         -- the block lets go of the locks.
         raise exception 'again' using errcode = 'BT001';
       end if;
+      perform 1 from public.task_assignments a where a.id = n.assignment_id for no key update;
       return n;
     exception when sqlstate 'BT001' then null;
     end;
@@ -743,10 +760,12 @@ begin
 end;
 $$;
 
--- A person ended the task: what its bot has not begun ends too, or it would still come for
--- the message and do the work. Its program asks before it begins (hub_report_status), so
--- also what it has received. What it is at stays: the bot goes on, and its answer arrives.
--- No failure: read, with no reply, and why.
+-- A person ended the task: when no program has received the message that gave it, it ends
+-- too, or the bot would still come for it and do the work. No failure: read, with no reply,
+-- and why. What a program has received stays as it is: most don't ask again before they
+-- begin, so the bot may do it all the same, and its answer has to arrive as an answer to
+-- work that is under way. Then the log only says that a person ended the task, unless the
+-- bot had handed it in: 'published' is no step of a delivery.
 create function private.task_skip_delivery(t public.tasks)
 returns void
 language plpgsql
@@ -760,12 +779,17 @@ begin
     update public.delivery_events e
        set state = 'replied', leased_until = null, next_attempt_at = null, last_error_code = null, last_error = null
      where (e.message_id, e.agent_id) = (select a.message_id, a.agent_id from public.task_assignments a where a.id = t.assignment_id)
-       and e.state in ('dispatched', 'delivered')
+       and e.state = 'dispatched'
     returning e.*
   loop
     perform private.hub_log(d.workspace_id, d.channel_id, d.message_id, d.id, d.connector_id,
       'replied', 'owner', d.attempt, null, jsonb_build_object('agent_id', d.agent_id, 'no_reply', true, 'task_done', true));
   end loop;
+  if not found and t.handed_in is null then
+    perform private.hub_log(a.workspace_id, a.channel_id, a.message_id, null, null,
+      'published', 'owner', null, null, jsonb_build_object('agent_id', a.agent_id, 'task_done', true))
+      from public.task_assignments a where a.id = t.assignment_id;
+  end if;
 end;
 $$;
 
@@ -1194,6 +1218,18 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 6. Bots
 -- ---------------------------------------------------------------------------
+-- Whose work a task is: of who added it, or, for a bot's, of who set that bot to work.
+-- Null when nobody knows.
+create function private.task_whose(t public.tasks)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when t.added_by_agent_id is not null then private.started_by(t.source_message_id) else t.added_by_user_id end;
+$$;
+
 -- Why this bot may not take this task by itself, or null: the rules of
 -- private.wake_block, for a bot that comes on its own. What would not have woken
 -- it does not get to it by the list either.
@@ -1211,11 +1247,10 @@ begin
     return private.channel_closed(ch); -- archived, paused, budget used up
   elsif t.added_by_agent_id = p_agent_id then
     return 'own_task';
-  elsif not exists (select 1 from public.channel_members cm
-                     where cm.channel_id = ch.id and cm.kind = 'agent' and cm.agent_id = p_agent_id and cm.permission in ('post', 'task')) then
+  elsif not private.task_bot_posts(p_agent_id, ch.id) then
     return 'not_in_channel';
   end if;
-  if t.added_by_user_id is null then
+  if t.added_by_agent_id is not null then
     -- A bot's: the limits of its message hold here too.
     select * into m from public.messages where id = t.source_message_id;
     if m.hop >= ch.hop_limit then
@@ -1226,7 +1261,7 @@ begin
   end if;
   if (select a.human_only from public.agents a where a.id = p_agent_id) then
     return 'human_only';
-  elsif not private.bot_listens_to(p_agent_id, coalesce(t.added_by_user_id, private.started_by(t.source_message_id)))
+  elsif not private.bot_listens_to(p_agent_id, private.task_whose(t))
         or (t.title_edited and not private.bot_listens_to(p_agent_id, t.title_by_user_id)) then
     return 'bot_audience';
   elsif private.plan_block(p_agent_id) is not null then
@@ -1309,7 +1344,9 @@ declare
 begin
   select * into ch from public.channels where id = t.channel_id;
   perform private.channel_not_archived(ch.id);
-  if t.agent_id = c.agent_id and t.state in ('doing', 'blocked') then
+  if not private.task_bot_posts(c.agent_id, ch.id) then
+    raise exception 'not_in_channel: the bot may not post in this channel' using errcode = '55000';
+  elsif t.agent_id = c.agent_id and t.state in ('doing', 'blocked') then
     -- Asked again, or it was given the task and says that it knows.
     update public.tasks set used_tools = true where id = t.id and not used_tools;
     return private.tasks_json_for_bot(array[t.id])->0;
@@ -1390,6 +1427,8 @@ begin
     raise exception 'channel_paused: the channel is paused' using errcode = '55000';
   elsif t.agent_id is distinct from c.agent_id then
     raise exception 'task_not_yours: this bot does not have this task' using errcode = '42501';
+  elsif not private.task_bot_posts(c.agent_id, t.channel_id) then
+    raise exception 'not_in_channel: the bot may not post in this channel' using errcode = '55000';
   elsif was = 'done' or (was = 'review' and p_state <> 'review') then
     raise exception 'task_state: this task is %', case was when 'done' then 'done' else 'handed in; a person decides now' end
       using errcode = '55000';
@@ -1484,7 +1523,8 @@ end;
 $$;
 
 -- The task a bot's answer is about, if the bot has it: the answer is to the message
--- that gave it last, or, when no message ever did, to the one it came from.
+-- that gave it last, or, when no message ever did, to the one it came from. Also if the
+-- bot had it until its time was over, or the message seemed lost, and nobody has it now.
 create function private.task_of_reply(m public.messages)
 returns uuid
 language sql
@@ -1495,6 +1535,15 @@ as $$
   select t.id from public.tasks t where t.message_id = m.reply_to_id and t.agent_id = m.sender_agent_id
   union all
   select t.id from public.tasks t where t.source_message_id = m.reply_to_id and t.message_id is null and t.agent_id = m.sender_agent_id
+  union all
+  select t.id from public.tasks t
+   where (t.message_id = m.reply_to_id or (t.source_message_id = m.reply_to_id and t.message_id is null))
+     and t.state = 'open' and m.type <> 'status'
+     -- Not when a person sent it back since.
+     and (select e.kind from public.task_events e where e.task_id = t.id and e.from_state is distinct from e.to_state
+           order by e.id desc limit 1) in ('expired', 'released')
+     and exists (select 1 from public.task_events e
+                  where e.task_id = t.id and e.agent_id = m.sender_agent_id and e.kind in ('expired', 'released'))
   limit 1;
 $$;
 
@@ -1511,7 +1560,8 @@ begin
   return new;
 end;
 $$;
-create trigger messages_a_task_lock
+-- By its name before messages_a_bot_permission, which holds the bot.
+create trigger messages_a_answer_task
   before insert on public.messages
   for each row when (new.sender_kind = 'agent' and new.reply_to_id is not null and new.type in ('text', 'task_result', 'status'))
   execute function private.messages_task_lock();
@@ -1529,18 +1579,22 @@ declare
 begin
   select * into t from public.tasks x where x.id = private.task_of_reply(new);
   was := t.state;
-  if t.id is null or was in ('open', 'done') then
+  if t.id is null or was = 'done' then
     return null;
   end if;
   result := new.type = 'task_result'
     and (t.used_tools or exists (select 1 from public.connectors c where c.id = new.sender_connector_id and c.capabilities ? 'tasks'));
-  if result or (new.type <> 'status' and was = 'doing' and not t.used_tools) then
+  if result or was = 'open' or (new.type <> 'status' and was = 'doing' and not t.used_tools) then
     if was = 'review' and t.handed_in = 'result' then
       return null;
     end if;
     update public.tasks x
        set state = 'review', state_at = case was when 'review' then x.state_at else now() end, claimed_until = null,
-           handed_in = case when result then 'result' else 'reply' end,
+           handed_in = case when result then 'result' else 'reply' end, reason_code = null,
+           -- Of an open one: the bot had it, and has it again.
+           agent_id = new.sender_agent_id,
+           assignment_id = case when was <> 'open' then x.assignment_id
+             else (select a.id from public.task_assignments a where a.message_id = x.message_id and a.agent_id = new.sender_agent_id) end,
            reason = null, reason_enc = null, waiting_user_id = null, waiting_agent_id = null
      where x.id = t.id returning * into t;
     perform private.task_log(t, 'handed_in', was, null, new.sender_agent_id, new.sender_agent_id);
@@ -1808,13 +1862,15 @@ begin
   loop
     perform private.task_release(t, 'expired', 'task_overdue');
   end loop;
-  -- The message that gave it failed on every computer of its bot, since the bot got the
-  -- task, and the bot has not used the tools: nobody is at it. Not a time-out: work can
-  -- take longer than that. Pausing a channel fails what no computer has picked up yet.
+  -- The message that gave it failed on every computer of its bot, and the bot has not used
+  -- the tools: nobody is at it. Not a time-out: work can take longer than that. Pausing a
+  -- channel fails what no computer has picked up yet. Each time a bot is given a task has
+  -- events of its own, so there is no need to compare times: those of two transactions
+  -- that ran at once are in no order.
   for r in
     select x.id, f.why from public.tasks x
      cross join lateral (
-       select bool_and(d.state = 'failed' and d.updated_at >= x.state_at) as lost,
+       select bool_and(d.state = 'failed') as lost,
               (array_agg(d.last_error_code order by d.updated_at desc))[1] as why
          from public.delivery_events d
         where d.workspace_id = x.workspace_id and d.message_id = x.message_id and d.agent_id = x.agent_id) f
@@ -1877,6 +1933,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 9. Keys: the texts of tasks change with those of messages
 -- ---------------------------------------------------------------------------
+-- One table at a time, no transaction holds rows of two: adding or giving a task holds the
+-- task and then looks at messages and goals.
 create or replace function private.messages_seal(p_limit integer default 500)
 returns integer
 language plpgsql
@@ -1886,7 +1944,6 @@ as $$
 declare
   k uuid;
   n integer;
-  more integer;
 begin
   select id into k from private.message_keys where active;
   if k is null then
@@ -1905,25 +1962,29 @@ begin
     from todo where m.id = todo.id;
   get diagnostics n = row_count;
   -- The triggers of these three seal what is written plain.
-  with todo as (select id from public.goals where text_key is distinct from k limit p_limit - n for update)
-  update public.goals g
-     set name = case when g.text_key is null then g.name else private.message_open_strict(g.name_enc, g.text_key) end
-    from todo where g.id = todo.id;
-  get diagnostics more = row_count;
-  n := n + more;
-  with todo as (select id from public.tasks where text_key is distinct from k limit p_limit - n for update)
-  update public.tasks t
-     set title = case when t.text_key is null then t.title else private.message_open_strict(t.title_enc, t.text_key) end
-    from todo where t.id = todo.id;
-  get diagnostics more = row_count;
-  n := n + more;
-  with todo as (select id from public.task_events where (text_key is null and note is not null) or text_key <> k
-                order by id limit p_limit - n for update)
-  update public.task_events e
-     set note = case when e.text_key is null then e.note else private.message_open_strict(e.note_enc, e.text_key) end
-    from todo where e.id = todo.id;
-  get diagnostics more = row_count;
-  return n + more;
+  if n = 0 then
+    with todo as (select id from public.goals where text_key is distinct from k order by id limit p_limit for update)
+    update public.goals g
+       set name = case when g.text_key is null then g.name else private.message_open_strict(g.name_enc, g.text_key) end
+      from todo where g.id = todo.id;
+    get diagnostics n = row_count;
+  end if;
+  if n = 0 then
+    with todo as (select id from public.tasks where text_key is distinct from k order by id limit p_limit for update)
+    update public.tasks t
+       set title = case when t.text_key is null then t.title else private.message_open_strict(t.title_enc, t.text_key) end
+      from todo where t.id = todo.id;
+    get diagnostics n = row_count;
+  end if;
+  if n = 0 then
+    with todo as (select id from public.task_events where (text_key is null and note is not null) or text_key <> k
+                  order by id limit p_limit for update)
+    update public.task_events e
+       set note = case when e.text_key is null then e.note else private.message_open_strict(e.note_enc, e.text_key) end
+      from todo where e.id = todo.id;
+    get diagnostics n = row_count;
+  end if;
+  return n;
 end;
 $$;
 
@@ -1935,7 +1996,6 @@ set search_path = ''
 as $$
 declare
   n integer;
-  more integer;
 begin
   if exists (select 1 from private.message_keys where active) then
     raise exception 'first select private.message_key_stop()' using errcode = '55000';
@@ -1950,24 +2010,28 @@ begin
     from todo where m.id = todo.id;
   get diagnostics n = row_count;
   -- With no key left on the row their triggers have none to seal with.
-  with todo as (select id from public.goals where text_key is not null limit p_limit - n for update)
-  update public.goals g set name = private.message_open_strict(g.name_enc, g.text_key), name_enc = null, text_key = null
-    from todo where g.id = todo.id;
-  get diagnostics more = row_count;
-  n := n + more;
-  with todo as (select id from public.tasks where text_key is not null limit p_limit - n for update)
-  update public.tasks t
-     set title = private.message_open_strict(t.title_enc, t.text_key), title_enc = null,
-         reason = case when t.reason_enc is not null then private.message_open_strict(t.reason_enc, t.text_key) end, reason_enc = null,
-         text_key = null
-    from todo where t.id = todo.id;
-  get diagnostics more = row_count;
-  n := n + more;
-  with todo as (select id from public.task_events where text_key is not null order by id limit p_limit - n for update)
-  update public.task_events e set note = private.message_open_strict(e.note_enc, e.text_key), note_enc = null, text_key = null
-    from todo where e.id = todo.id;
-  get diagnostics more = row_count;
-  return n + more;
+  if n = 0 then
+    with todo as (select id from public.goals where text_key is not null order by id limit p_limit for update)
+    update public.goals g set name = private.message_open_strict(g.name_enc, g.text_key), name_enc = null, text_key = null
+      from todo where g.id = todo.id;
+    get diagnostics n = row_count;
+  end if;
+  if n = 0 then
+    with todo as (select id from public.tasks where text_key is not null order by id limit p_limit for update)
+    update public.tasks t
+       set title = private.message_open_strict(t.title_enc, t.text_key), title_enc = null,
+           reason = case when t.reason_enc is not null then private.message_open_strict(t.reason_enc, t.text_key) end, reason_enc = null,
+           text_key = null
+      from todo where t.id = todo.id;
+    get diagnostics n = row_count;
+  end if;
+  if n = 0 then
+    with todo as (select id from public.task_events where text_key is not null order by id limit p_limit for update)
+    update public.task_events e set note = private.message_open_strict(e.note_enc, e.text_key), note_enc = null, text_key = null
+      from todo where e.id = todo.id;
+    get diagnostics n = row_count;
+  end if;
+  return n;
 end;
 $$;
 
@@ -2022,8 +2086,9 @@ $$;
 -- a day and never handed in, when it ran out, was taken away or a person ended it: it may
 -- still be doing it, and who ended it must not get to approve what it does. The same for one
 -- a person ended before the bot answered the message that gave it: a webhook or read_channel
--- may have shown it already. A claimed task is in no delivery event, which is all that
--- approvals and private.messages_start went by.
+-- may have shown it already. And for one that was given to another bot before this one
+-- answered. A claimed task is in no delivery event, which is all that approvals and
+-- private.messages_start went by.
 create function private.task_work_people(p_agent_id uuid)
 returns setof uuid
 language plpgsql
@@ -2035,32 +2100,39 @@ begin
   -- In plpgsql, so that it is planned for this bot: most bots have few of the tasks.
   return query
   with mine as (
-    select t.id from public.agents a join public.tasks t on t.workspace_id = a.workspace_id and t.agent_id = a.id
+    -- And the message that gave it to this bot, if one did.
+    select t.id, t.message_id from public.agents a join public.tasks t on t.workspace_id = a.workspace_id and t.agent_id = a.id
      where a.id = p_agent_id and t.state in ('doing', 'blocked')
     union
-    select e.task_id from public.task_events e
+    select e.task_id, null from public.task_events e
      where e.by_agent_id = p_agent_id and e.at > now() - interval '1 day' and e.kind in ('claimed', 'progress', 'blocked', 'handed_in')
      group by e.task_id
     having (array_agg(e.kind order by e.id desc))[1] <> 'handed_in'
     union
-    select t.id from public.agents a
-      join public.tasks t on t.workspace_id = a.workspace_id and t.state = 'done' and t.state_at > now() - interval '1 day'
-      join public.task_assignments x on x.id = t.assignment_id and x.agent_id = a.id
-     where a.id = p_agent_id and t.handed_in is null
-       and not exists (select 1 from public.messages r
-                        where r.channel_id = x.channel_id and r.reply_to_id = x.message_id and r.sender_agent_id = a.id)
+    select x.task_id, x.message_id
+      from (select x.task_id, x.channel_id, x.message_id
+              from public.agents a
+              join public.tasks t on t.workspace_id = a.workspace_id and t.state = 'done' and t.state_at > now() - interval '1 day' and t.handed_in is null
+              join public.task_assignments x on x.id = t.assignment_id and x.agent_id = a.id
+             where a.id = p_agent_id
+            union all
+            select x.task_id, x.channel_id, x.message_id
+              from public.agents a
+              join public.task_assignments x on x.workspace_id = a.workspace_id and x.agent_id = a.id
+             where a.id = p_agent_id and x.task_id is not null and x.state = 'reassigned' and x.closed_at > now() - interval '1 day') x
+     where not exists (select 1 from public.messages r
+                        where r.channel_id = x.channel_id and r.reply_to_id = x.message_id and r.sender_agent_id = p_agent_id and r.type <> 'status')
   )
   select distinct p.who
     from mine join public.tasks t on t.id = mine.id
    cross join lateral (
-     select coalesce(t.added_by_user_id, private.started_by(t.source_message_id)) as who
+     select private.task_whose(t) as who
      union all
-     select w from private.work_started_by(t.source_message_id) w where t.added_by_user_id is null and w is not null
+     select w from private.work_started_by(t.source_message_id) w where t.added_by_agent_id is not null and w is not null
      union all
      select t.title_by_user_id where t.title_edited
      union all
-     select private.handed_by(t.message_id, p_agent_id) where t.message_id is not null
-        and p_agent_id in (t.agent_id, (select x.agent_id from public.task_assignments x where x.id = t.assignment_id))) p;
+     select private.handed_by(mine.message_id, p_agent_id) where mine.message_id is not null) p;
 end;
 $$;
 
@@ -2364,6 +2436,524 @@ begin
 end;
 $function$;
 
+-- What changes a bot: the workspace before the bot, as everything else takes them.
+
+CREATE OR REPLACE FUNCTION public.hub_resume_agent(p_user_id uuid, p_agent_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+begin
+  perform 1 from public.workspaces w where w.id = (select g.workspace_id from public.agents g where g.id = p_agent_id) for share;
+  select * into a from public.agents where id = p_agent_id for update;
+  if a.id is null or a.deleted_at is not null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  perform private.hub_require_admin(p_user_id, a.workspace_id);
+  if a.plan_pause is distinct from 'rate' then
+    if a.plan_pause is not null then
+      raise exception 'plan_limit: this bot comes back by itself when its plan has room again' using errcode = '55000';
+    end if;
+    return jsonb_build_object('agent_id', a.id, 'resumed', false);
+  end if;
+  -- Its hour starts over, or the next message would stop it again.
+  update public.agents set plan_pause = null, plan_paused_at = null, plan_resumed_at = now() where id = a.id;
+  perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+    'agent.plan_resumed', 'agent', a.id::text, '{}'::jsonb);
+  return jsonb_build_object('agent_id', a.id, 'resumed', true);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.hub_delete_agent(p_user_id uuid, p_agent_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+  codes integer;
+  live integer;
+  left_channels integer;
+  new_handle text;
+begin
+  perform 1 from public.workspaces w where w.id = (select g.workspace_id from public.agents g where g.id = p_agent_id) for share;
+  select * into a from public.agents where id = p_agent_id for update;
+  if a.id is null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  perform private.hub_require_admin(p_user_id, a.workspace_id);
+  if a.deleted_at is not null then
+    return jsonb_build_object('agent_id', a.id, 'handle', a.deleted_handle, 'already_deleted', true);
+  end if;
+
+  -- Codes first: this waits for an exchange in flight on the same code.
+  update public.pairing_codes set status = 'cancelled', cancelled_at = now()
+   where agent_id = a.id and status in ('pending', 'approved');
+  get diagnostics codes = row_count;
+
+  perform 1 from public.connectors c where c.agent_id = a.id for update;
+  select count(*) into live from public.connectors c
+   where c.agent_id = a.id and c.status <> 'revoked';
+  if live > 0 then
+    raise exception 'bot @% is still connected; revoke its connection first', a.handle
+      using errcode = '55000';
+  end if;
+
+  delete from public.channel_members where agent_id = a.id and kind = 'agent';
+  get diagnostics left_channels = row_count;
+
+  new_handle := 'deleted-' || left(replace(a.id::text, '-', ''), 12);
+  update public.agents
+     set handle = new_handle,
+         deleted_handle = a.handle,
+         deleted_at = now(),
+         deleted_by = p_user_id,
+         archived_at = coalesce(archived_at, now()),
+         updated_at = now()
+   where id = a.id;
+
+  perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+    'agent.deleted', 'agent', a.id::text,
+    jsonb_build_object('handle', a.handle, 'cancelled_codes', codes, 'left_channels', left_channels));
+
+  return jsonb_build_object('agent_id', a.id, 'handle', a.handle,
+    'cancelled_codes', codes, 'left_channels', left_channels);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.hub_set_bot_duty(p_user_id uuid, p_agent_id uuid, p_channel_id uuid, p_duty text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+  old text;
+  new_ text := nullif(btrim(regexp_replace(coalesce(p_duty, ''), '\s+', ' ', 'g')), '');
+begin
+  perform 1 from public.workspaces w where w.id = (select g.workspace_id from public.agents g where g.id = p_agent_id) for share;
+  select * into a from public.agents where id = p_agent_id and deleted_at is null for no key update;
+  if a.id is null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  if p_channel_id is not null then
+    perform private.hub_require_admin(p_user_id, a.workspace_id);
+  elsif p_user_id is distinct from private.bot_owner(a.id) then
+    raise exception 'only the owner of the bot can change its default duty' using errcode = '42501';
+  end if;
+  if char_length(new_) > 120 then
+    raise exception 'duty is over the 120 character limit' using errcode = '22023';
+  end if;
+
+  if p_channel_id is null then
+    old := a.duty;
+    update public.agents set duty = new_ where id = a.id and duty is distinct from new_;
+  else
+    select cm.duty into old from public.channel_members cm
+     where cm.channel_id = p_channel_id and cm.kind = 'agent' and cm.agent_id = a.id for update;
+    if not found then
+      raise exception 'the bot is not in this channel' using errcode = 'P0002';
+    end if;
+    update public.channel_members set duty = new_
+     where channel_id = p_channel_id and kind = 'agent' and agent_id = a.id and duty is distinct from new_;
+  end if;
+  if old is distinct from new_ then
+    perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+      'agent.duty_changed', 'agent', a.id::text,
+      jsonb_build_object('channel_id', p_channel_id, 'from', old, 'to', new_));
+  end if;
+  return jsonb_build_object('agent_id', a.id, 'channel_id', p_channel_id, 'duty', new_);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.hub_set_bot_permission(p_user_id uuid, p_agent_id uuid, p_layer text, p_channel_id uuid, p_action text, p_allowed boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+  n integer;
+begin
+  perform 1 from public.workspaces w where w.id = (select g.workspace_id from public.agents g where g.id = p_agent_id) for share;
+  select * into a from public.agents where id = p_agent_id and deleted_at is null for no key update;
+  if a.id is null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  if p_layer = 'bot_owner' then
+    if p_user_id is distinct from private.bot_owner(a.id) then
+      raise exception 'only the owner of the bot can change this' using errcode = '42501';
+    end if;
+    if p_channel_id is not null then
+      raise exception 'the bot''s owner sets it for every channel' using errcode = '22023';
+    end if;
+  elsif p_layer = 'workspace' then
+    perform private.hub_require_admin(p_user_id, a.workspace_id);
+    if p_channel_id is not null and not exists (
+      select 1 from public.channels c where c.id = p_channel_id and c.workspace_id = a.workspace_id) then
+      raise exception 'channel not found' using errcode = 'P0002';
+    end if;
+  else
+    raise exception 'layer must be bot_owner or workspace' using errcode = '22023';
+  end if;
+  if p_action is null or p_action not in ('wake_bots', 'create_tasks', 'attach_files') then
+    raise exception 'action must be wake_bots, create_tasks or attach_files' using errcode = '22023';
+  end if;
+  if p_allowed is null then
+    raise exception 'allowed must be true or false' using errcode = '22023';
+  end if;
+
+  if p_allowed then
+    delete from public.bot_permission_blocks b
+     where b.agent_id = a.id and b.layer = p_layer and b.action = p_action and b.channel_id is not distinct from p_channel_id;
+  else
+    insert into public.bot_permission_blocks (workspace_id, agent_id, channel_id, layer, action, set_by)
+    values (a.workspace_id, a.id, p_channel_id, p_layer, p_action, p_user_id)
+    on conflict on constraint bot_permission_blocks_once do nothing;
+  end if;
+  get diagnostics n = row_count;
+  if n > 0 then
+    perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+      'agent.permission_changed', 'agent', a.id::text,
+      jsonb_build_object('layer', p_layer, 'channel_id', p_channel_id, 'action', p_action, 'allowed', p_allowed));
+  end if;
+  return jsonb_build_object('agent_id', a.id, 'layer', p_layer, 'channel_id', p_channel_id, 'action', p_action,
+                            'allowed', p_allowed, 'changed', n > 0);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.hub_set_agent_face(p_user_id uuid, p_agent_id uuid, p_face text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+  new_ text := nullif(btrim(p_face), '');
+begin
+  perform 1 from public.workspaces w where w.id = (select g.workspace_id from public.agents g where g.id = p_agent_id) for share;
+  select * into a from public.agents where id = p_agent_id and deleted_at is null for no key update;
+  if a.id is null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  if p_user_id is distinct from private.bot_owner(a.id) then
+    perform private.hub_require_admin(p_user_id, a.workspace_id);
+  end if;
+  if new_ !~ '^[0-9]{1,2} [a-z]{1,10} [a-z]{1,10} [0-9]{1,2} [a-z]{1,10} [a-z]{1,10}$' then
+    raise exception 'face must be six parts: head top ears eyes mouth plate' using errcode = '22023';
+  end if;
+  if new_ is distinct from a.face then
+    update public.agents set face = new_ where id = a.id;
+    perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+      'agent.face_changed', 'agent', a.id::text, jsonb_build_object('from', a.face, 'to', new_));
+  end if;
+  return jsonb_build_object('agent_id', a.id, 'handle', a.handle, 'face', new_);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.icon_agent(p_user_id uuid, p_agent_id uuid)
+ RETURNS agents
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+begin
+  perform 1 from public.workspaces w where w.id = (select g.workspace_id from public.agents g where g.id = p_agent_id) for share;
+  select * into a from public.agents where id = p_agent_id and deleted_at is null for no key update;
+  if a.id is null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  if p_user_id is distinct from private.bot_owner(a.id) then
+    perform private.hub_require_admin(p_user_id, a.workspace_id);
+  end if;
+  return a;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.hub_rename_agent(p_user_id uuid, p_agent_id uuid, p_name text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+  new_ text := private.clean_name(p_name);
+begin
+  perform 1 from public.workspaces w where w.id = (select g.workspace_id from public.agents g where g.id = p_agent_id) for no key update;
+  select * into a from public.agents where id = p_agent_id and deleted_at is null for no key update;
+  if a.id is null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  if p_user_id is distinct from private.bot_owner(a.id) then
+    perform private.hub_require_admin(p_user_id, a.workspace_id);
+  end if;
+  if new_ is distinct from a.display_name then
+    perform private.check_name(a.workspace_id, new_, 80, null, a.id);
+    update public.agents set display_name = new_ where id = a.id;
+    perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+      'agent.renamed', 'agent', a.id::text, jsonb_build_object('from', a.display_name, 'to', new_));
+  end if;
+  return jsonb_build_object('agent_id', a.id, 'handle', a.handle, 'display_name', new_);
+end;
+$function$;
+
+-- A bot that is about to lose some of what waits for it: those events, then the bot. An
+-- event that comes in between belongs before the bot too, so then it starts over.
+create function private.bot_and_waiting(p_agent_id uuid)
+returns public.agents
+language plpgsql
+set search_path = ''
+as $$
+declare
+  a public.agents;
+  had bigint[];
+begin
+  loop
+    begin
+      had := array(select d.id from public.agents g join public.delivery_events d on d.workspace_id = g.workspace_id and d.agent_id = g.id
+                    where g.id = p_agent_id and d.state = 'dispatched' order by d.id for update of d);
+      select * into a from public.agents where id = p_agent_id and deleted_at is null for no key update; -- messages_dispatch waits for it
+      if exists (select 1 from public.delivery_events d
+                  where d.workspace_id = a.workspace_id and d.agent_id = a.id and d.state = 'dispatched' and d.id <> all (had)) then
+        raise exception 'again' using errcode = 'BT001';
+      end if;
+      return a;
+    exception when sqlstate 'BT001' then null;
+    end;
+  end loop;
+end;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_set_bot_audience(p_user_id uuid, p_agent_id uuid, p_audience text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+  n integer := 0;
+begin
+  if p_audience is null or p_audience not in ('owner', 'members') then
+    raise exception 'audience must be owner or members' using errcode = '22023';
+  end if;
+  a := private.bot_and_waiting(p_agent_id);
+  if a.id is null or not private.has_workspace_role(p_user_id, a.workspace_id, 'member') then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  if p_user_id is distinct from private.bot_owner(a.id) then
+    raise exception 'only the owner of the bot can change this' using errcode = '42501';
+  end if;
+  if a.audience = p_audience then
+    return jsonb_build_object('agent_id', a.id, 'audience', a.audience, 'failed_events', 0);
+  end if;
+  update public.agents set audience = p_audience where id = a.id;
+
+  if p_audience = 'owner' then
+    n := private.bot_audience_end(a.id, 'owner');
+  end if;
+  perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+    'agent.audience_changed', 'agent', a.id::text, jsonb_build_object('audience', p_audience, 'failed_events', n));
+  return jsonb_build_object('agent_id', a.id, 'audience', p_audience, 'failed_events', n);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.hub_set_human_only(p_user_id uuid, p_agent_id uuid, p_human_only boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  a public.agents;
+  n integer := 0;
+begin
+  if p_human_only is null then
+    raise exception 'human_only must be true or false' using errcode = '22023';
+  end if;
+  a := private.bot_and_waiting(p_agent_id);
+  if a.id is null then
+    raise exception 'bot not found' using errcode = 'P0002';
+  end if;
+  if not private.has_workspace_role(p_user_id, a.workspace_id, 'owner') then
+    raise exception 'workspace owner required' using errcode = '42501';
+  end if;
+  if a.human_only = p_human_only then
+    return jsonb_build_object('agent_id', a.id, 'human_only', a.human_only, 'failed_events', 0);
+  end if;
+
+  update public.agents set human_only = p_human_only where id = a.id;
+
+  if p_human_only then
+    with t as (
+      update public.delivery_events d
+         set state = 'failed', last_error_code = 'human_only',
+             last_error = 'the bot now takes only direct orders from people',
+             leased_until = null, next_attempt_at = null
+        from public.messages m
+       where m.id = d.message_id
+         and d.agent_id = a.id
+         and d.state = 'dispatched'
+         and not private.is_direct_human_mention(m, a.id)
+      returning d.*
+    ), l as (
+      insert into public.message_state_log
+        (workspace_id, channel_id, message_id, delivery_event_id, connector_id,
+         state, component, attempt, reason_code, detail)
+      select workspace_id, channel_id, message_id, id, connector_id,
+             'failed', 'owner', attempt, 'human_only', '{}'::jsonb
+      from t
+      returning 1
+    )
+    select count(*) into n from l;
+  end if;
+
+  perform private.hub_audit(a.workspace_id, 'human', p_user_id, a.id, null,
+    'agent.human_only_changed', 'agent', a.id::text,
+    jsonb_build_object('human_only', p_human_only, 'failed_events', n));
+
+  return jsonb_build_object('agent_id', a.id, 'human_only', p_human_only, 'failed_events', n);
+end;
+$function$;
+
+-- It has the bot already. What someone uses right now is left for private.plan_sweep, in a minute.
+CREATE OR REPLACE FUNCTION private.plan_close_waiting(p_agent_id uuid, p_reason text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  r record;
+begin
+  for r in
+    update public.delivery_events e
+       set state = 'failed', last_error_code = 'plan_paused', last_error = 'the bot is paused by its plan: ' || p_reason,
+           leased_until = null, next_attempt_at = null
+     where e.id in (select d.id from public.delivery_events d
+                     where d.agent_id = p_agent_id and d.state = 'dispatched'
+                       and (d.leased_until is null or d.leased_until < now())
+                     order by d.id for update skip locked)
+    returning e.*
+  loop
+    perform private.hub_log(r.workspace_id, r.channel_id, r.message_id, r.id, r.connector_id,
+      'failed', 'hub', r.attempt, 'plan_paused', jsonb_build_object('agent_id', p_agent_id, 'plan', p_reason));
+  end loop;
+  for r in
+    update public.task_assignments t set state = 'plan_paused'
+     where t.id in (select x.id from public.task_assignments x
+                     where x.agent_id = p_agent_id and x.state = 'open' order by x.id for no key update skip locked)
+    returning t.*
+  loop
+    perform private.hub_log(r.workspace_id, r.channel_id, r.message_id, null, null,
+      'failed', 'hub', null, 'plan_paused', jsonb_build_object('agent_id', p_agent_id, 'plan', p_reason));
+  end loop;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.hub_delete_account(p_user_id uuid, p_workspaces uuid[] DEFAULT '{}'::uuid[], p_shared uuid[] DEFAULT '{}'::uuid[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  w record;
+  touched uuid[];
+  gone uuid[] := '{}';
+  given uuid[] := coalesce(p_workspaces, '{}') || coalesce(p_shared, '{}');
+  others boolean;
+  lefts integer := 0;
+begin
+  perform 1 from auth.users u where u.id = p_user_id;
+  if not found then
+    raise exception 'no such account' using errcode = 'P0002';
+  end if;
+  -- The locks in the order everything else takes them: the workspace (joining, approving,
+  -- renaming), the code (its exchange), and only then the account (not_while_deleting).
+  -- The other way round, each could wait for the other. No key update, as in
+  -- private.member_to_manage: an exchange in flight still writes to the audit log.
+  touched := private.account_workspaces(p_user_id);
+  perform 1 from public.workspaces x where x.id = any (touched) order by x.id for no key update;
+  perform 1 from public.pairing_codes c
+    where c.status = 'approved' and (c.approved_by = p_user_id
+          or c.workspace_id in (select x.id from public.workspaces x where x.owner_id = p_user_id))
+    order by c.id for update;
+  perform pg_advisory_xact_lock(private.account_deletion_key(p_user_id));
+  if touched is distinct from private.account_workspaces(p_user_id) then
+    raise exception 'account_busy: its workspaces changed just now, run this again' using errcode = '55000';
+  end if;
+  if private.used_e2e(p_user_id) then
+    raise exception 'e2e_account: this account has used end-to-end encrypted channels, see docs/account-deletion.md' using errcode = '55000';
+  end if;
+  if exists (select 1 from unnest(given) g (id)
+             where not exists (select 1 from public.workspaces x where x.id = g.id and x.owner_id = p_user_id)
+               -- Gone already: the same command again, after a stop halfway.
+               and not exists (select 1 from private.account_deletions d
+                               where d.user_id = p_user_id and g.id = any (d.workspace_ids)
+                                 and not exists (select 1 from public.workspaces x where x.id = g.id))) then
+    raise exception 'not_theirs: a workspace named here is not owned by this account' using errcode = '22023';
+  end if;
+
+  for w in select x.id, x.name from public.workspaces x where x.owner_id = p_user_id order by x.id loop
+    others := exists (select 1 from public.workspace_members m where m.workspace_id = w.id and m.user_id <> p_user_id);
+    if others and not (w.id = any (coalesce(p_shared, '{}'))) then
+      raise exception 'workspace_shared: other people are in workspace % (%)', w.id, w.name using errcode = '55000';
+    elsif not (w.id = any (given)) then
+      raise exception 'workspace_owned: this account owns workspace % (%)', w.id, w.name using errcode = '55000';
+    end if;
+    gone := gone || w.id;
+  end loop;
+
+  if exists (select 1 from private.invite_settings s where s.admin_user_id = p_user_id) then
+    raise exception 'invite_admin: this account manages the invite codes, give that to someone else first' using errcode = '55000';
+  end if;
+
+  -- The bots that end, in the order a bot's own call takes them: its token (private.hub_connector
+  -- notes when it was used), what it is answering (hub_send_message), and last the connector.
+  perform 1 from public.connector_credentials k join public.connectors c on c.id = k.connector_id
+    where k.revoked_at is null
+      and (c.workspace_id = any (gone) or c.paired_by = p_user_id
+           or c.id in (select x.connector_id from public.pairing_codes x where x.approved_by = p_user_id))
+    order by k.id for no key update of k;
+  -- Before the events: a bot's call on a task holds its channel and then wants them.
+  perform 1 from public.channels ch where ch.workspace_id = any (gone) order by ch.id for no key update;
+  perform 1 from public.delivery_events e
+    where e.state in ('dispatched', 'delivered', 'accepted', 'processing')
+      and (e.workspace_id = any (gone)
+           or e.connector_id in (select c.id from public.connectors c where c.paired_by = p_user_id
+                                 union select c.connector_id from public.pairing_codes c where c.approved_by = p_user_id))
+    order by e.id for update;
+
+  insert into private.account_deletions as d (user_id, workspace_ids) values (p_user_id, gone)
+  on conflict (user_id) do update
+    set state = 'running', done_at = null,
+        workspace_ids = array(select distinct unnest(d.workspace_ids || excluded.workspace_ids));
+
+  delete from public.workspaces x where x.id = any (gone);
+  -- Leaves the others, which ends the bots and codes they connected there.
+  for w in select m.workspace_id as id from public.workspace_members m where m.user_id = p_user_id order by m.workspace_id loop
+    perform public.hub_remove_member(p_user_id, w.id, p_user_id);
+    lefts := lefts + 1;
+  end loop;
+  -- Leaving cancels these. One left over would refuse the account's end: an approved code needs its person.
+  update public.pairing_codes c set status = 'cancelled', cancelled_at = now()
+   where c.approved_by = p_user_id and c.status = 'approved';
+  delete from private.mcp_connectors c where c.user_id = p_user_id;
+  update private.invite_redemptions r
+     set email = null,
+         email_normalized = case when r.kind = 'trial' and r.email_normalized is not null
+                                 then private.trial_email_mark(r.email_normalized) end
+   where r.user_id = p_user_id and r.email is not null;
+  update public.audit_log a set detail = '{"erased": true}'::jsonb
+   where a.action = 'member.renamed' and a.target_type = 'user' and a.target_id = p_user_id::text
+     and a.detail <> '{"erased": true}'::jsonb;
+
+  return jsonb_build_object('user_id', p_user_id, 'deleted_workspaces', to_jsonb(gone), 'left_workspaces', lefts);
+end;
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- 11. Who may call what
 -- ---------------------------------------------------------------------------
@@ -2371,15 +2961,15 @@ revoke all on function
   private.tasks_seal(), private.goals_seal(), private.task_events_seal(), private.task_events_append_only(), private.tasks_row_gone(),
   private.can_read_tasks(uuid), private.tasks_json(uuid[]), private.tasks_json_for_bot(uuid[]), private.my_task_channels(uuid),
   private.task_log(public.tasks, text, text, uuid, uuid, uuid, public.reason_code, text), private.task_title(public.messages),
-  private.task_line(text, integer, text), private.task_note(text), private.task_confirmer(uuid, uuid), private.task_bot_gone(uuid, uuid),
+  private.task_line(text, integer, text), private.task_note(text), private.task_confirmer(uuid, uuid), private.task_bot_posts(uuid, uuid), private.task_bot_gone(uuid, uuid),
   private.task_lock(uuid, boolean), private.task_for_person(uuid, uuid), private.task_require_manager(uuid, public.tasks),
   private.task_end_delivery(public.tasks, uuid, public.lifecycle_component), private.task_skip_delivery(public.tasks),
   private.task_give(public.tasks, uuid, uuid, text, timestamptz, text),
   private.task_release(public.tasks, text, public.reason_code, uuid, text), private.task_extend(uuid),
   private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid),
-  private.task_claim_block(public.tasks, public.channels, uuid), private.task_for_bot(uuid, uuid), private.task_of_reply(public.messages),
+  private.task_whose(public.tasks), private.task_claim_block(public.tasks, public.channels, uuid), private.task_for_bot(uuid, uuid), private.task_of_reply(public.messages),
   private.messages_task_lock(), private.messages_task_reply(), private.readers_gone(uuid[], uuid[]), private.tasks_mend(uuid, uuid), private.tasks_someone_left(),
-  private.channel_tasks_clock(), private.tasks_sweep(),
+  private.channel_tasks_clock(), private.tasks_sweep(), private.bot_and_waiting(uuid),
   public.task_list(uuid, uuid, integer), public.task_history(uuid),
   public.hub_task_add(uuid, uuid, text, uuid, uuid, timestamptz), public.hub_task_edit(uuid, uuid, text, uuid, boolean),
   public.hub_goal_save(uuid, uuid, uuid, text), public.hub_task_give(uuid, uuid, uuid, text, timestamptz),
@@ -2389,12 +2979,12 @@ from public, anon, authenticated, service_role;
 grant execute on function
   private.tasks_json(uuid[]), private.tasks_json_for_bot(uuid[]), private.task_log(public.tasks, text, text, uuid, uuid, uuid, public.reason_code, text),
   private.task_title(public.messages), private.task_line(text, integer, text), private.task_note(text),
-  private.task_bot_gone(uuid, uuid), private.task_for_person(uuid, uuid),
+  private.task_bot_posts(uuid, uuid), private.task_bot_gone(uuid, uuid), private.task_for_person(uuid, uuid),
   private.task_require_manager(uuid, public.tasks), private.task_end_delivery(public.tasks, uuid, public.lifecycle_component), private.task_skip_delivery(public.tasks),
   private.task_give(public.tasks, uuid, uuid, text, timestamptz, text),
   private.task_release(public.tasks, text, public.reason_code, uuid, text), private.task_extend(uuid),
   private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid),
-  private.task_claim_block(public.tasks, public.channels, uuid), private.task_for_bot(uuid, uuid), private.tasks_sweep(),
+  private.task_whose(public.tasks), private.task_claim_block(public.tasks, public.channels, uuid), private.task_for_bot(uuid, uuid), private.tasks_sweep(), private.bot_and_waiting(uuid),
   public.hub_task_add(uuid, uuid, text, uuid, uuid, timestamptz), public.hub_task_edit(uuid, uuid, text, uuid, boolean),
   public.hub_goal_save(uuid, uuid, uuid, text), public.hub_task_give(uuid, uuid, uuid, text, timestamptz),
   public.hub_task_decide(uuid, uuid, text, text), public.hub_task_list(text, uuid), public.hub_task_claim(text, uuid),
@@ -2541,12 +3131,24 @@ begin
     raise exception 'agent_id required' using errcode = '22023';
   end if;
 
+  if a.task_id is not null then
+    -- As private.task_lock: a person's call on a task.
+    perform 1 from public.workspaces w where w.id = a.workspace_id for share;
+    perform 1 from public.channels c where c.id = a.channel_id for share;
+    if not private.can_reassign_task(p_user_id, m) then
+      raise exception 'only the sender of the task or a workspace owner or admin may reassign it' using errcode = '42501';
+    end if;
+  end if;
   -- Events before the assignment, the order hub_send_message locks them in.
   perform 1 from public.delivery_events e
   where e.message_id = a.message_id and e.agent_id = a.agent_id order by e.id for update;
   -- What the list says of it, if it is there (20261226180000).
   select * into t from public.tasks x where x.message_id = a.message_id for no key update;
   old_state := t.state;
+  -- The same people as in hub_task_give.
+  if t.id is not null and t.state <> 'open' then
+    perform private.task_require_manager(p_user_id, t);
+  end if;
   select * into a from public.task_assignments where id = p_assignment_id for update;
   if a.state not in ('open', 'timeout', 'plan_paused') then
     raise exception 'this task is already %', a.state using errcode = '55000';
@@ -2632,6 +3234,69 @@ begin
 end;
 $function$;
 
+-- From supabase/db-functions/public.hub_sweep.sql
+do $guard$
+begin
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_sweep()'::regprocedure) is distinct from 'a1144a71db9261acfc5263884a07d3b3' then
+    raise exception 'public.hub_sweep is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
+  end if;
+end
+$guard$;
+CREATE OR REPLACE FUNCTION public.hub_sweep()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  n_timeout integer;
+  n_dead integer;
+begin
+  with t as (
+    update public.delivery_events d
+       set state = 'timeout', last_error_code = 'processing_timeout',
+           last_error = 'no reply within the channel processing timeout',
+           leased_until = null, next_attempt_at = null
+     where d.id in (select x.id from public.delivery_events x join public.channels c on c.id = x.channel_id
+                     where x.state in ('delivered', 'accepted', 'processing')
+                       and x.updated_at < now() - make_interval(secs => c.processing_timeout_seconds)
+                     order by x.id for update of x skip locked) -- in use: next time
+    returning d.*
+  ), l as (
+    insert into public.message_state_log
+      (workspace_id, channel_id, message_id, delivery_event_id, connector_id,
+       state, component, attempt, reason_code, detail)
+    select workspace_id, channel_id, message_id, id, connector_id,
+           'timeout', 'hub', attempt, 'processing_timeout', '{}'::jsonb
+    from t
+    returning 1
+  )
+  select count(*) into n_timeout from l;
+
+  with t as (
+    update public.delivery_events d
+       set state = 'failed', last_error_code = 'retry_exhausted',
+           last_error = 'lease expired on every attempt without an ACK',
+           leased_until = null, next_attempt_at = null, dead_lettered_at = now()
+     where d.id in (select x.id from public.delivery_events x
+                     where x.state = 'dispatched' and x.attempt >= 6 and x.leased_until < now()
+                     order by x.id for update skip locked)
+    returning d.*
+  ), l as (
+    insert into public.message_state_log
+      (workspace_id, channel_id, message_id, delivery_event_id, connector_id,
+       state, component, attempt, reason_code, detail)
+    select workspace_id, channel_id, message_id, id, connector_id,
+           'failed', 'hub', attempt, 'retry_exhausted', '{"dead_letter": true}'::jsonb
+    from t
+    returning 1
+  )
+  select count(*) into n_dead from l;
+
+  perform private.channel_close_waiting();
+  return jsonb_build_object('timed_out', n_timeout, 'dead_lettered', n_dead);
+end;
+$function$;
+
 -- From supabase/db-functions/public.hub_task_sweep.sql
 do $guard$
 begin
@@ -2653,7 +3318,8 @@ begin
   perform private.tasks_sweep();
   with t as (
     update public.task_assignments a set state = 'timeout'
-     where a.state = 'open' and a.due_at <= now()
+     where a.id in (select y.id from public.task_assignments y where y.state = 'open' and y.due_at <= now()
+                     order by y.id for no key update skip locked) -- in use: next time
        -- No time passes for a task that is blocked, or in a channel that stands still.
        and not exists (select 1 from public.tasks x join public.channels c on c.id = x.channel_id
                         where x.assignment_id = a.id

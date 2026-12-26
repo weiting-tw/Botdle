@@ -30,12 +30,24 @@ begin
     raise exception 'agent_id required' using errcode = '22023';
   end if;
 
+  if a.task_id is not null then
+    -- As private.task_lock: a person's call on a task.
+    perform 1 from public.workspaces w where w.id = a.workspace_id for share;
+    perform 1 from public.channels c where c.id = a.channel_id for share;
+    if not private.can_reassign_task(p_user_id, m) then
+      raise exception 'only the sender of the task or a workspace owner or admin may reassign it' using errcode = '42501';
+    end if;
+  end if;
   -- Events before the assignment, the order hub_send_message locks them in.
   perform 1 from public.delivery_events e
   where e.message_id = a.message_id and e.agent_id = a.agent_id order by e.id for update;
   -- What the list says of it, if it is there (20261226180000).
   select * into t from public.tasks x where x.message_id = a.message_id for no key update;
   old_state := t.state;
+  -- The same people as in hub_task_give.
+  if t.id is not null and t.state <> 'open' then
+    perform private.task_require_manager(p_user_id, t);
+  end if;
   select * into a from public.task_assignments where id = p_assignment_id for update;
   if a.state not in ('open', 'timeout', 'plan_paused') then
     raise exception 'this task is already %', a.state using errcode = '55000';
