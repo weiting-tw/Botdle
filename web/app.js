@@ -24,7 +24,6 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { db: { retry: f
   // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
   if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
   if (/\/auth\/v1\/passkeys\/authentication\/verify$/.test(args[0])) passkeyLogin?.picked();
-  if (/\/rpc\/workspace_seen$/.test(args[0])) args[1] = { ...args[1], keepalive: true }; // asked as the page is left, see sawWorkspace()
   const r = await askedEarly(...args) ?? await fetch(...args);
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
@@ -988,10 +987,17 @@ function closeWsMenu(back = false) {
   if (back) $("ws-name").focus({ preventScroll: true });
 }
 // Tells the hub that this workspace was looked at up to now, so that what came before is no news elsewhere. gap: not again within so many ms.
-function sawWorkspace(gap = 0) {
-  if (!S.session || !S.workspace || Date.now() - (sawWorkspace.at ?? 0) < gap) return;
+async function sawWorkspace(gap = 0) {
+  if (!S.session || !S.workspace || (gap && Date.now() - (sawWorkspace.at ?? 0) < gap)) return;
   sawWorkspace.at = Date.now();
-  sb.rpc("workspace_seen", { p_workspace_id: S.workspace.id }).then(() => {}, () => {});
+  try { await sb.rpc("workspace_seen", { p_workspace_id: S.workspace.id }); } catch { /* said again later */ }
+}
+// The same as the page is left. supabase-js first waits for the session, and by then there is no page: this one goes out at once.
+function leftWorkspace() {
+  if (!S.session || !S.workspace) return;
+  sawWorkspace.at = Date.now();
+  fetch(`${SUPABASE_URL}/rest/v1/rpc/workspace_seen`, { method: "POST", keepalive: true, body: JSON.stringify({ p_workspace_id: S.workspace.id }),
+    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${S.session.access_token}`, "Content-Type": "application/json" } }).catch(() => {});
 }
 // ---- another workspace of one's own ----
 // request: made when the form opens and kept for every try, so that an answer that got lost doesn't make two.
@@ -4571,7 +4577,7 @@ const isPlain = (id) => news.coming.has(id) || S.messages.find((m) => m.id === i
 const applySoon = () => { news.timer ??= setTimeout(applyNews, 50); };
 function messageChanged(change) {
   const { eventType, new: m } = change;
-  if (applies(change) && eventType === "INSERT" && !document.hidden) sawWorkspace(60000);
+  if (eventType === "INSERT" && !document.hidden) sawWorkspace(60000);
   if (!applies(change) || eventType !== "INSERT" || m.type !== "text" || m.sender_kind === "system" || m.meta?.event
     || (S.messages.some((x) => x.id === m.reply_to_id) && !isPlain(m.reply_to_id))) { refreshSoon(); return; }
   news.ids.add(m.id); news.coming.add(m.id); applySoon();
@@ -6955,7 +6961,7 @@ function catchUp(reconnect) {
   if (reconnect && S.channelId) subscribe();
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { hiddenSince = Date.now(); sawWorkspace(); return; } // also as the page is left
+  if (document.hidden) { hiddenSince = Date.now(); leftWorkspace(); return; } // also as the page is left
   greetNew(); renderGuide(); // a bot may have connected or answered meanwhile
   catchUp(Date.now() - hiddenSince > 5000);
 });
