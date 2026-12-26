@@ -96,12 +96,12 @@ async function buildFor(web, out, version, sites, kind, templates, added) {
 const git = (args, { env, cwd = root } = {}) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.safecrlf=false", ...args],
   { cwd, env: { ...process.env, ...env }, encoding: "utf8", stdio: "pipe", maxBuffer: 1 << 26 }).trim();
 
-// What gh-pages has: its version folders, and the number the page online says.
+// What gh-pages has: its version folders, the page online, and the number it says.
 function published(pages) {
   if (!pages) return { folders: [], live: 0 };
   const top = git(["ls-tree", "--name-only", pages]).split("\n");
-  const page = top.includes("index.html") ? git(["show", `${pages}:index.html`]) : "";
-  return { folders: top.flatMap((n) => /^v(\d+)$/.exec(n)?.[1] ?? []).map(Number), live: Number(/app\.js\?v=(\d+)/.exec(page)?.[1] ?? 0) };
+  const page = top.includes("index.html") ? execFileSync("git", ["cat-file", "blob", `${pages}:index.html`], { cwd: root }) : null; // every byte
+  return { folders: top.flatMap((n) => /^v(\d+)$/.exec(n)?.[1] ?? []).map(Number), live: Number(/app\.js\?v=(\d+)/.exec(page ?? "")?.[1] ?? 0), page };
 }
 
 // Until the site has every one of these files exactly as in `dir`. It asks for one
@@ -140,8 +140,16 @@ async function served(site, dir, files, seconds) {
 }
 
 // The front page as a browser gets it. Cloudflare can put its own scripts in a page, and does so only when the
-// request looks like one from a browser: served() doesn't see them.
-async function untouched(site, dir) {
+// request looks like one from a browser: served() doesn't see them. Now and then a browser still gets the page from
+// before, `earlier`, when served() has seen the new one. Exactly that page is waited for; any other is an error at once.
+async function untouched(site, dir, earlier, seconds) {
+  for (const deadline = Date.now() + seconds * 1000; !await asPublished(site, dir, earlier);) {
+    if (!(Date.now() < deadline)) throw new Error(`after ${seconds} s a browser still gets the page from before at ${site}\nLook again in a while: open it in a browser, or publish again.`);
+    await new Promise((done) => setTimeout(done, 2000));
+  }
+}
+// Whether a browser gets the page as published: false when it gets the one from before.
+async function asPublished(site, dir, earlier) {
   const url = new URL(`?chk=${Math.random().toString(36).slice(2)}`, site), page = fs.readFileSync(path.join(dir, "index.html"));
   let r, body;
   try {
@@ -153,10 +161,11 @@ async function untouched(site, dir) {
     throw new Error(`could not look at ${site}: ${e.message}${why ? ` (${why})` : ""}\nNobody knows yet whether a browser gets the page as published. Open it in a browser, or publish again.`);
   }
   if (!r.ok) throw new Error(`a browser gets ${r.status} for ${site}`);
-  if (body.equals(page)) return;
+  if (body.equals(page)) return true;
+  if (earlier && body.equals(earlier)) return false;
   if (!body.length) throw new Error(`a browser gets an empty page at ${site}`);
   if (r.redirected) throw new Error(`a browser is sent on from ${site} to ${r.url}, which is not the page published`);
-  const ours = new Set(page.toString().match(/<script\b[^>]*>/gi)), added = (body.toString().match(/<script\b[^>]*>/gi) ?? []).filter((tag) => !ours.has(tag));
+  const ours = new Set(`${page}${earlier ?? ""}`.match(/<script\b[^>]*>/gi)), added = (body.toString().match(/<script\b[^>]*>/gi) ?? []).filter((tag) => !ours.has(tag));
   throw new Error(`a browser gets another page than the one published at ${site}${added.length ? `, with this added: ${added.join(" ").slice(0, 500)}` : ""}\nSomething on the way changes it. On Cloudflare, see step 1 of docs/domain-move.md.`);
 }
 
@@ -186,7 +195,7 @@ async function publish(siteUrl, remote) {
 
     step = "building";
     // Larger than any before, also after a publish that stopped half way. Numbers from 80 on were written by hand.
-    const { folders, live } = published(pages);
+    const { folders, live, page: earlier } = published(pages);
     const version = 1 + Math.max(80, live, ...folders), folder = `v${version}`;
     const isOnMain = (what) => !!git(["ls-tree", "--name-only", main, what]);
     const take = (dir) => { // a folder of main, into tmp
@@ -256,7 +265,7 @@ async function publish(siteUrl, remote) {
     await served(site, built, files.filter((f) => !f.startsWith(`${folder}/`)), wait);
     now = `Version ${version} is online.`;
     step = "looking at the front page as a browser does";
-    await untouched(site, built);
+    await untouched(site, built, earlier, wait);
     console.log(`Published version ${version}.`);
   } catch (e) {
     throw new Error(`Stopped while ${step}. ${now}\n${e.message}`);
