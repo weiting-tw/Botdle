@@ -1,5 +1,5 @@
 /about https://botdle.com/ 302
-/about/* https://botdle.com/ 302
 /licenses/sbom.json https://botdle.com/licenses/sbom.json 302
 /licenses https://botdle.com/licenses/ 302
+/about/* https://botdle.com/ 302
 /licenses/* https://botdle.com/licenses/ 302
