@@ -268,6 +268,16 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   check("at work, on it and seen are told apart in words, and one that has not come for it is not among them", text("s1")[0] === "👀@orca 處理中 · @boss 在做了，晚點回覆 · @muse 看過了" && text("s1").length === 2 && text("s1")[1].startsWith("@away 已送出"), said("s1"));
   await show([...["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing")), ...chain("s1", "a3", "dispatched", "failed")]);
   check("one that failed keeps its own line, with the reason", text("s1").join(" | ").startsWith("👀@orca @muse 處理中 | ✗@boss 失敗"), said("s1"));
+  const over = (agent) => { const l = read("s1", agent); l.detail.task_done = true; return l; };
+  await show([...chain("s1", "a1", "dispatched"), over("a1"), ...chain("s1", "a2", "dispatched", "processing")]);
+  const ended = li("s1").querySelector(".target.ok");
+  check("a person ended the task before the bot began: it says so, not that the bot read it, and is no failure", said("s1").includes("✓@orca 任務已完成，不用做了") && said("s1").includes("👀@muse 處理中")
+    && !li("s1").querySelector(".target.fail") && ended.querySelector(".steps").textContent.includes("任務已完成，不用做了") && !ended.textContent.includes("看過了"), said("s1"));
+  await show([...chain("s1", "a1", "dispatched"), over("a1")]);
+  app.S.messages = [...app0.messages, ask("s1"), { ...mine, id: "late", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", reply_to_id: "s1", body: "done anyway", created_at: iso(1) }];
+  app.redraw(); await wait(20);
+  check("it answered all the same: that is what the line says", said("s1").includes("✓@orca 已回覆"), said("s1"));
+  await show(["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing")));
   eye("s1").focus();
   await show(["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing", "replied")));
   check("answered: 👀 is gone, and the keyboard stays under the message", !said("s1").includes("👀") && said("s1") === "查看 2 個 bot 狀態：2 已回覆" && w.document.activeElement === li("s1").querySelector(".chain summary"), [said("s1"), w.document.activeElement?.outerHTML.slice(0, 80)]);

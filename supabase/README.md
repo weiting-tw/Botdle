@@ -498,6 +498,11 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
 
 - One bot has a task: `tasks` has one `agent_id`, and everything that changes it locks
   the row first (`private.task_lock`). Who comes too late gets `task_taken` and who has it.
+- `done` also ends the message that gave the task, for the bot that has it, as long as it
+  has not begun (`private.task_skip_delivery`): the event becomes `replied` with
+  `{"no_reply": true, "task_done": true}` in the log, which is no failure. A bot at work
+  (`accepted`, `processing`) goes on and its answer arrives; the task stays `done`. Other
+  bots of the same message keep theirs. Sent back, the bot gets a new message.
 - Giving and sending back is a `task_request` in the person's name, checked by
   `private.wake_block`. A bot that takes a task itself passes the same rules in
   `private.task_claim_block`: a new rule goes into both.
@@ -508,7 +513,8 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   `private.task_work_people`. Something new that puts words of a person into a task must
   go in there, and into `private.task_claim_block`.
   A task counts until the bot hands it in, or for a day after it last worked on it: also
-  when a person has ended it.
+  when a person has ended it. One that is ended before the bot answered the message that
+  gave it counts for a day from then, or until it answers.
 - Adding a `task_request` from before the list, while a bot is still at it, makes it that
   bot's task (`private.task_of_request`); its answer hands it in.
 - No time passes while the channel is paused or archived. Progress gives at least the

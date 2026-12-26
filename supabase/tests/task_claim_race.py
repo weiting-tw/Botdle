@@ -3,6 +3,7 @@
   1. ten bots take it: exactly one has it, the others are told who
   2. a bot takes it while a person gives it to another, in both orders
   3. a bot says it is done, or answers, while a person gives it to another, in both orders
+     ... and a person ends it while its bot comes for the message or answers it
   4. it runs out while its bot reports progress, in both orders
   5. two people add the same message
   6. everything at once, on a few tasks: no deadlock, and every task as the rules have it
@@ -137,6 +138,40 @@ def main():
             now = task(t)
             check(f"given to another, then the first {what}: it stays with the other", waited and r1 == "b1" and now["state"] == "doing"
                   and now["agent_id"] == bot[1] and (said is answer or r2.startswith("ERROR 42501 task_not_yours:")), (waited, before, r1, r2, now["state"]))
+
+        # ... A person ends it while its bot comes for the message, or answers it.
+        def event(t):
+            return admin.run(f"select id from public.delivery_events where agent_id = '{bot[0]}' and message_id = '{task(t)['message_id']}'")
+
+        def done(t):
+            return f"select public.hub_task_decide('{owner}', '{t}', 'done', null)->>'state'"
+
+        def reply(t):
+            return f"select public.hub_send_message('{token[0]}', null, 'here', null, {event(t)}, 'task_result')->>'duplicate'"
+
+        poll = f"select count(*) from jsonb_array_elements(public.hub_poll('{token[0]}', 0, 50, true)->'events')"
+        t = new(bot[0])
+        first.run(poll)
+        ack = f"select public.hub_ack('{token[0]}', array[{event(t)}]::bigint[])->'results'->0->>'result'"
+        waited, r1, r2 = both(done(t), ack)
+        check("ended, then the bot says it received it: told that it is over", waited and (r1, r2) == ("done", "already_replied"), (waited, r1, r2))
+        t = new(bot[0])
+        second.run("begin")
+        r1 = second.run(done(t))
+        r2 = first.run(poll)
+        second.run("commit")
+        r3 = first.run(poll)
+        check("the bot comes while it is being ended: it does not wait, and does not get it", (r1, r2, r3) == ("done", "0", "0"), (r1, r2, r3))
+        t = new(bot[0])
+        waited, r1, r2 = both(poll, done(t))
+        state = admin.run(f"select state from public.delivery_events where id = {event(t)}")
+        check("it comes a hair before: it is over all the same", waited and (r1, r2, state) == ("1", "done", "replied"), (waited, r1, r2, state))
+        for early, order in ((True, "answers, then it is ended"), (False, "answers after it is ended")):
+            t = new(bot[0])
+            waited, r1, r2 = both(*((reply(t), done(t)) if early else (done(t), reply(t))))
+            said = admin.run(f"select count(*) from public.messages where reply_to_id = '{task(t)['message_id']}'")
+            check(f"the bot {order}: the answer is there, the task is done", waited and "ERROR" not in r1 + r2
+                  and task(t)["state"] == "done" and said == "1", (waited, r1, r2, said))
 
         # 4.
         def run_out(t):
