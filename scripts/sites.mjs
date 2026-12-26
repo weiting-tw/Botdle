@@ -96,8 +96,10 @@ export function finish(out, sites, kind, version, templates, added = []) {
   put("_headers", `/*\n  Access-Control-Allow-Origin: *\n  Content-Security-Policy: frame-ancestors 'self'\n  X-Content-Type-Options: nosniff\n`);
   // Cloudflare looks at _redirects before the files, so none may be where it sends people away.
   if (www !== app && kind === "app") fs.rmSync(path.join(out, "about"), { recursive: true });
-  // The first line that fits counts, so a file comes before its folder.
-  const away = [["about", www], ...added.map((name) => [name, `${www}${name}/`])].flatMap(([from, to]) => [...(BESIDE[from] ?? []).map((f) => [`${from}/${f}`, `${to}${f}`]), [from, to], [`${from}/*`, to]]);
+  // Lines with a * come last: Cloudflare takes every line after the first of them for a pattern too, and which pattern
+  // wins is not up to their order here. A plain line above them always wins, so a file is not sent to its folder.
+  const away = [["about", www], ...added.map((name) => [name, `${www}${name}/`])].flatMap(([from, to]) => [...(BESIDE[from] ?? []).map((f) => [`${from}/${f}`, `${to}${f}`]), [from, to], [`${from}/*`, to]])
+    .sort(([a], [b]) => a.endsWith("*") - b.endsWith("*"));
   if (www !== app) put("_redirects", kind === "app" ? away.map(([from, to]) => `/${from} ${to} 302\n`).join("") : "/about / 302\n/about/ / 302\n");
 }
 
