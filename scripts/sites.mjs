@@ -1,8 +1,9 @@
 // The addresses Botdle is online at, all from sites.json, and what differs between them. publish-web.mjs uses it.
-//   old  GitHub Pages. While "moved" is false: web/ byte for byte. After: its pages send people on to the new
+//   old  GitHub Pages. While "moved" is false: web/ byte for byte, but for sw.js. After: its pages send people on to the new
 //        address; install.sh, llms.txt and the version folders stay as they are.
 //   app  the web app on Cloudflare
 //   www  the page about Botdle, the policy pages (policies.mjs), install.sh and llms.txt on Cloudflare. Without it in sites.json, `app` has them too.
+// Only the app has sw.js: notifications can be switched on at the new address alone, because they don't move along.
 // "mcp" is the address of the MCP server that the pages show once "shown" is true (proxy/ serves it). The one at
 // Supabase goes on working.
 // web/ is written for the old address (LIVE), and is changed only in the copy for a new one. Moving is
@@ -79,8 +80,9 @@ export function prepare(dir, sites, kind, policies = []) {
   fs.rmSync(path.join(dir, "oauth"), { recursive: true });
 }
 
-// Adds to `out`, the build of version `version`, what only this site has.
+// Adds to `out`, the build of version `version`, what only this site has, and takes out what it must not have.
 export function finish(out, sites, kind, version, templates, policies = []) {
+  if (kind !== "app") fs.rmSync(path.join(out, "sw.js"), { force: true });
   if (kind === "old") { if (sites.moved) sendOn(out, sites, version, templates, policies); return; }
   const { app, www } = places(sites, kind), here = sites[kind];
   const put = (name, text) => fs.writeFileSync(path.join(out, name), text);
