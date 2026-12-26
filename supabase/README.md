@@ -71,7 +71,7 @@ project's migration history.
 | `20261226140000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();` (see "Notifications"). Apply it before deploying `api` |
 | `20261226150000_sign_out_now` | Signing a device out counts from its next request: a token whose sign-in is gone from `auth.sessions` is refused with 401 `signed_out`. PostgREST asks before every request (`pgrst.db_pre_request` = `public.check_sign_in`); Realtime and Storage ask through the policy `sign_in_not_ended`, on every table of the Realtime publication and on `storage.objects`. Requests without a sign-in, `service_role` and sign-ins that are still there, AI assistants' too, are not affected. When the check itself fails, the request is let through with a warning in the log. Off at once: `update private.sign_in_check set enabled = false;`. Changes no data. The web page may be published before or after; no function needs a deploy. How to verify it and take it back: "Signing out at once" |
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
-| `20261226180000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel`, `messages_dispatch`, `hub_request_approval`, `holds_work_of_others`, `revoke_connector`, `hub_remove_member`, `push_on_message` and the functions for message keys, which now take the texts of tasks along. Stops after 3 seconds without its locks (`lock_timeout`): run it again. To go back, take `20261226190000` back first. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
+| `20261226180000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel`, `messages_dispatch`, `hub_request_approval`, `holds_work_of_others`, `revoke_connector`, `hub_remove_member`, `push_on_message` and the functions for message keys, which now take the texts of tasks along; and, for the order of locks, `hub_sweep`, `hub_delete_account`, `plan_close_waiting` and what changes a bot (name, face, duty, audience, permissions, people only, resuming, deleting). Stops after 0.8 seconds without its locks (`lock_timeout`), so that nobody waits behind it for longer: run it again. To go back, take `20261226190000` back first. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
 | `20261226190000_waiting_on_me` | `waiting_on_me`, for the signed-in person: approvals they may decide, and messages in which they asked a bot by @ that failed or timed out in the last 2 days. Read only; leaves out what is a task. Needs `20261226180000_tasks`; apply it before publishing the web page that calls it |
 
 ## Signing out at once
@@ -494,18 +494,26 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
 | `doing`, `blocked` | `open` | its bot left the channel, may only read there, is revoked, deleted or paused by its plan |
 | any but `done` | `doing` | who added it, who checks it, or an owner or admin gives it to another bot |
 | `review`, `blocked`, `done` | `doing` | the same people send it back (`hub_task_decide`); `open` when its bot can't take it |
+| `open` | `review` | its bot's time was over, or the message to it seemed lost, nobody has it since, and now that bot answers (`text`, `task_result`) |
 | any | `done` | the same people, and nobody else |
 
 - One bot has a task: `tasks` has one `agent_id`, and everything that changes it locks
   the row first (`private.task_lock`). Who comes too late gets `task_taken` and who has it.
-- `done` also ends the message that gave the task, for the bot that has it, as long as it
-  has not begun (`private.task_skip_delivery`): the event becomes `replied` with
-  `{"no_reply": true, "task_done": true}` in the log, which is no failure. A bot at work
-  (`accepted`, `processing`) goes on and its answer arrives; the task stays `done`. Other
+- `done` also ends the message that gave the task, for the bot that has it, as long as its
+  program has not received it (`private.task_skip_delivery`): the event becomes `replied`
+  with `{"no_reply": true, "task_done": true}` in the log, which is no failure. Once received
+  (`delivered`, `accepted`, `processing`) the event stays: the connector does not look at the
+  state again before it begins, so the bot may still do the work. Its answer arrives and the
+  task stays `done`. Unless the bot had handed it in, the log gets a `published` row with
+  `task_done`: only that says that a person ended the task without a result. Other
   bots of the same message keep theirs. Sent back, the bot gets a new message.
 - Giving and sending back is a `task_request` in the person's name, checked by
   `private.wake_block`. A bot that takes a task itself passes the same rules in
   `private.task_claim_block`: a new rule goes into both.
+- `hub_reassign_task` of a task that has a bot is for the same people as `hub_task_give`.
+- A bot that may only read in the channel can't claim or report, with or without a text.
+- An answer that comes when another bot has the task changes nothing; the list shows
+  `replied` for the first bot under `also`.
 - `tasks.reason_code` is why an open task has no bot (any more); `task_list` also gives it
   for a `doing` task whose message failed or timed out.
 - Whose work a bot has is asked by approvals (`hub_request_approval`) and for whom a bot
@@ -513,8 +521,11 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   `private.task_work_people`. Something new that puts words of a person into a task must
   go in there, and into `private.task_claim_block`.
   A task counts until the bot hands it in, or for a day after it last worked on it: also
-  when a person has ended it. One that is ended before the bot answered the message that
-  gave it counts for a day from then, or until it answers.
+  when a person has ended it or given it to another bot. Whose a task is says
+  `private.task_whose`; when nobody is known any more (the account is gone), only a bot that
+  listens to all members takes it, and it can name no member as approver. One that is ended before the bot answered the message that
+  gave it counts for a day from then, or until it answers; the same for one it was given
+  and that went to another bot.
 - Adding a `task_request` from before the list, while a bot is still at it, makes it that
   bot's task (`private.task_of_request`); its answer hands it in.
 - No time passes while the channel is paused or archived. Progress gives at least the
@@ -523,7 +534,25 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   owner; a task that waits for someone gone waits for who checks it. A task in use at
   that moment follows within a minute. The triggers for this run at the end of the
   transaction: in a test that rolls back, `set constraints … immediate`.
-- The order of locks is at the top of `20261226180000_tasks`. Keep to it.
+- The order of locks: the bot's token, workspace, channel, delivery events, task, its
+  assignment, bots, connectors, other assignments. Keep to it, also in a function that has
+  nothing to do with tasks. `task_claim_race.py` has a check for each, with two sessions in a
+  fixed order.
+
+  | Who | Takes, in this order |
+  |---|---|
+  | a person's call on a task (`task_lock`), `hub_reassign_task` | workspace (share), channel (share), events, task, assignment, bot (share), connectors |
+  | a bot's call on a task | token, channel (share), events, task, assignment, bot (share) |
+  | a bot's answer (`hub_send_message`) | token, event, task, its assignment, bots (share), connectors |
+  | `hub_set_member_role`, `hub_set_member_name`, `hub_rename_workspace` | workspace |
+  | `hub_remove_member` | workspace, tokens, events, connectors; tasks in use are left |
+  | `hub_archive_channel`, `hub_delete_channel` (`channel_to_manage`) | workspace, channel, events, tasks, assignments |
+  | `hub_rename_agent`, `hub_set_agent_face`, its icon, `hub_set_bot_duty`, `hub_set_bot_permission`, `hub_resume_agent`, `hub_delete_agent` | workspace, bot, connectors |
+  | `hub_set_bot_audience`, `hub_set_human_only` (`bot_and_waiting`) | events that wait for the bot, bot |
+  | `hub_delete_account` | workspaces, tokens, channels, events, then all that goes |
+  | `plan_sweep`, a bot that reaches its plan's limit | bots; events and assignments that are not in use |
+  | `hub_sweep`, `hub_task_sweep` | what is not in use, the rest the next minute |
+  | `messages_seal`, `messages_unseal` | rows of one table for each call |
 - The message that gives a task to a bot answers the message the task came from, but sends
   its author no notification (`private.push_on_message`).
 - 🔒 channels have no tasks (`task_e2e`): the title would be readable to the server.

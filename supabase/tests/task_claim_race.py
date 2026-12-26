@@ -6,12 +6,14 @@
      ... and a person ends it while its bot comes for the message or answers it
   4. it runs out while its bot reports progress, in both orders
   5. two people add the same message
-  6. everything at once, on a few tasks: no deadlock, and every task as the rules have it
-  7. a bot is revoked, a member removed, an account or channel deleted, a channel paused or
+  6. each lock by itself, in a fixed order: who comes second waits and sees what the first
+     did, and whoever takes several takes them in the order at the top of 20261226180000_tasks
+  7. everything at once, on a few tasks: no deadlock, and every task as the rules have it
+  8. a bot is revoked, a member removed, an account or channel deleted, a channel paused or
      archived, a hair before or after someone uses the bot's task: no deadlock, both are done
 
 Two sessions need committed rows, so this makes a throwaway workspace and deletes it
-at the end. In 2 to 5 every step waits until the other session is seen waiting for a
+at the end. In 2 to 6 every step waits until the other session is seen waiting for a
 lock. Never point it at the hosted project. Standard library only.
 
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' \\
@@ -31,8 +33,8 @@ BOTS = 10
 
 
 def main():
-    admin, first, second = (Session() for _ in range(3))
-    for s in (first, second):
+    admin, first, second, holder = (Session() for _ in range(4))
+    for s in (first, second, holder):
         s.run("set role service_role")
 
     def waiting(s):
@@ -212,7 +214,261 @@ def main():
               and (r1["duplicate"], r2["duplicate"]) == (False, True) and r2["state"] == "open"
               and admin.run(f"select count(*) from public.tasks where source_message_id = '{msg}'") == "1", (waited, r1, r2))
 
-        # 6. What the api answers with a 4xx is fine; a deadlock (40P01) or a broken check is not.
+        # 6.
+        def crossed(hold, use, then):
+            """One session holds what a call takes first; `use` comes, and waits or is through; the first goes on."""
+            second.run("begin")
+            second.run(hold)
+            first.send(use)
+            waited = waiting(first)
+            r1 = second.run(then)
+            second.run("commit")
+            return waited, r1, first.answer()
+
+        def person(role="member"):
+            who = admin.run("insert into auth.users (id, email, aud, role) select u, "
+                            f"'{MAIL}-' || u || '@example.test', 'authenticated', 'authenticated' from gen_random_uuid() u returning id")
+            admin.run(f"insert into public.workspace_members (workspace_id, user_id, role) values ('{ws}', '{who}', '{role}')")
+            admin.run(f"insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values ('{ws}', '{ch}', 'human', '{who}', 'post')")
+            return who
+
+        def assignment(t):
+            return task(t)["assignment_id"]
+
+        archive = "select public.hub_archive_channel('{}', '{}', {})"
+        admin.run("select public.hub_task_sweep()")
+        # The workspace: someone who is being removed.
+        for what in ("done", "edit", "add", "reassign"):
+            who = person()
+            msg = say()
+            t = json.loads(admin.run(add(msg, who=who, to=bot[0])))["task_id"] if what != "add" else None
+            sql = {"done": lambda: f"select public.hub_task_decide('{who}', '{t}', 'done', null)->>'state'",
+                   "edit": lambda: f"select public.hub_task_edit('{who}', '{t}', 'other words')->>'title'",
+                   "add": lambda: add(msg, who=who),
+                   "reassign": lambda: f"select public.hub_reassign_task('{who}', {assignment(t)}, '{bot[1]}', null)->>'agent_id'"}[what]()
+            waited, r1, r2 = both(f"select public.hub_remove_member('{owner}', '{ws}', '{who}')->>'user_id'", sql)
+            check(f"removed from the workspace, then {what}: it waits, and is refused", waited and r1 == who and r2.startswith("ERROR"), (waited, r1, r2))
+        # The channel: one that may be archived.
+        attic = admin.run(f"insert into public.channels (workspace_id, name, created_by) values ('{ws}', 'attic', '{owner}') returning id")
+        admin.run(f"insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission) select '{ws}', '{attic}', 'agent', x, 'post' "
+                  f"from unnest(array['{bot[0]}', '{bot[1]}']::uuid[]) x")
+
+        def there():
+            return admin.run("insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) "
+                             f"values ('{ws}', '{attic}', 'human', '{owner}', 'text', 'look at this') returning id")
+        for what in ("claim", "report", "done", "add", "goal", "reassign"):
+            t = json.loads(admin.run(add(there(), to=None if what == "claim" else bot[0])))["task_id"]
+            sql = {"claim": lambda: claim(t, 0), "report": lambda: report(t, 0, "progress"), "done": lambda: done(t), "add": lambda: add(there()),
+                   "goal": lambda: f"select public.hub_goal_save('{owner}', '{attic}', null, 'a goal')->>'name'",
+                   "reassign": lambda: f"select public.hub_reassign_task('{owner}', {assignment(t)}, '{bot[1]}', null)->>'agent_id'"}[what]()
+            waited, r1, r2 = both(archive.format(owner, attic, "true"), sql)
+            admin.run(archive.format(owner, attic, "false"))
+            check(f"archived, then {what}: it waits, and is refused", waited and "ERROR" not in r1 and "channel_archived" in r2, (waited, r1[:80], r2))
+        # Paused by the page: the channel alone, not the workspace.
+        for what in ("add", "give", "reassign"):
+            msg = there()
+            t = json.loads(admin.run(add(there(), to=None if what == "give" else bot[0])))["task_id"]
+            sql = {"add": lambda: add(msg, to=bot[0]), "give": lambda: give(t, 0),
+                   "reassign": lambda: f"select public.hub_reassign_task('{owner}', {assignment(t)}, '{bot[1]}', null)->>'agent_id'"}[what]()
+            waited, r1, r2 = both(f"update public.channels set paused_at = now() where id = '{attic}' returning id", sql)
+            admin.run(f"update public.channels set paused_at = null where id = '{attic}'")
+            check(f"paused, then {what}: it waits, and is refused", waited and r1.startswith(attic) and "channel_paused" in r2 and r2.startswith("ERROR"), (waited, r1, r2[:200]))
+        # The bot.
+        t = new()
+        waited, r1, r2 = both(f"select public.hub_set_human_only('{owner}', '{bot[0]}', true)->>'human_only'", claim(t, 0))
+        admin.run(f"select public.hub_set_human_only('{owner}', '{bot[0]}', false)")
+        check("set to people only, then it takes a task: it waits, and is refused", waited and r1 == "true" and r2.startswith("ERROR 55000 human_only:"), (waited, r1, r2))
+        who = person("admin")
+        t = new(bot[0])
+        waited, r1, r2 = both(f"select public.hub_set_bot_audience('{owner}', '{bot[0]}', 'owner')->>'audience'",
+                              f"select public.hub_task_edit('{who}', '{t}', 'other words')->>'title'")
+        admin.run(f"select public.hub_set_bot_audience('{owner}', '{bot[0]}', 'members')")
+        check("set to its owner only, then someone else edits the title: it waits, and is refused",
+              waited and r1 == "owner" and r2.startswith("ERROR 55000 bot_audience:"), (waited, r1, r2))
+        t = new()
+        admin.run(claim(t, 0))
+        waited, r1, r2 = both(f"select public.hub_set_bot_audience('{owner}', '{bot[0]}', 'owner')->>'audience'",
+                              f"select public.hub_task_edit('{who}', '{t}', 'other words')->>'title'")
+        admin.run(f"select public.hub_set_bot_audience('{owner}', '{bot[0]}', 'members')")
+        check("... also of a task that the bot took by itself", waited and r1 == "owner" and r2.startswith("ERROR 55000 bot_audience:"), (waited, r1, r2))
+        # The events before the task: a bot's answer holds its event and then wants the task.
+        for what in ("done", "give", "report"):
+            t = new(bot[0])
+            answered = reply(t)
+            waited, r1, r2 = crossed(f"select 1 from public.delivery_events where id = {event(t)} for update",
+                                     {"done": done(t), "give": give(t, 1), "report": report(t, 0, "progress")}[what], answered)
+            check(f"{what} while the bot answers: no deadlock, both are through", waited and r1 == "false"
+                  and r2.startswith(("done", "b1", "ERROR 55000 task_state:")), (waited, r1, r2))
+        t = new(bot[0])
+        answered = reply(t)
+        waited, r1, r2 = crossed(f"select 1 from public.tasks where id = '{t}' for no key update", answered,
+                                 f"select 1 from public.agents where id = '{bot[0]}' for no key update")
+        check("a bot's answer: the task before the bot", waited and (r1, r2) == ("1", "false"), (waited, r1, r2))
+        old = say("@b0 from before the list", "task_request")
+        admin.run(f"""begin; set local session_replication_role = replica; update public.task_assignments set task_id = null where message_id = '{old}';
+            delete from public.task_events where task_id = (select id from public.tasks where source_message_id = '{old}');
+            delete from public.tasks where source_message_id = '{old}'; commit""")
+        e = admin.run(f"select id from public.delivery_events where message_id = '{old}'")
+        waited, r1, r2 = both(f"select public.hub_send_message('{token[0]}', null, 'here', null, {e}, 'task_result')->>'duplicate'", add(old))
+        check("the bot answers an old task_request, then someone adds it: it waits, and nobody has it",
+              waited and r1 == "false" and json.loads(r2)["state"] == "open", (waited, r1, r2[:200]))
+        for what in ("give", "reassign"):
+            t = new(bot[0])
+            waited, r1, r2 = crossed(f"select 1 from public.channels where id = '{ch}' for no key update",
+                                     give(t, 1) if what == "give" else f"select public.hub_reassign_task('{owner}', {assignment(t)}, '{bot[1]}', null)->>'agent_id'",
+                                     f"select 1 from public.delivery_events where id = {event(t)} for update")
+            check(f"{what}: the channel before the events", waited and r1 == "1" and r2 in ("b1", bot[1]), (waited, r1, r2))
+        # Its assignment before a bot: private.plan_sweep holds those of the bots it is through with.
+        t = new(bot[0])
+        a0, a1 = f"select 1 from public.task_assignments where id = {assignment(t)} for no key update", f"select 1 from public.agents where id = '{bot[1]}' for no key update"
+        waited, r1, r2 = crossed(a0, give(t, 1), a1)
+        check("given to another while the assignment is in use: the other bot is not taken before", waited and r1 == "1" and r2 == "b1", (waited, r1, r2))
+        # What changes a bot, while a person gives it a task, holding the workspace or the bot's events.
+        t = new()
+        waited, r1, r2 = crossed(f"select 1 from public.workspaces where id = '{ws}' for share",
+                                 f"select public.hub_rename_agent('{owner}', '{bot[0]}', 'Name one')->>'display_name'", give(t, 0))
+        check("a bot gets another name while it is given a task: no deadlock", waited and (r1, r2) == ("b0", "Name one"), (waited, r1, r2))
+        gone = f"select 1 from public.workspaces where id = '{ws}' for no key update"
+        for what, sql in (("set_agent_face", f"'{who}', '{bot[2]}', '1 a b 2 c d'"), ("resume_agent", f"'{owner}', '{bot[2]}'"),
+                          ("set_bot_duty", f"'{owner}', '{bot[2]}', '{ch}', 'x'"),
+                          ("set_bot_permission", f"'{owner}', '{bot[2]}', 'workspace', null, 'attach_files', true"), ("delete_agent", f"'{owner}', '{bot[2]}'")):
+            waited, r1, r2 = crossed(gone, f"select public.hub_{what}({sql})->>'agent_id'", f"select 1 from public.agents where id = '{bot[2]}' for update")
+            check(f"hub_{what}: the workspace before the bot", waited and r1 == "1" and "40P01" not in r2, (waited, r1, r2))
+        first.run("reset role")
+        waited, r1, r2 = crossed(gone, f"select (private.icon_agent('{who}', '{bot[2]}')).handle", f"select 1 from public.agents where id = '{bot[2]}' for update")
+        check("private.icon_agent: the workspace before the bot", waited and (r1, r2) == ("1", "b2"), (waited, r1, r2))
+        first.run("set role service_role")
+        # Of a member, and of a bot: what waits for the bot from them ends then.
+        other = f"select public.hub_send_task('{token[1]}', '{ch}', '@b0 a task of a bot', null, null, '[]', null)->>'message_id'"
+        for what, sql, back in (("its owner only", f"select public.hub_set_bot_audience('{owner}', '{bot[0]}', 'owner')->>'audience'",
+                                 f"select public.hub_set_bot_audience('{owner}', '{bot[0]}', 'members')"),
+                                ("people only", f"select public.hub_set_human_only('{owner}', '{bot[0]}', true)->>'human_only'",
+                                 f"select public.hub_set_human_only('{owner}', '{bot[0]}', false)")):
+            if what == "people only":
+                t = admin.run(f"select id from public.tasks where source_message_id = '{admin.run(other)}'")
+            else:
+                t = json.loads(admin.run(add(say(), who=who, to=bot[0])))["task_id"]
+            waited, r1, r2 = crossed(f"select 1 from public.delivery_events where id = {event(t)} for update", sql,
+                                     f"select public.hub_task_edit('{owner}', '{t}', 'words again')->>'title'")
+            admin.run(back)
+            check(f"a bot is set to {what} while its title is edited: no deadlock", waited and r1 == "words again" and "ERROR" not in r2, (waited, r1, r2))
+        # An event that comes while it waits for the bot, and is in use by then.
+        t = json.loads(admin.run(add(say(), who=who, to=bot[3])))["task_id"]
+        t2 = json.loads(admin.run(add(say(), who=who)))["task_id"]
+        share = f"select 1 from public.agents where id = '{bot[3]}' for share"
+        second.run("begin")
+        second.run(share)
+        first.send(f"select public.hub_set_bot_audience('{owner}', '{bot[3]}', 'owner')->>'audience'")
+        waited = waiting(first)
+        admin.run(f"select public.hub_task_give('{who}', '{t2}', '{bot[3]}', null, null)")
+        holder.run("begin")
+        holder.run(f"select 1 from public.delivery_events where message_id = '{task(t2)['message_id']}' for update")
+        second.run("commit")
+        waited = waited and waiting(first)
+        r2 = holder.run(share)
+        holder.run("commit")
+        r1 = first.answer()
+        late = admin.run(f"select count(*) from public.delivery_events where agent_id = '{bot[3]}' and state = 'dispatched'")
+        check("a task it is given meanwhile: not left out, and no deadlock", waited and (r1, r2, late) == ("owner", "1", "0"), (waited, r1, r2, late))
+        admin.run(f"select public.hub_set_bot_audience('{owner}', '{bot[3]}', 'members')")
+
+        # The jobs of every minute leave what is in use.
+        first.run("reset role")
+        t = new(bot[4])
+        second.run("begin")
+        second.run(f"select 1 from public.delivery_events where message_id = '{task(t)['message_id']}' for update")
+        second.run(f"select 1 from public.task_assignments where id = {assignment(t)} for no key update")
+        first.run("set lock_timeout = '2s'")
+        r1 = first.run(f"select private.plan_pause_agent('{bot[4]}', 'quota')")
+        second.run("commit")
+        r2 = first.run(f"select private.plan_pause_agent('{bot[4]}', 'quota')")
+        state = admin.run(f"select d.state || ' ' || a.state from public.delivery_events d join public.task_assignments a using (message_id, agent_id) where a.id = {assignment(t)}")
+        check("a bot is paused by its plan while its task is in use: it does not wait, and the next time does the rest",
+              "ERROR" not in r1 + r2 and state == "failed plan_paused", (r1, r2, state))
+        admin.run(f"update public.agents set plan_pause = null, plan_paused_at = null where id = '{bot[4]}'")
+        t, t2 = new(bot[4]), new(bot[4])
+        admin.run(f"begin; set local session_replication_role = replica; update public.delivery_events set state = 'processing', updated_at = now() - interval '1 day' "
+                  f"where message_id = '{task(t)['message_id']}'; update public.delivery_events set attempt = 6, leased_until = now() - interval '1 hour' "
+                  f"where message_id = '{task(t2)['message_id']}'; commit")
+        admin.run(f"update public.task_assignments set due_at = now() where id = {assignment(t)}")
+        def ends():
+            return admin.run(f"select string_agg(d.state || ' ' || a.state, ', ' order by a.id) from public.delivery_events d "
+                             f"join public.task_assignments a using (message_id, agent_id) where a.id in ({assignment(t)}, {assignment(t2)})")
+        second.run("begin")
+        second.run(f"select 1 from public.delivery_events where agent_id = '{bot[4]}' for update")
+        second.run(f"select 1 from public.task_assignments where agent_id = '{bot[4]}' for no key update")
+        r1 = [first.run(f"select public.{x}()") for x in ("hub_sweep", "hub_task_sweep")]
+        before = ends()
+        second.run("commit")
+        r2 = [first.run(f"select public.{x}()") for x in ("hub_sweep", "hub_task_sweep")]
+        after = ends()
+        first.run("reset lock_timeout")
+        check("the sweeps leave what is in use, and do it the next time", not any(x.startswith("ERROR") for x in r1 + r2)
+              and before == "processing open, dispatched open" and after == "timeout timeout, failed open", (r1, r2, before, after))
+
+        # Paused by a transaction that began before the task was given.
+        second.run("begin")
+        second.run("select now()")
+        t = new(bot[5])
+        second.run(f"update public.channels set paused_at = now() where id = '{ch}'")
+        second.run("commit")
+        admin.run(f"update public.channels set paused_at = null where id = '{ch}'")
+        why = admin.run(f"select private.tasks_json(array['{t}']::uuid[])->0->>'reason_code'")
+        admin.run("select public.hub_task_sweep()")
+        now = task(t)
+        check("paused at the same moment: the list says why, and the task is open again", why == "channel_paused"
+              and (now["state"], now["reason_code"]) == ("open", "channel_paused"), (why, now["state"], now["reason_code"]))
+
+        # Whole workspaces and keys.
+        who = admin.run("insert into auth.users (id, email, aud, role) select u, "
+                        f"'{MAIL}-' || u || '@example.test', 'authenticated', 'authenticated' from gen_random_uuid() u returning id")
+        ws2 = admin.run(f"insert into public.workspaces (name, owner_id) values ('Race 2', '{who}') returning id")
+        ch2 = admin.run(f"insert into public.channels (workspace_id, name, created_by) values ('{ws2}', 'general', '{who}') returning id")
+        key2 = admin.run(f"select public.hub_pair_token(public.hub_connect_create('{who}', '{ws2}', 'solo', null, array['{ch2}']::uuid[], '[]')->>'connect_code')->>'token'")
+        solo = admin.run(f"select id from public.agents where workspace_id = '{ws2}'")
+        t = []
+        for _ in range(2):
+            msg = admin.run(f"insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) values ('{ws2}', '{ch2}', 'human', '{who}', 'text', 'x') returning id")
+            t.append(json.loads(admin.run(add(msg, who=who, to=solo))))
+        admin.run(f"update public.connector_credentials set last_used_at = now() where connector_id = (select id from public.connectors where workspace_id = '{ws2}')")  # its calls don't note it then
+        # It is through with the first event and waits for the second when the bot reports on the first task.
+        second.run("begin")
+        second.run(f"select 1 from public.delivery_events where message_id = '{t[1]['message_id']}' for update")
+        first.send(f"select public.hub_delete_account('{who}', array['{ws2}']::uuid[])->>'user_id'")
+        waited = waiting(first)
+        holder.send(f"select public.hub_task_report('{key2}', '{t[0]['task_id']}', 'progress')->>'state'")
+        waited = waited and waiting(holder)
+        second.run("commit")
+        r1, r2 = first.answer(), holder.answer()
+        check("an account goes while its bot reports: no deadlock, and the task is gone", waited and r1 == who and r2.startswith("ERROR")
+              and "40P01" not in r2, (waited, r1, r2))
+        second.run("reset role")
+        t = new()
+        src = task(t)["source_message_id"]
+        admin.run("select private.message_key_new()")
+        key = admin.run("select id from private.message_keys order by created_at desc limit 1")
+        admin.run(f"select private.message_key_use('{key}')")
+        second.run("begin")
+        second.run(f"select 1 from public.tasks where id = '{t}' for no key update")
+        first.send("select private.messages_seal(100000)")
+        waited = None
+        while waited is None:  # it waits only if it holds messages and wants tasks
+            waited = {"Lock": True, "through": False}.get(admin.run(
+                "select case when wait_event_type = 'Lock' then 'Lock' when state = 'idle' and query like '%messages_seal(100000)%' then 'through' end "
+                f"from pg_stat_activity where pid = {first.pid}"))
+            time.sleep(0.05)
+        r1 = second.run(f"select 1 from public.messages where id = '{src}' for key share")
+        second.run("commit")
+        r2 = first.answer()
+        admin.run("select private.message_key_stop()")
+        while int(admin.run("select private.messages_unseal(100000)")):
+            pass
+        admin.run(f"select private.message_key_drop('{key}')")
+        first.run("set role service_role")
+        second.run("set role service_role")
+        check("texts change their key while a task is given: the messages are through first, no deadlock", (waited, r1) == (False, "1") and r2.isdigit(), (waited, r1, r2))
+
+        # 7. What the api answers with a 4xx is fine; a deadlock (40P01) or a broken check is not.
         tasks = [new() for _ in range(4)]
         unknown, counts, lock = [], {}, threading.Lock()
 
@@ -278,7 +534,7 @@ def main():
             from public.task_events e join public.tasks t on t.id = e.task_id where t.channel_id = '{ch}') x where from_state is distinct from was""")
         check("... and each record begins where the one before ended", bad == "0", bad)
 
-        # 7. Real calls, up to 10 ms apart: what each locks, and when, is its own affair.
+        # 8. Real calls, up to 10 ms apart: what each locks, and when, is its own affair.
         def round_(leave, use, seed):
             """A bot that `member` connected, with a task it was given and one that is open."""
             rnd = random.Random(seed)
@@ -355,6 +611,7 @@ def main():
             check(f"{leave}, as someone uses the task ({', '.join(uses)}): both go through", not bad, (len(bad), bad[:2]))
     finally:
         second.run("rollback")
+        holder.run("rollback")
         admin.run("rollback")
         admin.run(f"delete from public.workspaces where owner_id in (select id from auth.users where email like '{MAIL}%')")
         admin.run(f"delete from auth.users where email like '{MAIL}%'")
