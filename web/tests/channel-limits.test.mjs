@@ -94,6 +94,7 @@ for (const bad of ["0", "-3", "2.5", "100001"]) {
 Object.defineProperty($("channel-budget"), "validity", { value: { badInput: true }, configurable: true });
 await type("");
 check("what is not a number is refused, not taken as no limit", updates.length === n && $("channel-budget")?.value === "20" && toast().includes("1 到 100000"), `${JSON.stringify(updates.at(-1))} ${toast()}`);
+delete $("channel-budget").validity; // the box stays the same one
 usage = { ...usage, bot_messages_today: 20 };
 await open("admin");
 check("used up is said", text().includes("今天用完了"), text());
@@ -137,6 +138,14 @@ refuse = "no row";
 await type("7");
 check("so is a change that reached no row", toast().includes("沒有權限") && $("channel-budget")?.value === "", toast());
 refuse = null;
+
+// --- news while the number of turns is being typed
+await open("admin");
+const hops = $("channel-settings").querySelector(".hop-limit"); hops.focus(); hops.value = "1"; // on the way to 15
+usage = { ...usage, bot_messages_today: 7 }; T.channels[0].name = "renamed"; sub.status("SUBSCRIBED"); await wait(400);
+check("it stays as typed, with the keyboard in it, and the rest follows", d.activeElement === hops && hops.isConnected && hops.value === "1" && $("channel-sheet-title").textContent.includes("renamed") && text().includes("今天已發 7 則"), `${hops.isConnected} ${text()}`);
+check("the whole name of a limit leads to its box", [...$("channel-settings").querySelectorAll("label[for]")].map((l) => l.htmlFor).join() === "channel-hops,channel-budget");
+hops.value = "10"; hops.blur();
 
 // --- a hub without the count
 usage = null;

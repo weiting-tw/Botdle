@@ -483,6 +483,7 @@ async function drafts(b) {
   await page.evaluate(() => { window.beforeSignOut = true; });
   b.leaving = b.signingOut = true;
   await $("#me").click();
+  if (await $("#set-main").isHidden()) await $("#me-open").click();
   await $("#signout").click();
   // The page is loaded again; where it is not, what follows looks at the one that stayed.
   await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
@@ -624,26 +625,30 @@ async function phone(b) {
   check(`${say}: the hit opens its channel`, await until(async () => await title.innerText() === "# general", 8000), await title.innerText());
   check(`${say}: and shows the message`, await until(async () => { const r = await found.boundingBox({ timeout: 500 }).catch(() => null); return r && r.y >= 0 && r.y + r.height <= height; }, 8000));
 
-  const name = `Flow ${width}`, me = $("#me"), language = $("#me-sheet select[data-lang]");
+  const name = `Flow ${width}`, me = $("#me"), language = $("#set-look select[data-lang]");
   await tap("back from search", $("#menu"));
   await tap("drawer open again", me);
-  await tap("settings open", $("#me-input"));
+  await tap("settings open", $("#me-open"));
+  await tap("the account", $("#me-input"));
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type(name);
   await tap("name typed", $("#me-save"));
-  check(`${say}: the name is saved`, await until(async () => await $("#me-sheet").isHidden() && await $("#me-name").textContent() === name, 8000), await $("#me-name").textContent());
-  if (!await me.isVisible()) await tap("after saving", $("#menu"));
-  await tap("to the language", me);
+  check(`${say}: the name is saved`, await until(async () => await $("#me-name").textContent() === name, 8000), await $("#me-name").textContent());
+  await tap("back to the kinds", $("#set-back"));
+  await tap("to the language", $("#look-open"));
   await fits("settings open again", language);
   await language.selectOption("en");
   check(`${say}: the language changes`, await until(async () => await page.evaluate(() => document.documentElement.lang) === "en"));
   await loadAgain(b);
   await tap("after a reload", $("#menu"));
   await tap("drawer after a reload", me);
+  await tap("the account after a reload", $("#me-open"));
   check(`${say}: the name is kept`, await until(async () => await $("#me-input").inputValue() === name, 8000), await $("#me-input").inputValue());
+  await tap("back to the kinds, after a reload", $("#set-back"));
+  await tap("the language after a reload", $("#look-open"));
   check(`${say}: the language is kept`, await language.inputValue() === "en" && await page.evaluate(() => document.documentElement.lang) === "en", await language.inputValue());
-  check(`${say}: the settings fit on the screen`, await until(() => within("#me-sheet"), 5000), await $("#me-sheet").boundingBox());
-  await fits("at the end", $("#me-sheet .sheet-close"));
+  check(`${say}: the settings fit on the screen`, await until(() => within("#settings-sheet"), 5000), await $("#settings-sheet").boundingBox());
+  await fits("at the end", $("#set-main .sheet-close"));
 }
 
 // ---- switching channels ----

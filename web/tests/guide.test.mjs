@@ -355,5 +355,9 @@ reset(); orca(); await load(); authCb("SIGNED_OUT", null); hold("hub"); next();
 T.messages.push(msg("a2", "Hi")); await again();
 check("nor is the end of the first one's steps theirs", !asked.includes("updateUser") && !$("toast").textContent.includes("完成"), asked.join());
 
+for (const [lang, more] of [["zh-Hant", ["設定", "說明", "新手引導"]], ["en", ["Settings", "Help", "Getting started"]]]) {
+  const { text } = (await import(`../locales/${lang}.js`)).default;
+  check(`${lang}: skipping says where to find it again, by the names that are there`, more.every((x) => text["guide.skipped"].includes(x)) && more[1] === text["set.help"] && more[2] === text["guide.open"], text["guide.skipped"]);
+}
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

@@ -55,7 +55,7 @@ const page = bytes(www, "index.html");
 const refs = [...page.matchAll(/(?:\s(?:src|href)\s*=\s*|\b(?:from|import)\s*\(?\s*)["'`]([^"'`]+)["'`]/g)].map((m) => m[1]).filter((r) => !/^(#|https:)/.test(r));
 const gone = refs.filter((r) => bytes(www, path.posix.normalize(r)) === null);
 check("www: every file its page asks for is there", refs.length > 7 && !gone.length && !page.includes("../"), gone.join(" "));
-check("www: and its pictures, in both languages", (page.match(/file = `about\/shots\/\$\{name\}-\$\{lang\}\.webp`/g) ?? []).length === 1 && ["zh-Hant", "en"].every((l) => bytes(www, `about/shots/wide-${l}.webp`)));
+check("www: and its picture, in both languages", (page.match(/file = `about\/shots\/\$\{name\}-\$\{lang\}\.webp`/g) ?? []).length === 1 && ["zh-Hant", "en"].every((l) => bytes(www, `about/shots/add-${l}.webp`)));
 check("www: signing in is at the app", (page.match(new RegExp(`data-signin href="${APP}"`, "g")) ?? []).length === 3 && page.includes(`\`${APP}?lang=`), page.match(/data-signin[^>]*/g)?.join(" "));
 check("www: link previews name the new address", page.includes(`og:url" content="${WWW}"`) && page.includes(`og:image" content="${WWW}about/shots/link.png"`));
 for (const [kind, dir] of [["app", app], ["www", www]]) {

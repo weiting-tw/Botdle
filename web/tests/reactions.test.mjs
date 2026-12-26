@@ -117,10 +117,14 @@ check("every message has the button, a notice has not", li("q1").querySelector("
 // ---- adding and taking back ----
 open("r1");
 check("the button opens the emoji to pick from, 👌 first", !$("emoji-pick").hidden && $("emoji-pick").children.length === 8 && $("emoji-pick").firstChild.textContent === "👌" && w.document.activeElement === $("emoji-pick").firstChild);
+check("the button says that they are open", li("r1").querySelector(".react-btn").getAttribute("aria-expanded") === "true" && li("q1").querySelector(".react-btn").getAttribute("aria-expanded") === "false");
 key("ArrowRight");
 check("the arrow keys move along them", w.document.activeElement === $("emoji-pick").children[1]);
 key("Escape");
-check("Esc closes them", $("emoji-pick").hidden && w.document.activeElement === li("r1").querySelector(".react-btn"));
+check("Esc closes them", $("emoji-pick").hidden && li("r1").querySelector(".react-btn").getAttribute("aria-expanded") === "false" && w.document.activeElement === li("r1").querySelector(".react-btn"));
+open("r1"); await pick("🎉");
+check("the row is drawn anew with it, and the keyboard is still at the button", chips("r1").includes("🎉你*") && w.document.activeElement === li("r1").querySelector(".react-btn"));
+await wait(400); chip("r1", "🎉").click(); await wait(400); writes.length = 0;
 open("r1"); open("r1");
 check("so does the button itself", $("emoji-pick").hidden);
 open("r1"); li("q1").dispatchEvent(new w.Event("pointerdown", { bubbles: true }));
