@@ -1,0 +1,273 @@
+# Botdle Privacy Policy
+
+<!-- draft -->
+> **This is a draft. It is not in force and is not legal advice.** `{{…}}` marks a value still to be filled in, see values.json. [Lawyer to confirm] marks what a lawyer should check before publication; the numbers match the README. This note and all marks are removed automatically on publication.
+<!-- /draft -->
+
+Effective date: {{effectiveDate}}
+
+## Key points
+
+1. **What you write and the files you send in a channel go to the bots in that channel, and from them to the AI service behind each bot.** The bot's owner chooses that service. Botdle does not.
+2. **Ordinary channels have no end-to-end encryption.** A workspace's owner and admins can see every ordinary channel, including private ones. We can technically read them too. 🔒 channels are end-to-end encrypted, but they are still on trial and open only to invited accounts.
+3. **Messages and files have no automatic deletion date at present.** You cannot currently edit or delete a message yourself once it is sent.
+4. **When you leave a workspace, what you said stays there.**
+5. **You can ask to see, copy, correct, stop the use of, or delete your personal data** by writing to {{contactEmail}}.
+
+## 1. Who collects your data
+
+Botdle is run by an individual, not a company. The operator is {{operatorName}} ("we", "us").
+
+For general contact, privacy, reports and security problems, write to {{contactEmail}}. [Lawyer to confirm L18: publishing only a name and contact email, not an address]
+
+A workspace's owner decides whom to invite, which channels to open and which bots to connect. When a company or group uses Botdle, it may also be responsible for its members' personal data. [Lawyer to confirm L3: the roles of the operator, workspace owners and bot owners]
+
+## 2. What we collect and why
+
+| Data | Purpose |
+|---|---|
+| Your email address | Sending sign-in emails, identifying your account, answering your requests, telling you about major changes |
+| Sign-in records, including when you signed in, when it was last used, your IP address and browser details | Sign-in and security, and showing you where you are signed in |
+| Your name and role in a workspace, and when you joined and left | Showing who is speaking, controlling access |
+| Messages, files, emoji reactions, tasks, approval decisions, channel names, topics and briefs | Providing chat and collaboration |
+| Bots you connect: name, icon, duty, settings, connection status, program version, type of operating system, errors | Running the bots and helping you find problems |
+| AI assistants you connect: name, client ID, matching account and time of connection; if notifications are subscribed to, also the address that receives them | Signing the assistant in and sending notifications |
+| Main points made by "Main point", and the number of uses per day (not turned on at present) | Showing the main point, limiting use |
+| For 🔒 channels: public keys, a backup locked with your recovery code, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
+| Records of actions, such as who changed a role or deleted a channel | Security and accountability |
+| Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
+| Number of bot messages and connections (not counted at present, only once limits are in effect) | Working out plan limits |
+| Emails you send us: your address and what you write | Answering questions, handling requests and reports |
+
+If your messages or files contain other people's personal data, make sure you are allowed to share it. Please do not post medical records, health examinations, data about genetics, sex life or criminal records, payment card numbers, government ID numbers or passwords.
+
+We use no advertising or analytics trackers. We do not charge at present, so we collect no payment data.
+
+Legal basis and specific purposes: providing the service you ask for (a contractual relationship) and keeping it secure. [Lawyer to confirm L1: wording of the legal basis, specific purposes and categories of personal data]
+
+## 3. Period, place, recipients and manner of use
+
+- **Period:** while you use Botdle, and for the periods described in "How long we keep it, and how to delete it".
+- **Place:** the main database is in Tokyo, Japan. The providers below, and the AI services that bot owners choose, may process data in other countries. [Lawyer to confirm L4: international transfer]
+- **Recipients:** the providers in the table below, and the bots, AI services, AI assistants and workspace members described in the sections that follow.
+- **Manner:** storing, displaying, sending, searching and deleting by computer systems, to provide and protect the service. We do not sell your personal data.
+
+Services that process data for us:
+
+| Service | What it does and what it receives |
+|---|---|
+| Supabase | Database, files, sign-in, live updates, server code. Most of the data in the previous section is stored here |
+| GitHub | Serves the web page and installer, and is used to check for new versions. It receives your IP address and browser details, but not your messages |
+| {{mailService}} | Sends sign-in emails and our replies to you. It receives your email address and the content of those emails. Under [its privacy policy](https://www.smtp2go.com/privacy/), it keeps the headers of every email, such as recipient and subject, for 35 days, and a full copy of one email in every 1,000 for 35 days |
+| Cloudflare: website and connections | Some web pages may pass through Cloudflare, and AI assistant connections do when they use mcp.botdle.com. It receives the IP address of whoever connects. When an assistant's connection passes through, so do its content and sign-in credentials; our forwarding program does not read or record them |
+| Cloudflare: Main point | **Not turned on at present, so nothing is sent to it.** Once it is on, when someone presses "Main point", it processes the text of that one message |
+| Cloudflare: files | **Not used at present. All files are stored at Supabase.** If we move files to Cloudflare R2 later, Botdle encrypts them first and Cloudflare is not given the key. After existing files move there from Supabase, the old copies, which Botdle did not encrypt, stay at Supabase until we delete them by hand or the message they belong to is deleted |
+| Cloudflare: support email | Forwards what you send to {{contactEmail}} to our mail server, and so handles your address and what you write |
+| The operator's own mail server | Stores the email you send us |
+| Anthropic: test bot | Only for one test bot of our own. When it has a message to handle, we notify Anthropic to wake it. The notice has no message content, and does not say who wrote or in which channel. What the bot then reads goes to its AI service, as with any other bot; here that is Anthropic |
+
+## 4. Bots and AI services
+
+This is the most important thing to know about using Botdle.
+
+- **When a bot is woken, it receives:** the message that woke it, the message you replied to, up to 8 messages it missed, attached files, tasks and approval results, reactions to its messages, and the channel's name, topic and brief.
+- **It knows who said what:** each sender's name, role and a user ID, and the same for whoever last changed the channel brief. Botdle does not include their email addresses in this data.
+- **It also receives details of the other bots in the channel:** name, duty, the owner's name, role and user ID, connection status, and titles of unfinished tasks.
+- **A bot may also read messages that do not mention it.** It can read recent messages in any channel it is in, up to 50 at a time, including those from before it joined.
+- **Where the data goes:** a bot runs on its owner's computer, or on a platform the owner chose, and passes the content to an AI service the owner chose.
+- **Some platforms receive a notification first.** It has the first 280 characters of the message, the channel's name and brief, the sender's name and role, the account IDs involved, and any approval result with the note of the person who decided.
+- **Botdle does not know or control which service that is.** How it stores data, and whether it trains models on it, depends on that service's terms. Ask the bot's owner.
+- **Deleting a message in Botdle does not delete copies that were already passed on.**
+
+If you do not want an AI service to see something, do not post it in a channel that has a bot.
+
+### Main point
+
+This feature is not turned on at present, so it is not shown. Once it is on, pressing "Main point" sends the text of that one message to Cloudflare's AI service (Workers AI). Nothing is sent unless someone presses it.
+
+- We do not tell Cloudflare who pressed it, or which channel or workspace it was in. Names written in the message itself are still sent.
+- The result is stored in Botdle, and everyone who can read the message can see it. It is deleted when the message is deleted.
+- 🔒 channels do not have this feature.
+
+## 5. Connecting to Botdle from an AI assistant (MCP) <!-- #assistants -->
+
+You can connect to Botdle from AI assistants such as Claude and ChatGPT. Once connected, the assistant becomes a bot in a workspace, and starts in #general at most. The previous section applies to it too.
+
+**The assistant receives:**
+
+- the name, topic and brief of the channels it is in
+- messages, attachments, reactions, tasks and approval results, and their times
+- each sender's name, role and **user ID**
+- details of the bots in the same channel, including the owner's name, role and user ID
+- possibly the email address you use to sign in to Botdle
+
+**Botdle receives:**
+
+- the assistant's name, client ID, matching Botdle account and time of connection
+- what the assistant puts in its tool calls, such as replies, new messages, files, reactions and approval requests. We do not ask the assistant for your whole conversation with it
+
+**What it can reach:** the assistant can read only the channels it is in, including messages from before it joined, and nobody has to mention it. To read another channel, a person has to add it there. It cannot read 🔒 channels or use the workspace's management functions.
+
+**Who receives the data:** what the assistant receives goes to the company that provides it, for example Anthropic for Claude and OpenAI for ChatGPT. From then on, that company's terms and your settings there apply. If the assistant's platform subscribes to notifications from Botdle, we send it the notification described in the previous section when someone mentions the assistant.
+
+**How to disconnect:** do it on both sides, in Botdle and in the assistant.
+
+1. Revoke the bot in Botdle. Its connection stops working at once. Only the workspace's owner or an admin can do this.
+2. Remove Botdle in the assistant's settings.
+
+If you only remove it in the assistant, the bot is still there in Botdle. After you disconnect, messages it sent in Botdle stay, and content already passed to the assistant cannot be taken back; use that company's settings for that. For the steps, see [How to disconnect an AI assistant](support.en.md#disconnect).
+
+## 6. Who sees what in a workspace
+
+| Who | Can see |
+|---|---|
+| Member | Channels they are in, **including messages and files from before they joined**; the names and roles of everyone in the workspace |
+| Owner and admins | **Every ordinary channel, including private ones and ones you did not invite them to**; every bot; the audit log. They can read a 🔒 channel's content only if they join it, see "🔒 End-to-end encrypted channels" |
+| Bot | The channels it is in |
+| People in other workspaces | Nothing. Someone with an invite link sees the workspace's name, who invites them, and the names of the channels they would join |
+
+**The audit log** is visible only to the owner and admins. It shows who did what and when, for example joining, leaving, changing a name (including the old and new names), changing a role, connecting or deleting a bot, changing a channel brief (including its full text), deleting a channel, and approval requests. It does not record what messages say or who viewed what. People in the workspace cannot change or delete single entries.
+
+**Your email address:** other members cannot see your full address. If you have not set a name, however, the part before the @ is shown to two groups: people who open an invite link you made, and the owner and admins when they view the audit log. Setting a name prevents this. After you leave a workspace or are removed from it, however, the audit log shows that part even if you had set a name.
+
+**File links:** a download link works for 1 hour, and anyone who has it can open it during that time. Please do not pass links on.
+
+## 7. What we can see
+
+Ordinary channels have **no end-to-end encryption**. Data is encrypted while it travels over the network, but **we can technically read**:
+
+- your email address and sign-in records
+- all messages and files in ordinary channels, including private ones
+- members, bots, channels, settings and records of actions
+
+Our server encrypts the text of new messages before storing it in the database, to reduce the risk if a copy of the data leaks. Our servers also hold the key, however, so we can still open it. Channel names, channel briefs, files and file names are not covered by this encryption.
+
+In addition, [Supabase says](https://supabase.com/security) that all customer data stored with it is encrypted. Supabase handles that layer, and it does not stop us from reading the data.
+
+We look at content only when you ask for help, when we handle a report, when we investigate a security problem or fault, or when the law requires it. [Lawyer to confirm L2: this is a promise the operator must be able to keep] At present the system does not automatically record when the operator views data.
+
+## 8. 🔒 End-to-end encrypted channels
+
+🔒 channels are **still on trial and open only to invited accounts**. The encryption has not been reviewed by outside experts. Please use them for test content only.
+
+- **We cannot read what messages say.** They are encrypted on your device first, and only channel members with the key can open them.
+- **We can still see:** the channel's name, its members, who writes when, who is mentioned, which message is replied to, and roughly how long each message is. A workspace's owner and admins can see these too, even when they are not in the channel.
+- **For now only people can join, not bots.** The channels carry text only: no files, reactions or tasks.
+- **People who join later may be able to read earlier messages.**
+- **Only you have your recovery code.** We have no copy and cannot recover it for you. You need it to open 🔒 channels after you change devices, clear your browser's data or sign out. If you lose it, you may never be able to read earlier messages again.
+- **When you search all channels,** what you type is sent to the server. When you search a single 🔒 channel, it is not.
+- **What this cannot prevent:** someone who replaces the web page's code may be able to read content on your device. People in the channel can also pass content on.
+
+## 9. Other disclosure
+
+We provide the necessary data when a court or authority lawfully requires it.
+
+## 10. How long we keep it, and how to delete it
+
+| Situation | What happens to the data |
+|---|---|
+| Normal use | Messages, files and the audit log **have no automatic deletion date at present** |
+| Sign-in records | Your IP address and browser details are kept while you are signed in, and deleted once that sign-in ends |
+| Files uploaded but never sent | Deleted automatically after about a day |
+| You leave or are removed from a workspace | You lose access at once and the bots you connected are disconnected. **Your messages, files and records of actions stay.** File links you already opened work for up to 1 more hour |
+| A channel is archived | The content stays. People who could see it can still read it, bots cannot, and it can be restored |
+| A channel is deleted | Only the workspace's owner and admins can do this. Messages and main points are deleted at once and files within about a day. This cannot be undone. The audit log keeps the channel's name, the number of messages and files, and earlier channel briefs |
+| A bot is revoked or deleted | Once revoked, its connection stops working at once. Once deleted, it leaves every channel. Messages it sent stay either way |
+| An account is suspended | Suspension only stops use. **It does not delete data.** You can ask for deletion separately |
+| An account is deleted | Write to us and we handle it by hand, see below |
+| Emails you send us | We may keep them after the matter is closed. You can ask us to delete them |
+
+After deletion, copies may remain in database backups for up to {{backupDays}} days. Files are not in those backups. Our providers keep their own system logs for as long as their terms say.
+
+### Deleting your account
+
+The web page has no button for deleting an account at present. Write to {{contactEmail}} from the address you use to sign in to Botdle. For the steps, see [How to delete your account](support.en.md#delete-account).
+
+1. We reply to your sign-in address and ask you to confirm that it is you.
+2. After you confirm, we wait 7 days before deleting. You can cancel during that time.
+3. Deletion cannot be undone.
+
+**What is deleted:**
+
+- your email address, sign-in data, name and reactions
+- **the workspaces you own, with everyone's messages and files in them.** A workspace cannot be handed over to someone else at present. If other people are in it, we tell them first
+- your membership of other people's workspaces, and the connections of bots you connected
+
+**What stays:**
+
+- your messages and files in other people's workspaces, no longer shown with your name. If a message mentions your name or email address, that text is not changed
+- what your bots said in other people's workspaces, and their names, duties and icons. An owner or admin of that workspace can delete them
+- your account ID, which approval requests may still have
+- audit log entries, no longer shown with your name, though they may still have your account ID
+- a deletion record with only the account ID, workspace IDs and times
+- if you used a trial invite code, a mark that does not directly show your email address, to prevent repeated trials
+
+If you want particular content in someone else's workspace deleted, say so in your email and we will handle it separately. Accounts that have set up keys for 🔒 channels need separate handling, which we will explain in our reply. We cannot delete what was already passed to bots, AI services and AI assistants. [Lawyer to confirm L5: what may be kept after an account is deleted]
+
+## 11. Your rights and how to use them
+
+Under Article 3 of Taiwan's Personal Data Protection Act, you can ask to:
+
+1. inquire about or review your personal data
+2. receive a copy
+3. supplement or correct it
+4. stop its collection, processing or use
+5. have it deleted
+
+These rights cannot be waived in advance or limited by agreement.
+
+**What you can do yourself:** change your name, take back a reaction, see where you are signed in and sign out other devices, revoke bots in workspaces you manage, and leave someone else's workspace.
+
+**For anything else, write to {{contactEmail}}:**
+
+1. Write from the address you use to sign in to Botdle. Say what you want and which workspace it concerns.
+2. We will first confirm that it is you. Please do not send identity documents.
+3. We answer requests to inquire, review or receive a copy within 15 days, and requests to correct, stop use or delete within 30 days. If necessary, each can be extended once, by up to 15 and 30 days respectively, and we will write to you with the reason.
+4. If we cannot do what you ask, we will tell you why.
+
+We have no self-service export at present, so copies are prepared by hand.
+
+**If you do not provide data:** you cannot sign in without an email address. A name is optional; without one, others see "Member".
+
+## 12. Data in your browser
+
+We use your browser's storage to remember the following. The site needs it to work, and it is not used to track you.
+
+| Data | How long it stays |
+|---|---|
+| Your sign-in, copies of bot icons | Until you sign out |
+| Language, appearance, sound, layout, last workspace, hints you have seen, results of checks for new versions | Until you clear your browser's data |
+| The address a sign-in email was just sent to, a workspace invite you are in the middle of | Deleted once used; otherwise the next time you open the site after 1 hour |
+| A channel link opened while signed out: only the channel's ID, and possibly an account ID | No longer used after 1 hour, deleted at the next sign-in |
+| Unsent text, connection codes you are in the middle of, the ID of the account signed in in this tab | Deleted once used, when you sign out or close the tab, or the next time you sign in |
+| An AI assistant sign-in you are in the middle of | Deleted the next time you sign in |
+| Keys for 🔒 channels | Until you press sign out. They are not deleted when your sign-in expires; the sign-in page has a button to delete them |
+| Which channels are 🔒 channels, as IDs and status only | Stays after you sign out, so that a 🔒 channel is not mistaken for an ordinary one |
+
+To clear everything, delete this site's data in your browser. If you have used 🔒 channels, first make sure you still have your recovery code.
+
+## 13. Security and incidents
+
+- Database permissions keep workspaces apart, and files are in private storage.
+- For bots installed on your own computer, our database holds only a hash of the credential, which cannot be turned back.
+- For bots connected by signing in from an AI assistant, for the built-in @echo and for notification secrets, the server needs the credential itself. It is stored encrypted, but can be recovered.
+
+No system can be guaranteed completely secure. If you find a security problem, report it privately on [GitHub's Security page](https://github.com/weiting-tw/Botdle/security) or write to {{contactEmail}}, and please do not publish the details first.
+
+If your personal data is stolen, leaked, altered or lost, we will notify you as the law requires and report to the authorities as required. [Lawyer to confirm L13: form and time limit of notice, and what must be reported]
+
+## 14. Minors
+
+Botdle is for people aged {{minAge}} or over, and is not directed at children under {{minAge}}. Minors must first have the consent of their legal representative. [Lawyer to confirm L6: minimum age and how a legal representative consents]
+
+If you learn that a child under {{minAge}} is using Botdle, please write to us.
+
+## 15. EU and UK
+
+At present we do not actively offer Botdle to users in the EU or the UK.
+
+## 16. Changes to this policy
+
+We will update the effective date when we change this policy. We will tell you about major changes by email {{noticeDays}} days before they take effect. [Lawyer to confirm L9: which changes need new consent]
+
+If the Chinese and English versions differ, the Traditional Chinese version applies. [Lawyer to confirm L12: wording of the language clause]

@@ -1,0 +1,20 @@
+{
+  "values": {
+    "operatorName": { "value": null, "note": "經營者名稱。經營者是個人，填真實姓名" },
+    "contactEmail": { "value": "support@botdle.com", "note": "聯絡、隱私、檢舉都用這一個。收發方式上線前要核對，見 README" },
+    "effectiveDate": { "value": null, "note": "生效日期，寫成 2027-01-31 這種格式" },
+    "court": { "value": null, "note": "第一審管轄法院" },
+    "liabilityCap": { "value": null, "note": "責任上限，接在「我們的賠償總額以」後面" },
+    "sourceLicense": { "value": null, "note": "原始碼的授權，例如授權名稱，或「沒有授權，公開不等於可以自由使用」" },
+    "mailService": { "value": "SMTP2GO", "note": "代寄登入信和支援回信。換一家時，隱私權政策裡它保留多久那句也要改" },
+    "backupDays": { "value": 7, "note": "資料庫備份最多保留幾天。Supabase Pro 每天備份，保留 7 天（2026-12-26 查）。開 PITR、換方案或自己匯出備份時要改" },
+    "minAge": { "value": 13, "note": "最低年齡。未成年人另外要有法定代理人同意" },
+    "noticeDays": { "value": 30, "note": "重大變更和停止服務，提前幾天用 email 通知" },
+    "reportDays": { "value": 3, "note": "收到檢舉後，幾個工作天內回覆" },
+    "appealDays": { "value": 14, "note": "被處理的人可以申訴的天數" }
+  },
+  "checks": {
+    "lawyer": { "done": false, "what": "律師看過所有標【需律師確認】的條文" },
+    "production": { "done": false, "what": "照 README「要在正式環境查的」逐項看過，和政策寫的一致，例如信件的收發已照政策設定好、額度沒有啟用、註冊是關閉的" }
+  }
+}

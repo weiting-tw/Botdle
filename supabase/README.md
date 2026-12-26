@@ -67,6 +67,7 @@ project's migration history.
 | `20261226110000_message_summaries` | The main point of a long message (「看重點」): `hub_summary_open` and `hub_summary_save` decide who may have one, count them per person and workspace, and keep one per message and language, encrypted as the message is, until its text changes or it is deleted. Turns nothing on: that takes a key for the AI service, see "Main points of long messages". Apply it before deploying the `api` function and publishing the web page |
 | `20261226115000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, `hub_delete_account_cancel`, for `service_role` only. While an account is being deleted it gets nothing new: triggers on the tables refuse it workspaces, memberships, names, codes, bots, 🔒 keys and invite codes (`42501 account_deleting`). `hub_delete_account` waits for what began before; `account_busy` means run it again. `hub_delete_account_cancel` opens the account again while it still exists; what was deleted does not come back. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row, and the last step takes the account's lines out of Auth's own log; a line that is also about someone else stays, without this person's address. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; refusing works without a deploy, and `mcp` and the page say why in their own words once they are deployed |
 | `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
+| `20261226130000_devices` | A person sees where their account is signed in and signs other devices out: `my_sign_ins`, `sign_out_device`, `sign_out_other_devices`, called by the signed-in page directly. They answer for the person of the token only, refuse OAuth clients and a device that is itself signed out, and give no IP address; `auth.sessions` stays closed. AI assistants are listed apart and are not among "the others"; one whose bot is connected is stopped with `hub_revoke_connector`, as before. `private.end_sign_ins` is the one place that ends sign-ins, `private.signed_in_now` says which sign-in is asking. Changes no data. Apply it before publishing the web page; no function needs a deploy |
 
 ## Functions kept in full
 
@@ -570,6 +571,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/pair_lockout.sql                # rolled back; wrong pairing codes are counted and then refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_deletion.sql            # rolled back; what goes with an account and what stays
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/devices.sql                     # rolled back; who sees and ends which sign-in, AI assistants apart
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -645,6 +647,10 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_account_deletion.py    # scripts/delete-account.py with Auth and Storage, what the person can do meanwhile, cancelling; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_devices.py            # signing out another device: what stops at once, what its token still opens, two at the same time; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_reviewer_workspace.py  # scripts/reviewer-workspace.py twice, and the accounts it leaves alone; switches invite codes on for a moment, so run it alone; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_files_r2.py            # encrypted files in R2, with MinIO in its place; needs Docker and Node, PSQL through the database container
@@ -659,6 +665,7 @@ deno test --allow-net supabase/functions/api/summary_test.ts   # what Workers AI
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 deno test --no-lock --allow-env supabase/functions/mcp/get_attachment_test.ts   # what get_attachment returns for an image, a text file and a PDF; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/skills_test.ts   # skills as tools and as MCP extension, unknown ones, digests; no stack needed
+deno test --no-lock --allow-env supabase/functions/mcp/tools_test.ts   # every tool has a title and all four hints, names and arguments stay, texts give no orders; no stack needed
 node scripts/mcp-skills.mjs --check                    # skills_data.ts is made from the skills as they are now
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_skills.py          # the same through the served function, and a revoked bot
