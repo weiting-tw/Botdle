@@ -4,7 +4,7 @@
 --             Nothing else calls a person: "@Ann" typed by hand is only text.
 --   Stored:   "@Ann" in the text, and in messages.mentioned_people whose name stands where.
 --             The text keeps the name of that day; the id stays when they change it.
---   Told:     whoever can read the channel. Someone else is named in the text and not called.
+--   Told:     whoever can read the channel. For anyone else the text stays as it was written.
 --
 -- Whom a message wakes among the bots does not change: a person's name put in here is never
 -- read as a bot's, and neither is what stands in <@...> (private.messages_resolve_mentions).
@@ -91,8 +91,10 @@ declare
   tokens text[]; -- what stands in each <@...>
   parts text[];  -- the text around them
   ids uuid[];
-  names jsonb;   -- "@Name" of each id that is in the workspace
-  called jsonb;  -- of those: who is called, and whether quietly
+  names jsonb;   -- "@Name" of each id that can read the channel
+  callable uuid[]; -- of those: the first max_people in the text
+  called jsonb;  -- of these: whether quietly
+  who uuid;
   room integer := 32000 - char_length(new.body); -- the longest a message may be
   body text := '';
   at_ integer := 0;
@@ -111,24 +113,31 @@ begin
   ids := array(select case when lower(x.token) = 'owner' then owner else x.token::uuid end
                  from unnest(tokens) with ordinality x (token, n) order by x.n);
   select coalesce(jsonb_object_agg(wm.user_id, '@' || replace(coalesce(wm.display_name, wm.role::text), '@', '＠')), '{}') into names
-    from public.workspace_members wm where wm.workspace_id = new.workspace_id and wm.user_id = any (ids);
-  -- No lock: messages at the same moment may go over the limit by a few.
+    from public.workspace_members wm
+   where wm.workspace_id = new.workspace_id and wm.user_id = any (ids) and private.person_in_channel(wm.user_id, new.channel_id, false);
+  callable := array(select x.id from unnest(ids) with ordinality x (id, n)
+                     where names ? x.id::text group by x.id order by min(x.n) limit max_people);
+  -- One message of a bot to a person at a time, until it is committed, so that each count below sees
+  -- the ones before. In the order of the ids: two messages to the same people wait, and never for
+  -- each other. Only a bot's own message takes these locks, once, after those of the triggers before it.
+  if from_bot then
+    for who in select x.id from unnest(callable) x (id) order by x.id loop
+      perform pg_advisory_xact_lock(hashtextextended('botdle.mention:' || new.sender_agent_id || ':' || who, 0));
+    end loop;
+  end if;
   select coalesce(jsonb_object_agg(p.id, from_bot and (
            select count(*) from public.messages m
             where m.sender_kind = 'agent' and m.sender_agent_id = new.sender_agent_id
               and m.created_at > now() - interval '1 hour' and m.mentioned_people <> '[]'
               and exists (select 1 from jsonb_array_elements(m.mentioned_people) e
                            where e->>'id' = p.id::text and not e ? 'quiet')) >= max_calls), '{}') into called
-    from (select x.id from unnest(ids) with ordinality x (id, n)
-           where names ? x.id::text
-           group by x.id having private.person_in_channel(x.id, new.channel_id, false)
-           order by min(x.n) limit max_people) p;
+    from unnest(callable) p (id);
 
   for i in 1..cardinality(ids) loop
     body := body || parts[i];
     at_ := at_ + char_length(parts[i]);
     say := names->>(ids[i]::text);
-    -- Nobody here, or the name would make the message too long: as it was written.
+    -- Nobody who can read it, or the name would make the message too long: as it was written.
     if say is null or char_length(say) - char_length(tokens[i]) - 3 > greatest(room, 0) then
       say := '<@' || tokens[i] || '>';
     elsif called ? ids[i]::text and cardinality(places) < max_places then

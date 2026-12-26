@@ -275,8 +275,8 @@ already notifies them; a name typed by hand (`@Ann`) is only text.
 - `USER_ID` is the person's `user_id`: in `sender` of a message, in `owner` of a
   roster entry, or in `people` of `list_channels` (MCP). A bot may also write
   `<@owner>`: the person it belongs to.
-- The hub writes `@Name` in its place, so nobody reads the id in the chat. An id of
-  no member of the workspace stays as typed.
+- The hub writes `@Name` in its place, so nobody reads the id in the chat. The id of
+  anyone who can't read the channel stays as typed.
 - It is part of `body`, with no field of its own. A bot on `connector/botdle.py`
   writes it in the answer it prints or returns, e.g. `<@owner> The release waits for your key.`
 - It calls in a quote or a code block too. To only show how it is written, leave out

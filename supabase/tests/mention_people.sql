@@ -116,9 +116,9 @@ begin
 
   -- Who can't be called.
   m := pg_temp.say('olga', 'and ' || pg_temp.at('cat'));
-  perform pg_temp.want('who can''t read the channel is named and not called', pg_temp.text(m) || '/' || pg_temp.called(m), 'and @member/');
+  perform pg_temp.want('who can''t read the channel is not called, the text stays as typed', pg_temp.text(m) || '/' || pg_temp.called(m), 'and ' || pg_temp.at('cat') || '/');
   m := pg_temp.say('olga', 'and ' || pg_temp.at('ann') || pg_temp.at('adam'), (select side from c));
-  perform pg_temp.want('nor in another channel; an admin reads them all', pg_temp.text(m) || '/' || pg_temp.called(m), 'and @Ann Lee@admin/adam=@admin');
+  perform pg_temp.want('nor in another channel; an admin reads them all', pg_temp.text(m) || '/' || pg_temp.called(m), 'and ' || pg_temp.at('ann') || '@admin/adam=@admin');
   m := pg_temp.say('olga', 'and ' || pg_temp.at('zoe'));
   perform pg_temp.want('someone of another workspace stays as typed', pg_temp.text(m) || '/' || pg_temp.called(m), 'and ' || pg_temp.at('zoe') || '/');
   m := pg_temp.say('olga', '<@00000000-0000-4000-8000-000000000000>');

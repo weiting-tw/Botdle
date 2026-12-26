@@ -1,6 +1,7 @@
 """Calling a person with <@USER_ID> in a text, over HTTP on a local Supabase stack: a bot
 through the api route and over MCP, with the ids from list_channels, what it is told about
-whom it called, the hourly limit, and a person who writes one on the page.
+whom it called, the hourly limit, also for messages at the same moment, and a person who
+writes one on the page.
 
     SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable or anon key> \\
         python3 supabase/tests/http_mention_people.py
@@ -12,6 +13,7 @@ import os
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, join, results
 
@@ -45,7 +47,7 @@ def main():
     def connect(handle):
         code = call("POST", API + "/owner/connect", {"workspace_id": ws, "handle": handle, "channel_ids": [general]}, owner)[1]
         return exchange(code["connect_code"])[1]["token"]
-    bot, second = connect("codex"), connect("jobs")
+    bot, second, third, fourth = (connect(h) for h in ("codex", "jobs", "night", "swap"))
 
     def tool(token, name, /, **args):
         r = call("POST", MCP, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}, token)[1]["result"]
@@ -82,7 +84,7 @@ def main():
     st, r = send(body, "first")
     check("the api says whom it called", st == 200 and r.get("people") == [{"user_id": ann_id, "display_name": "Ann（member）", "notified": True}], (st, r))
     check("and what called nobody", sorted(r.get("people_not_called", [])) == sorted([ben_id, stranger]), r)
-    check("the text has names; an id of no member stays", text(r["message_id"]) == f"👩‍👧 請 @Ann 看一下，@Ben 和 <@{stranger}> 不在。", text(r["message_id"]))
+    check("the text has the name of whom it called; the rest stays as typed", text(r["message_id"]) == f"👩‍👧 請 @Ann 看一下，<@{ben_id}> 和 <@{stranger}> 不在。", text(r["message_id"]))
     check("the place of the name is noted, after an emoji too", named(r["message_id"]) == [(ann_id, "@Ann")], stored(r["message_id"]))
     st, again = send(body, "first")
     check("a repeat posts nothing and says the same", st == 200 and again["duplicate"] is True and again["message_id"] == r["message_id"]
@@ -128,6 +130,21 @@ def main():
     check("another person can still be notified", st == 200 and r["people"][0]["notified"] is True, r)
     st, r = send(f"<@{ann_id}> 9")
     check("and another bot can still notify this one", st == 200 and r["people"][0]["notified"] is True, r)
+
+    # --- 6. messages at the same moment ---------------------------------------------------
+    def at_once(token, bodies):
+        with ThreadPoolExecutor(len(bodies)) as pool:
+            return list(pool.map(lambda b: send(b, token=token), bodies))
+    got = at_once(third, [f"<@owner> {n}" for n in range(30)])
+    told = [r["people"][0]["notified"] for st, r in got if st == 200 and r.get("people")]
+    check("30 messages at the same moment: all are posted, 6 notify", len(told) == 30 and told.count(True) == 6, (len(told), told.count(True)))
+    # The same people in either order, each message a reply or a new one that also wakes a bot.
+    one, two = f"<@{owner_id}>", f"<@{ann_id}>"
+    began = time.time()
+    got = at_once(fourth, [f"{one} {two} @codex {n}" if n % 2 else f"{two} {one} @jobs {n}" for n in range(30)])
+    told = [sorted((p["user_id"], p["notified"]) for p in r["people"]) for st, r in got if st == 200 and len(r.get("people", [])) == 2]
+    check("two people in either order: nobody waits for ever, all are posted and call both", len(told) == 30 and time.time() - began < 20, (len(told), round(time.time() - began, 1), [r for st, r in got if st != 200][:2]))
+    check("and 6 notify each of them", [sum(t[i][1] for t in told) for i in (0, 1)] == [6, 6], told)
 
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
