@@ -32,10 +32,12 @@ check("both bots have a face, a name and an @ alike, each its own", demo.length 
   && new Set(demo.slice(1).map((n) => n.querySelector(".avatar .face[data-look][aria-hidden=true]")?.dataset.look)).size === 2);
 // ---- the plan in the last message, and how it is drawn: only here ----
 {
-  const plan = example.querySelectorAll(".msg:last-child .text > .ab-plan"), cells = (row, text) => [...row.children].map((n) => { const c = n.cloneNode(true); for (const x of c.querySelectorAll("[aria-hidden=true]")) x.remove(); return (text[(n.dataset.i18n ? n : n.querySelector("[data-i18n]"))?.dataset.i18n] ?? c.textContent).trim(); }).join(" ");
-  const rows = [...(plan[0]?.querySelectorAll("tr") ?? [])];
-  check("the plan is one part of the last message, a table as the channel draws it", plan.length === 1 && plan[0].querySelector(":scope > .table > table > thead > tr") && plan[0].querySelectorAll("tbody > tr").length === 3 && [...plan[0].querySelectorAll("th")].every((n) => n.scope === "col") && [...plan[0].querySelectorAll("th, td")].every((n) => n.className === "short"));
-  check("each place has its sign before it, which is not read out", rows.slice(1).map((r) => r.lastElementChild.firstElementChild).map((n) => n.matches("[aria-hidden=true]") && n.textContent).join() === "🦕,🖼️,🎭");
+  const plan = example.querySelectorAll(".msg:last-child .text > .ab-plan"), cells = (row, text) => [...row.children].map((n) => { const c = n.cloneNode(true); c.querySelector(".picture")?.remove(); return (text[(n.dataset.i18n ? n : n.querySelector("[data-i18n]"))?.dataset.i18n] ?? c.textContent).trim(); }).join(" ");
+  const rows = [...(plan[0]?.querySelectorAll("tr") ?? [])], roles = (s) => [...new Set([...plan[0].querySelectorAll(s)].map((n) => n.getAttribute("role")))].join();
+  // Against the channel itself it is compared in browser.mjs.
+  check("the plan is one part of the last message, a table drawn as a timeline", plan.length === 1 && plan[0].children.length === 1 && plan[0].querySelector(":scope > .table.itinerary > table > thead > tr") && plan[0].querySelectorAll("tbody > tr").length === 3 && [...plan[0].querySelectorAll("th")].every((n) => n.scope === "col"));
+  check("which still says that it is a table", ["table", "thead, tbody", "tr", "th", "td"].map(roles).join() === "table,rowgroup,row,columnheader,cell", ["table", "thead, tbody", "tr", "th", "td"].map(roles).join());
+  check("each time is in its frame, and each place has its picture first", rows.slice(1).map((r) => [r.cells[0].querySelector(":scope > .hours:only-child")?.textContent, r.cells[1].firstChild === r.cells[1].querySelector(":scope > .picture") && r.cells[1].firstChild.textContent].join(" ")).join() === "10:00 🦕,14:00 🖼️,16:00 🎭");
   for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) check(`${name}: the plan has the three places, each at a time when it is open on a Saturday`,
     rows.map((r) => cells(r, text)).join("|") === (name === "en" ? "Time Place|10:00 science museum|14:00 art museum|16:00 opera house" : "時間 地點|10:00 科博館|14:00 國美館|16:00 歌劇院"), rows.map((r) => cells(r, text)).join("|"));
 }

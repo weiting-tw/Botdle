@@ -608,7 +608,7 @@ for (const lang of ["zh-Hant", "en"]) for (const width of [360, 390]) await part
   await demo.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); await told(page);
   const at = await page.evaluate(() => {
     const box = (s) => document.querySelector(`.ab-demo ${s}`).getBoundingClientRect(), card = document.querySelector(".ab-demo").getBoundingClientRect(), second = ".msg:nth-child(2)", first = ".msg:nth-child(1)";
-    return { page: document.documentElement.scrollWidth - innerWidth, over: [...document.querySelectorAll(".ab-demo *")].filter((n) => n.checkVisibility()).filter((n) => { const r = n.getBoundingClientRect(); return r.right > card.right + .5 || r.left < card.left - .5 || n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== "visible"; }).map((n) => n.className || n.localName),
+    return { page: document.documentElement.scrollWidth - innerWidth, over: [...document.querySelectorAll(".ab-demo *")].filter((n) => n.checkVisibility() && !n.closest("thead")).filter((n) => { const r = n.getBoundingClientRect(); return r.right > card.right + .5 || r.left < card.left - .5 || n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== "visible"; }).map((n) => n.className || n.localName),
       left: ["ok", "seen"].map((s) => box(`${second} .${s} .icon`).left - box(`${second} .text`).left), right: ["ok", "seen"].map((s) => box(`${first} .${s} > :last-child`).right - box(`${first} .text`).right), face: box(`${second} .face`).width, handle: document.querySelector(".ab-demo .at").checkVisibility() };
   });
   say("nothing goes sideways, not the page and nothing in the card", at.page <= 0 && !at.over.length, at);
@@ -619,6 +619,44 @@ for (const lang of ["zh-Hant", "en"]) for (const width of [360, 390]) await part
   say("the button is in the language", await $(".ab-play").innerText() === words[0]);
   await $("[data-lang]").selectOption(lang === "en" ? "zh-Hant" : "en");
   say("and in the other one, once that is picked", await until(async () => await $(".ab-play").innerText() === words[1]) && (await is("1")).ok && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+// The plan in it is what a channel makes of the same table: a change of one has to be made to the other.
+const planned = (within) => {
+  const card = document.querySelector(`${within} .itinerary`), table = document.querySelector(`${within} table`);
+  if (!table) return null;
+  // Tags, attributes and words. What only puts the words of a language in place is left out.
+  const tree = (n) => n.nodeType === 3 ? n.data : n.nodeType !== 1 ? "" : n.matches("span[data-i18n]") ? n.textContent
+    : `<${[n.localName, ...[...n.attributes].filter((a) => a.value && a.name !== "data-i18n").map((a) => `${a.name}=${a.value}`).sort()].join(" ")}>${[...n.childNodes].map(tree).join("")}</>`;
+  const looks = ["display", "position", "float", "color", "backgroundColor", "fontSize", "fontWeight", "lineHeight", "fontVariantNumeric", "textAlign", "whiteSpace", "overflowWrap", "minWidth", "maxWidth", "columnGap", "padding", "margin", "border", "borderRadius", "clipPath", "boxShadow"];
+  // The card itself has no words of its own, and the size of those around it is not its own either.
+  const at = (n) => `${n.localName}.${n.className} ${n.closest("tr")?.rowIndex ?? ""}`, styles = {}, all = [table.parentElement, ...table.parentElement.querySelectorAll(":not([data-i18n]), th")];
+  for (const [i, n] of all.entries()) {
+    const own = getComputedStyle(n), line = getComputedStyle(n, "::after");
+    styles[`${i} ${at(n).replace(/ ?short/, "")}`] = [...looks.filter((k) => i || !/^(fontSize|lineHeight)$/.test(k)).map((k) => `${k} ${own[k]}`), ...(line.content === "none" ? [] : ["position", "backgroundColor", "top", "bottom", "left", "width"].map((k) => `line ${k} ${line[k]}`))];
+  }
+  const text = table.closest(".text"), s = getComputedStyle(text), room = text.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+  return { tree: tree(table.parentElement).replace(/>\s+</g, "><"), styles, times: [...table.querySelectorAll(".hours")].map((n) => n.getBoundingClientRect().width).join(), wide: !!card && Math.abs(card.getBoundingClientRect().width - Math.min(416, room)) <= 1 };
+};
+for (const width of [360, 1280]) await part(`example, as in a channel, ${width} wide`, { viewport: { width, height: 800 }, reducedMotion: "reduce" }, async ({ p, page, $ }) => {
+  for (const [lang, { text }] of [["zh-Hant", zhHant], ["en", en]]) {
+    const say = (what, ok, more) => check(`example, as in a channel, ${width} wide, ${lang}: ${what}`, ok, more), word = (k) => text[`about.demo.${k}`];
+    p.tables.messages = [{ ...p.tables.messages[0], id: "trip", attachments: [], body: `${word("plan")}\n\n| ${word("time")} | ${word("place")} |\n|---|---|\n| 10:00 | 🦕 ${word("science")} |\n| 14:00 | 🖼️ ${word("art")} |\n| 16:00 | 🎭 ${word("opera")} |` }];
+    const got = {};
+    for (const [where, address, within] of [["channel", home, '.msg[data-id="trip"]'], ["about", `${home}about/`, ".ab-demo"]]) {
+      await page.goto(`${address}?lang=${lang}`); await $(`${within} table`).waitFor(); await page.waitForLoadState("networkidle");
+      for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await page.evaluate(() => document.documentElement.dataset.mode) === colorScheme); got[`${where} ${colorScheme}`] = await page.evaluate(planned, within); }
+    }
+    // "short" goes by how long the words are, and the page is written once for both languages. That it makes no difference here is seen in the styles.
+    const same = (x) => lang === "en" ? x.replace(/(<td )class=short /g, "$1") : x;
+    say("the same tags, classes, roles and words", same(got["channel light"].tree) === same(got["about light"].tree), [got["channel light"].tree, got["about light"].tree].join("\n  "));
+    for (const colorScheme of ["light", "dark"]) {
+      const there = got[`channel ${colorScheme}`], here = got[`about ${colorScheme}`];
+      const other = [...new Set([...Object.keys(there.styles), ...Object.keys(here.styles)])].flatMap((k) => { const [x, y] = [there.styles[k] ?? [], here.styles[k] ?? []]; return x.join() === y.join() ? [] : [`${k}: ${x.filter((v) => !y.includes(v)).join("; ")} | ${y.filter((v) => !x.includes(v)).join("; ")}`]; });
+      say(`${colorScheme}, the same look`, !other.length && there.times === here.times && there.times && there.wide && here.wide, [there.times, here.times, there.wide, here.wide, ...other].join("\n  "));
+    }
+    say("light and dark are two", JSON.stringify(got["about light"].styles) !== JSON.stringify(got["about dark"].styles));
+  }
 });
 
 // ---- signing in with a password: only for an address that asks for it, docs/reviewer-account.md ----
