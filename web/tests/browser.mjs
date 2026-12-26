@@ -1513,7 +1513,7 @@ await part("🔒 a channel on a new device", LOCK, async (b) => {
     change(other.p.tables);
     await enter(other); await drawn(other); await walk(other); await other.close(what);
   };
-  const goTo = async ({ $ }, name) => { await $("#menu").click(); await $("#channels button", { hasText: name }).first().click(); await until(async () => (await $("#channel-title").innerText()).includes(name)); };
+  const goTo = async ({ $ }, name) => { await $("#menu").click(); await $("#channels button", { hasText: name }).first().click(); await until(async () => (await $("#channel-title").innerText()).includes(name)); await $("#e2e-note button").waitFor(); }; // the title changes at once, the bar only when the messages are read
   await there(async (other) => {
     const { $ } = other;
     await goTo(other, "only-me");
