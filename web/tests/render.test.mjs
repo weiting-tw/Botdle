@@ -130,7 +130,9 @@ check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySel
 check("agent reply attributed", t[1].startsWith("Echo Bot @echo"), t[1]);
 check("message from a deleted bot says so", t[4].includes("Old Bot（已刪除的 bot）") && !t[4].includes("deleted-0123"), t[4]);
 check("deleted bot is not in the Bots list", !d.getElementById("bots").textContent.includes("Old Bot"));
-check("mention chip for channel bot", d.getElementById("mention-chips").textContent.includes("@echo"));
+const writing = d.getElementById("body"); writing.focus(); writing.value = "@"; writing.dispatchEvent(new w.Event("input", { bubbles: true }));
+check("typing @ offers the channel's bot", d.getElementById("mention-list").textContent.includes("@echo"));
+writing.value = ""; writing.dispatchEvent(new w.Event("input", { bubbles: true }));
 check("pair code from URL looked up", hubCalls.some(([u, b]) => u.endsWith("/owner/pair/lookup") && b.user_code === "BCDF-GHJK"));
 check("pair review shown with handle", !d.getElementById("pair-review").hidden && d.getElementById("pair-handle").value === "echo-bot", d.getElementById("pair-handle").value);
 d.getElementById("pair-approve").click();
@@ -338,7 +340,7 @@ check("the same <video> element survives a re-render (playback keeps going)",
 const pick = (...files) => { const inp = d.getElementById("attach-input"); Object.defineProperty(inp, "files", { value: files, configurable: true }); inp.dispatchEvent(new w.Event("change")); };
 const say = () => d.getElementById("toast").textContent;
 pick(new File([new Uint8Array(4)], "setup.EXE", { type: "application/x-msdownload" }));
-check("a program is turned away with a reason", say().includes("不能傳程式或安裝檔") && d.getElementById("attach-list").hidden, say());
+check("a program is turned away with a reason", say().includes("不能傳執行檔（setup.EXE）") && d.getElementById("attach-list").hidden, say());
 pick(new File([], "empty.txt", { type: "text/plain" }));
 check("an empty file is turned away", say().includes("空的檔案") && d.getElementById("attach-list").hidden, say());
 pick(new File([new Uint8Array((25 << 20) + 1)], "big.zip", { type: "application/zip" }));
@@ -736,8 +738,8 @@ viewer.close();
 pick(new File([new Uint8Array((25 << 20) + 1)], "long.mp3", { type: "audio/mpeg" }));
 check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
 
-// --- another language, picked in the account window while the page is in use
-const picker = d.querySelector("#settings-sheet [data-lang]");
+// --- another language, picked in the account menu while the page is in use
+const picker = d.querySelector("#account-menu [data-lang]");
 const pickLang = (code) => { picker.value = code; picker.dispatchEvent(new w.Event("change")); };
 check("the picker offers the device's language and every language by its own name", [...picker.children].map((o) => o.textContent).join() === "跟著裝置,繁體中文,English", picker.textContent);
 d.getElementById("body").value = "half a sentence";

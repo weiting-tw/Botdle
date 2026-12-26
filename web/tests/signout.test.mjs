@@ -8,6 +8,7 @@ import { JSDOM } from "jsdom";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const read = (f) => fs.readFileSync(dir + f, "utf8");
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -70,7 +71,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, 
       T.options = options;
       const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
       return { from, channel, removeChannel() {}, rpc: async () => ({ data: [], error: null }), storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => { T.atStart?.(); f("INITIAL_SESSION", T.session); }); }, getUser: async (token) => { if (token) { T.asked++; T.token = token; await T.thinks; } if (T.gone) T.auth("SIGNED_OUT", null); return { data: { user: null }, error: T.gone || T.offline ? { name: "AuthError" } : null }; }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.mark = w.localStorage.getItem("botdle.left"), T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
+        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => { T.atStart?.(); f("INITIAL_SESSION", T.session); }); }, getUser: async (token) => { if (token) { T.asked++; T.token = token; await T.thinks; } if (T.gone) T.auth("SIGNED_OUT", null); return { data: { user: null }, error: T.gone || T.offline ? { name: "AuthError" } : null }; }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), ...signsOut(async () => (T.mark = w.localStorage.getItem("botdle.left"), T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null }))) } };
     };
     const fetch = async (address, { headers = {}, body } = {}) => {
       const who = headers.Authorization?.split(" ")[1], p = String(address);
@@ -117,8 +118,8 @@ async function busyAlice(options) {
 
 // ---- every way out ----
 for (const [way, go] of [
-  ["signing out", async (T) => { T.$("signout").click(); await wait(); T.auth("SIGNED_IN", BOB); }],
-  ["signing out from the account menu", async (T) => { T.$("me").click(); T.$("account-out")?.click(); await wait(); if (!T.session) T.auth("SIGNED_IN", BOB); }],
+  ["signing out, found by the search", async (T) => { T.$("signout").click(); await wait(); T.auth("SIGNED_IN", BOB); }],
+  ["signing out from the account menu", async (T) => { T.$("me").click(); T.$("signout").click(); await wait(); if (!T.session) T.auth("SIGNED_IN", BOB); }],
   ["signed out in another tab, or the session ran out", async (T) => { T.auth("SIGNED_OUT", null); await wait(); T.auth("SIGNED_IN", BOB); }],
   ["someone else's session takes its place", async (T) => T.auth("SIGNED_IN", BOB)],
   ["or comes as a refreshed one", async (T) => T.auth("TOKEN_REFRESHED", BOB)],

@@ -25,21 +25,21 @@
 -- any other of the message.
 --
 -- Locks: 'botdle.tasks.' and the owner's id, one at a time per owner. Its place in the
--- order at the top of 20261226180000 and in supabase/README.md is after the delivery events and before the task and
--- the bot: private.task_give goes on to those with it. So a message takes it before it wakes
+-- order at the top of 20261227040000 and in supabase/README.md is after the delivery events
+-- and before the task and the bot: private.task_give goes on to those with it. So a message takes it before it wakes
 -- anyone, not when its task is made. Of the other locks of a message it comes after the
 -- channel's budget (only bots take that) and before the sender's rate, which task_give's
 -- message takes after it. Not taken for an account without a limit.
 -- The message that uses up an account's month ends what waits for all its bots, so it wants
 -- events after this lock: private.plan_close_waiting leaves those someone is using.
 --
--- Changes no data. Apply it before the functions and the page that use it. As 20261226180000
+-- Changes no data. Apply it before the functions and the page that use it. As 20261227040000
 -- it gives up when it has to wait 0.8 seconds for a lock: then nothing has changed, and it is
--- run again.
+-- run again. Apply the whole file in one transaction: set local holds only inside one.
 --
 -- How to take it back is at the end of this file.
 
-set lock_timeout = '800ms';
+set local lock_timeout = '800ms';
 
 alter table private.plans add column tasks_at_once integer check (tasks_at_once >= 0);
 update private.plans set tasks_at_once = 2 where id = 'free';
@@ -282,7 +282,7 @@ begin
       from private.plans p cross join lateral (select private.intro_ends(p, p_user_id) as ends) e),
     'bot_messages', jsonb_build_object('used', private.bot_messages_used(p_user_id), 'limit', plan.bot_messages_per_month,
       'resets_at', (private.usage_month(now()) + interval '1 month') at time zone 'UTC'),
-    -- On the list and not done, in all the workspaces they own (20261227020000). No limit: null.
+    -- On the list and not done, in all the workspaces they own (20261227042000). No limit: null.
     'tasks', jsonb_build_object('used', private.tasks_used(p_user_id), 'limit', plan.tasks_at_once),
     'connection_units', jsonb_build_object('limit', private.unit_limit(p_user_id),
       'used', (select coalesce(sum(l.units), 0) from private.live_seats(p_user_id) l),
@@ -545,12 +545,10 @@ begin
 
   return jsonb_build_object('message_id', msg.id, 'channel_id', msg.channel_id,
                             'hop', msg.hop, 'duplicate', dup, 'attachments', msg.attachments)
-    -- A task_request that found the task list full (20261227020000).
+    -- A task_request that found the task list full (20261227042000).
     || case when msg.task_listed is false then '{"task_listed": false}' else '{}' end::jsonb;
 end;
 $function$;
-
-reset lock_timeout;
 
 -- To take it back, after the api and mcp functions and the page are back as they were
 -- (tasks stay as they are, and what was left out is only no longer marked):

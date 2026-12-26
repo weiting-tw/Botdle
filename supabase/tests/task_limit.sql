@@ -1,4 +1,4 @@
--- How many unfinished tasks an account may have by its plan (20261227020000_task_limit). Run as
+-- How many unfinished tasks an account may have by its plan (20261227042000_task_limit). Run as
 -- the database owner on a scratch database that has every migration applied; everything is rolled
 -- back. Runs every check, then raises if any failed. Two at the same moment: task_limit_race.py.
 begin;

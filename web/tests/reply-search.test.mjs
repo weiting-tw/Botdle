@@ -6,6 +6,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-reply-"));
 const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
@@ -73,6 +74,7 @@ function from(t) {
 }
 // public.search_messages: every word in the text, any case, newest first.
 async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit }) {
+  if (name === "task_list" || name === "waiting_on_me") return { data: null, error: { code: "PGRST202" } };
   if (name !== "search_messages") throw new Error(name);
   const late = delays.shift();
   searches.push(p_words);
@@ -85,7 +87,7 @@ async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit }) {
 let authCb;
 globalThis.__mock = { createClient: () => ({
   from, rpc,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { signedOut++; } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signedOut++; }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
   removeChannel: () => {},
 }) };
@@ -326,11 +328,13 @@ check("and that mark ends the same way", lit() === "", lit());
 check("a reply begun in the other channel is dropped, its @ too", $("reply-to").hidden && !$("body").value.includes("@orca"), $("body").value);
 
 // ---- @all ----
-check("no @all where there are not two bots to wake", ![...$("mention-chips").children].some((b) => b.textContent.includes("@all")));
+const listed = () => { $("body").focus(); type("body", "@"); return [...$("mention-list").children]; };
+check("no @all where there are not two bots to wake", !listed().some((b) => b.textContent.includes("@all")));
+type("body", "");
 await go("general");
-const chip = [...$("mention-chips").children].find((b) => b.textContent.includes("@all"));
-check("@all is offered first, in those words only", chip && chip === $("mention-chips").firstElementChild && chip.textContent === "@all", $("mention-chips").textContent);
-type("body", ""); chip.click();
+const first = listed()[0];
+check("@all is offered first, with how many it wakes", first?.textContent === "@@all叫醒 2 個 bot", first?.textContent);
+first.click();
 check("tapping it writes it", $("body").value === "@all ", $("body").value);
 check("before sending: how many it wakes and who has to be named", !$("all-note").hidden && $("all-note").textContent.includes("2") && $("all-note").textContent.includes("@boss"), $("all-note").textContent);
 type("body", "@allies hi");
@@ -427,14 +431,14 @@ open(); await find("登出");
 check("the first message is picked instead", picked()?.id === "hit-m-about-out", picked()?.id);
 delays = [300]; type("search-text", "登出"); press("ArrowDown"); const byHand = picked(); await wait(900);
 check("one picked with the arrows stays picked when the messages come", byHand?.id === "hit-f-signout" && picked() === byHand && rows("m").length === 1, picked()?.id);
-press("Enter");
+press("Enter"); await wait(50);
 check("and then Enter signs out", signedOut === 1 && !$("search-sheet").open);
-for (const [q, times] of [["sign out", 2], ["登出", 3]]) { open(); await find(""); type("search-text", q); press("ArrowDown"); press("Enter"); check(`"${q}", down and Enter signs out`, signedOut === times); }
+for (const [q, times] of [["sign out", 2], ["登出", 3]]) { open(); await find(""); type("search-text", q); press("ArrowDown"); press("Enter"); await wait(50); check(`"${q}", down and Enter signs out`, signedOut === times); }
 open(); type("search-text", "語言"); press("ArrowDown"); press("Enter");
 check("the language too", w.document.documentElement.lang === "en");
 open(); type("search-text", "language"); press("ArrowDown"); press("Enter");
 check("and back", w.document.documentElement.lang === "zh-Hant");
-open(); await find("登出"); rows("f")[0].click();
+open(); await find("登出"); rows("f")[0].click(); await wait(50);
 check("pressing the row signs out at once", signedOut === 4);
 open(); await find("english"); rows("f")[0].click();
 check("and switching the language", w.document.documentElement.lang === "en" && $("search-all").textContent === "All channels");

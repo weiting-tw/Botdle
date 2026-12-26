@@ -28,30 +28,30 @@ let reads = 0;
 globalThis.fetch = w.fetch = async (url) => {
   const u = String(url?.url ?? url), t = u.match(/rest\/v1\/(\w+)/)?.[1];
   if (t === "messages") reads++;
+  if (/rpc\/(task_list|waiting_on_me)/.test(u)) return new Response('{"code":"PGRST202"}', { status: 404 }); // the list of work has a connection of its own: work.test.mjs
   const body = JSON.stringify(t ? rowsOf[t] ?? [] : { workspace: { id: WS, name: "W", owner_id: U } });
   return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
 };
-// The server's side: who joins with what.
+// The server's side: who joins with what. It speaks version 2.0.0 of the protocol: [join_ref, ref, topic, event, payload].
 const joins = []; let socket;
 globalThis.WebSocket = class {
   readyState = 0;
   constructor() { socket = this; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 5); }
   send(text) {
-    const m = JSON.parse(text);
+    const [join, ref, topic, event, payload] = JSON.parse(text), m = { topic, event, payload };
     if (m.event !== "phx_join") return;
     joins.push({ topic: m.topic, token: m.payload.access_token, changes: m.payload.config.postgres_changes });
-    setTimeout(() => this.say(m.topic, "phx_reply", { status: "ok", response: { postgres_changes: m.payload.config.postgres_changes.map((p, id) => ({ id, ...p })) } }, m.ref), 5);
+    setTimeout(() => this.say(m.topic, "phx_reply", { status: "ok", response: { postgres_changes: m.payload.config.postgres_changes.map((p, id) => ({ id, ...p })) } }, ref, join), 5);
   }
-  say(topic, event, payload, ref = null) { this.onmessage?.({ data: JSON.stringify({ topic, event, payload, ref }) }); }
+  say(topic, event, payload, ref = null, join = null) { this.onmessage?.({ data: JSON.stringify([join, ref, topic, event, payload]) }); }
   close() {}
 };
 Object.assign(globalThis, { self: globalThis, importScripts() {} });
-const lib = { exports: {} };
-new Function("module", "exports", "require", fs.readFileSync(dir + "vendor/supabase-js-2.49.4/supabase.js", "utf8"))(lib, lib.exports, () => ({}));
+const lib = new Function(`${fs.readFileSync(dir + "vendor/supabase-js-2.121.0/supabase.js", "utf8")}\nreturn supabase;`)();
 localStorage.setItem("sb-x-auth-token", JSON.stringify(session(1)));
 localStorage.setItem("botdle.lang", "zh-Hant");
 const clients = [];
-globalThis.__mock = { createClient: (...x) => { clients.push(lib.exports.createClient(...x)); return clients[0]; } };
+globalThis.__mock = { createClient: (...x) => { clients.push(lib.createClient(...x)); return clients[0]; } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")

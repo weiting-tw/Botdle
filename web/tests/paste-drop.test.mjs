@@ -76,7 +76,7 @@ async function leave() {
         return q;
       };
       let tell;
-      const createClient = () => ({ from, removeChannel() {}, rpc: async () => ({ data: [], error: null }),
+      const createClient = () => ({ from, removeChannel() {}, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
         channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
         storage: { from: () => ({ uploadToSignedUrl: async () => T.upload ?? { error: null } }) },
         auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signOut: async () => {} } });

@@ -49,7 +49,7 @@ function from(t) {
 const subs = [];
 let authCb;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }),
+  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: (name) => { const c = { name, on: (_, f, fn) => { c.h.push([f, fn]); return c; }, h: [], subscribe: (cb) => { c.status = cb; return c; } }; subs.push(c); return c; },
   removeChannel: (c) => { c.removed = true; },
@@ -75,7 +75,12 @@ const sub = () => subs.at(-1);
 // Send a database change to the page, as Realtime would.
 const push = (table, eventType, row) => { for (const [f, fn] of sub().h) if (f.table === table) fn({ eventType, new: row, old: {} }); };
 const lines = () => [...d.querySelectorAll("#messages .notice-line")].map((n) => n.textContent);
-const chip = (h) => [...d.querySelectorAll("#mention-chips button")].find((b) => b.textContent.includes(`@${h}`));
+// Its line in the list that opens on typing @.
+const pick = (h) => {
+  const box = d.getElementById("body"), write = (text) => { box.focus(); box.value = text; box.dispatchEvent(new w.Event("input", { bubbles: true })); };
+  write("@"); const line = d.querySelector(`#mention-list [data-id="${h}"]`)?.cloneNode(true); write("");
+  return line;
+};
 const row = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`));
 // A bot's line in the list together with its sheet, which opens on a tap.
 const bot = (h) => { if (!row(h)) return undefined; row(h).click(); return { textContent: row(h).textContent + d.getElementById("bot-body").textContent }; };
@@ -97,7 +102,7 @@ T.agents.push(jobs); T.channel_members.push({ id: "m2", kind: "agent", agent_id:
 push("agents", "INSERT", jobs);
 await wait();
 check("a bot made elsewhere shows up without a reload", bot("jobs")?.textContent.includes("還沒連上"), d.getElementById("bots").textContent);
-check("and in the channel, marked as not connected", chip("jobs")?.title === "還沒連上" && chip("jobs").querySelector(".dot")?.className.trim() === "dot", chip("jobs")?.outerHTML);
+check("and in the channel, marked as not connected", pick("jobs")?.textContent.includes("還沒連上") && pick("jobs").querySelector(".dot")?.className.trim() === "dot", pick("jobs")?.outerHTML);
 const c2 = conn("c2", "a2", { last_heartbeat_at: null, last_poll_at: null, status: "paired", paired_at: iso() });
 T.connectors.push(c2);
 push("connectors", "INSERT", c2);
@@ -109,7 +114,7 @@ const n1 = notice("s1", "joined", jobs);
 T.messages.push(n1);
 push("connectors", "UPDATE", structuredClone(c2)); push("messages", "INSERT", n1);
 await wait();
-check("first check-in: online in the list and on its chip", bot("jobs").textContent.includes("在線") && chip("jobs").querySelector(".dot.ok"), bot("jobs").textContent);
+check("first check-in: online in the list and where it is picked", bot("jobs").textContent.includes("在線") && pick("jobs").querySelector(".dot.ok"), bot("jobs").textContent);
 check("the channel says it joined", lines().length === 1 && lines()[0].includes("Jobs @jobs 加入了頻道"), lines().join());
 check("a toast says so wherever you are", toast().includes("@jobs 連上了"), toast());
 check("the bot's open sheet follows it", (() => { row("jobs").click(); return d.getElementById("bot-state").querySelector(".pill")?.textContent === "在線" && d.getElementById("bot-title").textContent === "Jobs"; })(), d.getElementById("bot-body").textContent);
@@ -153,7 +158,7 @@ check("but not for ever", !!bot("pat"), d.getElementById("bots").textContent);
 // --- going quiet: no event comes, the page has to notice
 const quiet = async (secs) => { shift += secs; T.connectors[0].last_heartbeat_at = T.connectors[0].last_poll_at = iso(1); globalThis.__tick(); await wait(); };
 await quiet(400);
-check("a bot that stops goes offline by itself", bot("jobs").textContent.includes("睡著了") && chip("jobs").querySelector(".asleep .dot.off"), bot("jobs").textContent);
+check("a bot that stops goes offline by itself", bot("jobs").textContent.includes("睡著了") && pick("jobs").querySelector(".asleep .dot.off"), bot("jobs").textContent);
 check("the others stay online", bot("echo").textContent.includes("在線"), bot("echo").textContent);
 Object.assign(c2, { last_poll_at: iso(), last_heartbeat_at: iso(), observed_poll_interval_seconds: 400 });
 push("connectors", "UPDATE", structuredClone(c2)); await wait();

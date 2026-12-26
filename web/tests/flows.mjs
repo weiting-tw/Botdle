@@ -3,7 +3,7 @@
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
-// phone, bots, rename, password or devices. Leaves its throwaway users in the scratch database.
+// phone, bots, rename, password, devices, passkeys (Chromium) or update. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,6 +18,7 @@ import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
 const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
+  "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
   "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
   "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
@@ -59,6 +60,14 @@ const BREAKS = {
   "no-reason": ["bots", "app.js", "why: t(`why.${code}`) }", 'why: "" }'],
   "out-not-noticed": ["devices", "app.js", "sb.auth.getUser(S.session.access_token)", "0"],
   "out-without-reason": ["devices", "app.js", 'if (out && !mailLink', "if (false && !mailLink"],
+  "passkey-no-code": ["passkeys", "passkeys.js", "if (!proof && await needed(sb)) await first();", ""],
+  "passkey-start-over": ["passkeys", "passkeys.js", "if (await check()) { ok = true;", "if (await check()) { ok = false;"],
+  "passkey-stray-sign-in": ["passkeys", "passkeys.js", "const was = proof; proof = null;", "const was = null; proof = null;"],
+  "passkey-silent": ["passkeys", "app.js", "passkeyLogin?.picked();", ";"],
+  "passkey-lost-code": ["passkeys", "passkeys.js", "if (!error) mailed = { email, at: Date.now() };", ""],
+  "passkey-not-suggested": ["passkeys", "app.js", "passkeyLogin.show();", '$("login-passkey").hidden = false;'],
+  "login-lost": ["update", "app.js", "const hadLogin = hasLogin();", 'for (const k of Object.keys(localStorage)) if (/^sb-.+-auth-token$/.test(k)) localStorage.removeItem(k); const hadLogin = hasLogin();'],
+  "out-not-told": ["update", "app.js", 'await sb.auth.admin.signOut(data.session.access_token, "local")', "{}"],
   "rename-not-live": ["rename", "app.js", "if (row?.name) setWsName(row.name);", ";"],
 };
 
@@ -69,7 +78,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password or devices)`);
+if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices", "passkeys", "update"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password, devices, passkeys or update)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -177,7 +186,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     const real = window.setInterval.bind(window);
     window.setInterval = (f, ms, ...args) => ms === 5000 ? 0 : real(f, ms, ...args);
   }, [REFUSED, noTick]);
-  await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
+  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), async (route) => {
     const url = new URL(route.request().url());
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
@@ -211,22 +220,24 @@ const later = (email, minutes) => execFileSync("sh", ["-c", `${process.env.PSQL}
 const seenMail = new Set();
 const mailed = async (email) => (await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json()).messages ?? [];
 // The page asks for the mail; the mail and the link in it.
-async function askMail({ page, $, press }, email) {
-  if (page.url() !== home) await page.goto(home);
+async function askMail({ page, $, press, home: at = home }, email) {
+  if (page.url() !== at) await page.goto(at);
   await press($("#email"));
   await page.keyboard.type(email);
   // The mail can be there before the page has its answer, and its link before it holds: a person is slower than that.
   await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/v1/otp" && r.request().method() === "POST"), press($("#login-send"))]);
-  return nextMail(email, () => $("#login-msg").innerText());
+  const mail = await nextMail(email, () => $("#login-msg").innerText(), at);
+  await $("#login-code").waitFor(); // the page has dealt with its answer: what is typed from here on stays
+  return mail;
 }
-async function nextMail(email, said = () => "") {
+async function nextMail(email, said = () => "", at = home) {
   const mail = await until(async () => (await mailed(email)).find((m) => !seenMail.has(m.ID)), 20000);
   if (!mail) throw new Error(`no sign-in mail for ${email} in Mailpit; the page says: ${await said()}`);
   seenMail.add(mail.ID);
   const { HTML, Text } = await (await fetch(`${mailpit}/api/v1/message/${mail.ID}`)).json();
   const link = /href="([^"]+#token_hash=[^"]+)"/.exec(HTML)?.[1].replaceAll("&amp;", "&"), code = /(?<!\d)\d{6}(?!\d)/.exec(Text)?.[0];
   if (!link || !code) throw new Error(`no sign-in link or no code in the mail: ${Text}`);
-  if (link.split(/[?#]/)[0] !== home) throw new Error(`the link goes to ${link.split(/[?#]/)[0]}, not ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
+  if (link.split(/[?#]/)[0] !== at) throw new Error(`the link goes to ${link.split(/[?#]/)[0]}, not ${at}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
   return { ID: mail.ID, Subject: mail.Subject, HTML, link, code };
 }
 const inChannel = (url, page = home) => url.startsWith(`${page}#c=`) && /^[0-9a-f-]{36}$/.test(url.slice(page.length + 3)); // signed in, the address is that of the open channel
@@ -319,6 +330,17 @@ const mail = (locale) => async (b) => {
   await browserTab.goto(again.link);
   await browserTab.waitForLoadState("networkidle");
   check(`mail ${locale}: the button alone signs nobody in, and its token is out of the address`, await browserTab.locator("#login-link").isVisible() && browserTab.url() === home, browserTab.url().split("#")[0]);
+  // That another tab signed in can be known here before what it stored is there to read: some ms in WebKit, here always.
+  await page.evaluate(() => {
+    const get = Storage.prototype.getItem;
+    let since = 0;
+    Storage.prototype.getItem = function (key) {
+      const kept = get.call(this, key);
+      if (!kept || !/^sb-.+-auth-token$/.test(key)) return kept;
+      since ||= performance.now();
+      return performance.now() - since < 150 ? null : kept;
+    };
+  });
   // Another device waits for the code while the button is pressed here.
   const far = await browser.newContext({ locale }), there = await far.newPage();
   await there.goto(home);
@@ -341,7 +363,8 @@ const mail = (locale) => async (b) => {
   await $("#login-again").waitFor();
   await press($("#login-again"));
   const newer = await nextMail(email);
-  await until(() => $("#login-again").isDisabled());
+  // The button is off from the press on; it counts down once the page has its answer, and what is typed before that is cleared.
+  await until(async () => /\d/.test(await $("#login-again").innerText()));
   await enter(b, old.code);
   check(`mail ${locale}: sent again: the older code is over`, old.code !== newer.code && await says("#login-code-msg", want.wrong), await $("#login-code-msg").innerText());
   await enter(b, newer.code);
@@ -489,8 +512,8 @@ async function drafts(b) {
   words = await both("two");
   await page.evaluate(() => { window.beforeSignOut = true; });
   b.leaving = b.signingOut = true;
-  await $("#me").click(); // from the account menu; devices() does it from the settings
-  await $("#account-out").click();
+  await $("#me").click(); // devices() gets to the menu from the settings
+  await $("#signout").click();
   // The page is loaded again; where it is not, what follows looks at the one that stayed.
   await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
   await $("#login").waitFor();
@@ -553,6 +576,37 @@ async function channel(b) {
   const inDatabase = async () => (await f.messages()).filter((m) => m.channel_id === made.id && m.body?.includes("echo（收到")).map((m) => m.body);
   check("channel: the bot's reply shows, without a reload", await until(() => reply.filter({ hasText: asked }).filter({ visible: true }).count(), 30000), { "replies in the database": await inDatabase(), live: [...b.live], bot: bot.said });
   check("channel: it answered once, and only what was said to it", await reply.count() === 1 && !(await reply.allInnerTexts()).join().includes(plain), await reply.allInnerTexts());
+
+  // The first message becomes a task for the bot. Its answer brings it to what waits, and a person says that it is done.
+  const mine = $("#messages .msg.human").filter({ hasText: plain }).first(), /* what gives it to the bot quotes it */ task = $("#work li").filter({ hasText: plain }), waiting = () => $("#work-count [aria-hidden]").allTextContents().then((x) => x.join());
+  check("work: nothing waits yet, and no number says so", await $("#work-open").isVisible() && await $("#work-count").isHidden());
+  await mine.hover(); await mine.locator(".more-btn").click(); await $("#msg-menu button").click();
+  await until(() => $("#task-add-bot option", { hasText: "flowbot" }).count());
+  check("work: the title is filled in", await $("#task-add-title").inputValue() === `good morning ${plain}`, await $("#task-add-title").inputValue());
+  await $("#task-add-goal").selectOption("new"); await $("#task-add-goal-name").fill("Spring trip");
+  await $("#task-add-bot").selectOption({ label: "@flowbot" }); await $("#task-add-go").click();
+  await $("#task-add-sheet").waitFor({ state: "hidden" });
+  const inTable = async () => api(f.token, "POST", "/rest/v1/rpc/task_list", { p_workspace_id: f.ws });
+  check("work: the bot replies, and by itself the side says that one waits", await until(async () => await waiting() === "1", 30000), { task: await inTable(), bot: bot.said });
+  await mine.hover(); await mine.locator(".more-btn").click();
+  check("work: the message knows its task", await $("#msg-menu").innerText() === "打開任務", await $("#msg-menu").innerText()); await page.keyboard.press("Escape");
+  await $("#work-open").click(); await task.waitFor();
+  const row = await task.innerText();
+  check("work: it waits for me, by reply, with its bot and its channel", ["回覆了，請看是不是做完", "待你確認", "@flowbot", "launch"].every((x) => row.includes(x)) && await $('#work [data-group="you"] li').count() === 1, row);
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${engine}-work.png`) });
+  await task.locator(".work-more").click(); await until(() => $("#task-log li").count().then((n) => n > 2));
+  const log = await $("#task-log").innerText();
+  check("work: its record says who did what", ["你 加入任務", "@flowbot 交回來"].every((x) => log.includes(x)), log); await page.keyboard.press("Escape");
+  await task.locator("[data-do=return]").click();
+  check("work: sent back, the bot gets it again and answers again", await until(async () => (await inTable())[0]?.state === "review" && (await api(f.token, "POST", "/rest/v1/rpc/task_history", { p_task_id: (await inTable())[0].task_id })).filter((x) => x.kind === "handed_in").length === 2 && await waiting() === "1", 30000), await inTable());
+  await task.locator("[data-do=done]").click();
+  check("work: done, nothing waits, and it is under its goal", await until(async () => await $("#work-count").isHidden() && await $("#work h2").allInnerTexts().then((x) => x.join()) === "Spring trip") && (await inTable())[0].state === "done", await inTable());
+  await $("#work summary:visible").click(); await task.locator(".work-row").click();
+  check("work: pressed, it leads to its message, marked", await until(() => $("#messages .msg.found").filter({ hasText: plain }).count()) && await $("#channel-title").innerText() === "# launch");
+  // Failing somewhere this page does not look: only the connection of the work brings it.
+  await $("#channels button", { hasText: "general" }).first().click(); await until(async () => await $("#channel-title").innerText() === "# general");
+  const [again] = await inTable(); await api(f.token, "POST", `/functions/v1/api/owner/tasks/${again.task_id}/decide`, { decision: "return", note: "once more" });
+  check("work: sent back elsewhere, the number comes here too", await until(async () => await waiting() === "1", 30000), await inTable());
 }
 
 // ---- a phone ----
@@ -631,7 +685,7 @@ async function phone(b) {
   check(`${say}: the hit opens its channel`, await until(async () => await title.innerText() === "# general", 8000), await title.innerText());
   check(`${say}: and shows the message`, await until(async () => { const r = await found.boundingBox({ timeout: 500 }).catch(() => null); return r && r.y >= 0 && r.y + r.height <= height; }, 8000));
 
-  const name = `Flow ${width}`, gear = $("#set-open"), language = $("#set-look select[data-lang]");
+  const name = `Flow ${width}`, gear = $("#set-open"), language = $("#account-lang"), menu = $("#set-look .to-account");
   await tap("back from search", $("#menu"));
   await tap("drawer open again", gear);
   await tap("settings open", $("#me-open"));
@@ -642,7 +696,8 @@ async function phone(b) {
   check(`${say}: the name is saved`, await until(async () => await $("#me-name").textContent() === name, 8000), await $("#me-name").textContent());
   await tap("back to the kinds", $("#set-back"));
   await tap("to the language", $("#look-open"));
-  await fits("settings open again", language);
+  await tap("general and appearance", menu);
+  await fits("the account menu, from the settings", language);
   await language.selectOption("en");
   check(`${say}: the language changes`, await until(async () => await page.evaluate(() => document.documentElement.lang) === "en"));
   await loadAgain(b);
@@ -652,9 +707,11 @@ async function phone(b) {
   check(`${say}: the name is kept`, await until(async () => await $("#me-input").inputValue() === name, 8000), await $("#me-input").inputValue());
   await tap("back to the kinds, after a reload", $("#set-back"));
   await tap("the language after a reload", $("#look-open"));
-  check(`${say}: the language is kept`, await language.inputValue() === "en" && await page.evaluate(() => document.documentElement.lang) === "en", await language.inputValue());
   check(`${say}: the settings fit on the screen`, await until(() => within("#settings-sheet"), 5000), await $("#settings-sheet").boundingBox());
-  await fits("at the end", $("#set-main .sheet-close"));
+  await fits("in the settings", $("#set-main .sheet-close"));
+  await tap("general and appearance after a reload", menu);
+  check(`${say}: the language is kept`, await language.inputValue() === "en" && await page.evaluate(() => document.documentElement.lang) === "en", await language.inputValue());
+  await fits("at the end", $("#signout"));
 }
 
 // ---- switching channels ----
@@ -1065,7 +1122,7 @@ async function devices(b) {
         }
       }
       await phone.page.emulateMedia({ colorScheme: "light" });
-      await phone.press(phone.$("#devices li button").first()); await phone.$("#ask").waitFor(); await asked(phone, "devices-phone-asked"); await phone.press(phone.$("#ask-no"));
+      await phone.press(phone.$("#devices li button[aria-label]").first()); await phone.$("#ask").waitFor(); await asked(phone, "devices-phone-asked"); await phone.press(phone.$("#ask-no"));
       await phone.page.keyboard.press("Escape"); await phone.page.keyboard.press("Escape"); await phone.press(phone.$("#menu-close"));
     }
     await phone.$("#body").fill("not sent yet");
@@ -1075,8 +1132,8 @@ async function devices(b) {
       insert into auth.sessions (id, user_id, created_at, updated_at, oauth_client_id) select gen_random_uuid(), '${uid}', now(), now(), id from auth.oauth_clients where client_name = 'Flow Assistant ${run}';`);
     const signIns = () => sql(`select count(*) filter (where oauth_client_id is null) || ' ' || count(oauth_client_id) from auth.sessions where user_id = '${uid}'`);
     await press($("#set-open")); await $("#devices-others").waitFor();
-    const rows = $("#devices ul").first().locator("li"), iphone = rows.filter({ hasText: "iPhone · Safari" });
-    check("devices: the two others are listed by name, the assistant apart from them", await rows.count() === 2 && await iphone.count() === 1 && (await $("#devices ul").nth(1).innerText()).includes(`Flow Assistant ${run}`) && signsIn(signIns(), 3), await $("#devices").innerText());
+    const rows = $("#devices li:not([aria-current])"), iphone = rows.filter({ hasText: "iPhone · Safari" });
+    check("devices: the two others are listed by name, the assistant apart from them", await rows.count() === 2 && await iphone.count() === 1 && (await $("#assistants").textContent()).includes(`Flow Assistant ${run}`) && signsIn(signIns(), 3), await $("#devices").innerText());
     await picture(b, "devices-list");
     if (SHOTS) { await page.emulateMedia({ colorScheme: "dark" }); await picture(b, "devices-list-dark"); await page.emulateMedia({ colorScheme: "light" }); }
     await press(iphone.locator("button")); await $("#ask").waitFor();
@@ -1104,11 +1161,11 @@ async function devices(b) {
     check("devices: what was typed there and not sent is gone, as after any signing out", !await phone.$("#body").inputValue() && !await phone.page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not sent yet")));
     await picture(phone, "devices-phone-out");
     await press($("#devices-others")); await press($("#ask-yes"));
-    check("devices: all others out: only this one is left, and the assistant", await until(async () => /只有這台裝置登入/.test(await $("#devices").innerText())) && signsIn(signIns(), 1) && (await $("#devices").innerText()).includes(`Flow Assistant ${run}`), [signIns(), await $("#devices").innerText()]);
+    check("devices: all others out: only this one is left, and the assistant", await until(async () => /只有這台裝置登入/.test(await $("#devices").innerText())) && signsIn(signIns(), 1) && (await $("#assistants").textContent()).includes(`Flow Assistant ${run}`), [signIns(), await $("#devices").innerText()]);
     await shut.page.goto(home);
     check("devices: one whose page was closed is told why when it opens again", await why(shut), await shut.$("body").innerText());
     b.leaving = b.signingOut = true;
-    await press($("#signout")); await $("#login").waitFor();
+    await press($("#devices .to-account")); await press($("#signout")); await $("#login").waitFor();
     await new Promise((ok) => setTimeout(ok, 1000));
     check("devices: who pressed it here is told no reason", !await $("#login-msg").innerText() && signsIn(signIns(), 0), await $("#login-msg").innerText());
   } finally { for (const [who, other] of [["phone", phone], ["closed", shut]]) {
@@ -1117,6 +1174,220 @@ async function devices(b) {
   } }
 }
 const signsIn = (got, people) => got === `${people} 1`; // and the assistant, always
+
+// Passkeys, with the virtual authenticator of Chromium as the phone or computer that keeps them: added after a sign-in by
+// mail or a code from one, used to sign in, renamed, deleted. Only Chromium has one that a test can drive.
+async function passkeys(b) {
+  const { page, $, press, context } = b, email = `flows-passkeys-${run}@example.test`, there = `${process.env.PASSKEY_ORIGIN}/Botdle/`;
+  const sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim();
+  const door = createServer(server.listeners("request")[0]);
+  await new Promise((ok, no) => door.on("error", no).listen(new URL(there).port, "127.0.0.1", ok));
+  b.home = there; b.wrongCodes = true; // refused on purpose below: a wrong code, and a passkey that was deleted
+  // Whether the browser waits already with what it suggests: a touch before that would go to it, not to the button.
+  await context.addInitScript(() => { const c = navigator.credentials, get = c?.get.bind(c); if (!c) return; c.get = (o) => { const got = get(o); if (o?.mediation === "conditional") window.suggesting = true; return got; }; });
+  const suggesting = () => page.waitForFunction(() => window.suggesting);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("WebAuthn.enable", { enableUI: false });
+  const device = async () => (await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: false } })).authenticatorId;
+  let at = await device();
+  const holds = async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId: at })).credentials.length;
+  const swap = async () => { await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: at }); at = await device(); };
+  // The person touches it, or lets it be ("no": not the right finger), while something is asked of it.
+  const touching = async (go, yes = true) => {
+    await cdp.send("WebAuthn.setUserVerified", { authenticatorId: at, isUserVerified: yes });
+    await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: at, enabled: true });
+    try { return await go(); } finally { await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: at, enabled: false }); }
+  };
+  const rows = $("#passkeys li"), add = $("#passkeys-add"), text = (where) => $(where).innerText(), idle = () => until(async () => await add.isVisible() && await add.isEnabled());
+  const settings = async () => { await press($("#set-open")); await add.waitFor(); };
+  const shots = async (name) => { if (SHOTS) for (const mode of ["dark", "light"]) { await page.emulateMedia({ colorScheme: mode }); await picture(b, `passkeys-${name}-${mode}`); } };
+  const inAuth = () => sql(`select count(*) from auth.webauthn_credentials where user_id = '${uid}'`), signIns = () => sql(`select count(*) from auth.sessions where user_id = '${uid}'`);
+  const longAgo = () => sql(`update auth.mfa_amr_claims set created_at = created_at - interval '11 minutes' where session_id in (select id from auth.sessions where user_id = '${uid}')`);
+  const justNow = () => sql(`insert into auth.mfa_amr_claims (id, session_id, created_at, updated_at, authentication_method) select gen_random_uuid(), id, now(), now(), 'otp' from auth.sessions where user_id = '${uid}' on conflict (session_id, authentication_method) do update set created_at = now()`); // as if this were a sign-in by mail
+  const signOut = async () => {
+    b.signingOut = b.leaving = true;
+    if (await $("#settings-sheet").evaluate((d) => d.open)) await press($("#devices .to-account")); else await press($("#me"));
+    await page.evaluate(() => { window.beforeSignOut = true; });
+    await press($("#signout"));
+    await page.waitForFunction(() => !window.beforeSignOut && document.getElementById("login")?.hidden === false);
+    b.signingOut = b.leaving = false;
+  };
+  const said = (what, where = "#login-msg") => until(async () => (await text(where)).includes(what));
+  const { uid, lab } = await ready(b, email);
+
+  // --- the first one, right after signing in by mail
+  await settings();
+  check("passkeys: without any, one line says what they are for, and there is one button", await rows.count() === 0 && (await text("#passkeys")).includes("不用等信") && await $("#passkeys button").count() === 1, await text("#passkeys"));
+  await shots("none");
+  const before = Date.now();
+  await touching(async () => { await press(add); await rows.first().waitFor(); });
+  check("passkeys: after signing in by mail it is added with one press", inAuth() === "1" && await holds() === 1 && !await $("#confirm-sheet").isVisible(), [inAuth(), await holds()]);
+  const clock = await page.evaluate((ms) => [0, 1, 2].map((n) => new Date(ms + n * 60000).toLocaleString("zh-TW", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })), before);
+  const first = await rows.first().innerText();
+  check("passkeys: it is marked as new, with day and time", first.includes("新加入") && clock.some((x) => first.includes(`${x}加入`)) && first.includes("還沒用過"), [first, clock]);
+  check("passkeys: and it has a name that tells it apart", /^Linux · Chrome/.test(first), first);
+  await shots("one");
+
+  // --- signing in with it: to where they were going
+  await signOut();
+  await $("#login-passkey").waitFor(); // once the server has said that there are any
+  check("passkeys: the sign-in page offers it, below the mail", await $("#login-passkey").isVisible() && await page.evaluate(() => document.getElementById("login-send").getBoundingClientRect().bottom <= document.getElementById("login-passkey").getBoundingClientRect().top));
+  await shots("login");
+  await suggesting();
+  await touching(async () => { await press($("#login-passkey")); await said("沒有用 passkey 登入"); }, false);
+  check("passkeys: refused by the device: says so, and nobody is signed in", (await text("#login-msg")).includes("用信登入") && await $("#login").isVisible(), await text("#login-msg"));
+  await shots("login-stopped");
+  b.leaving = true; await page.goto("about:blank"); await page.goto(`${there}#c=${lab}`); await $("#login-passkey").waitFor(); b.leaving = false;
+  await suggesting();
+  await touching(async () => { await press($("#login-passkey")); await signedIn(b); });
+  check("passkeys: signed in with it, in the channel of the link", page.url() === `${there}#c=${lab}` && (await text("#channel-title")).includes("lab"), page.url());
+  check("passkeys: no other account was made", sql(`select count(*) from auth.users where email = '${email}'`) === "1" && sql(`select count(*) from auth.sessions s join auth.mfa_amr_claims c on c.session_id = s.id where s.user_id = '${uid}' and c.authentication_method = 'passkey'`) === "1");
+
+  // --- another one, long after the mail: a code first, then it goes on by itself
+  longAgo(); later(email, 5);
+  await settings();
+  check("passkeys: the list says that it was used", (await rows.first().innerText()).includes("最近使用"), await rows.first().innerText());
+  await swap();
+  const had = signIns();
+  await press(add); await $("#confirm-sheet").waitFor();
+  check("passkeys: long after the mail it asks for a code first, in one line, before the device is asked", (await text("#confirm-text")).includes(email) && !await $("#confirm-digits").isVisible() && await holds() === 0, await text("#confirm-text"));
+  await shots("confirm");
+  await press($("#confirm-go"));
+  const m = await nextMail(email, () => text("#confirm-msg"), there);
+  await $("#confirm-digits").waitFor();
+  await shots("confirm-code");
+  await press($("#confirm-no")); await idle(); await press(add); await $("#confirm-sheet").waitFor();
+  check("passkeys: closed and opened again: the code that was sent can still be typed", await $("#confirm-digits").isVisible() && await $("#confirm-again").isDisabled(), await text("#confirm-text"));
+  await $("#confirm-digits").fill(m.code === "000000" ? "111111" : "000000"); await press($("#confirm-go"));
+  check("passkeys: a wrong code is told, and it can be typed again", await said("驗證碼不對", "#confirm-msg") && await $("#confirm-sheet").isVisible() && inAuth() === "1", await text("#confirm-msg"));
+  await touching(async () => { await $("#confirm-digits").fill(m.code); await page.keyboard.press("Enter"); await until(async () => await rows.count() === 2); });
+  check("passkeys: with the right one it goes on and adds it, without another press", await rows.count() === 2 && inAuth() === "2" && !await $("#confirm-sheet").isVisible(), [await rows.count(), inAuth(), await text("#passkeys")]);
+  check("passkeys: the sign-in that the code made has ended, the one of the page goes on", await until(() => signIns() === had) && !await $("#login").isVisible(), [had, signIns()]);
+
+  // --- what can go wrong, and that it is told
+  justNow(); await idle();
+  await touching(async () => { await press(add); await said("已經加過", "#passkeys-msg"); });
+  check("passkeys: a device that has one is told so", (await text("#passkeys-msg")).includes("已經加過") && inAuth() === "2", await text("#passkeys-msg"));
+  await swap(); await idle();
+  await touching(async () => { await press(add); await said("沒有加成", "#passkeys-msg"); }, false);
+  check("passkeys: cancelled: says how to start again", (await text("#passkeys-msg")).includes("再按一次") && inAuth() === "2", await text("#passkeys-msg"));
+  await shots("stopped");
+  b.leaving = true; const noise = b.log.length;
+  await context.setOffline(true); await idle(); await press(add);
+  check("passkeys: no network: says that", await said("檢查網路", "#passkeys-msg"), await text("#passkeys-msg"));
+  await context.setOffline(false); b.log.length = noise; b.leaving = false;
+
+  // --- renaming, a long name, many
+  const long = "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer";
+  await press(rows.nth(1).locator(".rename")); await $("#passkeys form input").fill("手機"); await page.keyboard.press("Escape");
+  check("passkeys: Esc leaves the name as it was, and the window open", !(await text("#passkeys")).includes("手機") && await $("#settings-sheet").isVisible(), await text("#passkeys"));
+  await press(rows.nth(1).locator(".rename")); await $("#passkeys form input").fill(long); await page.keyboard.press("Enter");
+  const kept = [...long].slice(0, 60).join("").trim();
+  check("passkeys: renamed, and kept by Auth", await until(async () => (await text("#passkeys")).includes(kept)) && sql(`select count(*) from auth.webauthn_credentials where user_id = '${uid}' and friendly_name = '${kept}'`) === "1", await text("#passkeys"));
+  check("passkeys: a long name stays inside", await page.evaluate(() => { const b = document.getElementById("set-body"); return b.scrollWidth <= b.clientWidth; }));
+  await shots("many");
+
+  // --- deleting: asked once, then it no longer signs in
+  await swap(); justNow(); await idle();
+  await touching(async () => { await press(add); await until(async () => await rows.count() === 3); });
+  await press(rows.first().locator(".danger")); await $("#ask").waitFor(); await shots("delete");
+  await press($("#ask-no"));
+  check("passkeys: asked before deleting, and no leaves it", inAuth() === "3" && await rows.count() === 3);
+  await press(rows.first().locator(".danger")); await press($("#ask-yes"));
+  check("passkeys: deleted", await until(async () => await rows.count() === 2) && inAuth() === "2", inAuth());
+  await signOut();
+  check("passkeys: the device still has it", await holds() === 1);
+  await suggesting();
+  await touching(async () => { await press($("#login-passkey")); await said("不能用了"); });
+  check("passkeys: signing in with it is refused, and the page says to use the mail", (await text("#login-msg")).includes("可能已經刪除") && await $("#email").isVisible(), await text("#login-msg"));
+  await shots("login-gone");
+
+  // --- picked from what the browser suggests, and the network is gone by then
+  const lines = b.log.length; b.leaving = true;
+  let tried = 0, offers = 0;
+  page.on("response", (r) => { if (/passkeys\/authentication\/options$/.test(r.url())) offers++; });
+  await context.route("**/passkeys/authentication/verify", (route) => { tried++; return route.abort("internetdisconnected"); });
+  // Touched before it is asked, as below: the virtual one takes no touch for a request that waits already.
+  await page.goto("about:blank"); offers = 0; // the page before this one had asked too
+  await touching(async () => { await page.goto(there); await until(() => tried > 0); });
+  check("passkeys: one that was suggested, and the network is gone: says so", await said("檢查網路"), [tried, await text("#login-msg")]);
+  await context.unroute("**/passkeys/authentication/verify");
+  check("passkeys: and the browser may suggest again", await until(() => offers > tried), [offers, tried]);
+  b.log.length = lines; b.leaving = false;
+
+  // --- an AI assistant that sent them to sign in
+  await swap(); later(email, 5); await signIn(b, email); await settings();
+  await touching(async () => { await press(add); await until(async () => await rows.count() === 3); });
+  await signOut();
+  const callback = "http://127.0.0.1:9/callback";
+  const client = await (await fetch(`${stack}/auth/v1/oauth/clients/register`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ client_name: "Passkey Agent", redirect_uris: [callback], token_endpoint_auth_method: "none" }) })).json();
+  const ask = new URLSearchParams({ client_id: client.client_id, redirect_uri: callback, response_type: "code", state: "flows", code_challenge_method: "S256", code_challenge: createHash("sha256").update("passkey-verifier-passkey-verifier-passkey-verifier").digest("base64url") });
+  const id = new URL((await fetch(`${stack}/auth/v1/oauth/authorize?${ask}`, { headers: { apikey: KEY }, redirect: "manual" })).headers.get("location")).searchParams.get("authorization_id");
+  b.leaving = true;
+  await page.goto(`${there}oauth/consent/?authorization_id=${id}`);
+  // Picked from what the browser suggests for the address: the virtual one takes it as soon as somebody touches it.
+  await touching(async () => { await press($("#msg a")); await $("#approve").waitFor(); });
+  check("passkeys: signed in with one the browser suggests, back on the consent page for the same request", page.url() === `${there}oauth/consent/?authorization_id=${id}`, page.url());
+  await page.goto("about:blank");
+  await new Promise((ok) => { door.close(ok); door.closeAllConnections(); });
+}
+
+// ---- a new version of the page: who signed in with the one before stays signed in ----
+// The supabase-js that was published until December 2026, as npm has it: it writes down the login that the page finds.
+const BEFORE = { version: "2.49.4", integrity: "sha512-jUF0uRUmS8BKt37t01qaZ88H9yV1mbGYnqLeuFWLcdV+x1P4fl0yP9DGtaEhFPZcwSom7u16GkLEH9QJZOqOkw==" };
+async function before() {
+  const tgz = Buffer.from(await (await fetch(`https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-${BEFORE.version}.tgz`)).arrayBuffer());
+  const got = `sha512-${createHash("sha512").update(tgz).digest("base64")}`;
+  if (got !== BEFORE.integrity) throw new Error(`supabase-js ${BEFORE.version} from npm is not the file that was published here: ${got}`);
+  return execFileSync("tar", ["-xzO", "package/dist/umd/supabase.js"], { input: tgz, maxBuffer: 1e7 });
+}
+async function update(b) {
+  const { page, $, press } = b, email = `flows-update-${run}@example.test`, old = await before(), change = site.change;
+  const sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim();
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)) ?? "") ?? "null"));
+  const of = (s) => s && JSON.parse(Buffer.from(s.access_token.split(".")[1], "base64url")).session_id;
+  const newer = () => page.evaluate(() => typeof globalThis.supabase.createClient(location.origin, "k", { auth: { storageKey: "none", persistSession: false } }).auth.signInWithPasskey === "function");
+  const mine = async (uid) => (await $("#login").isHidden()) && (await $("#channel-title").innerText()).startsWith("#") && sql(`select count(*) from auth.sessions where user_id = '${uid}'`) === "1";
+  // Ways of the new file that this one lacks don't matter here: the page is only signed in with it. As in Botdle, each
+  // version has its own address: under one address, a browser that keeps files would go on with the old one.
+  const file = /vendor\/supabase-js-[^/"]+\/supabase\.js/g, address = `vendor/supabase-js-${BEFORE.version}/supabase.js`, answer = site.answer;
+  site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address)
+    : path === "app.js" ? once(String(change(path, body)), "showHome(true); offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
+  site.answer = (path, req, res) => path.endsWith(`/${address}`) ? (res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "max-age=600" }).end(old), true) : answer(path, req, res);
+  let was, uid;
+  try {
+    await signIn(b, email); ({ uid } = await fixtures(page));
+    was = await kept();
+    check(`update: signed in with supabase-js ${BEFORE.version}`, was?.refresh_token && !await newer(), Object.keys(was ?? {}));
+  } finally { Object.assign(site, { change, answer }); }
+  await loadAgain(b);
+  check("update: the new version opens signed in, with the same sign-in", await newer() && of(await kept()) === of(was) && await mine(uid), [await newer(), of(await kept()) === of(was)]);
+  // Closed for longer than a token lasts, as over a night: the old one kept is over when the new version opens.
+  await page.evaluate((s) => localStorage.setItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)), JSON.stringify({ ...s, expires_at: Math.floor(Date.now() / 1000) - 60 })), was);
+  await loadAgain(b);
+  const now = await kept();
+  check("update: the same when the token had run out: it is renewed", now.refresh_token !== was.refresh_token && of(now) === of(was) && await mine(uid), [now.refresh_token !== was.refresh_token, of(now) === of(was)]);
+  await $("#body").fill(word("after")); await press($("#send-btn"));
+  check("update: and they can write", await until(() => sql(`select count(*) from public.messages where sender_user_id = '${uid}'`) === "1"));
+  // Two tabs find a token that has run out at the same moment. supabase-js has no lock between them any more: both may
+  // ask for a new one with the same refresh token, and Auth has to take that for one person's two tabs.
+  const second = await b.context.newPage();
+  await second.goto(home); await second.locator("#app").waitFor();
+  const last = await kept();
+  await page.evaluate((s) => localStorage.setItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)), JSON.stringify({ ...s, expires_at: Math.floor(Date.now() / 1000) - 60 })), last);
+  b.leaving = true;
+  await Promise.all([page, second].map(async (p) => { await p.reload(); await p.locator("#app").waitFor(); await until(async () => (await p.locator("#channel-title").innerText()).startsWith("#")); }));
+  b.leaving = false;
+  const both = await kept();
+  check("update: two tabs that renew it at once both stay signed in", both.refresh_token !== last.refresh_token && of(both) === of(was) && await mine(uid) && await second.locator("#login").isHidden(), [both.refresh_token !== last.refresh_token, of(both) === of(was)]);
+  await second.close();
+  // Signing out ends it on the server too, also over a slow line.
+  await b.context.route(`${stack}/auth/v1/logout*`, async (route) => { await new Promise((ok) => setTimeout(ok, 400)); await route.continue().catch(() => {}); });
+  b.leaving = b.signingOut = true;
+  await press($("#me")); await press($("#signout")); await $("#login-form").waitFor();
+  check("update: signed out here, the sign-in is over on the server", await until(() => sql(`select count(*) from auth.sessions where user_id = '${uid}'`) === "0", 3000));
+  check("update: and nothing of it is kept", !await kept());
+}
 
 // ---- a reviewer: an account with a password, an agent that asks for access, and Auth's own answers ----
 async function password(b) {
@@ -1170,6 +1441,8 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
 if (!only || only === "password") await part("password", { width: 1280, height: 800 }, password);
 if (!only || only === "rename") await part("rename", { width: 1280, height: 800 }, rename);
 if (!only || only === "devices") await part("devices", { width: 1280, height: 800 }, devices);
+if (engine === "chromium" && (!only || only === "passkeys")) await part("passkeys", { width: 1280, height: 800 }, passkeys);
+if (!only || only === "update") await part("update", { width: 1280, height: 800 }, update);
 for (const [width, height] of [[360, 740], [390, 844]]) {
   if (only && (only !== "phone" || width !== 390)) continue;
   await part(`phone ${width}`, { width, height, touch: true, noTick: true }, phone);
