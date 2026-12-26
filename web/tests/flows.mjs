@@ -225,6 +225,7 @@ async function nextMail(email, said = () => "") {
   if (link.split(/[?#]/)[0] !== home) throw new Error(`the link goes to ${link.split(/[?#]/)[0]}, not ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
   return { ID: mail.ID, Subject: mail.Subject, HTML, link, code };
 }
+const inChannel = (url, page = home) => url.startsWith(`${page}#c=`) && /^[0-9a-f-]{36}$/.test(url.slice(page.length + 3)); // signed in, the address is that of the open channel
 async function signedIn({ $ }) {
   await $("#app").waitFor();
   await until(async () => (await $("#channel-title").innerText()).startsWith("#"), 15000);
@@ -303,7 +304,7 @@ const mail = (locale) => async (b) => {
   await fetch(first.link); // a mail program that opens links to check them
   await enter(b, first.code);
   await signedIn(b);
-  check(`mail ${locale}: the right code signs a new person in, also after a wrong one and after the link was checked`, page.url() === home, page.url().split("#")[0]);
+  check(`mail ${locale}: the right code signs a new person in, also after a wrong one and after the link was checked`, inChannel(page.url()), page.url().split("#")[0]);
   // The code was used: the button says that it is over.
   await leave();
   await page.goto(first.link);
@@ -357,11 +358,11 @@ const mail = (locale) => async (b) => {
   const direct = (m) => `${stack}/auth/v1/verify?token=${m.link.split("token_hash=")[1]}&type=magiclink&redirect_to=${encodeURIComponent(home)}`;
   await enter(b, direct(await askMail(b, email)));
   await signedIn(b);
-  check(`mail ${locale}: a mail without a code: its link, pasted where the code goes, signs in`, page.url() === home);
+  check(`mail ${locale}: a mail without a code: its link, pasted where the code goes, signs in`, inChannel(page.url()));
   await leave();
   await page.goto(direct(await askMail(b, email)));
   await signedIn(b);
-  check(`mail ${locale}: and opened, too`, page.url() === home, page.url().split("#")[0]);
+  check(`mail ${locale}: and opened, too`, inChannel(page.url()), page.url().split("#")[0]);
   await reader.close();
 };
 

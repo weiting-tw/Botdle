@@ -3530,7 +3530,7 @@ async function loadWorkspace(had = {}) {
   // One that was archived meanwhile stays open, to read.
   const before = S.channelId, gone = before && !channelById();
   if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
-  if (!before || gone) S.channelId = homeChannel()?.id ?? null;
+  if (!before || gone) { S.channelId = homeChannel()?.id ?? null; setAddress(S.channelId); }
   if (gone) {
     openChannel.turn = (openChannel.turn ?? 0) + 1; // one that is still being opened doesn't count anymore
     takeChannel(); renderMessages.first = true;
@@ -4034,6 +4034,7 @@ async function openChannel(id, at = null) {
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
   if (other) { keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id;
+  setAddress(id);
   S.at = at;
   if (!at) unmark(); // not on the way to a message (anymore)
   if (other) takeChannel();
@@ -5126,8 +5127,8 @@ async function pickWorkspace(id) {
   mine.sort((a, b) => (b.role === "owner") - (a.role === "owner") || new Date(a.workspace.created_at) - new Date(b.workspace.created_at));
   return unpack(mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace, manages); // someone new gets one there
 }
-// Opens the page again in this workspace (null: the usual one), with something to say there.
-function openAgain(id, said) {
+// Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one).
+function openAgain(id, said, channel = null) {
   keepDraft();
   const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
   try {
@@ -5136,6 +5137,7 @@ function openAgain(id, said) {
   } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
   if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+  setAddress(channel); // the one that is open now is of the workspace they leave
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   $("app").hidden = true; showLoading(t("load.channels"));
   location.reload();
@@ -5150,7 +5152,7 @@ function takeAlong() {
   if (said) toast(said, 8000);
 }
 let going = 0;
-async function goToWorkspace(id, said) {
+async function goToWorkspace(id, said, channel) {
   const run = ++going;
   if (S.outbox.some((o) => o.state === "sending")) {
     toast(t("ws.sending"), 8000);
@@ -5158,7 +5160,7 @@ async function goToWorkspace(id, said) {
     if (run !== going || !S.session) return; // they chose another one meanwhile
   }
   const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length);
-  if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said);
+  if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said, channel);
 }
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
@@ -5405,6 +5407,70 @@ async function answerInvite() {
 }
 
 // ---------------------------------------------------------------------------
+// the address of a channel
+// ---------------------------------------------------------------------------
+// <page>#c=<the channel's id> opens it, and the address follows the open one. What someone may
+// not read, the database doesn't give: they stay where they are. Signed out, the link waits on this
+// device for an hour, because the button in the sign-in mail opens another tab, and works once.
+const LINK = "botdle.link";
+let linked = null, linking = 0; // the one to open, as { id, until }; the latest that was looked for
+function linkIn(hash) {
+  const id = new URLSearchParams(hash.slice(1)).get("c");
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
+}
+// In place, with the state as it is: Back does what it did, and the open file keeps its step.
+function setAddress(id) {
+  const hash = id && linkIn(`#c=${id}`) ? `#c=${id}` : "";
+  if (hash ? location.hash !== hash : linkIn(location.hash)) history.replaceState(history.state, "", location.pathname + location.search + hash);
+}
+function takeLink() {
+  const id = linkIn(location.hash);
+  if (id) linked = { id, until: Date.now() + 3600000 };
+  return !!id;
+}
+function keptLink() {
+  try { const was = JSON.parse(localStorage.getItem(LINK)); return was?.until > Date.now() && linkIn(`#c=${was.id}`) ? was : null; } catch { return null; } // storage may be blocked
+}
+function dropKeptLink() { try { localStorage.removeItem(LINK); } catch { /* storage may be blocked */ } }
+// Nobody is signed in: out of the address, unless it can't be kept anywhere else.
+function keepLink() {
+  if (!linked) return;
+  try { localStorage.setItem(LINK, JSON.stringify(linked)); setAddress(null); } catch { /* storage may be blocked */ }
+}
+// Someone signed in. Back in the address until the channel is open, in case the page is loaded again before that.
+function useLink() {
+  if (!(linked?.until > Date.now())) linked = keptLink();
+  dropKeptLink();
+  if (linked) setAddress(linked.id);
+}
+const findChannel = async (id) => must(await sb.from("channels").select("id,workspace_id").eq("id", id))[0];
+// With the page open. Whatever they open themselves meanwhile counts more.
+async function openLink() {
+  const { id } = linked, run = ++linking, turn = openChannel.turn;
+  linked = null;
+  if (id === S.channelId) return;
+  try {
+    const there = channelById(id) ?? await findChannel(id);
+    if (run !== linking || turn !== openChannel.turn || !S.session) return;
+    setAddress(S.channelId); // until the other one is open
+    if (there && !channelById(id)) {
+      if (there.workspace_id !== S.workspace.id) { await goToWorkspace(there.workspace_id, undefined, id); return; }
+      await loadWorkspace(); // made, or opened to them, a moment ago
+      if (run !== linking || turn !== openChannel.turn || !S.session) return;
+    }
+    if (!channelById(id)) { toast(t("link.missing"), 6000); return; }
+    for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
+    closeMenu();
+    await openChannel(id);
+  } catch (e) {
+    if (!S.session) return;
+    console.error(e);
+    if (run === linking) setAddress(S.channelId);
+    toast(t("load.failed", { why: friendly(e) }));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 const outline = [...$("loading").children], loadingText = $("loading-text"); // as in index.html
@@ -5481,7 +5547,7 @@ function clearTyped() { for (const n of document.querySelectorAll("input:not([ty
 async function signedIn(session) {
   S.session = session;
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
-  resume();
+  resume(); useLink();
   showHome(false);
   setMailed(null); clearTimeout(waiting);
   if (mailLink) alreadyIn();
@@ -5492,17 +5558,27 @@ async function signedIn(session) {
   try {
     const id = await answerInvite();
     takeAlong(); // first: there may be no workspace to say it in
-    const { workspace, had } = await pickWorkspace(id);
+    if (id) { linked = null; setAddress(null); } // the invite they just answered counts more than a link
+    let { workspace, had } = await pickWorkspace(id);
+    const link = linked;
+    if (link) {
+      const here = had.channels?.some((c) => c.id === link.id), there = here ? workspace.id : (await findChannel(link.id))?.workspace_id;
+      if (there && there !== workspace.id) ({ workspace, had } = await pickWorkspace(there));
+      if (there) S.channelId = link.id; // instead of the one resume() put there; what was typed in that one waits in it
+    }
     S.workspace = workspace;
     showLoading(words());
     $("ws-name").textContent = S.workspace.name;
     S.people = [];
     await loadWorkspace(had);
+    if (linked === link) linked = null;
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
     S.secretReady = loadSecret(session);
+    if (link && S.channelId !== link.id) toast(t("link.missing"), 6000);
     await openChannel(S.channelId);
+    if (linked) openLink(); // another one came while this was loading
   } catch (e) {
     if (/^invite_required/.test(e.message)) { askInvite(); return; }
     showInstead(el("p", {}, t("load.failed", { why: friendly(e) })),
@@ -5563,6 +5639,7 @@ function signedOut() {
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !$("login-msg").textContent) saySent();
   showLogin();
+  keepLink();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
   offerLeftKeys();
@@ -5585,6 +5662,7 @@ function lastUser(id) {
 function startOver() {
   if (S.session) {
     if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+    linked = null; dropKeptLink(); setAddress(null); // the channel they had open is not for the next person
     signedOut();
     location.reload();
     return true;
@@ -5624,18 +5702,24 @@ function takeMailLink() {
   history.replaceState(history.state, "", location.pathname + location.search);
   return true;
 }
+if (!takeLink()) linked = keptLink(); // before the others: they clear the address
 takeMailLink();
 
 takeInvite();
 // Opened in a tab that has the page already: only the part after # changes then.
 window.addEventListener("hashchange", () => {
   if (takeMailLink()) {
-    if (S.session) alreadyIn(); else { say($("login-msg"), () => ""); showLogin(); }
+    if (S.session) { alreadyIn(); if (S.workspace) setAddress(S.channelId); } else { say($("login-msg"), () => ""); showLogin(); }
     return;
   }
-  if (!takeInvite()) return;
+  if (!takeInvite()) {
+    if (!takeLink()) return;
+    if (!S.session) keepLink();
+    else if (!$("app").hidden) openLink(); // still loading, signedIn() does
+    return;
+  }
   if (!S.session) $("login-invited").hidden = false;
-  else if (S.workspace) goToWorkspace(S.workspace.id); // the page asks when it opens again
+  else if (S.workspace) { setAddress(S.channelId); goToWorkspace(S.workspace.id); } // the page asks when it opens again
   else location.reload();
 });
 
@@ -5800,6 +5884,9 @@ if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a fi
 window.addEventListener("popstate", () => {
   const ours = stepLeaving;
   stepLeaving = false;
+  // The step before was made when the file was opened. If another channel closed it, that is the open one now, and
+  // hashchange, which comes next, must not find the old one.
+  if (ours && S.session) setAddress(S.channelId);
   if (!$("viewer").open || history.state?.viewer) return;
   if (ours) addViewerStep(); // opened again while the old step was going
   else shutViewer(); // beside the conversation too: back puts the file away and stays in the channel
