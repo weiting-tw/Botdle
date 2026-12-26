@@ -68,7 +68,8 @@ const withKey = (work, renew) => work().catch(async (e) => { if (code(e) !== "pu
 
 // ---- for the person who is signed in ----
 // state: the answer of push_state(). around(): { channel, token, guide } of now. go(channel): opens it.
-export async function openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings, around, go, changed }) {
+// has(channel): it is in the workspace that is open here.
+export async function openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings, around, go, has, changed }) {
   let on = kept() === user && can() && Notification.permission === "granted", busy = null, trouble = null, alive = true, asked = Date.now();
   const muted = new Set(state.muted ?? []), ends = new AbortController(), { signal } = ends;
   const listen = (to, names, f, more) => { for (const name of names) to.addEventListener(name, f, { signal, passive: true, ...more }); };
@@ -256,7 +257,9 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
 
   // A notification was pressed and this page is the one to show it: sw.js wants to hear that it does.
   if (can()) listen(navigator.serviceWorker, ["message"], (e) => {
-    if (e.data?.botdle !== "open" || typeof e.data.channel !== "string") return;
+    if (typeof e.data?.channel !== "string") return;
+    if (e.data.botdle === "has") return void e.ports[0]?.postMessage(!!has?.(e.data.channel)); // it asks every tab, to leave the others where they are
+    if (e.data.botdle !== "open") return;
     e.ports[0]?.postMessage(true);
     go(e.data.channel);
   });

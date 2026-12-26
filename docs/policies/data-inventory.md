@@ -145,7 +145,7 @@
 | 工作區邀請 token | localStorage | 最多 1 小時，回應後刪除 | `web/app.js:5349-5367` |
 | 還沒登入時打開的頻道連結：頻道編號、期限，可能有帳號編號 | localStorage（`botdle.link`） | 1 小時後失效，下次登入時刪除 | `web/app.js` 的 `keepLink`、`useLink` |
 | AI 助理登入的請求編號 | localStorage | 登入後讀回就刪 | `web/oauth/consent/consent.js:70`；`web/app.js:5512-5513` |
-| 還沒送出的草稿、連線碼、配對碼、使用者編號 | sessionStorage | 讀回、登出或關閉分頁時刪除 | `web/app.js:5130-5151`、`:4631-4665`、`:5456-5479`、`:5575-5597`、`:5606` |
+| 還沒送出的草稿、送到一半的訊息、這個分頁的工作區、連線碼、配對碼、使用者編號 | sessionStorage | 草稿和訊息下次打開時讀回就刪；其餘到讀回、登出或關閉分頁時刪除 | `web/app.js` 的 `leaveTexts`、`takeAlong`、`rememberWorkspace`、`restoreConnect` |
 | 這台裝置有沒有開通知：開啟的人的帳號編號；有沒有回答過開啟通知的提示 | localStorage（`botdle.push`、`botdle.push.asked`） | 編號到關掉通知或登出；提示的到使用者清除 | `web/push.js:16-22`、`:265-266` |
 | bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5554` |
 | 🔒 個人私鑰、頻道鑰匙 | IndexedDB（`botdle-e2e`）。私鑰設成不能匯出 | 到使用者按登出。**登入過期時不會自動刪**，登入頁有刪除按鈕 | `web/e2e/store.js:1-9`、`:105-131`；`web/secret.js:144-151`、`:13-24`；`web/app.js:5537-5547` |
