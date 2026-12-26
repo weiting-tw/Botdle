@@ -24,11 +24,11 @@ tests/e2e/run.sh Rules                      # 只跑一部分
 
 - `kit.py`：測試自己照文件做的一份工具，用來做出偽造或寫壞的名單、訊息、備份。不使用受測的模組。
 - `worker.mjs`（指令在 `ops.mjs`）、`worker.py`：一個程序代表一個人或一個 bot，每行一個 JSON 指令。
-- `vectors.json`：由 `make_vectors.py` 產生，只有格式改了才需要重做：`tests/e2e/.venv/bin/python tests/e2e/make_vectors.py`。裡面沒有私鑰，測試私鑰是一段標明用途的文字的 SHA-256。
+- `vectors.json`：由 `make_vectors.py` 產生，只有格式改了才需要重做：`tests/e2e/.venv/bin/python tests/e2e/make_vectors.py`。裡面沒有私鑰，測試私鑰是一段標明用途的文字的 SHA-256。救援碼和 PRF 結果也是只給測試用的固定值。
 
 ## 和資料庫一起跑
 
-`tests/e2e/.venv/bin/python tests/e2e/database.py`：網頁的模組和連線程式的模組，用真的金鑰透過資料庫建立 🔒 頻道、收發、補舊金鑰、換期。需要套用過所有 migration 的測試資料庫（`supabase db start`，或用 `PSQL` 指定）。CI 的 `database` 會跑。
+`tests/e2e/.venv/bin/python tests/e2e/database.py`：網頁的模組和連線程式的模組，用真的金鑰透過資料庫存取救援備份和 passkey 備份、建立 🔒 頻道、收發、補舊金鑰、換期。需要套用過所有 migration 的測試資料庫（`supabase db start`，或用 `PSQL` 指定）。CI 的 `database` 會跑。
 
 ## 另外手動跑的
 

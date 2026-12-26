@@ -83,7 +83,7 @@
 | B14 | 登出的裝置，下一次讀寫資料庫就被拒絕（401 `signed_out`）。已經連著的即時更新，從下一則異動起什麼都收不到；新的檔案連結、上傳和圖示下載也馬上被拒絕。沒登入的請求、service role、還登入著的裝置和 AI 助理不受影響。檢查本身出錯時放行，並在 log 留警告，不會把所有人鎖在外面 | `private.sign_in_ended`、`check_sign_in`（PostgREST 每個請求先問）、policy `sign_in_not_ended`（即時更新的每張表和 `storage.objects`）（`M/20261226150000_sign_out_now.sql`） | `T/sign_out_now.sql`；`T/http_sign_out_now.py` |
 | B15 | 加 passkey 前要先確認是本人：10 分鐘內用信登入過（連結或驗證碼）。用密碼、passkey 或 AI 助理登入不算，更新 token 也不算。檢查本身出錯時不能加，但登入、寄信、更新 token、登出和 passkey 的其他用法不受影響 | trigger `confirm_first`（`auth.webauthn_credentials`，只有 INSERT）、`private.confirmed_lately`（`M/20261226200000_confirm_first_passkey.sql`） | `T/confirm_first.sql`；`T/http_confirm_first.py` |
 | B16 | 網頁加 passkey 前先問資料庫要不要確認，答案和 B15 的規則相同。只有登入中的本人問得到自己的，AI 助理和已經登出的裝置問不到。確認用的登入只放在記憶體，加好就結束 | `must_confirm`（`M/20261226220000_must_confirm.sql`）、`confirmMe`（`web/passkeys.js`） | `T/must_confirm.sql`；`W/passkeys.test.mjs`「its sign-in is kept nowhere」「and has ended, that one alone」 |
-| B17 | passkey 只給已經有帳號的人，不能用來註冊，也不會打開 🔒 鑰匙。刪除帳號時一起刪掉 | `web/passkeys.js`；Supabase Auth 的 `auth.webauthn_credentials` 跟著帳號刪除 | `T/http_account_deletion.py`「and with the account its passkey」 |
+| B17 | passkey 只給已經有帳號的人，不能用來註冊。新增和登入都要指紋、臉或 PIN。刪除帳號時一起刪掉。**本人用救援碼設定過的 passkey 也能打開 🔒 鑰匙**，規則見 E28 | `web/passkeys.js`、`web/e2e/prf.js`；Supabase Auth 的 `auth.webauthn_credentials` 跟著帳號刪除 | `T/http_account_deletion.py`「and with the account its passkey」；`W/prf.test.mjs`「with a finger, a face or a PIN」 |
 | B18 | 用密碼登入只開放給清單上的帳號，其他人用信或 passkey。更新登入時也會檢查。被擋時的訊息是 `Invalid login credentials`。檢查本身出錯時照常發登入憑證，不會把人鎖在外面。hook 打開後才生效 | `public.password_sign_in`、`private.password_sign_in_allowed`（`M/20261227010000_password_sign_in.sql`） | `T/password_sign_in.sql`；`T/http_password_sign_in.py` |
 
 ### 人的決定、bot 的上限
@@ -135,6 +135,7 @@
 | E25 | 推播只送到已知的推播服務（Google、Mozilla、Microsoft、Apple），只用 https，不跟轉址 | `push_known_service`（同上）；`pushUrl`（`F/api/push.ts`） | `T/push.sql`「only a known push service」；`F/api/push_test.ts`「only the known push services」 |
 | E26 | 沒執行 `private.push_start()` 就不排入、不送出；執行後開放給所有人。`open_to_all` 改成 `false`，就只剩 `private.push_people` 裡的帳號 | `push_offered`（同上）；`M/20261226170000_push_for_all.sql` | `T/push.sql`「off: nothing is queued」「on for everyone by default」 |
 | E27 | 訊息只能提到讀得到那個頻道的人。`mentioned_people` 只存編號和位置，不存名字，由資料庫寫，用戶端不能寫；🔒 頻道不找提到了誰。換上的人名不會叫醒同名的 bot | `messages_people`、`messages_resolve_mentions`（`M/20261227030000_mention_people.sql`） | `T/http_mention_people.py`「and what called nobody」「mentioned_people can't be sent: 403」 |
+| E28 | 用 passkey 打開 🔒：PRF 的結果不離開裝置，請求、錯誤、紀錄、網址和儲存空間都不能有。伺服器只存它鎖住的備份。沒有救援碼就設定不了，設定的畫面要寫明「能用這支 passkey 的人，也讀得到 🔒 頻道」。打開後的檢查和救援碼相同。刪掉 passkey 或換一組個人鑰匙，備份就刪掉；原本的備份不會自動換掉 | `web/e2e/prf.js`、`web/e2e/vault.js`；`e2e_add_passkey_backup`（`M/20261227050000_e2e_passkeys.sql`） | `W/prf.test.mjs`；`W/e2e-passkey.test.mjs`「without the recovery code」「it is as after the recovery code」；`T/http_e2e_passkeys.py`「and its copies go」；`W/flows.mjs`「what they gave is in no request」 |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 
@@ -146,6 +147,7 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 |---|---|
 | 走 MCP 的 bot 不能進端對端頻道，留在伺服器讀得到內容的一般頻道 | [e2e-encryption.md 第 13 節](e2e-encryption.md#13-已決定2026-12-24weiting)第 1 點 |
 | 人可以把端對端頻道的訊息分享到一般頻道，送出去的那份伺服器讀得到。每次都要人看過預覽，並留下紀錄 | 同上，第 6 點和[第 15 節](e2e-encryption.md#15-分享給一般頻道的-bot) |
+| 能用某支 passkey 的人，若本人設定過，也讀得到他的 🔒 頻道。passkey 會跟著 Apple、Google 或密碼管理程式的帳號同步。設定的畫面會寫明 | 同上，第 8 點 |
 | 新加入的人看得到以前的訊息（端對端頻道的 bot 看不到） | 同上，第 2 點 |
 | 舊訊息不搬進端對端頻道，伺服器看過的就是看過了 | 同上，第 3 點 |
 | bot 請人核准時，核准的人要自己看清楚是誰、要做什麼。系統不代替人判斷該不該核准 | 擁有者 2026-12-25 決定，記在這裡 |

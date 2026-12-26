@@ -36,6 +36,7 @@ framed(label, p1, p2, …) = ASCII(label) ‖ 0x00 ‖ len(p1) ‖ p1 ‖ len(p2
 | `botdle-e2e/v1/history-sig`、`…/history-wrap` | 補發舊金鑰的簽名、鎖 |
 | `botdle-e2e/v1/message-sig`、`…/message-aad` | 訊息的簽名、AES-GCM 的 aad |
 | `botdle-e2e/v1/recovery` | 救援碼導出金鑰 |
+| `botdle-e2e/v1/passkey` | passkey 的 PRF 結果導出金鑰（2.6） |
 | `botdle-e2e/v1/state-sig`、`…/state-seal` | 個人狀態備份的簽名、鎖 |
 | `botdle-e2e/v1/channel-code` | 頻道碼的檢查碼 |
 
@@ -73,6 +74,7 @@ framed(label, p1, p2, …) = ASCII(label) ‖ 0x00 ‖ len(p1) ‖ p1 ‖ len(p2
 | `task.goal`／`task.done_when` | 500／1,000 個字元 |
 | `mentions` | 100 筆，不重複 |
 | 狀態備份 `sealed`（解碼後） | 1,048,576 byte |
+| passkey 備份的 `passkey`（解碼後） | 1,023 byte |
 | 期數 `epoch` | 1 到 2,147,483,647 |
 
 名單人數、`mentions`、`epoch` 超過也是 `too_large`；`mentions` 重複、`epoch` 是 0 或負數是 `malformed`。頻道碼裡的 `epoch` 超出範圍是 `bad_channel_code`。
@@ -147,6 +149,31 @@ s = 自己的 sig 簽 framed("…/state-sig", user, sealed 的 byte)
 前後的 ASCII 空白可以忽略。`bdc` 加其他數字開頭 → `unsupported_version`；其他不符 → `bad_channel_code`。檢查碼只防抄漏，不防偽造。
 
 頻道停用或自己已被移除時，不能再產生頻道碼（`forked`、`removed`）。
+
+### 2.6 passkey 備份
+
+和 2.3 節一樣的內容，改用 passkey 導出的金鑰鎖住。有了它，新裝置不用輸入救援碼。只有人有，bot 沒有。
+
+瀏覽器用 WebAuthn 的 PRF 擴充功能向 passkey 要一個 32 byte 的值。輸入固定是下面這串 ASCII，每個人都一樣，瀏覽器會先加上自己的前綴再雜湊：
+
+```text
+prf.eval.first = "botdle-e2e/v1/passkey-prf"
+key  = HKDF-SHA256(ikm = PRF 結果 32 byte, salt, info = framed("…/passkey", user, SHA-256(passkey 的 byte)), 32)
+備份 = {"v":1,"user","passkey","salt","n","ct"}
+ct   = AES-256-GCM(key, n, 內容)
+內容 = 2.3 節的內容，寫法和檢查完全相同
+```
+
+- `passkey` 是那支 passkey 的 credential id，base64url，解碼後 1 到 1,023 byte。導出金鑰用它的 SHA-256，因為有些引擎的 `info` 最多 1,024 byte。備份裡存的仍是原本的 id。空的 → `malformed`，超過 → `too_large`。
+- `salt` 16 byte、`n` 12 byte，每份備份都用新的。
+- PRF 結果不是剛好 32 byte → `malformed`。網頁在 `web/e2e/prf.js` 檢查長度，馬上匯入成不能匯出的 `CryptoKey`，再把原本的 byte 清成 0；`e2e.js` 只收這種金鑰，不收 byte。
+- 版本、欄位和各欄的檢查、打開後的檢查、建立前的檢查，都和救援備份相同。解不開，或者 `user`、`passkey` 不是呼叫者預期的 → `recovery_failed`。
+- 救援備份不能當成 passkey 備份打開，反過來也不行：欄位不同，導出金鑰的 label 也不同。
+- **PRF 結果不能離開裝置**，也不能出現在錯誤、紀錄、網址或儲存空間。
+- 同一支 passkey 在兩台裝置可能給出不同的值，所以一支可以有好幾份備份（第 5 節）。打開時逐份試，全部是 `recovery_failed` 就改用救援碼。
+- 換過鑰匙後，舊的 passkey 備份不再使用。全新的裝置以救援碼為準。
+
+打開只代表拿回當初鎖進去的金鑰。它們是不是這個帳號現在用的，由呼叫的程式拿公鑰和伺服器的比對，和用救援碼時一樣。
 
 ## 3. 名單（grant）
 
@@ -342,6 +369,7 @@ s  = 寄件者的 sig 簽 framed("…/message-sig", 標頭 byte, n, ct)
 - 名單：每個頻道每一期只收一份（唯一鍵 `channel, epoch`），`epoch` 是目前加一，`prev` 相符，`issuer` 是登入的人而且在上一期可以管理，`wraps` 的 ref 和名單相同。名單和成員異動在同一個交易。
 - `h`、`s`、`w` 原樣保存，不重新編碼。用 `jsonb` 存標頭會改變位元組，**`h` 只能存成文字**。
 - 救援備份只能新增，只有本人讀得到。
+- passkey 備份：只有本人讀得到，只能透過函式新增。檢查格式、`user` 是登入的人、`passkey` 是他自己的、個人金鑰是目前這一組。每支 passkey 在同一組個人金鑰下最多 5 份；滿了要指名換掉最舊的那份，否則拒絕。刪掉 passkey、刪掉帳號或換一組個人金鑰，備份就跟著刪掉。伺服器分不出一份備份打不打得開。
 - 錯誤訊息和日誌不要帶信封。
 
 ## 6. 裝置要存的東西
@@ -349,6 +377,8 @@ s  = 寄件者的 sig 簽 framed("…/message-sig", 標頭 byte, n, ct)
 每個頻道要存：頻道碼、接受過的每一期（`h` 和自己的鎖）、最新一期、待送的名單、停用和移除的狀態、bot 處理過的訊息（寄件者的 ref、id、時間）。兩個模組都提供 `save()` 和 `load()`；`load()` 會重新檢查鏈、鎖和 `key_id`，壞掉就報錯，不會默默從頭開始。
 
 網頁另外有 `web/e2e/store.js`，把身分和這些存檔放進 IndexedDB。每份存檔有修訂編號，另一個分頁已經存過、或已經登出時，`saveChannel()` 丟出 `StaleError`：重新載入再做一次，剛才做出來的名單不要送出。`seal()` 不會存檔，所以**送出每則訊息之前**要先用 `isCurrent()` 確認沒有落後，否則會用換掉的舊金鑰發言。bot 電腦上怎麼存由連線程式決定。
+
+passkey 的 PRF 結果和它的金鑰都不存。每次打開都要再按一次 passkey。
 
 **登出**用 `signOut()`：帶入每個頻道的修訂編號，不是最新就丟出 `StaleError`，要重新載入再登出，以免留下過時的紀錄。已經登出的人再登出一次，原本的紀錄不變。紀錄裡有、但這次還沒加回本機的頻道，會原樣留下；`state` 是呼叫者做的，所以也要把那些頻道原本的期數、雜湊和核對紀錄帶進新的一份。它在同一個交易裡刪掉私鑰和頻道存檔，留下 `{"channels":[{"channel","stopped"}],"state"}`。`channels` 是這個人的端對端頻道，`stopped` 代表停用或已移除；`state` 是 2.4 節的狀態備份，已鎖住並簽名。不需要網路。下次登入時：
 
