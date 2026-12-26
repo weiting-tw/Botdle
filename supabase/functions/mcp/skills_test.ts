@@ -197,10 +197,10 @@ Deno.test("botdle-safety: only the owner can loosen the asking, and not through 
 Deno.test("who wrote something: bots are told to go by sender, and to give the event_id when they ask a person first", async () => {
   const { text } = (await tool(LEGACY, "get_skill", { name: "botdle-safety" })).structuredContent;
   equal([/`from` is only for showing/.test(text), /`sender` says who/.test(text), /`you` true has the `user_id` of yours/.test(text),
-    /`request_approval` with the `event_id`/.test(text), /nobody approves what they asked for/.test(text)], [true, true, true, true, true], "botdle-safety");
+    /`request_approval` with the `event_id`/.test(text), /somebody else than who asked/.test(text)], [true, true, true, true, true], "botdle-safety");
   const { tools } = await ok(LEGACY, "tools/list"), of = (name: string) => tools.find((t: any) => t.name === name);
   equal([/`sender\.role`/.test(of("get_new_messages").description), /in `sender`/.test(of("read_channel").description), /👀/.test(of("mark_read").description),
-    /tells Botdle who asked/.test(of("request_approval").inputSchema.properties.event_id.description), /Who asked for the action does not qualify/.test(of("request_approval").inputSchema.properties.approver_ids.description)],
+    /tells Botdle who asked/.test(of("request_approval").inputSchema.properties.event_id.description), /Who asked for the action cannot be named/.test(of("request_approval").inputSchema.properties.approver_ids.description)],
     [true, true, true, true, true], "tools");
 });
 
