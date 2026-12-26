@@ -1,7 +1,7 @@
 # Third-party files
 
 The page loads no code from other sites. What it needs from others is kept here,
-byte-for-byte as published on npm. The versions are fixed on purpose: nothing
+byte-for-byte as published on npm, but for four fonts of PDF.js (below). The versions are fixed on purpose: nothing
 changes until someone changes these files. `SHA256SUMS` lists every file and
 `node web/tests/vendor.test.mjs` checks them.
 
@@ -31,12 +31,12 @@ Those packages have the work of others in them, some of it built into a file:
 | @supabase/realtime-js | 2.11.2 | @supabase/supabase-js@2.49.4 | `supabase.js` | https://registry.npmjs.org/@supabase/realtime-js/-/realtime-js-2.11.2.tgz | `sha512-u/XeuL2Y0QEhXSoIPZZwR6wMXgB+RQbJzG9VErA3VghVt7uRfSVsjeqd7m5GhX3JR6dM/WRmLbVR8URpDWG4+w==` | MIT | `LICENSES-bundled.txt` |  |
 | @supabase/storage-js | 2.7.1 | @supabase/supabase-js@2.49.4 | `supabase.js` | https://registry.npmjs.org/@supabase/storage-js/-/storage-js-2.7.1.tgz | `sha512-asYHcyDR1fKqrMpytAS1zjyEfvxuOIp1CIXX7ji4lHHcJKqyk+sLl/Vxgm4sN6u8zvuUtae9e4kDxQP2qrwWBA==` | MIT AND Apache-2.0 | `LICENSES-bundled.txt` | Its package.json says MIT, and the license file in the package is Apache-2.0. |
 | core-js | 3.47.0 | pdfjs-dist@5.4.530 | `legacy/build/pdf.min.mjs`, `legacy/build/pdf.worker.min.mjs` | https://registry.npmjs.org/core-js/-/core-js-3.47.0.tgz | `sha512-c3Q2VVkGAUyupsjRnaNX6u8Dq2vAdzm9iuPj5FW0fRxzlxgq9Q39MDq10IvmQSpLgHQNyQzQmOo6bgGHmH3NNg==` | MIT | `licenses.json` | Only the parts that PDF.js needs in older browsers. |
-| Foxit fonts | 5.4.530 | pdfjs-dist@5.4.530 | `standard_fonts/Foxit*.pfb` | https://github.com/mozilla/pdf.js/tree/v5.4.530/external/standard_fonts |  | BSD-3-Clause | `standard_fonts/LICENSE_FOXIT` | Taken from PDFium. The fonts have no version of their own, so this is the version of PDF.js. |
-| Liberation fonts | 1.07.4 | pdfjs-dist@5.4.530 | `standard_fonts/Liberation*.ttf` | https://github.com/mozilla/pdf.js/tree/v5.4.530/external/standard_fonts |  | OFL-1.1 | `standard_fonts/LICENSE_LIBERATION` | The license is the one PDF.js ships with them. The font files themselves name the older Liberation Fonts license: https://fedoraproject.org/wiki/Licensing/LiberationFontLicense |
+| Foxit fonts | 5.4.530 | pdfjs-dist@5.4.530 | `standard_fonts/Foxit*.pfb` | https://github.com/mozilla/pdf.js/tree/v5.4.530/external/standard_fonts |  | BSD-3-Clause | `standard_fonts/LICENSE_FOXIT` | Taken from PDFium. All the font files say version 001.001, so this is the version of PDF.js. |
+| Liberation fonts | 2.1.5 | pdfjs-dist@5.4.530 | `standard_fonts/Liberation*.ttf` | https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz | `7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0` | OFL-1.1 | `standard_fonts/LICENSE_LIBERATION` | Not the files PDF.js ships: those are version 1.07.4, which has another license. These are from the release of the Liberation fonts. |
 | OpenJPEG | 2.5.4 | pdfjs-dist@5.4.530 | `wasm/openjpeg.wasm`, `wasm/openjpeg_nowasm_fallback.js` | https://github.com/uclouvain/openjpeg/tree/v2.5.4 |  | BSD-2-Clause | `wasm/LICENSE_OPENJPEG` | The version PDF.js names for this build. |
 | pdf.js.openjpeg | 5.4.530 | pdfjs-dist@5.4.530 | `wasm/openjpeg.wasm`, `wasm/openjpeg_nowasm_fallback.js` | https://github.com/mozilla/pdf.js/tree/v5.4.530/external/openjpeg |  | BSD-2-Clause | `wasm/LICENSE_PDFJS_OPENJPEG` | Mozilla's build of OpenJPEG. It has no version of its own, so this is the version of PDF.js. |
 | qcms | 0.3.0 | pdfjs-dist@5.4.530 | `wasm/qcms_bg.wasm` | https://static.crates.io/crates/qcms/qcms-0.3.0.crate | `edecfcd5d755a5e5d98e24cf43113e7cdaec5a070edd0f6b250c03a573da30fa` | MIT | `wasm/LICENSE_QCMS` |  |
-| pdf.js.qcms | 5.4.530 | pdfjs-dist@5.4.530 | `wasm/qcms_bg.wasm` | https://github.com/mozilla/pdf.js/tree/v5.4.530/external/qcms |  | BSD-2-Clause | `wasm/LICENSE_PDFJS_QCMS` | Mozilla's build of qcms. It has no version of its own, so this is the version of PDF.js. |
+| pdf.js.qcms | 5.4.530 | pdfjs-dist@5.4.530 | `wasm/qcms_bg.wasm` | https://github.com/mozilla/pdf.js/tree/v5.4.530/external/qcms |  | BSD-2-Clause | `wasm/LICENSE_PDFJS_QCMS` | Mozilla's build of qcms. It has no version of its own, so this is the version of PDF.js. The license is the one of the file PDF.js ships with it; the README of PDF.js and the repository mozilla/pdf.js.qcms say MIT. |
 | once_cell | 1.21.3 | pdfjs-dist@5.4.530 | `wasm/qcms_bg.wasm` | https://static.crates.io/crates/once_cell/once_cell-1.21.3.crate | `42f5e15c9953c5e4ccceeb2e7382a716482c34515315f7b03532b8b4e8393d2d` | MIT OR Apache-2.0 | `licenses.json` |  |
 | wasm-bindgen | 0.2.100 | pdfjs-dist@5.4.530 | `wasm/qcms_bg.wasm` | https://static.crates.io/crates/wasm-bindgen/wasm-bindgen-0.2.100.crate | `1edc8929d7499fc4e8f0be2262a241556cfc54a0bea223790e71446f2aab1ef5` | MIT OR Apache-2.0 | `licenses.json` |  |
 | Adobe CMaps | 5.4.530 | pdfjs-dist@5.4.530 | `cmaps/*.bcmap` | https://github.com/mozilla/pdf.js/tree/v5.4.530/external/bcmaps |  | BSD-3-Clause | `cmaps/LICENSE` | Adobe's tables in the compact form of PDF.js. They have no version of their own, so this is the version of PDF.js. |
@@ -49,13 +49,20 @@ those, so `node scripts/components.mjs update` fetches it. Not in the table: the
 small runtime pieces that the compilers (Rust, Emscripten, TypeScript, webpack) put
 into what they make.
 
+The four `LiberationSans-*.ttf` are not the ones of PDF.js. It ships version 1.07.4,
+where the files name the older Liberation Fonts license (GPL version 2 with an
+exception), next to the text of the SIL Open Font License. So they are replaced by
+the files of the same name from the release 2.1.5 of the Liberation fonts, which
+name the SIL Open Font License 1.1 themselves. `LICENSE_LIBERATION` is the same in
+both. pdfjs-dist 6.5.438 still had 1.07.4.
+
 `dist/umd/591.supabase.js` is left out on purpose: it is loaded only where there
 is no native `WebSocket`, which no browser that runs this page lacks.
 
-## Get the same files from npm and compare
+## Get the same files again and compare
 
 Save as a script and run it with `bash` from the root of this repository. It
-needs `npm`, `tar` and `openssl`.
+needs `npm`, `curl`, `tar` and `openssl`.
 
 ```sh
 set -eu
@@ -88,10 +95,18 @@ cp $from/LICENSE $d/
 cp $from/legacy/build/pdf.min.mjs $from/legacy/build/pdf.worker.min.mjs $d/legacy/build/
 cp -R $from/cmaps $from/standard_fonts $from/wasm $from/iccs $d/
 
+# the four fonts that are not the ones of PDF.js
+curl -fsSL -o liberation.tar.gz https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+echo "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0  liberation.tar.gz" | shasum -a 256 -c -
+mkdir liberation
+tar -xzf liberation.tar.gz -C liberation --strip-components=1
+cp liberation/LiberationSans-*.ttf $d/standard_fonts/
+cp liberation/LICENSE $d/standard_fonts/LICENSE_LIBERATION
+
 diff -r -x README.md -x SHA256SUMS out "$repo/web/vendor"
 (cd out && find . -type f | sed 's|^\./||' | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256) |
   diff - "$repo/web/vendor/SHA256SUMS"
-echo "same as npm"
+echo "same as published"
 ```
 
 ## Update to another version
@@ -102,9 +117,11 @@ echo "same as npm"
    be only the ones you expect. For supabase-js, look again at which packages
    are built into `supabase.js`, and for PDF.js at the versions in the second
    table: core-js, qcms, once_cell and wasm-bindgen leave their version in the
-   files (`scripts/components.mjs` compares it), the Liberation fonts have it in
-   their name table, and for OpenJPEG and the color profile look at
+   files (`scripts/components.mjs` compares it), and for OpenJPEG and the color profile look at
    `external/` in the repository of PDF.js at that version.
+   The Liberation fonts stay the ones of their own release, unless PDF.js has
+   newer ones by then: fonts say their version and license themselves, and
+   `scripts/components.mjs` compares both with the table.
 2. Point the page at it: the one import in `web/supabase.js` or `web/e2e/e2e.js`
    (then also the path in `tests/e2e/`), or the path in `web/pdf-view.html` (then update the script hash in its CSP;
    `web/tests/render.test.mjs` prints it).
