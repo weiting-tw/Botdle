@@ -100,19 +100,46 @@ const $ = (id) => w.document.getElementById(id);
 const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const li = (id) => $("messages").querySelector(`[data-id="${id}"]`);
-const chips = (id) => [...li(id).querySelectorAll(".reaction")].map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
-const chip = (id, emoji) => [...li(id).querySelectorAll(".reaction")].find((b) => b.textContent.startsWith(emoji));
+const chips = (id) => [...li(id).querySelectorAll("[data-emoji]")].map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
+const chip = (id, emoji) => [...li(id).querySelectorAll("[data-emoji]")].find((b) => b.textContent.startsWith(emoji));
 const open = (id) => li(id).querySelector(".react-btn").click();
 const pick = async (emoji) => { [...$("emoji-pick").children].find((b) => b.textContent === emoji).click(); await wait(60); };
 const key = (k) => w.document.activeElement.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
 
 // ---- seeing them ----
-check("a bot's emoji shows on the message, with its name", chips("q1").join() === "👌@orca", chips("q1").join());
+check("a bot's emoji shows on the message, with its name", chips("q1").join() === "👀@orca,👌@orca", chips("q1").join());
 check("everyone who gave the same one is named, in one chip", chips("r1")[0] === "👍成員、@orca", chips("r1").join("|"));
 check("what is stored goes in as text, never as HTML", chips("r1")[1]?.startsWith(EVIL) && !li("r1").querySelector("img"));
 check("one from another channel isn't mixed in", !$("messages").textContent.includes("🎉"));
-check("the chain says that the bot has seen it, and opened, that it answered with an emoji", li("q1").querySelector(".chain summary").textContent === "👀@orca 看過了" && li("q1").querySelector(".chain .hint").textContent.includes("按了 👌，沒有另外回覆"), li("q1").querySelector(".chain")?.textContent);
+check("the chain says that the bot has seen it, and opened, that it answered with an emoji", li("q1").querySelector(".eyes-open").getAttribute("aria-label") === "看細節：@orca 看過了" && li("q1").querySelector(".eyes-all .hint").textContent.includes("按了 👌，沒有另外回覆"), li("q1").textContent);
 check("every message has the button, a notice has not", li("q1").querySelector(".react-btn") && li("r1").querySelector(".react-btn") && !$("messages").querySelector(".notice-line .react-btn"));
+
+const changed = async (id) => { subs.filter(([f]) => f.table === "messages").at(-1)[1]({ eventType: "UPDATE", new: { id } }); await wait(400); };
+
+// ---- one 👀, for the bots that have the message and for everyone who pressed it ----
+{
+  const all = () => li("q1").querySelectorAll(".acts .emoji").values().filter((n) => n.textContent.startsWith("👀")).toArray().length, arrow = () => li("q1").querySelector(".eyes-open"), about = () => li("q1").querySelector(".eyes-all");
+  const sent = () => writes.map(([what, row]) => row ? `${what} ${row.emoji}` : what).join(), ours = () => T.message_reactions.filter((r) => r.message_id === "q1").map((r) => `${r.emoji}${r.user_id ?? r.agent_id}`).join();
+  const before = ours();
+  arrow().click(); await wait(60);
+  check("the arrow shows how the bots are doing, and stores nothing", !writes.length && !about().hidden && chips("q1").join() === "👀@orca,👌@orca", JSON.stringify(writes));
+  arrow().click(); chip("q1", "👀").focus(); chip("q1", "👀").click(); await wait(20);
+  check("the names add one's own to the same 👀, at once, in the blue frame, and the arrow stays", chips("q1").join() === "👀你、@orca*,👌@orca" && li("q1").querySelector(".eyes").classList.contains("mine") && all() === 1 && !!arrow() && about().hidden, chips("q1"));
+  await wait(400);
+  check("and it is stored, with the keyboard still on it", sent() === "insert 👀" && w.document.activeElement === chip("q1", "👀") && chip("q1", "👀").title === "收回我的", [sent(), w.document.activeElement.outerHTML.slice(0, 90)]);
+  chip("q1", "👀").click(); await wait(400);
+  check("again, and only one's own is gone", sent() === "insert 👀,delete" && chips("q1").join() === "👀@orca,👌@orca" && ours() === before && !li("q1").querySelector(".eyes.mine"), [sent(), ours()]);
+  open("q1"); await pick("👀"); await wait(400);
+  check("picked from the list it is in the same one", chips("q1").join() === "👀你、@orca*,👌@orca" && all() === 1, chips("q1"));
+  // One that was stored in another form is the same emoji, and what is taken back is what was stored.
+  T.message_reactions.find((r) => r.message_id === "q1" && r.user_id === U).emoji = "👀\uFE0F"; await changed("q1");
+  check("also when it was written in another form", chips("q1").join() === "👀你、@orca*,👌@orca" && all() === 1, chips("q1"));
+  refuse = { code: "42501", message: "no" }; slow = 60; chip("q1", "👀").click(); await wait(20); const gone = chips("q1").join(); await wait(100);
+  check("taking it back is refused: it is there again", gone === "👀@orca,👌@orca" && chips("q1")[0] === "👀你、@orca*", chips("q1"));
+  refuse = null; slow = 0; await wait(400); chip("q1", "👀").click(); await wait(400);
+  check("and it goes from the database too", ours() === before && chips("q1").join() === "👀@orca,👌@orca", [ours(), chips("q1")]);
+  writes.length = 0;
+}
 
 // ---- adding and taking back ----
 open("r1");
@@ -149,7 +176,7 @@ const rowQ = li("q1"), rowR = li("r1");
 T.message_reactions.push(given("q1", "🎉", "a2", 0));
 check("nothing subscribes to the new table", !subs.some(([f]) => f.table === "message_reactions"));
 subs.filter(([f]) => f.table === "messages").at(-1)[1]({ eventType: "UPDATE", new: { id: "q1" } }); await wait(400);
-check("one from elsewhere shows when its message changes", chips("q1").join() === "👌@orca,🎉@muse", chips("q1").join());
+check("one from elsewhere shows when its message changes", chips("q1").join() === "👀@orca,👌@orca,🎉@muse", chips("q1").join());
 check("only its row is drawn again, the others stay as they are", li("q1") !== rowQ && li("r1") === rowR);
 rowR.querySelector(".react-btn").click(); await pick("🙏"); await wait(400);
 check("a row that stayed still takes one", chips("r1").includes("🙏你*") && li("q1").isConnected, chips("r1").join("|"));
@@ -161,7 +188,7 @@ refuse = { code: "42501", message: 'new row violates row-level security policy f
 open("q1"); await pick("👍"); await wait(50);
 check("refused: it goes away again, with the reason", !chip("q1", "👍") && $("toast").textContent.includes("你不能在這個頻道發言"), $("toast").textContent);
 await wait(300);
-check("while they can't be read, the messages and what was known stay", chips("q1").length === 2 && li("r1"), chips("q1").join());
+check("while they can't be read, the messages and what was known stay", chips("q1").join() === "👀@orca,👌@orca,🎉@muse" && li("r1"), chips("q1").join());
 refuse = null;
 T.message_reactions.push(given("q1", "👍", U, 0));
 open("q1"); await pick("👍"); await wait(400);
@@ -177,7 +204,6 @@ const request = (id) => ({ id: `id-${id}`, request_message_id: id, action_summar
 T.messages.push(ask("p1", 300), ask("p2", 290));
 T.approvals.push(request("p1"), request("p2"));
 const goto = async (name) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await wait(400); };
-const changed = async (id) => { subs.filter(([f]) => f.table === "messages").at(-1)[1]({ eventType: "UPDATE", new: { id } }); await wait(400); };
 const why = (id) => li(id).querySelector(".card-decide textarea");
 const buttons = (id) => [...li(id).querySelectorAll(".card-decide button")];
 const write = (id, text) => { why(id).value = text; why(id).dispatchEvent(new w.Event("input", { bubbles: true })); };
