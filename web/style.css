@@ -320,11 +320,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-invited { margin: 16px 0 8px; text-align: left; }
 #login-invited:not([hidden]) ~ #login-form .help { display: none; } /* it says that an invite is needed, and this person has one */
 #join { width: min(420px, 100%); text-align: left; color: var(--text); } #join form { display: grid; gap: 14px; } #join :is(h2, p, ul) { margin: 0; overflow-wrap: anywhere; } #join ul { max-height: 30dvh; overflow: auto; padding-left: 20px; } #join > .row { margin-top: 16px; }
-#login-code, #login-link { display: grid; gap: 14px; margin-top: 8px; }
+#login-code, #login-link, #login-password { display: grid; gap: 14px; margin-top: 8px; }
 #login-digits { font-size: 24px; font-weight: 600; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
 .ios-app #login-code .other, body:not(.ios-app) #login-code .ios { display: none; }
 /* One column, as wide as the form: what is written under it is centred on it, and the languages are a field like the email. */
-#login-card :is(.help, #login-msg, #login-code-msg, #login-link p) { text-align: center; text-wrap: balance; }
+#login-card :is(.help, #login-msg, #login-code-msg, #password-msg, #login-link p) { text-align: center; text-wrap: balance; }
 #login-card .lang { position: relative; justify-self: stretch; } #login-card .lang .i { position: absolute; left: 14px; pointer-events: none; } #login-card .lang .i-fold { left: auto; right: 14px; }
 #login-card .lang select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 48px; padding: 10px 42px; border-color: var(--edge); background: var(--paper); color: var(--text); } #login-card .lang select:focus { border-color: var(--accent); }
 #login-about { justify-self: center; padding: 10px 0; color: var(--accent-text); font-weight: 550; text-decoration: none; }

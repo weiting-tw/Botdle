@@ -36,8 +36,10 @@ async function main() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) {
     localStorage.setItem("botdle.oauth", id);
+    // docs/reviewer-account.md: the one other way to sign in, for an address that asks for it.
+    const href = new URL(location.href).searchParams.get("signin") === "password" ? "../../?signin=password" : "../../";
     say($("title"), () => t("oauth.signin"));
-    say($("msg"), () => [t("oauth.signin.help"), Object.assign(document.createElement("a"), { href: "../../", textContent: t("oauth.signin.go") })]);
+    say($("msg"), () => [t("oauth.signin.help"), Object.assign(document.createElement("a"), { href, textContent: t("oauth.signin.go") })]);
     return;
   }
   const { data, error } = await authorization(session);

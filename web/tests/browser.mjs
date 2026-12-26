@@ -437,6 +437,72 @@ await part("consent, signed out", { signedIn: false }, async ({ page, $ }) => {
   await $("#msg a").waitFor();
   check("consent: says to sign in, with a way there", await $("#msg a").evaluate((a) => a.href) === home && await $("#details").isHidden());
 });
+
+// ---- signing in with a password: only for an address that asks for it, docs/reviewer-account.md ----
+const BY_PASSWORD = "signin=password", SECRET = "sample-pass-1", RIGHT = "demo@example.com";
+// As Auth answers: the same for a wrong password and for an address without an account.
+const passwords = (p, req) => {
+  const url = new URL(req.url());
+  if (url.pathname !== "/auth/v1/token" || url.searchParams.get("grant_type") !== "password") return answer(p, req);
+  const { email, password } = req.postDataJSON();
+  return email === RIGHT && password === SECRET ? [200, session] : [400, { code: "invalid_credentials", msg: "Invalid login credentials" }];
+};
+const byPassword = async ({ $ }, email, password) => { await $("#password-email").fill(email); await $("#password").fill(password); await $("#password-go").click(); };
+await part("password, not asked for", { signedIn: false }, async ({ page, $ }) => {
+  for (const [what, address] of [["the usual address", home], ["another word", `${home}?signin=mail`], ["the word in other letters", `${home}?signin=Password`]]) {
+    await page.goto(address); await $("#login-form").waitFor();
+    check(`password, ${what}: no field for one`, await $("#login-password").isHidden() && await $("input[type=password]:visible").count() === 0);
+  }
+  await page.goto(consent); await $("#msg a").waitFor();
+  check("password, the consent page: nothing about it", !/密碼/.test(await $("body").innerText()));
+});
+await part("password, signing in", { signedIn: false, answers: passwords, fine: /status of (400|429|503)/ }, async (b) => {
+  const { page, $, call } = b;
+  await page.goto(`${home}?${BY_PASSWORD}`); await $("#login-password").waitFor();
+  await shot(b, "password");
+  check("password: the fields, and not the form for the mail", await $("#login-form").isHidden() && await $("#login-code").isHidden() && await $("#password").getAttribute("autocomplete") === "current-password");
+  const said = [];
+  for (const [email, password] of [[RIGHT, "not-it"], ["nobody@example.com", SECRET]]) {
+    await byPassword(b, email, password);
+    await until(async () => await $("#password-msg").isVisible() && await $("#password-msg").innerText());
+    said.push(await $("#password-msg").innerText());
+    check(`password, ${email}: refused, the box is empty and has the focus`, await $("#password").inputValue() === "" && await page.evaluate(() => document.activeElement.id) === "password");
+  }
+  check("password: a wrong one and an unknown address get the same words", said[0] === "Email 或密碼不對。" && said[1] === said[0], said);
+  await shot(b, "password-wrong");
+  await byPassword(b, ` ${RIGHT} `, SECRET);
+  await $("#messages .msg").first().waitFor();
+  check("password: the right one signs in, and the address no longer asks for it", page.url() === home, page.url());
+  check("password: no mail was sent and no account made", !call("POST", "/auth/v1/otp").length && !call("POST", "/auth/v1/signup").length);
+  const kept = await page.evaluate(() => [location.href, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), JSON.stringify(history.state), document.getElementById("password").value].join("\n"));
+  check("password: it is kept nowhere", !kept.includes(SECRET));
+});
+for (const [what, got, words] of [["too many tries", [429, { code: "over_request_rate_limit", msg: "Request rate limit reached" }], "試太多次了"], ["the server is down", [503, { msg: "down" }], "沒有登入成功"], ["no network", null, "沒有登入成功"]]) {
+  await part(`password, ${what}`, { signedIn: false, fine: /status of (429|503)|ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/token" ? got : answer(p, req) }, async (b) => {
+    await b.page.goto(`${home}?${BY_PASSWORD}`); await b.$("#login-password").waitFor();
+    await byPassword(b, RIGHT, SECRET);
+    check(`password, ${what}: says that, and not that the password is wrong`, await until(async () => (await b.$("#password-msg").innerText()).includes(words)), await b.$("#password-msg").innerText());
+  });
+}
+// The three ways from the consent page; docs/reviewer-account.md names the first two.
+for (const [what, walk] of [
+  ["its address with the word added", async ({ page, $ }) => { await page.goto(consent); await $("#msg a").waitFor(); await page.goto(`${consent}&${BY_PASSWORD}`); await $("#msg a").click(); }],
+  ["the sign-in address in the same browser", async ({ page, $ }) => { await page.goto(consent); await $("#msg a").waitFor(); await page.goto(`${home}?${BY_PASSWORD}`); }],
+  ["Auth's redirect to the main page", async ({ page, $ }) => { await page.goto(`${home}?authorization_id=auth1&${BY_PASSWORD}`); await $("#msg a").click(); }],
+]) await part(`password, from the consent page: ${what}`, { signedIn: false, answers: passwords }, async (b) => {
+  await walk(b);
+  await b.$("#login-password").waitFor();
+  await byPassword(b, RIGHT, SECRET);
+  await b.$("#approve").waitFor();
+  check(`password, ${what}: back on the consent page, for the same request`, b.page.url() === consent, b.page.url());
+});
+await part("password, consent never leads elsewhere", { signedIn: false }, async ({ page, $ }) => {
+  for (const word of ["https://evil.example/", "//evil.example", "password&next=https://evil.example/"]) {
+    await page.goto(`${consent}&signin=${word}`); await $("#msg a").waitFor();
+    const href = await $("#msg a").evaluate((a) => a.href);
+    check(`password, consent with signin=${word}: the link stays here`, href === home || href === `${home}?${BY_PASSWORD}`, href);
+  }
+});
 for (const [button, action] of [["#approve", "approve"], ["#deny", "deny"]]) {
   let down = [[500, { msg: "down" }], null]; // first an error, then no network, then it works
   await part(`consent, ${action}`, { fine: /Failed to load resource|consent.*(access control|due to)|NetworkError|Cross-Origin Request/i, answers: (p, req) => req.url().endsWith("/consent") ? (down.length ? down.shift() : [200, { redirect_url: `https://agent.example/cb?did=${action}` }]) : answer(p, req) }, async (b) => {
@@ -1240,6 +1306,9 @@ for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: 
   await code("login column, desktop, English, the code");
   await $("#login-other").click();
   await address("login column, desktop, English");
+  await page.goto(`${home}?signin=password`); await $("#login-password").waitFor();
+  await $("#login-card .install").evaluate((n) => { n.hidden = false; });
+  await column(b, "login column, desktop, English, a password", "#login-password", "#password", under);
 });
 
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
@@ -1249,6 +1318,8 @@ await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: t
   await fits(b, "the code from the mail", "#login", "#login-digits", "#login-code-go", "#login-again", "#login-other", "[data-lang]");
   await b.page.goto(`${home}?mail=en#token_hash=abc`); await b.$("#login-link").waitFor();
   await fits(b, "the button in the mail", "#login", "#login-link-go", "#login-link-no", "[data-lang]");
+  await b.page.goto(`${home}?signin=password`); await b.$("#login-password").waitFor();
+  await fits(b, "signing in with a password", "#login", "#password-email", "#password", "#password-go", "[data-lang]");
 }),
 part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
   await b.page.goto(`${home}about/`); await b.$(".ab-foot a").first().waitFor();
