@@ -6,6 +6,7 @@ import * as device from "./store.js";
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
 const code = (e) => (e instanceof E2EError ? e.code : null);
+const headerOf = (h) => JSON.parse(atob(h.replaceAll("-", "+").replaceAll("_", "/"))); // not checked: that is for e2e.js
 // The server's own refusals start with a word: "e2e_epoch: ...".
 const refusal = (e) => /^(e2e_\w+)/.exec(e?.message ?? "")?.[1] ?? (["42501", "22023", "23505", "23514"].includes(e?.code) ? "refused" : null);
 
@@ -199,7 +200,14 @@ export class Rooms {
     const [grants, own] = await Promise.all([some("e2e_grants", "epoch,h,s,hash,issuer").order("epoch").then(must), some("e2e_roster", "epoch,ref,w").then(must)]);
     return grants.map(({ epoch, h, s, hash, issuer }) => ({ epoch, hash, issuer, delivery: { h, s, w: own.find((o) => o.epoch === epoch && o.ref === this.#me.ref)?.w ?? null } }));
   }
-  // Older keys, one epoch at a time, as far as they were given to this person.
+  // Was the lock in this list made for the keys this person has now? Someone who has changed
+  // theirs is in the older lists with the ones before.
+  #fits({ h, w }) {
+    const { id, enc } = this.#me.contact;
+    try { return !!w && headerOf(h).roster.some((m) => m.id === id && m.enc === enc); } catch { return false; }
+  }
+  // Older keys, one epoch at a time, as far as they were given to this person: with the lock
+  // in the list if it fits, or else the one that a manager gave them later.
   async backfill(id) {
     const { channel } = this.#rooms.get(id) ?? {};
     if (!channel?.latest || channel.oldest === 1 || channel.forked || channel.removed) return;
@@ -208,7 +216,11 @@ export class Rooms {
     for (const { epoch, delivery } of grants.reverse()) {
       const history = given.find((g) => g.epoch === epoch)?.history ?? null;
       if (!delivery.w && !history) return; // not given yet: the manager's page does it while it is open
-      await this.#change(id, (c) => c.acceptHistory(delivery, delivery.w ? null : history));
+      const fits = this.#fits(delivery);
+      try { await this.#change(id, (c) => c.acceptHistory(delivery, fits ? null : history)); } catch (e) {
+        if (!fits && code(e) === "unwrap_failed") return; // made for the keys from before: the same as not given yet
+        throw e;
+      }
     }
   }
 
@@ -370,7 +382,7 @@ export class Rooms {
       return { body: content.text, share: content.share ?? null, closed: null, marks };
     } catch (e) {
       // A member goes by another roster for the newest epoch: someone may have been given another half.
-      if (code(e) === "grant_mismatch" && JSON.parse(atob(m.e2e.h.replaceAll("-", "+").replaceAll("_", "/"))).epoch === channel.latest) {
+      if (code(e) === "grant_mismatch" && headerOf(m.e2e.h).epoch === channel.latest) {
         this.#hold(id, { code: "grant_mismatch", key: m.id, who: row.sender });
       }
       throw e;

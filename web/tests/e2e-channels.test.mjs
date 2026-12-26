@@ -60,8 +60,8 @@ const T = {
   e2e_bot_keys: [{ agent_id: HELPER, device: DEVICE, enc: helper.contact.enc, sig: helper.contact.sig, workspace_id: WS, retired_at: null }],
 };
 const wire = [], server = { outdated: [], once: null, dropAnswer: false, cut: null, hold: null, down: null };
-function from(t) {
-  let rows = T[t] ?? [], add = null;
+function from(t, rows = T[t] ?? []) {
+  let add = null;
   const q = { then: (ok, no) => Promise.resolve().then(() => add ? add() : t === server.down ? { data: null, error: { message: "Failed to fetch" } } : { data: structuredClone(rows), error: null }).then(ok, no) };
   const key = (r, k) => t === "e2e_states" && k === "version" ? r.version : r[k];
   Object.assign(q, {
@@ -127,7 +127,10 @@ async function rpc(name, a) {
     if (a.p_version <= Math.max(0, ...T.e2e_states.map((s) => s.version))) return refuse("e2e_state_behind: a newer state is stored", "23505");
     T.e2e_states.push({ version: a.p_version, state: a.p_state });
   }
-  if (name === "e2e_add_history") T.e2e_history.push({ channel_id: a.p_channel_id, epoch: a.p_epoch, to: a.p_history.to, history: a.p_history });
+  if (name === "e2e_add_history") { // one for each person and epoch: the newest
+    const is = (h) => h.channel_id === a.p_channel_id && h.epoch === a.p_epoch && h.to === a.p_history.to;
+    T.e2e_history = [...T.e2e_history.filter((h) => !is(h)), { channel_id: a.p_channel_id, epoch: a.p_epoch, to: a.p_history.to, history: a.p_history }];
+  }
   if (name === "e2e_outdated") return { data: server.outdated, error: null };
   if (name === "search_messages") return { data: [], error: null };
   return { data: null, error: null };
@@ -529,6 +532,68 @@ authCb("SIGNED_IN", { access_token: "jwt2", user: { id: ANN, email: "ann@example
 check("the next account sends and shows nothing of it", !sentHere().length && !JSON.stringify(wire).includes("walnut") && !kin().includes("walnut") && !kin().includes(SECRET), JSON.stringify(sentHere()));
 const said = [SECRET, "coffee", "walnut", "sent twice", "still secret", "no keys loaded"].filter((x) => logged.some((l) => l.includes(x)));
 check("the browser's log has no text of a 🔒 channel", !said.length, said.join());
+
+// --- the older keys, for someone who has other keys now. rooms.js by itself, one for each person,
+// against the same server. It still has the locks for their old keys; what they are given again is beside those.
+{
+  const { Rooms } = await import(path.join(tmp, "e2e/rooms.js"));
+  const [BOSS, ZOE, PAT] = ["a", "b", "c"].map(uuid), states = new Map();
+  let pays = Infinity; // how many older keys still arrive before the connection is lost
+  const sbOf = (user) => ({
+    from: (t) => from(t, t === "e2e_history" ? T.e2e_history.filter((h) => h.to === user) : t === "e2e_states" ? states.get(user) ?? [] : T[t]),
+    rpc: async (name, a) => {
+      if (name === "e2e_save_state") { states.set(user, [...states.get(user) ?? [], { version: a.p_version, state: a.p_state }]); return { data: null, error: null }; }
+      if (name === "e2e_add_history" && pays-- <= 0) return { data: null, error: { message: "Failed to fetch" } };
+      return rpc(name, a);
+    } });
+  const load = (identity) => { kept.keys.set(identity.contact.id, identity); return new Rooms(sbOf(identity.contact.id), identity).load(); };
+  const fresh = (identity) => { for (const k of [...kept.rooms.keys()]) if (k.startsWith(identity.contact.id)) kept.rooms.delete(k); return load(identity); }; // another device
+  const boss = await load(await make(BOSS, "person")), [zoe1, zoe2, zoe3, pat] = [await make(ZOE, "person"), await make(ZOE, "person"), await make(ZOE, "person"), await make(PAT, "person")];
+  const OLD = await boss.create(WS, "older"), lines = [];
+  const says = async (text) => { const id = crypto.randomUUID(); lines.push(store({ id, channel_id: OLD, body: "", e2e: await boss.seal(OLD, { key: id, text, mentions: [], replyTo: null }) }, { sender_user_id: BOSS })); };
+  const add = async ({ contact }) => boss.add(OLD, contact, false, e2e.safetyNumber(await e2e.fingerprint(contact)));
+  const joined = async (identity) => { const rooms = await fresh(identity); await rooms.join(OLD, await boss.code(OLD)); return rooms; };
+  const reads = async (rooms) => { const all = structuredClone(lines); await rooms.open(OLD, all); return all.map((m) => m.closed ? "-" : m.body).join(" "); };
+  const looks = (rooms, how = "look") => rooms[how](OLD).then(() => "fine", (e) => e.code ?? String(e));
+  const row = (table, epoch, more) => T[table].find((x) => x.channel_id === OLD && x.epoch === epoch && Object.entries(more).every(([k, v]) => x[k] === v));
+  const bend = (text) => text.slice(0, 100) + (text[100] === "A" ? "B" : "A") + text.slice(101);
+  const but = async (change, then) => { const was = structuredClone(T); change(); try { return await then(); } finally { Object.assign(T, was); } };
+
+  await says("one"); await add(zoe1); await says("two"); await add(pat); await says("three");
+  let zoe = await joined(zoe1), got = await reads(zoe);
+  check("older keys, the same keys all along: everything is read", got === "one two three", got);
+
+  pays = 0; await add(zoe2); await says("four"); pays = Infinity;
+  zoe = await joined(zoe2);
+  let look = await looks(zoe); got = await reads(zoe);
+  check("new keys, nothing given again yet: that is waited for, and new messages are read", look === "fine" && got === "- - - four", `${look}: ${got}`);
+  await boss.look(OLD); look = await looks(zoe); got = await reads(zoe);
+  check("given again: the next look reads everything, though the locks for the old keys are still there", look === "fine" && got === "one two three four" && !!row("e2e_roster", 3, { ref: ZOE }).w, `${look}: ${got}`);
+  const stuck = await but(() => { T.e2e_history = []; }, async () => { const rooms = await joined(zoe2); await looks(rooms); return reads(rooms); });
+  zoe = await load(zoe2); look = await looks(zoe); got = await reads(zoe);
+  check("someone whose device has only the newest key: after the page is loaded again they have the rest, and did nothing", stuck === "- - - four" && look === "fine" && got === "one two three four", `${stuck} / ${look}: ${got}`);
+
+  pays = 1; await add(zoe3); await says("five"); pays = Infinity;
+  zoe = await joined(zoe3); look = await looks(zoe); got = await reads(zoe);
+  check("other keys once more, and the rest was given for the ones before: read as far as it goes, and waited for", look === "fine" && got === "- - - four five", `${look}: ${got}`);
+  await boss.look(OLD); look = await looks(zoe); got = await reads(zoe);
+  check("... and once it is given again, everything", look === "fine" && got === "one two three four five", `${look}: ${got}`);
+
+  // Pat's keys never changed: the lock in the list is the one, whatever else is there.
+  got = await but(() => { T.e2e_history.push({ ...structuredClone(row("e2e_history", 4, { to: ZOE })), to: PAT }); }, async () => reads(await joined(pat)));
+  check("the same keys: the lock in the list is taken, as before", got === "one two three four five", got);
+
+  // Waiting is only for a lock that was made for other keys. Anything else is still refused, and nothing older taken.
+  const refused = async (name, who, change, why, want) => {
+    const [said, text] = await but(change, async () => { const rooms = await joined(who); return [await looks(rooms, "backfill"), await reads(rooms)]; });
+    check(`refused: ${name}`, said === why && text === want, `${said}: ${text}`);
+  };
+  await refused("a key given again that was changed", zoe3, () => { const { history } = row("e2e_history", 3, { to: ZOE }); history.w = bend(history.w); }, "bad_signature", "- - - four five");
+  await refused("one given for another epoch", zoe3, () => { row("e2e_history", 3, { to: ZOE }).history = row("e2e_history", 2, { to: ZOE }).history; }, "wrong_history", "- - - four five");
+  await refused("a changed lock of someone whose keys are the same", pat, () => { const own = row("e2e_roster", 4, { ref: PAT }); own.w = bend(own.w); }, "unwrap_failed", "- - - - five");
+  await refused("another list in the place of an older one, also while waiting", zoe3, () => {
+    T.e2e_history = []; Object.assign(row("e2e_grants", 4, {}), { h: row("e2e_grants", 3, {}).h }); }, "epoch_gap", "- - - - five");
+}
 
 console.log(`${results.filter(Boolean).length}/${results.length}`);
 process.exit(results.every(Boolean) ? 0 : 1);
