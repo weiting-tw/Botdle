@@ -229,6 +229,16 @@ const ERRORS = [
   [/^no right to change this channel$/, "hops.denied"],
   [/row-level security|permission denied/i, "err.denied"],
   [/^internal (server )?error$|^could not (prepare|store) the|^HTTP 5\d\d$|statement timeout|^error sending|^database error|service unavailable|bad gateway|gateway time-?out|schema cache|^\{\}$/i, "err.server"],
+  // Notifications: push.js says most of them itself, in its settings.
+  [/^push_session/, "push.err.session"],
+  [/^push_(off|keys)\b/, "push.err.off"],
+  [/^push_host/, "push.err.host"],
+  [/^push_site/, "push.err.site"],
+  [/^push_channel/, "push.err.channel"],
+  [/^push_gone/, "push.gone"],
+  [/^push_rate/, "push.test.often"],
+  [/^push_refused/, "push.test.refused"],
+  [/^push_(key|malformed)\b/, "push.failed"],
 ];
 const noWords = new WeakSet(); // errors that are in the console by now: one can be drawn many times
 function friendly(err) {
@@ -1260,8 +1270,9 @@ function showSet(id, into = true) {
 }
 const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
-  push: () => S.push?.open(), ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
+  ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
+  push: () => S.push?.open(),
 };
 function backToSets() { $("settings-sheet").classList.remove("in"); $(`${openSet.at}-open`).focus(); }
 // Which kinds there are for this person. One that is gone while it is open gives way to the first;
@@ -5648,7 +5659,7 @@ async function loadPush(session) {
 }
 // The same address as in a link to it. A window that is open stays in front only of the channel it is about.
 function goToChannel(id) {
-  if (id !== S.channelId) { location.hash = `c=${id}`; return; }
+  if (id !== S.channelId) { linked = { id }; openLink(); return; }
   for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
   closeMenu(); toLatest().catch(console.error);
 }
@@ -5907,16 +5918,18 @@ $("login-link-no").addEventListener("click", () => {
 });
 $("signout").addEventListener("click", async () => {
   if (S.secret && !await S.secret.leave()) return;
+  let hadPush = false;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
-  const hadPush = (S.push || pushKept()) && await dropPush(hub); // first: afterwards nobody may tell the server. Without notifications nothing is waited for
   try {
+    if (S.push || pushKept()) hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
     // Only here: without a scope every device of this person is signed out.
     const { error } = await sb.auth.signOut({ scope: "local" });
     if (error) throw error;
   } catch (err) {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
-    if (S.session) toast([t("signout.failed", { why: friendly(err) }), hadPush && t("push.signout.failed")].filter(Boolean).join(" "), 8000); // a toast: the search panel gets here with the window closed
+    if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
     S.secret?.reload(); // its keys are gone from here by now
+    if (S.session && hadPush) toast(`${t("signout.failed", { why: friendly(err) })} ${t("push.signout.failed")}`, 8000); // instead of the one above
   }
   $("signout").disabled = false; say($("signout"), () => t("side.signout"));
   if ($("settings-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it

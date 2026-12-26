@@ -678,6 +678,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
+| `web/push.js`, `web/sw.js` | Notifications while Botdle is closed: the settings, and what shows them. `sw.js` is the one script online at a fixed address, without a version ([docs/push-notifications.md](docs/push-notifications.md)) |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
 | `connector/release.sh` | Signs `botdle.py` on `main` and publishes it to the `connector-release` branch |

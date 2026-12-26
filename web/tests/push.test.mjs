@@ -398,8 +398,8 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   const D = await switchedOn(), P = await open(D), heard = [], press = (data) => { const e = new P.w.Event("message"); Object.assign(e, { data, ports: [{ postMessage: (x) => heard.push(x) }] }); P.sw.dispatchEvent(e); return wait(80); };
   P.settings(); await press({ botdle: "open", channel: CH });
   check("the channel that is open: the settings make way, and the page says that it did", !P.$("settings-sheet").open && heard.join() === "true");
-  await press({ botdle: "open", channel: CH2 });
-  check("another one: its address, which opens it", P.w.location.hash === `#c=${CH2}` && heard.length === 2, P.w.location.hash);
+  P.settings(); await press({ botdle: "open", channel: CH2 }); await until(() => P.w.location.hash === `#c=${CH2}`);
+  check("another one: opened, with its address, and the settings make way", P.w.location.hash === `#c=${CH2}` && !P.$("settings-sheet").open && heard.length === 2, P.w.location.hash);
   await press({ hello: 1 }); check("other messages are not answered", heard.length === 2);
 }
 
