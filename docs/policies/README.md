@@ -59,6 +59,7 @@ node scripts/policies.mjs
 | 收支援信件 | Cloudflare Email Routing 收下，再轉到經營者自己管理的郵件伺服器 | |
 | 檢舉回覆 | 3 個工作天內 | `reportDays` |
 | 申訴 | 14 天內 | `appealDays` |
+| 資料庫備份 | 最多 7 天。Supabase Pro 每天備份，檔案不在裡面 | `backupDays` |
 | 語言 | 以繁體中文為準 | |
 | 歐盟和英國 | 不主動開放，見 [gdpr.md](gdpr.md) | |
 | 經營者地址 | 目前打算不公開，用聯絡信箱代替，所以沒有這個欄位。要律師確認（L17、L18） | |
@@ -74,7 +75,6 @@ node scripts/policies.mjs
 | `court` | 第一審管轄法院 | 條款 | 請律師一起確認（L8） |
 | `liabilityCap` | 責任上限 | 條款 | 免費服務寫零元可能無效，請律師建議（L7） |
 | `sourceLicense` | 原始碼的授權 | 條款 | repo 是公開的，但沒有 LICENSE |
-| `backupDays` | 備份最多留幾天 | 隱私 | 看 Supabase 的方案，和自己匯出的備份 |
 | `lawyer`（在 `checks`） | 律師看完下面的表 | 全部 | 看完並改好後，把 `done` 改成 `true` |
 | `production`（在 `checks`） | 查完下一節的正式環境 | 全部 | 和政策寫的一致，才把 `done` 改成 `true`。例如條款寫額度還沒啟用、不開放自行註冊 |
 
@@ -82,23 +82,25 @@ node scripts/policies.mjs
 
 ## 要在正式環境查的
 
-repo 看不出來，下面都是**未確認**。查完要核對隱私權政策和[資料清單](data-inventory.md)的寫法。
+2026-12-26 查過一次。4、11、13 還沒查，所以 `production` 還是 `false`。查完要核對隱私權政策和[資料清單](data-inventory.md)的寫法。之後打開表裡任何一項功能前，也要先改政策。
 
-| # | 要查什麼 | 去哪裡查 | 影響 |
-|---|---|---|---|
-| 1 | 備份保留幾天；各種紀錄留幾天，裡面有沒有 email | Supabase 的方案和 Logs | `backupDays`、保存期限 |
-| 2 | 伺服器端訊息加密有沒有開。**介紹頁寫「訊息和檔案存放時都會加密」，但 Botdle 自己的加密預設關閉** | [supabase/README.md](../../supabase/README.md#message-encryption) | 隱私權政策和介紹頁的說法要一致。如果指的是 Supabase 自己的磁碟加密，也要確認並寫清楚 |
-| 3 | 方案額度和註冊邀請碼有沒有啟用 | [supabase/README.md](../../supabase/README.md#plans-and-invite-codes) | 條款的方案和額度 |
-| 4 | **信件的收發，上線前要核對。** 登入信和支援回信都由 SMTP2GO 寄出；支援信箱收得到信；SMTP2GO 後台頁尾寫的資料地點；開信和點擊追蹤、信件封存都關閉；方案的紀錄保留幾天；要不要申請關閉千分之一的留存 | Supabase 的 Authentication → Emails；SMTP2GO 和 Cloudflare 後台 | 服務商清單、保存期限、國際傳輸（L4） |
-| 5 | 「看重點」有沒有設金鑰 | [supabase/README.md](../../supabase/README.md#main-points-of-long-messages) | 沒開就沒有把內容交給 Cloudflare Workers AI |
-| 6 | 檔案有沒有改放 Cloudflare R2、放在哪個地區 | [files-r2.md](../files-r2.md) | 檔案存放和加密的說法 |
-| 7 | MCP 的 Cloudflare Worker 有沒有部署 | [domain-move.md](../domain-move.md) | 服務商清單 |
-| 8 | 註冊是不是真的關閉；登入和註冊的頻率限制 | Supabase 的 Authentication | 條款的帳號、T7 |
-| 9 | 登入服務留多久的 IP 和瀏覽器資訊 | Supabase 的 Auth 設定和紀錄 | 保存期限 |
-| 10 | 後端程式、紀錄和備份在哪個地區處理 | Supabase | 地區、國際傳輸（L4） |
-| 11 | AI 平台能不能從登入授權拿到使用者的 email | 用測試帳號連一次，看 token 的內容 | 隱私權政策的 AI 助理一節 |
-| 12 | 測試 bot 的自動喚醒有沒有開 | [supabase/README.md](../../supabase/README.md#waking-a-test-bots-routine) | 有開就會通知 Anthropic，不含訊息內容 |
-| 13 | 網址什麼時候切到 botdle.com | [domain-move.md](../domain-move.md) | 提供網頁的是 GitHub 還是 Cloudflare；送件要填的網址 |
+| # | 項目 | 結果（2026-12-26） | 還沒查 | 去哪裡查 |
+|---|---|---|---|---|
+| 1 | 備份和紀錄 | Supabase Pro，[每天備份、保留 7 天](https://supabase.com/docs/guides/platform/backups)。沒有開 PITR 的紀錄可查，照 7 天寫。檔案不在備份裡 | 各種紀錄保留幾天，裡面有沒有 email | Supabase 的 Logs |
+| 2 | 伺服器端訊息加密 | 已開啟 | 開啟前的舊訊息有沒有補跑加密 | [supabase/README.md](../../supabase/README.md#message-encryption) |
+| 3 | 額度和註冊邀請碼 | 額度沒有啟用，沒有開始收費的日期。註冊需要邀請碼，成員不能發碼 | | [supabase/README.md](../../supabase/README.md#plans-and-invite-codes) |
+| 4 | **信件的收發，上線前要核對** | | 登入信和支援回信都由 SMTP2GO 寄出；支援信箱收得到信；SMTP2GO 後台頁尾寫的資料地點；開信和點擊追蹤、信件封存都關閉；方案的紀錄保留幾天；要不要申請關閉千分之一的留存（L4） | Supabase 的 Authentication → Emails；SMTP2GO 和 Cloudflare 後台 |
+| 5 | 「看重點」 | 沒有設金鑰，從沒用過，沒有內容交給 Cloudflare Workers AI | | [supabase/README.md](../../supabase/README.md#main-points-of-long-messages) |
+| 6 | 檔案放 Cloudflare R2 | 沒有改放，檔案都在 Supabase Storage | | [files-r2.md](../files-r2.md) |
+| 7 | MCP 的 Cloudflare Worker | 已部署，`https://mcp.botdle.com/mcp` 有回應 | | [domain-move.md](../domain-move.md) |
+| 8 | 註冊 | 關閉（Auth 公開設定 `disable_signup: true`） | 登入和註冊的頻率限制（T7） | Supabase 的 Authentication |
+| 9 | 登入的 IP 和瀏覽器資訊 | `auth.sessions` 在登入期間保留，登入結束就刪掉那一列。資料庫裡的 Auth 稽核紀錄是空的 | Supabase 自己的紀錄保留幾天 | Supabase 的 Auth 設定和 Logs |
+| 10 | 地區 | 資料庫在 ap-northeast-1（東京） | Edge Functions、紀錄和備份的處理地區（L4） | Supabase |
+| 11 | AI 平台能不能從登入授權拿到使用者的 email | | 用測試帳號連一次，看 token 的內容 | 隱私權政策的 AI 助理一節 |
+| 12 | 測試 bot 的自動喚醒 | 有一個測試 bot 開著。會通知 Anthropic，不含訊息內容。隱私權政策的服務商清單寫了 | | [supabase/README.md](../../supabase/README.md#waking-a-test-bots-routine) |
+| 13 | 網址什麼時候切到 botdle.com | | 切換日。影響提供網頁的是 GitHub 還是 Cloudflare，和送件要填的網址 | [domain-move.md](../domain-move.md) |
+
+介紹頁寫「訊息和檔案存放時都會加密」。訊息由 Botdle 加密；檔案靠 Supabase，[它的說明](https://supabase.com/security)是所有客戶資料存放時都有加密，但沒有特別提到檔案。隱私權政策把兩層分開寫。
 
 ## 需律師確認
 
