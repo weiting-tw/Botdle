@@ -815,7 +815,7 @@ node account-menu.test.mjs                                     # 59 checks: the 
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
 node passkeys.test.mjs                                         # 102 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node prf.test.mjs                                             # 97 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
-node e2e-passkey.test.mjs                                     # 112 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node e2e-passkey.test.mjs                                     # 123 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)

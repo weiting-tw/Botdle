@@ -2964,6 +2964,13 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
       check(`${what}: with the code, the other one is added`, (await b.$("#toast").innerText()) === text["e2e.passkey.added"] && b.p.tables.e2e_passkey_backups.length === 2, await b.$("#toast").innerText());
       check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
     });
+    // One was picked that opens nothing, while another one does: that one is offered, also before new keys.
+    await there("tablet", true, async (b) => {
+      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.other.lead");
+      await b.see("other", "#e2e-body", ".e2e-way .primary", "form button", "form input", "label.check");
+      await b.$("#e2e-body > .link-btn").last().click(); await b.$("#e2e-body .warn-box").waitFor(); check(`${what}: before new keys it says to try the others`, (await b.$("#e2e-body").innerText()).includes(text["e2e.renew.try"].split("**")[1]));
+      await b.see("renew-other", "#e2e-body", ".primary");
+    });
     // Signed in by mail, for the first time: the passkey is asked for on the page of the code.
     for (const b of [await open({ ...how, signedIn: true })]) {
       lockable(b.p); b.p.passkeys = first.p.passkeys; await b.context.addInitScript(knowsPasskeys, [true]); await b.context.addInitScript(devicePasskeys, ["desk", "k1"]);

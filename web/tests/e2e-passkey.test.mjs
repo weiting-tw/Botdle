@@ -255,7 +255,9 @@ check("... also when the channels can't be read after that", kept.keys.size === 
 
 // --- five copies: the oldest one goes, and it says so first
 const five = async () => { back(laptop); while (T.e2e_passkey_backups.length < 5) T.e2e_passkey_backups.push({ ...copy, id: `more${T.e2e_passkey_backups.length}`, created_at: at() }); T.e2e_passkey_backups.push({ ...copy, id: "of-b", passkey_id: "pk-b", backup: { ...copy.backup, passkey: credential("b") }, created_at: "2020-01-01T00:00:00Z" }); };
-await five(); await elsewhere(); device = { passkey: "a", prf: "a on a sixth device" }; await byPasskey(); await press("輸入救援碼", $("me-e2e"));
+await five(); await elsewhere(); device = { passkey: "a", prf: "a on a sixth device" }; await byPasskey(); await press("打開", $("me-e2e"));
+const boxIn = body().querySelector("form input[type=checkbox]"), heard = boxIn.getAttribute("aria-describedby").split(" ").map((x) => $(x)?.textContent ?? "").join("|");
+check("... and a screen reader says with the box who can read then, and what goes", heard.includes("也讀得到你的 🔒 頻道") && heard.includes("最舊的那份"), heard);
 check("five copies already: it says that the oldest one goes, and since when it is there", /已經存了 5 份.*最舊的那份（2026年12月\d+日存的）/.test(body().textContent), body().textContent);
 await enter(CODE);
 check("... the oldest one of this passkey is named, and only that one goes", added().length === 1 && added()[0].p_replaces === copy.id && T.e2e_passkey_backups.length === 6 && !T.e2e_passkey_backups.some((c) => c.id === copy.id) && T.e2e_passkey_backups.some((c) => c.id === "of-b"), added());
@@ -296,13 +298,31 @@ let go; holding = new Promise((r) => { go = r; }); device = { passkey: "a", prf:
 check("... pressed twice: asked once", asks === n0 + 1); close(); await wait(); go(); holding = null; await wait(150);
 check("... closed while the browser waits: nothing opens and nothing is left", S.secret.vault.state === "locked" && !kept.keys.size && S.secret.asked === null && !$("e2e-sheet").open);
 device = { passkey: "b", prf: "b" }; await press("打開", $("me-e2e")); await press("用 passkey 打開");
-check("... one that has no copy: it says so, and offers to let it with the code", body().textContent.includes("這支 passkey 還不能打開") && body().querySelector("form input[type=checkbox]")?.checked && !added().length, body().textContent);
+check("... one that has no copy: it says so, and offers another one, or to let it with the code", body().textContent.includes("這支 passkey 打不開 🔒 頻道，但你設定過別支") && body().querySelector("form input[type=checkbox]")?.checked && !added().length, body().textContent);
 close(); check("... closed there: what it gave is let go of", S.secret.asked === null);
 device = { passkey: "a", prf: "a on the phone" }; await press("打開", $("me-e2e")); await press("用 passkey 打開"); await until(() => S.secret.vault.state === "ready"); await wait(100);
 check("... the right one opens them, and says so", kept.keys.size === 1 && toast() === "打開了，這台裝置可以讀 🔒 頻道" && !kept.keys.get(ME).encPrivate.extractable && S.secret.asked === null, toast());
 check("... it was not a sign-in", !wire.some(([n]) => n === "verify"));
 
+// --- signed in with one that has no copy, and another one has
+await elsewhere(); device = { passkey: "b", prf: "b" }; await byPasskey();
+check("signed in with a passkey that doesn't open them, and another one does: the row says so", S.secret.vault.state === "locked" && row().includes("用 passkey 或救援碼"), row());
+await press("打開", $("me-e2e"));
+check("... another passkey comes first, then the code, and this one can still be let", body().querySelector(".primary")?.textContent === "換一支 passkey 打開" && body().textContent.includes("你設定過別支") && body().querySelector("form input[type=checkbox]")?.checked, body().textContent);
+await press("救援碼不見了"); check("... and before making new keys it says to try the others", body().querySelector("p").textContent.includes("先試試你的每一支 passkey"), body().textContent);
+await press("返回"); device = { passkey: "a", prf: "a on the phone" }; await press("換一支 passkey 打開"); await until(() => S.secret.vault.state === "ready"); await wait(100);
+check("... the other one opens them, and nothing was added", kept.keys.size === 1 && !added().length && S.secret.held === null && S.secret.asked === null, toast());
+
+// --- the recovery code of keys that are over, and the server hands out their backup as that of the ones now
+{ const old = await e2e.createBackup(ME, other.secret), was = T.e2e_backups; T.e2e_backups = [{ ...was[0], backup: old.backup }]; const before = kept.saves;
+  for (const [what, f] of [["restoring", () => S.secret.vault.restore(old.code)], ["checking the code", () => S.secret.vault.tryCode(old.code)], ["letting a passkey", () => S.secret.vault.addPasskey(old.code, { passkey: credential("a"), prf: aPhone })]])
+    check(`a backup of other keys, and the code that opens it: ${what} is refused`, await f().then(() => false, (e) => e.code === "recovery_failed") && kept.saves === before && !added().length);
+  T.e2e_backups = was; }
+
 // --- a device that has the keys: letting a passkey open them
+{ const was = passkey.list; passkey.list = async () => ({ data: [], error: null }); await press("查看鑰匙", $("me-e2e")); await until(() => body().textContent.includes("新增一支") && ![...body().querySelectorAll(".help")].find((n) => n.textContent.includes("新增一支")).hidden);
+  const says_ = [...body().querySelectorAll(".help")].find((n) => n.textContent.includes("新增一支"));
+  check("no passkey yet: no button that could only fail, it says to add one first", says_ && !says_.hidden && !button("讓 passkey"), body().textContent); close(); passkey.list = was; }
 T.e2e_passkey_backups = []; await S.secret.lookCopies(); close();
 const toPick = async () => { await press("查看鑰匙", $("me-e2e")); await until(() => button("讓 passkey")); await press("讓 passkey"); };
 wire.length = 0; await toPick();
@@ -369,12 +389,17 @@ check("the keys can't be asked for at first: tried again, the passkey opens them
 await elsewhere(); let free; server.hold.e2e_passkey_backups = new Promise((r) => { free = r; }); await until(() => !$("login-passkey").hidden); $("login-passkey").click(); await until(() => !!S.session); await wait(200); authCb("SIGNED_OUT", null); await wait(); server.hold = {}; free(); await wait(200);
 check("signed out before they were open: no keys come onto the device afterwards", !kept.keys.size && !S.secret && waits() === null, String(kept.keys.size));
 
+await elsewhere(); server.down = "channels"; await until(() => !$("login-passkey").hidden); $("login-passkey").click(); const retry = await until(() => [...d.querySelectorAll("button")].find((x) => x.textContent === "再試一次" && !x.closest("[hidden]"))); server.down = null; retry?.click(); await settled();
+check("the page couldn't be loaded at first: tried again, the passkey still opens them", !!retry && S.secret.vault.state === "ready" && toast().includes("打開了"), `${!!retry} ${S.secret?.vault.state}`);
+
 // --- signing out always takes the keys away, also those that are only just coming
 const pressOut = async () => { $("signout").click(); await wait(); };
 const outYes = async () => { await until(() => $("ask").open); $("ask-yes").click(); await until(() => $("app").hidden); await wait(200); };
 await elsewhere(); server.hold.e2e_passkey_backups = new Promise((r) => { free = r; }); await until(() => !$("login-passkey").hidden); $("login-passkey").click(); await until(() => !$("app").hidden && !!S.secretReady); await wait(100);
 await pressOut(); const during = [$("signout").disabled, $("ask").open, $("app").hidden]; $("signout").click(); server.hold = {}; free(); await until(() => $("ask").open || $("app").hidden);
 check("signing out while the passkey opens them: it waits, and then asks as always", during.join() === "true,false,false" && $("ask").open && kept.keys.size === 1 && !$("signout").disabled, [during, $("ask").open]);
+let shut = 0; $("ask").addEventListener("close", () => shut++); $("signout").click(); await wait();
+check("... pressed again meanwhile: the question that is there stays the one", shut === 0 && $("ask").open, String(shut));
 if ($("ask").open) await outYes(); check("... and the keys are gone", $("app").hidden && !kept.keys.size && !S.secret);
 // A server that never answers, before and after the keys are there. Five seconds are not waited for here.
 const slowly = globalThis.setTimeout, soon = () => { globalThis.setTimeout = (f, ms, ...x) => slowly(f, ms === 5000 ? 150 : ms, ...x); };

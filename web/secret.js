@@ -204,16 +204,17 @@ class Secret {
   async keep(save, worked = () => true) { await save(); if (!this.over && worked()) await this.reload(); }
 
   // ---- opening them with a passkey ----
-  // Set up elsewhere, and there is a passkey that opens them, but not the one they came with: said in the texts.
+  // Set up elsewhere, and there is a passkey that may open them, other than the one they came with: said in the texts.
   byPasskey(state) { return state === "locked" && this.passkeyWay() ? "locked.passkey" : state; }
-  passkeyWay() { return !!globalThis.PublicKeyCredential && !!this.vault.copies?.length && !this.held; }
+  // Also beside one that was tried: the copies of another one can still open them.
+  passkeyWay() { const { key } = this; return !!globalThis.PublicKeyCredential && !!this.vault.copies?.some((c) => !key || c.backup?.passkey !== key.passkey); }
   get key() { return this.vault.copies ? this.asked ?? this.held : null; } // no copies to be had: as if there were no passkeys
   // Under the box for the code: from now on this passkey opens them too. Without one at hand, as after signing in by
   // mail, a button that asks for it (offer) and then gives way to that. fresh: for keys that are only being made.
   alsoPasskey(save, said, saidBoth, { fresh = false, offer = true } = {}) {
     const { el } = this, box = el("input", { type: "checkbox" }), place = el("div", { class: "e2e-also", hidden: true });
     let failed = null, wants = false, key = null;
-    box.checked = true;
+    box.checked = true; box.setAttribute("aria-describedby", "e2e-reads e2e-full"); // who can read then, and which one goes
     const has = (one) => {
       const old = fresh ? null : this.vault.oldestOf(one);
       key = one; place.hidden = false;
@@ -234,13 +235,13 @@ class Secret {
       after: () => failed ? this.done(t("e2e.passkey.notadded", { why: this.whyNot(failed) }), 10000) : this.done(t(wants ? saidBoth : said)),
     };
   }
-  // Whether this account has a passkey that could be asked for. Nothing is said when that can't be told.
+  // Whether this account has a passkey that could be asked for. null when that can't be told, or they are off.
   async anyPasskey() {
-    if (!this.vault.copies || !globalThis.PublicKeyCredential) return false;
-    try { return !!await this.passkeysOn?.() && !!(await this.sb.auth.passkey.list()).data?.length; } catch { return false; }
+    if (!this.vault.copies || !globalThis.PublicKeyCredential) return null;
+    try { return await this.passkeysOn?.() ? (await this.sb.auth.passkey.list()).data.length > 0 : null; } catch { return null; }
   }
-  reads() { return this.el("p", { class: "help" }, t("e2e.passkey.reads")); }
-  fullNote(old) { return this.el("p", { class: "help" }, t("e2e.passkey.full", { day: date(old.created_at, { year: "numeric", month: "short", day: "numeric" }) })); }
+  reads() { return this.el("p", { class: "help", id: "e2e-reads" }, t("e2e.passkey.reads")); }
+  fullNote(old) { return this.el("p", { class: "help", id: "e2e-full" }, t("e2e.passkey.full", { day: date(old.created_at, { year: "numeric", month: "short", day: "numeric" }) })); }
   // Why a passkey didn't come to use. Never what the error holds, only words for its kind. "" when they closed the window.
   whyNot(e) {
     const code = e?.code ?? "", key = REFUSED[/^e2e_\w+/.exec(e?.message ?? "")?.[0]] ?? REFUSED[code];
@@ -294,11 +295,11 @@ class Secret {
       this.codeForm(t("e2e.code.again"), t("e2e.code.done"), also.then, also.after, null, also)];
   }
   page_locked() {
-    const { el, key } = this, way = !key && this.passkeyWay(), also = this.alsoPasskey((typed, held) => this.vault.restore(typed, held), "e2e.opened", "e2e.opened.also", { offer: !way });
+    const { el, key } = this, way = this.passkeyWay(), also = this.alsoPasskey((typed, held) => this.vault.restore(typed, held), "e2e.opened", "e2e.opened.also", { offer: !way });
     // It has a copy and it is still locked here: that copy didn't open.
-    const lead = way ? "e2e.locked.passkey.lead" : !key ? "e2e.locked.lead" : this.vault.copiesOf(key).length ? "e2e.locked.unopened" : "e2e.locked.held";
+    const lead = way ? (key ? "e2e.locked.other.lead" : "e2e.locked.passkey.lead") : !key ? "e2e.locked.lead" : this.vault.copiesOf(key).length ? "e2e.locked.unopened" : "e2e.locked.held";
     return [this.leaveBack(), el("p", {}, t(lead)),
-      way && el("div", { class: "e2e-way" }, this.passkeyBtn(t("e2e.passkey.open"), (held, here) => this.openAsked(held, here)), el("p", { class: "e2e-or" }, t("e2e.or"))),
+      way && el("div", { class: "e2e-way" }, this.passkeyBtn(t(key ? "e2e.passkey.other" : "e2e.passkey.open"), (held, here) => this.openAsked(held, here)), el("p", { class: "e2e-or" }, t("e2e.or"))),
       this.codeForm(t("e2e.code.enter"), t(way ? "e2e.locked.go.code" : "e2e.locked.go"), also.then, also.after, null, { more: also.more, second: way }),
       el("button", { type: "button", class: "link-btn", onclick: () => this.show("renew") }, t("e2e.lost.go"))];
   }
@@ -310,11 +311,13 @@ class Secret {
     this.vault.number().then((n) => this.drawNumber(number, n), () => { number.textContent = "—"; });
     // Where the server has no place for the copies yet, or passkeys are off, there is nothing to offer.
     const passkey = el("button", { type: "button", class: "small-btn", hidden: true, onclick: () => this.show("passkey") }, t("e2e.passkey.go"));
-    if (this.vault.copies && globalThis.PublicKeyCredential) Promise.resolve(this.passkeysOn?.()).then((on) => { passkey.hidden = !on; }, () => { /* stays away */ });
+    // Without a passkey there is nothing to pick: it says to add one first.
+    const first = el("p", { class: "help", hidden: true }, t("e2e.passkey.first"));
+    this.anyPasskey().then((any) => { passkey.hidden = !any; first.hidden = any !== false; });
     return [el("p", {}, t("e2e.ready.lead")),
       this.fold(t("e2e.number"), t("e2e.number.when"), number, el("p", { class: "help" }, t("e2e.number.help"))),
       this.fold(t("e2e.facts"), null, this.protects()),
-      el("div", { class: "e2e-more" }, el("button", { type: "button", class: "small-btn", onclick: () => this.show("check") }, t("e2e.check.go")), passkey),
+      el("div", { class: "e2e-more" }, el("button", { type: "button", class: "small-btn", onclick: () => this.show("check") }, t("e2e.check.go")), passkey), first,
       el("div", { class: "e2e-last" }, el("button", { type: "button", class: "link-btn", onclick: () => this.show("renew") }, t("e2e.renew.go")), el("p", { class: "help" }, t("e2e.renew.when")))];
   }
   drawNumber(box, n) { box.replaceChildren(...n.split(" ").flatMap((five, i) => [i ? " " : "", this.el("span", {}, five)])); }
@@ -342,7 +345,7 @@ class Secret {
   }
   // New keys, because the code or a device is lost.
   page_renew() {
-    return [this.back(), this.el("p", { class: "warn-box" }, parts("e2e.renew.lead")),
+    return [this.back(), this.vault.state === "locked" && this.passkeyWay() && this.el("p", {}, parts("e2e.renew.try")), this.el("p", { class: "warn-box" }, parts("e2e.renew.lead")),
       this.el("ul", { class: "e2e-list" }, ["e2e.renew.check", "e2e.renew.alone", "e2e.renew.old", ...(this.vault.copies?.length ? ["e2e.renew.passkeys"] : [])].map((k) => this.el("li", {}, parts(k)))),
       this.start_(t("e2e.renew.yes"))];
   }

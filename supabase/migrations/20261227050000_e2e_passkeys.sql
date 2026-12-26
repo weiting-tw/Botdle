@@ -67,6 +67,8 @@ create trigger e2e_identities_drop_passkey_backups
 -- ---------------------------------------------------------------------------
 -- One passkey can need more than one: the same passkey may answer differently on two devices. When there are
 -- 5 for these keys, p_replaces has to name the oldest, which goes in the same step; before that nothing goes.
+-- The new one first, then the old one: Auth, deleting the passkey, locks the passkey first and its copies after
+-- it, and so does this. The other way round the two could wait for each other.
 create function public.e2e_add_passkey_backup(p_identity_id uuid, p_backup jsonb, p_replaces uuid default null)
 returns uuid
 language plpgsql
@@ -108,13 +110,13 @@ begin
   elsif stored >= 5 and p_replaces is distinct from oldest then
     raise exception 'e2e_limit: 5 for each passkey at most, name the oldest to replace it' using errcode = '54000';
   end if;
-  delete from public.e2e_passkey_backups b where b.id = p_replaces;
   begin
     insert into public.e2e_passkey_backups (user_id, identity_id, passkey_id, backup)
     values (me, p_identity_id, passkey, p_backup) returning id into new_id;
   exception when foreign_key_violation then -- deleted since the look above
     raise exception 'e2e_passkey_gone: this account does not have this passkey' using errcode = '55000';
   end;
+  delete from public.e2e_passkey_backups b where b.id = p_replaces;
   return new_id;
 end;
 $$;

@@ -614,6 +614,10 @@ select count(*) from public.e2e_backups; -- note it down
 When one of the first three is `f`, Auth is not as expected: don't apply it. The migration
 would stop there and leave nothing behind, but it needs another way to delete the copies.
 
+From then on a foreign key points at a table of Auth's own: an upgrade of Supabase Auth that
+drops `auth.webauthn_credentials` or changes the type of its `id` is refused by the database
+while the key is there. Then take the migration back first (below).
+
 Apply the whole file in one transaction, as `supabase db push` does. It locks two tables of
 Auth for a moment and gives up after 0.8 s (`lock timeout`) when one is busy: apply it again.
 

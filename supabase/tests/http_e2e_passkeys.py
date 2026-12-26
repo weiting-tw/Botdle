@@ -203,6 +203,18 @@ def main():
     oldest = ann.copies()[0]["id"]
     a, b, waited = together(one, adding(laptop, oldest), adding(laptop, oldest))
     check("two replace the oldest: one does", is_id(a) and b.startswith("ERROR 54000 e2e_limit") and waited and kept(laptop) == 5, (a, b, waited))
+    # Auth has the passkey, and goes for its copies only when the other one is under way.
+    oldest = ann.copies()[0]["id"]
+    owner.run("begin")
+    owner.run(f"select 1 from auth.webauthn_credentials where id = '{laptop.passkey}' for update")
+    two.send(adding(laptop, oldest))
+    end = time.time() + 30
+    while not (waited := watch.run(f"select wait_event_type from pg_stat_activity where pid = {two.pid} and state = 'active'") == "Lock") and time.time() < end:
+        pass
+    a = owner.run(f"delete from public.e2e_passkey_backups where passkey_id = '{laptop.passkey}'")
+    owner.run("rollback")
+    b = two.answer()
+    check("the passkey is deleted while the oldest is replaced: neither waits for the other", waited and "ERROR" not in a and is_id(b) and kept(laptop) == 5, (a, b, waited))
     new = ann.new_keys()
     a, b, waited = together(one, call_sql("e2e_set_identity", new["p_enc"], new["p_sig"], new["p_backup"], new["p_replaces"]), adding(laptop))
     check("a copy while the keys are replaced: none for the old ones", is_id(a) and b.startswith("ERROR 55000 e2e_identity_changed") and waited and kept(laptop) == 0, (a, b, waited))
