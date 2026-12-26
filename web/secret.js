@@ -65,7 +65,10 @@ class Secret {
       el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${state}`)));
   }
   // `then`: where to go once the keys are here, for a window that opened this one over itself.
-  open(then = null) { this.then = then; this.openSheet("e2e-sheet"); this.show(this.vault.state); }
+  open(then = null, page = this.vault.state) { this.then = then; this.openSheet("e2e-sheet"); this.show(page); }
+  // For the question about signing out a device (devices.js): the account has keys, here or elsewhere.
+  get hasKeys() { return !this.failed && this.vault.state !== "new"; }
+  renew() { this.open(null, "renew"); }
 
   // The browser tells of the closing only later, and a code must not stay on the page until then.
   shut() { this.body.replaceChildren(); this.closeSheet("e2e-sheet"); }

@@ -2142,6 +2142,53 @@ await part("a bot taken out while its duty is typed", {}, async (b) => {
   check("archived while a limit is typed: it stays as it was saved", !await hops.count() && sent().length === 2, sent());
 });
 
+// Signed out from another device: the database and the hub refuse it, and Auth no longer knows it.
+const REFUSES = (p, req) => p.out && /\/(rest|functions)\/v1\//.test(req.url()) ? [401, { code: "PT401", message: "signed_out: this device is signed out" }]
+  : p.out && req.url().includes("/auth/v1/user") ? [403, { code: 403, error_code: "session_not_found", msg: "Session from session_id claim in JWT does not exist" }] : answer(p, req);
+await part("signed out from elsewhere", { answers: REFUSES, fine: /Failed to load resource: .* status of 40[13]/ }, async (b) => {
+  const { page, $, p, call } = b;
+  await enter(b);
+  await page.evaluate(() => { window.toasts = 0; new MutationObserver(() => { window.toasts++; sessionStorage.setItem("toasts", window.toasts); }).observe(document.getElementById("toast"), { childList: true }); });
+  const before = call("GET", "/auth/v1/user").length;
+  await $("#body").fill("not for them");
+  p.out = true;
+  await $("#send-btn").click();
+  check("signed out from elsewhere: the next message leads to the sign-in page, and why", await until(async () => await $("#login").isVisible() && (await $("#login-msg").innerText()).includes("已經登出")), await $("#login-msg").innerText());
+  check("signed out from elsewhere: Auth was asked once, no error was shown on the way", call("GET", "/auth/v1/user").length === before + 1 && !await page.evaluate(() => sessionStorage.getItem("toasts")), [call("GET", "/auth/v1/user").length - before, await page.evaluate(() => sessionStorage.getItem("toasts"))]);
+  check("signed out from elsewhere: the message is not left there", !await $("#body").inputValue() && !await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not for them")));
+});
+// The question before a device is signed out, for an account without 🔒 keys and for one that has them.
+const LOST = "裝置弄丟了？也換一組 🔒 鑰匙";
+for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`signing out a device, ${size}`, { ...options, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
+  const { page, $, p, call } = b, sweep = sweeper(b, size, ["light", "dark"]);
+  const account = async () => { await enter(b); if (!await $("#me").isVisible() || await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); await $("#devices-others").waitFor(); };
+  const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `device-${name}-${size}-${colorScheme}`); } };
+  const phone = $("#devices li", { hasText: "iPhone" }).locator("button"), link = $("#ask .link-btn"), lines = async () => (await $("#ask-text p").allInnerTexts()).join("|");
+  const TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。";
+  await account(); await phone.click(); await $("#ask").waitFor(); await pictures("plain");
+  check(`signing out a device, ${size}: one line, nothing about keys for who has none`, await lines() === TEXT, await lines());
+  p.rpc.e2e_enabled = true; p.tables.e2e_identities = [];
+  await account(); await $("#me-e2e").waitFor(); await phone.click(); await $("#ask").waitFor();
+  check(`signing out a device, ${size}: nor for who may have keys and made none`, await lines() === TEXT, await lines());
+  p.tables.e2e_identities = [{ id: "i1", enc: "x", sig: "y", user_id: U, created_at: iso(90000) }];
+  await account(); await $("#me-e2e").waitFor(); await phone.click(); await $("#ask").waitFor(); await pictures("keys");
+  check(`signing out a device, ${size}: with keys, one more`, await lines() === `${TEXT}|${LOST}`, await lines());
+  check(`signing out a device, ${size}: it is all in sight`, await $("#ask").evaluate((n) => { const r = n.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && [n, ...n.querySelectorAll("*")].every((x) => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline"); }));
+  check(`signing out a device, ${size}: the keyboard starts on "cancel", not on that line`, await page.evaluate(() => document.activeElement.id) === "ask-no");
+  if (options.hasTouch) await fits(b, `signing out a device, ${size}`, "#ask", ".link-btn", "#ask-no", "#ask-yes");
+  await page.evaluate(() => document.activeElement.blur()); // a ring shows on what gets the focus, not on what has it
+  await sweep("signing out a device", "#ask", [".link-btn", "#ask-yes"], undefined, "button");
+  await link.click(); await $("#e2e-body .warn-box").waitFor();
+  check(`signing out a device, ${size}: the line leads to making new keys, and signs nothing out`, await $("#ask").isHidden() && (await $("#e2e-body").innerText()).includes("我知道") && !call("POST", "/rest/v1/rpc/sign_out_device").length, await $("#e2e-body").innerText());
+  check(`signing out a device, ${size}: the keyboard is in that window`, await page.evaluate(() => document.getElementById("e2e-sheet").contains(document.activeElement)));
+  await page.keyboard.press("Escape"); await $("#e2e-sheet").waitFor({ state: "hidden" });
+  check(`signing out a device, ${size}: closed, it is back on the button that asked`, await phone.evaluate((n) => document.activeElement === n));
+  await phone.click(); await $("#ask-no").click();
+  check(`signing out a device, ${size}: and after "cancel"`, await until(() => phone.evaluate((n) => document.activeElement === n), 2000));
+  await $("#devices-others").click(); await $("#ask").waitFor(); await pictures("others");
+  check(`signing out a device, ${size}: all others, as short`, await lines() === `另外 2 個登入會結束，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。|${LOST}`, await lines());
+});
+
 // Signing out loads the page again. A read that ends before the new page is there must not draw the old one.
 // How long that takes is not the test's to say, so here the test is what loads the page again.
 for (const table of ["channels", "messages", "message_state_log"]) {
