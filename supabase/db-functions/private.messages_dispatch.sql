@@ -8,12 +8,12 @@ declare
   ch public.channels;
   targets uuid[];
   target uuid;
-  blocked public.reason_code;
-  conn record;
+  over_budget boolean;
+  blocked text;
+  connector_ids uuid[];
+  conn_id uuid;
   seq bigint;
   ev_id bigint;
-  found_conn boolean;
-  is_human_only boolean;
 begin
   select * into ch from public.channels where id = new.channel_id;
 
@@ -42,95 +42,44 @@ begin
     return new;
   end if;
 
-  if ch.archived_at is not null then
-    blocked := 'channel_archived';
-  elsif ch.paused_at is not null then
-    blocked := 'channel_paused';
-  elsif new.hop >= ch.hop_limit then
-    blocked := 'hop_limit';
-  elsif not (new.sender_kind = 'human' and new.type = 'status') and private.channel_budget_used_up(ch) then
-    blocked := 'budget_exceeded';
-  end if;
-  if blocked is null and new.sender_kind = 'agent'
-     and private.bot_denied_by(new.sender_agent_id, new.channel_id, 'wake_bots') is not null then
-    blocked := 'bot_permission';
-  end if;
-
+  -- Counted once, or a message could wake one bot and find the budget used up for the next.
+  over_budget := private.channel_budget_used_up(ch);
   foreach target in array targets loop
+    select w.blocked, w.connector_ids into blocked, connector_ids
+    from private.wake_block(new, ch, over_budget, target, null) as w;
     if blocked is not null then
-      -- Governance stop: the message stays visible, marked "not woken".
-      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
-        'failed', 'hub', null, blocked,
-        jsonb_build_object('agent_id', target, 'not_woken', true,
-                           'hop', new.hop, 'hop_limit', ch.hop_limit)
-        || case when blocked = 'bot_permission' then jsonb_build_object(
-             'denied_by', private.bot_denied_by(new.sender_agent_id, new.channel_id, 'wake_bots')) else '{}'::jsonb end);
+      -- The message stays visible, marked "not woken".
+      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null, 'failed',
+        case when blocked = 'agent_not_running' then 'dispatcher' else 'hub' end::public.lifecycle_component,
+        null, blocked::public.reason_code,
+        jsonb_build_object('agent_id', target, 'not_woken', true) || case blocked
+          when 'not_in_channel' then '{}'
+          when 'human_only' then jsonb_build_object('hop', new.hop)
+          when 'bot_audience' then jsonb_build_object('owner_id', private.bot_owner(target))
+          when 'plan_paused' then jsonb_build_object('plan', private.plan_block(target))
+          when 'agent_not_running' then jsonb_build_object('why',
+            case when new.e2e is null then 'no paired connector' else 'no computer with the key' end)
+          when 'bot_permission' then jsonb_build_object('hop', new.hop, 'hop_limit', ch.hop_limit,
+            'denied_by', private.bot_denied_by(new.sender_agent_id, new.channel_id, 'wake_bots'))
+          else jsonb_build_object('hop', new.hop, 'hop_limit', ch.hop_limit) end);
       continue;
     end if;
 
-    if not exists (
-      select 1 from public.channel_members cm
-      where cm.channel_id = new.channel_id and cm.kind = 'agent' and cm.agent_id = target
-    ) then
-      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
-        'failed', 'hub', null, 'not_in_channel',
-        jsonb_build_object('agent_id', target, 'not_woken', true));
-      continue;
-    end if;
-
-    -- The lock makes this wait for hub_set_human_only on the same bot (and the
-    -- other way round), so no event slips in while the setting changes.
-    select a.human_only into is_human_only from public.agents a where a.id = target for share;
-    if is_human_only and not private.is_direct_human_mention(new, target) then
-      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
-        'failed', 'hub', null, 'human_only',
-        jsonb_build_object('agent_id', target, 'not_woken', true, 'hop', new.hop));
-      continue;
-    end if;
-
-    if not (new.sender_kind = 'human' and new.type = 'status')
-       and not private.bot_listens_to(target, private.started_by(new.id)) then
-      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
-        'failed', 'hub', null, 'bot_audience',
-        jsonb_build_object('agent_id', target, 'not_woken', true, 'owner_id', private.bot_owner(target)));
-      continue;
-    end if;
-
-    if private.plan_block(target) is not null then
-      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
-        'failed', 'hub', null, 'plan_paused',
-        jsonb_build_object('agent_id', target, 'not_woken', true, 'plan', private.plan_block(target)));
-      continue;
-    end if;
-
-    found_conn := false;
-    for conn in
-      select c.id from public.connectors c
-      where c.workspace_id = new.workspace_id and c.agent_id = target
-        and c.status <> 'revoked'
-      order by c.created_at
-    loop
+    foreach conn_id in array connector_ids loop
       update public.connectors set last_event_seq = last_event_seq + 1
-      where id = conn.id
+      where id = conn_id
       returning last_event_seq into seq;
 
       insert into public.delivery_events
         (workspace_id, channel_id, message_id, connector_id, agent_id, event_seq)
       values
-        (new.workspace_id, new.channel_id, new.id, conn.id, target, seq)
+        (new.workspace_id, new.channel_id, new.id, conn_id, target, seq)
       returning id into ev_id;
 
-      perform private.hub_log(new.workspace_id, new.channel_id, new.id, ev_id, conn.id,
+      perform private.hub_log(new.workspace_id, new.channel_id, new.id, ev_id, conn_id,
         'dispatched', 'dispatcher', 0, null,
         jsonb_build_object('agent_id', target, 'event_seq', seq));
-      found_conn := true;
     end loop;
-
-    if not found_conn then
-      perform private.hub_log(new.workspace_id, new.channel_id, new.id, null, null,
-        'failed', 'dispatcher', null, 'agent_not_running',
-        jsonb_build_object('agent_id', target, 'not_woken', true, 'why', 'no paired connector'));
-    end if;
   end loop;
 
   return new;

@@ -1,15 +1,6 @@
 name: e2e
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - web/e2e/**
-      - web/vendor/hpke-*/**
-      - connector/botdle_e2e.py
-      - connector/requirements-e2e.txt
-      - docs/e2e-format.md
-      - tests/e2e/**
-      - .github/workflows/e2e.yml
+  workflow_call: # from ci.yml
 permissions:
   contents: read
 jobs:

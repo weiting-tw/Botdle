@@ -9,6 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
+os.environ["LC_ALL"] = "zh_TW.UTF-8"    # the checks below read the Chinese texts
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from mock_hub import State, serve  # noqa: E402
@@ -158,12 +160,15 @@ def main():
     import json
     sp = Path(tmp) / "state" / "t.state.json"
     j = json.loads(sp.read_text())
-    j["done"].remove(e2)
+    j["done"] = [i for i in j["done"] if i != e2]  # not there when the kill came before the write
     j["pending"][str(e2)] = {"event_id": e2, "attempt": 1, "channel": {"id": "c0ffee00-0000-0000-0000-000000000000", "name": "general"},
                              "session_id": None, "message": {"id": f"m{e2}", "body": "@echo second", "hop": 0, "sender": {"kind": "human"}}}
     sp.write_text(json.dumps(j))
     n_before = len(st.messages)
+    replies = lambda: sum(1 for method, route, b in st.edge_calls if (method, route) == ("POST", "/v1/messages") and b.get("reply_to_event_id") == e2)
+    sent = replies()
     p = run_bot(env, "run", "--profile", "t", "--wait", "1", "--echo", wait=False)
+    check("the same reply is sent once more", until(lambda: replies() > sent))
     time.sleep(2)
     check("replay after reply posts nothing new", len(st.messages) == n_before)
 

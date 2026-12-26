@@ -241,7 +241,7 @@ m = await sent("win");
 check("Windows: the request has no shell line", m && !m[1].body.includes("curl") && m[1].body.includes("botdle.py"), JSON.stringify(m));
 insertError = "boom";
 await open("start"); askBtn()?.click(); await wait(80);
-check("a refused message keeps the button and says why", !!askBtn() && $("toast").textContent.includes("boom"), $("toast").textContent);
+check("a refused message keeps the button and says why", !!askBtn() && $("toast").textContent === "沒送出：發生錯誤，請再試一次", $("toast").textContent);
 insertError = null;
 m = await sent("auto");
 check("update now sends /update", m?.[1].body === "@auto /update" && !askBtn(), JSON.stringify(m));

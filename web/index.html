@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -8,17 +8,46 @@
      config.js, and the newest connector (loadLatestVersion in app.js). Nothing
      from another site runs here. GitHub Pages can't send headers, and a <meta>
      can't say frame-ancestors (who may show this page in a frame). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Botdle</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="icons/site.webmanifest">
+<!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
+     round trip. web/tests/loading.test.mjs says when one is missing here. -->
+<link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
+<link rel="preload" as="script" href="theme.js">
+<link rel="preload" as="script" href="early.js">
+<link rel="modulepreload" href="config.js">
+<link rel="preload" as="style" href="style.css">
+<link rel="preload" as="script" href="boot.js">
+<link rel="modulepreload" href="i18n.js">
+<link rel="modulepreload" href="locales/zh-Hant.js">
+<link rel="modulepreload" href="locales/en.js">
+<link rel="modulepreload" href="phone.js">
+<link rel="modulepreload" href="sound.js">
+<link rel="modulepreload" href="faces.js">
+<link rel="modulepreload" href="supabase.js">
+<link rel="modulepreload" href="vendor/supabase-js-2.49.4/supabase.js">
+<link rel="modulepreload" href="app.js">
 <script src="theme.js"></script>
+<!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
+     are in sight; the rest of the page is hidden. None is written on <html>. -->
+<script src="early.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<section id="loading" class="center-note" data-i18n="loading"></section>
+<!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
+<section id="loading" class="center-note">
+  <div class="f-side" aria-hidden="true"><div><span class="face f1 e0"><i></i><i></i></span><strong>Botdle</strong></div><i></i><i></i><i></i></div>
+  <div class="f-main">
+    <div class="f-head" aria-hidden="true"><i></i></div>
+    <div class="f-words"><strong>Botdle</strong><p id="loading-text" role="status" data-i18n="loading"></p></div>
+    <div class="f-box" aria-hidden="true"></div>
+  </div>
+</section>
+<script src="boot.js"></script>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
@@ -27,20 +56,29 @@
   <div id="login-card">
     <h1 data-i18n="login.title"></h1>
     <p class="muted"><span class="whole" data-i18n="login.lead1"></span><wbr><span class="whole" data-i18n="login.lead2"></span></p>
-    <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b><span data-i18n="join.signin.help"></span></div>
+    <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b></div>
     <form id="login-form">
       <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
-    <!-- Only in the installed app (phone.js) -->
-    <form id="login-paste">
-      <label class="field"><span data-i18n="login.paste"></span><input id="login-link" type="text" inputmode="url" required placeholder="https://" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-paste-ios login-paste-other"></label>
-      <p id="login-paste-ios" class="help" data-i18n="login.paste.ios"></p>
-      <p id="login-paste-other" class="help" data-i18n="login.paste.other"></p>
-      <p id="login-paste-msg" class="error" role="alert"></p>
-      <button class="wide" id="login-paste-go" data-i18n="login.paste.go"></button>
+    <!-- After the mail was sent -->
+    <form id="login-code" hidden>
+      <label class="field"><span data-i18n="login.code"></span><input id="login-digits" type="text" inputmode="numeric" required autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-code-msg"></label>
+      <p id="login-code-msg" class="error" role="alert"></p>
+      <button class="primary wide" id="login-code-go" data-i18n="login.code.go"></button>
+      <p class="help other" data-i18n="login.code.none"></p>
+      <p class="help ios" data-i18n="login.code.none.ios"></p>
+      <button type="button" class="wide" id="login-again"></button>
+      <button type="button" class="wide" id="login-other" data-i18n="login.other"></button>
+    </form>
+    <!-- Opened with the button in the mail -->
+    <form id="login-link" hidden>
+      <p data-i18n="login.link"></p>
+      <button class="primary wide" id="login-link-go" data-i18n="login.code.go"></button>
+      <p class="help" data-i18n="login.link.else"></p>
+      <button type="button" class="wide" id="login-link-no" data-i18n="login.link.no"></button>
     </form>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
@@ -53,9 +91,9 @@
   <aside id="sidebar" data-i18n-label="side.label">
     <div id="side-head">
       <span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>
-      <div><strong>Botdle</strong><span id="ws-name"></span></div>
+      <div><strong>Botdle</strong><button type="button" id="ws-name" class="i-next" aria-haspopup="dialog"></button></div>
       <button type="button" id="sound" class="icon-btn" data-i18n-title="sound.on"><span class="i i-sound" aria-hidden="true"></span><span class="sr" data-sound="on" data-i18n="sound.on"></span><span class="sr" data-sound="off" data-i18n="sound.off" hidden></span></button>
-      <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close"><span class="i i-side"></span></button>
+      <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close" data-i18n-title="menu.close"><span class="i i-side"></span></button>
     </div>
     <nav id="side-scroll">
       <div class="side-list">
@@ -94,7 +132,7 @@
 
   <section id="channel">
     <div id="channel-head">
-      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" hidden><span class="i i-menu"></span></button>
+      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" data-i18n-title="menu.open" hidden><span class="i i-menu"></span></button>
       <div id="channel-name">
         <h1 id="channel-title"></h1>
         <span id="channel-sub"></span>
@@ -111,15 +149,17 @@
       <button id="update-later" type="button" class="small-btn" data-i18n="update.later"></button>
     </div>
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
+    <div id="e2e-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
+    <div id="paused-note" role="status" hidden></div>
     <form id="composer">
       <div id="composer-top">
         <div id="mention-chips"></div>
-        <button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span class="sr" data-i18n="latest"></span></button>
+        <button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button>
       </div>
       <div id="reply-to" hidden></div>
       <div id="attach-list" hidden></div>
@@ -140,7 +180,7 @@
   <!-- A file: on the right, or over everything (app.js, layout) -->
   <dialog id="viewer" aria-labelledby="viewer-name">
     <div id="viewer-head">
-      <button id="viewer-close" type="button" class="icon-btn" data-i18n-label="viewer.close"><span class="i i-back"></span></button>
+      <button id="viewer-close" type="button" class="icon-btn" data-i18n-label="viewer.close" data-i18n-title="viewer.close"><span class="i i-back"></span></button>
       <button id="viewer-full" type="button" class="icon-btn" data-i18n-label="viewer.full" data-i18n-title="viewer.full" hidden><span class="i i-full"></span></button>
       <div id="viewer-title"><b id="viewer-name"></b><span id="viewer-size" class="muted small"></span></div>
       <a id="viewer-download" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="file.download" hidden></a>
@@ -155,12 +195,13 @@
     <span class="i i-search" aria-hidden="true"></span>
     <input id="search-text" type="text" inputmode="search" maxlength="100" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="search-list" data-i18n-label="search.title">
     <button id="search-clear" type="button" class="icon-btn" data-i18n-label="search.clear" hidden><span class="i i-x"></span></button>
-    <button id="search-close" type="button" data-i18n-label="close"><span class="i i-back"></span><kbd>Esc</kbd></button>
+    <button id="search-close" type="button" data-i18n-label="close" data-i18n-title="close"><span class="i i-back"></span><kbd>Esc</kbd></button>
   </form>
   <div id="search-scope" role="group" data-i18n-label="search.scope">
     <button id="search-all" type="button" aria-pressed="true" data-i18n="search.all"></button>
     <button id="search-here" type="button" aria-pressed="false"></button>
   </div>
+  <p id="search-seen" hidden></p>
   <div id="search-body">
     <div id="search-list" role="listbox" data-i18n-label="search.list">
       <div id="search-jumps" role="presentation"></div>
@@ -179,6 +220,10 @@
     <label class="field"><span data-i18n="new.name"></span>
       <span class="prefixed"><span aria-hidden="true">#</span><input id="new-channel-name" data-i18n-placeholder="new.name.placeholder" maxlength="80" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="new-channel-help"></span></label>
     <p id="new-channel-help" class="help" data-i18n="new.name.help"></p>
+    <fieldset id="new-channel-kind" hidden><legend data-i18n="new.kind"></legend>
+      <label class="kind"><input type="radio" name="kind" value="open" checked><span><b data-i18n="new.kind.open"></b><span class="help" data-i18n="new.kind.open.help"></span></span></label>
+      <label class="kind"><input type="radio" name="kind" value="locked" id="new-kind-locked"><span><b data-i18n="new.kind.locked"></b><span class="help" data-i18n="new.kind.locked.help"></span></span></label>
+      <button type="button" class="link-btn" id="new-kind-keys" data-i18n="new.kind.keys"></button></fieldset>
     <fieldset id="new-channel-pick"><legend data-i18n="new.pick"></legend><div id="new-channel-bots" class="picks"></div>
       <p class="help" data-i18n="new.pick.help"></p></fieldset>
     <p id="new-channel-msg" class="error" role="alert"></p>
@@ -188,7 +233,7 @@
 
 <!-- 新增 bot：先選接法，再照那條路走 -->
 <dialog id="add-sheet" class="sheet" aria-labelledby="add-title">
-  <div class="sheet-head"><button id="add-back" type="button" class="icon-btn" data-i18n-label="add.back" hidden><span class="i i-back"></span></button><h2 id="add-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <div class="sheet-head"><button id="add-back" type="button" class="icon-btn" data-i18n-label="add.back" data-i18n-title="add.back" hidden><span class="i i-back"></span></button><h2 id="add-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div class="sheet-body">
     <div id="add-pick">
       <p class="lead" data-i18n="add.lead"></p>
@@ -306,6 +351,10 @@
       <p class="help" data-i18n="me.help"></p>
       <p id="me-msg" class="error" role="alert"></p>
     </form>
+    <div id="me-ws" hidden>
+      <p><span class="help" data-i18n="ws.name"></span><b id="me-ws-name"></b></p>
+      <button type="button" id="me-ws-rename" class="small-btn" data-i18n="ws.rename"></button>
+    </div>
     <section id="me-prefs" aria-labelledby="me-prefs-title">
       <h3 id="me-prefs-title" data-i18n="me.prefs"></h3>
       <div class="pref-box">

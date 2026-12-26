@@ -22,6 +22,7 @@ const WS = "ws1", U = "u1", OLD = "a1";
 const conn = (id, agent_id, x = {}) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], paired_at: iso(9000),
   last_heartbeat_at: iso(5), last_poll_at: iso(5), observed_poll_interval_seconds: 25, ...x });
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: U }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: OLD, handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [conn("c1", OLD)],
@@ -179,6 +180,7 @@ check("an event this page doesn't know shows the database's words", lines()[3]?.
 // --- a message that waits: what to do depends on how the bot is connected
 const card = (h) => bot(h).textContent;
 const hint = () => [...d.querySelectorAll("#messages .chain .hint")].at(-1)?.textContent ?? "";
+const now = () => [...d.querySelectorAll("#messages .chain .target")].at(-1)?.querySelector("summary").textContent ?? "";
 const waiting = async (x, seenAgo) => {
   Object.assign(T.connectors[0], { last_poll_at: iso(seenAgo), last_heartbeat_at: iso(seenAgo), ...x });
   push("connectors", "UPDATE", structuredClone(T.connectors[0])); await wait();
@@ -189,6 +191,7 @@ T.delivery_events.push({ id: 1, message_id: "w1", connector_id: "c1", state: "di
 push("messages", "INSERT", {}); await wait();
 await waiting({ version: "botdle-py/0.3.0", observed_poll_interval_seconds: 25 }, 900);
 check("connector on a computer: says to restart it, with the command", hint().includes("重新啟動：botdle run --profile echo") && card("echo").includes("睡著了"), hint());
+check("the line itself says it is not online and gets this later", now() === "@echo 沒在線上，上線後會自動收到", now());
 check("the command stands alone, with a button to copy it", [...d.querySelectorAll("#messages .chain .hint")].at(-1).querySelector("code")?.textContent === "botdle run --profile echo"
   && [...d.querySelectorAll("#messages .chain .hint")].at(-1).querySelector("button")?.textContent === "複製");
 check("the faces on top close their eyes too", [...d.querySelectorAll("#channel-faces .face")].some((f) => f.className.includes("asleep")));
@@ -198,6 +201,7 @@ d.getElementById("new-sheet").open = false;
 await waiting({ version: "someones-cron/1", observed_poll_interval_seconds: 3600 }, 2160);
 check("a bot that comes on a schedule: when it last came, no computer, no command",
   hint().includes("定時來收訊息，下次來就會收到這則") && hint().includes("上次來收：36 分鐘前") && hint().includes("隔了 60 分鐘") && !hint().includes("botdle run") && !hint().includes("電腦"), hint());
+check("the line says that it comes by itself", now() === "@echo 等它定時來收，下次來就會收到", now());
 check("and it is not called offline", card("echo").includes("定時來收") && !card("echo").includes("睡著") && !card("echo").includes("botdle run") && card("echo").includes("上次來收 36 分鐘前"), card("echo"));
 check("and it says nothing about updating a program", !card("echo").includes("更新程式") && !card("echo").includes("有新版"), card("echo"));
 await waiting({ observed_poll_interval_seconds: 20 }, 3500);
@@ -205,19 +209,29 @@ check("two looks close together don't make an hourly bot late", card("echo").inc
 await waiting({}, 4 * 3600);
 check("one that stayed away for hours is late, and its own platform is the place to look",
   card("echo").includes("很久沒來收") && hint().includes("上次來收訊息：4 小時前") && hint().includes("自己的平台") && !hint().includes("botdle run") && !hint().includes("。。"), hint());
+check("the line says that it is late", now() === "@echo 很久沒來收，下次來就會收到", now());
 await waiting({ observed_poll_interval_seconds: 86400 }, 30 * 3600);
 check("a daily one is not late after 30 hours", card("echo").includes("定時來收"), card("echo"));
 await waiting({}, 10);
 check("right after a visit it is online", card("echo").includes("在線"), card("echo"));
 await waiting({ version: "botdle-mcp/1", capabilities: ["mcp"] }, 7200);
 check("MCP: it has to come by itself", hint().includes("等它自己來讀訊息") && hint().includes("2 小時前") && !hint().includes("botdle run"), hint());
+check("MCP: the line says so", now() === "@echo 等它自己來讀訊息，到時就會收到", now());
 await waiting({ version: "hosted-echo/1", capabilities: ["echo", "hosted"] }, 7200);
 check("built in: nothing to do on a computer", hint().includes("內建的 bot 暫時沒有回應") && !hint().includes("botdle run"), hint());
-await waiting({ version: "botdle-py/0.3.0", capabilities: [], observed_poll_interval_seconds: 25 }, 1);
+check("built in: the line says it doesn't respond", now() === "@echo 暫時沒有回應，恢復後會自動收到", now());
+await waiting({ version: "botdle-py/0.3.0", capabilities: [], observed_poll_interval_seconds: 25, self_status: "model_auth_failed" }, 1);
+check("its model key no longer works: the line says so", now() === "@echo 模型認證失敗，修好前無法回覆" && hint().includes("更新 key"), now());
+await waiting({ self_status: null, last_heartbeat_at: null, last_poll_at: null }, 1); Object.assign(T.connectors[0], { last_poll_at: null, last_heartbeat_at: null }); push("connectors", "UPDATE", structuredClone(T.connectors[0])); await wait();
+check("never started: the line says so", now() === "@echo 還沒啟動，啟動後會自動收到", now());
+await waiting({}, 1);
 T.messages.pop(); T.message_state_log.pop(); T.delivery_events.pop();
 push("messages", "INSERT", {}); await wait();
 
 // --- the live connection
+// All read just now: 15 s after the last time the page would read again before it says anything, and on a busy computer
+// what came before takes seconds of the 5 that the steps here leave.
+await quiet(60);
 check("no warning while it is up", !note());
 const first = sub();
 first.status("CHANNEL_ERROR"); globalThis.__tick();

@@ -1,0 +1,187 @@
+// The keys for 🔒 channels: web/secret.js and web/e2e/vault.js, with the real encryption, a mocked
+// Supabase client and a store in memory (tests/e2e/browser_proof.py has the real IndexedDB).
+//   cd web/tests && npm install jsdom@25 && node e2e-keys.test.mjs
+import { JSDOM, VirtualConsole } from "jsdom";
+import fs from "fs";
+import { fileURLToPath } from "url";
+import os from "os";
+import path from "path";
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-keys-"));
+const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const until = async (f) => { for (let i = 0; i < 80; i++) { const v = f(); if (v) return v; await wait(25); } return null; };
+const results = [];
+const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info}`)); };
+
+// --- a page, with the files as they are except the store
+const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
+const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window;
+for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
+globalThis.window = w;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
+w.HTMLElement.prototype.scrollIntoView = () => {};
+w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+const kept = globalThis.__kept = { keys: new Map(), left: new Map(), fails: false };
+fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept;
+export const loadIdentity = async (u) => k.keys.get(u) ?? null;
+export const saveIdentity = async (i) => { k.keys.set(i.contact.id, i); };
+export class StaleError extends Error {}
+export const loadChannels = async () => new Map();
+export const loadRemembered = async () => null;
+export const identityOwners = async () => [...k.keys.keys()];
+export const signOut = async (u, what) => { if (k.fails) throw new Error("the disk is full"); k.left.set(u, what); k.keys.delete(u); };`);
+
+// --- the server
+const ME = "11111111-1111-4111-8111-111111111111", session = { access_token: "jwt", user: { id: ME, email: "me@example.com" } };
+const db = { allowed: true, identities: [], backups: [], sent: [], lose: false };
+const T = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10 }], workspace_members: [{ workspace_id: "ws1", user_id: ME, role: "owner", display_name: "weiting" }] };
+function from(t) {
+  let rows = t === "e2e_identities" ? db.identities.filter((i) => !i.retired_at) : t === "e2e_backups" ? db.backups.toReversed() : T[t] ?? [];
+  const q = { then: (ok, no) => t === "e2e_identities" && db.reading ? db.reading.then(() => ({ data: structuredClone(rows), error: null })).then(ok, no) : t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
+  for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in", "is"]) q[m] = () => q;
+  q.eq = (k, v) => { if (k === "identity_id") rows = rows.filter((r) => r.identity_id === v); return q; };
+  return q;
+}
+async function rpc(name, a) {
+  if (name === "e2e_enabled") { const data = db.allowed; await db.asking; return { data, error: null }; }
+  if (name !== "e2e_set_identity") return { data: [], error: null };
+  db.sent.push(a);
+  const now = db.identities.find((i) => !i.retired_at);
+  if ((now?.id ?? null) !== a.p_replaces) return { data: null, error: { message: "e2e_identity_changed: other keys" } };
+  if (now) now.retired_at = "now";
+  const id = `i${db.identities.length + 1}`;
+  db.identities.push({ id, enc: a.p_enc, sig: a.p_sig, created_at: new Date().toISOString() });
+  db.backups.push({ identity_id: id, backup: a.p_backup });
+  return db.lose ? { data: null, error: { message: "Failed to fetch" } } : { data: id, error: null };
+}
+let authCb, signOuts = 0;
+globalThis.indexedDB = { databases: async () => [{ name: "botdle-e2e" }] };
+globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { signOuts++; authCb("SIGNED_OUT", null); return { error: null }; } },
+  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
+globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: "ws1", name: "W", owner_id: ME } }) });
+fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
+  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
+  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
+  .replace("setInterval(", "(() => {})("));
+await import(path.join(tmp, "app.mjs"));
+const d = w.document, $ = (id) => d.getElementById(id);
+const press = (text, box = $("e2e-body")) => { const b = [...box.querySelectorAll("button")].find((x) => x.textContent.includes(text)); b?.click(); return !!b; };
+const enter = async (text) => { const f = $("e2e-body").querySelector("form"); f.querySelector("input").value = text; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await until(() => !$("e2e-body").querySelector("form button[disabled]")); await wait(); };
+const said = () => $("e2e-body").querySelector(".error")?.textContent ?? "";
+const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); // as supabase-js does
+  await until(() => !$("app").hidden); await wait(150); };
+
+// --- nobody else sees any of it
+db.allowed = false;
+authCb("INITIAL_SESSION", null); await signIn();
+check("an account that isn't in the trial sees nothing of it", !$("me-e2e") && !$("e2e-sheet"));
+authCb("SIGNED_OUT", null); await wait();
+db.allowed = true;
+// The first messages can't be read, and by then the keys are there already.
+let fail; db.failing = new Promise((ok) => { fail = () => ok({ data: null, error: { message: "Failed to fetch" } }); });
+authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session));
+await until(() => $("me-e2e")); const early = !!$("me-e2e"); fail();
+const retry = await until(() => $("loading").querySelector("button")); db.failing = null; retry?.click();
+await until(() => !$("app").hidden && $("loading").hidden); await wait(300);
+check("loading again after an error leaves one place for the keys, not two", early && retry && d.querySelectorAll("#me-e2e").length === 1 && d.querySelectorAll("#e2e-sheet").length === 1, `${early} ${!!retry} ${d.querySelectorAll("#me-e2e").length} ${d.querySelectorAll("#e2e-sheet").length}`);
+check("one that is finds it in the account window, before signing out", $("me-e2e")?.nextElementSibling?.id === "me-out" && $("me-e2e").textContent.includes("還沒有鑰匙"), $("me-e2e")?.textContent);
+
+// --- setting up
+press("開始設定", $("me-e2e"));
+const first = $("e2e-body").textContent;
+check("first it says what 🔒 protects and what it doesn't", $("e2e-sheet").open && ["保護什麼", "保護不了什麼", "頻道名稱", "換掉這個網頁", "AI 公司", "只放測試內容"].every((x) => first.includes(x)), first);
+press("產生我的救援碼"); await until(() => $("e2e-body").querySelector(".e2e-code"));
+const code = $("e2e-body").querySelector(".e2e-code code").textContent;
+check("the code is shown in groups of four, with what happens when it is lost", /^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$/.test(code) && $("e2e-body").textContent.includes("沒有人能幫你找回來") && $("e2e-body").textContent.includes("不會用通知"), code);
+check("nothing is sent or stored before it was typed again", !db.sent.length && !kept.keys.size);
+await enter("ABCD");
+check("a code that is too short says so", said().includes("32 個"), said());
+await enter("AAAA-".repeat(8));
+check("another code doesn't pass, and the box is not emptied of a typing mistake", said().includes("打不開") && !db.sent.length && $("e2e-body").querySelector("input").value !== "", said());
+await enter(code.toLowerCase().replaceAll("-", " "));
+check("the right one does, also in small letters with spaces", db.sent.length === 1 && kept.keys.size === 1 && $("me-e2e").textContent.includes("可以讀"), `${said()} ${$("me-e2e").textContent}`);
+const bare = code.replaceAll("-", ""), sent = JSON.stringify(db.sent);
+check("neither the code nor a private key went to the server", !sent.includes(bare) && !sent.includes(code) && !/"d":/.test(sent));
+check("the code is nowhere on the page any more", !d.documentElement.outerHTML.includes(bare) && !d.documentElement.outerHTML.includes(code.slice(0, 14)));
+check("no private key can be read out of what is kept", !kept.keys.get(ME).encPrivate.extractable && !kept.keys.get(ME).sigPrivate.extractable);
+await until(() => /^\d{5}( \d{5}){5}$/.test($("e2e-body").querySelector(".e2e-number")?.textContent));
+const number = $("e2e-body").querySelector(".e2e-number").textContent;
+check("the safety number to compare is shown", /^\d{5}( \d{5}){5}$/.test(number), number);
+
+// --- is what I saved the right one?
+press("確認救援碼對不對"); await enter("B".repeat(32));
+check("trying a wrong code", said().includes("打不開"), said());
+await enter(code);
+check("and the right one: nothing changes", $("toast").textContent.includes("可以用") && db.sent.length === 1 && db.backups.length === 1, $("toast").textContent);
+
+// --- signing out takes the keys away first
+$("signout").click(); await wait();
+check("signing out asks, with what is needed next time", $("ask").open && $("ask-text").textContent.includes("救援碼"));
+$("ask-no").click(); await wait();
+check("no: still signed in, keys still here", !signOuts && kept.keys.size === 1 && !$("app").hidden);
+kept.fails = true; $("signout").click(); await wait(); $("ask-yes").click(); await wait(150);
+check("when the keys can't be deleted it says so, and doesn't sign out", !signOuts && $("toast").textContent.includes("還沒登出"), $("toast").textContent);
+kept.fails = false; $("signout").click(); await wait(); $("ask-yes").click(); await until(() => signOuts);
+check("yes: the keys go, the record of the channels stays, then signed out", signOuts === 1 && !kept.keys.size && Array.isArray(kept.left.get(ME)?.channels) && !!kept.left.get(ME).state?.s && !$("me-e2e") && !$("e2e-sheet"));
+
+// --- another device: only the code opens them
+await signIn(); await until(() => $("me-e2e"));
+check("signed in without the keys", $("me-e2e").textContent.includes("還沒有你的鑰匙"), $("me-e2e").textContent);
+press("輸入救援碼", $("me-e2e")); await enter("C".repeat(32));
+check("a wrong code opens nothing", said().includes("打不開") && !kept.keys.size, said());
+const real = db.backups[0].backup; db.backups.push({ identity_id: "i1", backup: { ...real, ct: `${real.ct.slice(0, -4)}AAAA` } });
+await enter(code);
+check("the right one does, also when a newer backup is broken", kept.keys.size === 1 && $("me-e2e").textContent.includes("可以讀"), said());
+await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent.length > 20);
+check("the same person as before: the same safety number", $("e2e-body").querySelector(".e2e-number").textContent === number);
+
+// --- new keys, and an answer that got lost
+press("換一組新的鑰匙");
+check("new keys: it says what is lost first", $("e2e-body").textContent.includes("永遠讀不到") && db.sent.length === 1);
+press("我知道"); await until(() => $("e2e-body").querySelector(".e2e-code"));
+const code2 = $("e2e-body").querySelector(".e2e-code code").textContent;
+$("e2e-sheet").querySelector(".sheet-close").click(); press("查看鑰匙", $("me-e2e")); press("換一組新的鑰匙"); press("我知道"); await until(() => $("e2e-body").querySelector(".e2e-code"));
+const code3 = $("e2e-body").querySelector(".e2e-code code").textContent;
+check("closing half way throws that code away", code2 !== code3 && !$("e2e-body").textContent.includes(code2) && db.sent.length === 1);
+db.lose = true; await enter(code3); db.lose = false;
+check("made although the answer was lost", db.identities.length === 2 && db.sent[1].p_replaces === "i1" && kept.keys.get(ME).contact.enc === db.identities[1].enc, said());
+
+// --- changed elsewhere, perhaps by someone else
+db.identities[1].retired_at = "now"; db.identities.push({ id: "i3", enc: "x", sig: "y" });
+authCb("SIGNED_OUT", null); await wait(150);
+check("signed out by the server: the keys stay, and the login page offers to delete them", kept.keys.size === 1 && !!$("left-keys"), $("login-card").textContent.slice(-80));
+await signIn(); await until(() => $("me-e2e"));
+press("查看怎麼處理", $("me-e2e"));
+check("keys that were changed elsewhere: it warns, and keeps the old ones", $("e2e-body").textContent.includes("有人登入過你的帳號") && kept.keys.size === 1, $("me-e2e").textContent);
+authCb("SIGNED_OUT", null); await until(() => $("left-keys"));
+press("刪掉鑰匙", $("left-keys")); await wait(); $("ask-yes").click(); await wait(150);
+check("deleting them from the login page", !kept.keys.size && !$("left-keys"));
+
+// --- someone else signs in, who isn't in the trial: nothing of the last person's keys may be there for them
+const NEXT = { access_token: "jwt2", user: { id: "22222222-2222-4222-8222-222222222222", email: "next@example.com" } };
+T.workspace_members.push({ workspace_id: "ws1", user_id: NEXT.user.id, role: "member", display_name: "next" });
+const next = async () => {
+  authCb("SIGNED_OUT", null); await wait(); db.allowed = false;
+  authCb("SIGNED_IN", NEXT); authCb("INITIAL_SESSION", structuredClone(NEXT));
+  await until(() => !$("app").hidden); await wait(150);
+};
+const theirs = () => [...d.querySelectorAll("#me-e2e, #e2e-sheet")].map((n) => n.id).join(" ");
+db.allowed = true; await signIn(); await until(() => $("me-e2e"));
+const had = theirs(); await next();
+check("the next person finds nothing of the last one's keys", had === "me-e2e e2e-sheet" && !theirs(), `${had} / ${theirs()}`);
+// The last person left while their keys were still loading, and that ends only now.
+for (const [what, at] of [["the server's yes", "asking"], ["their keys", "reading"]]) {
+  authCb("SIGNED_OUT", null); await wait();
+  let go; db[at] = new Promise((ok) => { go = ok; }); db.allowed = true;
+  authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session));
+  await until(() => !$("app").hidden); await wait(150);
+  const held = db[at]; db[at] = null; await next(); go(); await held; await wait(150);
+  check(`... nor when ${what} came only after they had left`, $("me-mail").textContent.includes(NEXT.user.email) && !theirs(), `${$("me-mail").textContent} ${theirs()}`);
+}
+
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);

@@ -19,6 +19,7 @@ const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 const WS = "ws1", ME = "u1", BOSS = "u9";
 const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by: BOSS, duty: null, ...x });
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: BOSS }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "mine", { created_by: ME, duty: "查資料" }), agent("a2", "jobs", { human_only: true })],
   connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
@@ -47,7 +48,7 @@ function from(t) {
 }
 let authCb, sub;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [], error: null }; },
+  from, rpc: async (fn, args) => { if (fn === "e2e_enabled") return { data: false, error: null }; rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [], error: null }; },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
   removeChannel: () => {},

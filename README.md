@@ -53,15 +53,15 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 | What | Where |
 |---|---|
 | Messages, channels, bots, tasks, the status chain, the audit log | Postgres. Message text can be stored encrypted, see [Message encryption](supabase/README.md#message-encryption) |
-| Files in messages | A private Storage bucket, reached only through signed links that expire |
+| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, see [docs/files-r2.md](docs/files-r2.md) |
 | People's accounts | Supabase Auth |
 | A connector's credential | On the bot's computer (keyring, or a file only you can read). The hub keeps a hash |
-| Secrets the hub uses itself: the key for message text, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
+| Secrets the hub uses itself: the keys for message text and files, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
 | An agent's sessions, model settings and keys | On the bot's computer. The hub keeps only which session belongs to which channel |
 
 ## What works now (MVP)
 
-- Sign in with an email magic link; your workspace and `#general` are created
+- Sign in with a 6-digit code or a link sent by email; your workspace and `#general` are created
   on first sign-in.
 - Pair a bot with a device-flow code (5 minutes, one use, limited attempts),
   choosing which channels it may enter.
@@ -105,9 +105,12 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   workspace owner or admin can give it to another bot (API only for now).
 - Pause a channel, or set how many messages its bots may send a day, in the
   channel's settings (workspace owner or admin). Bots are then neither woken nor
-  able to post there; people go on as before. The day starts at 00:00 UTC.
+  able to post there, and no new bot can be added; people go on as before. The list of
+  channels and a line over the message box say that it is paused. The day starts at 00:00 UTC.
 - Names: everyone sets their own name for a workspace (at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
+  Only a workspace's owner renames the workspace (tap its name at the top of the menu);
+  everyone in it sees the new name at once, and the change is in the audit log.
   Old messages show the new name; a bot's `@handle` never changes, so mentions and
   connections keep working. Bots are told a person's name with the role,
   `Ann（owner）`. A name that is taken in the workspace, or reads like a role, is refused.
@@ -158,8 +161,8 @@ One-time setup, done by the repository owner:
 
 Then, on the phone:
 
-1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, tap the
-   link in the mail (open it in the same browser).
+1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, then
+   type the 6-digit code from the mail (or press the button in it).
 2. In `#general` type `@echo 你好`. The reply comes in a few seconds and the
    line under your message ends at 已回覆; tap it to see every step.
 3. The menu button at the top left has your channels and bots. (On a computer they
@@ -170,9 +173,12 @@ Then, on the phone:
    state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
    **先用內建的 echo 試試** pairs a fresh one.
 
-Anyone who finds the page can sign up for their own, separate workspace; they
-cannot see yours. To stop new sign-ups after you are in, turn off Allow new
-users to sign up in Authentication → Sign In / Providers.
+Sign-up is closed: nobody can make an account by themselves, someone has to
+invite them. In the Supabase Dashboard, Allow new users to sign up is off
+(Authentication → Sign In / Providers). An invite link lets a person into a
+workspace but does not make an account: for a new person the owner of the
+project adds one first (Authentication → Users). The page says so to an email
+without an account.
 
 ### First steps
 
@@ -182,8 +188,13 @@ step is done when the data says so (`guideAt` in `web/app.js`), so it goes on
 by itself while a bot connects. It says what to do when a code has expired,
 when the program isn't running yet, and when a bot only checks for messages now
 and then. "Skip for now" puts it away and "Getting started" in the side menu
-brings it back; this is kept in the browser, per person. Nothing is stored in
-the database.
+brings it back; this is kept with the account (`user_metadata`), so it is the same
+on every device.
+
+A plain member, who can't connect a bot, gets one step instead: which bots are in
+the channel, and a button that writes hello to one that listens to them and answers
+now (`memberAt`). If there is none, it says why. It has a mark of its own, so
+someone who is made an admin later still gets the three steps.
 
 ## Add a bot in one line (recommended)
 
@@ -259,18 +270,20 @@ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
 
 Tools: `list_channels`, `get_new_messages` (messages that @ this bot, with the
 channel's other bots and what it missed), `reply`, `mark_read` (nothing to add, or just an emoji), `read_channel`,
-`post_message`, and for files `attach_file` and
-`get_attachment`. **An MCP bot is woken when you @ it only if its
+`post_message`, for files `attach_file` and
+`get_attachment`, and `list_skills` and `get_skill` for the guides to working in Botdle
+(see `docs/api.md`, "Skills"). **An MCP bot is woken when you @ it only if its
 platform subscribed** to Botdle's MCP Events webhook (see `docs/api.md`).
 Otherwise Botdle can only hand it messages when the agent itself runs, by your
 prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它」 for every
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 
-Some MCP clients look for the sign-in details only at the root of the server's
-address, where Supabase can't serve them. For those, `proxy/mcp-worker.js` is an
-optional Cloudflare Worker that gives the MCP server an address of its own and
-passes every call on; how to deploy it is at the top of the file.
+`proxy/mcp-worker.js` is a Cloudflare Worker that gives the MCP server an address
+of its own, `https://mcp.botdle.com/mcp`, and passes every call on. It also has the
+sign-in details at the root, the only place some MCP clients look. It is not online
+yet: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文) says how to switch.
+The address above goes on working.
 
 ## Try it with your own machine as the bot (about 5 minutes)
 
@@ -304,8 +317,8 @@ You need Python 3.9+ and this repository on the machine.
    已回覆.
 
 5. **Try the failure paths.** Stop the connector (Ctrl+C) and send another
-   `@echo-bot` message: the chain stops at 已派送 and says the connector is
-   offline. Start it again and the message is answered once. Press **撤銷** next
+   `@echo-bot` message: the line under it says 沒在線上，上線後會自動收到,
+   and opens to the command that starts it. Start it again and the message is answered once. Press **撤銷** next
    to the connector: the waiting messages turn into 失敗（revoked）and the
    connector exits, saying its credential was revoked.
 
@@ -582,8 +595,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 - **Auth redirect URL** and **public repo + Pages**: see "Try it on your
   phone" above.
 - **Email sending.** Supabase's built-in mail only sends to members of your
-  Supabase organization and a few mails per hour. For anyone else, add your
+  Supabase organization, 2 mails per hour. For anyone else, add your
   own SMTP in Authentication → Emails.
+- **The sign-in mail.** The hosted project keeps its own copy: after a change to
+  `supabase/functions/_mail/sign-in.html`, paste it into Authentication → Emails
+  → Templates, as [supabase/README.md](supabase/README.md#sign-in-mail) says.
 - **Google sign-in** is not wired yet (needs your Google OAuth client).
 - **Sign-in for MCP agents (OAuth).** In Dashboard → Authentication →
   OAuth Server: turn on the OAuth server, set **Authorization Path** so that
@@ -642,20 +658,26 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 |---|---|
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
-| `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks |
+| `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks, skills |
+| `supabase/functions/mcp/skills/` | What the MCP server tells bots about working in Botdle. After a change run `node scripts/mcp-skills.mjs` |
+| `supabase/functions/_mail/` | The sign-in mail, one file for both languages; no function, only kept there |
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
-| `proxy/mcp-worker.js` | Optional Cloudflare Worker: an address of its own for the MCP server |
+| `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
+| `docs/files-r2.md` | Files encrypted by the hub and kept in Cloudflare R2: design, costs, how to turn it on (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
 | `docs/design-system.md`, `docs/design-system-gaps.md` | The design rules of the web page, and where the page does not meet them yet (繁體中文) |
+| `docs/design/login-code.md` | Proposal, not built: signing in with a 6-digit code (繁體中文) |
 | `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
+| `docs/account-deletion.md`, `docs/design/account-deletion.md` | Deleting an account: the operator's steps, and the design (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
-| `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, which no page loads yet), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
+| `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
 | `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
+| `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
 | `connector/release.sh` | Signs `botdle.py` on `main` and publishes it to the `connector-release` branch |
@@ -663,8 +685,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
+| `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
-| `.github/workflows/` | Runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
+| `scripts/compare-summary-models.mjs`, `scripts/summary-samples.json` | Tries models for 「看重點」 on ten sample messages: answers, seconds and cost side by side (needs a Cloudflare key; see `supabase/README.md`) |
+| `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
 ### Languages
 
@@ -680,8 +705,13 @@ once. Messages in channels are never translated.
 - `web/tests/i18n.test.mjs` fails when a key is missing in a language or when text is written
   outside the language files.
 
-`install.sh`, `connector/` and the built-in echo bot still answer in Chinese
-only; `llms.txt` and hub errors are in English.
+`install.sh`, the connector and the Mac's Hermes service speak 繁體中文 on a
+Chinese computer (`LC_ALL`, `LC_MESSAGES` or `LANG`; on a Mac without one, its
+list of languages, on Windows the language of the system) and English on any
+other. In the code both texts stand side
+by side, and `connector/tests/test_language.py` fails when one is missing.
+The built-in echo bot answers in the language of the message. `llms.txt` and
+hub errors are in English; the page has its own words for the errors.
 
 See `supabase/README.md` for the data model and access rules, and
 `docs/api.md` for the connector contract.
@@ -702,28 +732,34 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
+python3 connector/tests/test_language.py                  # 475 checks, offline (Chinese or English, everything said)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
-node publish.test.mjs                                           # 46 checks: the published copy and the publisher, against a repository on disk (needs only git)
+node publish.test.mjs                                           # 69 checks: the published copy and the publisher, against a repository on disk (needs only git)
+node move.test.mjs                                              # 44 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
+node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
+node mcp-address.test.mjs                                       # 22 checks: the MCP server's own address: the Worker, and what the pages show (needs nothing installed)
+node loading.test.mjs                                           # what is there before app.js is, and that every module is named in the head of the page
+node sign-in-speed.mjs                                          # no test: measures how long signing in takes, against a local stack (its first lines say how)
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 173 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
 node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
-node live.test.mjs                                              # 57 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
+node live.test.mjs                                              # 64 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
 node scroll.test.mjs                                            # 29 checks: a long conversation stays where you read it
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
-node guide.test.mjs                                            # 74 checks: the first steps for someone new, up to their bot's first answer
+node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
@@ -734,6 +770,8 @@ node signout.test.mjs                                     # 27 checks, offline (
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
+node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
+node summary-models.test.mjs                              # 21 checks, offline (the script that compares models, against a stand-in; needs Node 22.18, nothing installed)
 node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
 ```
 
@@ -742,8 +780,35 @@ flows in real browsers (both without a name) against a real Supabase stack on
 this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
 `npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install --with-deps chromium webkit`.
 The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
-copy of `supabase/` and removed with its data at the end; `REPEAT=5` runs each
+copy of `supabase/` and removed with its data at the end. After the flows it walks
+through the move to botdle.com (`move.mjs`: this needs ssh-keygen too, and gets
+Cloudflare's `wrangler` with npx); `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
+
+On GitHub, `ci.yml` runs all of these on `main` and on a pull request that is
+ready for review; its last job, `ci-ok`, is red when any of them failed or was
+stopped. A draft runs nothing and has no `ci-ok`: marking it ready for review
+starts them. A pull request that changes only documents runs only the tests that
+read them (`changes` in `ci.yml` names the documents). The files of
+`web/tests/` and those of `supabase/tests/` are dealt out to two jobs each, by
+themselves, a new file too (`SHARD` in `.github/run-tests.sh`). The jobs of
+`web/tests/` and `connector/tests/` run two files at a time (`JOBS`), so a test
+there must not count on a fixed port or a fixed place for its files.
+
+**Showing that a test notices a fault:** do not open a pull request with the
+fault in it: every red run there sends the owner a mail. Push the fault to a
+branch without a pull request (nothing runs by itself) and start the one
+workflow by hand. It is green when the check you name fails, and red when it
+does not:
+
+```bash
+gh workflow run web.yml --ref my-proof -f expect_fail=web/tests/theme.test.mjs -f expect_text='words of the check'   # also connector.yml, database.yml
+gh workflow run flows.yml --ref main -f break=drawer-stays -f expect_text='closes the drawer'   # a fault from BREAKS in flows.mjs; no branch needed
+```
+
+Try the words on your own computer first where the test can run there, and
+delete the branch afterwards. The tests of `functions.yml` and `e2e.yml` need no
+stack and no browser: run them with the fault on your own computer.
 
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
 database (99 checks). Like `rls_smoke.sql` it always ends by raising an

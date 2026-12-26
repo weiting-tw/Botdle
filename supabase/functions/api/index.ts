@@ -26,7 +26,7 @@
 //   /v1/heartbeat are for those from before that.
 //
 //   Owner routes (Authorization: Bearer <Supabase Auth access token>)
-//     POST /api/owner/bootstrap
+//     POST /api/owner/bootstrap          {lang?}
 //     POST /api/owner/pair/lookup        {user_code}
 //     POST /api/owner/pair/approve       {user_code, workspace_id, handle, display_name?, channel_ids}
 //     POST /api/owner/pair/cancel        {user_code}
@@ -64,12 +64,17 @@
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
 //     POST /api/owner/attachments        {channel_id, name, mime, size}  upload slot for a signed-in person
+//     POST /api/owner/icons/urls         {paths}  download URLs for bots' own pictures in R2 the person may see
 //     POST /api/owner/attachments/urls   {message_ids}  download URLs for messages the person can read
+//     POST /api/owner/summary            {enabled}: is there "看重點" on this hub (it needs a key, see summary.ts)
+//     POST /api/owner/messages/:id/summary  {lang: zh-Hant|en}  the main point of a long message the person can read,
+//                                        {summary}: made by an AI service the first time, kept after that
 //     POST /api/owner/members/:user_id/role    {workspace_id, role}  make a member admin or member
 //     POST /api/owner/members/:user_id/remove  {workspace_id}  remove a member, or leave
 //     POST /api/owner/members/:user_id/channels  {workspace_id, channel_ids}  workspace owner/admin: the channels a member is in
 //     POST /api/owner/agents/:id/audience  {audience: owner|members}  bot owner: whom the bot listens to
-//     POST /api/owner/workspaces/own     your own workspace, made if you have none
+//     POST /api/owner/workspaces/own     {lang?}  your own workspace, made if you have none
+//     POST /api/owner/workspaces/rename  {workspace_id, name}  workspace owner only
 //     POST /api/owner/workspace-invites/create  {workspace_id, role?, channel_ids, max_uses?, valid_days?}  workspace owner/admin
 //     POST /api/owner/workspace-invites/list    {workspace_id}
 //     POST /api/owner/workspace-invites/:id/revoke
@@ -78,18 +83,26 @@
 //
 //   Internal (Authorization: Bearer <key in Vault>, called by pg_cron every hour)
 //     POST /api/internal/attachments/sweep   delete files over 24 h old that are on no message
+//     POST /api/internal/files/move          {to: r2|supabase}  copy files to the other place, see private.files_move()
+//   Links to files Botdle encrypts, made here and by the mcp function (the signature is the permission)
+//     GET, PUT /api/files/<bucket>/<path>?e=&s=
 //
 // Attachments: files go to the private Storage bucket `attachments` through
 // signed upload URLs; nothing reaches the bucket directly. SQL checks the
 // channel, type and size before a slot is given, and again (trigger on
 // messages) when a message names the file. Download URLs are signed here, only
-// for attachments read from messages the caller may read.
+// for attachments read from messages the caller may read. With a file key in use
+// (functions/_shared/files.ts) new files are encrypted here and kept in Cloudflare
+// R2, and links lead back to this function; the rules are the same.
 //
 // All logic lives in SQL functions (public.hub_*) that only service_role can
 // execute. This function holds the service role key; it never leaves here.
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+import { hubFiles, NoFiles, ready } from "../_shared/files.ts";
+import { move } from "../_shared/move.ts";
 import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
+import { isLang, NoSummary, PERSON_LIMIT, settings, summarize, WORKSPACE_LIMIT } from "./summary.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 function serviceKey(): string {
@@ -134,13 +147,14 @@ function asUser(token: string) {
 
 const BUCKET = "attachments";
 const ICONS = "bot-icons";
+const API = `${SUPABASE_URL}/functions/v1/api`;
 const URL_TTL = 3600; // seconds a download URL works
 const UPLOAD_TTL = 7200; // Storage's fixed lifetime of a signed upload URL
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
 };
 
 class HttpError extends Error {
@@ -181,10 +195,12 @@ async function rpc(fn: string, args: Record<string, unknown>, session?: string |
   if (error) throw sqlError(fn, error);
   return data;
 }
+const files = hubFiles(rpc, API, serviceKey());
 
 // A signed upload URL for a slot that SQL has checked.
 async function uploadSlot(slot: Record<string, any>) {
-  const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(slot.path);
+  const link = await files.slot(BUCKET, slot as any, UPLOAD_TTL);
+  const { data, error } = link ? { data: { signedUrl: link, token: undefined }, error: null } : await admin.storage.from(BUCKET).createSignedUploadUrl(slot.path);
   if (error || !data) {
     console.error("createSignedUploadUrl", error);
     throw new HttpError(500, "internal_error", "could not prepare the upload");
@@ -192,7 +208,7 @@ async function uploadSlot(slot: Record<string, any>) {
   return {
     path: slot.path,
     upload_url: data.signedUrl,
-    token: data.token,
+    token: data.token, // only for Supabase Storage
     method: "PUT",
     headers: { "Content-Type": slot.mime },
     expires_in: UPLOAD_TTL,
@@ -224,7 +240,7 @@ async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: un
     }
     path = await rpc("hub_icon_slot", { ...who, p_mime: icon.mime }) as string;
     // The name is never used again, so browsers may keep the file for a year.
-    const { error } = await store.upload(path, icon.bytes, { contentType: icon.mime, cacheControl: "31536000" });
+    const { error } = await files.store(ICONS, path, icon.mime, icon.bytes) ? { error: null } : await store.upload(path, icon.bytes, { contentType: icon.mime, cacheControl: "31536000" });
     if (error) {
       console.error("icon upload", error);
       throw new HttpError(500, "internal_error", "could not store the picture");
@@ -234,6 +250,7 @@ async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: un
   const drop = async (p: string) => {
     const { error } = await store.remove([p]);
     if (error) console.error("icon delete", error);
+    await files.remove(ICONS, [p]).catch((e) => console.error("icon delete, R2", e));
   };
   let res;
   try {
@@ -244,6 +261,32 @@ async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: un
   }
   if (res.old) await drop(res.old);
   return { agent_id: res.agent_id, icon: res.icon };
+}
+
+// The main point of a long message. SQL decides who may have it and counts it.
+const NO_SUMMARY: Record<string, [number, string, string]> = {
+  used_up: [429, "rate_limited", "the hub's AI service is used up for today"],
+  timeout: [504, "upstream_timeout", "the AI service did not answer in time"],
+  refused: [502, "upstream_error", "the AI service refused"],
+  unusable: [502, "upstream_error", "the AI service gave no usable answer"],
+};
+async function summaryOf(p_user_id: string, p_message_id: string, lang: unknown) {
+  const to = settings((name) => Deno.env.get(name));
+  if (!to) throw new HttpError(404, "not_found", "summary_off: not set up on this hub");
+  if (!isLang(lang)) throw new HttpError(400, "bad_request", "lang must be zh-Hant or en");
+  const which = { p_user_id, p_message_id, p_lang: lang };
+  const open = await rpc("hub_summary_open", { ...which, p_person_limit: PERSON_LIMIT, p_workspace_limit: WORKSPACE_LIMIT });
+  if (open.summary) return { summary: open.summary };
+  let made;
+  try {
+    made = await summarize(to, open.text, lang);
+  } catch (e) {
+    if (!(e instanceof NoSummary)) throw e;
+    console.error("summary", e.why, e.message); // never the text
+    const [status, code, words] = NO_SUMMARY[e.why];
+    throw new HttpError(status, code, `summary_${e.why}: ${words}`);
+  }
+  return await rpc("hub_summary_save", { ...which, p_digest: open.digest, p_summary: made.text });
 }
 
 // An ISO 8601 time with a time zone, or null when left out.
@@ -297,6 +340,17 @@ function approvalRequest(b: Record<string, unknown>) {
   };
 }
 
+// Signed download URLs by path, from where each file is. Only for paths the caller may read.
+async function downloadUrls(bucket: string, paths: string[]): Promise<Map<string, string>> {
+  const urls = await files.urls(bucket, paths, URL_TTL);
+  const rest = paths.filter((p) => !urls.has(p));
+  if (!rest.length) return urls;
+  const { data, error } = await admin.storage.from(bucket).createSignedUrls(rest, URL_TTL);
+  if (error) console.error("createSignedUrls", error);
+  for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) urls.set(d.path, d.signedUrl);
+  return urls;
+}
+
 // Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
 // place. Only call it with attachments read from messages the caller may read.
 async function signAttachments(lists: unknown[]): Promise<void> {
@@ -306,12 +360,7 @@ async function signAttachments(lists: unknown[]): Promise<void> {
   }
   if (!items.length) return;
   const paths = [...new Set(items.map((a) => a.path as string))];
-  const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, URL_TTL);
-  if (error) {
-    console.error("createSignedUrls", error);
-    return;
-  }
-  const urls = new Map((data ?? []).filter((d) => d.signedUrl && !d.error).map((d) => [d.path, d.signedUrl]));
+  const urls = await downloadUrls(BUCKET, paths);
   const expires = new Date(Date.now() + URL_TTL * 1000).toISOString();
   for (const a of items) {
     const u = urls.get(a.path);
@@ -404,6 +453,9 @@ async function route(req: Request): Promise<Response> {
   if (m === "GET" && (path === "/" || path === "/v1/health")) {
     return json({ ok: true, service: "botdle-hub", version: "mvp-4" });
   }
+
+  // ---- files Botdle encrypts: the signature in the link is the permission ----
+  if (path.startsWith("/files/")) return await files.serve(req, path.slice(7), cors);
 
   // ---- pairing (connector side, no credential yet) ----
   if (m === "POST" && path === "/v1/pair/start") {
@@ -577,15 +629,25 @@ async function route(req: Request): Promise<Response> {
       }
       deleted += data.length;
     }
+    if (ready()) {
+      const orphans: { bucket: string; path: string }[] = await rpc("hub_file_orphans", { p_key: bearer(req) });
+      for (const bucket of [BUCKET, ICONS]) await files.remove(bucket, orphans.filter((o) => o.bucket === bucket).map((o) => o.path));
+      deleted += orphans.length;
+    }
     return json({ deleted });
+  }
+  if (m === "POST" && path === "/internal/files/move") {
+    return json(await move(admin, rpc, bearer(req), (await body(req)).to));
   }
 
   // ---- owner routes ----
   if (m === "POST" && path.startsWith("/owner/")) {
     const uid = await ownerId(req);
     const b = await body(req);
+    // The page's language, for the name of a workspace made here. Never an error.
+    const lang = typeof b.lang === "string" && /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(b.lang) ? b.lang : null;
     if (path === "/owner/bootstrap") {
-      return json(await rpc("hub_bootstrap", { p_user_id: uid }));
+      return json(await rpc("hub_bootstrap", { p_user_id: uid, p_lang: lang }));
     }
     if (path === "/owner/pair/lookup") {
       return json(await rpc("hub_pair_lookup", { p_user_id: uid, p_user_code: String(b.user_code ?? "") }));
@@ -624,6 +686,12 @@ async function route(req: Request): Promise<Response> {
       });
       if (error) throw sqlError("attachment_slot_for_me", error);
       return json(await uploadSlot(data));
+    }
+    if (path === "/owner/icons/urls") {
+      const paths = (Array.isArray(b.paths) ? b.paths : []).map(String).slice(0, 100);
+      const { data, error } = await asUser(bearer(req)).rpc("icon_files_for_me", { p_paths: paths });
+      if (error) throw sqlError("icon_files_for_me", error);
+      return json({ urls: Object.fromEntries(await downloadUrls(ICONS, data ?? [])), expires_in: URL_TTL });
     }
     if (path === "/owner/attachments/urls") {
       const ids = (Array.isArray(b.message_ids) ? b.message_ids : [])
@@ -817,8 +885,16 @@ async function route(req: Request): Promise<Response> {
         p_user_id: uid, p_agent_id: uuid(au[1], "agent id"), p_audience: text(b, "audience"),
       }));
     }
+    if (path === "/owner/summary") return json({ enabled: !!settings((name) => Deno.env.get(name)) });
+    const sm = path.match(/^\/owner\/messages\/([^/]+)\/summary$/);
+    if (sm) return json(await summaryOf(uid, uuid(sm[1], "message id"), b.lang));
     if (path === "/owner/workspaces/own") {
-      return json(await rpc("hub_own_workspace", { p_user_id: uid }));
+      return json(await rpc("hub_own_workspace", { p_user_id: uid, p_lang: lang }));
+    }
+    if (path === "/owner/workspaces/rename") {
+      return json(await rpc("hub_rename_workspace", {
+        p_user_id: uid, p_workspace_id: workspaceId(), p_name: text(b, "name"),
+      }));
     }
     if (path === "/owner/workspace-invites/create") {
       return json(await rpc("hub_workspace_invite_create", {
@@ -856,6 +932,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.code, message: e.message }, e.status);
     console.error(e);
+    if (e instanceof NoFiles) return json({ error: "files_off", message: e.message }, 503);
     return json({ error: "internal_error", message: "internal error" }, 500);
   }
 });

@@ -1,14 +1,8 @@
 name: functions
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_call: # from ci.yml
 permissions:
   contents: read
-concurrency: # a new push to a pull request stops its older run; every run on main has a group of its own, so none is stopped
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 jobs:
   functions:
     runs-on: ubuntu-latest
@@ -18,4 +12,5 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - run: node scripts/mcp-skills.mjs --check
       - run: deno test --allow-env --allow-net supabase/functions/

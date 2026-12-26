@@ -7,8 +7,18 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
 import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js";
 import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 
+// What early.js has asked for already, once, for the same person: the answer, or undefined.
+async function askedEarly(url, { headers } = {}) {
+  const was = globalThis.botdleEarly?.get(String(url));
+  if (!was) return;
+  globalThis.botdleEarly.delete(String(url));
+  if (new Headers(headers).get("authorization") === was.bearer) return await was.answer ?? undefined;
+}
+let signingIn = /[#&]access_token=/.test(location.hash); // back from Supabase, or the code or the button of the mail was used
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
-  const r = await fetch(...args);
+  // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
+  if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
+  const r = await askedEarly(...args) ?? await fetch(...args);
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
   if (r.ok && /[#&]access_token=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
@@ -27,8 +37,10 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  mayLock: false, // the server lets this account use 🔒 channels
   unfolded: new Set(), // the long messages that were opened
   quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
+  points: null, // the main points of long messages, see NO_POINTS
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   ws: null, // what the open workspace sheet shows: the person's workspaces, names, links
   newLink: null, // the invite link that was just made: its address is shown this once
@@ -51,6 +63,8 @@ const S = {
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
   // broken: the paths of files this browser turned out not to show.
+  secret: null, // the keys for 🔒 channels (secret.js), where this account may use them
+  secretReady: null, // done once that is loaded, or once it is known that it isn't there
   icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
   files: [], urls: new Map(), media: new Map(), mediaErrors: new Map(), broken: new Set(),
 };
@@ -84,7 +98,7 @@ const TEXT_EXT = new Set(("txt md markdown csv tsv log json jsonl xml yaml yml t
 const BLOCKED_EXT = new Set(("exe msi msp msix appx com scr pif cpl hta lnk vbs vbe jse wsf wsh apk apks xapk aab ipa "
   + "dmg pkg deb rpm appimage jar").split(" "));
 const TEXT_PREVIEW = 512 * 1024; // bytes of a text file shown
-const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`;
+const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`, HUB_FILES = `${HUB_API}/files/`;
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -129,26 +143,42 @@ function ask(title, text, yes, danger = true) {
     ask.answer = (v) => { ask.answer = null; closeSheet("ask"); done(v); };
   });
 }
+const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while sign-up is closed
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/^e2e_stopped/, "err.e2e.stopped"],
+  [/^e2e_dedicated/, "err.e2e.dedicated"],
+  [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
+  [/^e2e_member/, "err.e2e.member"],
+  [/^e2e_(not_yet|required)/, "err.e2e.notyet"],
+  [/^e2e_off/, "err.e2e.off"],
+  [/^e2e_limit/, "err.e2e.limit"],
+  [/^e2e_identity_changed/, "err.e2e.keys"],
+  [/^e2e_too_large/, "e2e.why.long"],
+  [/^e2e_sender/, "e2e.why.notin"],
+  [/^only who manages this channel/i, "e2e.why.notmanager"],
+  [/^e2e_/, "e2e.why.other"],
   [/^default_channel/, "err.channel.default"],
   [/^last_channel/, "err.channel.last"],
   [/^name_mismatch/, "err.channel.name"],
   [/^channel_archived/, "err.channel.archived"],
-  [/^channel not found/i, "err.channel.gone"],
+  [/^channel_paused/, "err.channel.paused"],
+  [/^channel not (found|in workspace)/i, "err.channel.gone"],
   [/or an admin of the channel, can do this/i, "err.channel.manage"],
   [/^human_rate/, "err.humanrate"],
   [/^plan_limit/, "err.plan"],
   [/^plan_choice/, "err.planchoice"],
   [/^plan_icon/, "err.planicon"],
   [/^icon_/, "err.icon"],
+  [/^files_(key|off)/, "err.files"],
   [/^invite_required/, "invite.needed"],
   [/^invite_rate_limited/, "err.invite.wait"],
   [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
   [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
   [/^invite_no_email/, "err.invite.email"],
   [/^invite_/, "err.invite.unknown"],
+  [/^account_deleting/, "err.deleting"],
   [/^join_invalid/, "err.join.invalid"],
   [/^join_revoked/, "err.join.revoked"],
   [/^join_expired/, "err.join.expired"],
@@ -158,37 +188,60 @@ const ERRORS = [
   [/^bot_taken/, "err.bottaken"],
   [/^bot_audience/, "why.bot_audience"],
   [/^too many open invite links/i, "err.links"],
-  [/signups? not allowed|signups? (is|are) disabled/i, "err.signup"],
+  [NO_ACCOUNT, "err.signup"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
   [/a name takes/i, "err.namelength"],
   [/programs and installers/i, "err.program"],
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
-  [/was not uploaded|upload did not finish/i, "err.upload"],
+  [/^size .* is required/i, "err.emptyfile"],
   [/at most 10 attachments/i, "err.toomany"],
+  [/was not uploaded|upload did not finish|^attachment /i, "err.upload"],
   [/cannot post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
   [/^no answer in time$/, "err.timeout"],
-  [/failed to fetch|networkerror|load failed|network request failed/i, "err.network"],
-  [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
+  [/failed to fetch|networkerror|load failed|network request failed|network connection|internet connection|(signal|operation) timed out|fetch is aborted|aborted a request|operation was aborted|^\{\}$/i, "err.network"],
+  [/sign in again|jwt|unauthorized|invalid claim|refresh token|auth session/i, "err.session"],
   [/too many attempts on this code/i, "err.codeused"],
-  [/rate limit|security purposes/i, "err.rate"], // sign-in e-mails
+  [/too many wrong codes/i, "pair.blocked"],
+  [/^code not found or expired/i, "pair.gone"],
+  [/request rate limit|too many requests/i, "err.invite.wait"],
+  [/security purposes/i, "err.toosoon"], [/rate limit/i, "err.rate"], // sign-in e-mails
   [/duplicate key|already exists/i, "err.taken"],
   [/not in (that|this) channel/i, "err.notinchannel"],
   [/default duty/i, "err.duty"],
+  [/only the owner of the bot/i, "err.botowner"],
+  [/^(bot|connector) not found/i, "err.botgone"],
+  [/^(approval request|invite link|member) not found|violates foreign key/i, "err.gone"],
+  [/(not a member of|not in|no longer in) this workspace/i, "err.left"],
+  [/workspace owner required|only an owner can/i, "err.owner"],
+  [/at least one owner/i, "err.lastowner"],
+  [/owner or admin sees every channel/i, "err.seesall"],
+  [/too many reactions/i, "err.reactions"],
+  [/character limit|message too long|value too long|"messages_body_check"/i, "err.toolong"],
   [/request is already/i, "err.decided"],
   [/may decide it/i, "err.decide"],
   [/owner or admin required/i, "err.admin"],
   [/is reserved/i, "err.reserved"],
   [/handle/i, "err.handle"],
   [/invalid.*email|email.*invalid/i, "err.email"],
+  [/^no right to change this channel$/, "hops.denied"],
+  [/row-level security|permission denied/i, "err.denied"],
+  [/^internal (server )?error$|^could not (prepare|store) the|^HTTP 5\d\d$|statement timeout|^error sending|^database error|service unavailable|bad gateway|gateway time-?out|schema cache|^\{\}$/i, "err.server"],
 ];
+const noWords = new WeakSet(); // errors that are in the console by now: one can be drawn many times
 function friendly(err) {
+  const e2e = S.secret?.why(err);
+  if (e2e) return e2e;
   const raw = String(err?.message || err || "");
   const limit = raw.match(/over the (\d+) MB limit/i);
   if (limit) return t("err.toobig", { n: limit[1] });
   const known = ERRORS.find(([re]) => re.test(raw));
-  return known ? t(known[1]) : raw || t("err.unknown");
+  if (known) return t(known[1]);
+  // Never shown as it came, in any language: what it says is for whoever helps.
+  const e = Object(err);
+  if (!noWords.has(e)) { noWords.add(e); console.error("no words for this error:", e.code ?? "", raw); }
+  return t("err.unknown");
 }
 const hhmm = (iso) => iso ? time(iso) : "";
 const fmtTime = (iso) => iso ? time(iso, true) : "";
@@ -205,13 +258,10 @@ function ago(iso) {
   return t("ago.days", { n: Math.round(s / 86400) });
 }
 async function hub(path, body = {}) {
-  const r = await fetch(HUB_API + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` },
-    body: JSON.stringify(body),
-  });
+  const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
+  const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status });
   return data;
 }
 const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -255,15 +305,16 @@ function health(c) {
 const everyText = (secs) => howLong(secs, "every.");
 const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
-// What the owner should do about a connector, in one sentence, or null.
+// What the owner should do about a connector, in one sentence, or null. wait: how the
+// one line under a message says it.
 function fixFor(c, handle) {
   const h = health(c);
-  if (h.overdue) return { text: t("fix.overdue", { ago: lastSeen(c) }), cmd: null };
-  if (h.offline && isHosted(c)) return { text: t("fix.hosted"), cmd: null };
-  if (h.notStarted && !isProgram(c)) return { text: t("fix.idle.visitor"), cmd: null };
-  if (h.notStarted) return { text: t("fix.idle"), cmd: runCmd(handle) };
-  if (h.offline) return { text: t("fix.offline"), cmd: runCmd(handle) };
-  if (h.authFailed) return { text: t("fix.auth"), cmd: null };
+  if (h.overdue) return { wait: "chain.wait.overdue", text: t("fix.overdue", { ago: lastSeen(c) }), cmd: null };
+  if (h.offline && isHosted(c)) return { wait: "chain.wait.hosted", text: t("fix.hosted"), cmd: null };
+  if (h.notStarted && !isProgram(c)) return { wait: "chain.wait.idle", text: t("fix.idle.visitor"), cmd: null };
+  if (h.notStarted) return { wait: "chain.wait.idle", text: t("fix.idle"), cmd: runCmd(handle) };
+  if (h.offline) return { wait: "chain.wait.offline", text: t("fix.offline"), cmd: runCmd(handle) };
+  if (h.authFailed) return { wait: "chain.wait.auth", text: t("fix.auth"), cmd: null };
   return null;
 }
 const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
@@ -273,10 +324,12 @@ const stepLabel = (state) => t(`step.${state}`);
 const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_offline", "hop_limit", "human_only", "bot_audience", "bot_permission", "plan_paused", "channel_paused", "channel_archived",
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
+// Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
+const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
-// One line per @mentioned bot: where the message is now, and what to do if
-// it is stuck. Tapping the line shows every step with its time.
+// One line per @mentioned bot: where the message is now, and if it is stuck or has
+// failed, why. Tapping the line shows what to do about it, and every step with its time.
 function chainFor(msg) {
   const entries = S.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id);
   if (!entries.length) return null;
@@ -309,7 +362,9 @@ function chainFor(msg) {
     for (const s of STEPS) if (reached.has(s)) current = s;
     let cls, icon, summary, hint = "";
     if (terminal) {
-      const code = REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
+      const sealed = terminal.detail?.e2e;
+      const code = sealed && terminal.reason_code === "other" ? (Object.hasOwn(SEALED, sealed) ? SEALED[sealed] : "e2e_check")
+        : REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
       cls = "fail"; icon = "✗"; summary = t("chain.failed", { state: stepLabel(terminal.state), why: t(`why.${code}`) });
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
@@ -328,11 +383,12 @@ function chainFor(msg) {
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
-        if (fix) cls = "now stuck";
-        hint = fix ? el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null, t("chain.stuck.after"))
-          : conn && isMcp(conn) ? t("chain.mcp", { ago: lastSeen(conn) })
-          : conn && isVisitor(conn) ? every ? t("chain.visits.gap", { ago: lastSeen(conn), every: howLong(every) }) : t("chain.visits", { ago: lastSeen(conn) })
-          : every ? t("chain.polls.every", { every: everyText(every) }) : t("chain.polls");
+        if (fix) {
+          cls = "now stuck"; summary = t(fix.wait);
+          hint = el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
+        } else if (conn && isMcp(conn)) { summary = t("chain.wait.mcp"); hint = t("chain.mcp", { ago: lastSeen(conn) }); }
+        else if (conn && isVisitor(conn)) { summary = t("chain.wait.visits"); hint = every ? t("chain.visits.gap", { ago: lastSeen(conn), every: howLong(every) }) : t("chain.visits", { ago: lastSeen(conn) }); }
+        else if (every) summary = t("chain.polls.every", { every: everyText(every) });
       }
     }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
@@ -340,22 +396,29 @@ function chainFor(msg) {
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t("step.read") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
-    const more = el("details", { class: "more", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
-      el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)), steps);
+    const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
+      const alone = `${key}|alone`; // open on a line of its own
+      if (!e.target.open) { S.openSteps.delete(key); S.openSteps.delete(alone); return; }
+      S.openSteps.add(key); if (!e.target.closest(".all")) S.openSteps.add(alone);
+    } },
+      el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)),
+      el("div", { class: "body" }, hint ? el("div", { class: "hint" }, hint) : null, steps));
     if (S.openSteps.has(key)) more.open = true;
     const stuck = cls === "fail" || cls === "now stuck";
     const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
       : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
-    bots.push({ stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more, hint ? el("div", { class: "hint" }, hint) : null) });
+    bots.push({ key, stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
-  // Several bots that are fine: one line for them, which opens theirs. What failed or is
-  // stuck says why and what to do, so it is never put away, nor counted among them.
+  // Several bots that are fine: one line for them, which opens theirs. One that failed or is
+  // stuck keeps a line of its own, which says why: it is never put away among them.
   const quiet = bots.filter((b) => !b.stuck);
   if (quiet.length < 2) return el("div", { class: "chain" }, bots.map((b) => b.line));
   const counts = new Map();
   for (const b of quiet) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
   const key = `${msg.id}|all`;
-  const all = el("details", { class: "all", ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
+  // One that was open by itself is still in sight when it comes to be among them.
+  for (const b of quiet) if (S.openSteps.delete(`${b.key}|alone`)) S.openSteps.add(key);
+  const all = el("details", { class: "all", "data-key": key, ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, el("span", {}, t("chain.bots", { n: quiet.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
     el("div", { class: "chain" }, quiet.map((b) => b.line)));
   if (S.openSteps.has(key)) all.open = true;
@@ -449,13 +512,20 @@ function ownIcon(handle) {
   if (!((S.icons.get(path)?.until ?? 0) > Date.now())) loadIcon(path);
   return S.icons.get(path).url ?? null;
 }
+// "r2/" before the path: the hub gives the link, if this person may see the picture.
+async function linkedIcon(path) {
+  const url = signedUrl({ url: (await hub("/owner/icons/urls", { paths: [path] })).urls[path] });
+  const r = url && await fetch(url);
+  if (!r?.ok) throw new Error(`no picture: ${r?.status ?? "no link"}`);
+  return r.blob();
+}
 async function loadIcon(path) {
   S.icons.set(path, { until: Infinity }); // on its way; the built-in face stands in
   const key = `/bot-icons/${path}`;
   let store, blob;
   try { store = await globalThis.caches?.open(ICON_STORE); blob = await (await store?.match(key))?.blob(); } catch { /* storage may be blocked */ }
   if (!blob) {
-    try { blob = must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
+    try { blob = path.startsWith("r2/") ? await linkedIcon(path.slice(3)) : must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
     if (blob) store?.put(key, new Response(blob, { headers: { "Content-Type": blob.type } })).catch(() => { /* it is full: downloaded again next time */ });
   }
   S.icons.set(path, blob ? { url: URL.createObjectURL(blob), until: Infinity } : { until: Date.now() + 300000 });
@@ -483,6 +553,9 @@ function toggleFold(id) {
 // everything that leads somewhere; one that is archived can still be open.
 const channelById = (id = S.channelId) => S.channels.find((c) => c.id === id) ?? S.archived.find((c) => c.id === id);
 const isArchived = (id = S.channelId) => !!channelById(id)?.archived_at;
+// Paused: its bots get nothing and no new one comes in, while people go on writing. Archived says more.
+const isPaused = (c = channelById()) => !!c?.paused_at && !c.archived_at;
+const pausedPill = (c) => isPaused(c) ? [" ", el("span", { class: "pill paused" }, t("limits.paused"))] : [];
 function setChannels(all) {
   S.channels = all.filter((c) => !c.archived_at);
   S.archived = all.filter((c) => c.archived_at).sort((a, b) => new Date(b.archived_at) - new Date(a.archived_at));
@@ -501,11 +574,54 @@ function toggleMore() {
   moreOpen = !moreOpen;
   try { if (moreOpen) localStorage.setItem(MORE, "open"); else localStorage.removeItem(MORE); } catch { /* kept until the page closes */ }
   showMore();
+  if (moreOpen) $("more").scrollIntoView({ block: "nearest" }); // on a low screen it opens below what is in sight
 }
 // The channel just made here: its row slides in, and its empty conversation
 // greets once. Pages are redrawn meanwhile, so both go by the clock.
 const ROW_IN = 1100, GREET = 700;
 let created = null; // { id, at, shown: scrolled to, greeted: when its empty view was first drawn }
+// ---- 🔒 channels ----
+// Which ones they are is known here before anything else is loaded, and without the server:
+// one that was 🔒 on this device stays so, whatever the server says of it later (web/e2e/rooms.js
+// keeps the list). So nothing goes there in plain text, also when the keys can't be loaded.
+const lockedHere = () => { try { return JSON.parse(localStorage.getItem("botdle.e2e")) ?? {}; } catch { return {}; } };
+const isLocked = (id) => !!id && (!!channelById(id)?.e2e || Object.hasOwn(lockedHere(), id) || !!S.secret?.rooms?.has(id));
+const maySay = (id) => !isLocked(id) || S.secret?.status(id).state === "ready";
+const channelMark = (id) => isLocked(id) ? el("span", { class: "i i-lock", role: "img", "aria-label": t("e2e.channel") }) : el("span", {}, "#");
+const hashName = (c) => [channelMark(c.id), ` ${c.name}`];
+// Opened on this device: what the search can find. In memory only.
+const unsealed = new Map();
+async function unseal(ch, messages) {
+  if (!messages.length || !isLocked(ch)) return messages;
+  await S.secretReady;
+  const rooms = S.secret?.rooms;
+  if (rooms) await rooms.open(ch, messages);
+  else for (const m of messages) if (m.sender_kind !== "system") Object.assign(m, { body: "", closed: m.e2e ? "nokeys" : "plain" });
+  for (const m of messages) if (m.body && !m.closed && m.sender_kind !== "system") unsealed.set(m.id, m);
+  return messages;
+}
+// The newest list of who is in, before the messages that were written for it.
+async function syncLocked(ch) {
+  if (!isLocked(ch)) return;
+  await S.secretReady;
+  try { await S.secret?.rooms?.look(ch); } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // sending looks again, and stops
+}
+const CLOSED = { plain: "e2e.closed.plain", nokeys: "e2e.closed.nokeys", unknown_epoch: "e2e.closed.nokey" };
+const closedText = (m) => t(CLOSED[m.closed] ?? "e2e.closed.bad");
+// Whom a message calls: the server can't read it, so the page says it.
+function calledIn(text, ch) {
+  const inside = new Set(S.secret.rooms.roster(ch).filter((x) => x.kind === "bot").map((x) => x.id));
+  const all = names(text, "all");
+  return S.agents.filter((a) => inside.has(a.id) && ((all && !a.human_only) || names(text, literal(a.handle)))).map((a) => a.id);
+}
+function renderLocked() {
+  const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note");
+  $("channel").classList.toggle("locked", locked);
+  const bar = !locked || S.shown !== ch ? null : S.secret ? S.secret.banner(ch) : [el("span", {}, t("e2e.bar.none"))];
+  note.hidden = !bar;
+  note.replaceChildren(...bar ?? []);
+}
+
 function renderChannels() {
   const ul = $("channels"), had = ul.contains(document.activeElement) && document.activeElement;
   const back = had && [had.closest("li").dataset.id, had.className];
@@ -514,7 +630,7 @@ function renderChannels() {
     const on = c.id === S.channelId;
     if (folded && !on) continue; // where you are stays in sight
     const li = el("li", { class: on ? "active" : "", "data-id": c.id, onclick: () => { closeMenu(); openChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }); } },
-      el("button", { type: "button", "aria-current": on && "true" }, el("span", {}, "#"), " ", el("span", { class: "cname" }, c.name)),
+      el("button", { type: "button", "aria-current": on && "true" }, channelMark(c.id), " ", el("span", { class: "cname" }, c.name), pausedPill(c)),
       el("button", { type: "button", class: "channel-more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("channel.more", { channel: c.name }), title: t("channel.more", { channel: c.name }),
         onclick: (e) => { e.stopPropagation(); if (channelMenu.id === c.id) closeChannelMenu(true); else openChannelMenu(c.id); } }, icon("more")));
     rows.push(li);
@@ -689,7 +805,7 @@ async function channelSettings(id) {
 function renderArchived() {
   const list = $("archived-list"), at = list.contains(document.activeElement) && document.activeElement.dataset.key;
   list.replaceChildren(...S.archived.map((c) => el("li", {},
-    el("button", { type: "button", class: "archived-name", "data-key": `${c.id} open`, onclick: () => { closeSheet("archived-sheet"); closeMenu(); openChannel(c.id); } }, el("b", {}, `# ${c.name}`),
+    el("button", { type: "button", class: "archived-name", "data-key": `${c.id} open`, onclick: () => { closeSheet("archived-sheet"); closeMenu(); openChannel(c.id); } }, el("b", {}, hashName(c)),
       el("small", {}, c.archived_by ? t("archived.by", { who: personName(c.archived_by), ago: ago(c.archived_at) }) : t("archived.at", { ago: ago(c.archived_at) }))),
     mayArchive(c) ? el("div", { class: "row" },
       el("button", { type: "button", class: "small-btn", "data-key": `${c.id} restore`, "aria-label": t("archived.restore.label", { channel: c.name }), onclick: () => restoreChannel(c) }, t("option.restore")),
@@ -709,6 +825,17 @@ function renderReadOnly(ch) {
   if (says === renderReadOnly.says) return;
   renderReadOnly.says = says;
   box.replaceChildren(...(off ? [el("span", {}, t("archived.note")), mayArchive(ch) ? el("button", { type: "button", onclick: () => restoreChannel(channelById(ch.id) ?? ch) }, t("option.restore")) : ""] : []));
+}
+// Over the message box for as long as the channel is paused, to everyone; who may, resumes it here.
+function renderPaused(ch) {
+  const on = isPaused(ch), box = $("paused-note"), may = on && runsWorkspace();
+  const says = on ? JSON.stringify([lang, ch.id, may]) : "";
+  if (says === renderPaused.says) return;
+  renderPaused.says = says;
+  const had = box.contains(document.activeElement);
+  box.hidden = !on;
+  box.replaceChildren(...(on ? [el("span", {}, t("paused.note")), may ? el("button", { type: "button", id: "paused-resume", onclick: () => savePause(channelById(ch.id) ?? ch, false) }, t("option.resume")) : el("span", {}, t("paused.ask"))] : []));
+  if (had && !on && !touch) $("body").focus(); // the button is gone
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "command"));
 function copyChip(text, what) {
@@ -1144,7 +1271,7 @@ async function openBotCard(id) {
   S.cardId = id; cardWhy = null;
   $("bot-card-body").replaceChildren();
   renderBotCard(); openSheet("bot-card"); fromTop("bot-card-body"); sayHi("bot-card-body");
-  try { await loadAbout(); } catch (err) { cardWhy = friendly(err); }
+  try { await loadAbout(); } catch (err) { cardWhy = err; }
   if (S.cardId === id) renderBotCard();
 }
 // The description is the duty: the one written for this channel, else the
@@ -1162,13 +1289,13 @@ function renderBotCard() {
     el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
       el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
       el("div", {}, el("b", {}, `@${a.handle}`)))),
-    el("div", { class: "section duty-here" }, el("h3", {}, m ? t("botcard.here", { channel: ch.name }) : t("botcard.anywhere")),
+    el("div", { class: "section duty-here" }, el("h3", {}, m ? [t("botcard.here", { channel: ch.name }), ...pausedPill(ch)] : t("botcard.anywhere")),
       el("p", { class: duty ? "duty" : "muted" }, duty || t("botcard.none")),
       duty ? el("p", { class: "help" }, t(m?.duty ? "botcard.by.channel" : "botcard.by.owner")) : m && about && !canWrite && !ch.archived_at ? el("p", { class: "help" }, t("botcard.none.who")) : null,
       canWrite ? el("button", { type: "button", class: "small-btn", onclick: () => writeDuty(a, m, ch) }, t(duty ? "botcard.edit" : "botcard.write")) : null),
     ...(m ? [el("div", { class: "section" }, el("h3", {}, t("botcard.now")),
       r && !cardWhy ? el("ul", { class: "facts" }, facts.map((x) => el("li", {}, x)))
-        : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: cardWhy }) : t("loading")))]
+        : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: friendly(cardWhy) }) : t("loading")))]
       : [el("p", { class: "help" }, t("botcard.away", { channel: ch.name }))]),
     el("div", { class: "row" }, el("button", { type: "button", onclick: () => { closeSheet("bot-card"); openBot(a.id); } }, t("botcard.manage")),
       m && !ch.archived_at ? el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-card"); mention(a.handle); } }, t("search.mention")) : null));
@@ -1234,7 +1361,7 @@ async function loadGuard() {
       sb.from("bot_permission_blocks").select("agent_id,channel_id,layer,action").eq("workspace_id", S.workspace.id).then(must),
       sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
     S.guard = { blocks, people };
-  } catch (err) { S.guard = { failed: friendly(err) }; } // said where the settings would be
+  } catch (err) { S.guard = { failed: err }; } // said where the settings would be
   const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
   renderBotSheet(); renderChannelGuard();
   if (at) document.querySelector(`dialog[open] [data-guard="${at}"]`)?.focus();
@@ -1269,15 +1396,15 @@ function guardToggles(a, layer, channel, mayChange) {
 }
 const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
   el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
-const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: S.guard.failed }));
+const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: friendly(S.guard.failed) }));
 function guardSection(a) {
   if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
   const mine = ownerOf(a) === S.session.user.id, admin = isAdmin();
-  const here = S.channels.map((c) => [c.name, blocksOf(a).filter((b) => b.channel_id === c.id).map((b) => t(`guard.${b.action}`))]).filter(([, x]) => x.length);
+  const here = S.channels.map((c) => [c, blocksOf(a).filter((b) => b.channel_id === c.id).map((b) => t(`guard.${b.action}`))]).filter(([, x]) => x.length);
   return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")),
     el("h4", {}, t("guard.bot_owner")), guardToggles(a, "bot_owner", null, mine),
     el("h4", {}, t("guard.workspace")), guardToggles(a, "workspace", null, admin),
-    here.map(([channel, what]) => el("p", { class: "help" }, t("guard.channels", { channel, what: what.join(t("list.comma")) }))),
+    here.map(([c, what]) => el("p", { class: "help" }, t("guard.channels", { channel: c.name, what: what.join(t("list.comma")) }), pausedPill(c))),
     el("p", { class: "help" }, t("guard.both")), guardNote());
 }
 // The same for the channel whose settings are open, one line per bot.
@@ -1285,7 +1412,7 @@ function renderChannelGuard() {
   const box = $("channel-guard"), ch = channelById();
   const open = new Set([...box.querySelectorAll("details[open]")].map((x) => x.dataset.agent));
   const bots = S.agents.filter((a) => S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId));
-  if (!S.guard || !ch || ch.archived_at || !bots.length) return box.replaceChildren();
+  if (!S.guard || !ch || ch.archived_at || !bots.length || isLocked(ch.id)) return box.replaceChildren();
   if (S.guard.failed) return box.replaceChildren(el("h3", {}, t("guard.channel.title")), guardFailed());
   box.replaceChildren(el("h3", {}, t("guard.channel.title")), ...bots.map((a) => {
     const no = GUARDED.filter((x) => cannot(a, x, ch.id));
@@ -1399,7 +1526,7 @@ async function loadSeats(id) {
 // The open channel if the bot is in it, or the first one it is in. A paused
 // channel delivers nothing.
 function channelToAsk(a) {
-  const open = S.channels.filter((c) => !c.paused_at);
+  const open = S.channels.filter((c) => !c.paused_at && !isLocked(c.id));
   return (S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId) && open.find((c) => c.id === S.channelId))
     || open.find((c) => S.seats.channels.has(c.id));
 }
@@ -1503,25 +1630,29 @@ function updateBox(a, c, u, may) {
 function renderHostedButton() {
   const live = S.connectors.find((c) => isHosted(c) && c.status !== "revoked");
   const inChannel = live && S.members.some((m) => m.kind === "agent" && m.agent_id === live.agent_id);
-  $("add-hosted-echo").hidden = !!inChannel || !S.channelId || isArchived();
+  const button = $("add-hosted-echo"), help = button.querySelector("small"), key = isPaused() ? "add.echo.paused" : "add.echo.help";
+  button.hidden = !!inChannel || !S.channelId || isArchived();
+  button.disabled = isPaused(); // it goes into this channel
+  help.setAttribute("data-i18n", key); help.textContent = t(key);
 }
 function renderChannelHead() {
   const ch = channelById();
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const inBots = S.agents.filter((a) => inIds.has(a.id));
   const online = inBots.filter((a) => botHealth(a).online).length;
-  $("channel-title").textContent = ch ? `# ${ch.name}` : "";
-  const bots = inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
+  $("channel-title").replaceChildren(...(ch ? hashName(ch) : []));
+  const bots = isLocked(ch?.id) ? t("e2e.sub", { people: S.members.filter((m) => m.kind === "human").length, bots: inBots.length }) : inBots.length ? t("channel.sub", { n: inBots.length, online }) : t("channel.nobots");
   $("channel-sub").textContent = !ch ? "" : S.shown !== ch.id ? "\u00a0" : ch.archived_at ? t("archived.sub") : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
-  renderReadOnly(ch);
+  renderReadOnly(ch); renderPaused(ch);
   renderChannelGuard();
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
   if (!busy || ch?.archived_at) renderChannelPanel(ch, inIds, inBots);
   renderMentionChips(inBots);
+  renderLocked();
 }
 // What the hub answered about this channel's brief and roster, or null.
 const aboutHere = () => S.about?.channel === S.channelId ? S.about : null;
@@ -1596,22 +1727,23 @@ function memberMore(a, m) {
       : r.duty ? dutyText(r.duty.text) : null) : null;
 }
 function renderChannelPanel(ch, inIds, inBots) {
-  renderBrief(ch);
+  renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
   if (!ch) { $("channel-bots").replaceChildren(); $("channel-settings").replaceChildren(); return; }
-  $("channel-sheet-title").textContent = `# ${ch.name}`;
+  $("channel-sheet-title").replaceChildren(...hashName(ch));
   const line = (a, button, more) => { const h = botHealth(a); return el("div", {}, el("div", { class: "member" }, face(a.handle, h),
     el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button), more); };
   const manages = managesChannel() && !ch.archived_at;
   const others = manages ? S.agents.filter((a) => !inIds.has(a.id)) : [];
-  $("channel-bots").replaceChildren(el("h3", {}, t("members.in")),
+  if (isLocked(ch.id)) $("channel-bots").replaceChildren(...(S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, t("e2e.bar.none"))]));
+  else $("channel-bots").replaceChildren(el("h3", {}, t("members.in")),
     ...(inBots.length ? [] : [el("p", { class: "muted small" }, t("members.none"))]),
     ...inBots.map((a) => {
       const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
       return line(a, manages && el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
     }),
-    ...(others.length ? [el("h3", {}, t("members.others")), ...others.map((a) =>
-      line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), onclick: () => addBot(a.id) }, t("members.add"))))] : []));
+    ...(others.length ? [el("h3", {}, t("members.others")), isPaused(ch) && el("p", { class: "help", id: "others-paused" }, t("paused.nobots")), ...others.map((a) =>
+      line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), disabled: isPaused(ch), "aria-describedby": isPaused(ch) && "others-paused", onclick: () => addBot(a.id) }, t("members.add"))))].filter(Boolean) : []));
   if (ch.archived_at) { $("channel-settings").replaceChildren(); return; }
   const inp = el("input", { type: "number", min: "1", max: "20", inputmode: "numeric", value: String(ch.hop_limit ?? 10), class: "hop-limit", "aria-label": t("hops.label") });
   inp.addEventListener("change", () => saveHopLimit(ch, inp));
@@ -1652,7 +1784,7 @@ function renderLimits(ch) {
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"), rows = [];
   const all = inBots.filter((a) => !a.human_only).length;
-  if (all > 1) rows.push(el("button", { type: "button", class: "all-chip", "data-id": "all", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
+  if (all > 1) rows.push(el("button", { type: "button", class: "all-chip", "data-id": "all", title: isPaused() ? t("paused.who", { who: "@all" }) : t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
   for (const a of inBots) {
     const h = botHealth(a);
     rows.push(sameRow(chips, el("button", { type: "button", "data-id": a.id, title: h.label, onclick: () => mention(a.handle) },
@@ -1668,9 +1800,12 @@ function renderMentionChips(inBots) {
 const names = (text, handle) => new RegExp(`(?:^|[^A-Za-z0-9_.])@${handle}(?![A-Za-z0-9_-])`, "i").test(text);
 const botsHere = () => S.agents.filter((a) => S.members.some((m) => m.kind === "agent" && m.agent_id === a.id));
 function renderAllNote() {
-  const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only);
-  note.hidden = !names(halfWidthAt($("body").value), "all");
+  const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only), text = halfWidthAt($("body").value), all = names(text, "all");
+  const deaf = !isPaused() ? [] : all ? ["@all"] : here.filter((a) => names(text, literal(a.handle))).map((a) => `@${a.handle}`);
+  note.classList.toggle("warn", deaf.length > 0);
+  note.hidden = !all && !deaf.length;
   if (note.hidden) return;
+  if (deaf.length) { note.textContent = t("paused.who", { who: deaf.join(t("list.comma")) }); return; }
   const n = here.length - only.length;
   note.textContent = t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
 }
@@ -1755,14 +1890,14 @@ function renderPicker() {
   const was = same ? picker.found[picker.on]?.handle : null;
   Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => c.handle === was)) });
   // Drawn again only when something changed, so that a refresh can't take away the row being tapped.
-  const drawn = JSON.stringify([lang, found]);
+  const drawn = JSON.stringify([lang, found, isPaused()]);
   if (drawn !== picker.drawn) {
     picker.drawn = drawn;
     $("mention-list").replaceChildren(...found.map((c, i) => el("div", { role: "option", id: `mention-${i}`, "data-handle": c.handle, onclick: () => insertMention(c.handle, picker.half) },
       c.h ? face(c.handle, c.h) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
       el("span", { class: "who" }, el("b", {}, c.name ?? "@all"), c.h ? el("span", { class: "muted" }, `@${c.handle}`) : null),
       c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
-      el("span", { class: "muted" }, c.h ? c.h.label : t("mention.all", { n: c.wakes })))));
+      el("span", { class: "muted" }, c.h ? c.h.label : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes })))));
   }
   $("mention-list").hidden = false;
   pickRow(picker.on);
@@ -1793,7 +1928,7 @@ async function saveHopLimit(ch, inp) {
   }
   try {
     const [row] = must(await sb.from("channels").update({ hop_limit: n }).eq("id", ch.id).select("id, hop_limit"));
-    if (!row) throw new Error(t("hops.denied"));
+    if (!row) throw new Error("no right to change this channel");
     ch.hop_limit = row.hop_limit;
     toast(t("hops.saved", { channel: ch.name, n: row.hop_limit }));
   } catch (e) {
@@ -1805,13 +1940,14 @@ async function saveLimits(ch, change, said) {
   const had = document.activeElement?.id;
   try {
     const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
-    if (!row) throw new Error(t("hops.denied"));
+    if (!row) throw new Error("no right to change this channel");
     ch = channelById(ch.id) ?? ch; // read again since, maybe
     Object.assign(ch, row);
     toast(said);
   } catch (e) { toast(t("save.failed", { why: friendly(e) })); }
+  renderAll(); // the list on the left and where a bot is added say it too
   if (ch.id !== S.channelId) return;
-  renderChannelHead(); renderLimits(ch); // also with the keyboard still in the box
+  renderLimits(ch); // also with the keyboard still in the box
   if (["channel-pause", "channel-budget"].includes(had)) $(had)?.focus();
   refreshSoon(true);
 }
@@ -1847,7 +1983,7 @@ function botName(id) {
 const unmarked = (text) => (text.split("\n").some(isRule) ? text.split("\n").filter((l) => !isRule(l)).map((l) => l.includes("|") ? pipeCells(l).join(" ") : l).join("\n") : text)
   .replace(/\*\*|`+/g, "").trim();
 const plain = (text) => unmarked(text).replace(/\s+/g, " ");
-const wording = (m) => saidOf(m) || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"));
+const wording = (m) => m.closed ? closedText(m) : saidOf(m) || (m.attachments ?? []).map((a) => a.name).join(t("list.comma"));
 const gist = (m, max = 160) => plain(wording(m)).slice(0, max);
 // ---- replying to a chosen message ----
 // Only an @ wakes a bot, so a reply to a bot of this channel starts with its @,
@@ -1993,7 +2129,7 @@ function cardView(m) {
 
   if (m.type === "task_request") {
     const spec = ["goal", "done_when"].filter((k) => m.task?.[k]);
-    const body = [spec.length ? el("dl", { class: "brief" }, spec.flatMap((k) => [el("dt", {}, t(`task.${k}`)), el("dd", {}, m.task[k])])) : null, text];
+    const body = [spec.length ? el("dl", { class: "brief" }, spec.flatMap((k) => [el("dt", {}, t(`task.${k}`)), el("dd", {}, m.task[k] === UNREADABLE ? t("message.unreadable") : m.task[k])])) : null, text];
     // Bots that were @mentioned, plus any the channel woke without a mention.
     const ids = [...new Set([...(m.mentioned_agent_ids ?? []),
       ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
@@ -2003,7 +2139,7 @@ function cardView(m) {
   }
   if (m.type === "task_result") {
     const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
-    const about = task ? t("task.about", { text: task.body.length > 80 ? task.body.slice(0, 80) + "…" : task.body })
+    const about = task ? t("task.about", { text: saidOf(task).length > 80 ? saidOf(task).slice(0, 80) + "…" : saidOf(task) })
       : m.reply_to_id ? t("task.about.earlier") : null;
     return card(pill(notUsed(m) ? notUsedPill() : taskPill("result")), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
   }
@@ -2305,8 +2441,10 @@ function toggleText(btn, key, opened = S.unfolded) {
   stick = nearBottom(); atEnd = false;
 }
 // @all means something only when a person writes it.
-// A decision is told in this page's language; the note is under the hub's first line.
-const saidOf = (m) => m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
+// A decision is told in this page's language; the note is under the hub's first line. So is what the hub
+// has in place of a text it can't read.
+const UNREADABLE = "（這則訊息無法解密）", DECIDED = /^已(核准|拒絕)(\n|$)/;
+const saidOf = (m) => m.body === UNREADABLE ? t("message.unreadable") : m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
 function textView(m) {
   const said = saidOf(m);
   const everyone = m.sender_kind === "human";
@@ -2315,6 +2453,68 @@ function textView(m) {
   return el("div", { class: "text" },
     !cut || open ? rich(said, everyone) : cut.flatMap((part) => part === null ? el("div", { class: "gap" }, t("fold.gap")) : rich(part, everyone)),
     cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id) }, t(open ? "fold.less" : "fold.more")) : null);
+}
+// ---- the main point of a long message ----
+// Made by an AI service when someone presses for it, never before. on: has this hub got it (null: not known),
+// again: not to ask that before then; of: by message and language, { body: the text it was asked for, state, text, until }.
+const NO_POINTS = () => ({ on: null, again: 0, of: new Map() });
+S.points = NO_POINTS();
+// The same count as private.is_long_text in the database, which decides.
+const isLong = (text) => text.length >= 300 && (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length * 5 + [...text.replace(/[\u3400-\u9fff\uf900-\ufaff \t\r\n]/g, "")].length >= 1500;
+// Nothing for a text that changed since, nor once a new day has begun for one that was refused.
+function pointOf(m) {
+  const key = `${m.id}|${lang}`, got = S.points.of.get(key);
+  if (got && (got.body !== m.body || got.until <= Date.now())) S.points.of.delete(key);
+  return S.points.of.get(key);
+}
+function pointView(m) {
+  if (!m.body || m.out || m.closed || !isLong(m.body) || isLocked(m.channel_id)) return null;
+  if (!S.points.on) { lookForPoints(); return null; }
+  const got = pointOf(m), press = (words) => el("button", { type: "button", class: "small-btn", onclick: () => askPoint(m.id) }, words);
+  if (!got) return el("div", { class: "point" }, press(t("point.do")));
+  return el("div", { class: `point ${got.state}`, tabindex: "-1" },
+    got.state === "done" ? [el("b", {}, t("point.by")), el("p", {}, got.text)] : el("p", {}, pointSays(got)),
+    got.state === "failed" ? press(t("retry")) : null);
+}
+const pointSays = ({ state, text, until }) => state === "busy" ? t("point.busy") : state === "failed" ? t("point.failed")
+  : state === "used" ? t("point.used", { time: dayTime(until) }) : t("arrived.one", { who: t("point.by"), text });
+async function lookForPoints() {
+  const mine = S.points;
+  if (mine.on !== null || Date.now() < mine.again) return;
+  mine.again = Infinity;
+  try { mine.on = (await hub("/owner/summary")).enabled === true; }
+  catch (e) { if (e.status === 404) mine.on = false; else mine.again = Date.now() + 300000; } // 404: an older hub
+  if (mine.on && S.points === mine) drawPoints();
+}
+// By id: a row that says the same stays when its message is read again, and so does its button.
+async function askPoint(id) {
+  const m = S.messages.find((x) => x.id === id), mine = S.points, key = `${id}|${lang}`, body = m?.body;
+  if (!m || ["busy", "done"].includes(pointOf(m)?.state)) return;
+  const put = (got) => { mine.of.set(key, got); drawPoints(id); if (key === `${id}|${lang}` && S.messages.some((x) => x.id === id && x.body === body)) $("arrived").textContent = pointSays(got); };
+  const asked = { body, state: "busy" };
+  put(asked);
+  let got;
+  try {
+    const { summary } = await within(45000, hub(`/owner/messages/${id}/summary`, { lang }));
+    if (typeof summary !== "string" || !summary.trim()) throw new Error("no summary");
+    got = { body, state: "done", text: summary };
+  } catch (e) {
+    got = /^summary_(person_limit|workspace_limit|used_up)/.test(e?.message) ? { body, state: "used", until: new Date().setUTCHours(24, 0, 0, 0) } : { body, state: "failed" };
+  }
+  if (S.points === mine && mine.of.get(key) === asked) put(got); // not signed out, and the text is still the same
+}
+// Something comes or goes above the text of messages, and what is being read stays where it is: the text when its
+// start is out of sight, else the row. id: the one that was pressed; in sight, it stays put at the very bottom too.
+function drawPoints(id) {
+  const ol = $("messages"), { top, bottom } = ol.getBoundingClientRect(), row = (x) => [...ol.children].find((li) => li.dataset.id === x);
+  const text = (li) => li && [...li.children].find((n) => n.matches(".text, .card")), at = (n) => n?.getBoundingClientRect().top;
+  const point = at(row(id)?.querySelector(".point")), first = rowsInView(ol)[0]?.[0], inside = at(text(row(first))) < top;
+  if (atEnd && !(point >= top && point < bottom)) return renderMessages();
+  const held = () => inside ? text(row(first)) : row(first), before = at(held());
+  renderMessages();
+  if (!held() || before === undefined) return;
+  ol.scrollTop += at(held()) - before;
+  stick = nearBottom(); atEnd = false;
 }
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
@@ -2338,6 +2538,8 @@ function dayLabel(iso) {
 }
 function emptyView() {
   if (isArchived()) return el("li", { class: "empty" }, el("p", {}, t("archived.empty")));
+  if (isLocked(S.channelId)) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty")), el("p", {}, t("e2e.empty.help")),
+    S.secret?.rooms?.manages(S.channelId) ? el("button", { type: "button", class: "primary", onclick: () => openSheet("channel-sheet") }, t("e2e.empty.go")) : null);
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const first = S.agents.find((a) => inIds.has(a.id));
   const button = (label, onclick) => el("button", { type: "button", class: "primary", onclick }, label);
@@ -2567,8 +2769,9 @@ const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.datase
 function renderMessages() {
   const ol = $("messages"), rows = [];
   // Go down with a new message, or with one that grows while you are right at
-  // the bottom. Everywhere else what you read stays where it is.
-  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4;
+  // the bottom. Everywhere else what you read stays where it is. A picture may
+  // just have got its height, and `grown` not be told yet: still at the bottom.
+  const near = nearBottom(), atBottom = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 4 || (atEnd && ol.scrollTop >= endTop - 1);
   if (!atBottom) settle();
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   const end = near && arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
@@ -2590,16 +2793,18 @@ function renderMessages() {
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
+    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above), point = pointView(m);
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
-      quote,
+      quote, point,
       CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
+      m.closed ? el("div", { class: "closed" }, icon("lock"), closedText(m)) : null,
+      m.marks?.length ? m.marks.map((k) => el("div", { class: "closed warn" }, t(`e2e.mark.${k}`))) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
       m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out) :
@@ -2616,7 +2821,19 @@ function renderMessages() {
   // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
   const typing = document.activeElement?.dataset.why ? document.activeElement : null;
   const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
+  const onPoint = document.activeElement?.closest?.(".point")?.closest("li").dataset.id;
+  // So does the line under a message that the keyboard is on.
+  const line = document.activeElement?.closest?.(".chain summary")?.parentNode.dataset.key;
   putRows(ol, rows);
+  if (line && !document.activeElement?.closest?.(".chain summary")) {
+    const at = ol.querySelector(`[data-key="${line}"]`); // put away among the others, closed: the line for all of them
+    (at?.parentNode.closest("details.all:not([open])") ?? at)?.querySelector("summary").focus({ preventScroll: true });
+  }
+  // The button gives way to what came of it, and the keyboard goes on from there.
+  if (onPoint && !document.activeElement?.closest?.(".point")) {
+    const point = [...ol.children].find((li) => li.dataset.id === onPoint)?.querySelector(".point");
+    (point?.querySelector("button") ?? point)?.focus({ preventScroll: true });
+  }
   if (typing && document.activeElement !== typing) {
     const box = ol.querySelector(`[data-why="${typing.dataset.why}"]`);
     box?.focus({ preventScroll: true }); box?.setSelectionRange(...picked);
@@ -2665,10 +2882,10 @@ globalThis.ImageDecoder?.isTypeSupported?.("image/heic").then((ok) => { noHeic =
 // A video whose picture can't be decoded still "plays", as sound on black.
 const noPicture = (v) => v.videoWidth === 0;
 const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
-// Storage answers this address with Content-Disposition: attachment, so the
+// Storage and the hub answer this address with Content-Disposition: attachment, so the
 // browser saves the file instead of opening it.
 const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
-const signedUrl = (u) => u?.url?.startsWith(SIGNED_PREFIX) ? u.url : null;
+const signedUrl = (u) => [SIGNED_PREFIX, HUB_FILES].some((x) => u?.url?.startsWith(x)) ? u.url : null;
 
 // One attachment: an image (opens in the viewer), a video or audio player, a card
 // with preview and download, or a name chip while its link is on the way. A picture or
@@ -2766,9 +2983,9 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
           if (att && !again) show(true).catch(() => { if (id === viewing) note(t("viewer.image.failed")); });
           else note(t(att ? "file.cannot.image" : "viewer.cannot"));
         } });
-        const arrow = (d, label, icon) => set[at + d] && el("button", { type: "button", class: `icon-btn turn ${icon}`, "aria-label": label, onclick: () => go(d) }, el("span", { class: `i i-${icon}` }));
+        const arrow = (d, label, icon) => set[at + d] && el("button", { type: "button", class: `icon-btn turn ${icon}`, "aria-label": t(label), title: t(label), "data-i18n-label": label, "data-i18n-title": label, onclick: () => go(d) }, el("span", { class: `i i-${icon}` }));
         const stage = el("div", { class: "stage" }, img);
-        box.replaceChildren(...[stage, arrow(-1, t("viewer.prev"), "back"), arrow(1, t("viewer.next"), "next")].filter(Boolean));
+        box.replaceChildren(...[stage, arrow(-1, "viewer.prev", "back"), arrow(1, "viewer.next", "next")].filter(Boolean));
         if (turned) (box.querySelector(`.turn.${turned}`) ?? box.querySelector(".turn"))?.focus?.();
         zoomable(stage, img, go);
       };
@@ -3039,7 +3256,7 @@ function addFiles(list, refocus = true, why = []) {
 }
 
 // Pasting and dragging files in. Both end in addFiles, like the paperclip.
-const canAttach = () => !!(S.session && !$("app").hidden && S.channelId && !isArchived() && !document.querySelector(MODAL) && !layout.drawer);
+const canAttach = () => !!(S.session && !$("app").hidden && S.channelId && !isLocked(S.channelId) && !isArchived() && !document.querySelector(MODAL) && !layout.drawer);
 const inField = (n) => !!n.closest?.("input:not([type=file]), textarea, select, [contenteditable]:not([contenteditable=false])");
 // The files and the folders of a paste or a drop. Items only last as long as the event.
 function taken(data) {
@@ -3149,19 +3366,22 @@ document.addEventListener("dragend", () => { ownDrag = false; dragGone(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") dragGone(); });
 // None come during a drag, so one of these says it is over.
 document.addEventListener("pointermove", () => { ownDrag = false; if (document.body.classList.contains("file-drag")) dragGone(); });
-function renderConnectChannels() {
-  const box = $("connect-channels");
-  const had = box.children.length > 0;
+// Where a new bot goes: the channel that is open, until someone picks. A paused one is there and says so, but can't be picked.
+function renderBotChannels(box) {
+  const had = box.children.length > 0, says = JSON.stringify([lang, S.channels.map((c) => [c.id, c.name, isPaused(c), isLocked(c.id)])]);
+  if (had && box.says === says) return; // the keyboard stays on the box it is at
+  box.says = says;
   const keep = new Set([...box.querySelectorAll("input:checked")].map((i) => i.value));
   box.replaceChildren();
-  for (const c of S.channels) {
-    const checked = had ? keep.has(c.id) : c.id === S.channelId;
-    box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked }), ` #${c.name}`));
+  for (const c of S.channels.filter((x) => !isLocked(x.id))) { // a bot gets into those by its key
+    const paused = isPaused(c), checked = !paused && (had ? keep.has(c.id) : c.id === S.channelId);
+    box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked, disabled: paused, "aria-describedby": paused && `${box.id}-paused` }), ` #${c.name}`, pausedPill(c)));
   }
+  if (S.channels.some((c) => isPaused(c) && !isLocked(c.id))) box.append(el("p", { class: "help", id: `${box.id}-paused` }, t("paused.nobots")));
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = $("guide-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3183,6 +3403,7 @@ function setConnectors(connectors) {
     newcomers.set(c.agent_id, { first: !before.some((x) => x.agent_id === c.agent_id), party });
   }
 }
+const readWsName = async (ws) => must(await sb.from("workspaces").select("name").eq("id", ws))[0]?.name;
 const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
 // Removed from here meanwhile: the page opens again, in the usual workspace.
 function stillIn(people) {
@@ -3196,25 +3417,32 @@ async function loadAgents(ws) {
   const r = await read("*,icon");
   return must(r.error?.code === "42703" ? await read("*") : r);
 }
-async function loadWorkspace() {
-  const ws = S.workspace.id;
-  const [channels, agents, people, connectors, manages] = await Promise.all([
-    sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
+const CONNECTOR = "id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at";
+// Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
+// Without them only the buttons to archive and restore are missing.
+const readManages = () => sb.from("channel_members").select("channel_id").eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; });
+// `had`: what pickWorkspace() has read already.
+async function loadWorkspace(had = {}) {
+  const ws = S.workspace.id, called = S.workspace.name;
+  const [channels, agents, people, connectors, manages, name] = await Promise.all([
+    had.channels ?? sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
-    loadAgents(ws),
+    had.agents ?? loadAgents(ws),
     // Only names: without them the page still works, with those it had.
-    readPeople(ws).catch((e) => { console.error(e); return S.people; }),
-    sb.from("connectors").select("id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at")
-      .eq("workspace_id", ws).order("paired_at").then(must),
-    // Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
-    // Without them only the buttons to archive and restore are missing.
-    sb.from("channel_members").select("channel_id").eq("workspace_id", ws).eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; }),
+    had.people ?? readPeople(ws).catch((e) => { console.error(e); return S.people; }),
+    had.connectors ?? sb.from("connectors").select(CONNECTOR).eq("workspace_id", ws).order("paired_at").then(must),
+    had.manages ?? readManages(),
+    // For a rename that no live event told of. Unread, the one the page has stays.
+    had.channels ? called : readWsName(ws).catch((e) => { console.error(e); }),
   ]);
+  if (!S.session) throw new Error("signed out meanwhile");
   stillIn(people);
   setChannels(channels);
   Object.assign(S, { people, manages: new Set(manages.map((m) => m.channel_id)),
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
+  // A name that came while this was read, live or saved here, is the newer one.
+  if (name && S.workspace.name === called) setWsName(name);
   // One that was archived meanwhile stays open, to read.
   const before = S.channelId, gone = before && !channelById();
   if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
@@ -3232,10 +3460,12 @@ async function loadWorkspace() {
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
 const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at,idempotency_key";
+// `e2e` is there from 20261225200000_e2e_channels: a page that is published before goes on without.
+const messageColumns = () => S.channels.some((c) => "e2e" in c) ? `${MESSAGE},e2e` : MESSAGE;
 // Those written in one transaction have the same time: by id too, or two reads could give them in two orders and move
 // what is being read.
 async function readMessages(ch, at, from) {
-  const some = () => sb.from("messages").select(MESSAGE).eq("channel_id", ch);
+  const some = () => sb.from("messages").select(messageColumns()).eq("channel_id", ch);
   const sorted = (q, ascending) => q.order("created_at", { ascending }).order("id", { ascending });
   if (at) {
     const [before, after] = await Promise.all([
@@ -3252,12 +3482,14 @@ async function readQuoted(messages) {
   const have = new Set(messages.map((m) => m.id)), had = S.quoted; // the same one throughout: another read may put a new one in place
   const ids = [...new Set(messages.map((m) => m.reply_to_id).filter((id) => id && !have.has(id)))];
   const missing = ids.filter((id) => !had.has(id));
-  const rows = missing.length ? await sb.from("messages").select(MESSAGE).in("id", missing).then(must) : [];
+  const rows = missing.length ? await sb.from("messages").select(messageColumns()).in("id", missing).then(must) : [];
+  await unseal(messages[0]?.channel_id, rows);
   return new Map(ids.map((id) => [id, had.get(id) ?? rows.find((m) => m.id === id) ?? null])); // null: deleted, or not for this person; not asked for again
 }
 // Emoji on these messages, oldest first. null: a database from before them. If
 // they can't be read just now, the messages still show, with what was known.
 async function readReactions(ch, messages) {
+  if (isLocked(ch)) return null; // none there yet: the server would see them
   if (!messages.length) return S.reactions;
   try {
     const { data, error } = await sb.from("message_reactions").select("message_id,emoji,user_id,agent_id")
@@ -3303,7 +3535,10 @@ async function readChannel() {
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
     readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
     ($("channel-sheet").open || $("bot-card").open) && loadAbout().catch(console.error),
+    syncLocked(ch),
   ]);
+  if (gone()) return;
+  await unseal(ch, messages);
   if (gone()) return;
   if (S.shown !== ch) { // opened for the first time: the messages at once, the rest when it is here
     Object.assign(S, NOTHING(), { shown: ch, filling: true, at, members, messages });
@@ -3367,22 +3602,26 @@ async function mayDecide() {
 // the workspace's owner and admins only, and lets nobody change them.
 const AUDIT_PAGE = 50;
 const AUDIT_KINDS = {
-  members: ["workspace_invite.created", "workspace_invite.revoked", "member.joined", "member.channels_changed", "member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped"],
+  members: ["workspace_invite.created", "workspace_invite.revoked", "member.joined", "member.channels_changed", "member.role_changed", "member.removed", "member.renamed", "workspace.bootstrapped", "workspace.renamed"],
   bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.audience_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed", "channel.archived", "channel.restored", "channel.deleted"],
   tasks: ["task.reassigned"],
   approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
+  e2e: ["e2e.channel_created", "e2e.rekeyed", "e2e.identity_changed", "e2e.bot_key"],
 };
-const audit = { rows: [], people: [], run: 0, busy: false };
+const audit = { rows: [], people: [], run: 0, busy: false, sealed: false }; // sealed: an entry about 🔒 was read since signing in
+// The kinds about 🔒 are listed only where there can be any. This is for the list alone: the entries
+// always show, and "Other" goes by all of AUDIT_KINDS.
+const sealedListed = () => S.mayLock || audit.sealed || [...S.channels, ...S.archived].some((c) => isLocked(c.id));
 function auditPerson(id) {
   if (id === S.session.user.id) return t("you");
   const p = audit.people.find((x) => x.user_id === id), short = String(id).slice(0, 8);
   if (!p?.name) return t("audit.someone", { id: short });
   return audit.people.some((x) => x !== p && x.name === p.name) ? `${p.name} (${short})` : p.name;
 }
-const auditChannel = (id) => { const c = channelById(id); return c ? `#${c.name}` : t("audit.nochannel"); };
+const auditChannel = (id) => { const c = channelById(id); return c ? `${isLocked(id) ? "🔒 " : "#"}${c.name}` : t("audit.nochannel"); };
 const auditRole = (r) => ["owner", "admin", "member"].includes(r) ? t(`audit.role.${r}`) : String(r);
 function auditActor(e) {
   if (e.actor_kind === "human") return e.actor_user_id ? auditPerson(e.actor_user_id) : t("audit.noaccount");
@@ -3400,6 +3639,7 @@ const auditAsked = (x) => ({ by: x.requested_by_agent_id ? botName(x.requested_b
 // reason) is not repeated here: it is in the entry itself, one press further.
 const AUDIT_SAYS = {
   "workspace.bootstrapped": () => ["audit.is.created"],
+  "workspace.renamed": (e, x) => ["audit.is.renamed.ws", { from: x.from, to: x.to }],
   "workspace_invite.created": (e, x) => ["audit.is.link", { role: auditRole(x.role) }],
   "workspace_invite.revoked": (e, x) => x.reason === "creator_changed" ? ["audit.is.link.gone", { by: x.created_by ? auditPerson(x.created_by) : t("audit.noaccount") }] : ["audit.is.link.off"],
   "member.joined": (e, x) => ["audit.is.entered", { by: x.invited_by ? auditPerson(x.invited_by) : t("audit.noaccount") }],
@@ -3431,6 +3671,10 @@ const AUDIT_SAYS = {
   "channel.paused": (e) => ["audit.is.paused", { channel: auditTarget(e) }],
   "channel.resumed": (e) => ["audit.is.resumed", { channel: auditTarget(e) }],
   "channel.daily_budget_changed": (e, x) => x.to ? ["audit.is.budget", { channel: auditTarget(e), n: x.to }] : ["audit.is.budget.none", { channel: auditTarget(e) }],
+  "e2e.channel_created": (e) => ["audit.is.e2e.made", { channel: auditTarget(e) }],
+  "e2e.rekeyed": (e) => ["audit.is.e2e.rekeyed", { channel: auditTarget(e) }],
+  "e2e.identity_changed": () => ["audit.is.e2e.keys"],
+  "e2e.bot_key": () => ["audit.is.e2e.bot"],
   // By the name it had then: a deleted one is not there to look up.
   "channel.archived": (e, x) => ["audit.is.archived", { channel: x.name ? `#${x.name}` : auditTarget(e) }],
   "channel.restored": (e, x) => ["audit.is.restored", { channel: x.name ? `#${x.name}` : auditTarget(e) }],
@@ -3453,14 +3697,21 @@ const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted 
   el("p", { class: "audit-what" }, auditSentence(e)),
   el("details", {}, el("summary", {}, t("audit.raw")), el("pre", {}, JSON.stringify(e, null, 2))));
 function renderAuditFilters() {
+  const kind = $("audit-kind").value;
   const option = (value, text) => el("option", { value }, text);
   const fill = (id, ...kids) => { const was = $(id).value; $(id).replaceChildren(...kids); $(id).value = was; if ($(id).selectedIndex < 0) $(id).value = ""; };
   fill("audit-kind", option("", t("audit.all")),
-    ...Object.entries(AUDIT_KINDS).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
+    ...Object.entries(AUDIT_KINDS).filter(([g]) => g !== "e2e" || sealedListed()).map(([g, kinds]) => el("optgroup", { label: t(`audit.group.${g}`) }, kinds.map((k) => option(k, t(`audit.kind.${k}`))))),
     option("other", t("audit.kind.other")));
   const label = (p) => p.role ? auditPerson(p.user_id) : t("audit.former", { who: auditPerson(p.user_id) });
   fill("audit-person", option("", t("audit.all")), ...audit.people.map((p) => option(p.user_id, label(p))));
   countAuditFilters(); // someone picked may be gone from the list
+  if (kind && !$("audit-kind").value && $("audit-sheet").open) loadAudit(); // so may a kind: what shows is all again
+}
+// Drawn again only when the kinds about 🔒 come or go, not under someone's finger.
+function freshAuditKinds() {
+  const list = $("audit-kind");
+  if (list.options.length && !!list.querySelector(`[value="${AUDIT_KINDS.e2e[0]}"]`) !== sealedListed()) renderAuditFilters();
 }
 // The filters fold away, so their heading says how many are applied.
 let auditFiltersOpen = null; // what the person chose; until then only a phone starts folded
@@ -3510,12 +3761,13 @@ async function loadAudit(more = false) {
     // The filters are only drawn again for other names, not under someone's finger.
     const others = JSON.stringify(people) !== JSON.stringify(audit.people);
     audit.people = people;
-    if (others) renderAuditFilters();
     const page = rows.slice(0, AUDIT_PAGE);
     audit.rows.push(...page);
+    audit.sealed ||= page.some((e) => AUDIT_KINDS.e2e.includes(e.action));
     $("audit-list").append(...page.map(auditRow));
     $("audit-more").hidden = rows.length <= AUDIT_PAGE;
     say($("audit-note"), () => audit.rows.length ? "" : t("audit.none"));
+    if (others) renderAuditFilters(); else freshAuditKinds();
   } catch (err) {
     if (run === audit.run) say($("audit-note"), () => t("audit.failed", { why: friendly(err) }));
   } finally { if (run === audit.run) audit.busy = false; }
@@ -3527,7 +3779,7 @@ function openAudit() {
   openSheet("audit-sheet"); loadAudit();
 }
 function clearAudit() {
-  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false });
+  Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false, sealed: false });
   for (const id of ["list", "kind", "person"]) $(`audit-${id}`).replaceChildren();
   for (const id of ["from", "to"]) $(`audit-${id}`).value = "";
   auditFiltersOpen = null;
@@ -3542,7 +3794,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -3570,9 +3822,11 @@ async function readNow() {
     redraw();
     ensureUrls();
   } catch (e) {
-    console.error(e);
-    readFailed();
-    S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+    if (S.session) { // or they signed out while it read
+      console.error(e);
+      readFailed();
+      S.refreshedAt = Date.now() - 45000; // tick() tries again in 15 seconds, not in a minute
+    }
   }
   if (pendingRead.startedAt !== startedAt) return; // given up on, a newer one runs
   pendingRead.startedAt = 0;
@@ -3613,7 +3867,7 @@ async function applyNews() {
   let fresh = [], quoted = [];
   try {
     if (ids.length) {
-      fresh = must(await sb.from("messages").select(MESSAGE).in("id", ids));
+      fresh = await unseal(S.channelId, must(await sb.from("messages").select(messageColumns()).in("id", ids)));
       quoted = await readQuoted([...S.messages, ...fresh]);
     }
   } catch (e) { console.error(e); fresh = []; } finally { for (const id of ids) news.coming.delete(id); }
@@ -3650,6 +3904,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "message_state_log", filter: `channel_id=eq.${ch}` }, logChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "delivery_events", filter: `channel_id=eq.${ch}` }, deliveryChanged);
   sub.on("postgres_changes", { event: "*", schema: "public", table: "connectors", filter: `workspace_id=eq.${ws}` }, connectorChanged)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "workspaces", filter: `id=eq.${ws}` }, ({ new: row }) => { if (row?.name) setWsName(row.name); })
     .on("postgres_changes", { event: "*", schema: "public", table: "agents", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
     // Deletes don't pass a filter; the timed read in tick() finds those.
     .on("postgres_changes", { event: "*", schema: "public", table: "channels", filter: `workspace_id=eq.${ws}` }, () => refreshSoon(true))
@@ -3659,6 +3914,8 @@ function subscribe() {
       if (extension !== "postgres_changes" || S.realtime !== sub) return;
       if (status === "error") down(message); else if (S.downSince) up();
     });
+  // Who is in changed, and with it the key. The table is there where the server knows such channels.
+  if (channelById(ch)?.e2e) sub.on("postgres_changes", { event: "*", schema: "public", table: "e2e_channels", filter: `channel_id=eq.${ch}` }, () => refreshSoon());
   const down = (why) => { S.downSince ||= Date.now(); follow.live = false; console.warn("realtime:", why); };
   // Up, for the first time or again: read what happened while it was not.
   const up = () => { S.downSince = 0; refreshSoon(true); };
@@ -3736,15 +3993,17 @@ let searching = 0;
 // state: how far the messages are ("" nothing to look for, "busy", "done" or
 // "failed"). on: the id of the row that Enter chooses. keep: the panel was left
 // for one of several messages, so the next time it still shows them.
-const search = { here: false, state: "", more: false, why: null, on: null, keep: false, caret: null, rows: new Map() };
+const search = { here: false, state: "", more: false, why: null, on: null, keep: false, at: null, caret: null, rows: new Map() };
 const typed = () => $("search-text").value.trim().split(/\s+/).filter(Boolean).slice(0, 8);
 const channelName = (id = S.channelId) => channelById(id)?.name ?? "";
 // A finger presses the row it wants; the keyboard's search key then only
 // searches, so nothing is chosen before the arrow keys are used.
 const touch = !!globalThis.matchMedia?.("(hover: none)").matches;
+// In a 🔒 channel it starts with that channel only, which is looked through on this device. What
+// was typed for one is not kept for another channel, where the server would get it.
 function openSearch() {
-  if (!search.keep) clearSearch();
-  search.keep = false;
+  if (!search.keep || (search.at !== S.channelId && isLocked(search.at))) { clearSearch(); search.here = isLocked(S.channelId); }
+  Object.assign(search, { keep: false, at: S.channelId });
   const box = $("body");
   search.caret = document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
   openSheet("search-sheet");
@@ -3784,10 +4043,17 @@ async function findMessages() {
   const id = ++searching, words = S.words;
   if (!words.length) return;
   try {
-    const rows = must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
+    // Never the words to the server when only a 🔒 channel is meant: it has nothing to look in.
+    const rows = search.here && isLocked(S.channelId) ? [] : must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
+    // Whether a person wrote these words or the hub did, about a decision: saidOf needs to know.
+    const decided = rows.filter((m) => m.sender_kind === "human" && DECIDED.test(m.body)).map((m) => m.id);
+    if (decided.length) for (const { id, meta } of must(await sb.from("messages").select("id,meta").in("id", decided))) rows.find((m) => m.id === id).meta = meta;
     if (id !== searching) return; // something else was typed meanwhile
-    S.hits = rows.slice(0, MAX_HITS);
-    Object.assign(search, { state: "done", more: rows.length > MAX_HITS });
+    // The server can't look into 🔒 channels; what was opened here can be found here.
+    const own = [...unsealed.values()].filter((m) => hasAll(m.body, words) && (!search.here || m.channel_id === S.channelId));
+    const all = [...rows.filter((m) => !isLocked(m.channel_id)), ...own].sort((a, b) => a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0); // of one moment: as the server has them
+    S.hits = all.slice(0, MAX_HITS);
+    Object.assign(search, { state: "done", more: all.length > MAX_HITS });
   } catch (err) {
     if (id !== searching) return;
     Object.assign(search, { state: "failed", why: err });
@@ -3817,7 +4083,7 @@ const ACTIONS = [
 const hasWord = (text, word) => new RegExp((/^[a-z0-9]/i.test(word) ? "(?<![a-z0-9])" : "") + literal(word), "i").test(text);
 // The same text first, then what starts with it, then the rest.
 const closeness = (name) => { const n = name.toLowerCase(), q = S.words.join(" ").toLowerCase(); return n === q ? 0 : n.startsWith(q) ? 1 : 2; };
-const hasAll = (text) => S.words.every((w) => text.toLowerCase().includes(w.toLowerCase()));
+const hasAll = (text, words = S.words) => words.every((w) => text.toLowerCase().includes(w.toLowerCase()));
 function foundChannels() {
   if (S.words.length) return S.channels.filter((c) => hasAll(`#${c.name}`)).sort((a, b) => closeness(a.name) - closeness(b.name)).slice(0, 6);
   // Someone who opens this wants to go elsewhere: where they are comes last.
@@ -3859,8 +4125,8 @@ function renderJumps() {
   const here = new Set(botsHere().map((a) => a.id));
   $("search-jumps").replaceChildren(...(search.here ? [] : [
     ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => openChannel(c.id),
-      el("span", { class: "hit-icon", "aria-hidden": "true" }, "#"), el("span", { class: "hit-name" }, marked(c.name, S.words.map((w) => w.replace(/^#/, "")))),
-      c.id === S.channelId ? el("span", { class: "pill" }, t("search.current")) : null))),
+      el("span", { class: "hit-icon", "aria-hidden": "true" }, channelMark(c.id)), el("span", { class: "hit-name" }, marked(c.name, S.words.map((w) => w.replace(/^#/, "")))),
+      ...pausedPill(c), c.id === S.channelId ? el("span", { class: "pill" }, t("search.current")) : null))),
     // The button for a bot's page is an option too: a list may hold nothing else.
     ...group("b", t("side.bots"), foundBots().map(({ a, h }) => {
       const view = () => openBot(a.id), id = `hit-b-${a.id}`, inHere = here.has(a.id) && !isArchived();
@@ -3901,12 +4167,12 @@ function renderHits() {
   forget(["hit-m-"]);
   const { state, here } = search, n = S.hits.length;
   const note = state === "busy" ? t("search.busy") : state === "failed" ? t("search.failed", { why: friendly(search.why) })
-    : !n ? null : search.more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n });
+    : !n ? (S.channels.some((c) => isLocked(c.id)) ? t("search.e2e") : null) : search.more ? t("search.more", { n: MAX_HITS }) : t("search.found", { n });
   $("search-results").replaceChildren(...group("m", t("search.messages"), S.hits.map((m) => row(`hit-m-${m.id}`, () => goTo(m), senderFace(m),
     el("span", { class: "hit-body" },
-      el("span", { class: "hit-head" }, el("b", {}, hitSender(m)), el("span", { class: "pill" }, `#${channelName(m.channel_id)}`), isArchived(m.channel_id) ? el("span", { class: "pill off" }, t("archived.pill")) : null,
+      el("span", { class: "hit-head" }, el("b", {}, hitSender(m)), el("span", { class: "pill" }, channelMark(m.channel_id), channelName(m.channel_id)), isArchived(m.channel_id) ? el("span", { class: "pill off" }, t("archived.pill")) : null,
         el("span", { class: "when", title: date(m.created_at, { dateStyle: "short", timeStyle: "short" }) }, shortWhen(m.created_at))),
-      el("span", { class: "hit-text" }, excerpt(m.body))))), note));
+      el("span", { class: "hit-text" }, excerpt(saidOf(m)))))), note));
 
   const nothing = state === "done" && !search.rows.size, ask = here && !state;
   $("search-none").hidden = !nothing && !ask;
@@ -3921,6 +4187,9 @@ function renderHits() {
   $("search-here").textContent = t("search.here", { channel: channelName() });
   $("search-here").setAttribute("aria-pressed", String(here));
   $("search-all").setAttribute("aria-pressed", String(!here));
+  const only = here && isLocked(S.channelId);
+  $("search-seen").hidden = !only && (here || !S.channels.some((c) => isLocked(c.id)));
+  $("search-seen").textContent = t(only ? "search.seen.not" : "search.seen");
   // Said once the messages are in, not at every key.
   if (state !== "busy") $("search-note").textContent = !state ? "" : nothing ? $("search-none").querySelector("p").textContent
     : state === "failed" ? note : [t("search.count", { n: hitRows().length }), search.more ? note : ""].join(" ").trim();
@@ -3997,8 +4266,11 @@ function send(e) {
   const files = S.files.slice(), { replyTo, channelId: channel_id } = S; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || isArchived(channel_id)) return;
   if (files.length > 10) { toast(tooMany()); return; }
+  const locked = isLocked(channel_id);
+  if (locked && !maySay(channel_id)) { toast(t("err.e2e.stopped")); S.secret?.openRoom(channel_id); return; } // the text stays in the box
+  if (locked && files.length) { toast(t("err.e2e.notyet")); return; }
   guide.sent = body;
-  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, files, replyTo, at: new Date().toISOString(),
+  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, files, replyTo, locked, at: new Date().toISOString(),
     uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
   S.outbox.push(out);
   $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
@@ -4032,6 +4304,12 @@ function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
   queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
 }
+// A slot without a token is for the hub, which encrypts the file.
+async function uploadToHub(slot, f) {
+  const r = await fetch(slot.upload_url, { method: slot.method, headers: slot.headers, body: f });
+  if (r.ok) return {};
+  throw new Error((await r.json().catch(() => null))?.message ?? `upload did not finish: ${r.status}`);
+}
 async function carry(out) {
   if (!waits(out)) return;
   try {
@@ -4045,19 +4323,21 @@ async function carry(out) {
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
-      const { error } = await within(uploadTime(f), sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }));
+      const { error } = await within(uploadTime(f), slot.token
+        ? sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }) : uploadToHub(slot, f));
       if (error) throw error;
       if (!waits(out)) return;
       out.uploaded.push(slot.attachment);
     }
     if (out.doing) { out.doing = null; renderMessages(); }
-    out.tried = true;
-    const { error } = await within(30000, sb.from("messages").insert({
-      workspace_id: S.workspace.id, channel_id: out.channel_id, sender_kind: "human",
-      sender_user_id: out.me, body: out.body, idempotency_key: out.key,
-      ...(n ? { attachments: out.uploaded } : {}),
-      ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}),
-    }));
+    const insert = async () => {
+      const text = out.locked || isLocked(out.channel_id) ? await sealed(out) : { body: out.body, ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
+      if (!waits(out)) return {};
+      out.tried = true;
+      return within(30000, sb.from("messages").insert({ workspace_id: S.workspace.id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
+    };
+    let { error } = await insert();
+    if (/^e2e_stale_epoch/.test(error?.message)) ({ error } = await insert()); // the key changed on the way: sealed again, with the same id
     if (error && error.code !== "23505") throw error; // 23505: it had arrived the time before
   } catch (err) {
     const there = out.tried && waits(out) ? await arrived(out).catch(() => null) : false; // null: could not find out
@@ -4077,6 +4357,15 @@ async function carry(out) {
   renderMessages();
   // While the connection is up its event brings the real one; if not, a read does.
   if (S.downSince) refreshSoon(); else setTimeout(() => { if (S.outbox.includes(out)) refreshSoon(); }, 1500);
+}
+// For a 🔒 channel: nothing readable leaves the device. Whom it answers and calls is in the
+// envelope, signed, and the database takes it from there.
+async function sealed(out) {
+  if (out.files.length) throw new Error("e2e_not_yet");
+  await S.secretReady;
+  if (!S.secret?.rooms) throw new Error("e2e_stopped");
+  const e2e = await S.secret.rooms.seal(out.channel_id, { key: out.key, text: out.body, mentions: calledIn(out.body, out.channel_id), replyTo: out.replyTo?.m.id ?? null });
+  return { id: out.key, body: "", e2e };
 }
 async function arrived(out) {
   const rows = must(await within(10000, sb.from("messages").select("idempotency_key").eq("sender_user_id", out.me).eq("idempotency_key", out.key).limit(1)));
@@ -4102,10 +4391,16 @@ async function takeBack(out) {
 }
 function openNewChannel() {
   $("new-channel").reset(); $("new-channel-msg").textContent = "";
-  $("new-channel-pick").hidden = !S.agents.length;
+  const secret = S.secret, may = secret?.vault.state === "ready" && S.channels.some((c) => "e2e" in c);
+  $("new-channel-kind").hidden = !secret;
+  $("new-kind-locked").disabled = !may;
+  $("new-kind-keys").hidden = may;
+  newKind();
   $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
   openSheet("new-sheet");
 }
+const wantsLocked = () => !$("new-channel-kind").hidden && $("new-kind-locked").checked;
+function newKind() { $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); } // bots come into a 🔒 one after comparing keys
 async function newChannel(e) {
   e.preventDefault();
   const msg = $("new-channel-msg"), btn = $("new-channel-submit");
@@ -4118,9 +4413,11 @@ async function newChannel(e) {
   const bots = [...$("new-channel-bots").querySelectorAll("input:checked")].map((i) => i.value);
   msg.textContent = ""; btn.disabled = true; say(btn, () => t("new.busy"));
   try {
-    const [c] = must(await sb.from("channels").insert({ workspace_id: S.workspace.id, name, created_by: S.session.user.id }).select());
+    const locked = wantsLocked();
+    const c = locked ? { id: await S.secret.rooms.create(S.workspace.id, name), name }
+      : must(await sb.from("channels").insert({ workspace_id: S.workspace.id, name, created_by: S.session.user.id }).select())[0];
     let missed = null;
-    if (bots.length) {
+    if (bots.length && !locked) {
       const { error } = await sb.from("channel_members").insert(bots.map((agent_id) => ({ workspace_id: S.workspace.id, channel_id: c.id, kind: "agent", agent_id, permission: "post", added_by: S.session.user.id })));
       missed = error;
     }
@@ -4262,12 +4559,14 @@ function restoreConnect() {
     if (user === S.session.user.id && Date.now() < new Date(c.expiresAt).getTime()) { S.connect = c; showCode(); } else dropCode();
   } catch { dropCode(); }
 }
-async function createConnect(e) {
+// A bot that is here already stays in its channels: it may be in none but paused ones, which can't be picked.
+const staysPut = (handle) => S.agents.some((a) => a.handle === handle) && S.channels.some((c) => isPaused(c));
+async function createConnect(e, again = null) {
   e?.preventDefault();
   const handle = $("connect-handle").value.trim() || slug($("connect-name").value);
-  const channel_ids = [...document.querySelectorAll("#connect-channels input:checked")].map((i) => i.value);
+  const channel_ids = again ?? [...document.querySelectorAll("#connect-channels input:checked")].map((i) => i.value);
   say($("connect-msg"), () => "");
-  if (!channel_ids.length) { say($("connect-msg"), () => t("add.nochannel")); return; }
+  if (!channel_ids.length && !staysPut(handle)) { say($("connect-msg"), () => t("add.nochannel")); return; }
   const btn = $("connect-submit");
   btn.disabled = true; say(btn, () => t("add.busy"));
   try {
@@ -4287,7 +4586,7 @@ async function createConnect(e) {
 async function connectAgain() {
   const c = S.connect; if (!c) return;
   $("connect-handle").value = c.handle; $("connect-name").value = c.display_name || c.handle;
-  await createConnect();
+  await createConnect(null, c.channel_ids); // it is in these, also when one is paused by now
 }
 function forgetConnect() {
   S.connect = null; dropCode();
@@ -4404,19 +4703,20 @@ async function pairLookup(e) {
     const info = await hub("/owner/pair/lookup", { user_code: code });
     S.pending = { code, info };
     const caps = info.capabilities || [];
-    say($("pair-info"), () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
+    say($("pair-info"), S.pairSays = () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
       ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["version", info.connector_version || "?"], ["until", fmtTime(info.expires_at)]]
       .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
     $("pair-handle").value = slug(info.requested_name);
     $("pair-display").value = info.requested_name || "";
-    const box = $("pair-channels"); box.replaceChildren();
-    for (const c of S.channels) box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked: c.id === S.channelId }), ` #${c.name}`));
+    $("pair-channels").replaceChildren(); renderBotChannels($("pair-channels"));
     $("pair-review").hidden = false;
   } catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.notfound")); }
 }
 async function pairApprove() {
   const p = S.pending; if (!p || !$("pair-handle").reportValidity()) return;
   const channel_ids = [...document.querySelectorAll("#pair-channels input:checked")].map((i) => i.value);
+  if (!channel_ids.length && !staysPut($("pair-handle").value.trim())) { say($("pair-msg"), () => t("add.nochannel")); return; }
+  say($("pair-msg"), () => "");
   try {
     const r = await hub("/owner/pair/approve", {
       user_code: p.code, workspace_id: S.workspace.id, handle: $("pair-handle").value.trim(),
@@ -4448,11 +4748,15 @@ async function pairCancel() {
 // ("off"), or asked for again ("on"), goes with the account, in its user_metadata, so
 // that it is the same on every device. People can write that themselves: it says what
 // to show, never what someone may do.
+// A plain member can't connect a bot, so they get one step instead: which bots are here,
+// and how to call one. It has a mark of its own (guide_member): someone who is made an
+// admin later still gets the three.
 const GUIDE = "botdle.guide."; // by person: "off" on this device, until the account has it
 // hello: the built-in bot has answered. by: the id of their own bot that did.
 // again: asked for after all was done, so it stays until it is closed. open: unfolded,
-// on a phone. sent: what was just sent, until it is among the messages.
-const guide = { on: false, hello: false, by: null, again: false, open: false, drawn: "", sent: "", run: 0 };
+// on a phone. sent: what was just sent, until it is among the messages. member: it is the
+// one step, and since: only an answer to what they said after this counts as its end.
+const guide = { member: false, since: 0, on: false, hello: false, by: null, again: false, open: false, drawn: "", sent: "", run: 0 };
 const isBuiltin = (a) => S.connectors.some((c) => c.agent_id === a.id && isHosted(c));
 const hadOwnBot = () => S.connectors.some((c) => !isHosted(c) && (hasStarted(c) || c.status === "revoked"));
 // Whether an answer still counts: for the same person, and nothing was started since.
@@ -4460,11 +4764,12 @@ function guideRun() {
   const run = ++guide.run, me = S.session.user.id;
   return () => run === guide.run && S.session?.user.id === me;
 }
+const guideKey = () => GUIDE + (guide.member ? "member." : "") + S.session.user.id;
 async function markGuide(mark) {
-  const key = GUIDE + S.session.user.id;
+  const key = guideKey(), name = guide.member ? "guide_member" : "guide";
   try { if (mark === "off") localStorage.setItem(key, mark); else localStorage.removeItem(key); } catch { /* storage may be blocked */ }
   try {
-    const { error } = await sb.auth.updateUser({ data: { guide: mark } }); // the server leaves the other keys alone
+    const { error } = await sb.auth.updateUser({ data: { [name]: mark } }); // the server leaves the other keys alone
     if (!error && mark === "off") localStorage.removeItem(key);
   } catch { /* "off" is sent again when the page is loaded the next time */ }
 }
@@ -4481,24 +4786,43 @@ async function whoSpoke() {
     return { hello: !!hello, by };
   } catch (e) { console.error(e); return null; }
 }
+const fromMe = (m) => m.sender_kind === "human" && m.sender_user_id === S.session.user.id;
+const sentAt = (m) => new Date(m.created_at).getTime();
+// What this person said last in this workspace, in any channel, and whether a bot has
+// answered it: { last, answered }. null: it can't be read.
+async function whatISaid() {
+  const read = () => sb.from("messages").select("id,created_at").eq("workspace_id", S.workspace.id);
+  try {
+    const mine = must(await read().eq("sender_user_id", S.session.user.id).order("created_at", { ascending: false }).limit(20));
+    const answers = mine.length ? must(await read().eq("sender_kind", "agent").in("reply_to_id", mine.map((m) => m.id)).limit(1)) : [];
+    return { last: mine.length ? sentAt(mine[0]) : 0, answered: answers.length > 0 };
+  } catch (e) { console.error(e); return null; }
+}
 // Signing in doesn't wait for this: supabase-js calls back while it holds its lock,
 // which the calls here need too.
 async function startGuide() {
-  if (onlyMember()) return; // it is about connecting a bot
-  const current = guideRun(), key = GUIDE + S.session.user.id;
+  Object.assign(guide, { member: onlyMember(), since: 0 });
+  const current = guideRun(), key = guideKey(), name = guide.member ? "guide_member" : "guide";
   let kept = null;
   try {
     kept = localStorage.getItem(key);
     if (kept && kept !== "off") localStorage.removeItem(key); // "on hello": the steps were kept here once
   } catch { /* storage may be blocked */ }
   if (kept === "off") { markGuide("off"); return; }
-  if (S.session.user.user_metadata?.guide === "off") return;
+  if (S.session.user.user_metadata?.[name] === "off") return;
   // The session kept here may be from before it was put away on another device.
   const latest = async () => { try { return (await sb.auth.getUser()).data.user; } catch { return null; } };
-  const [user, spoke] = await Promise.all([latest(), whoSpoke()]);
+  const [user, spoke] = await Promise.all([latest(), guide.member ? whatISaid() : whoSpoke()]);
   if (!current()) return;
-  const mark = (user ?? S.session.user).user_metadata?.guide;
+  const mark = (user ?? S.session.user).user_metadata?.[name];
   if (mark === "off") return;
+  if (guide.member) {
+    if (!spoke) return; // it can't be read: better not to welcome someone who has long been here
+    if (mark === "on" ? spoke.answered : spoke.last) { markGuide("off"); return; }
+    guide.on = true;
+    if (mark !== "on") markGuide("on"); // so that it goes on when they have said something and wait for the answer
+    renderGuide(); return;
+  }
   if (spoke?.by) { markGuide("off"); return; }
   if (!spoke && hadOwnBot()) return;
   if (mark !== "on" && S.connectors.some((c) => !isHosted(c) && c.status === "revoked")) return; // had one before
@@ -4506,8 +4830,13 @@ async function startGuide() {
   renderGuide();
 }
 async function openGuide() {
-  const current = guideRun(), spoke = await whoSpoke();
+  guide.member = onlyMember();
+  const current = guideRun(), spoke = await (guide.member ? whatISaid() : whoSpoke());
   if (!current()) return;
+  if (guide.member) { // only to look at again: what the account has stays
+    Object.assign(guide, { on: true, open: true, drawn: "", since: spoke?.last ?? Math.max(0, ...S.messages.filter(fromMe).map(sentAt)) });
+    renderGuide(); $("guide").querySelector("button:not(.guide-fold)")?.focus(); return;
+  }
   Object.assign(guide, spoke, { on: true, open: true, drawn: "" }); // drawn again: it may be there already, folded
   guide.again = guideAt().step === 3;
   if (!guide.again) markGuide("on");
@@ -4552,9 +4881,75 @@ function guideAt() {
   if (S.connect) return { step: 1, bot: { handle: S.connect.handle }, how: Date.now() > new Date(S.connect.expiresAt).getTime() ? "expired" : "waiting" };
   return left ? { step: 1, bot: left, how: "left" } : { step: 1, how: "add" };
 }
+// The one step of a plain member: { how, bot, answered, bots }. bots: everyone in this
+// channel, with why they can't be called, if so. A button is only for a bot that listens
+// to this person and has a program that comes for the message.
+function memberAt() {
+  const here = botsHere(), me = S.session.user.id;
+  const hears = (a) => a.audience !== "owner" || botOwner(a) === me;
+  const answers = (a) => { const c = liveConnector(a.id); return !!c && !a.plan_pause && !isMcp(c) && health(c).online && !fixFor(c, a.handle); };
+  const slow = (a) => pace(liveConnector(a.id)) !== "";
+  const can = here.filter((a) => hears(a) && answers(a)).sort((x, y) => slow(x) - slow(y) || readiness(botHealth(x)) - readiness(botHealth(y)));
+  const bots = [...can, ...here.filter((a) => !can.includes(a))].map((a) => ({ a, why: can.includes(a) ? null : !hears(a) ? t("guide.member.owner") : a.plan_pause ? t("task.plan_paused") : liveConnector(a.id) && isMcp(liveConnector(a.id)) ? t("health.mcp") : botHealth(a).label }));
+  const mine = S.messages.filter((m) => fromMe(m) && sentAt(m) > guide.since);
+  const stepOf = (m, a) => S.log.findLast((l) => l.message_id === m.id && (S.connectors.find((c) => c.id === l.connector_id)?.agent_id ?? l.detail?.agent_id) === a.id)?.state;
+  const everyone = [...S.agents, ...S.goneAgents];
+  // An answer says what it answers; without that, it is the next thing said by a bot they called.
+  const answered = everyone.find((a) => mine.some((m) => stepOf(m, a) === "replied"
+    || S.messages.some((r) => r.sender_agent_id === a.id && (r.reply_to_id ? r.reply_to_id === m.id : sentAt(r) > sentAt(m) && names(m.body ?? "", a.handle)))));
+  const at = (how, bot) => ({ how, bot, bots, answered, when: bot && can.includes(bot) && slow(bot) ? "slow." : "" });
+  if (!S.channelId) return at("nochannel");
+  if (channelById()?.paused_at) return at("paused");
+  if (isLocked(S.channelId)) return at(maySay(S.channelId) ? "sealed" : "locked");
+  if (!here.length) return at("none");
+  const called = (text) => can.find((a) => names(text ?? "", a.handle));
+  const written = called($("body").value), sending = !mine.some((m) => m.body === guide.sent) && called(guide.sent);
+  if (written) return at("written", written);
+  if (sending) return at("sent", sending);
+  const last = mine.findLast((m) => here.some((a) => names(m.body ?? "", a.handle))), asked = last && here.find((a) => names(last.body, a.handle));
+  if (asked && stepOf(last, asked) === "failed") return at("failed", asked);
+  if (asked && can.includes(asked)) return at("sent", asked);
+  return can.length ? at("ask", can[0]) : at(here.some(hears) ? "asleep" : "owner.only");
+}
+const MEMBER_BOTS = 4; // as many are listed; the side has them all
+function renderMemberGuide(box) {
+  if (S.shown !== S.channelId) return; // which bots are here isn't read yet
+  const { how, bot, bots, answered, when } = memberAt(), handle = (answered ?? bot)?.handle ?? "";
+  if (answered) { // what it was for; said once they are back to read it
+    if (!document.hidden) { closeGuide(); toast(t("guide.member.done", { handle }), 8000); }
+    return;
+  }
+  const full = how !== "sent" && !S.at && S.messages.every((m) => m.sender_kind === "system");
+  const listed = bots.slice(0, MEMBER_BOTS).map(({ a, why }) => ({ handle: a.handle, name: a.display_name, why, duty: S.members.find((m) => m.agent_id === a.id)?.duty || a.duty || "" }));
+  const sig = JSON.stringify([lang, full, handle, how, when, listed, bots.length, S.workspace.name]);
+  if (sig === guide.drawn) return;
+  guide.drawn = sig;
+  const waiting = how === "sent", title = t("guide.member.title", { name: S.workspace.name });
+  const line = { written: "guide.hello.written", sent: `guide.ask.${when}sent`, nochannel: "empty.nochannel.help" }[how] ?? `guide.member.${when}${how}`;
+  const now = [listed.length ? el("ul", { class: "guide-bots" }, listed.map((b) => el("li", {}, face(b.handle), el("span", {}, el("b", {}, b.name), ` @${b.handle}`, b.duty ? el("span", { class: "help" }, b.duty) : null), b.why ? el("span", { class: "pill" }, b.why) : null)),
+    bots.length > listed.length ? el("li", { class: "help" }, t("guide.member.more", { n: bots.length - listed.length })) : null) : null,
+  el("p", { class: `help${waiting ? " wait" : ""}`, role: "status" }, parts(line, { handle })),
+  how === "ask" ? el("div", { class: "row" }, el("button", { type: "button", class: "primary", onclick: () => { const a = S.agents.find((x) => x.id === bot.id); if (a) guideAsk(a, "empty.hello"); } }, t("guide.hello.go", { handle }))) : null].filter(Boolean);
+  const skip = () => { closeGuide(); toast(t("guide.skipped"), 5000); };
+  box.replaceChildren(...full ? [el("div", { class: "guide-page" }, face(handle || "botdle"), el("h2", {}, title), el("p", { class: "muted" }, t("guide.member.lead")),
+    el("div", { class: "guide-one" }, now), el("button", { type: "button", class: "link-btn", onclick: skip }, t("guide.skip")))]
+    : [guideHead(null, waiting, title, t("guide.skip"), skip), el("div", { id: "guide-now", class: "guide-now" }, el("p", { class: "help" }, t("guide.member.lead")), now)]);
+  box.classList.remove("done"); box.classList.toggle("open", guide.open);
+  $("channel").classList.toggle("welcome", full);
+  box.hidden = false;
+}
+// The strip's first line. On a phone it is all there is, and its title unfolds the rest (style.css).
+function guideHead(mark, waiting, title, away, skip) {
+  const box = $("guide"), fold = el("button", { type: "button", class: "guide-fold", "aria-labelledby": "guide-title", "aria-controls": "guide-now", "aria-expanded": String(guide.open),
+    onclick: () => { guide.open = !guide.open; fold.setAttribute("aria-expanded", String(guide.open)); box.classList.toggle("open", guide.open); } }, icon("fold"));
+  return el("div", { class: "guide-head" }, mark, waiting ? el("span", { class: "guide-wait wait" }) : null, el("b", { id: "guide-title" }, title), fold,
+    el("button", { type: "button", class: "icon-btn", "aria-label": away, title: away, onclick: skip }, icon("x")));
+}
 function renderGuide() {
   const box = $("guide");
+  if (guide.on && S.session && S.workspace && guide.member !== onlyMember()) { guide.on = false; startGuide(); } // their role changed: the other one is theirs now
   if (!guide.on || !S.session || !S.workspace || isArchived()) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
+  if (guide.member) { renderMemberGuide(box); return; }
   const { step, bot, how, when } = guideAt(), handle = bot?.handle ?? "";
   if (step === 3 && !guide.again) { // the answer they were waiting for: nothing is left to do here
     if (!document.hidden) { closeGuide(); toast(t("guide.done.toast", { handle }), 8000); } // or once they are back to read it
@@ -4577,17 +4972,13 @@ function renderGuide() {
     () => [line("guide.done.help"), el("div", { class: "row" }, button("guide.done.go", closeGuide), button("guide.done.add", () => { closeGuide(); openAdd(); }, ""), button("guide.done.channel", () => { closeGuide(); openNewChannel(); }, ""))],
   ][step]();
   const title = (i) => t(["guide.hello", "guide.add", "guide.ask", "guide.done"][i], { handle });
-  // On a phone the strip is one line, and its title unfolds the rest (style.css).
-  const fold = el("button", { type: "button", class: "guide-fold", "aria-labelledby": "guide-title", "aria-controls": "guide-now", "aria-expanded": String(guide.open),
-    onclick: () => { guide.open = !guide.open; fold.setAttribute("aria-expanded", String(guide.open)); box.classList.toggle("open", guide.open); } }, icon("fold"));
   const skip = () => { closeGuide(); if (step < 3) toast(t("guide.skipped"), 5000); };
   box.replaceChildren(...full ? [el("div", { class: "guide-page" },
     face(handle && step !== 1 ? handle : "botdle"), el("h2", {}, t("guide.title")), el("p", { class: "muted" }, t("guide.lead")),
     el("ol", {}, [0, 1, 2].map((i) => el("li", { class: i < step ? "done" : i === step ? "now" : "", "aria-current": i === step && "step" },
       el("span", { class: "num" }, i < step ? icon("check") : i + 1), el("div", {}, el("b", {}, title(i)), i < step ? el("span", { class: "sr" }, t("guide.ticked")) : null, i === step ? now : null)))),
     el("button", { type: "button", class: "link-btn", onclick: skip }, t("guide.skip")))]
-    : [el("div", { class: "guide-head" }, step < 3 ? el("span", { class: "count" }, t("guide.count", { n: step + 1 })) : icon("check"), waiting ? el("span", { class: "guide-wait wait" }) : null, el("b", { id: "guide-title" }, title(step)), fold,
-      el("button", { type: "button", class: "icon-btn", "aria-label": t(step < 3 ? "guide.skip" : "close"), title: t(step < 3 ? "guide.skip" : "close"), onclick: skip }, icon("x"))),
+    : [guideHead(step < 3 ? el("span", { class: "count" }, t("guide.count", { n: step + 1 })) : icon("check"), waiting, title(step), t(step < 3 ? "guide.skip" : "close"), skip),
     el("div", { id: "guide-now", class: "guide-now" }, now)]);
   box.classList.toggle("done", step === 3); box.classList.toggle("open", guide.open);
   $("channel").classList.toggle("welcome", full);
@@ -4625,13 +5016,29 @@ function rememberWorkspace(id) {
   const key = HERE + S.session.user.id;
   try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* storage may be blocked: their own opens */ }
 }
+// With what loadWorkspace() starts with, in the same answer: asked for one after the other, a phone waits twice.
+// early.js asks in the same words.
+const WHOLE = `*,channels(*),agents(*,icon,connectors(${CONNECTOR})),people:workspace_members(user_id,role,display_name)`;
+const inOrder = (q, at = "") => q.order("name", { referencedTable: `${at}channels` }).order("handle", { referencedTable: `${at}agents` });
+function unpack(row, manages) {
+  const { channels, agents, people, ...workspace } = row;
+  if (!channels || !people || !agents?.every((a) => a.connectors)) return { workspace: row, had: { manages } };
+  const connectors = agents.flatMap((a) => a.connectors).sort((a, b) => new Date(a.paired_at) - new Date(b.paired_at));
+  return { workspace, had: { channels, people, connectors, manages, agents: agents.map(({ connectors: _, ...a }) => a) } };
+}
 async function pickWorkspace(id) {
+  const manages = readManages();
   try { id ??= localStorage.getItem(HERE + S.session.user.id); } catch { /* storage may be blocked */ }
   if (id) {
-    const [ws] = must(await sb.from("workspaces").select("*").eq("id", id));
-    if (ws) { rememberWorkspace(id); return ws; }
+    const r = await inOrder(sb.from("workspaces").select(WHOLE).eq("id", id));
+    const [ws] = must(r.error ? await sb.from("workspaces").select("*").eq("id", id) : r);
+    if (ws) { rememberWorkspace(id); return unpack(ws, manages); }
   }
-  return (await hub("/owner/bootstrap")).workspace;
+  // Any they are in, their own first, then the oldest: as hub_bootstrap picks it, but without waiting for an edge function.
+  let mine = [];
+  try { mine = must(await inOrder(sb.from("workspace_members").select(`role,workspace:workspaces(${WHOLE})`).eq("user_id", S.session.user.id), "workspace.")).filter((m) => m.workspace); } catch { /* then the function says */ }
+  mine.sort((a, b) => (b.role === "owner") - (a.role === "owner") || new Date(a.workspace.created_at) - new Date(b.workspace.created_at));
+  return unpack(mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace, manages); // someone new gets one there
 }
 // Opens the page again in this workspace (null: the usual one), with something to say there.
 function openAgain(id, said) {
@@ -4670,9 +5077,32 @@ async function goToWorkspace(id, said) {
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
 const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
-function openWs() { closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
+// The name in the side bar and in the account sheet. Only the owner is told it can be changed, here and there.
+function renderWsName() {
+  const owner = isOwner(), put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  put("ws-name", S.workspace.name); put("me-ws-name", S.workspace.name);
+  $("ws-name").title = t(owner ? "ws.rename" : "ws.title");
+  $("me-ws").hidden = !owner;
+}
+// Its name, wherever the page shows it. Someone else's rename must not cost what is being typed, or move the focus:
+// so the open sheet is changed in place, not drawn again.
+function setWsName(name) {
+  const was = S.workspace.name;
+  if (name === was) return;
+  S.workspace.name = name;
+  const mine = S.ws?.mine.find((w) => w.id === S.workspace.id);
+  if (mine) mine.name = name;
+  const line = $("ws-mine")?.querySelector(".pill")?.closest(".member"), inp = $("ws-rename");
+  if (line) { line.querySelector("b").textContent = name; line.querySelector(".person").textContent = first(name); }
+  if (inp) { if (inp.value === was) inp.value = name; inp.defaultValue = name; } // one that was typed in keeps its text
+  if (!$("pair-review").hidden && S.pairSays) say($("pair-info"), S.pairSays);
+  renderWsName();
+}
+let toRename = false; // the sheet was opened to change the name: the field gets the focus when it is there
+function renameHere() { openWs(); toRename = true; }
+function openWs() { toRename = false; closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
 async function loadWs() {
-  const ws = S.workspace.id;
+  const ws = S.workspace.id, called = S.workspace.name;
   try {
     const [mine, people, names, links, inChannels] = await Promise.all([
       sb.from("workspaces").select("id,name,owner_id").order("created_at").then(must),
@@ -4684,28 +5114,34 @@ async function loadWs() {
     stillIn(people); S.people = people;
     if (!$("ws-sheet").open) return;
     S.ws = { mine, names, links, inChannels };
+    const here = mine.find((w) => w.id === ws);
+    if (here && S.workspace.name === called) setWsName(here.name); else if (here) here.name = S.workspace.name; // as in loadWorkspace()
     renderWs();
+    if (toRename) { toRename = false; $("ws-rename")?.focus(); $("ws-rename")?.select(); }
   } catch (err) { if ($("ws-sheet").open) $("ws-body").replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
 }
 const nameOf = (id) => id === S.session.user.id ? personName(id) : person(id)?.display_name ?? S.ws.names.find((x) => x.user_id === id)?.name ?? t("member");
+// Who is in a 🔒 channel is only what its signed roster says, so those are not picked here.
+const pickable = (c) => !isLocked(c.id);
 const channelPicks = (who, channels, on, change) => el("div", { class: "picks" }, channels.map((c) => {
   const inp = el("input", { type: "checkbox", id: `see-${who}-${c.id}`, value: c.id, checked: on(c) }); // the id: the keyboard stays on it
   if (change) inp.addEventListener("change", () => change(inp));
-  return el("label", {}, inp, el("span", {}, `# ${c.name}${c.archived_at ? ` · ${t("archived.pill")}` : ""}`));
+  return el("label", {}, inp, el("span", {}, `# ${c.name}${c.archived_at ? ` · ${t("archived.pill")}` : ""}`), el("span", { class: "pill paused", "data-paused": c.id, hidden: !isPaused(c) }, t("limits.paused")));
 }));
+const first = (text) => [...text][0]?.toUpperCase() ?? "";
 const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
 function renderWs() {
   const me = S.session.user.id, open = $("ws-body").querySelector("details[open]")?.dataset.user;
   const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
-  const first = (text) => [...text][0]?.toUpperCase() ?? "";
   const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
     : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
   if (!S.ws.mine.some((w) => w.owner_id === me)) mine.push(el("button", { type: "button", class: "link-btn", onclick: ownWorkspace }, t("ws.own")));
   const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
   const said = document.activeElement?.id;
+  const old = $("ws-rename"), typed = old && old.value !== old.defaultValue ? old.value : null, at = old && [old.selectionStart, old.selectionEnd];
   const value = (n) => n.type === "checkbox" ? "checked" : "value", half = [...$("link-form")?.querySelectorAll("input, select") ?? []].map((n) => [n.id, n[value(n)]]);
   $("ws-body").replaceChildren(
-    ...(mayInvite() ? [renameWs()] : []),
+    ...(isOwner() ? [renameWs()] : []),
     el("div", { class: "section", id: "ws-people" }, el("h3", {}, t("people.title")), others.map((p) => {
       const name = nameOf(p.user_id), line = row(first(name), name, roleName(p.role));
       const acts = memberActs(p, name);
@@ -4714,20 +5150,25 @@ function renderWs() {
     ...(mayInvite() ? [linkSection()] : []),
     el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
   for (const [id, was] of half) { const n = $(id); if (n) n[value(n)] = was; } // a link that is being filled in stays as it is
+  if (typed !== null && $("ws-rename")) $("ws-rename").value = typed; // and so does a new name
   $("link-role")?.onchange();
   if (said) $(said)?.focus();
+  if (said === "ws-rename") $(said)?.setSelectionRange(...at);
 }
 function renameWs() {
   const inp = el("input", { id: "ws-rename", required: true, maxlength: 80, autocomplete: "off", value: S.workspace.name });
   const form = el("form", { class: "field-row" }, el("label", { class: "field" }, el("span", {}, t("ws.name")), inp), el("button", {}, t("brief.save")));
+  inp.addEventListener("input", () => inp.setCustomValidity(""));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const name = inp.value.trim();
-    if (!name || name === S.workspace.name) return;
+    const sent = inp.value, name = sent.trim();
+    if (!name) { inp.setCustomValidity(t("ws.name.blank")); inp.reportValidity(); return; }
+    if (name === S.workspace.name) return;
     try {
-      must(await sb.from("workspaces").update({ name }).eq("id", S.workspace.id));
-      S.workspace.name = $("ws-name").textContent = name;
-      toast(t("ws.renamed", { name })); loadWs();
+      const saved = (await hub("/owner/workspaces/rename", { workspace_id: S.workspace.id, name })).name;
+      if (inp.value === sent) inp.value = saved; // as it is stored, cleaned; not over what was typed since
+      setWsName(saved);
+      toast(t("ws.renamed", { name: saved })); loadWs();
     } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
   });
   return form;
@@ -4755,7 +5196,7 @@ function memberActs(p, name) {
   if (p.role === "member") {
     const sees = (c) => S.ws.inChannels.some((m) => m.user_id === p.user_id && m.channel_id === c.id);
     // An archived one is still read by who is in it, so that can be ended here too.
-    const box = el("fieldset", {}, el("legend", {}, t("people.channels")), channelPicks(p.user_id, [...S.channels, ...S.archived.filter(sees)], sees,
+    const box = el("fieldset", {}, el("legend", {}, t("people.channels")), channelPicks(p.user_id, [...S.channels, ...S.archived.filter(sees)].filter(pickable), sees,
       (inp) => { box.disabled = true; wsChange(() => seeChannel(p.user_id, inp.value, inp.checked), () => t("people.channels.saved", { name })); }));
     acts.unshift(box);
   } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
@@ -4775,8 +5216,8 @@ async function leaveWs() {
   try { await hub(`/owner/members/${S.session.user.id}/remove`, { workspace_id: id }); openAgain(null, t("ws.left", { name })); } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
 async function ownWorkspace() {
-  try { goToWorkspace((await hub("/owner/workspaces/own")).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; $("loading").hidden = false; askInvite(async () => openAgain((await hub("/owner/workspaces/own")).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
+  try { goToWorkspace((await hub("/owner/workspaces/own", { lang })).workspace.id); } catch (err) {
+    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }
@@ -4785,7 +5226,7 @@ const inviteUrl = (token) => `${location.origin}${location.pathname}#invite=${to
 function linkSection() {
   const role = el("select", { id: "link-role" }, el("option", { value: "member" }, roleName("member")), el("option", { value: "admin" }, roleName("admin")));
   const uses = el("input", { type: "number", id: "link-uses", min: 1, max: 100, value: 1, required: true, inputmode: "numeric" }), days = el("input", { type: "number", id: "link-days", min: 1, max: 30, value: 7, required: true, inputmode: "numeric" });
-  const which = el("fieldset", {}, el("legend", {}, t("link.channels")), channelPicks("link", S.channels, (c) => c.id === S.channelId));
+  const which = el("fieldset", {}, el("legend", {}, t("link.channels")), channelPicks("link", S.channels.filter(pickable), (c) => c.id === S.channelId));
   const all = el("p", { class: "help", hidden: true }, t("people.channels.all"));
   role.onchange = () => { which.hidden = role.value === "admin"; all.hidden = !which.hidden; };
   const msg = el("p", { class: "error", role: "alert" }), make = el("button", { class: "primary" }, t("link.make"));
@@ -4840,7 +5281,7 @@ async function answerInvite() {
   const token = keptInvite();
   if (!token) return null;
   showLoading(t("join.busy"));
-  const show = (...kids) => $("loading").replaceChildren(el("div", { id: "join" }, ...kids));
+  const show = (...kids) => showInstead(el("div", { id: "join" }, ...kids));
   const button = (key, cls, onclick) => el("button", { type: "button", class: cls, onclick }, t(key));
   const failed = (err) => new Promise((go) => {
     const over = /^join_(?!rate)/.test(err.message); // it will not work later either
@@ -4876,10 +5317,20 @@ async function answerInvite() {
 // ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
+const outline = [...$("loading").children], loadingText = $("loading-text"); // as in index.html
 function showLoading(text) {
   const box = $("loading");
-  if (text === null) { box.hidden = true; return; }
-  box.hidden = false; box.replaceChildren(text);
+  if (text === null) { box.hidden = true; box.classList.remove("ahead"); return; } // laid out once is enough
+  loadingText.removeAttribute("data-i18n");
+  if (loadingText.textContent !== text) loadingText.textContent = text;
+  box.classList.remove("over"); box.classList.add("frame"); // only for who is signed in
+  box.hidden = false;
+  if (!loadingText.isConnected) box.replaceChildren(...outline);
+}
+// A question, or what went wrong, in the middle of the page instead.
+function showInstead(...nodes) {
+  $("loading").classList.remove("frame");
+  $("loading").hidden = false; $("loading").replaceChildren(...nodes);
 }
 // The bots on the sign-in page come to life when it is shown (home.js).
 let home = null;
@@ -4905,7 +5356,7 @@ function askInvite(then = () => { if (S.session) signedIn(S.session); }, back = 
       await then();
     } catch (err) { send.disabled = false; msg.textContent = friendly(err); }
   });
-  $("loading").replaceChildren(form);
+  showInstead(form);
 }
 // The installed app moves to a new version by loading the page again (phone.js),
 // and asks here first. No, while something is on its way or would be lost. By
@@ -4918,7 +5369,7 @@ const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.v
 document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
   let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
-    || $("login-send").disabled || $("login-paste-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-link");
+    || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits");
   if (!asked) no ||= picking || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
     try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
@@ -4942,26 +5393,29 @@ async function signedIn(session) {
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume();
   showHome(false);
-  $("login").hidden = true; $("signout").hidden = false;
+  setMailed(null); clearTimeout(waiting);
+  if (mailLink) alreadyIn();
+  $("login").hidden = true; $("signout").hidden = false; $("left-keys")?.remove();
   $("me-mail").textContent = session.user.email ?? "";
-  showLoading(t("load.channels"));
+  const words = () => t(signingIn ? "login.busy" : "load.channels");
+  showLoading(words());
   try {
     const id = await answerInvite();
     takeAlong(); // first: there may be no workspace to say it in
-    S.workspace = await pickWorkspace(id);
-    showLoading(t("load.channels"));
+    const { workspace, had } = await pickWorkspace(id);
+    S.workspace = workspace;
+    showLoading(words());
     $("ws-name").textContent = S.workspace.name;
     S.people = [];
-    await loadWorkspace();
+    await loadWorkspace(had);
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
-    mayDecide().then((admin) => { $("audit-open").hidden = !admin; });
+    S.secretReady = loadSecret(session);
     await openChannel(S.channelId);
   } catch (e) {
-    $("loading").hidden = false;
     if (/^invite_required/.test(e.message)) { askInvite(); return; }
-    $("loading").replaceChildren(el("p", {}, t("load.failed", { why: friendly(e) })),
+    showInstead(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
   }
@@ -4972,7 +5426,37 @@ async function signedIn(session) {
     if (await ask(t("pair.elsewhere"), t("pair.elsewhere.text", { name: S.workspace.name }), t("pair.elsewhere.go"), false)) ownWorkspace(); else sessionStorage.removeItem("botdle.pair");
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
 }
+// The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
+let secretRun = 0;
+async function loadSecret(session) {
+  // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
+  const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
+  S.secret?.stop(); S.secret = null; // loading was tried again
+  try {
+    if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
+    S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
+    const { openSecret } = await import("./secret.js");
+    const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
+      changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
+      faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
+      byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
+      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
+    if (gone()) made.stop(); else S.secret = made;
+  } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
+}
+// Signed out by the server or by time, the keys stay here on purpose: it could otherwise make
+// people type their recovery code whenever it likes. The login page offers to take them away.
+async function offerLeftKeys() {
+  try {
+    if (S.session || !(await indexedDB.databases()).some((d) => d.name === "botdle-e2e")) return;
+    const { leftKeys } = await import("./secret.js");
+    const box = await leftKeys({ el, ask, toast, friendly });
+    $("left-keys")?.remove();
+    if (box && !S.session) $("login-card").append(box);
+  } catch { /* blocked storage, or a browser that can't list it: nothing to offer */ }
+}
 function signedOut() {
+  secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
@@ -4982,12 +5466,16 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu();
-  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
+  $("messages").replaceChildren(); $("e2e-note").hidden = true;
+  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
+  if (mailed && !mailLink && !$("login-msg").textContent) saySent();
+  showLogin();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
+  offerLeftKeys();
 }
 
 // Nothing of one person may be left for the next one in this tab: not what is on
@@ -5031,9 +5519,30 @@ if (url.searchParams.get("pair")) {
   history.replaceState(null, "", url.toString());
 }
 
+if (url.searchParams.has("mail")) { // only the sign-in mail needed it, see the login form
+  url.searchParams.delete("mail");
+  history.replaceState(null, "", url.toString());
+}
+
+// The button in the mail opens this page with a one-time token after the #. Out of the
+// address at once; used only when they press the button here.
+let mailLink = "";
+function takeMailLink() {
+  const token = new URLSearchParams(location.hash.slice(1)).get("token_hash");
+  if (!token) return false;
+  mailLink = token;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  return true;
+}
+takeMailLink();
+
 takeInvite();
 // Opened in a tab that has the page already: only the part after # changes then.
 window.addEventListener("hashchange", () => {
+  if (takeMailLink()) {
+    if (S.session) alreadyIn(); else { say($("login-msg"), () => ""); showLogin(); }
+    return;
+  }
   if (!takeInvite()) return;
   if (!S.session) $("login-invited").hidden = false;
   else if (S.workspace) goToWorkspace(S.workspace.id); // the page asks when it opens again
@@ -5052,55 +5561,127 @@ window.addEventListener("hashchange", () => {
     history.replaceState(null, "", location.pathname + location.search);
   }
 }
-$("login-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const email = $("email").value.trim();
-  const btn = $("login-send");
-  btn.disabled = true; say(btn, () => t("login.sending"));
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
+// Three steps, one at a time: the address; then the code from the mail; or, opened with
+// the button in the mail, one more press. Mail programs that open links to check them
+// must not use up the sign-in, and the code and the link are one: either ends both.
+// Where the mail went is kept for the hour it works: an iPhone may close the app
+// while someone is in their mail.
+const MAILED = "botdle.mailed", WORKS = 3600000, AGAIN = 60000; // Supabase: Email OTP expiration, Minimum interval per user
+let mailed = null, waiting = 0;
+try { mailed = JSON.parse(localStorage.getItem(MAILED)); } catch { /* storage may be blocked */ }
+function setMailed(to) {
+  mailed = to;
+  try { if (to) localStorage.setItem(MAILED, JSON.stringify(to)); else localStorage.removeItem(MAILED); } catch { /* kept until the page closes */ }
+}
+function alreadyIn() { mailLink = ""; toast(t("login.already", { email: S.session.user.email }), 8000); }
+function showLogin() {
+  const age = Date.now() - mailed?.at;
+  if (mailed && !(age >= 0 && age < WORKS)) setMailed(null);
+  $("login-link").hidden = !mailLink; $("login-code").hidden = !!mailLink || !mailed; $("login-form").hidden = !!mailLink || !!mailed;
+  if (mailed) countAgain();
+}
+function saySent() {
+  $("login-msg").className = "ok-text";
+  const { email } = mailed;
+  say($("login-msg"), () => parts("login.sent", { email }));
+}
+function countAgain() {
+  clearTimeout(waiting);
+  if (!mailed) return;
+  const btn = $("login-again"), n = Math.ceil((mailed.at + AGAIN - Date.now()) / 1000);
+  btn.disabled = n > 0;
+  say(btn, () => n > 0 ? t("login.wait", { n }) : t("login.again"));
+  if (n > 0) waiting = setTimeout(countAgain, 1000);
+}
+async function sendMail(email) {
+  // The mail reads its language at the end of the address.
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } });
   if (error) {
     $("login-msg").className = "error";
-    say($("login-msg"), () => t("login.failed", { why: friendly(error) }));
-    btn.disabled = false; say(btn, () => t("login.send"));
+    const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
+    say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
     return;
   }
   home?.then((h) => h?.sent());
-  $("login-msg").className = "ok-text";
-  const ios = document.body.classList.contains("ios-app"); // a link opened in Safari signs in Safari, not the app
-  say($("login-msg"), () => parts(ios ? "login.sent.ios" : "login.sent", { email }));
-  let left = 60;
-  const tick = () => {
-    if (left <= 0) { btn.disabled = false; say(btn, () => t("login.again")); return; }
-    const n = left--;
-    say(btn, () => t("login.wait", { n })); setTimeout(tick, 1000);
-  };
-  tick();
+  setMailed({ email, at: Date.now() });
+  $("login-digits").value = ""; say($("login-code-msg"), () => "");
+  saySent(); showLogin();
+  $("login-digits").focus();
+}
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("login-send");
+  btn.disabled = true; say(btn, () => t("login.sending"));
+  await sendMail($("email").value.trim());
+  btn.disabled = false; say(btn, () => t("login.send"));
 });
-// In the installed app the link from the email can be pasted instead of opened.
-// Returns the one-time token in a sign-in link of this project, "" for anything
-// else. Some mail programs put the link inside one of their own (?url=, ?q=).
+$("login-again").addEventListener("click", async () => {
+  const btn = $("login-again");
+  btn.disabled = true; say(btn, () => t("login.sending"));
+  await sendMail(mailed.email);
+  countAgain();
+});
+$("login-other").addEventListener("click", () => {
+  setMailed(null); clearTimeout(waiting);
+  say($("login-msg"), () => ""); $("login-digits").value = "";
+  showLogin(); $("email").focus();
+});
+// The one-time token in a sign-in link of this project, "" for anything else: the link
+// in our mail, or the one in Supabase's own, which has no code. Some mail programs put
+// the link inside one of their own (?url=, ?q=).
 function linkToken(text) {
   const parse = (s) => { try { return new URL(s); } catch { return null; } };
   for (const found of text.match(/https?:\/\/[^\s<>"]+/g) ?? []) {
     const outer = parse(found);
     for (const u of [outer, ...[...outer?.searchParams.values() ?? []].map(parse)]) {
       if (u?.origin === new URL(SUPABASE_URL).origin && u.pathname === "/auth/v1/verify") return u.searchParams.get("token") ?? "";
+      if (u?.origin === location.origin && u.pathname === location.pathname) return new URLSearchParams(u.hash.slice(1)).get("token_hash") ?? "";
     }
   }
   return "";
 }
-$("login-paste").addEventListener("submit", async (e) => {
+// "email" fits new and known people, code and link. onAuthStateChange does the rest.
+async function verify(what) {
+  signingIn = true; $("login").hidden = true;
+  $("loading").classList.add("ahead"); showLoading(t("login.busy"));
+  let error;
+  try { ({ error } = await sb.auth.verifyOtp({ ...what, type: "email" })); } catch (e) { error = e; }
+  if (error && !S.session) { signingIn = false; showLoading(null); $("login").hidden = false; } // another tab may have signed in meanwhile
+  return error;
+}
+const verifyWhy = (error, over) => /over_request|rate limit/i.test(`${error.code} ${error.message}`) ? t("login.many")
+  : /expired/i.test(`${error.code} ${error.message}`) ? t(over) : t("login.code.failed", { why: friendly(error) });
+$("login-code").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const token_hash = linkToken($("login-link").value), btn = $("login-paste-go"), msg = $("login-paste-msg");
-  $("login-link").value = ""; // it is as good as a password: kept nowhere, not logged either
-  if (!token_hash) { say(msg, () => t("login.paste.wrong")); return; }
+  const typed = $("login-digits").value, btn = $("login-code-go"), msg = $("login-code-msg");
+  const token = typed.normalize("NFKC").replace(/[\s-]/g, ""), token_hash = linkToken(typed);
+  $("login-digits").value = ""; // as good as a password: kept nowhere, not logged either
+  if (!token_hash && !/^\d{6}$/.test(token)) { say(msg, () => t("login.code.short")); return; }
   say(msg, () => ""); btn.disabled = true;
-  // "email" fits the links for new and for known people. onAuthStateChange does the rest.
-  const { error } = await sb.auth.verifyOtp({ token_hash, type: "email" });
+  const error = await verify(token_hash ? { token_hash } : { email: mailed.email, token });
   btn.disabled = false;
-  if (error) say(msg, () => /expired/i.test(`${error.code} ${error.message}`) ? t("login.paste.used") : t("login.paste.failed", { why: friendly(error) }));
+  if (error) { say(msg, () => verifyWhy(error, token_hash ? "login.expired" : "login.code.wrong")); $("login-digits").focus(); }
+});
+$("login-link").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("login-link-go"), token_hash = mailLink;
+  say($("login-msg"), () => ""); btn.disabled = true;
+  mailLink = ""; // before the answer: signedIn() asks whether one is left over
+  const error = await verify({ token_hash });
+  btn.disabled = false;
+  if (!error) return;
+  const over = /expired/i.test(`${error.code} ${error.message}`);
+  if (!over) mailLink = token_hash; // it was not used: it can be tried again
+  $("login-msg").className = "error"; say($("login-msg"), () => verifyWhy(error, "login.expired"));
+  showLogin();
+});
+$("login-link-no").addEventListener("click", () => {
+  mailLink = "";
+  say($("login-msg"), () => ""); if (mailed) saySent();
+  showLogin();
 });
 $("signout").addEventListener("click", async () => {
+  if (S.secret && !await S.secret.leave()) return;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
   try {
     // Only here: without a scope every device of this person is signed out.
@@ -5109,6 +5690,7 @@ $("signout").addEventListener("click", async () => {
   } catch (err) {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
     if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
+    S.secret?.reload(); // its keys are gone from here by now
   }
   $("signout").disabled = false; say($("signout"), () => t("side.signout"));
   if ($("me-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
@@ -5153,7 +5735,7 @@ $("messages").addEventListener("scroll", () => { if (emojiFor) closeEmoji(); }, 
 window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
-$("side-scroll").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
+$("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
 $("archived-open").addEventListener("click", () => { renderArchived(); openSheet("archived-sheet"); });
 $("delete-form").addEventListener("submit", deleteChannel);
 $("delete-name").addEventListener("input", renderDelete);
@@ -5161,6 +5743,8 @@ $("delete-no").addEventListener("click", () => closeSheet("delete-sheet"));
 $("delete-instead").addEventListener("click", () => { const { c } = deleting; closeSheet("delete-sheet"); archiveChannel(c); });
 $("delete-sheet").addEventListener("close", () => { deleting = null; });
 $("new-channel").addEventListener("submit", newChannel);
+$("new-channel-kind").addEventListener("change", newKind);
+$("new-kind-keys").addEventListener("click", () => S.secret?.open());
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
 $("pair-cancel").addEventListener("click", pairCancel);
@@ -5177,6 +5761,8 @@ $("channel-gear").addEventListener("click", async () => {
 });
 $("audit-open").addEventListener("click", openAudit);
 $("ws-open").addEventListener("click", openWs);
+$("ws-name").addEventListener("click", renameHere); // only the owner has a field there to focus
+$("me-ws-rename").addEventListener("click", () => { closeSheet("me-sheet"); renameHere(); });
 $("ws-sheet").addEventListener("close", () => { S.ws = null; $("ws-body").replaceChildren(); }); // a link that was made is shown once
 for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => { countAuditFilters(); loadAudit(); });
 // Before the box opens or closes: only a press is the person's own choice.
@@ -5241,6 +5827,13 @@ function scrolled() {
   $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
 }
 $("messages").addEventListener("scroll", scrolled);
+// What someone opens grows below the fold: they read it, so it is no late picture to go down with.
+$("messages").addEventListener("click", (e) => {
+  const line = e.target.closest("summary"); if (!line) return;
+  atEnd = false;
+  // Under the last message it would open out of sight. The click comes before it opens.
+  if (line.closest(".chain")) setTimeout(() => { if (line.isConnected && line.parentNode.open) line.parentNode.scrollIntoView?.({ block: "nearest" }); });
+});
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
 $("mention-chips").addEventListener("scroll", chipsEdge);
@@ -5385,9 +5978,11 @@ onLang(() => {
   if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
+  S.secret?.redraw();
   if (deleting) renderDelete();
 });
 
+$("loading").classList.add("ahead"); // see style.css
 let booted = false;
 sb.auth.onAuthStateChange((event, session) => {
   const last = S.session?.user.id ?? lastUser();
@@ -5395,10 +5990,18 @@ sb.auth.onAuthStateChange((event, session) => {
   if (session) lastUser(session.user.id);
   if (session && (!booted || event === "SIGNED_IN") && S.session?.user?.id !== session.user.id) {
     booted = true;
-    signedIn(session).catch((e) => toast(t("load.failed", { why: e.message }), 8000));
+    signedIn(session).catch((e) => toast(t("load.failed", { why: friendly(e) }), 8000));
   } else if (session) {
     S.session = session; // token refresh
   } else {
+    const first = !booted;
     booted = true; signedOut();
+    // The link from the mail did not get them in: say why, instead of a sign-in page like any other.
+    if (first && signingIn) sb.auth.initialize().then(({ error }) => {
+      if (!error || S.session) return;
+      $("login-msg").className = "error";
+      const again = error.name === "AuthRetryableFetchError"; // the link was not looked at: it still works when the page is loaded again
+      say($("login-msg"), () => t(again ? "load.failed" : "login.error", { why: friendly(error) }));
+    });
   }
 });

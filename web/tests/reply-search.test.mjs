@@ -24,6 +24,7 @@ const human = (id, body, ago, x = {}) => ({ id, workspace_id: WS, channel_id: "c
 const bot = (id, agent, body, ago, x = {}) => human(id, body, ago, { sender_kind: "agent", sender_user_id: null, sender_agent_id: agent, hop: 1, ...x });
 const EVIL = `<img src=x onerror="boom()">`;
 const T = {
+  workspaces: [{ id: WS, name: "W", owner_id: U }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [["a1", "orca", "Orca"], ["a2", "muse", "Muse"], ["a3", "boss", "Boss", { human_only: true }], ["a4", "away", "Away"], ["a5", "old", "Olga", { archived_at: iso(50) }]].map(([id, handle, display_name, x]) => ({ id, handle, display_name, workspace_id: WS, ...x })),
   connectors: [],
@@ -79,7 +80,7 @@ async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit }) {
   if (refuse) return { data: null, error: new Error(refuse) };
   const rows = T.messages.filter((m) => m.workspace_id === p_workspace_id && m.sender_kind !== "system" && (!p_channel_id || m.channel_id === p_channel_id)
     && p_words.every((word) => m.body.toLowerCase().includes(word.toLowerCase())));
-  return { data: structuredClone(rows).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, p_limit), error: null };
+  return { data: structuredClone(rows).map(({ meta, ...m }) => m).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, p_limit), error: null };
 }
 let authCb;
 globalThis.__mock = { createClient: () => ({
@@ -474,6 +475,16 @@ await find("查無此人"); check("one that is not known is a bot", from_() === 
 check("elsewhere it keeps its @", li("q3").querySelector(".quote b").textContent === "@orca", li("q3").querySelector(".quote")?.textContent);
 
 // ---- signing out ----
+// What the database wrote in Chinese is told in the language of the page; the same words from a person stay.
+T.messages.push(human("ok", "已核准\nbudget is fine", 5, { type: "status", meta: { event: "approval_decided", status: "approved" } }), human("typed", "已核准\nbudget typed", 4), human("lost", "（這則訊息無法解密）", 3));
+const { setLang } = await import(path.join(tmp, "i18n.js"));
+setLang("en"); await app.loadChannel(); app.renderAll();
+if ($("search-here").getAttribute("aria-pressed") === "true") $("search-here").click();
+await find("budget");
+const told = (id) => rows("m").find((r) => r.id === `hit-m-${id}`)?.querySelector(".hit-text").textContent;
+check("English: a found decision is in English, what a person typed is as typed", /^Approved/.test(told("ok")) && /^已核准/.test(told("typed")), `${told("ok")} / ${told("typed")}`);
+check("English: a message that can't be decrypted says so in English", li("lost").querySelector(".text").textContent === "(This message can't be decrypted)", li("lost").textContent);
+setLang("zh-Hant");
 delays = [300]; $("search-here").click(); await wait(20);
 authCb("SIGNED_OUT", null); await wait(500);
 check("signing out leaves nothing that was searched or found, also when an answer comes later", $("search-text").value === "" && !$("search-jumps").textContent && !$("search-results").textContent && !$("search-none").textContent && !$("search-note").textContent, $("search-list").textContent);

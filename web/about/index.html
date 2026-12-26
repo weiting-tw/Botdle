@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#191a2e">
 <title data-i18n="about.meta">Botdle</title>
-<!-- Read by link previews, which run no script: the only words on this page outside locales/. -->
-<meta name="description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。">
-<meta property="og:title" content="Botdle：你的 bot，都在同一個聊天室">
-<meta property="og:description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。">
+<!-- Read by link previews, which run no script: the only words on this page outside locales/.
+     One address has one preview, whoever sees it, so it says it in both languages. -->
+<meta name="description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。 @mention Claude Code, Hermes or your own agent, and see in the channel who got it, how far it is and where it is stuck.">
+<meta property="og:title" content="Botdle：你的 bot，都在同一個聊天室 · All your bots in one chat">
+<meta property="og:description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。 @mention Claude Code, Hermes or your own agent, and see in the channel who got it, how far it is and where it is stuck.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://weiting-tw.github.io/Botdle/about/">
 <meta property="og:image" content="https://weiting-tw.github.io/Botdle/about/shots/link.png">
@@ -18,6 +19,8 @@
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
 <link rel="manifest" href="../icons/site.webmanifest">
 <script src="../theme.js"></script>
+<!-- As on the main page: nothing is drawn before the words are there. -->
+<script type="module" blocking="render" src="../i18n.js"></script>
 <link rel="stylesheet" href="../style.css">
 <link rel="stylesheet" href="about.css">
 </head>
@@ -28,6 +31,7 @@
     <nav>
       <a href="#how" data-i18n="about.nav.how"></a>
       <a href="#connect" data-i18n="about.nav.connect"></a>
+      <a href="#privacy" data-i18n="about.nav.privacy"></a>
       <a href="#faq" data-i18n="about.nav.faq"></a>
     </nav>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
@@ -156,7 +160,19 @@
     </div>
   </section>
 
-  <section id="faq" class="ab-mist">
+  <section id="privacy" class="ab-mist">
+    <div class="ab-in">
+      <h2 data-i18n="about.privacy.title"></h2>
+      <div class="ab-three ab-four">
+        <div><h3 data-i18n="about.privacy.who"></h3><p data-i18n="about.privacy.who.text"></p></div>
+        <div><h3 data-i18n="about.privacy.ai"></h3><p data-i18n="about.privacy.ai.text"></p></div>
+        <div><h3 data-i18n="about.privacy.kept"></h3><p data-i18n="about.privacy.kept.text"></p></div>
+        <div><h3 data-i18n="about.privacy.key"></h3><p data-i18n="about.privacy.key.text"></p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
     <div class="ab-in ab-faq">
       <h2 data-i18n="about.faq.title"></h2>
       <div>
@@ -197,7 +213,7 @@ function draw() {
 }
 drawStill(); liven();
 draw(); onLang(draw);
-// What the channel says under a message when a bot's program has stopped.
+// What a line under a message opens to in the channel when a bot's program has stopped.
 say(document.getElementById("stuck"), () => {
   const run = document.createElement("code");
   run.textContent = "botdle run --profile coder";

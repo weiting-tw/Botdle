@@ -21,6 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+os.environ["LC_ALL"] = "zh_TW.UTF-8"    # the checks below read the Chinese texts
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from mock_hub import State, make_handler  # noqa: E402

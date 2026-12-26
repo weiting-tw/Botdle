@@ -120,7 +120,7 @@ for (const lang of ["zh-Hant", "en"]) {
   // ---- reject that fails for another reason ----
   for (const [name, reply, why] of [
     ["offline", "offline", { "zh-Hant": "連不到伺服器，檢查網路後再試一次", en: "Can't reach the server. Check your connection and try again" }],
-    ["500", [500, { error: "internal", message: "boom" }], { "zh-Hant": "boom", en: "boom" }],
+    ["500", [500, { error: "internal", message: "boom" }], { "zh-Hant": "發生錯誤，請再試一次", en: "Something went wrong. Try again" }],
   ]) {
     await fresh();
     await press("cancel", reply);
@@ -141,8 +141,9 @@ for (const lang of ["zh-Hant", "en"]) {
   await says("lookup, code used up", lang, prefixed("找不到這組配對碼：", "Pairing code not found: ", used));
 
   // ---- the sign-in email limit keeps its own words ----
-  const mail = { "zh-Hant": "寄太多次了，請過幾分鐘再試（每小時只能寄幾封登入信）", en: "Too many emails. Wait a few minutes and try again (only a few sign-in emails can go out per hour)" };
-  for (const raw of ["email rate limit exceeded", "For security purposes, you can only request this after 30 seconds."]) {
+  const often = { "zh-Hant": "寄太多次了，請過幾分鐘再試（每小時只能寄幾封登入信）", en: "Too many emails. Wait a few minutes and try again (only a few sign-in emails can go out per hour)" };
+  const soon = { "zh-Hant": "同一個 email 要隔 60 秒才能再寄", en: "the same email address can get one only every 60 seconds" };
+  for (const [raw, mail] of [["email rate limit exceeded", often], ["For security purposes, you can only request this after 30 seconds.", soon]]) {
     otpError = raw; $("email").value = "me@example.com";
     $("login-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait();
     const said = $("login-msg").textContent;

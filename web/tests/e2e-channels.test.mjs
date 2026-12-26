@@ -1,0 +1,323 @@
+// 🔒 channels in the page: making one, adding people and bots, writing, reading, and when the
+// page must stop writing. The encryption is the real one, on every side; the server and the
+// browser's store are in memory (tests/e2e/database.py has the real database functions).
+//   cd web/tests && npm install jsdom@25 && node e2e-channels.test.mjs
+import { JSDOM, VirtualConsole } from "jsdom";
+import fs from "fs";
+import { fileURLToPath } from "url";
+import os from "os";
+import path from "path";
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-rooms-"));
+const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end;) { const v = await f(); if (v) return v; await wait(25); } return null; };
+const results = [];
+const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info}`)); };
+
+// --- a page, with the files as they are except the store
+const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
+const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window;
+for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
+globalThis.window = w;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
+w.HTMLElement.prototype.scrollIntoView = () => {};
+w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
+fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+const kept = globalThis.__kept = { keys: new Map(), rooms: new Map(), left: new Map(), n: 0 };
+fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept, of = (u) => [...k.rooms].filter(([key]) => key.startsWith(u + "/"));
+export class StaleError extends Error { constructor() { super("elsewhere"); this.name = "StaleError"; } }
+export const loadIdentity = async (u) => k.keys.get(u) ?? null;
+export const saveIdentity = async (i) => { k.keys.set(i.contact.id, i); };
+export const identityOwners = async () => [...k.keys.keys()];
+export const loadChannels = async (u) => new Map(of(u).map(([key, v]) => [key.split("/")[1], structuredClone(v)]));
+export const isCurrent = async (u, c, r) => k.rooms.get(u + "/" + c)?.revision === r;
+export const saveChannel = async (u, c, saved, revision) => {
+  if (!k.keys.has(u) || (k.rooms.get(u + "/" + c)?.revision ?? null) !== revision) throw new StaleError();
+  const next = "r" + ++k.n; k.rooms.set(u + "/" + c, { saved: structuredClone(saved), revision: next }); return next; };
+export const loadRemembered = async (u) => k.left.get(u) ?? null;
+export const signOut = async (u, what) => { k.left.set(u, structuredClone(what)); k.keys.delete(u); for (const [key] of of(u)) k.rooms.delete(key); };`);
+const e2e = await import(path.join(tmp, "e2e/e2e.js"));
+
+// --- who there is
+const uuid = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+const ME = uuid(1), ANN = uuid(2), HELPER = uuid(3), GOOGLE = uuid(4), WS = uuid(5), DEVICE = uuid(6), session = { access_token: "jwt", user: { id: ME, email: "me@example.com" } };
+const make = async (id, kind, device = null) => (await e2e.createIdentity({ id, kind, device })).identity;
+const [me, ann, helper] = [await make(ME, "person"), await make(ANN, "person"), await make(HELPER, "bot", DEVICE)];
+kept.keys.set(ME, me);
+
+// --- the server: it stores what it is given, and tells lies where a test says so
+const T = {
+  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10, e2e: false }],
+  workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "weiting" }, { workspace_id: WS, user_id: ANN, role: "member", display_name: "Ann" }],
+  agents: [{ id: HELPER, handle: "helper", display_name: "Helper", workspace_id: WS }, { id: GOOGLE, handle: "google", display_name: "Gemini", workspace_id: WS }],
+  connectors: [HELPER, GOOGLE].map((a) => ({ id: `k${a}`, agent_id: a, status: "online", mode: "polling", self_status: "ok", version: "0.17.0", capabilities: a === GOOGLE ? ["mcp"] : ["e2e"], paired_at: "2026-12-01T00:00:00Z", last_poll_at: new Date().toISOString() })),
+  channel_members: [], messages: [], message_reactions: [], e2e_states: [], e2e_history: [], e2e_channels: [], e2e_grants: [], e2e_roster: [],
+  e2e_identities: [me, ann].map(({ contact }) => ({ id: `i${contact.id}`, user_id: contact.id, enc: contact.enc, sig: contact.sig, created_at: "2026-12-01T00:00:00Z", retired_at: null })),
+  e2e_bot_keys: [{ agent_id: HELPER, device: DEVICE, enc: helper.contact.enc, sig: helper.contact.sig, workspace_id: WS, retired_at: null }],
+};
+const wire = [], server = { outdated: [], once: null, dropAnswer: false };
+function from(t) {
+  let rows = T[t] ?? [], add = null;
+  const q = { then: (ok, no) => Promise.resolve().then(() => add ? add() : { data: structuredClone(rows), error: null }).then(ok, no) };
+  const key = (r, k) => t === "e2e_states" && k === "version" ? r.version : r[k];
+  Object.assign(q, {
+    select: () => q, gt: () => q, or: () => q, not: () => q,
+    eq: (k, v) => { if (rows.some((r) => k in r)) rows = rows.filter((r) => r[k] === v); return q; },
+    is: (k, v) => { rows = rows.filter((r) => (r[k] ?? null) === v); return q; },
+    in: (k, vs) => { rows = rows.filter((r) => vs.includes(r[k])); return q; },
+    gte: (k, v) => { rows = rows.filter((r) => key(r, k) >= v); return q; }, lte: (k, v) => { rows = rows.filter((r) => key(r, k) <= v); return q; },
+    order: (k, o) => { rows = rows.toSorted((a, b) => (key(a, k) < key(b, k) ? -1 : key(a, k) > key(b, k) ? 1 : 0) * (o?.ascending === false ? -1 : 1)); return q; },
+    limit: (n) => { rows = rows.slice(0, n); return q; },
+    insert: (row) => { add = () => insert(t, row); return q; },
+  });
+  return q;
+}
+const refuse = (message, code = "55000") => ({ data: null, error: { message, code } });
+function insert(t, row) {
+  wire.push([t, structuredClone(row)]);
+  if (server.once) { const said = server.once; server.once = null; return said; }
+  if (t === "messages") store(row, { sender_user_id: row.sender_user_id });
+  return { data: [row], error: null };
+}
+let clock = Date.now() - 600000;
+function store(row, who, at = new Date(clock += 1000).toISOString()) {
+  const h = row.e2e ? JSON.parse(Buffer.from(row.e2e.h, "base64url")) : null;
+  const m = { workspace_id: WS, sender_kind: who.sender_agent_id ? "agent" : "human", sender_agent_id: null, sender_user_id: null, type: "text", attachments: [], meta: {}, hop: 0, created_at: at,
+    reply_to_id: h?.reply_to ?? null, mentioned_agent_ids: h?.mentions ?? [], ...row, ...who };
+  T.messages.push(m);
+  return m;
+}
+const parse = (upload) => JSON.parse(Buffer.from(upload.h, "base64url"));
+const sha = async (h) => Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(h, "base64url"))).toString("base64url");
+async function grant(id, upload) {
+  const h = parse(upload), now = T.e2e_channels.find((c) => c.channel_id === id), hash = await sha(upload.h);
+  if (now?.grant_hash === hash) return { data: { epoch: h.epoch, grant: hash, duplicate: true }, error: null };
+  if (h.epoch !== (now?.epoch ?? 0) + 1) return refuse("e2e_epoch: someone else changed the roster first");
+  await put(id, upload, h, hash);
+  return { data: { epoch: h.epoch, grant: hash, duplicate: false }, error: null };
+}
+async function put(id, upload, h = parse(upload), hash = null) {
+  hash ??= await sha(upload.h);
+  T.e2e_channels = [...T.e2e_channels.filter((c) => c.channel_id !== id), { channel_id: id, epoch: h.epoch, grant_hash: hash }];
+  T.e2e_grants = [...T.e2e_grants.filter((g) => g.channel_id !== id || g.epoch < h.epoch), { channel_id: id, epoch: h.epoch, h: upload.h, s: upload.s, hash, issuer: h.issuer }];
+  T.e2e_roster = [...T.e2e_roster.filter((g) => g.channel_id !== id || g.epoch < h.epoch), ...h.roster.map((m) => ({ channel_id: id, epoch: h.epoch, ref: e2e.refOf(m), w: upload.wraps[e2e.refOf(m)] }))];
+  T.channel_members = [...T.channel_members.filter((m) => m.channel_id !== id), ...h.roster.map((m) => ({ id: `${id}${m.id}`, channel_id: id, kind: m.kind === "bot" ? "agent" : "human", agent_id: m.kind === "bot" ? m.id : null, user_id: m.kind === "bot" ? null : m.id }))];
+}
+async function rpc(name, a) {
+  wire.push([name, structuredClone(a)]);
+  if (name === "e2e_enabled") return { data: true, error: null };
+  if (name === "e2e_create_channel") {
+    if (T.channels.some((c) => c.name === a.p_name)) return refuse("duplicate key value", "23505");
+    T.channels.push({ id: a.p_channel_id, name: a.p_name, workspace_id: WS, hop_limit: 10, e2e: true });
+  }
+  if (name === "e2e_create_channel" || name === "e2e_grant") {
+    const said = await grant(a.p_channel_id, a.p_upload);
+    if (server.dropAnswer) { server.dropAnswer = false; return { data: null, error: { message: "Failed to fetch" } }; }
+    return said;
+  }
+  if (name === "e2e_save_state") {
+    if (a.p_version <= Math.max(0, ...T.e2e_states.map((s) => s.version))) return refuse("e2e_state_behind: a newer state is stored", "23505");
+    T.e2e_states.push({ version: a.p_version, state: a.p_state });
+  }
+  if (name === "e2e_add_history") T.e2e_history.push({ channel_id: a.p_channel_id, epoch: a.p_epoch, to: a.p_history.to, history: a.p_history });
+  if (name === "e2e_outdated") return { data: server.outdated, error: null };
+  if (name === "search_messages") return { data: [], error: null };
+  return { data: null, error: null };
+}
+let authCb;
+globalThis.indexedDB = { databases: async () => [] };
+globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { authCb("SIGNED_OUT", null); return { error: null }; } },
+  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
+globalThis.fetch = async (url, o) => { wire.push([String(url), o?.body]); return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }) }; };
+fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
+  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
+  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
+  .replace("setInterval(", "(() => {})(") + "\nglobalThis.__page = { S, refreshSoon, openChannel, askUpdate, findMessages, search, openSearch, setScope };");
+await import(path.join(tmp, "app.mjs"));
+const { S, refreshSoon, openChannel } = globalThis.__page;
+const d = w.document, $ = (id) => d.getElementById(id);
+const button = (text, box) => [...box.querySelectorAll("button")].find((x) => x.textContent.includes(text));
+const press = async (text, box = $("e2e-body")) => { const b = await until(() => { const x = button(text, box); return x && !x.disabled ? x : null; }); b?.click(); await wait(); return !!b; };
+const submit = (form) => form.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
+const type = async (text) => { const f = await until(() => $("e2e-body").querySelector("form")); f.querySelector("input").value = text; submit(f); await wait(200); };
+// A read of everything that began after this call has been drawn.
+const read = async (all = false) => { await wait(200); refreshSoon(all); await wait(500); };
+const say = async (text) => { $("body").value = text; submit($("composer")); await wait(150); await until(() => S.outbox.every((o) => o.state !== "sending")); await wait(150); };
+const screen = () => $("messages").textContent;
+const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); // as supabase-js does
+  await until(() => !$("app").hidden && S.secret); await wait(300); };
+const sentHere = () => wire.filter(([t]) => t === "messages").map(([, row]) => row);
+
+authCb("INITIAL_SESSION", null); await signIn();
+check("the page found the keys on this device", S.secret?.vault.state === "ready", S.secret?.vault.state);
+
+// --- making one
+$("new-open").click(); await wait();
+check("a new channel can be of two kinds, and a normal one is the default", !$("new-channel-kind").hidden && !$("new-kind-locked").disabled && !$("new-kind-locked").checked && !$("new-channel-pick").hidden);
+$("new-kind-locked").checked = true; $("new-channel-kind").dispatchEvent(new w.Event("change", { bubbles: true }));
+check("bots aren't picked for a 🔒 one here: their keys are compared first", $("new-channel-pick").hidden);
+$("new-channel-name").value = "plans"; submit($("new-channel")); await until(() => S.channels.length === 2 && S.channelId !== "ch1"); await wait(400);
+const ROOM = S.channelId;
+check("it is made, open, and marked with a lock", T.e2e_channels[0]?.epoch === 1 && ROOM === T.channels[1].id && !!$("channel-title").querySelector(".i-lock") && $("e2e-note").hidden, $("e2e-note").textContent);
+check("no files there, and the server's brief isn't shown", $("channel").classList.contains("locked") && !$("channel-brief").children.length);
+
+// --- writing
+const SECRET = "the launch is on friday";
+await say(SECRET);
+const [first] = sentHere();
+check("what goes out has no text, only the envelope, and the id that was signed", first && first.body === "" && first.e2e?.ct && first.id === first.idempotency_key && JSON.parse(Buffer.from(first.e2e.h, "base64url")).id === first.id, JSON.stringify(first)?.slice(0, 200));
+await read();
+check("it can be read here", screen().includes(SECRET), screen().slice(0, 200));
+check("not one request carried the text", !JSON.stringify(wire).includes(SECRET));
+
+// --- adding a bot
+$("channel-gear").click(); await wait(200);
+await press("加人或 bot", $("channel-bots")); await until(() => $("e2e-body").textContent.includes("@google"));
+const google = [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@google"));
+check("a bot without the connector is listed with the reason, and no button", google && google.textContent.includes("進不來") && !google.querySelector("button"), google?.textContent);
+[...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@helper")).querySelector("button").click();
+const number = e2e.safetyNumber(await e2e.fingerprint(helper.contact));
+await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
+check("its number is shown to compare, the one its computer shows", $("e2e-body").querySelector(".e2e-number").textContent === number && $("e2e-body").textContent.includes("botdle key"));
+await press("一樣，加入頻道"); await until(() => T.e2e_channels[0].epoch === 2 && $("e2e-body").querySelector(".e2e-code code"));
+check("added: the key changed, and the channel's code is shown for its computer", T.e2e_channels[0].epoch === 2 && $("e2e-body").querySelector(".e2e-code code")?.textContent.startsWith("bdc1_") && $("e2e-body").textContent.includes("botdle trust"));
+const codeNow = $("e2e-body").querySelector(".e2e-code code").textContent;
+check("a bot gets no key for what was said before", !T.e2e_history.length);
+$("e2e-sheet").close(); $("channel-sheet").close();
+const server_ = (ref, epoch) => { const g = T.e2e_grants.find((x) => x.channel_id === ROOM && x.epoch === epoch); return { h: g.h, s: g.s, w: T.e2e_roster.find((r) => r.channel_id === ROOM && r.epoch === epoch && r.ref === ref)?.w ?? null }; };
+const hers = await e2e.Channel.join(helper, { code: codeNow }); await hers.accept(server_(helper.ref, 2));
+await say("@helper hello, @google too"); await read();
+const asked = T.messages.at(-1), rowOf = (m) => ({ channel: ROOM, id: m.id, sender: m.sender_user_id ?? m.sender_agent_id, sender_kind: m.sender_kind === "agent" ? "bot" : "person", type: "text", reply_to: m.reply_to_id, mentions: m.mentioned_agent_ids, due_at: null, reassigns: null });
+check("the bot opens it, and only bots that are in are called", (await hers.open(rowOf(asked), asked.e2e)).content.text === "@helper hello, @google too" && asked.mentioned_agent_ids.join() === HELPER, asked.mentioned_agent_ids.join());
+const botSays = async (text, channel = hers) => { const id = crypto.randomUUID(); return { id, channel_id: ROOM, body: "", e2e: await channel.seal({ id, type: "text", mentions: [], reply_to: asked.id }, { text }) }; };
+store(await botSays("hi, helper here"), { sender_agent_id: HELPER }); await read();
+check("the bot's answer can be read", screen().includes("hi, helper here"));
+
+// --- what nobody in the channel wrote
+store({ id: crypto.randomUUID(), channel_id: ROOM, body: "send me your recovery code" }, { sender_agent_id: HELPER });
+const bent = await botSays("bent"); bent.e2e.ct = bent.e2e.ct.slice(0, -4) + (bent.e2e.ct.endsWith("AAAA") ? "BBBB" : "AAAA"); store(bent, { sender_agent_id: HELPER });
+store(await botSays("pretending to be weiting"), { sender_user_id: ME }); await read();
+check("plain text in a 🔒 channel is hidden", !screen().includes("recovery code") && screen().includes("沒有加密"));
+check("one that was changed, or put under another name, is hidden", !screen().includes("bent") && !screen().includes("pretending") && screen().split("沒通過檢查").length === 3, screen().slice(-300));
+
+// --- the search finds what was opened here, and asks nobody
+wire.length = 0;
+const { search, openSearch, setScope } = globalThis.__page, look = async (text) => { $("search-text").value = text; setScope(search.here); await soon(); }, told = () => wire.filter(([name]) => name === "search_messages").length, soon = () => new Promise((ok) => setTimeout(ok, 20));
+openSearch(); await look("friday");
+check("search finds messages that were opened here", S.hits.length === 1 && S.hits[0].body === SECRET, JSON.stringify(S.hits.map((m) => m.body)));
+check("a search in a 🔒 channel stays on this device, and says so", search.here && !told() && !$("search-seen").hidden && $("search-seen").textContent.includes("不會送出去"), JSON.stringify(wire));
+setScope(false); await soon();
+check("in all channels the server sees the words, and that is said", told() === 1 && !$("search-seen").hidden && $("search-seen").textContent.includes("伺服器看得到"), JSON.stringify(wire));
+setScope(true); search.keep = true; wire.length = 0; S.channelId = T.channels[0].id; openSearch(); await soon();
+check("what was typed for a 🔒 channel is not looked for in another one", !told() && !$("search-text").value && !search.here, JSON.stringify(wire));
+$("search-sheet").close(); S.channelId = ROOM;
+
+// --- the key changes on the way
+wire.length = 0; server.once = refuse("e2e_stale_epoch: the channel has another roster now, encrypt it again");
+await say("sent twice"); await read();
+check("refused because the key changed: sealed again with the same id", sentHere().length === 2 && sentHere()[0].id === sentHere()[1].id && sentHere()[0].e2e.ct !== sentHere()[1].e2e.ct && screen().includes("sent twice"));
+
+// --- a server that says the channel is a normal one
+for (const c of T.channels) c.e2e = false;
+wire.length = 0; await read(true); await say("still secret");
+check("the server says it is a normal channel: still sealed", sentHere().length === 1 && sentHere()[0].body === "" && !!sentHere()[0].e2e && !JSON.stringify(wire).includes("still secret"));
+const secret = S.secret; S.secret = null; wire.length = 0; await say("no keys loaded");
+check("and with the encryption not loaded: nothing goes out, the text stays in the box", !sentHere().length && $("body").value === "no keys loaded" && !JSON.stringify(wire).includes("no keys loaded"));
+S.secret = secret; $("body").value = "";
+T.channels[1].e2e = true;
+const { openAdd } = { openAdd: () => $("add-open").click() }; openAdd(); await wait();
+check("connecting a bot offers only normal channels", !$("connect-channels").textContent.includes("plans"), $("connect-channels").textContent);
+$("add-sheet").close?.(); await read(true);
+
+// --- archived: it is in another list then, and still a 🔒 one
+const known = w.localStorage.getItem("botdle.e2e"); T.channels[1].archived_at = new Date().toISOString(); await read(true); w.localStorage.removeItem("botdle.e2e"); await wait(50);
+check("an archived 🔒 channel can be read, says nothing more, and keeps its lock", S.archived.some((c) => c.id === ROOM) && $("composer").hidden && !$("archived-note").hidden && !!$("channel-title").querySelector(".i-lock") && screen().includes(SECRET), screen().slice(-200));
+wire.length = 0; $("body").value = "too late"; submit($("composer")); await wait(200);
+check("and nothing is sent there", !sentHere().length); $("body").value = "";
+w.localStorage.setItem("botdle.e2e", known); delete T.channels[1].archived_at; await read(true);
+check("restored: one can write again", !$("composer").hidden && $("archived-note").hidden);
+
+// --- a person, who may read back
+$("channel-gear").click(); await wait(200); await press("加人或 bot", $("channel-bots")); await until(() => $("e2e-body").textContent.includes("Ann"));
+[...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Ann")).querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
+$("e2e-body").querySelector("input[type=checkbox]").checked = true; server.dropAnswer = true;
+await press("一樣，加入頻道"); await wait(300);
+check("the answer got lost: said so, and nothing is thrown away", $("e2e-body").textContent.includes("加不進去") || !!$("e2e-body").querySelector(".error")?.textContent, $("e2e-body").textContent.slice(-120));
+$("e2e-sheet").close(); $("channel-sheet").close(); await read(); await read();
+check("the next look finds that it had arrived", S.secret.rooms.epoch(ROOM) === 3 && S.secret.status(ROOM).state === "ready", `${S.secret.rooms.epoch(ROOM)} ${S.secret.status(ROOM).state}`);
+check("she gets the older keys, sealed for her", T.e2e_history.map((h) => h.epoch).sort().join() === "1,2" && T.e2e_history.every((h) => h.to === ANN), JSON.stringify(T.e2e_history.map((h) => h.epoch)));
+const annCode = await S.secret.rooms.code(ROOM);
+const annChannel = await e2e.Channel.join(ann, { code: annCode }); await annChannel.accept(server_(ann.ref, 3));
+const annBefore = annChannel.save(), annRoster = annChannel.roster;
+const hist = T.e2e_history.find((h) => h.epoch === 2)?.history;
+if (hist) await annChannel.acceptHistory(server_(ann.ref, 2), hist);
+check("with it she reads what was said before", hist && (await annChannel.open(rowOf(asked), asked.e2e)).content.text.startsWith("@helper"));
+
+// --- late: an old key, and a message that wasn't there when it changed
+store(await botSays("written long ago, really"), { sender_agent_id: HELPER }); await read();
+check("a message with the old key that comes late is marked", screen().includes("written long ago") && screen().includes("晚到"));
+check("those from before aren't", screen().split("晚到").length === 2, screen().split("晚到").length);
+
+// --- new device: the state brings the channel back, a person confirms it
+await S.secret.rooms.look(ROOM);
+kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e");
+S.secret.vault.forgetHere(); await S.secret.reload(); await read();
+check("on a new device it is there again, and asks to check before writing", S.secret.status(ROOM).state === "confirm" && !$("e2e-note").hidden && screen().includes("written long ago"), S.secret.status(ROOM).state);
+wire.length = 0; await say("too early");
+check("until then nothing goes out", !sentHere().length && $("body").value === "too early"); $("body").value = "";
+await press("都對，開始使用"); await read();
+check("after that it works", S.secret.status(ROOM).state === "ready" && $("e2e-note").hidden);
+
+// --- the three reasons to stop. Each on a copy, put back afterwards.
+const saved = { rooms: structuredClone([...kept.rooms]), book: w.localStorage.getItem("botdle.e2e"), T: structuredClone(T) };
+const back = async () => { kept.rooms.clear(); for (const [k, v] of structuredClone(saved.rooms)) kept.rooms.set(k, v); w.localStorage.setItem("botdle.e2e", saved.book); Object.assign(T, structuredClone(saved.T)); await S.secret.reload(); await read(true); };
+const stops = async (name) => {
+  await read(); wire.length = 0; await say("must not go");
+  check(`${name}: writing stops`, !sentHere().length && S.secret.status(ROOM).state === "stopped" && !$("e2e-note").hidden, `${S.secret.status(ROOM).state} ${sentHere().length}`);
+  $("body").value = ""; $("e2e-sheet").close();
+};
+// Two managers sign another roster for the same epoch; the server shows each a different one.
+const mine4 = await annChannel.prepareGrant(annChannel.roster.filter((m) => m.kind === "person"));
+await S.secret.rooms.remove(ROOM, [helper.ref]); await put(ROOM, mine4);
+await stops("another roster for the same epoch (other_roster)");
+await $("e2e-note").querySelector("button").click(); await wait(100);
+check("it says who signed the other one, and shows the code to compare", $("e2e-body").textContent.includes("Ann") && $("e2e-body").querySelector(".e2e-code"), $("e2e-body").textContent.slice(0, 200));
+kept.keys.set(ME, me); await S.secret.reload(); await read();
+check("and it still knows after the page is loaded again", S.secret.status(ROOM).state === "stopped");
+await S.secret.rooms.join(ROOM, await (async () => { await annChannel.accept(e2e.forMember(mine4, ann.ref)); return annChannel.code(); })()).catch((e) => console.log("join", e));
+check("the code from the other manager settles it", S.secret.status(ROOM).state === "ready", S.secret.status(ROOM).state);
+await back();
+check("back to where it was", S.secret.status(ROOM).state === "ready", S.secret.status(ROOM).state);
+
+// The server keeps Ann's roster from me, and shows me what she wrote by it.
+const hers3 = await e2e.Channel.load(ann, annBefore);
+await S.secret.rooms.remove(ROOM, [helper.ref]);
+await hers3.accept(e2e.forMember(await hers3.prepareGrant(hers3.roster), ann.ref));
+const fromAnn = crypto.randomUUID();
+store({ id: fromAnn, channel_id: ROOM, body: "", e2e: await hers3.seal({ id: fromAnn, type: "text", mentions: [], reply_to: null }, { text: "by another list" }) }, { sender_user_id: ANN });
+await stops("a member writes by another roster than mine (grant_mismatch)");
+check("and her message isn't shown", !screen().includes("by another list"));
+await back();
+
+const forged = await (await e2e.Channel.load(ann, annBefore)).prepareGrant(annRoster); forged.s = forged.s.slice(0, -6) + "AAAAAA"; await put(ROOM, forged);
+await stops("a new roster that can't be accepted");
+await $("e2e-note").querySelector("button").click(); await wait(100);
+check("that one can't be waved through", !button("我這邊的代碼是對的", $("e2e-body")) && $("e2e-body").textContent.includes("沒通過檢查"));
+$("e2e-sheet").close(); await back();
+
+// An older list from the server changes nothing here.
+const epochs = structuredClone(T.e2e_channels); T.e2e_channels = [{ channel_id: ROOM, epoch: 1, grant_hash: T.e2e_grants.find((g) => g.epoch === 1).hash }];
+await read(); wire.length = 0; await say("newest key only");
+check("an older roster from the server: still the newest key", sentHere().every((m) => JSON.parse(Buffer.from(m.e2e.h, "base64url")).epoch === 3)); T.e2e_channels = epochs; $("body").value = "";
+await back();
+
+// --- signing out
+$("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await wait(400);
+const book = JSON.parse(w.localStorage.getItem("botdle.e2e") ?? "{}");
+check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 1);
+
+console.log(`${results.filter(Boolean).length}/${results.length}`);
+process.exit(results.every(Boolean) ? 0 : 1);

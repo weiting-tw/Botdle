@@ -1,0 +1,47 @@
+name: playwright-deps
+description: The system packages (libraries, fonts) that a Playwright browser needs, installed from a cache of the files
+# They come from Ubuntu's mirror only when there is no cache for this image of the runner and this Playwright: that
+# mirror is sometimes so slow that they take longer than the tests. Playwright is in web/tests by then.
+inputs:
+  engine:
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      working-directory: web/tests
+      run: echo "key=playwright-debs-${{ inputs.engine }}-$(node -p 'require("playwright/package.json").version')-$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+    - id: debs
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/playwright-debs
+        key: ${{ steps.key.outputs.key }}
+    - id: install
+      shell: bash
+      working-directory: web/tests
+      env:
+        CACHED: ${{ steps.debs.outputs.cache-hit }}
+      run: |
+        if [ "$CACHED" = true ]; then
+          sudo dpkg -i ~/playwright-debs/*.deb && exit
+          echo "::warning::the cached packages could not be installed; getting them from the mirror"
+        fi
+        for i in 1 2 3; do
+          if sudo env "PATH=$PATH" timeout -k 10 120 npx playwright install-deps ${{ inputs.engine }}; then
+            if compgen -G '/var/cache/apt/archives/*.deb' > /dev/null; then # none when the runner has them all already
+              mkdir -p ~/playwright-debs && cp /var/cache/apt/archives/*.deb ~/playwright-debs/
+              echo save=true >> "$GITHUB_OUTPUT"
+            fi
+            exit
+          fi
+          # A slow mirror is no error to apt, so it stays with the first of the list, Azure's. Trying again without
+          # that one keeps what is already there.
+          sudo sed -i /azure/d /etc/apt/apt-mirrors.txt
+        done
+        exit 1
+    - if: steps.debs.outputs.cache-hit != 'true' && steps.install.outputs.save == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/playwright-debs
+        key: ${{ steps.key.outputs.key }}

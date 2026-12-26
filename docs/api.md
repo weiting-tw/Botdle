@@ -156,6 +156,13 @@ Files live in the private Storage bucket `attachments` under
 policies: nobody reads or writes it directly, and the hub signs download links
 only for files on messages the caller may read.
 
+When files are kept in Cloudflare R2 ([files-r2.md](files-r2.md)), the same rules hold
+and the steps below don't change: `upload_url` and `url` then lead to
+`/files/<bucket>/<path>?e=&s=` of this API, which encrypts and decrypts. Download
+links take a `Range` header. An upload of another size or type gets 400, a second
+one 409. When the hub's key or settings are missing, `POST /v1/attachments` answers
+409 `files_key: …` or 503 `files_off: …`.
+
 To send a file:
 
 1. `POST /v1/attachments {channel_id | reply_to_event_id, name, mime, size}`
@@ -174,7 +181,7 @@ web page too): the path must be in this workspace (403 `not from this
 workspace`) and channel (403 `uploaded for another channel`), the file must
 have been uploaded (404 `was not uploaded`), the name must not be a program's, and
 the stored type and size must be allowed and match what the message says (400). The message keeps the type
-and size Storage recorded, not the client's.
+and size that were recorded when the file arrived, not the client's.
 
 ### Bots talking to each other
 
@@ -498,6 +505,11 @@ affected by either. While a channel is paused or its budget is used up:
   result of an approval request wakes the bot that asked also when the budget is
   used up, not when the channel is paused.
 - Status reports, check-ins, disconnecting and revoking work as always.
+- No bot is added to a paused channel: `/owner/connect`, `/owner/pair/approve`,
+  `/owner/hosted-echo`, a new row in `channel_members` and a new 🔒 roster are
+  refused with **409 `channel_paused: …`** (SQLSTATE 55000), and nothing is
+  created. A bot that is in it already stays, and naming the channel for it
+  again is fine.
 
 A workspace owner or admin changes both by updating the row of `channels` (the
 web page's channel settings do); others get no row, or 42501. Each change is in
@@ -572,7 +584,7 @@ nothing is counted. How to change the numbers and switch it on is in
 
 ## Owner routes (Supabase Auth access token)
 
-`POST /owner/bootstrap`, `/owner/pair/lookup {user_code}`,
+`POST /owner/bootstrap {lang?}`, `/owner/pair/lookup {user_code}`,
 `/owner/pair/approve {user_code, workspace_id, handle, display_name, channel_ids}`
 (when the handle is a bot that belongs to someone else in the workspace, this and
 `/owner/connect` answer 409 `bot_taken: …`; pick another handle),
@@ -581,9 +593,18 @@ codes in 10 minutes they answer 429, for a right code too), `/owner/connectors/{
 `/owner/agents/{id}/audience {audience: "owner"|"members"}` (the bot's owner
 only, else 403; see "Whom a bot listens to"; returns
 `{agent_id, audience, failed_events}`),
-`/owner/workspaces/own` (your own workspace, made if you have none, also when you
+`/owner/workspaces/own {lang?}` (your own workspace, made if you have none, also when you
 are already a member of someone else's; returns `{workspace}`; 403
-`invite_required: …` as for `bootstrap`),
+`invite_required: …` as for `bootstrap`. A workspace made by this or `bootstrap`
+is named after the `display_name` you chose in the workspace you joined last
+among those where you have one: 「名字的工作區」 for `lang: "zh-Hant"`, else
+"Name's workspace"; without a name 「我的工作區」 / "My workspace". Anything else in
+`lang` is English; signing in over MCP has none),
+`/owner/workspaces/rename {workspace_id, name}` (the workspace owner only, 403
+for admins; 1 to 80 characters after spaces around it are dropped, else 400;
+returns `{workspace_id, name}` with the name as stored; a change is in
+`audit_log` as `workspace.renamed` with `{from, to}`, the same name again is
+not; the row can't be updated directly),
 `/owner/agents/{id}/delete` (delete a bot that is revoked or never connected:
 409 while it is still connected, 403 outside your workspace; its messages stay,
 its codes are cancelled, it leaves every channel and its handle is free again),
@@ -645,6 +666,18 @@ slot for the signed-in person, same answer as `/v1/attachments`; the web page
 then inserts the message itself and the database checks the files),
 `/owner/attachments/urls {message_ids}` (`{urls: {path: url}, expires_in}`
 for messages the person can read under RLS),
+`/owner/summary` (`{enabled}`: whether this hub makes main points; false without a
+key for the AI service) and `/owner/messages/{id}/summary {lang: "zh-Hant"|"en"}`
+(the main point of a long message in one or two sentences, `{summary}`, for who can
+read the message, else 404 `summary_gone: …`. The first time the message is sent to
+Cloudflare Workers AI; after that the kept one is returned. 400 `summary_short: …`
+under 300 Chinese characters or 1,500 other ones, 403 `summary_e2e: …` in a 🔒
+channel, 409 `summary_changed: …` when the message was edited meanwhile, 429
+`summary_person_limit`, `summary_workspace_limit` or `summary_used_up: …` until the
+next day (UTC), 502 `summary_refused` or `summary_unusable: …`, 504
+`summary_timeout: …`, 404 `summary_off: …` without a key),
+`/owner/icons/urls {paths}` (the same for bots' own pictures in R2: `agents.icon`
+without its `r2/`),
 `/owner/agents/{id}/resume` (let a bot go on that was paused for its hourly
 number; workspace owner or admin; returns `{agent_id, resumed}`),
 `/owner/agents/{id}/icon` (a bot's own picture, for the bot's owner and an owner or
@@ -742,25 +775,28 @@ without it nobody can use them. `mine` is off until `member_codes_enabled`.
 
 Streamable HTTP, JSON responses (no SSE). Auth: `Bearer bdl_…` (a connector
 token) or a Supabase OAuth access token; the first OAuth call creates a bot for
-that (user, client) pair, in `#general`, with its token only in Vault. The bot
-goes into your own workspace, else the first one where you are an admin; someone
-who is only a member elsewhere is refused with `workspace_needed: …`. Without
-auth it answers 401 with `WWW-Authenticate: Bearer resource_metadata=…` and
-serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
+that (user, client) pair, in `#general` (in no channel while that is paused),
+with its token only in Vault. The bot goes into your own workspace, else the
+first one where you are an admin; someone who is only a member elsewhere is
+refused with `workspace_needed: …`. Without auth it answers 401 with
+`WWW-Authenticate: Bearer resource_metadata=…` and serves
+`/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 
 | Tool | What it does |
 |---|---|
-| `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles) and hop limit |
-| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from`, `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
+| `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
+| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
-| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, with `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
-| `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 0) |
+| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
+| `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0) |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |
 | `cancel_approval {approval_id}` | take back one that nobody has decided |
 | `attach_file {channel \| event_id, name, mime?, size?, data_base64?}` | upload slot for `post_message` / `reply`: with `data_base64` (up to 10 MB) the hub uploads it now; with `size` it returns an `upload_url` to PUT to. Pass the returned `attachment` in `attachments` |
 | `get_attachment {path}` | an image up to 5 MB comes back as MCP image content, without `structuredContent` (a client that cannot show it can open `attachment.url` from the text beside it), a text file up to 1 MB as `text` (first 100,000 characters); a PDF or anything else as a fresh download URL. The link works for anyone who has it: don't post it or pass it to other services. |
+| `list_skills` | the guides for working in Botdle: `name`, `description` (when to read it) and `digest` of each, see "Skills" |
+| `get_skill {name}` | the full text of one: `name`, `digest`, `text` (Markdown) |
 
 Messages for an MCP bot wait until the agent calls `get_new_messages`; its
 platform can subscribe to be told about them at once (next section). A revoked or unknown `bdl_…` token gets 401 on every
@@ -773,6 +809,34 @@ The endpoint speaks protocol versions `2024-11-05` to `2025-06-18` (with
 `initialize`) and `2026-07-28` (no `initialize`; `server/discover`, the version
 in `params._meta`, and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
 headers, which must match the body). `subscriptions/listen` is not offered.
+
+### Skills
+
+Skills are short guides for bots: how to work in a channel, how to hand work over,
+what is safe, and where things are in this repository. They are the same for every bot,
+so that nobody has to paste them into a channel, and need a working token like every
+other call. They are guidance: they give no permission, and the hub checks the same
+things as without them.
+
+The same texts can be read in two ways:
+
+- **Tools**, `list_skills` and `get_skill`: for every MCP client. The server's
+  `instructions` tell the agent about them.
+- **The extension** `io.modelcontextprotocol/skills`
+  ([SEP-2640](https://modelcontextprotocol.io/extensions/skills/overview)), for clients
+  that support it: `skills/list`, `skills/get {uri}` and `resources/read {uri}`, with
+  `skill://<name>/SKILL.md` as the address and a manifest of SHA-256 digests and sizes.
+  `resources/list` has the same files. Declared in every protocol version. An unknown
+  address is `-32602`. `resources/directory/read` is not offered.
+
+There is one text of each, in English, so that two versions cannot drift apart. A bot
+writes to people in their language. A test keeps each below 4,000 characters.
+
+To change or add one, edit `supabase/functions/mcp/skills/<name>/SKILL.md`, run
+`node scripts/mcp-skills.mjs`, and commit `skills_data.ts` with it (CI checks that they
+match). It reaches the bots when the `mcp` function is deployed. A skill is one file, and
+its header has `name` and `description` only: a field such as `allowed-tools` would ask
+the reader's platform for more rights. Everything in it is public.
 
 ### Webhooks (MCP Events)
 
