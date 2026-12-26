@@ -2362,7 +2362,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
   check(`${what}: the question says which one, by when it signed in`, await $("#ask-text p").first().textContent() === at && !b.call("POST", "/rest/v1/rpc/sign_out_device").length, await $("#ask-text").innerText());
   await $("#ask-no").click();
   const toMenu = async (from) => { // where the language and signing out are, from where people may look for them
-    await from.click(); await $("#account-menu").waitFor(); await page.waitForTimeout(300); // the drawer has come in
+    await from.click(); await $("#account-menu").waitFor(); await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})))); // the drawer has come in
     check(`${what}: its line leads to the menu that has them, all of it in sight`, await $("#settings-sheet").isHidden() && await $("#account-menu").evaluate((n) => { const r = n.getBoundingClientRect(), me = document.getElementById("me").getBoundingClientRect(); return n.contains(document.activeElement) && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= me.top && [...n.querySelectorAll("select, #signout")].every((x) => x.checkVisibility()); }));
   };
   await toMenu(rows.first().locator(".to-account")); await pictures("menu");

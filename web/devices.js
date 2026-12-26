@@ -49,11 +49,13 @@ export function openDevices(what) {
   // Folded until it is opened; drawn again, it stays as it was.
   const fold = (id, words, ...kids) => el("details", { id, class: "set-fold", open: !!document.getElementById(id)?.open }, el("summary", {}, words), kids);
 
+  const wayOut = () => [t("devices.here"), " ", el("button", { type: "button", class: "link-btn to-account" }, t("me.menu.go"))];
+
   function draw() {
     if (!got && !why) return;
     helpers.hidden = !got?.assistants?.length;
     if (why) {
-      box.replaceChildren(el("p", { class: "error", role: "alert" }, t("devices.failed", { why: friendly(why) })), el("button", { type: "button", onclick: load }, t("retry")));
+      box.replaceChildren(el("p", { class: "error", role: "alert" }, t("devices.failed", { why: friendly(why) })), el("button", { type: "button", onclick: load }, t("retry")), el("p", { class: "help" }, wayOut()));
       return;
     }
     const me = got.devices.find((x) => x.current), others = got.devices.filter((x) => !x.current).toSorted((a, b) => new Date(b.last_used_at) - new Date(a.last_used_at));
@@ -62,7 +64,7 @@ export function openDevices(what) {
       el("ul", { class: "set-list" },
         me && el("li", { class: "set-row", "aria-current": "true" }, el("span", {}, el("span", { class: "device-name" }, deviceName(me.user_agent), el("span", { class: "pill ok" }, t("me.device"))),
           el("small", {}, `${t("devices.signed", { day: since(me.signed_in_at) })} · ${t("devices.now")}`),
-          el("small", {}, t("devices.here"), " ", el("button", { type: "button", class: "link-btn to-account" }, t("me.menu.go"))))),
+          el("small", {}, wayOut()))),
         now.map(other)),
       ...(old.length ? [fold("devices-old", t("devices.old", { n: old.length, days: UNUSED }), el("ul", { class: "set-list" }, old.map(other)))] : []),
       ...(others.length ? [
@@ -111,7 +113,7 @@ export function openDevices(what) {
   async function endAssistant(x) {
     if (x.connector_id) { await revoke({ id: x.connector_id }, { handle: x.handle }, t("devices.revoke.text")); return true; }
     const name = x.name || t("devices.assistants.unknown");
-    if (!await ask(t("devices.unused.ask", { name }), t("devices.unused.text"), t("bot.revoke"))) return false;
+    if (!await ask(t("devices.unused.ask", { name }), [times(x), t("devices.unused.text")], t("bot.revoke"))) return false;
     const { signed_out: n } = await call("sign_out_device", { p_session_id: x.session_id });
     toast(t(n ? "devices.unused.done" : "devices.already", { name }));
     return true;

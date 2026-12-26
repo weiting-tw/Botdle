@@ -139,7 +139,7 @@ check("one call, and only this one is left", calls[0][0] === "sign_out_other_dev
 await press(button(helps()[0]));
 check("one with a bot: revoked the way its bot's window does it", revoked.length === 1 && revoked[0][0].id === "k1" && revoked[0][1].handle === "claude" && /從那個助理重新登入/.test(revoked[0][2]) && calls.every(([n]) => n === "my_sign_ins"), [revoked, calls]);
 await press(button(helps()[1]));
-check("one that has no bot: its sign-in ends", asked[0].title.includes("<b>Gemini</b>") && calls[0][0] === "sign_out_device" && calls[0][1].p_session_id === "o2" && revoked.length === 1, calls);
+check("one that has no bot: its sign-in ends", asked[0].title.includes("<b>Gemini</b>") && /登入.*使用[^]*重新登入/.test(asked[0].text) && calls[0][0] === "sign_out_device" && calls[0][1].p_session_id === "o2" && revoked.length === 1, calls);
 
 // ---- another language, nothing there, no answer ----
 setLang("en"); await wait();
@@ -152,7 +152,7 @@ check("for one other and for more", two.startsWith("This ends 2 other sign-ins a
 answer = { devices: [here], assistants: [] }; keys = false; says = true; await list.load();
 check("without assistants there is nothing about them", helpers.hidden && !helpers.children.length, helpers.outerHTML);
 answer = new Error("down"); await list.load();
-check("no answer: it says so, and signing out here still works", box.querySelector("[role=alert]").textContent === t("devices.failed", { why: "(down)" }) && helpers.hidden && !$("signout").disabled, box.textContent);
+check("no answer: it says so, and signing out here still works", box.querySelector("[role=alert]").textContent === t("devices.failed", { why: "(down)" }) && helpers.hidden && !$("signout").disabled && !!box.querySelector(".to-account"), box.textContent);
 answer = { devices: [here, phone], assistants: [] }; box.querySelector("button").click(); await wait();
 check("and can be tried again", rows().length === 1 && !box.querySelector("[role=alert]"), box.textContent);
 
