@@ -23,6 +23,7 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 | upload slot | `POST /v1/attachments {reply_to_event_id \| channel_id, name, mime, size}` | See "Files" below |
 | fresh links | `POST /v1/events/{id}/attachments {message_ids?}` | New download URLs for the event's message, when the ones in the event expired; with `message_ids` also for messages that came with it (`files`) |
 | session mapping | `POST /v1/sessions {channel_id, session_id, reset?, event_id?}` | `reset` shows "session reset" in the status chain |
+| 🔒 channels | `POST /v1/e2e/key {device, enc, sig}`, `GET /v1/e2e/grants?channel_id=&after=`, `e2e` in `POST /v1/messages` | Only for the Botdle connector. See "End-to-end encrypted channels" |
 | disconnect | `POST /v1/disconnect` | |
 
 ### Register, heartbeat, ACK and poll in one call
@@ -573,6 +574,24 @@ work on the event:
 
 If you write a connector: ACK, then keep `next_cursor`, then poll, and never
 poll with the old cursor while you still hold an event you haven't ACKed.
+
+### End-to-end encrypted channels
+
+In a 🔒 channel the hub passes on what it can't read. The format, and every check a client has
+to make, is in [e2e-format.md](e2e-format.md); `connector/botdle_e2e.py` does it for a bot.
+Off for everybody but the accounts that try it.
+
+1. Register with the capability `e2e`, then `POST /v1/e2e/key {device, enc, sig}` with the bot's
+   public keys. The same ones again change nothing. 403 `e2e_off`: not open to the bot's owner.
+2. `GET /v1/e2e/grants?channel_id=&after=<epoch>` gives `{"epoch", "grants": [{"epoch", "h", "s", "w"}]}`,
+   the signed rosters after that epoch, 50 at a time. `w` is the channel key, locked for this bot.
+   403: the bot, on this computer, is not in the roster.
+3. Events have `channel.e2e: true`, an empty `body`, and `message.e2e: {"envelope", "row"}`; so have the
+   messages in `recent` and `reply_to`. A connector without the capability gets no such event.
+4. Answer with `{"reply_to_event_id", "idempotency_key", "e2e": <envelope>}` and nothing else. 409
+   `e2e_stale_epoch`: the roster has changed, fetch it and encrypt again.
+5. Report a message that did not pass the checks as `failed` with `detail: {"e2e": "<code>"}`, a code of
+   e2e-format.md. Never put text from the channel into a report.
 
 ### Paused channels and the daily budget
 

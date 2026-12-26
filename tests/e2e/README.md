@@ -30,6 +30,8 @@ tests/e2e/run.sh Rules                      # 只跑一部分
 
 `tests/e2e/.venv/bin/python tests/e2e/database.py`：網頁的模組和連線程式的模組，用真的金鑰透過資料庫建立 🔒 頻道、收發、補舊金鑰、換期。需要套用過所有 migration 的測試資料庫（`supabase db start`，或用 `PSQL` 指定）。CI 的 `database` 會跑。
 
+`python3 tests/e2e/connector.py`：同一個資料庫，加上真的 API（`hub.mjs` 直接執行 `supabase/functions/api/index.ts`）和真的 `botdle.py`，從綁定、`key`、`trust` 走到回覆、換期、移除，並檢查資料庫裡沒有內容。CI 也會跑。
+
 ## 另外手動跑的
 
 先跑過一次 `run.sh`，再執行：

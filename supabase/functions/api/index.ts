@@ -11,6 +11,7 @@
 //     POST /api/v1/events/ack            {event_ids: [..]}
 //     POST /api/v1/events/:id/status     {state: accepted|processing|failed|read, reason?, detail?}
 //     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?, goal?, done_when?}
+//                                        in a 🔒 channel `e2e` in place of `body`
 //                                        due_at, goal, done_when: of a task_request
 //     POST /api/v1/approvals             {text, channel_id? | reply_to_event_id?, approver_ids?, expires_at?, idempotency_key?}
 //                                        ask a person to approve something; the answer comes as an event
@@ -24,6 +25,8 @@
 //     POST /api/v1/events/:id/attachments  {message_ids?}  fresh download URLs for an event's message, and
 //                                        for those other messages that came with it
 //     POST /api/v1/sessions              {channel_id, session_id, reset?, event_id?}
+//     POST /api/v1/e2e/key               {device, enc, sig}  the bot's public keys for 🔒 channels
+//     GET  /api/v1/e2e/grants            ?channel_id=&after=  the signed rosters of a 🔒 channel
 //     POST /api/v1/disconnect
 //   A connector gets its events from the database itself (rpc/connector_sync),
 //   not through here: /v1/register tells it how. /v1/events, /v1/events/ack and
@@ -611,7 +614,24 @@ async function route(req: Request): Promise<Response> {
         p_reply_to_event_id: b.reply_to_event_id ?? null,
         p_type: b.type ?? "text",
         p_attachments: b.attachments ?? [],
+        // Only with one, so that a database from before 🔒 channels still takes the call.
+        ...(b.e2e == null ? {} : { p_e2e: b.e2e }),
       }));
+    }
+    // 🔒 channels: the hub checks and keeps what it is given here, and can read none of it.
+    if (m === "POST" && path === "/v1/e2e/key") {
+      const b = await body(req);
+      if (!UUID.test(String(b.device))) throw new HttpError(400, "bad_request", "device must be a uuid");
+      return json(await rpc("hub_e2e_key", {
+        p_token: token, p_device: b.device, p_enc: text(b, "enc"), p_sig: text(b, "sig"),
+      }));
+    }
+    if (m === "GET" && path === "/v1/e2e/grants") {
+      const channel = url.searchParams.get("channel_id") ?? "", after = Number(url.searchParams.get("after") ?? 0);
+      if (!UUID.test(channel) || !Number.isInteger(after) || after < 0 || after > 2 ** 31 - 1) {
+        throw new HttpError(400, "bad_request", "channel_id must be a uuid and after an epoch");
+      }
+      return json(await rpc("hub_e2e_grants", { p_token: token, p_channel_id: channel, p_after_epoch: after }));
     }
     if (m === "POST" && path === "/v1/approvals") {
       const b = await body(req);

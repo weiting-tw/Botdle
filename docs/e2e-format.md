@@ -370,11 +370,11 @@ s  = 寄件者的 sig 簽 framed("…/message-sig", 標頭 byte, n, ct)
 
 ## 8. 接到功能時要做
 
-模組還沒有接上任何頁面或連線程式。接的時候要做到這三點：
+連線程式已經接上（`connector/botdle.py` 的 `Secret`，測試在 `connector/tests/test_secret.py`）。接的時候要做到這三點：
 
 1. **停止發言由呼叫端做。** 除了頻道已經停用（`forked`）或自己已被移除（`removed`），模組只拒絕收到的那一份，`seal()` 照樣能用。下面三種情況，網頁和 bot 都要自己停止在那個頻道發言，而且**每一種都要寫成測試**：
    - 收到 `other_roster`（3.3 節）。
    - 最新一期的訊息收到 `grant_mismatch`（4.5 節第 5 步）。
    - 伺服器說有新名單，但裝置收不下，不論原因（1.4 節）。
 2. **連線程式的錯誤回報不能記錄區域變數。** 錯誤本身沒有內容，但發生錯誤時，函式的變數裡有明文和金鑰。Sentry 這類工具預設會一起送出，所以要關掉這項功能，或不用這類工具。
-3. **`cryptography` 怎麼安裝和更新，還沒決定。** 連線程式現在不用裝任何套件，加密版需要 `cryptography` 48 以上。安裝程式和自動更新（#130）要怎麼帶這個套件，要在連線程式接上之前決定。
+3. **`cryptography` 由 `botdle key` 安裝**，放在 `~/.botdle/e2e/` 自己的資料夾，版本和雜湊用 `connector/requirements-e2e.txt`。這份清單和 `connector/botdle_e2e.py` 都打包在 `botdle.py` 裡（`connector/pack_e2e.py`），所以發佈的簽章也涵蓋它們。更新後清單變了，或 Python 換了版本，連線程式會在下次啟動時重裝；裝不起來時只有 🔒 頻道不能用。
