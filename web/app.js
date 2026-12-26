@@ -2932,13 +2932,25 @@ function acted(e) {
   held = false;
   if (foundAt && Date.now() - foundAt >= MARKED && !(e.type === "pointerdown" && e.target.closest?.(".msg.found"))) unmark();
 }
+// A picture or recording that is on the page stays in its row while the new one is made, with this in its place there:
+// taken out, its row would never be the same, and a press on it would come to nothing if this happened before the release.
+const standsFor = new WeakMap();
+const standIn = (node) => { const n = el("span", { "data-stands": true }); standsFor.set(n, node); return n; };
+const saysSame = (was, li) => standsFor.has(li) ? standsFor.get(li) === was
+  : !li.querySelector?.("[data-stands]") ? was.isEqualNode(li)
+  : was.cloneNode(false).isEqualNode(li.cloneNode(false)) && was.childNodes.length === li.childNodes.length && [...li.childNodes].every((n, i) => saysSame(was.childNodes[i], n));
 // Put the new rows in place of the old ones. A row that says the same stays the
 // very element it was, so a selection in it and the browser's own hold on the
 // place are kept.
 function putRows(ol, rows) {
   const old = new Map([...ol.children].filter((li) => li.dataset.id).map((li) => [li.dataset.id, li]));
   // Drawing a row anew would break off what an input method is writing in it.
-  const next = rows.map((li) => { const was = old.get(li.dataset.id); return was?.isEqualNode(li) || was?.contains(composing) ? was : li; });
+  const next = rows.map((li) => {
+    const was = old.get(li.dataset.id);
+    if (was && (saysSame(was, li) || was.contains(composing))) return was;
+    for (const n of li.querySelectorAll("[data-stands]")) n.replaceWith(standsFor.get(n));
+    return li;
+  });
   const stays = new Set(next), read = [...ol.querySelectorAll(".quote-all")].map((n) => [n.closest("li").dataset.id, n.scrollTop]);
   for (const li of [...ol.children]) if (!stays.has(li)) li.remove();
   next.forEach((li, i) => { if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null); });
@@ -3119,7 +3131,8 @@ function attachmentView(a, _i, all) {
     S.media.set(a.path, node); grown?.observe(node);
   }
   if (kind === "image") node.setAttribute("aria-label", t("file.enlarge", { name: a.name })); // kept across a change of language
-  return kind === "audio" ? el("div", { class: "audio-card" }, fileCard(a, kind, href), node) : node;
+  const here = node.isConnected ? standIn(node) : node;
+  return kind === "audio" ? el("div", { class: "audio-card" }, fileCard(a, kind, href), here) : here;
 }
 // `broken`: this browser can't show the file, though it is a picture or a recording.
 function fileCard(a, kind, href, broken = false) {
