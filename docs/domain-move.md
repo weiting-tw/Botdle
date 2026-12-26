@@ -1,12 +1,12 @@
 # 搬到 botdle.com
 
-程式已經準備好，**還沒切換**。`scripts/sites.json` 的 `"moved"` 是 `false` 時，正式環境和以前一樣。
+`scripts/sites.json` 的 `"moved"` 已經是 `true`。**舊網址要等步驟 9 的發佈才會真的轉走**；做到哪裡看[切換步驟](#切換步驟)的狀態表。
 
 查證日期：2026-12-25。標「實測」的是在本機用兩個網址走過，見[最後一節](#測過什麼)。
 
 ## 已決定（2026-12-26）
 
-主人都照建議。切換的時間另外決定。
+主人都照建議。
 
 | 決定什麼 | 結果 | 一句話理由 |
 |---|---|---|
@@ -51,7 +51,8 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | `web/llms.txt`、`web/install.sh` | 舊網址 | 新站的自動換。**舊站的原封不動** |
 | `web/index.html`、同意頁的 CSP | `'self'` 加 Supabase | 不用改，沒有寫到網址 |
 | `web/icons/site.webmanifest` 的 `id` | `/Botdle/` | 新站是 `/`。瀏覽器當成另一個 app |
-| service worker | 沒有 | 不用處理。**推播要等搬完再做**，訂閱帶不過去 |
+| 推播和它的 service worker（`sw.js`） | 只有 `app.botdle.com` 有 | 不用處理，見[推播和登入中的裝置](#推播和登入中的裝置) |
+| 頻道連結（`#c=…`） | 用開著的網址產生 | 舊連結會轉過去，開到同一個頻道（實測） |
 | 邀請連結 | 用開著的網址產生 | 新站產生新連結。舊連結會轉過去，邀請碼還在 |
 | 登入信轉回哪裡 | 用開著的網址 | 自動跟著走，但 Supabase 要先允許新網址（步驟 5） |
 | Supabase 的 Site URL | 舊網址 | 主人改（步驟 8） |
@@ -65,8 +66,8 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | 網頁讀最新版本號 | GitHub 的兩個檔案 | 不受影響 |
 | 開著沒關的舊網頁 | 用 `vN/` 資料夾 | 資料夾都留著，照常用到重新整理 |
 | 裝好的 app 找新版 | 讀舊網址首頁的版本號 | 舊首頁仍有版本號，app 會載入搬家頁 |
-| `README.md`（10 處）、`docs/auto-update.md`、`docs/SECURITY.md`、`docs/e2e-encryption.md` | 舊網址 | 搬完再改 |
-| `e2e.trial.note`（「網址也還沒換成專用網域」） | 中英文各一句 | 搬完再改 |
+| `README.md`、`docs/auto-update.md`、`docs/SECURITY.md`、`docs/e2e-encryption.md` | 舊網址 | 和切換同一個 PR 改好 |
+| `e2e.trial.note`（「網址也還沒換成專用網域」） | 中英文各一句 | 和切換同一個 PR 拿掉 |
 | 測試 | 檢查原始碼裡的舊網址 | 不用改。新網址由 `move.test.mjs`、`move.mjs` 檢查 |
 
 `connector/botdle.py` 這次故意不改：`install.sh` 直接從 `main` 下載它，一合併就會影響正式環境。
@@ -105,6 +106,19 @@ order by has_keys desc, u.email;
 
 沒有先確認的人也有退路：舊網址發現瀏覽器裡有鑰匙，就不會直接轉走，會說明原因，並留一個「打開舊網頁」（`old.html`）。在那裡仍可換新的救援碼。新網址打得開之後，在舊網頁登出，會刪掉留在那裡的鑰匙。
 
+### 推播和登入中的裝置
+
+兩個都是準備搬家之後才加的，2026-12-26 重新檢查過：
+
+| | 舊網址 | `old.html` | `app.botdle.com` |
+|---|---|---|---|
+| 推播 | 沒有入口、沒有 `sw.js`，瀏覽器裡也沒有註冊 | 一樣沒有，名單上的人也看不到 | 有，照試用名單開放 |
+| 登入中的裝置 | 直接轉走，看不到 | 可以用 | 可以用 |
+
+- **舊網址不會有留下來收通知的 service worker。** `gh-pages` 從頭到尾沒有發佈過 `sw.js`，發佈程式也只放進新網址那一份。退回時，在新網址開的通知照常收，點了開新網址。
+- **同一個瀏覽器在清單上會有兩列**，新舊網址各一次登入。舊的那列可以登出，但退回時就要重新登入。
+- 從新網址登出舊的那列，**不會刪掉舊網址裡的 🔒 鑰匙**。打開舊網頁，登入頁會問要不要刪（實測）。
+
 ### 給大家的通知（可以直接貼）
 
 > Botdle 要搬到 app.botdle.com。舊網址會自動帶你過去，請重新登入一次。有裝在主畫面的話，請從新網址再加一次。bot 不用動。
@@ -120,8 +134,10 @@ order by has_keys desc, u.email;
 | 步驟 | 誰 | 狀態 |
 |---|---|---|
 | 1 到 4、6 | API、發佈 | ✅ 2026-12-26 完成。兩個站都再發佈過一次，逐檔比對相同 |
-| 5、7、8 | **主人** | 還沒做 |
-| 9、10 | 發佈、主人 | 還沒做 |
+| 5、7 | **主人** | ✅ 2026-12-26 完成 |
+| 8 | **主人** | 切換當天 |
+| 9 | 發佈 | 程式改好了，切換當天合併和發佈 |
+| 10 | 發佈、主人 | 切換後 |
 
 ### 1. 調整 botdle.com 的設定（API，或主人）✅
 
@@ -184,7 +200,7 @@ node scripts/publish-web.mjs publish https://botdle.com/
 - 確認：`curl -I https://www.botdle.com/` 是 301，`location` 是 `https://botdle.com/`。
 - 退回：刪掉那條規則和那筆紀錄。
 
-### 5. Supabase 先允許新網址（主人）
+### 5. Supabase 先允許新網址（主人）✅
 
 Supabase → 專案 botdle → **Authentication → URL Configuration → Redirect URLs**，加兩條，舊的留著：
 
@@ -198,7 +214,7 @@ Supabase → 專案 botdle → **Authentication → URL Configuration → Redire
 
 ### 6. 已併到步驟 3 ✅
 
-### 7. 在新網址試用（主人）
+### 7. 在新網址試用（主人）✅
 
 用 `https://app.botdle.com/` 走一次，舊網址照常：登入、傳訊息給 bot、預覽一個 PDF、複製一條邀請連結打開、裝到手機主畫面、輸入救援碼打開 🔒。
 
@@ -216,10 +232,14 @@ Supabase → 專案 botdle → **Authentication → URL Configuration → Redire
 
 ### 9. 舊網址開始轉過去（發佈）
 
-1. 開一個 PR，把 `scripts/sites.json` 的 `"moved": false` 改成 `true`，合併。同一個 PR 要改 `web/tests/move.test.mjs` 的第一項檢查（`the move has not been made`），它現在守著「還沒搬」，其他項不用動。
-2. 把發佈用的那份程式碼更新到最新的 `main`，再發佈舊站。用搬家前的舊程式碼發佈，會把原本的網頁放回去，而且不會說。
+先做完步驟 8，再做這一步：這樣舊網址轉走時，agent 的同意頁已經在新網址。
+
+1. 合併把 `scripts/sites.json` 的 `"moved"` 改成 `true` 的 PR。只合併不會改變線上的任何東西。
+2. 把發佈用的那份程式碼更新到最新的 `main`，依序發佈。用搬家前的舊程式碼發佈，會把原本的網頁放回去，而且不會說。前一個說「Published version …」才跑下一個。**最後一個才是切換。**
 
 ```bash
+node scripts/publish-web.mjs publish https://app.botdle.com/
+node scripts/publish-web.mjs publish https://botdle.com/
 PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs publish https://weiting-tw.github.io/Botdle/
 ```
 
@@ -227,7 +247,8 @@ PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs pub
   - 用沒有 🔒 鑰匙的瀏覽器開舊網址，會到 `app.botdle.com`。
   - 開 `https://weiting-tw.github.io/Botdle/about/`，會到 `botdle.com`。
   - `curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | head -3` 還是安裝程式。
-- 退回：`moved` 改回 `false`，合併，再跑同一個發佈指令。幾分鐘後舊網址就是原本的網頁，沒在舊網址登出過的人，登入和鑰匙都還在（實測）。登出過的人，那裡的鑰匙已經刪掉，要重新登入、輸入救援碼。切換期間的 `old.html` 會一起拿掉。再做步驟 8 的退回。資料都在 Supabase，切來切去不會掉。
+  - `curl -s -o /dev/null -w '%{http_code}' https://weiting-tw.github.io/Botdle/sw.js` 是 404。
+- 退回：開 PR 把 `moved` 改回 `false`（`move.test.mjs` 的第一項一起改回），合併，再跑上面最後一個指令，不加 `PUBLISH_NEWS`。幾分鐘後舊網址就是原本的網頁，沒在舊網址登出過的人，登入和鑰匙都還在（實測）。登出過的人，那裡的鑰匙已經刪掉，要重新登入、輸入救援碼。切換期間的 `old.html` 會一起拿掉。再做步驟 8 的退回。資料都在 Supabase，切來切去不會掉。
 
 ### 10. 切換後看一天
 
@@ -356,14 +377,14 @@ OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確�
 ## 搬完以後
 
 - **每次發佈**跑這兩個：`publish https://app.botdle.com/` 和 `publish https://botdle.com/`。舊站只有 `install.sh`、`llms.txt` 改了才要再發佈。
-- 改 README、上面列的文件、`e2e.trial.note`，和 `connector/botdle.py` 的 3 處網址（照平常的方式升版、簽章發佈）。
+- 改 `connector/botdle.py` 的 3 處網址，跟著下一次升版、簽章一起發佈。
 - **舊站和 `gh-pages` 不要刪。** 裝好的連線程式、舊的邀請連結和別人存的安裝指令都還會用到。
 - 大家都搬完後，可以拿掉 `old.html`。拿掉前，先確認有鑰匙的人都在舊網頁登出過。
 - 換到新網址的人，在舊網址的登入資料還留在瀏覽器裡（退回時要用）。確定不退回後，讓舊網址的頁面順便清掉：同一個網域下的其他專案也讀得到。
-- 在 `old.html` 產生的邀請連結會開到舊網頁。請大家到新網址再產生。
+- 在 `old.html` 產生的邀請連結和頻道連結會開到舊網頁。請大家到新網址再複製。
 
 ## 測過什麼
 
 - `node web/tests/move.test.mjs`：每個網址發佈出來的檔案、還沒切換時逐位元組不變、發佈到對的分支、舊網址的頁面該轉走還是停下來、切換和切回來。
-- `web/tests/move.mjs`（`web/tests/flows.sh` 會跑）：本機三個網址、真的 Supabase、真的瀏覽器。新網址由 Cloudflare 自己的 `wrangler dev` 提供。走過登入信、邀請連結、MCP 的 OAuth、連線程式安裝和自動更新、救援碼、舊網址轉新網址、切回來，並把兩個新站的每個檔案都抓一次來比對。
+- `web/tests/move.mjs`（`web/tests/flows.sh` 會跑）：本機三個網址、真的 Supabase、真的瀏覽器。新網址由 Cloudflare 自己的 `wrangler dev` 提供。走過登入信、邀請連結、MCP 的 OAuth、連線程式安裝和自動更新、救援碼、頻道連結、推播只在新網址、登入中的裝置、舊網址轉新網址、切回來，並把兩個新站的每個檔案都抓一次來比對。
 - 沒辦法在本機測的：真的 DNS 和憑證、Cloudflare 的步驟 1、Workers Builds、iPhone 主畫面 app 開外部網址。所以才有步驟 7。

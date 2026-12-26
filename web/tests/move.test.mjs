@@ -19,7 +19,7 @@ process.env.PUBLISH_POLICY_VALUES = path.join(tmp, "values.json");
 
 const SITES = JSON.parse(fs.readFileSync(path.join(root, "scripts/sites.json"), "utf8"));
 const OLD = "https://weiting-tw.github.io/Botdle/", APP = "https://app.botdle.com/", WWW = "https://botdle.com/";
-check("sites.json has the three addresses, and the move has not been made", !SITES.moved && SITES.old.url === OLD && SITES.old.branch === "gh-pages" && SITES.app.url === APP && SITES.www.url === WWW, JSON.stringify(SITES));
+check("sites.json has the three addresses, and the move has been made", SITES.moved && SITES.old.url === OLD && SITES.old.branch === "gh-pages" && SITES.app.url === APP && SITES.www.url === WWW, JSON.stringify(SITES));
 
 const files = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort();
 const bytes = (dir, f) => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "latin1") : null;

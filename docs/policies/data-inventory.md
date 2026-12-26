@@ -142,9 +142,9 @@
 | 服務 | 經手什麼 | 誰選的 | 地區 | 依據 |
 |---|---|---|---|---|
 | Supabase | 上面所有伺服器資料，包括資料庫、檔案、登入、即時更新和後端程式 | 經營者 | 專案在 `ap-northeast-1`（東京）。資料庫的地區 2026-12-26 查過；後端程式、紀錄和備份在哪裡處理：**未確認** | `README.md:6`；`supabase/README.md:3-5` |
-| GitHub Pages | 提供網頁和安裝程式；GitHub 會收到訪客的 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | `README.md:613-619` |
+| GitHub Pages | 只剩舊網址：轉到新網址的頁面、舊網頁和安裝程式；GitHub 會收到訪客的 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | `README.md:619-630` |
 | GitHub（`raw.githubusercontent.com`） | 網頁和連線程式檢查新版時，收到 IP；連線程式還會帶版本。不含訊息 | 經營者 | **未確認** | `web/app.js:1448-1453`；`connector/botdle.py:1856`、`:1978` |
-| Cloudflare Workers（網站） | 新網址 `app.botdle.com`、`botdle.com` 的訪客 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | 兩個站已經放上去，**但還沒切換**，正式網站仍在 GitHub Pages：`scripts/sites.json:2-5`；`docs/domain-move.md:3`、`:122-124` |
+| Cloudflare Workers（網站） | 正式網站 `app.botdle.com`、`botdle.com`，提供網頁和安裝程式；Cloudflare 會收到訪客的 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | `scripts/sites.json:2-5`；`docs/domain-move.md` |
 | Cloudflare Worker（MCP 的新網址） | 走 `mcp.botdle.com` 的 MCP 請求和回應全部經過，包括登入憑證和訊息。程式原樣轉送，不讀內容，也不把來源 IP 往後傳 | 經營者 | 已部署，`https://mcp.botdle.com/mcp` 有回應（2026-12-26 查）；在哪裡處理：**未確認**。網頁還沒有顯示這個網址 | `proxy/mcp-worker.js:61-73`；`scripts/sites.json:6`；`docs/domain-move.md:240-244` |
 | Cloudflare Workers AI（看重點） | 有人按「看重點」時，那則訊息的全文和要用的語言。**不含**誰按的、哪個頻道、哪個工作區。結果會存起來，同一則同一語言不再送 | 經營者 | **沒有啟用**：沒設金鑰，從沒用過，沒有內容交給它（2026-12-26 查）。沒設金鑰時按鈕不出現 | `F/api/summary.ts:18-41`、`:59-85`、`:114-123`；`F/api/index.ts:273-290`、`:888` |
 | Cloudflare R2（檔案） | 加密後的檔案，見第 2 節 | 經營者 | **沒有啟用**（2026-12-26 查） | `M/20261226120000_files_r2.sql:3-15`；`docs/files-r2.md` |

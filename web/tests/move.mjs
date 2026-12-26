@@ -5,7 +5,7 @@
 // (wrangler dev), all from what scripts/publish-web.mjs builds. The new app is at the stack's site_url.
 // SHOTS=<dir> keeps pictures of the page at the old address.
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createECDH, createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -180,6 +180,18 @@ async function addBot({ page, $ }, handle, host, where) {
   await page.evaluate(() => document.getElementById("add-sheet").close());
   return pc;
 }
+const sql = (text) => execFileSync("docker", ["exec", "supabase_db_botdle-flows", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", text]);
+const PUSH_KEY = createECDH("prime256v1").generateKeys("base64url");
+// Loads the page with `go` and says whether its settings have notifications, once the page knows what the server offers.
+async function pushOffered(who, go) {
+  const [answer] = await Promise.all([who.page.waitForResponse((r) => new URL(r.url()).pathname === "/rest/v1/rpc/push_state" && r.request().method() === "POST"), go()]);
+  const state = await answer.json();
+  if (state.offered !== true || state.site !== new URL(NEW).origin) throw new Error(`the server doesn't offer notifications: ${JSON.stringify(state)}`);
+  await inside(who);
+  return until(() => who.page.evaluate(() => !document.getElementById("push-open").hidden), 1500);
+}
+const workers = ({ page }) => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => r.scope));
+const settings = async ({ $ }) => { await $("#me").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); };
 let asks = 0;
 // Asks a bot on the page, and waits for its answer there.
 async function answers({ $ }, handle, pc) {
@@ -216,10 +228,11 @@ await step("before the move", async () => {
   check("before: signing in at the old address works", await inside(ann) && inChannel(ann.page.url()), ann.page.url());
   const who = await token(ann), ws = (await api(who, "POST", "/functions/v1/api/owner/bootstrap", {})).workspace.id, uid = (await api(who, "GET", "/auth/v1/user")).id;
   // Ann may try 🔒 channels, and makes her keys at the old address.
-  execFileSync("docker", ["exec", "supabase_db_botdle-flows", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `insert into private.e2e_people (user_id) values ('${uid}')`]);
-  await ann.page.reload();
-  await inside(ann);
-  await ann.$("#me").click(); if (await ann.$("#set-main").isHidden()) await ann.$("#me-open").click();
+  sql(`insert into private.e2e_people (user_id) values ('${uid}')`);
+  // And she may have notifications, which are for the new address, as the hosted project has it.
+  sql(`update private.push_setup set enabled = true, public_key = '${PUSH_KEY}', site = '${new URL(NEW).origin}'; insert into private.push_people (user_id) values ('${uid}')`);
+  check("before: notifications are not offered at the old address", !await pushOffered(ann, () => ann.page.reload()));
+  await settings(ann);
   await ann.$("#me-e2e button").click();
   await ann.$("#e2e-body button.primary").click();
   code = (await ann.$(".e2e-code code").innerText()).replace(/\s/g, "");
@@ -253,6 +266,11 @@ await step("the old address after the move", async () => {
   await enter(bob);
   await bob.$("#join form button.primary").click();
   check("a sign-in mail from before the move signs in at the new address, and the invite is taken there", await inside(bob) && new URL(bob.page.url()).origin === new URL(NEW).origin && !/access_token|token_hash/.test(bob.page.url()), bob.page.url());
+  const channel = await until(() => /#c=(.+)$/.exec(bob.page.url())?.[1]);
+  await bob.page.goto("about:blank");
+  await bob.page.goto(`${home}#c=${channel}`);
+  await bob.page.waitForURL((u) => u.href.startsWith(NEW));
+  check("a link to a channel at the old address opens that channel at the new one", await inside(bob) && await until(() => bob.page.url() === `${NEW}#c=${channel}`), bob.page.url());
 
   await bob.page.goto(`${home}about/?lang=en`);
   await bob.page.waitForURL((u) => u.href.startsWith(WWW));
@@ -293,19 +311,22 @@ await step("a browser with keys", async () => {
   await ann.page.goto(link);
   await enter(ann);
   await inside(ann);
-  await ann.$("#me").click(); if (await ann.$("#set-main").isHidden()) await ann.$("#me-open").click();
+  await settings(ann);
   await ann.$("#me-e2e button").click();
   await ann.$(".e2e-code-box").fill(code);
   await ann.$("#e2e-body form button.primary").click();
   check("the recovery code opens the keys at the new address", await ann.$(".e2e-number").waitFor().then(() => true));
   await ann.page.evaluate(() => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); });
+  check("notifications are offered at the new address", await pushOffered(ann, () => ann.page.reload()));
+  check("and what shows them runs there", (await ann.page.evaluate(async () => { await navigator.serviceWorker.register("sw.js"); return (await navigator.serviceWorker.ready).scope; })) === NEW, await workers(ann));
   // What was left at the old address: still usable there, until she signs out.
   const old = { page: await ann.context.newPage() };
   old.$ = (...s) => old.page.locator(...s);
   await old.page.goto(home);
   await old.$("#old").click();
   check("the old page is still there for keys that are only in this browser", await inside(old) && inChannel(old.page.url(), `${home}old.html`), old.page.url());
-  await old.$("#me").click(); if (await old.$("#set-main").isHidden()) await old.$("#me-open").click();
+  check("no notifications there either: not offered, nothing registered, and no file for it", !await pushOffered(old, () => old.page.reload()) && !(await workers(old)).length && (await fetch(`${home}sw.js`)).status === 404, await workers(old));
+  await settings(old);
   await old.$("#me-e2e button").click();
   await old.$(".e2e-number").waitFor();
   await old.page.evaluate(() => document.getElementById("e2e-sheet").close());
@@ -315,6 +336,37 @@ await step("a browser with keys", async () => {
   await old.page.goto(home);
   await old.page.waitForURL((u) => u.href.startsWith(NEW));
   check("once she signed out there, the old address goes straight to the new one", await inside(old), old.page.url());
+
+  // Someone who needs the old page again signs in on it: the mail leads back there, not to the new address.
+  await old.page.goto(`${home}old.html`);
+  await old.page.goto(await mailLink({ ...old, email: ann.email }));
+  await enter(old);
+  check("signing in on the old page ends there", await inside(old) && inChannel(old.page.url(), `${home}old.html`), old.page.url());
+  await settings(old);
+  await old.$("#me-e2e button").click();
+  await old.$(".e2e-code-box").fill(code);
+  await old.$("#e2e-body form button.primary").click();
+  await old.$(".e2e-number").waitFor();
+  // In the list of devices the old address is one more. Ended from the new one, its keys stay until she takes them away.
+  await ann.page.reload();
+  await inside(ann);
+  await settings(ann);
+  const rows = ann.$("#devices ul").first().locator("li");
+  await rows.first().waitFor();
+  check("the sign-in at the old address is in the list of devices at the new one", await rows.count() === 1, await ann.$("#devices").innerText());
+  await ann.$("#devices-others").click();
+  await ann.$("#ask-yes").click();
+  check("and can be ended from there", await until(async () => await rows.count() === 0));
+  await ann.page.evaluate(() => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); });
+  await old.page.goto(home);
+  await old.$("#old").waitFor();
+  await old.$("#old").click();
+  await old.$("#left-keys button").click();
+  await old.$("#ask-yes").click();
+  await old.$("#left-keys").waitFor({ state: "detached" });
+  await old.page.goto(home);
+  await old.page.waitForURL((u) => u.href.startsWith(NEW));
+  check("signed out like that, the old page offers to delete the keys, and then the old address goes straight on", await inside(old), old.page.url());
   await old.page.close();
 });
 
@@ -454,6 +506,7 @@ await step("what the new host serves", async () => {
   check("the installed app starts and stays at the new address", manifest.id === "/" && manifest.start_url === "../" && manifest.scope === "../", manifest);
 });
 
+sql("update private.push_setup set enabled = false, public_key = null, site = default"); // as the next run of the flows expects it
 check("nothing was refused and no page had an error", !ann.log.length && !bob.log.length, [...ann.log, ...bob.log].join("\n"));
 await browser.close(); server.close(); github.close();
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, the move, ${Math.round((Date.now() - started) / 1000)} s)`);
