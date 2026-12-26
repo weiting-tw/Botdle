@@ -919,6 +919,8 @@ if (engine === "chromium") {
   const profile = mkdtempSync(join(tmpdir(), "botdle-profile-"));
   await part("notifications", { profile }, async (b) => {
     const { page, $, p, context } = b;
+    const ROOM = "22222222-2222-4222-8222-222222222222"; // sw.js opens only what looks like the id of a channel
+    p.tables.channels.push({ ...p.tables.channels[0], id: ROOM, name: "trip" });
     p.rpc.push_state = PUSH;
     await context.grantPermissions(["notifications"], { origin });
     await subscribes(context);
@@ -929,10 +931,10 @@ if (engine === "chromium") {
     cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => { registrationId = e.registrations.at(-1)?.registrationId ?? registrationId; });
     await cdp.send("ServiceWorker.enable"); await until(() => registrationId);
     const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.tag, n.body, n.data.url]));
-    const deliver = (data) => cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data }), reply = `botdle:reply:${CH}`, SECRET = "11111111-1111-4111-8111-111111111111";
-    const REPLY = JSON.stringify({ web_push: 8030, notification: { title: "Botdle", body: "@coder 在 #general 回覆了你", navigate: `${home}#c=${CH}`, lang: "zh-Hant", tag: reply } });
+    const deliver = (data) => cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data }), reply = `botdle:reply:${ROOM}`, SECRET = "11111111-1111-4111-8111-111111111111";
+    const REPLY = JSON.stringify({ web_push: 8030, notification: { title: "Botdle", body: "@coder 在 #trip 回覆了你", navigate: `${home}#c=${ROOM}`, lang: "zh-Hant", tag: reply } });
     for (const [what, data, want] of [
-      ["a reply", REPLY, [reply, "@coder 在 #general 回覆了你", `${home}#c=${CH}`]],
+      ["a reply", REPLY, [reply, "@coder 在 #trip 回覆了你", `${home}#c=${ROOM}`]],
       ["a 🔒 channel", JSON.stringify({ botdle: { v: 1, kind: "new", channel: SECRET, lang: "zh-Hant" } }), [`botdle:new:${SECRET}`, "有新訊息", `${home}#c=${SECRET}`]],
       ["what can't be read", "garbage", ["botdle:new", "有新訊息", home]],
     ]) { await deliver(data); check(`notifications: ${what} is shown`, await until(async () => (await shown()).some((n) => n.join() === want.join())), await shown()); }
@@ -940,7 +942,7 @@ if (engine === "chromium") {
     check("notifications: sw.js is at its fixed address", !!worker, context.serviceWorkers().map((w) => w.url()));
     await page.evaluate(() => { window.same = true; });
     await worker.evaluate(async (tag) => { const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
-    check("notifications: pressing it goes to the channel in the open page, out of the settings", await until(async () => !await $("#settings-sheet").isVisible()) && await page.evaluate(() => window.same) && !(await shown()).some(([tag]) => tag === reply), await shown());
+    check("notifications: pressing it goes to the channel in the open page, out of the settings", await until(async () => !await $("#settings-sheet").isVisible() && (await $("#channel-title").innerText()).includes("trip")) && await page.evaluate(() => window.same) && !(await shown()).some(([tag]) => tag === reply), await shown());
   });
   rmSync(profile, { recursive: true, force: true });
 }
