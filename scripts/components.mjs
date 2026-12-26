@@ -14,6 +14,8 @@ import { fileURLToPath } from "url";
 const VENDOR = "web/vendor", DATA = "scripts/components", PINS = "connector/requirements-e2e.txt";
 const UPDATE = "run node scripts/components.mjs update";
 const IF_THERE = ["keyring"]; // what botdle.py uses only when the person has installed it
+// Where someone read the files of a package of the functions, and its package.json is not the whole truth: [license, note].
+const READ = { "@supabase/storage-js@2.7.1": ["MIT AND Apache-2.0", "Its package.json says MIT, and the license file in the package is Apache-2.0."] };
 const no = (what, how) => { throw new Error(`${what}: ${how}`); };
 const read = (root, file) => fs.readFileSync(path.join(root, file), "utf8");
 const data = (root, file) => { try { return JSON.parse(read(root, `${DATA}/${file}`)); } catch (e) { return no(`${DATA}/${file}`, `can't be read (${e.message}); ${UPDATE}`); } };
@@ -166,11 +168,13 @@ function readFunctions(root, web) {
   for (const d of direct) take(d.name, d.version, d.from);
   const extra = packages.find((p) => !used.has(p));
   if (extra) no(`${id(extra)} in ${file}`, `nothing uses it any more; ${UPDATE}`);
+  const old = Object.keys(READ).find((x) => !packages.some((p) => id(p) === x));
+  if (old) no(old, "nothing uses it any more; take it out of READ in scripts/components.mjs");
   return packages.map((p) => {
-    const where = `${id(p)} in ${file}`, ranges = [...new Set(used.get(p))], same = web.find((c) => c.purl === `pkg:npm/${p.name.replace("@", "%40")}@${p.version}`), notes = same && same.license !== p.license ? [same.note] : [];
+    const where = `${id(p)} in ${file}`, ranges = [...new Set(used.get(p))], same = web.find((c) => c.purl === `pkg:npm/${p.name.replace("@", "%40")}@${p.version}`), [seen, why] = READ[id(p)] ?? [], notes = seen ? [why] : same && same.license !== p.license ? [same.note] : [];
     if (!p.code) notes.push("Only type declarations: nothing of it runs.");
     if (!ranges.includes(p.version)) notes.push(`Not pinned: it is asked for as ${ranges.join(" and ")}, and ${p.version} is what npm had for that on ${taken}. The version in use is the one npm had when the functions were deployed.`);
-    return { name: p.name, version: p.version, license: same?.license ?? license(root, p.license, where), url: p.url, purl: purl(p.url, p.name, p.version, where), hashes: [hash(p.integrity, where)], inside: null, ...(notes.length && { note: notes.join(" ") }), scope: p.code ? "required" : "optional", needs: Object.keys(p.needs).sort(compare) };
+    return { name: p.name, version: p.version, license: license(root, seen ?? same?.license ?? p.license, where), url: p.url, purl: purl(p.url, p.name, p.version, where), hashes: [hash(p.integrity, where)], inside: null, ...(notes.length && { note: notes.join(" ") }), scope: p.code ? "required" : "optional", needs: Object.keys(p.needs).sort(compare) };
   }).sort((a, b) => compare(id(a), id(b)));
 }
 

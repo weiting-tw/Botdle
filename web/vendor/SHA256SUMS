@@ -198,6 +198,6 @@ eb5104ca33552be007857a28351bc408f379ddd4bfacab1226b09c6d1e9fd7c4  pdfjs-dist-5.4
 67b8e2b162da472e98cb48d3d32e3e38fff481b9b32ff4818e78bb248af88ab2  pdfjs-dist-5.4.530/wasm/openjpeg.wasm
 07c3c3361827308741bc31c561b59e705ebb4d1e8efb84e4d24884e230dbb894  pdfjs-dist-5.4.530/wasm/openjpeg_nowasm_fallback.js
 6017eca5939cde1836e88e6d8cd27ae039246f206515ea4487bdfd0e3fb16e26  pdfjs-dist-5.4.530/wasm/qcms_bg.wasm
-334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936  supabase-js-2.49.4/LICENSE
-66f8ecc4cba012565545e1c667e7a95bc93263c6c6cc6f832bbf548ec42aa15a  supabase-js-2.49.4/LICENSES-bundled.txt
-fda9d67f80cce4074f78d6373bb136e84c34cb235b8a91c5e4284068da6ddc42  supabase-js-2.49.4/supabase.js
+334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936  supabase-js-2.121.0/LICENSE
+66bd28d6bc4f1ab4c6d3f16ccf254b19c7e7b6ff25c61aadcfe726b80532c3c5  supabase-js-2.121.0/LICENSES-bundled.txt
+4ec3b7e87b1e41c3b11e62ff3a5a066bb8f35cc18a9f06ea97e03ed58952b782  supabase-js-2.121.0/supabase.js
