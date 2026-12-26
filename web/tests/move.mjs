@@ -332,7 +332,7 @@ await step("a browser with keys", async () => {
   await old.$("#me-e2e button").click();
   await old.$("#e2e-body .e2e-fold").first().waitFor();
   await old.page.evaluate(() => document.getElementById("e2e-sheet").close());
-  await old.$("#signout").click();
+  await old.$("#devices .to-account").click(); await old.$("#signout").click();
   await old.$("dialog[open] button.primary, dialog[open] button.danger").last().click();
   await old.$("#login").waitFor();
   await old.page.goto(home);
@@ -353,7 +353,7 @@ await step("a browser with keys", async () => {
   await ann.page.reload();
   await inside(ann);
   await settings(ann);
-  const rows = ann.$("#devices ul").first().locator("li");
+  const rows = ann.$("#devices li:not([aria-current])");
   await rows.first().waitFor();
   check("the sign-in at the old address is in the list of devices at the new one", await rows.count() === 1, await ann.$("#devices").innerText());
   await ann.$("#devices-others").click();
