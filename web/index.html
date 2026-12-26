@@ -63,6 +63,13 @@
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
+    <!-- Only for ?signin=password -->
+    <form id="login-password" hidden>
+      <label class="field"><span data-i18n="login.email"></span><input id="password-email" type="email" required autocomplete="username" inputmode="email"></label>
+      <label class="field"><span data-i18n="login.password"></span><input id="password" type="password" required autocomplete="current-password" aria-describedby="password-msg"></label>
+      <p id="password-msg" class="error" role="alert"></p>
+      <button class="primary wide" id="password-go" data-i18n="login.password.go"></button>
+    </form>
     <!-- After the mail was sent -->
     <form id="login-code" hidden>
       <label class="field"><span data-i18n="login.code"></span><input id="login-digits" type="text" inputmode="numeric" required autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-code-msg"></label>
@@ -83,6 +90,7 @@
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select><span class="i i-fold" aria-hidden="true"></span></label>
+    <!-- policies -->
   </div>
 </section>
 
@@ -311,10 +319,22 @@
   </div>
 </dialog>
 
-<!-- 一個 bot 的狀態和管理 -->
+<!-- 一個 bot：狀態、設定、權限、連線 -->
 <dialog id="bot-sheet" class="sheet" aria-labelledby="bot-title">
-  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="bot-body" class="sheet-body"></div>
+  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button>
+    <div id="bot-tabs" class="tabs" role="tablist" data-i18n-label="bot.tabs">
+      <button id="bot-tab-state" type="button" role="tab" aria-selected="true" aria-controls="bot-page-state" data-i18n="bot.tab.state"></button>
+      <button id="bot-tab-set" type="button" role="tab" aria-selected="false" aria-controls="bot-page-set" tabindex="-1" data-i18n="bot.tab.set"></button>
+      <button id="bot-tab-rights" type="button" role="tab" aria-selected="false" aria-controls="bot-page-rights" tabindex="-1"><span data-i18n="bot.tab.rights"></span><span id="bot-rights-dot" hidden> <span class="sr" data-i18n="bot.tab.rights.off"></span></span></button>
+      <button id="bot-tab-link" type="button" role="tab" aria-selected="false" aria-controls="bot-page-link" tabindex="-1" data-i18n="bot.connection"></button>
+    </div>
+  </div>
+  <div id="bot-body" class="sheet-body">
+    <div id="bot-page-state" role="tabpanel" aria-labelledby="bot-tab-state"></div>
+    <div id="bot-page-set" role="tabpanel" aria-labelledby="bot-tab-set" hidden></div>
+    <div id="bot-page-rights" role="tabpanel" aria-labelledby="bot-tab-rights" hidden></div>
+    <div id="bot-page-link" role="tabpanel" aria-labelledby="bot-tab-link" hidden></div>
+  </div>
 </dialog>
 
 <!-- 換 bot 的圖示：選圖、裁切，或換回內建的 -->
@@ -347,7 +367,7 @@
   <div id="set-main">
     <div class="sheet-head"><button id="set-back" type="button" class="icon-btn" data-i18n-label="set.back" data-i18n-title="set.back"><span class="i i-back"></span></button><h2 id="set-heading" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
     <div id="set-body" class="sheet-body">
-      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登出 -->
+      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登入中的裝置：這台先，其餘和 AI 助理由 devices.js 畫 -->
       <section id="set-me" hidden>
         <form id="me-form" class="set-row">
           <label for="me-input"><span data-i18n="me.label"></span><small data-i18n="me.help"></small></label>
@@ -355,7 +375,9 @@
           <p id="me-msg" class="error" role="alert"></p>
         </form>
         <div id="me-account" class="set-row"><span data-i18n="me.mail"></span><span id="me-mail" class="set-value"></span></div>
-        <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
+        <h3 data-i18n="devices.title"></h3>
+        <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="me-this" hidden></small><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
+        <div id="devices"></div>
       </section>
       <!-- 只影響這台裝置：深淺和主色（theme.js）、語言、音效（sound.js）、安裝（phone.js） -->
       <section id="set-look" hidden>
@@ -409,15 +431,10 @@
       <section id="set-help" hidden>
         <div class="set-row"><span id="guide-label" data-i18n="guide.open"></span><button type="button" id="guide-open" aria-describedby="guide-label" data-i18n="set.show"></button></div>
         <div class="set-row"><span id="about-label" data-i18n="login.about"></span><a class="btn" href="about/" target="_blank" rel="noopener" aria-describedby="about-label" data-i18n="set.show"></a></div>
+        <!-- policies -->
       </section>
     </div>
   </div>
-</dialog>
-
-<!-- 在對話裡點一個 bot：它在這個頻道負責什麼 -->
-<dialog id="bot-card" class="sheet" aria-labelledby="bot-card-title">
-  <div class="sheet-head"><h2 id="bot-card-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="bot-card-body" class="sheet-body"></div>
 </dialog>
 
 <!-- 頻道設定 -->

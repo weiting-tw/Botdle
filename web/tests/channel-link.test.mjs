@@ -241,6 +241,26 @@ for (const [how, go] of [["signing out", (T) => T.$("signout").click()], ["the s
   check(`${how}: the next person finds their own page, without a word about it`, await T.at("at bens") && !T.says() && T.hash() === to(HOME), T.info());
 }
 
+for (const [who, session, text, at] of [["the next person", BEN, "at bens", HOME], ["the same one", ANN, "in plans", PLANS]]) {
+  const B = world(); B.workspace_members.push({ workspace_id: "wa", user_id: "u-ben", role: "member", display_name: null }); // Ben may read it, too
+  const T = tab(B, { at: to(PLANS), stored: { "botdle.user": "u-ann" }, local: { "botdle.workspace.u-ben": "wb" } }); await until(() => !T.$("login").hidden); await wait();
+  T.auth("SIGNED_IN", session);
+  check(`the sign-in had ended before the page was loaded again: ${who} finds ${text}`, await T.at(text) && !T.says() && T.hash() === to(at) && T.kept() === null, T.info());
+}
+{
+  const T = tab(world(), { session: ANN }); await T.at("in general");
+  T.w.localStorage.setItem("botdle.link", JSON.stringify({ id: PLANS, until: Date.now() + 60000 }));
+  T.$("signout").click(); await until(() => T.pages === 2); await wait();
+  check("signing out: a link that was waiting is gone, too", T.kept() === null, T.info());
+}
+{
+  const T = tab(world(), { at: to(PLANS) }); await wait();
+  const real = Date.now; T.w.localStorage.removeItem("botdle.link");
+  Date.now = () => real() + 3700000;
+  T.auth("SIGNED_IN", ANN); const usual = await T.at("in general"); Date.now = real;
+  check("the page itself keeps a link for an hour as well", usual && T.hash() === to(GENERAL), T.info());
+}
+
 // ---- with an invite ----
 for (const yes of [true, false]) {
   const B = world(), T = tab(B, { at: to(PLANS) }); await wait();

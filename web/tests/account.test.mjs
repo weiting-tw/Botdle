@@ -95,8 +95,8 @@ $("me").click(); // as in Safari, a press does not focus the button by itself
 check("pressing the row opens the window", $("settings-sheet").open && $("settings-title").textContent === "設定" && $("set-heading").textContent === "帳號" && !$("set-me").hidden, $("set-heading").textContent);
 check("the row has the focus before the window is opened, so that it is given back", focused.join() === "settings-sheet,me", JSON.stringify(focused));
 const zones = [...$("set-me").children].map((n) => `${n.localName}#${n.id}`).join();
-check("in this order: your name, your address, sign out", zones === "form#me-form,div#me-account,div#me-out", zones);
-check("the last row holds sign out, and says that it is for this device only", $("me-out").contains($("signout")) && $("signout").getAttribute("aria-describedby") === "signout-help" && $("me-out").textContent === "這台裝置其他裝置會維持登入。登出", $("me-out").textContent);
+check("in this order: your name, your address, where you are signed in, this device first", zones === "form#me-form,div#me-account,h3#,div#me-out,div#devices", zones);
+check("the row of this device holds sign out, and says that it is for this device only", $("me-out").contains($("signout")) && $("signout").getAttribute("aria-describedby") === "signout-help" && $("me-out").textContent === "這台裝置其他裝置會維持登入。登出", $("me-out").textContent);
 const help = () => $("me-form").querySelector("small")?.textContent;
 check("under your name, who sees it", help() === "這個工作區的人和 bot 會看到，舊訊息也會更新。留空就顯示「成員」。", help());
 check("only the name is in the form", [...$("me-form").querySelectorAll("input, select, textarea")].map((n) => n.id).join() === "me-input" && [...$("me-form").querySelectorAll("button")].map((n) => n.id).join() === "me-save" && $("me-input").value === "weiting", $("me-form").innerHTML);

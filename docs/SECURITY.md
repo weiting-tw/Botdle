@@ -79,6 +79,7 @@
 | B10 | 邀請連結會過期、有次數、能收回，同時搶也不會超過次數；建立的人不能再邀請時，他的連結也失效；離開過的人要用離開後才建立的連結 | `workspace_invite_status`、`hub_workspace_invite_accept`（同 B9） | `T/workspace_invites.sql`「creator demoted: listed as revoked」「with a newer link they return」；`T/workspace_invite_race.py`「of eight at once exactly one joins」 |
 | B11 | 網頁讀到邀請連結就把 token 從網址列拿掉，之後只放在 POST 的內容裡；暫存在這台裝置最多 1 小時，加入、拒絕或失效時刪除；本人按下加入之前不會加入 | `takeInvite`、`keptInvite`、`answerInvite`（`web/app.js`） | `W/workspaces.test.mjs`「the token is out of the address at once」「asked before a workspace is made or anything is joined」「and the token is kept nowhere」 |
 | B12 | 登入信的按鈕只打開頁面，本人按下登入才會用掉；網頁一讀到就把 token 從網址列拿掉，也不存下來；已經登入的人不會因此換成別人。寄到哪個 email 只在這台裝置記最多 1 小時，登入或換 email 就刪 | `takeMailLink`、`setMailed`（`web/app.js`） | `W/phone.test.mjs`「one more press, and the token is out of the address」；`W/signout.test.mjs`「they stay, are told, and the link is not used」「the address the mail went to is no longer kept」 |
+| B13 | 只看得到、只能登出自己的登入。別人的、不存在的、已經結束的編號，答案都一樣。AI 助理的 token 和已經登出的裝置都不能用這些功能。畫面拿不到 IP | `my_sign_ins`、`sign_out_device`、`sign_out_other_devices`、`signed_in_now`（`M/20261226130000_devices.sql`） | `T/devices.sql`「someone else's: nothing」「who was signed out can't sign out the others」；`T/http_devices.py`「at once: the phone gets no new token」 |
 
 ### 人的決定、bot 的上限
 
@@ -111,7 +112,7 @@
 | E9 | webhook 只送公開的 https 位址，每次重查，不跟轉址；撤銷後不再送 | `F/mcp/webhook.ts`；`hub_mcp_webhook_claim`（從 `M/20261222063419_mcp_events_webhook.sql` 起） | `F/mcp/webhook_test.ts`「only public addresses pass」「DNS rebinding」；`T/http_mcp_events.py`「not sent after the revoke」 |
 | E10 | 伺服器端加密啟用後，新訊息的內文不存明文；金鑰不見時拒收，不改存明文 | `M/20261223180000_message_encryption.sql` | `T/message_encryption.sql`「message not encrypted」「plain text stored when the key is lost」 |
 | E11 | 程式裡有發佈公鑰時，自動更新和 `botdle update` 只能換成發佈金鑰簽過、而且比較新的版本，驗不過就不動。安裝指令從 `main` 拿，見第 2 節和 [auto-update.md](auto-update.md) | `_signed_program`、`AutoUpdate`、`update_signed`（`connector/botdle.py`） | `C/test_auto_update.py`「def signed_by_another_key」「def changed_content」「def older_release」「the file stays and nothing is tried」「def update_command_that_installs_nothing」 |
-| E12 | 登出或換人後，上一個人的草稿、檔案、連線碼和開著的頻道網址不留給下一個人，也不能用下一個人的名義送出 | `web/app.js` | `W/signout.test.mjs`「the next person finds their own page and nothing else」「not sent as the next person, not put back in their box」；`W/channel-link.test.mjs`「the channel is out of the address, and nothing is kept」 |
+| E12 | 登出或換人後，上一個人的草稿、檔案、連線碼和開著的頻道網址不留給下一個人，也不能用下一個人的名義送出。瀏覽器自己的上一頁紀錄清不掉，裡面還會有頻道編號；讀不到的頻道一樣打不開 | `web/app.js` | `W/signout.test.mjs`「the next person finds their own page and nothing else」「not sent as the next person, not put back in their box」；`W/channel-link.test.mjs`「the channel is out of the address, and nothing is kept」 |
 | E13 | log 和錯誤訊息不能有 token、連線碼或解密後的內容，附在錯誤裡的原始錯誤（`cause`）也算 | `web/e2e/e2e.js`、`connector/botdle_e2e.py`；`drop_error_text`（`M/20261223180000_message_encryption.sql`） | `tests/e2e/test_e2e.py`「def test_refusals_show_no_secret」；`T/routine_wake.sql`「the token must not be in the call log」；`T/message_encryption.sql`「failure text kept」（只測這幾處） |
 | E14 | 🔒 頻道不收明文、檔案、任務、說明和表情；伺服器只把信封原樣存下來 | `messages_e2e`、`not_in_e2e`、`e2e_log_detail`（`M/20261225200000_e2e_channels.sql`） | `T/e2e_channels.sql`「no plain text」「no brief, session or file」「of a failure only the code is kept」 |
 | E15 | 🔒 頻道的訊息只交給安裝在自己電腦、鑰匙在最新名單裡的連線程式；MCP、webhook、內建和舊版的都不行。進過 🔒 頻道的 bot 不能再進一般頻道 | `e2e_computers`、`hub_e2e_key`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「an older connector is not woken」「not MCP」「its bot joins no normal channel」 |
@@ -134,7 +135,8 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 | 舊訊息不搬進端對端頻道，伺服器看過的就是看過了 | 同上，第 3 點 |
 | bot 請人核准時，核准的人要自己看清楚是誰、要做什麼。系統不代替人判斷該不該核准 | 擁有者 2026-12-25 決定，記在這裡 |
 | 成員被移出後，先前拿到的附件網址最多還能開 1 小時 | 同上 |
-| 登出只登出這一台裝置，其他裝置不受影響 | [push-notifications.md](push-notifications.md#要-weiting-決定的事)第 4 題 |
+| 按「登出」只登出這一台裝置，其他裝置不受影響。要登出別台，到「設定」逐一登出，或登出其他所有裝置；AI 助理和 bot 不受影響 | [push-notifications.md](push-notifications.md#要-weiting-決定的事)第 4、5 題 |
+| 從別台登出的裝置馬上拿不到新的 token，也不能再用 `api`；手上的 token 到期前（最多 1 小時）仍可能讀得到資料 | [push-notifications.md](push-notifications.md#登出時怎麼清掉)；`T/http_devices.py`「until its token expires the phone can still read」 |
 
 ## 5. 要不要擋合併
 

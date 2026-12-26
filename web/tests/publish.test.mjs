@@ -12,6 +12,8 @@ const results = [];
 const check = (name, ok, extra) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${extra ?? ""}`}`); };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-publish-"));
 delete process.env.PUBLISH_NEWS; // only the checks that are about it set it
+fs.writeFileSync(path.join(tmp, "values.json"), '{ "values": { "x": { "value": null } }, "checks": {} }'); // without the policy pages, also once they are online: policies.test.mjs
+process.env.PUBLISH_POLICY_VALUES = path.join(tmp, "values.json");
 
 // Every file under a folder, without tests/ and dot files.
 const files = (dir) => fs.readdirSync(dir, { recursive: true })
