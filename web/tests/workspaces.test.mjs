@@ -94,6 +94,7 @@ function tab(B, { session = null, hash = "", local = {}, rpc = {} } = {}) {
       rpc: async (fn, args) => { T.rpcs.push([fn, args]); return T.rpc[fn] ? T.rpc[fn](args) : fn === "my_workspaces" ? { data: mine(), error: null } : usualRpc(fn); },
       auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signInWithOtp: async () => ({ error: T.otp ?? null }), ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) } });
     const fetch = async (address, { body } = {}) => {
+      if (T.seen && String(address).endsWith("/rpc/workspace_seen")) await T.seen();
       const p = String(address).replace(/^\/api/, ""), b = body ? JSON.parse(body) : {}, me = T.session?.user.id;
       T.calls.push([p, b]);
       const usual = {
@@ -463,6 +464,17 @@ const slow = () => { let open; const held = new Promise((ok) => { open = ok; });
   check("opened: the last answer is there at once, while the hub is asked again", M.keys() === "wb,wa,settings,add" && !/New messages/.test(M.text()) && reads(T) === 2, M.keys());
   kept.focus(); gate.open(); await until(() => /New messages/.test(M.text()));
   check("... then the news shows, and the focus stays on its line", /New messages/.test(M.row("wa").textContent) && T.d.activeElement === M.row("wa"), M.text());
+}
+{
+  // What the page says as it goes can be cut off by its going: so it waits, but not for a hub that doesn't answer.
+  const B = world({ benIn: {} }), T = tab(B, { session: BEN }), M = menu(T); await T.at("from my place"); await until(() => reads(T));
+  const gate = slow(), said = []; let done = false;
+  T.seen = async () => { said.push(T.pages); await gate.held; done = true; };
+  M.open(); M.row("wa").click(); await until(() => said.length); await wait(100);
+  check("gone to another one: the hub is told first that this one was looked at", said[0] === 1 && T.pages === 1 && !done, `${said} ${T.pages}`);
+  gate.open(); check("... and with its answer the other one opens", await T.at("from the lab") && T.pages === 2, T.pages);
+  T.seen = () => new Promise(() => {}); await until(() => reads(T)); M.open(); const from = Date.now(); M.row("wb").click();
+  check("no answer: it opens all the same, after a second", await T.at("from my place") && T.pages === 3 && Date.now() - from >= 900, `${T.pages} ${Date.now() - from}`);
 }
 const missing = async () => ({ data: null, error: { message: "Could not find the function public.my_workspaces without parameters in the schema cache" } });
 {
