@@ -472,7 +472,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description:
       "Takes a task that nobody has, until `claimed_until`; people see which bot has it. Of several bots only the first gets it, and the others are told who has it. " +
-      "Claiming gives no new permission: what needed an approval before still does. Each report_task with progress gives more time; a task without any goes back to the list. " +
+      "Claiming gives no new permission: what needed an approval before still does. Each report_task with progress gives more time; a task without any goes back to the list, and until another bot takes it, a reply to the message that gave it still hands it in. " +
       "From here on a reply counts as progress, and finish_task hands the task in.",
     inputSchema: {
       type: "object",
@@ -578,7 +578,8 @@ const NEXT = "report_task says how it stands; finish_task hands it in. A reply n
 // What a bot can do about an error of the hub, by the words it has.
 const TASK_HELP: [RegExp, string][] = [
   [/\btask_taken:/, "list_tasks has the tasks that nobody has"],
-  [/\btask_not_yours:/, "nobody claimed it for this bot, its time ran out, or a person gave it to another bot; claim_task takes one that nobody has"],
+  [/\btask_not_yours:/, "if its time ran out and nobody has it since, a reply to its message still hands it in, or claim_task takes it again; else another bot has it, or it was never claimed"],
+  [/\bnot_in_channel:/, "this bot may only read there; people of the workspace can change that"],
   [/\btask_state: this task is done/, "a person ended it; reply can still answer its message from get_new_messages"],
   [/\btask not found/, "it was deleted, or is in no channel of this bot; list_tasks has the ones there are"],
   [/\b(budget_exceeded|plan_limit):/, "progress without `text` is still recorded"],
@@ -672,7 +673,7 @@ async function endTaskMessage(token: string, t: any, text: string): Promise<Post
     }
   }
   if (rows.some((d) => d.state === "replied" && d.reply_message_id)) return { posted: false, already_replied: true };
-  // A person who ends a task ends its message too, if this bot had not begun.
+  // A person who ends a task ends its message too, if this bot had not received it.
   if (rows.some((d) => d.state === "replied")) return { posted: false, not_posted: "the message that gave the task has ended without a reply, so nothing was posted" };
   return { posted: false };
 }

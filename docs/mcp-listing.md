@@ -211,7 +211,7 @@
 | `attach_file` | Upload a file | 否 | 否 | 否 | 每次都用新的路徑，不會蓋掉舊檔。附在訊息上之前頻道裡看不到；一直沒送出的，放超過 24 小時會由 `hub_attachment_orphans` 的排程清掉 |
 | `get_attachment` | Get an attachment | 是 | 否 | 是 | `hub_bot_attachment` 只有查詢，另外簽一個 1 小時的下載連結，不存任何東西 |
 | `list_tasks` | List tasks | 是 | 否 | 是 | `hub_task_list` 只有查詢 |
-| `claim_task` | Claim a task | 否 | 否 | 是 | `hub_task_claim` 只改「誰在做」，不發訊息，也不給權限。到期沒有進度會自己放回清單，人也能改交給別的 bot。自己已經在做的再認領一次，狀態不變 |
+| `claim_task` | Claim a task | 否 | 否 | 是 | `hub_task_claim` 只改「誰在做」，不發訊息，也不給權限。到期沒有進度會自己放回清單，還沒有別的 bot 接手時，原本的 bot 晚回覆仍算交件。人也能改交給別的 bot。自己已經在做的再認領一次，狀態不變 |
 | `report_task` | Report on a task | 否 | **是** | 否 | `hub_task_report` 把字寫進任務的紀錄，頻道裡的人看得到，沒有工具能刪掉。同樣的原因再回報一次卡住，會多一筆 |
 | `finish_task` | Hand in a task | 否 | **是** | 是 | 交件後 bot 收不回來，只有人能完成或退回。給任務的那則訊息還沒回過時，文字會當成回覆發到頻道。和 `reply` 用同一個鍵 `reply:<event_id>`，第二次不會再發，也不會再記一筆。人退回後，新訊息還沒讀就重試會被擋下，不會蓋掉退回 |
 | `list_skills` | List skills | 是 | 否 | 是 | 回傳程式裡固定的文字 |

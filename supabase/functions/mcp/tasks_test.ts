@@ -78,6 +78,15 @@ Deno.test("claim_task: the later bot is told who has it, and where others are", 
   equal([r.state, r.claimed_until, /finish_task/.test(r.next)], ["doing", "2026-12-27T00:00:00Z", true]);
 });
 
+Deno.test("a bot whose time ran out, or that may only read, is told what is left to it", async () => {
+  hub = { hub_task_list: () => [task({ state: "open", agent_id: null, claimed_until: null })], hub_task_report: () => refuse("42501", "task_not_yours: this bot does not have this task") };
+  let { error } = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([/task_not_yours/.test(error), /a reply to its message still hands it in/.test(error), /claim_task takes it/.test(error)], [true, true, true], error);
+  hub = { ...LIST, hub_task_claim: () => refuse("55000", "not_in_channel: the bot may not post in this channel") };
+  ({ error } = await tool("claim_task", { task_id: ID }));
+  equal([/not_in_channel/.test(error), /only read/.test(error)], [true, true], error);
+});
+
 Deno.test("what is plainly wrong never reaches the hub, and the error says what is right", async () => {
   hub = {};
   for (const [name, args, says] of [

@@ -230,6 +230,41 @@ def main():
     r = tool(one, "reply", event_id=ev, text="ready")
     check("... and it does", r.get("posted") is True and delivery(late_one["message_id"], one_id) == "replied" and state(late_one["task_id"])[0] == "done", r)
 
+    # Its time ran out: nobody has it, and what the bot brings late still counts, until another bot has it.
+    def run_out(t):
+        sql(f"update public.tasks set claimed_until = now() - interval '1 minute' where id = '{t['task_id']}'; select public.hub_task_sweep()")
+        assert state(t["task_id"]) == ("open", None), state(t["task_id"])
+
+    for name, after in (("a late reply", lambda: None), ("a late reply, with another bot at it", lambda: tool(two, "claim_task", task_id=t["task_id"]))):
+        t = add(name, agent_id=one_id)
+        ev = tool(one, "get_new_messages")["messages"][0]["event_id"]
+        tool(one, "report_task", task_id=t["task_id"], state="progress", text="at it")
+        run_out(t)
+        after()
+        r = tool(one, "finish_task", task_id=t["task_id"], text="ready")
+        check(f"{name}: finish_task says that the bot does not have it, and what still works", "task_not_yours" in r.get("error", "") and "a reply to its message" in r["error"], r)
+        r = tool(one, "reply", event_id=ev, text="ready")
+        want = ("review", "reply") if name == "a late reply" else ("doing", None)
+        check(f"{name}: posted, and the task is {want[0]}", r.get("posted") is True and state(t["task_id"]) == want, (r, state(t["task_id"])))
+    tool(two, "finish_task", task_id=t["task_id"], text="mine")
+    t = add("claimed again", agent_id=one_id)
+    tool(one, "get_new_messages")
+    run_out(t)
+    tool(one, "claim_task", task_id=t["task_id"])
+    r = tool(one, "finish_task", task_id=t["task_id"], text="ready")
+    check("claimed again after its time: handed in, as the reply to its message", r.get("posted") is True and state(t["task_id"]) == ("review", "result"), r)
+
+    # May only read here: no claim and no report, with words or without.
+    handed_in, free = t["task_id"], add("for one that may write")["task_id"]
+    may = f"update public.channel_members set permission = '%s' where channel_id = '{gen}' and agent_id = '{one_id}'"
+    was = sql(f"select permission from public.channel_members where channel_id = '{gen}' and agent_id = '{one_id}'")
+    sql(may % "read")
+    check("a bot that may only read sees why it can't claim", tasks(one)[free].get("claim_blocked") == "not_in_channel", tasks(one)[free])
+    r = [tool(one, "claim_task", task_id=free), tool(one, "finish_task", task_id=handed_in, text="more"), tool(one, "report_task", task_id=handed_in, state="progress")]
+    check("... and is refused, and told why", all("not_in_channel" in x.get("error", "") and "only read" in x["error"] for x in r) and state(free)[0] == "open", r)
+    sql(may % was)
+    check("may write again: claims it", tool(one, "claim_task", task_id=free).get("state") == "doing")
+
     # At the same moment as a person changes it. Whoever is first: one reply at most, and what comes new is not answered unread.
     wrong = []
     for i in range(8):

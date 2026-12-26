@@ -927,7 +927,9 @@ back. That also keeps a repeated call from undoing "sent back". A message that t
 out, failed, or waits at another computer of the same bot holds nothing up.
 
 `reply` is as it was: it hands in a task as "answered", unless the bot used
-`claim_task` or `report_task` on it. From then on a reply is progress.
+`claim_task` or `report_task` on it. From then on a reply is progress. When the bot's time
+is over, `finish_task` answers `task_not_yours`; a reply to the message still hands the
+task in while nobody else has it, and `claim_task` takes it again.
 
 ### Skills
 
