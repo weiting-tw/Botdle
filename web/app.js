@@ -24,6 +24,8 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetc
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
   if (r.ok && /[#&]access_token=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  // The database refuses a sign-in that was ended from somewhere else (public.check_sign_in()).
+  if (r.status === 401 && String(args[0]).includes("/rest/v1/") && /^signed_out/.test((await r.clone().json().catch(() => null))?.message)) await stillSignedIn();
   // Signed out, the page is on its way to being loaded again. What it still reads is
   // for nobody: it never arrives, so nothing goes on to draw with it.
   if (!S.session && String(args[0]).includes("/rest/v1/")) return new Promise(() => {});
@@ -276,6 +278,7 @@ async function hub(path, body = {}) {
   const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
   const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { await stillSignedIn(); if (!S.session) return new Promise(() => {}); } // as for what the page reads, at the top
   if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status });
   return data;
 }
@@ -1577,7 +1580,7 @@ let devices = null;
 async function readDevices() {
   try {
     devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
-      lifetime: () => S.session?.expires_in ?? 3600, locks: () => !!S.mayLock });
+      lifetime: () => S.session?.expires_in ?? 3600, renewKeys: () => S.secret?.hasKeys ? () => S.secret.renew() : null });
   } catch (err) { $("devices").replaceChildren(el("p", { class: "error" }, t("devices.failed", { why: friendly(err) }))); return; }
   await devices.load();
 }
@@ -5857,13 +5860,16 @@ function resume() {
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox], [type=radio]), textarea")) n.value = ""; }
 // ---- signed out from somewhere else ----
-// The database takes the token of a sign-in that was ended until it runs out, up to an hour later. So the page asks
-// whether its own is still there, at most every `gap` ms. When it isn't, supabase-js drops it and says SIGNED_OUT;
-// no network, a server error or a token that just ran out change nothing.
+// The database refuses the next request of a sign-in that was ended, and then the page asks Auth whether its own is
+// still there; and by itself at most every `gap` ms, for when the database doesn't look (private.sign_in_check).
+// When it is gone, supabase-js drops it and says SIGNED_OUT; no network, a server error or a token that just ran out
+// change nothing. Several who ask at once share one question.
 async function stillSignedIn(gap = 0) {
   if (!S.session || Date.now() - (stillSignedIn.at ?? 0) < gap) return;
   stillSignedIn.at = Date.now();
-  try { await sb.auth.getUser(S.session.access_token); } catch { /* asked again later */ } // given the token, it doesn't hold up other requests
+  // Given the token, getUser() waits for no lock: it can be asked from inside another request. Nobody waits longer than 20 s for it.
+  const ask = async () => { try { await Promise.race([sb.auth.getUser(S.session.access_token), new Promise((ok) => setTimeout(ok, 20000))]); } catch { /* asked again later */ } };
+  await (stillSignedIn.now ??= ask().finally(() => { stillSignedIn.now = null; }));
 }
 // Why the sign-in page is there, unless they pressed "sign out" in this browser: LEFT is when they did, for its
 // other tabs too, and WAS_OUT goes along when the page is loaded again.
