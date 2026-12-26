@@ -37,7 +37,7 @@ class Secret {
     this.heading = el("h2", { id: "e2e-title" });
     this.sheet = el("dialog", { id: "e2e-sheet", class: "sheet", "aria-labelledby": "e2e-title" },
       el("div", { class: "sheet-head" }, this.heading,
-        el("button", { type: "button", class: "icon-btn sheet-close", "data-i18n-label": "close", "aria-label": t("close"), onclick: () => this.closeSheet("e2e-sheet") }, el("span", { class: "i i-x" }))),
+        el("button", { type: "button", class: "icon-btn sheet-close", "data-i18n-label": "close", "aria-label": t("close"), onclick: () => this.shut() }, el("span", { class: "i i-x" }))),
       this.body);
     // Closed half way: the code on it is gone, and so are the keys made for it. Keys that are being
     // saved right now still come, so whoever waits for them is told then.
@@ -66,6 +66,9 @@ class Secret {
   }
   // `then`: where to go once the keys are here, for a window that opened this one over itself.
   open(then = null) { this.then = then; this.openSheet("e2e-sheet"); this.show(this.vault.state); }
+
+  // The browser tells of the closing only later, and a code must not stay on the page until then.
+  shut() { this.body.replaceChildren(); this.closeSheet("e2e-sheet"); }
 
   // ---- the pages of the window ----
   show(page, ...more) {
@@ -107,7 +110,7 @@ class Secret {
   // `then` hears whether the person was still here, or had gone back while the keys were being saved.
   done(said) {
     const then = this.vault.state === "ready" ? this.then : null, here = this.sheet.open;
-    if (then) { this.then = null; this.body.replaceChildren(); this.closeSheet("e2e-sheet"); }
+    if (then) { this.then = null; this.shut(); }
     this.drawRow(); this.changed(); this.toast(said);
     if (then) then(here); else this.show(this.vault.state);
   }
@@ -153,7 +156,7 @@ class Secret {
       this.start_(t("e2e.renew.yes"))];
   }
   back(to = this.vault.state) { return this.backBtn(() => this.show(to)); }
-  leaveBack() { return this.then && this.backBtn(() => this.closeSheet("e2e-sheet")); } // to the window underneath, if one waits
+  leaveBack() { return this.then && this.backBtn(() => this.shut()); } // to the window underneath, if one waits
   backBtn(onclick) { return this.el("button", { type: "button", class: "link-btn", onclick }, t("e2e.back")); }
 
   // ---- signing out ----

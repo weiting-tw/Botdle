@@ -1443,9 +1443,14 @@ await part("🔒 keys, back half way", LOCK, async (b) => {
     if (how === "Esc") check(`${what}: while the code is shown it is on the page, and nowhere else`, String(await traces(b, codes[0])) === "page", await traces(b, codes[0]));
     if (how === "the button") await fits(b, "the code, from a new channel", "#e2e-sheet", "button");
     await leave();
-    check(kept(`${how}, with the code on the page,`, true), await halfWay(b, "secret-trip") && !(await traces(b, codes.at(-1))).length, [await backTo(b), await traces(b, codes.at(-1))]);
+    check(kept(`${how}, with the code on the page,`, true), await halfWay(b, "secret-trip") && await until(async () => !(await traces(b, codes.at(-1))).length, 5000), [await backTo(b), await traces(b, codes.at(-1))]);
   }
-  check(`${what}: each time it was another code, and nothing was sent`, new Set(codes).size === 3 && !p.tables.e2e_identities.length);
+  for (const [how, press] of [["the x", ".sheet-close"], ["the button", "#e2e-body > .link-btn"]]) {
+    await toCode(); // the browser tells of the closing only later: the code must not wait for that
+    check(`${what}: ${how} takes the code off the page at once`, await $("#e2e-sheet").evaluate((n, press) => { n.querySelector(press).click(); return !n.open && !document.getElementById("e2e-body").childElementCount; }, press));
+    await halfWay(b, "secret-trip");
+  }
+  check(`${what}: each time it was another code, and nothing was sent`, new Set(codes).size === 5 && !p.tables.e2e_identities.length);
   await $("#new-kind-keys").click(); await makeKeys(b);
   check(`${what}: done after all, 🔒 is chosen`, await chosen(b, "secret-trip"), await backTo(b));
 });
