@@ -58,9 +58,9 @@ function builder(t) {
   q.update = (row) => { updates.push([t, row]); q.then = (res, rej) => Promise.resolve({ data: [{ id: CH, ...row }], error: null }).then(res, rej); return q; };
   return q;
 }
-let authCb;
+let authCb, client;
 globalThis.__mock = {
-  createClient: () => ({
+  createClient: () => (client = {
     from: builder,
     auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => authCb("SIGNED_OUT", null), signInWithOtp: async () => ({}) },
     channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
@@ -92,7 +92,7 @@ globalThis.fetch = async (url, opts) => {
 let src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";');
-src = src.replace("setInterval(", "(() => {})(");
+src = src.replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
 // The words come from the real language files, in Chinese whatever this computer speaks.
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
@@ -130,7 +130,9 @@ check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySel
 check("agent reply attributed", t[1].startsWith("Echo Bot @echo"), t[1]);
 check("message from a deleted bot says so", t[4].includes("Old Bot（已刪除的 bot）") && !t[4].includes("deleted-0123"), t[4]);
 check("deleted bot is not in the Bots list", !d.getElementById("bots").textContent.includes("Old Bot"));
-check("mention chip for channel bot", d.getElementById("mention-chips").textContent.includes("@echo"));
+const writing = d.getElementById("body"); writing.focus(); writing.value = "@"; writing.dispatchEvent(new w.Event("input", { bubbles: true }));
+check("typing @ offers the channel's bot", d.getElementById("mention-list").textContent.includes("@echo"));
+writing.value = ""; writing.dispatchEvent(new w.Event("input", { bubbles: true }));
 check("pair code from URL looked up", hubCalls.some(([u, b]) => u.endsWith("/owner/pair/lookup") && b.user_code === "BCDF-GHJK"));
 check("pair review shown with handle", !d.getElementById("pair-review").hidden && d.getElementById("pair-handle").value === "echo-bot", d.getElementById("pair-handle").value);
 d.getElementById("pair-approve").click();
@@ -303,8 +305,88 @@ tables.connectors.find((c) => c.id === C1).last_poll_at = new Date(Date.now() + 
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("joined bot shows connected once its connector checks in", d.getElementById("connect-status").textContent.includes("✓ @echo 已連上"), d.getElementById("connect-status").textContent);
+check("a bot that isn't on MCP gets nothing about a schedule", d.getElementById("connect-schedule")?.hidden === true && !d.getElementById("connect-status").textContent.includes("MCP"));
 d.getElementById("add-sheet").dispatchEvent(new w.Event("close"));
 check("closing once it is connected starts over next time", d.getElementById("connect-result").hidden && !d.getElementById("add-pick").hidden);
+
+// --- a bot on MCP is not woken by a mention: what to paste to it, so that it looks on a schedule
+{
+  const $ = (id) => d.getElementById(id), text = (id) => $(id)?.textContent ?? "(not there)", tick = (ms = 30) => new Promise((r) => setTimeout(r, ms)), realNow = Date.now, clipboard = globalThis.navigator.clipboard;
+  const ZH = "請設一個排程，每小時用 Botdle 的 get_new_messages 看一次有沒有找你的訊息，有就用 reply 回覆，沒有就安靜結束。";
+  const EN = "Please set up a schedule: every hour, use get_new_messages of Botdle to check for messages to you. If there are any, answer with reply. If not, finish quietly.";
+  const says = (code) => { const s = d.querySelector("#account-menu [data-lang]"); s.value = code; s.dispatchEvent(new w.Event("change")); };
+  let copied = null, later = 0;
+  globalThis.navigator.clipboard = { writeText: async (x) => { copied = x; } };
+  Date.now = () => realNow() + later;
+  $("add-back").click();
+  check("the MCP way: the sentence for the agent, without a handle", text("mcp-schedule-text") === ZH, text("mcp-schedule-text"));
+  $("mcp-schedule-copy")?.click(); await tick();
+  check("the MCP way: its button copies exactly that", copied === ZH && text("mcp-schedule-copy").startsWith("已複製"), copied);
+  says("en");
+  check("the MCP way: in English when the page is", text("mcp-schedule-text") === EN, text("mcp-schedule-text"));
+  says("zh-Hant");
+
+  // The roster is answered when the test says so.
+  const asked = [];
+  client.rpc = (name, args) => name === "channel_roster" ? new Promise((ok) => { asked.push({ args, ok: (kind, id) => ok({ data: [{ agent_id: A, connection: { kind: "mcp_webhook" } }, { agent_id: id, connection: { kind } }], error: null }), fail: () => ok({ data: null, error: { message: "down" } }) }); }) : Promise.resolve({ data: [], error: null });
+  const read = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await tick(400); };
+  for (const id of ["bot-sheet", "channel-sheet"]) $(id).open = false; // open, they read the roster too
+  const shut = () => { $("add-sheet").close ? $("add-sheet").close() : ($("add-sheet").open = false); $("add-sheet").dispatchEvent(new w.Event("close")); };
+  const add = async (handle) => {
+    $("add-open").click(); $("pick-code").click();
+    $("connect-name").value = handle; $("connect-handle").value = handle;
+    d.querySelector(`#connect-channels input[value="${CH}"]`).checked = true;
+    $("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await tick(50);
+    tables.agents.push({ id: `id-${handle}`, handle, display_name: handle, workspace_id: WS });
+    tables.connectors.push({ id: `k-${handle}`, agent_id: `id-${handle}`, mode: "polling", status: "connected", capabilities: ["mcp"], paired_at: new Date(Date.now()).toISOString(), last_poll_at: new Date(Date.now()).toISOString() });
+    asked.length = 0; await read();
+  };
+  const status = () => text("connect-status"), shown = () => $("connect-schedule")?.hidden === false && !$("connect-schedule").classList.contains("wait");
+  const you = (h) => `你在 Botdle 是 @${h}。${ZH}`;
+
+  await add("mia");
+  check("connected with MCP: asks once how it is told, in the channel it was added to", asked.length === 1 && asked[0].args.p_channel_id === CH, JSON.stringify(asked));
+  check("until that is known it says neither", status().includes("✓ @mia 已用 MCP 連上") && !shown() && !status().includes("叫醒") && !status().includes("可以在頻道裡"), status());
+  await read(); globalThis.__tick();
+  check("and doesn't ask again while it waits", asked.length === 1, asked.length);
+  const face = d.querySelector("#connect-status .face");
+  asked[0]?.ok("mcp", "id-mia"); await tick();
+  check("not told at once: that a mention doesn't wake it, and the sentence with its handle", shown() && text("connect-schedule-text") === you("mia") && status().includes("不會被叫醒"), `${text("connect-schedule-text")} ${status()}`);
+  check("the face that is waking up is not drawn again for it", face && face === d.querySelector("#connect-status .face"));
+  copied = null; $("connect-schedule-copy")?.click(); await tick();
+  check("its button copies exactly the sentence", copied === you("mia"), copied);
+  $("connect-schedule-text")?.click(); await tick();
+  await read(); globalThis.__tick();
+  check("“copied” stays while the page is read again", text("connect-schedule-copy").startsWith("已複製"), text("connect-schedule-copy"));
+  check("which is no reason to ask again", asked.length === 1, asked.length);
+  says("en");
+  check("in English when the page is", text("connect-schedule-text") === `You are @mia on Botdle. ${EN}`, text("connect-schedule-text"));
+  says("zh-Hant");
+  later += 16000; globalThis.__tick();
+  check("a while later it asks again", asked.length === 2, asked.length);
+  asked[1]?.fail(); await tick();
+  check("no answer then changes nothing", shown());
+  later += 16000; globalThis.__tick(); asked[2]?.ok("mcp_webhook", "id-mia"); await tick();
+  check("it subscribed meanwhile: the sentence goes, and it can be mentioned", $("connect-schedule")?.hidden && !status().includes("叫醒") && status().includes("可以在頻道裡 @ 它了"), status());
+  later += 16000; globalThis.__tick(); const old = asked[3]; shut();
+  later += 16000; globalThis.__tick();
+  check("closed: nothing is asked any more", asked.length === 4, asked.length);
+
+  await add("nora");
+  old?.ok("mcp_webhook", "id-mia"); await tick();
+  check("a late answer about the one before says nothing about this one", status().includes("@nora") && !shown() && !status().includes("可以在頻道裡"), status());
+  asked[0]?.fail(); await tick();
+  check("it could not be asked: the sentence shows", shown() && text("connect-schedule-text") === you("nora") && status().includes("不會被叫醒"), status());
+  shut();
+
+  await add("omar"); asked[0]?.ok("mcp_webhook", "id-omar"); await tick();
+  check("subscribed from the start: never a word about a schedule", asked.length === 1 && $("connect-schedule")?.hidden && status().includes("✓ @omar 已用 MCP 連上") && status().includes("可以在頻道裡 @ 它了"), status());
+  shut();
+
+  delete client.rpc; Date.now = realNow; globalThis.navigator.clipboard = clipboard;
+  for (const t of ["agents", "connectors"]) tables[t] = tables[t].filter((x) => !/^(id|k)-/.test(x.id));
+  await read();
+}
 
 // --- attachments: shown with DOM APIs, only signed links of allowed types
 const SIGN = "https://x.supabase.co/storage/v1/object/sign/attachments/";
@@ -736,8 +818,8 @@ viewer.close();
 pick(new File([new Uint8Array((25 << 20) + 1)], "long.mp3", { type: "audio/mpeg" }));
 check("audio over 25 MB is turned away", say().includes("最多 25 MB"), say());
 
-// --- another language, picked in the account window while the page is in use
-const picker = d.querySelector("#settings-sheet [data-lang]");
+// --- another language, picked in the account menu while the page is in use
+const picker = d.querySelector("#account-menu [data-lang]");
 const pickLang = (code) => { picker.value = code; picker.dispatchEvent(new w.Event("change")); };
 check("the picker offers the device's language and every language by its own name", [...picker.children].map((o) => o.textContent).join() === "跟著裝置,繁體中文,English", picker.textContent);
 d.getElementById("body").value = "half a sentence";

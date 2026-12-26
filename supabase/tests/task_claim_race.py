@@ -7,7 +7,7 @@
   4. it runs out while its bot reports progress, in both orders
   5. two people add the same message
   6. each lock by itself, in a fixed order: who comes second waits and sees what the first
-     did, and whoever takes several takes them in the order at the top of 20261227020000_tasks
+     did, and whoever takes several takes them in the order at the top of 20261227040000_tasks
   7. everything at once, on a few tasks: no deadlock, and every task as the rules have it
   8. a bot is revoked, a member removed, an account or channel deleted, a channel paused or
      archived, a hair before or after someone uses the bot's task: no deadlock, both are done
@@ -467,6 +467,85 @@ def main():
         first.run("set role service_role")
         second.run("set role service_role")
         check("texts change their key while a task is given: the messages are through first, no deadlock", (waited, r1) == (False, "1") and r2.isdigit(), (waited, r1, r2))
+
+        # A bot is still sending its answer when it takes the task, and then someone changes that.
+        second.run("reset role")
+        for how in ("a person ends it", "the bot may only read there"):
+            for kind in ("task_result", "text", "status"):
+                if how == "a person ends it":
+                    msg, late = say("@b1 look"), 1
+                    t = json.loads(admin.run(add(msg)))["task_id"]
+                    end, state = f"select public.hub_task_decide('{owner}', '{t}', 'done', null)->>'state'", "done"
+                else:
+                    msg = say("@b0 @b1 look", "task_request")
+                    t = admin.run(f"select id from public.tasks where message_id = '{msg}'")
+                    late = 1 - bot.index(task(t)["agent_id"])
+                    admin.run(f"update public.tasks set claimed_until = now() where id = '{t}'")
+                    admin.run("select private.tasks_sweep()")
+                    end, state = f"update public.channel_members set permission = 'read' where channel_id = '{ch}' and agent_id = '{bot[late]}'", "open"
+                event = admin.run(f"select id from public.delivery_events where message_id = '{msg}' and agent_id = '{bot[late]}'")
+                admin.run(f"select public.hub_task_list('{token[late]}', null)")  # writes down that its token is in use
+                holder.run("begin")
+                holder.run(f"select 1 from public.connectors where agent_id = '{bot[2]}' for update")
+                first.send(f"select public.hub_send_message('{token[late]}', null, '@b2 see', null, {event}, '{kind}')->>'duplicate'")
+                waited = waiting(first)
+                r1 = admin.run(claim(t, late))
+                second.run("begin")
+                r2 = second.run(end)
+                second.run("set constraints all immediate")
+                holder.run("commit")
+                for _ in range(200):  # through, or waiting for the task
+                    if admin.run(f"select state = 'idle' or wait_event_type = 'Lock' from pg_stat_activity where pid = {first.pid}") == "t":
+                        break
+                    time.sleep(0.05)
+                second.run("commit")
+                r3 = first.answer()
+                gaps = admin.run(f"select count(*) from (select from_state, lag(to_state) over (order by id) as was from public.task_events where task_id = '{t}') x "
+                                 "where from_state is distinct from was")
+                check(f"a bot takes a task while its {kind} is on the way, then {how}: that counts, and the record has no gap",
+                      waited and r1 == f"b{late}" and not r2.startswith("ERROR") and r3 == "false" and task(t)["state"] == state and gaps == "0",
+                      (waited, r1, r2, r3, task(t)["state"], kinds(t), gaps))
+                admin.run(f"update public.channel_members set permission = 'post' where channel_id = '{ch}' and kind = 'agent'")
+        second.run("set role service_role")
+
+        # It answers, and takes the task before that is through: the record of the message stays answered.
+        msg = say("@b0 @b1 look", "task_request")
+        t = admin.run(f"select id from public.tasks where message_id = '{msg}'")
+        late = 1 - bot.index(task(t)["agent_id"])
+        admin.run(f"update public.tasks set claimed_until = now() where id = '{t}'")
+        admin.run("select private.tasks_sweep()")
+        event = admin.run(f"select id from public.delivery_events where message_id = '{msg}' and agent_id = '{bot[late]}'")
+        admin.run(f"select public.hub_task_list('{token[late]}', null)")
+        waited, r1, r2 = both(f"select public.hub_send_message('{token[late]}', null, 'here', null, {event}, 'text')->>'duplicate'", claim(t, late))
+        rec = admin.run(f"select state, result_message_id is not null from public.task_assignments where message_id = '{msg}' and agent_id = '{bot[late]}'")
+        check("a bot takes a task while its answer is on the way: it has it, and what it answered stays answered",
+              waited and (r1, r2) == ("false", f"b{late}") and rec == "done|t" and task(t)["agent_id"] == bot[late], (waited, r1, r2, rec, task(t)))
+
+        # The jobs of every minute look for tasks first and come to the last ones later: what has
+        # happened to those since counts. More than ten, which is what a loop reads ahead.
+        first.run("reset role")
+        for what in ("given anew", "its bot is back"):
+            many = sorted(new(bot[0]) for _ in range(12))
+            all_ = ", ".join(f"'{x}'" for x in many)
+            if what == "given anew":
+                admin.run(f"update public.tasks t set claimed_until = now() + x.n * interval '1 second' from unnest(array[{all_}]::uuid[]) with ordinality x (id, n) where x.id = t.id")
+                admin.run(f"update public.delivery_events set state = 'failed', last_error_code = 'model_auth_failed' where message_id in (select message_id from public.tasks where id in ({all_}))")
+                sql = "select private.tasks_sweep()"
+            else:
+                allow = "begin; set local session_replication_role = replica; update public.channel_members set permission = '{}' where channel_id = '%s' and agent_id = '%s'; commit" % (ch, bot[0])
+                admin.run(allow.format("read"))
+                sql = f"select private.tasks_mend(p_agent_id => '{bot[0]}')"
+            holder.run("begin")
+            holder.run(f"select 1 from public.agents where id = '{bot[0]}' for update")  # the first one's record waits for this
+            first.send(sql)
+            waited = waiting(first)
+            r1 = second.run(give(many[-1], 1)) if what == "given anew" else admin.run(allow.format("post"))
+            holder.run("commit")
+            r2 = first.answer()
+            now = task(many[-1])
+            check(f"a task is {what} while the job is at others: it keeps its bot" if what == "given anew" else "a task's bot is back while the job is at others: it keeps the task",
+                  waited and "ERROR" not in r1 + r2 and now["state"] == "doing" and now["agent_id"] == bot[1 if what == "given anew" else 0], (waited, r1, r2, now, kinds(many[-1])))
+        first.run("set role service_role")
 
         # 7. What the api answers with a 4xx is fine; a deadlock (40P01) or a broken check is not.
         tasks = [new() for _ in range(4)]
