@@ -3082,16 +3082,18 @@ async function workList(b, size) {
   const rows = works(p), drawer = async () => { if (phone) { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); } };
   const open = async () => { await drawer(); await $("#work-open").click(); await $("#work").waitFor(); };
   const held = () => $("#messages").evaluate((n) => [n.scrollTop, n.clientHeight, n.scrollHeight]);
-  const both = async (name, again = () => {}) => { for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); for (const code of ["zh-Hant", "en"]) { await speak(page, code); await again(); await page.evaluate(() => { for (const id of ["work", "task-body"]) document.getElementById(id).scrollTop = 0; }); await shot(b, `${name}-${size}-${mode}-${code}`); } await speak(page, "zh-Hant"); } await page.emulateMedia({ colorScheme: "light" }); };
+  // Another language can move the conversation by a pixel: a line of the message at its top edge gets another height. That
+  // is for the pictures only, and so not counted: the place is compared before them, and taken anew after them.
+  let place = null; const places = [], samePlace = async () => { if (place) places.push([place, await held()].map((x) => x.join())); };
+  const both = async (name, again = () => {}) => { await samePlace(); for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); for (const code of ["zh-Hant", "en"]) { await speak(page, code); await again(); await page.evaluate(() => { for (const id of ["work", "task-body"]) document.getElementById(id).scrollTop = 0; }); await shot(b, `${name}-${size}-${mode}-${code}`); } await speak(page, "zh-Hant"); } await page.emulateMedia({ colorScheme: "light" }); if (place) place = await held(); };
   const answers = (path, f) => { p.hub = { ...p.hub, [path]: f }; };
   await enter(b); await $("#work-count").waitFor({ state: "attached" });
   // Somewhere in the middle, with a word begun and a file.
   await $("#body").fill("打到一半"); await $("#attach-input").setInputFiles(pick("photo.png")); await $("#attach-list > *").first().waitFor();
-  // Not while a picture is still coming in: the list then scrolls by its height, so that what is read stays in place.
-  // They wait to be scrolled near; here they are all asked for at once.
-  await until(() => $("#messages").evaluate((n) => { const all = [...n.querySelectorAll(".attachments :is(img, video)")]; for (const x of all) x.loading = "eager"; return all.length > 0 && all.every((x) => x.complete || x.readyState > 0); }));
+  // Once the pictures are in and the list has fitted its end to them, or it would still change under the place taken here.
+  await settled($);
   await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await page.waitForTimeout(150);
-  const before = await held();
+  place = await held();
   if (phone) { say("the menu's button has a dot and says how many wait", /^7 件等你處理$/.test(await $("#menu").evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent)) && await $("#menu").evaluate((n) => getComputedStyle(n, "::after").width === "10px")); await shot(b, "work-phone-dot"); }
   await drawer();
   const entry = await $("#work-open").evaluate((n) => { const r = n.getBoundingClientRect(), c = document.getElementById("work-count").getBoundingClientRect(); return { high: r.height, over: r.bottom <= document.getElementById("side-scroll").getBoundingClientRect().top + .5, inside: c.right <= r.right && c.left > r.left + r.width / 2 }; });
@@ -3155,8 +3157,8 @@ async function workList(b, size) {
   say("a bot hands in: the row comes to what waits by itself, and the keyboard with it", await until(() => $('#work [data-group=you] [data-id="t-doing"]').count()) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "t-doing");
   // ---- back ----
   const back = async () => { await drawer(); await $("#channels .c-row, #channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden()); };
-  await back();
-  say("back in the channel: where it was scrolled to, the word and the file are as they were", (await held()).join() === before.join() && await $("#body").inputValue() === "打到一半" && await $("#attach-list > *").count() > 0, [before, await held()]);
+  await back(); await samePlace(); place = null;
+  say("back in the channel: where it was scrolled to, the word and the file are as they were", places.length === 3 && places.every(([was, now]) => was === now) && await $("#body").inputValue() === "打到一半" && await $("#attach-list > *").count() > 0, places);
   // ---- to a message ----
   const at = (id) => page.evaluate((id) => { const n = document.querySelector(`#messages [data-id="${id}"]`), r = n?.getBoundingClientRect(), v = document.getElementById("messages").getBoundingClientRect(); return { found: !!n?.classList.contains("found"), seen: !!r && r.top < v.bottom - 20 && r.bottom > v.top + 20 && (r.height > v.height || (r.top >= v.top - 1 && r.bottom <= v.bottom + 1)), on: document.activeElement === n }; }, id);
   for (const [id, to, where] of [["t-blocked", "m13", "general"], ["trip1", "trip1", "trip"], ["m7", "m7", "general"]]) {
