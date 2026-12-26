@@ -44,6 +44,18 @@ def main():
             time.sleep(0.05)
         return False
 
+    def went_on(s, by):
+        """After a lock that `s` waited for is free: "waits" once it waits for `by`, "through" once its call is done.
+        pg_stat_activity won't do for the first: until `s` gets to run it still shows the wait that is over.
+        Who blocks whom comes from the locks themselves, and there that wait ends with the other's commit."""
+        for _ in range(200):
+            got = admin.run(f"select case when {by.pid} = any(pg_blocking_pids(pid)) then 'waits' when state = 'idle' then 'through' end "
+                            f"from pg_stat_activity where pid = {s.pid}")
+            if got:
+                return got
+            time.sleep(0.05)
+        return "neither"
+
     try:
         owner, member = admin.run(f"insert into auth.users (id, email, aud, role) select u, '{MAIL}-' || u || '@example.test', 'authenticated', "
                                   "'authenticated' from (select gen_random_uuid() u from generate_series(1, 2)) x returning id").split()
@@ -364,7 +376,7 @@ def main():
         holder.run("begin")
         holder.run(f"select 1 from public.delivery_events where message_id = '{task(t2)['message_id']}' for update")
         second.run("commit")
-        waited = waited and waiting(first)
+        waited = waited and went_on(first, holder) == "waits"
         r2 = holder.run(share)
         holder.run("commit")
         r1 = first.answer()
@@ -494,17 +506,14 @@ def main():
                 r2 = second.run(end)
                 second.run("set constraints all immediate")
                 holder.run("commit")
-                for _ in range(200):  # through, or waiting for the task
-                    if admin.run(f"select state = 'idle' or wait_event_type = 'Lock' from pg_stat_activity where pid = {first.pid}") == "t":
-                        break
-                    time.sleep(0.05)
+                then = went_on(first, second)
                 second.run("commit")
                 r3 = first.answer()
                 gaps = admin.run(f"select count(*) from (select from_state, lag(to_state) over (order by id) as was from public.task_events where task_id = '{t}') x "
                                  "where from_state is distinct from was")
                 check(f"a bot takes a task while its {kind} is on the way, then {how}: that counts, and the record has no gap",
-                      waited and r1 == f"b{late}" and not r2.startswith("ERROR") and r3 == "false" and task(t)["state"] == state and gaps == "0",
-                      (waited, r1, r2, r3, task(t)["state"], kinds(t), gaps))
+                      waited and then != "neither" and r1 == f"b{late}" and not r2.startswith("ERROR") and r3 == "false" and task(t)["state"] == state and gaps == "0",
+                      (waited, then, r1, r2, r3, task(t)["state"], kinds(t), gaps))
                 admin.run(f"update public.channel_members set permission = 'post' where channel_id = '{ch}' and kind = 'agent'")
         second.run("set role service_role")
 
