@@ -6,13 +6,18 @@
 -- UPDATE and DELETE here, so nothing of this runs for them, also when it is broken.
 --
 -- When the question can't be answered (a column of Auth is gone or has another name, its tables
--- are locked for longer than 0.5 s, the switch is missing), no passkey is added.
+-- are locked for longer than 0.5 s each, the switch is missing), no passkey is added.
 --
--- To take it back: Auth owns the table, and postgres can add a trigger there but not drop one, so
--- there is a switch. Off, and on again with true:
+-- To switch it off, and on again with true:
 --   update private.confirm_first set enabled = false where action = 'passkey';
+-- To remove it: Auth owns the table, so postgres may not `drop trigger` there, but the trigger goes with
+-- its function:
+--   drop function private.confirm_first_passkey() cascade;
+-- So a later migration must not drop that function with cascade, or the check is gone without a word:
+-- change it with create or replace.
 --
--- Changes no data. Nothing has to be published or deployed with it.
+-- Changes no data. Nothing has to be published or deployed with it. Apply the whole file in one
+-- transaction, as `supabase db push` does: set local holds only inside one.
 
 -- Less than deadlock_timeout (1 s): when a table is busy this gives up, not somebody's sign-in. Then apply it again.
 set local lock_timeout = '800ms';
@@ -54,6 +59,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
+set lock_timeout = '500ms'
 as $$
 begin
   if exists (select 1 from private.confirm_first f where f.action = 'passkey' and not f.enabled) then

@@ -28,8 +28,8 @@ def sql(q):
     return subprocess.run(PSQL + ["-qtAX", "-v", "ON_ERROR_STOP=1", "-c", q], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def auth(method, path, body=None, token=None):
-    return call(method, f"{BASE}/auth/v1/{path}", body, token, headers={"apikey": KEY})
+def auth(method, path, body=None, token=None, headers=None):
+    return call(method, f"{BASE}/auth/v1/{path}", body, token, headers={"apikey": KEY, **(headers or {})})
 
 
 def mails(email):
@@ -54,11 +54,11 @@ def mail_sign_in(email):
     return auth("POST", "verify", {"type": "email", "email": email, "token": code})
 
 
-def add(token, device):
+def add(token, device, headers=None):
     st, r = auth("POST", "passkeys/registration/options", {}, token)
     if st != 200:
         return st, r
-    return auth("POST", "passkeys/registration/verify", {"challenge_id": r["challenge_id"], "credential": device.create(r["options"])}, token)
+    return auth("POST", "passkeys/registration/verify", {"challenge_id": r["challenge_id"], "credential": device.create(r["options"])}, token, headers)
 
 
 def enter(device):
@@ -89,6 +89,8 @@ def main():
     # --- confirm first --------------------------------------------------------------------
     st, r = add(here, Device())
     check("signed in without a mail: no passkey is added, and the answer says why", refused(st, r) and stored() == 0, (st, r))
+    st, r = add(here, Device(), {"X-Supabase-Api-Version": "2024-01-01"})  # as supabase-js asks
+    check("supabase-js: none either, but the answer does not say why: a page has to ask the database", st == 500 and r == {"code": "unexpected_failure", "message": "Database error creating passkey"} and stored() == 0, (st, r))
     st, r = mail_sign_in(email)
     check("a mail comes, and its code signs in", st == 200 and "access_token" in r, (st, r))
     phone, now = Device(), r["access_token"]

@@ -106,7 +106,7 @@ begin
       ('mfa_amr_claims.created_at is gone', 'alter table auth.mfa_amr_claims drop column created_at', false),
       ('mfa_amr_claims.authentication_method has another name', 'alter table auth.mfa_amr_claims rename authentication_method to method', false),
       ('mfa_amr_claims is gone', 'drop table auth.mfa_amr_claims', false),
-      ('the methods have other names', 'update auth.mfa_amr_claims set authentication_method = ''email_otp''', false),
+      ('the methods have other names', 'update auth.mfa_amr_claims set authentication_method = ''email_otp'' where authentication_method = ''otp''', false),
       ('webauthn_credentials.user_id has another name', 'alter table auth.webauthn_credentials rename user_id to owner_id', false)) t(what, change, added) loop
     begin
       u := pg_temp.person(); perform pg_temp.sign_in(u, 'otp');
@@ -146,6 +146,21 @@ begin
   exception when sqlstate 'UNDO1' then null;
   end;
   perform pg_temp.ok('without the switch: no passkey', got <> 'added', got);
+
+  -- 6. Waiting for a lock, and taking it back as postgres -----------------------------------------------
+  select count(*) into n from pg_proc p where p.pronamespace = 'private'::regnamespace
+     and p.proname in ('confirm_first_passkey', 'confirmed_lately') and 'lock_timeout=500ms' = any (p.proconfig);
+  perform pg_temp.ok('neither the switch nor the tables of Auth are waited for longer than 0.5 s', n = 2, n::text);
+  begin
+    set local role postgres;
+    drop function private.confirm_first_passkey() cascade;
+    reset role;
+    select count(*) into n from pg_trigger where tgname = 'confirm_first' and tgrelid = 'auth.webauthn_credentials'::regclass;
+    got := pg_temp.add(u);
+    raise exception 'undo' using errcode = 'UNDO1';
+  exception when sqlstate 'UNDO1' then null;
+  end;
+  perform pg_temp.ok('postgres takes the trigger away with its function', n = 0 and got = 'added', got);
 
   if exists (select 1 from pg_temp.fails) then
     raise exception 'confirm_first: % of % FAILED: %', (select count(*) from pg_temp.fails), (select count(*) from pg_temp.ran),
