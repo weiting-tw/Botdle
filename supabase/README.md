@@ -69,6 +69,8 @@ project's migration history.
 | `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 | `20261226130000_devices` | A person sees where their account is signed in and signs other devices out: `my_sign_ins`, `sign_out_device`, `sign_out_other_devices`, called by the signed-in page directly. They answer for the person of the token only, refuse OAuth clients and a device that is itself signed out, and give no IP address; `auth.sessions` stays closed. AI assistants are listed apart and are not among "the others"; one whose bot is connected is stopped with `hub_revoke_connector`, as before. `private.end_sign_ins` is the one place that ends sign-ins, `private.signed_in_now` says which sign-in is asking. Changes no data. Apply it before publishing the web page; no function needs a deploy |
 | `20261226140000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();`, then only for `private.push_people` (see "Notifications"). Apply it before deploying `api` |
+| `20261226180000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel` and the functions for message keys, which now take the texts of tasks along. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
+| `20261226190000_waiting_on_me` | `waiting_on_me`, for the signed-in person: approvals they may decide, and messages in which they asked a bot by @ that failed or timed out in the last 2 days. Read only; leaves out what is a task. Needs `20261226180000_tasks`; apply it before publishing the web page that calls it |
 
 ## Functions kept in full
 
@@ -149,7 +151,10 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key` |
 | `message_reactions` | One per (message, person or bot, emoji). Workspace and channel are filled in from the message. A trigger sets `messages.reacted_at`, which is how open pages hear of it: the table itself is not in the Realtime publication |
 | `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
-| `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
+| `goals` | What tasks are for: a name per channel, stored as message text is |
+| `tasks` | One per message at most. Where it stands (`open` / `doing` / `blocked` / `review` / `done`), which one bot has it and until when, why it is blocked and on whom, who checks it. Read with the channel, its texts only through `task_list`; written only by hub functions and triggers |
+| `task_events` | Append-only: every change of a task, who, when, from what to what |
+| `task_assignments` | Whom a message gave a task to, one per (task_request, bot); not where the task stands: `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter; handed out again after 3 s when the one program with that cursor asks again |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
@@ -263,6 +268,10 @@ are in Storage, not in a database dump, and have an encryption of their own (nex
 kept while encryption is on (`detail.message`, `last_error`); the bot's own
 computer logs it.
 
+Titles of tasks, names of goals, and reasons and notes of tasks are encrypted with the
+same key, sealed and changed by the same steps. Where a task stands, which bot has it
+and who checks it are in the clear.
+
 All of this runs in the SQL editor, as the owner. Never put the key itself in a
 query: the editor saves queries.
 
@@ -278,18 +287,18 @@ page from before shows encrypted messages as empty):
 4. `select private.messages_seal();` until it returns 0: older messages, 500 at
    a time. Then `select private.error_texts_clear();` deletes failure texts from
    before.
-5. `vacuum full public.messages;` The old text stays in the table's file until
+5. `vacuum full public.messages;`, the same for `goals`, `tasks` and `task_events`. The old text stays in the table's file until
    then. It locks the table for a moment. Do the same for `delivery_events` and
    `message_state_log`.
 6. Dumps and backups from before still hold plain text: delete those you made,
    and let Supabase's expire.
 
 `select * from private.message_encryption_status();` shows each key, whether it
-can be read, and how many messages use it.
+can be read, and how many messages and texts of tasks use it.
 
 **Rotate:** steps 1 to 4 with a new key, then
 `select private.message_key_drop('<old key_id>');`. It is refused while a message
-needs the old key. Keep the old copy as long as old dumps have to be readable.
+or a task needs the old key. Keep the old copy as long as old dumps have to be readable.
 
 **Restore a dump into another project:** its Vault has another root key, so
 messages say they can't be decrypted and new ones are refused. In Dashboard →
@@ -400,6 +409,37 @@ the reason, never dropped silently. The rules and their order are in
 `private.wake_block`, for a new message and for `hub_reassign_task`, which refuses with the
 reason instead: a new rule goes there, its code in `public.reason_code`,
 what a log row says besides in `messages_dispatch`, and its text in `hub_reassign_task`.
+
+## Tasks
+
+`tasks.state` alone says where a task stands:
+
+| From | To | By |
+|---|---|---|
+| (new) | `open` | a person adds a message (`hub_task_add`), or a `task_request` whose first bot can't be woken; the reason is in `task_events` |
+| (new) | `doing` | any other `task_request`: the first bot in the text has it, the others are listed as `also` |
+| `open` | `doing` | a bot takes it (`hub_task_claim`), or anyone who may post gives it to one (`hub_task_give`) |
+| `doing` | `blocked` | its bot, with a reason and who it waits for (`hub_task_report`) |
+| `blocked` | `doing` | its bot goes on |
+| `doing`, `blocked` | `review` | its bot says it is done (`handed_in` = `result`), or sends a `task_result`; from `doing` also its first text answer (`reply`), unless it has used the task tools since it got the task |
+| `doing` | `open` | `claimed_until` is over (`hub_task_sweep`) |
+| `doing`, `blocked` | `open` | its bot left the channel, may only read there, is revoked, deleted or paused by its plan |
+| any but `done` | `doing` | who added it, who checks it, or an owner or admin gives it to another bot |
+| `review`, `blocked`, `done` | `doing` | the same people send it back (`hub_task_decide`); `open` when its bot can't take it |
+| any | `done` | the same people, and nobody else |
+
+- One bot has a task: `tasks` has one `agent_id`, and everything that changes it locks
+  the row first (`private.task_lock`). Who comes too late gets `task_taken` and who has it.
+- Giving and sending back is a `task_request` in the person's name, checked by
+  `private.wake_block`. A bot that takes a task itself passes the same rules in
+  `private.task_claim_block`: a new rule goes into both.
+- No time passes while the channel is paused or archived. Progress gives at least the
+  channel's `task_deadline_seconds` from then.
+- Who checks a task and can't read the channel any more is replaced by the workspace's
+  owner; a task that waits for someone gone waits for who checks it. A task in use at
+  that moment follows within a minute.
+- The order of locks is at the top of `20261226180000_tasks`. Keep to it.
+- 🔒 channels have no tasks (`task_e2e`): the title would be readable to the server.
 
 ## Main points of long messages
 
@@ -593,6 +633,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/a
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/devices.sql                     # rolled back; who sees and ends which sign-in, AI assistants apart
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/tasks.sql                       # rolled back; the task list: every change, who may, who sees it
+python3 supabase/tests/task_claim_race.py           # many bots take one task, and what else meets at the same moment; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
