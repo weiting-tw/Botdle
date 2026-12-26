@@ -74,7 +74,7 @@ def main():
         st, r = by_password()
         wrong = by_password(os.urandom(6).hex())
         check("a password is refused", st == 400 and "access_token" not in r, (st, r))
-        check("in the words for a wrong one", (st, r["msg"]) == (wrong[0], wrong[1]["msg"]), (st, r, wrong))
+        check("with the message for a wrong one", (st, r["msg"]) == (wrong[0], wrong[1]["msg"]), (st, r, wrong))
         check("and no sign-in is left of it", sessions() == had, (sessions(), had))
         st, r = renew(began)
         check("a sign-in that began with a password is not renewed", st == 400 and "access_token" not in r, (st, r))
@@ -168,6 +168,16 @@ def main():
             began_at = time.time()
             go_on("the tables are locked")
             check("the tables are locked: nobody waits for long", time.time() - began_at < 5, time.time() - began_at)
+            # With a longer wait allowed, up to the 2 s that Auth gives a hook, it shows who waits at all.
+            sql("alter function public.password_sign_in(jsonb) set lock_timeout = '10s'")
+            try:
+                st, r = first.mail_sign_in(email)
+                began_at = time.time()
+                st, r = renew(r)
+                took = time.time() - began_at
+                check("the tables are locked: who came by mail does not wait for them", st == 200 and took < 1.5, (st, took))
+            finally:
+                sql("alter function public.password_sign_in(jsonb) set lock_timeout = '500ms'")
         finally:
             guard.cancel()
             lock.stdin.write("rollback;\n")

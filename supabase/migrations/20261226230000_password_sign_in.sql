@@ -2,17 +2,20 @@
 --
 -- A Custom Access Token hook: Auth calls public.password_sign_in(event) each time it gives out a
 -- token, also when it renews one. It looks at how the sign-in began (claims.amr), so one that began
--- with a password is also not renewed. The answer reads as for a wrong password.
+-- with a password is also not renewed. The message is the one for a wrong password.
 --
 -- Applying this file changes nothing yet: the hook has to be switched on in the dashboard
 -- (supabase/README.md, "Password sign-in").
 --
--- !! While the hook is on, this function has to be there under this name. Without it Auth gives out no
--- !! token at all: nobody can sign in, and nobody's sign-in is renewed. To take it away, switch the hook
--- !! off in the dashboard first, then drop the function. To change it, `create or replace`, never drop it first.
+-- !! While the hook is on, this function has to be there under this name, with this parameter, and
+-- !! supabase_auth_admin has to be allowed to execute it. Otherwise Auth gives out no token at all: nobody
+-- !! can sign in, and nobody's sign-in is renewed. To take it away, turn the switch of the hook off in the
+-- !! dashboard first (not Delete hook, supabase/README.md says why), then drop the function. To change it,
+-- !! `create or replace`, never drop it first.
 --
 -- An error inside the function does not do that: the token is given out as without the hook, with a
--- warning in the log. It waits at most 0.5 s for each of its two tables; Auth gives a hook 2 s.
+-- warning in the log. Only a sign-in with a password reads the two tables, and waits at most 0.5 s for a
+-- lock on one of them; then it goes on as after any error. Auth gives a hook 2 s.
 --
 -- To switch the check off, and on again with true (the hook may stay on):
 --   update private.password_sign_in_check set enabled = false;
@@ -48,10 +51,12 @@ set search_path = ''
 set lock_timeout = '500ms'
 as $$
 begin
-  if event #> '{claims,amr}' @> '[{"method": "password"}]'
-     and exists (select 1 from private.password_sign_in_check c where c.enabled)
-     and not exists (select 1 from private.password_sign_in_allowed a where a.user_id = (event ->> 'user_id')::uuid) then
-    return jsonb_build_object('error', jsonb_build_object('http_code', 400, 'message', 'Invalid login credentials'));
+  -- By itself: in one condition with the tables, everyone would wait for a lock on them.
+  if event #> '{claims,amr}' @> '[{"method": "password"}]' then
+    if exists (select 1 from private.password_sign_in_check c where c.enabled)
+       and not exists (select 1 from private.password_sign_in_allowed a where a.user_id = (event ->> 'user_id')::uuid) then
+      return jsonb_build_object('error', jsonb_build_object('http_code', 400, 'message', 'Invalid login credentials'));
+    end if;
   end if;
   return event;
 exception when query_canceled or others then  -- others leaves out a statement that ran out of time

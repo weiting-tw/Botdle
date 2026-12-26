@@ -185,12 +185,20 @@ Auth, and look again with the query above after Supabase has updated the project
 Signing in with a password is only for the accounts in `private.password_sign_in_allowed`,
 which is empty at first; everyone else signs in with a mail or a passkey. Auth asks
 `public.password_sign_in` each time it gives out a token, also when it renews one, and the
-function looks at how the sign-in began. The answer is the one for a wrong password.
+function looks at how the sign-in began. The message is the one for a wrong password.
 
-> **While the hook is on, never drop or rename `public.password_sign_in`.** Without it Auth
-> gives out no token at all: nobody can sign in, and nobody's sign-in is renewed. To take it
-> away, switch the hook off in the dashboard **first**, then drop the function. To change it,
-> use `create or replace`, never drop it first.
+> **While the hook is on, never drop or rename `public.password_sign_in`, never change its
+> parameter, and never take the right to execute it from `supabase_auth_admin`.** After any
+> of these Auth gives out no token at all: nobody can sign in, and nobody's sign-in is
+> renewed. To take it away, turn the hook's switch off in the dashboard **first**, then drop
+> the function. To change it, use `create or replace`, never drop it first.
+
+**Turn the switch off, don't press Delete hook.** Deleting it in the dashboard also changes who
+may execute the function, and lets roles do it that should not. When that has happened:
+
+```sql
+revoke execute on function public.password_sign_in(jsonb) from public, anon, authenticated;
+```
 
 An error inside the function locks nobody out: the token is given out as without the hook,
 with a warning in the Postgres log.
@@ -205,10 +213,12 @@ Switch it on in this order:
    ```
 2. Publish the web page with supabase-js 2.121.0 or later. An older page signs people out
    when the hook fails; this one keeps them signed in.
-3. Put the accounts that need a password on the list.
-4. Dashboard, **Authentication > Hooks > Add hook > Customize Access Token (JWT) Claims**: hook
+3. Put the accounts that still need a password on the list, such as the reviewer's.
+4. **Confirm email** (Authentication > Sign In / Providers > Email) is on and stays on. With
+   it off, the first sign-in by mail of someone new is refused.
+5. Dashboard, **Authentication > Hooks > Add hook > Customize Access Token (JWT) Claims**: hook
    type **Postgres**, schema **public**, function **password_sign_in**, enabled.
-5. Sign in with a mail at once. When that fails, switch the hook off again on the same page.
+6. Sign in with a mail at once. When that fails, turn the hook's switch off on the same page.
 
 A token that was given out before works until it runs out, at most an hour.
 
