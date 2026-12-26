@@ -2570,7 +2570,7 @@ function closeEmoji() {
 }
 // The message this one answers. A bot always answers something: only say what
 // when it is not the message right above.
-const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id) ?? m.out?.replyTo?.m;
+const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id) ?? (m.out?.again ? undefined : m.out?.replyTo?.m);
 function quoteView(m, above) {
   if (!m.reply_to_id || m.type === "task_result" || (m.sender_kind === "agent" && above?.id === m.reply_to_id)) return null;
   const q = answered(m), key = quoteKey(m), open = S.quotesOpen.has(key);
@@ -4869,7 +4869,7 @@ function searchShortcut(e) {
 // ---------------------------------------------------------------------------
 const tooMany = () => t("file.over", { n: S.files.length, over: S.files.length - 10 });
 // The box belongs to the channel that is open: what is in it must not go out in the
-// next one. Kept in memory only, so that signing out leaves nothing behind.
+// next one. In memory while the page is open; leaveTexts() keeps the words when it goes.
 const joined = (...texts) => texts.filter((x) => x.trim()).join("\n");
 function keepDraft() {
   const body = $("body").value, { files, replyTo } = S;
@@ -4901,7 +4901,7 @@ function send(e) {
   if (locked && files.length) { toast(t("err.e2e.notyet")); return; }
   guide.sent = body;
   const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, files, replyTo, locked, at: new Date().toISOString(),
-    uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
+    workspace_id: S.workspace.id, uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
   S.outbox.push(out);
   $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   if (S.at) { S.at = null; refreshSoon(); } // the new message is among the latest
@@ -4914,7 +4914,8 @@ function send(e) {
 // It is shown at once, as the last message. state: "sending", "sent" (until a read brings
 // the real one) or "failed". The key is made once and goes along every time it is sent, so
 // the database takes it only once, and a read tells by it that the real one is there.
-// tried: it may have arrived although no answer came.
+// tried: it may have arrived although no answer came. workspace_id: where it was written, whichever is open by now.
+// again: from the page before this one (leaveTexts), so its files are only what the hub has of them.
 const outId = (out) => `out-${out.key}`;
 const outMessage = (out) => ({ id: outId(out), sender_kind: "human", sender_user_id: out.me, type: "text", body: out.body, created_at: out.at, hop: 0, reply_to_id: out.replyTo?.m.id ?? null, out });
 const outNow = (out) => out.state !== "sending" ? null : out.doing ? t("send.uploading", out.doing) : t("out.sending");
@@ -4945,7 +4946,7 @@ async function carry(out) {
   try {
     // Same flow as a bot: ask the hub for an upload slot, upload, then name
     // the files in the message (the database checks them again).
-    const n = out.files.length;
+    const n = Math.max(out.files.length, out.uploaded.length);
     while (out.uploaded.length < n) {
       const f = out.files[out.uploaded.length];
       out.doing = { i: out.uploaded.length + 1, n }; renderMessages();
@@ -4964,7 +4965,7 @@ async function carry(out) {
       const text = out.locked || isLocked(out.channel_id) ? await sealed(out) : { body: out.body, ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
       if (!waits(out)) return {};
       out.tried = true;
-      return within(30000, sb.from("messages").insert({ workspace_id: S.workspace.id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
+      return within(30000, sb.from("messages").insert({ workspace_id: out.workspace_id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
     };
     let { error } = await insert();
     if (/^e2e_stale_epoch/.test(error?.message)) ({ error } = await insert()); // the key changed on the way: sealed again, with the same id
@@ -4973,7 +4974,7 @@ async function carry(out) {
     const there = out.tried && waits(out) ? await arrived(out).catch(() => null) : false; // null: could not find out
     if (!waits(out)) return;
     if (!there) {
-      if (there === false && err.code) Object.assign(out, { tried: false, uploaded: [] }); // refused, maybe for its files
+      if (there === false && err.code) Object.assign(out, { tried: false, uploaded: out.again ? out.uploaded : [] }); // refused, maybe for its files
       Object.assign(out, { state: "failed", doing: null, why: err });
       guide.sent = ""; renderGuide(); renderMessages();
       const here = S.channelId === out.channel_id;
@@ -5016,7 +5017,7 @@ async function takeBack(out) {
     if (there !== false || S.channelId !== out.channel_id) return;
   }
   S.outbox = S.outbox.filter((o) => o !== out);
-  S.drafts.set(out.channel_id, out);
+  S.drafts.set(out.channel_id, out.again ? { ...out, replyTo: null } : out);
   bringBack(); renderMessages(); $("body").focus();
 }
 function openNewChannel() {
@@ -5650,11 +5651,16 @@ function connectFor(a) {
 // One workspace is open at a time, and going to another loads the page again: so
 // nothing of this one can stay behind. The text of drafts comes along; they are
 // kept by channel, so each is found where it was written.
-const HERE = "botdle.workspace."; // + the person's id: the one they were in last, on this device
+const HERE = "botdle.workspace."; // + the person's id: the one this tab is in, and on this device the one opened last, for a new tab
 const DRAFTS = "botdle.drafts", SAID = "botdle.said"; // for the page that opens next in this tab
+const KEEPERS = [() => sessionStorage, () => localStorage]; // each may be blocked: then the other, or their own opens
 function rememberWorkspace(id) {
   const key = HERE + S.session.user.id;
-  try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* storage may be blocked: their own opens */ }
+  for (const at of KEEPERS) try { if (id) at().setItem(key, id); else at().removeItem(key); } catch { /* blocked */ }
+}
+function lastWorkspace() { // as early.js asks for it
+  for (const at of KEEPERS) try { const id = at().getItem(HERE + S.session.user.id); if (id) return id; } catch { /* blocked */ }
+  return null;
 }
 // With what loadWorkspace() starts with, in the same answer: asked for one after the other, a phone waits twice.
 // early.js asks in the same words.
@@ -5668,7 +5674,7 @@ function unpack(row, manages) {
 }
 async function pickWorkspace(id) {
   const manages = readManages();
-  try { id ??= localStorage.getItem(HERE + S.session.user.id); } catch { /* storage may be blocked */ }
+  id ??= lastWorkspace();
   if (id) {
     const r = await inOrder(sb.from("workspaces").select(WHOLE).eq("id", id));
     const [ws] = must(r.error ? await sb.from("workspaces").select("*").eq("id", id) : r);
@@ -5678,16 +5684,47 @@ async function pickWorkspace(id) {
   let mine = [];
   try { mine = must(await inOrder(sb.from("workspace_members").select(`role,workspace:workspaces(${WHOLE})`).eq("user_id", S.session.user.id), "workspace.")).filter((m) => m.workspace); } catch { /* then the function says */ }
   mine.sort((a, b) => (b.role === "owner") - (a.role === "owner") || new Date(a.workspace.created_at) - new Date(b.workspace.created_at));
-  return unpack(mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace, manages); // someone new gets one there
+  const usual = mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace; // someone new gets one there
+  rememberWorkspace(usual.id); // or another tab could take this one along
+  return unpack(usual, manages);
 }
+// What this page leaves for the one that opens next in this tab: the words of drafts, and messages that are still on their
+// way, with their key, so that the database takes each once. all: to go to another workspace. Otherwise the page was loaded
+// again or left, and nothing of a 🔒 channel is written down. Files can't be kept, only what the hub has of them.
+let left = null, allLeft = false, resuming = ""; // the mark on it; all is left already; what botdle:reload kept of the box
+function leaveTexts(all) {
+  const box = $("body").value, locked = (ch, x) => !!x.locked || isLocked(ch), may = ([ch, x]) => all || !locked(ch, x);
+  const out = S.outbox.filter((o) => (all ? o.state === "sending" : o.state !== "sent") && !locked(o.channel_id, o) && o.uploaded.length >= o.files.length);
+  const back = S.outbox.filter((o) => (all ? o.state === "failed" : o.state !== "sent") && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
+  const drafts = [...S.drafts, ...back, ...(box === resuming ? [] : [[S.channelId, { body: box, replyTo: S.replyTo }]])].filter(may);
+  const texts = drafts.map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
+  left = null;
+  try {
+    if (!all && back.length) sessionStorage.setItem(SAID, t("out.files.lost"));
+    if (!texts.length && !out.length && !back.length) return;
+    const page = crypto.randomUUID();
+    sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, page, at: Date.now(), texts, locked: drafts.filter(([ch, x]) => locked(ch, x)).map(([ch]) => ch),
+      out: out.map((o) => ({ ...o, files: [], again: true, doing: null, replyTo: o.replyTo && { m: { id: o.replyTo.m.id } }, why: o.why && { message: o.why.message, code: o.why.code } })) }));
+    left = page;
+  } catch { /* storage may be blocked */ }
+}
+window.addEventListener("pagehide", () => { if (S.session && !allLeft) leaveTexts(); });
+// The browser had kept this page whole, and Back brought it: what it left is still in it. Unless another page of this tab
+// took that meanwhile: then that one had the last word.
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted || !S.session) return;
+  let now = null;
+  try { now = JSON.parse(sessionStorage.getItem(DRAFTS))?.page ?? null; } catch { /* storage may be blocked */ }
+  if (now !== left) { allLeft = true; location.reload(); return; }
+  if (left) for (const k of [DRAFTS, SAID]) sessionStorage.removeItem(k);
+  left = null;
+  if (S.workspace) rememberWorkspace(S.workspace.id);
+});
 // Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one).
 function openAgain(id, said, channel = null) {
   keepDraft();
-  const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
-  try {
-    sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, texts }));
-    if (said) sessionStorage.setItem(SAID, said);
-  } catch { /* storage may be blocked */ }
+  leaveTexts(true); allLeft = true;
+  try { if (said) sessionStorage.setItem(SAID, said); } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
   if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
   setAddress(channel); // the one that is open now is of the workspace they leave
@@ -5695,13 +5732,23 @@ function openAgain(id, said, channel = null) {
   $("app").hidden = true; showLoading(t("load.channels"));
   location.reload();
 }
+const carried = []; // messages the page before was still sending
 function takeAlong() {
   let kept = null, said = null;
   try {
     kept = JSON.parse(sessionStorage.getItem(DRAFTS)); said = sessionStorage.getItem(SAID);
     sessionStorage.removeItem(DRAFTS); sessionStorage.removeItem(SAID);
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith(HERE) && k !== HERE + S.session.user.id) sessionStorage.removeItem(k); // somebody else's
   } catch { /* storage may be blocked */ }
-  if (kept?.user === S.session.user.id) for (const [ch, body] of kept.texts) S.drafts.set(ch, { body: joined(S.drafts.get(ch)?.body ?? "", body), files: [], replyTo: null });
+  if (kept?.user === S.session.user.id) {
+    for (const [ch, body] of kept.texts) S.drafts.set(ch, { body: joined(S.drafts.get(ch)?.body ?? "", body), files: [], replyTo: null, locked: !!kept.locked?.includes(ch) });
+    for (const o of kept.out ?? []) {
+      // Not by itself when the tab is opened again much later.
+      if (o.state === "sending" && Date.now() - kept.at > 300000) Object.assign(o, { state: "failed", why: { message: "no answer in time" } });
+      S.outbox.push(o);
+      if (o.state === "sending") carried.push(o);
+    }
+  }
   if (said) toast(said, 8000);
 }
 let going = 0;
@@ -5712,7 +5759,7 @@ async function goToWorkspace(id, said, channel) {
     while (S.outbox.some((o) => o.state === "sending")) await new Promise((go) => { setTimeout(go, 200); });
     if (run !== going || !S.session) return; // they chose another one meanwhile
   }
-  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length);
+  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length || x.uploaded?.length);
   if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said, channel);
 }
 const roleName = (role) => t(`audit.role.${role}`);
@@ -6082,7 +6129,7 @@ document.addEventListener("botdle:reload", (e) => {
     || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || $("password-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits, #password-email, #password");
   if (!asked) no ||= picking || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
-    try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
+    try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); resuming = body; } catch { no = !!body; }
   }
   if (!no) return;
   e.preventDefault();
@@ -6127,7 +6174,7 @@ async function signedIn(session) {
   S.session = session;
   leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
-  resume(); useLink();
+  resume(); takeAlong(); useLink(); // at once: when the page goes again meanwhile, it leaves all of it
   showHome(false); passkeyLogin?.stop();
   setMailed(null); clearTimeout(waiting);
   dropByPassword();
@@ -6138,7 +6185,6 @@ async function signedIn(session) {
   showLoading(words());
   try {
     const id = await answerInvite();
-    takeAlong(); // first: there may be no workspace to say it in
     if (id) { linked = null; setAddress(null); } // the invite they just answered counts more than a link
     let { workspace, had } = await pickWorkspace(id);
     const link = linked;
@@ -6154,6 +6200,7 @@ async function signedIn(session) {
     await loadWorkspace(had);
     if (linked === link) linked = null;
     startGuide(); restoreConnect();
+    for (const o of carried.splice(0)) deliver(o);
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
     S.secretReady = loadSecret(session);
@@ -6212,7 +6259,7 @@ async function loadPush(session) {
     if (gone()) return;
     const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
       around: () => ({ channel: S.channelId, token: S.session?.access_token, guide: !$("guide").hidden }),
-      go: goToChannel, changed: () => renderChannelPanel(channelById()) });
+      go: goToChannel, has: (id) => !!channelById(id), changed: () => renderChannelPanel(channelById()) });
     if (gone()) return made.stop();
     S.push = made; renderSetNav(); renderChannelPanel(channelById());
   } catch (e) { console.warn("push", e?.code ?? e?.name); } // the rest of the page works without it
@@ -6243,7 +6290,7 @@ async function offerLeftKeys() {
 function signedOut() {
   pushRun++; S.push?.stop(); S.push = null; $("push-open").hidden = true;
   secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
-  S.session = null; dropCode(); renderGuide();
+  S.session = null; dropCode(); dropLeft(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
   Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null }); // sig: the next person's bots are not news
@@ -6272,6 +6319,9 @@ function signedOut() {
 // again, which also covers whatever is added to it later. The tab remembers who was
 // here last, because some browsers put typed text back when a page is loaded again.
 const LAST = "botdle.user";
+function dropLeft() {
+  try { for (const k of Object.keys(sessionStorage)) if (k === DRAFTS || k === SAID || k.startsWith(HERE)) sessionStorage.removeItem(k); } catch { /* storage may be blocked */ }
+}
 function lastUser(id) {
   try {
     if (id === undefined) return sessionStorage.getItem(LAST);
@@ -6293,7 +6343,8 @@ function startOver() {
   if (linked && was) linked.user ??= was; // their sign-in had ended before the page was opened again: only they go back there
   lastUser(null);
   dropCode();
-  try { for (const k of ["botdle.pair", DRAFTS, SAID]) sessionStorage.removeItem(k); } catch { /* storage may be blocked */ }
+  dropLeft();
+  try { sessionStorage.removeItem("botdle.pair"); } catch { /* storage may be blocked */ }
   clearTyped();
   return false;
 }

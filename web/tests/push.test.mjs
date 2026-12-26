@@ -29,8 +29,9 @@ function worker({ language = "en-US", scope = `${SITE}/`, pages = [] } = {}) {
     push: async (data) => { shown.length = 0; const held = await fire("push", { data: data === null ? null : { json: () => JSON.parse(data) } }); return held && shown.length === 1 ? shown[0] : { none: shown.length }; },
     press: async (url) => { let closed = false; await fire("notificationclick", { notification: { data: { url }, close: () => { closed = true; } } }); return closed; } };
 }
-const page = (url, { visibilityState = "visible", focused = false, answers = true, navigates = true } = {}) => {
-  const p = { url, visibilityState, focused, did: [], focus: async () => { p.did.push("focus"); }, postMessage: (m, [port]) => { p.did.push(m); if (answers) port.postMessage(true); },
+// has: the channel is in the workspace it has open; undefined: a page from before that question.
+const page = (url, { visibilityState = "visible", focused = false, answers = true, navigates = true, has } = {}) => {
+  const p = { url, visibilityState, focused, did: [], focus: async () => { p.did.push("focus"); }, postMessage: (m, [port]) => { if (m.botdle === "has") { if (has !== undefined) port.postMessage(has); return; } p.did.push(m); if (answers) port.postMessage(true); },
     navigate: async (to) => { p.did.push(to); if (!navigates) throw new Error("not controlled"); } };
   return p;
 };
@@ -76,6 +77,18 @@ const reply = (more = {}) => padded({ web_push: 8030, notification: { title: "Bo
   const back = page(`${SITE}/`, { visibilityState: "hidden" }), front = page(`${SITE}/`, { focused: true }), other = page(`${SITE}/oauth/consent/?x=1`, { focused: true });
   w = worker({ pages: [other, back, front] }); await w.press(to);
   check("of several, the one in front; never the page where an agent is let in", front.did.length === 2 && !back.did.length && !other.did.length, [front.did, back.did, other.did]);
+  // Each tab may be in another workspace.
+  const tabs = (...all) => { const made = all.map((x, i) => page(`${SITE}/#${i}`, x)); return [worker({ pages: made }), made, () => made.map((x) => x.did.length).join()]; };
+  let [many, all, did] = tabs({ focused: true, has: false }, { visibilityState: "hidden", has: true }); await many.press(to);
+  check("the tab in front is in another workspace, one behind has the right one: that one comes, the other is left alone", did() === "0,2" && JSON.stringify(all[1].did) === JSON.stringify(["focus", say]) && !many.opened.length, all.map((x) => x.did));
+  [many, all, did] = tabs({ visibilityState: "hidden", has: true }, { focused: true, has: true }); await many.press(to);
+  check("both have it: the one in front", did() === "0,2", all.map((x) => x.did));
+  [many, all, did] = tabs({ focused: true, has: false }, { has: false }); await many.press(to);
+  check("none has it: the one in front goes there, as before", did() === "2,0", all.map((x) => x.did));
+  [many, all, did] = tabs({ focused: true }, { visibilityState: "hidden", has: true }); await many.press(to);
+  check("a page from before that question doesn't hold it up", did() === "0,2", all.map((x) => x.did));
+  [many, all, did] = tabs({ visibilityState: "hidden" }, { focused: true }); const pressed = Date.now(); await many.press(to);
+  check("only such pages: the one in front, and soon", did() === "0,2" && Date.now() - pressed < 500, [all.map((x) => x.did), Date.now() - pressed]);
   p = page(`${SITE}/`); w = worker({ pages: [p] }); await w.press(`${SITE}/`);
   check("the test notification only brings the page to the front", p.did.join() === "focus", p.did);
   p = page("https://x.github.io/Botdle/"); w = worker({ scope: "https://x.github.io/Botdle/", pages: [p] }); await w.press("https://x.github.io/Other/");
@@ -422,6 +435,8 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   P.settings(); await press({ botdle: "open", channel: CH2 }); await until(() => P.w.location.hash === `#c=${CH2}`);
   check("another one: opened, with its address, and the settings make way", P.w.location.hash === `#c=${CH2}` && !P.$("settings-sheet").open && heard.length === 2, P.w.location.hash);
   await press({ hello: 1 }); check("other messages are not answered", heard.length === 2);
+  P.settings(); await press({ botdle: "has", channel: CH2 }); await press({ botdle: "has", channel: "33333333-3333-4333-8333-333333333333" });
+  check("asked whether it has a channel's workspace open: it says so, and nothing on it moves", heard.slice(2).join() === "true,false" && P.$("settings-sheet").open, heard);
 }
 
 // ---- offering it, once ----

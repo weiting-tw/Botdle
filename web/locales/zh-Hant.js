@@ -443,6 +443,7 @@ export default {
     "out.back": "放回輸入框",
     "out.arrived": "這則其實已經送到了，不用重送",
     "out.unsure": "還不能放回輸入框，因為查不到這則有沒有送到：{why}",
+    "out.files.lost": "有附檔的訊息沒送出。文字放回輸入框了，檔案要重新選。",
     // ---- replying, searching, @all ----
     "reply": "回覆",
     "reply.label": "回覆 {who} 的訊息",
