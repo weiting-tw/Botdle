@@ -47,6 +47,7 @@ let authCb, still = false; const subs = [], moves = [], grown = [];
 w.Element.prototype.animate = function (frames, options) { moves.push({ node: this, frames, options }); return { cancel() {} }; };
 w.matchMedia = globalThis.matchMedia = (q) => ({ matches: still && q.includes("reduce"), addEventListener() {}, removeEventListener() {} });
 globalThis.ResizeObserver = w.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe(node, o) { if (!o) grown.push([node, this.cb]); } unobserve() {} disconnect() {} };
+globalThis.requestAnimationFrame ??= (fn) => setTimeout(fn);
 w.HTMLElement.prototype.getBoundingClientRect = function () { const i = [...w.document.querySelectorAll("#channels li > :first-child")].indexOf(this); return { top: i < 0 ? 0 : 100 + i * 44, height: i < 0 ? 0 : 44, bottom: 0, left: 0, width: 0 }; };
 globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
