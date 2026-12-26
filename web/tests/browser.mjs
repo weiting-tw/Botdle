@@ -614,7 +614,7 @@ await part("reactions", {}, async (b) => {
     await row.locator(".react-btn").scrollIntoViewIfNeeded();
     // A scroll closes the picker, and pictures that come in scroll: wait until all are there and nothing has moved for half a second.
     await $("#messages").evaluate(async (n) => { for (let was = "", same = 0; same < 10; await new Promise((r) => setTimeout(r, 50))) { const now = [n.scrollTop, n.scrollHeight, n.clientHeight].join(); same = now === was && [...n.querySelectorAll("img")].every((i) => i.complete) ? same + 1 : 0; was = now; } });
-    await row.locator(".react-btn").click();
+    await row.hover(); await row.locator(".react-btn").click(); // with a mouse it comes with the message under it
     const { at, button } = await box.evaluate((n) => { const r = n.getBoundingClientRect(), b = document.querySelector('[data-id="m4"] .react-btn').getBoundingClientRect(); return { button: { x: b.x, y: b.y, width: b.width, height: b.height }, at: { left: r.left, right: r.right, top: r.top, bottom: r.bottom, style: [n.style.left, n.style.top].map(parseFloat), wide: innerWidth } }; });
     const middle = button.x + button.width / 2, half = (at.right - at.left) / 2, near = (x, y) => Math.abs(x - y) < 1.5;
     check(`reactions: ${width} wide, the picker opens at its button`, near(at.left, at.style[0]) && near(at.top, at.style[1]) && near(at.left, Math.max(8, Math.min(middle - half, at.wide - 2 * half - 8))) && (near(at.bottom + 6, button.y) || near(at.top - 6, button.y + button.height)), { at, button });
@@ -634,6 +634,58 @@ await part("reactions", {}, async (b) => {
   const before = await chips();
   tell(p, "UPDATE", "m4");
   check("reactions: one from elsewhere comes over the live connection", before === "👌 @scout" && await shows("👌 @scout,👀 @coder"), [before, await chips()]);
+});
+
+// "Reply" and the emoji button: with a mouse only on the message under it, or that the keyboard is in; for fingers always.
+const inSight = (page) => page.locator("#messages .msg:has(.reply-btn)").evaluateAll((all) => all.filter((li) => [...li.querySelectorAll(".reply-btn, .react-btn")].every((n) => getComputedStyle(n).opacity === "1" && getComputedStyle(n).pointerEvents !== "none")).map((li) => li.dataset.id).join());
+await part("message buttons, a mouse", {}, async (b) => {
+  const { page, $, p } = b, row = (id) => $(`#messages [data-id="${id}"]`), away = () => page.mouse.move(700, 5), shown = (want) => until(async () => await inSight(page) === want);
+  p.tables.message_reactions.push({ message_id: "m4", channel_id: CH, emoji: "👌", user_id: null, agent_id: "a1", created_at: iso() });
+  await enter(b); await away();
+  await $("#messages").evaluate(async (n) => { for (let was = "", same = 0; same < 10; await new Promise((r) => setTimeout(r, 50))) { const now = [n.scrollTop, n.scrollHeight].join(); same = now === was && [...n.querySelectorAll("img")].every((i) => i.complete) ? same + 1 : 0; was = now; } });
+  const places = () => $("#messages").evaluate((n) => JSON.stringify([n.scrollTop, n.scrollHeight, ...[...n.querySelectorAll("li, .text, .acts, .reaction, .chain")].map((x) => { const r = x.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })]));
+  await row("m4").scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+  const still = await places();
+  check("message buttons: a mouse elsewhere sees none, and the emoji that are there", await shown("") && await row("m4").locator(".reaction").evaluate((n) => n.checkVisibility({ opacityProperty: true })), await inSight(page));
+  await row("m4").hover();
+  check("message buttons: they come with the message under the mouse, and nothing moves", await shown("m4") && await places() === still, await inSight(page));
+  await shot(b, "acts-hover");
+  await row("m4").locator(".react-btn").click(); await away();
+  check("message buttons: they stay while the emoji are open", await $("#emoji-pick").isVisible() && await shown("m4") && await row("m4").locator(".react-btn").getAttribute("aria-expanded") === "true", await inSight(page));
+  p.tables.message_reactions.push({ message_id: "m4", channel_id: CH, emoji: "👀", user_id: null, agent_id: "a2", created_at: iso() });
+  tell(p, "UPDATE", "m4"); await row("m4").locator(".reaction").nth(1).waitFor();
+  check("message buttons: also when the message is drawn anew meanwhile", await $("#emoji-pick").isVisible() && await inSight(page) === "m4", await inSight(page));
+  await $("#emoji-pick button").first().click(); await away();
+  check("message buttons: and go when one is picked with the mouse", await shown("") && await row("m4").locator(".react-btn").getAttribute("aria-expanded") === "false", await inSight(page));
+  // With the keyboard: on to the next button, which shows with its ring.
+  await row("m4").locator(".reaction").last().focus(); await page.keyboard.press("Tab");
+  const on = () => page.evaluate(() => [document.activeElement.className, document.activeElement.closest("li")?.dataset.id].join());
+  check("message buttons: Tab reaches them, and shows them", await on() === "reply-btn,m4" && await shown("m4"), [await on(), await inSight(page)]);
+  await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("Enter");
+  await row("m4").locator(".reaction", { hasText: "👍" }).waitFor(); await page.waitForTimeout(300);
+  check("message buttons: an emoji picked with the keyboard leaves it at its button, in sight", await on() === "react-btn,m4" && await shown("m4"), [await on(), await inSight(page)]);
+});
+// A laptop whose screen can be touched too: the mouse counts, and a tap must not press what can't be seen. Playwright's own
+// taps come with a page that says it is for fingers, so these go in over the debugging protocol, which only Chromium has.
+if (engine === "chromium") await part("message buttons, a mouse and a touch screen", {}, async (b) => {
+  const { page, $ } = b, reply = $('#messages [data-id="m4"] .reply-btn');
+  await enter(b); await page.mouse.move(700, 5); await reply.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+  const cdp = await page.context().newCDPSession(page), { x, y, width, height } = await reply.boundingBox();
+  const tap = async () => { for (const [type, ...touchPoints] of [["touchStart", { x: x + width / 2, y: y + height / 2 }], ["touchEnd"]]) await cdp.send("Input.dispatchTouchEvent", { type, touchPoints }); };
+  const unseen = await inSight(page) === "", all = await $("#messages .msg:has(.reply-btn)").evaluateAll((list) => list.map((n) => n.dataset.id).join());
+  await tap(); await page.waitForTimeout(400); // for the click that comes of it
+  check("message buttons: a tap on the place of an unseen one shows them, and no more", unseen && await until(async () => await inSight(page) === all) && await $("#reply-to").isHidden(), [unseen, await inSight(page)]);
+  await tap();
+  check("message buttons: a second tap presses it", await until(() => $("#reply-to").isVisible()));
+  await page.mouse.move(700, 5); await page.mouse.move(702, 5);
+  check("message buttons: with the mouse again they go", await until(async () => await inSight(page) === ""), await inSight(page));
+});
+await part("message buttons, a tablet", { viewport: { width: 1180, height: 820 }, hasTouch: true, ...(engine !== "firefox" && { isMobile: true }) }, async (b) => {
+  const { page, $ } = b; await enter(b);
+  const all = await $("#messages .msg:has(.reply-btn)").evaluateAll((list) => list.map((n) => n.dataset.id).join());
+  check("message buttons: a wide screen for fingers has them all, as pictures", all && await inSight(page) === all && await $("#messages .reply-btn .word").evaluateAll((list) => list.length && list.every((n) => !n.checkVisibility())), [all, await inSight(page)]);
+  await $("#messages .reply-btn").last().tap();
+  check("message buttons: a tap there replies", await $("#reply-to").isVisible());
 });
 
 await part("approvals", {}, async (b) => {
@@ -1318,6 +1370,8 @@ async function pictureButton({ page }, size, within, selector) {
   const named = () => page.locator(`${within} ${selector}`).evaluateAll((all) => all.filter((n) => n.checkVisibility({ visibilityProperty: true })).map((n) => ({ label: n.getAttribute("aria-label"), title: n.title })));
   const zh = await named(); await speak(page, "en"); const en = await named(); await speak(page, "zh-Hant");
   check(`icons, ${size}: ${selector} has aria-label and title, in the language of the page`, zh.length && en.length === zh.length && zh.every((x, i) => x.label && x.title && en[i].label && en[i].title && en[i].label !== x.label && en[i].title !== x.title), { zh, en });
+  // With a mouse, those on a message come one message at a time: all of them at once, the way the page itself keeps one in sight.
+  await page.locator("#messages .react-btn").evaluateAll((all) => all.forEach((n) => n.setAttribute("aria-expanded", "true")));
   const found = (await reaches(page, within)).filter((x) => selector.startsWith("#") ? x.name === selector : `${x.name}.`.includes(`${selector}.`));
   const small = found.filter((x) => Math.min(x.wide, x.high) < 43.5), over = await overlaps(page, within, selector);
   check(`icons, ${size}: ${selector} takes 44 by 44, none of it a neighbour's`, found.length && !small.length && !over.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...over.map((x) => `\n  ${x}`)].join(""));
@@ -1326,6 +1380,8 @@ const iconButtons = (size, options) => part(`icon buttons, ${size}`, options, as
   const { page, $ } = b, phone = size === "phone", shut = (id) => $(`#${id} .sheet-close`).click(), side = async () => { if (phone && !await $("body.menu-open").count()) await $("#menu").click(); };
   await onPhone(b);
   await pictureButton(b, size, "#messages", ".react-btn");
+  if (phone) await pictureButton(b, size, "#messages", ".reply-btn");
+  check(`icons, ${size}: “Reply” ${phone ? "is only a picture" : "has its word"}`, await $("#messages .reply-btn .word").evaluateAll((all, phone) => all.length && all.every((n) => n.checkVisibility() !== phone), phone));
 
   // The way down has its words, on one line, and the row above the text box stays as low as it was.
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
@@ -1466,7 +1522,7 @@ async function tour({ page, $, p }, sweep) {
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
   p.down = false;
-  await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
+  await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .msg:has(.reply-btn)").last().hover(); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
   await unfold("#messages");
   await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
   await $("#body").fill(""); await drawer();
