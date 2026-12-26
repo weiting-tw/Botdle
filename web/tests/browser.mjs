@@ -610,6 +610,120 @@ await part("messages", {}, async (b) => {
   check("messages: the old way's text field has the text and its styles", text === await $("#mcp-url").innerText() && style.join() === "fixed,0", [text, ...style]);
 });
 
+// A day's plan, written as a table, is drawn as a timeline (tableView in app.js).
+const UNBROKEN = "Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamtengesellschaft";
+const DAY = `| 時間 | 地點 | 說明 | 交通 |\n|---|---|---|---|\n| 10:00 | 🦕 科博館 | 看恐龍，[訂票](https://example.com/a) | @scout 開車 |\n| 10:00 AM – 12:30 PM | 🖼️ ${"國立臺灣美術館與旁邊的綠園道還有".repeat(4)} | ${"慢慢看。".repeat(20)} | |\n| 14:00–16:00 | ${UNBROKEN} | | ${UNBROKEN} |\n| 9:30 | 🎭 歌劇院 | | |`;
+const plans = (p, ...bodies) => { p.tables.messages = bodies.flatMap((body, i) => { const m = { ...p.tables.messages[0], id: `i${i}`, body, created_at: iso(300 - i) }; return [m, { ...m, id: `own${i}`, sender_kind: "human", sender_agent_id: null, sender_user_id: U }]; }); };
+for (const [size, widths, options] of [["a phone", [320, 390], { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }) }], ["wide", [1280], {}]]) await part(`itinerary, ${size}`, { ...options, viewport: { width: widths[0], height: 800 }, reducedMotion: "reduce" }, async (b) => {
+  const { p, page, $ } = b;
+  plans(p, DAY);
+  await enter(b);
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 });
+    await until(() => page.evaluate((w) => document.documentElement.clientWidth === w, width));
+    const { count, bad } = await page.evaluate((width) => {
+      const bad = [], cards = [...document.querySelectorAll("#messages .itinerary")], say = (ok, ...what) => { if (!ok) bad.push(what.join(" ")); };
+      const near = (a, b) => Math.abs(a - b) <= 1, box = (n) => n.getBoundingClientRect();
+      const words = (n) => { // where its text is, without the picture
+        const all = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), range = document.createRange(), rects = [];
+        for (let text; (text = all.nextNode());) if (!text.parentElement.closest(".picture")) { range.selectNodeContents(text); rects.push(...range.getClientRects()); }
+        return rects.filter((r) => r.width > 1);
+      };
+      for (const n of [document.documentElement, document.querySelector("#messages"), ...cards, ...cards.map((c) => c.parentElement)]) say(n.scrollWidth <= Math.min(n.clientWidth, width), n.id || n.className || n.localName, "scrolls sideways", n.scrollWidth, n.clientWidth);
+      for (const card of cards) {
+        const own = card.closest(".me") ? "own" : "a bot's", c = box(card), pills = [...card.querySelectorAll(".hours")].map(box);
+        say(c.left >= 0 && c.right <= width, own, "card is cut off", c.left, c.right);
+        [...card.querySelectorAll("tbody tr")].forEach((tr, i, rows) => {
+          const which = `${own} row ${i + 1}:`, [time, place, ...notes] = tr.cells, pill = pills[i], hours = words(time), name = words(place), picture = place.querySelector(".picture");
+          say(new Set(hours.map((r) => Math.round(r.top))).size === 1 && near(pill.height, 24), which, "the time is on more than one line", pill.height);
+          say(hours.every((r) => r.left >= pill.left && r.right <= pill.right) && pill.left > c.left && pill.right < c.right, which, "the time is cut off");
+          say(near(pill.left, pills[0].left) && near(pill.width, pills[0].width), which, "the times differ in width", pill.width, pills[0].width);
+          say(name.length && name.every((r) => r.left >= pill.right && r.right <= c.right) && near(box(place).top, pill.top), which, "the place is not right of the time");
+          if (picture) say(name.every((r) => r.right <= box(picture).left || (r.top + r.bottom) / 2 > box(picture).bottom) && box(picture).right < c.right && near(box(picture).top, pill.top), which, "the picture is on the place, or outside");
+          let under = box(place).bottom;
+          for (const note of notes) { const r = box(note); say(r.top >= under - 1 && words(note).every((w) => w.left >= pill.right && w.right <= c.right), which, "a note is not below the place"); under = r.bottom; }
+          say(under <= box(tr).bottom && box(tr).bottom <= (rows[i + 1] ? box(rows[i + 1]).top : c.bottom) + 1, which, "lies over what is below");
+          const line = getComputedStyle(time, "::after"), t = box(time), top = t.top + parseFloat(line.top), left = t.left + parseFloat(line.left) + parseFloat(line.width) / 2;
+          if (rows[i + 1]) say(near(top, pill.bottom) && near(top + parseFloat(line.height), pills[i + 1].top) && near(left, pill.left + pill.width / 2), which, "the line does not go from this time to the next", top, line.height, left);
+          else say(line.content === "none", which, "a line after the last time");
+        });
+      }
+      return { count: cards.length, bad };
+    }, width);
+    check(`itinerary, ${width} wide: nothing cut off, on top of another or scrolling sideways`, count === 2 && !bad.length, [count, ...bad].join("\n  "));
+    await shot(b, `itinerary-${width}`);
+  }
+  if (size !== "wide") return;
+  for (const device of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: device });
+    const on = await until(() => page.evaluate((x) => document.documentElement.dataset.mode === x, device));
+    const { count, bad } = await page.evaluate(() => {
+      const pen = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+      const light = (...colours) => { // as they are seen, one over the other
+        for (const x of ["#fff", ...colours]) { pen.fillStyle = x; pen.fillRect(0, 0, 1, 1); }
+        const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const bad = []; let count = 0;
+      for (const theme of ["green", "pink", "purple", "amber", "blue"]) {
+        document.documentElement.dataset.theme = theme;
+        for (const [what, pseudo] of [[".hours"], ["td:nth-child(2)"], ["td:nth-child(3)"], ["td[data-label]", "::before"], ["td a"], ["td .at-bot"]]) {
+          const all = document.querySelectorAll(`.itinerary :is(${what})`);
+          if (!all.length) bad.push(`${what}: not there`);
+          for (const n of all) {
+            const ground = [getComputedStyle(n.closest(".itinerary")).backgroundColor, getComputedStyle(n).backgroundColor], colour = getComputedStyle(n, pseudo).color;
+            const [x, y] = [light(...ground), light(...ground, colour)].sort((a, b) => b - a), got = (x + .05) / (y + .05);
+            count++; if (got < 4.5) bad.push(`${theme}: ${what} ${colour} on ${ground.join(", ")}: ${got.toFixed(2)}`);
+          }
+        }
+      }
+      return { count, bad: [...new Set(bad)] };
+    });
+    check(`itinerary, ${device}, every set of colours: 4.5 for all there is to read`, on && count && !bad.length, [count, ...bad].join("\n  "));
+    await shot(b, `itinerary-${device}`);
+  }
+});
+await part("itinerary, read out, copied and changed", {}, async (b) => {
+  const { p, page, $ } = b, row = (id) => $(`.msg[data-id="${id}"]`), table = (...rows) => ["| 時間 | 地點 | 說明 |", "|---|---|---|", ...rows].join("\n");
+  const STOPS = ["| 10:00 | 🦕 科博館 | 看恐龍 |", "| 14:00–16:00 | **國美館** | |", "| 18:30 | 🎭 歌劇院 | 晚餐 |"];
+  plans(p, `明天這樣走：\n\n${table(...STOPS)}\n\n要改再說。`, table(STOPS[0], "| 15:00 之後 | 國美館 | |"), table("| 10:00:01 | 啟動 | |", "| 10:00:02 | 完成 | |"), table(STOPS[0]));
+  await enter(b);
+  const kinds = (id) => row(id).locator(".table").evaluateAll((all) => all.map((n) => n.className).join());
+  check("itinerary: what only looks like one stays a table", await kinds("i0") === "table itinerary" && await kinds("i1") === "table" && await kinds("i2") === "table", [await kinds("i0"), await kinds("i1"), await kinds("i2")]);
+
+  const heard = await row("i0").locator("table").ariaSnapshot(), lines = heard.split("\n").map((s) => s.trim().replace(/^- /, ""));
+  const cells = lines.filter((s) => /^(columnheader|cell)\b/.test(s)).map((s) => s.replace(/^(columnheader|cell)( "(.*?)")?.*$/, "$1 $3").trim());
+  check("itinerary: read out as a table, in order", lines[0].startsWith("table") && lines.filter((s) => /^row\b/.test(s)).length === 4 && cells.join(" / ").replace(/ +/g, " ") === "columnheader 時間 / columnheader 地點 / columnheader 說明 / cell 10:00 / cell 🦕 科博館 / cell 說明 看恐龍 / cell 14:00–16:00 / cell 國美館 / cell / cell 18:30 / cell 🎭 歌劇院 / cell 說明 晚餐", heard);
+
+  for (const part of [false, true]) {
+    const got = await page.evaluate((part) => {
+      const text = document.querySelector('.msg[data-id="i0"] .text'), card = text.querySelector(".itinerary"), chosen = getSelection(), cells = card.querySelectorAll("td"), at = () => [chosen.anchorNode, chosen.anchorOffset, chosen.focusNode, chosen.focusOffset];
+      if (part) chosen.setBaseAndExtent(cells[1].lastChild, 1, cells[7].lastChild, 2); else chosen.selectAllChildren(text);
+      card.classList.remove("itinerary"); const plain = String(chosen); card.classList.add("itinerary");
+      const before = at(); let copied = {};
+      addEventListener("copy", (e) => { copied = { text: e.clipboardData.getData("text/plain"), html: e.clipboardData.getData("text/html") }; }, { once: true }); // after the page's own
+      document.execCommand("copy");
+      return { plain, ...copied, back: card.className, same: at().every((x, i) => x === before[i]) };
+    }, part);
+    const says = part ? /館\s+看恐龍\s+14:00–16:00\s+國美館\s+18:30\s+🎭 歌$/ : /^明天這樣走：\s+時間\t地點\t說明\s*\n\s*10:00\t🦕 科博館\t看恐龍\s*\n\s*14:00–16:00\t國美館[^]*要改再說。\s*$/;
+    check(`itinerary: ${part ? "a piece of one" : "a message with one"} is copied as the table it is`, got.text === got.plain && says.test(got.text) && /<table/.test(got.html) && !/itinerary/.test(got.html) && got.back === "table itinerary" && got.same, JSON.stringify(got));
+  }
+
+  // Written line by line: a table, and from the second stop on a timeline.
+  await until(() => p.sockets.some((s) => s.joined.length));
+  const rows = () => row("i3").locator("tbody tr").count(), write = (...stops) => { p.tables.messages.find((m) => m.id === "i3").body = table(...stops); tell(p, "UPDATE", "i3"); };
+  const first = await kinds("i3");
+  write(...STOPS.slice(0, 2));
+  check("itinerary: a table with one stop is one from the second", first === "table" && await until(async () => await rows() === 2 && await kinds("i3") === "table itinerary"), [first, await kinds("i3")]);
+  await page.evaluate(() => { window.back = 0; new MutationObserver(() => { for (const id of ["i0", "i3"]) if (!document.querySelector(`.msg[data-id="${id}"] .itinerary`)) window.back++; }).observe(document.querySelector("#messages"), { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] }); });
+  write(...STOPS);
+  const grown = await until(async () => await rows() === 3);
+  p.tables.message_reactions.push({ message_id: "i0", channel_id: CH, emoji: "👍", user_id: null, agent_id: "a2", created_at: iso() }); tell(p, "UPDATE", "i0");
+  arrive(p, { ...p.tables.messages[0], id: "next", body: "好", created_at: iso() });
+  const redrawn = await until(async () => await row("i0").locator(".reaction").count() && await row("next").count());
+  check("itinerary: it stays one while the message grows and others change", grown && redrawn && await kinds("i0") === "table itinerary" && await kinds("i3") === "table itinerary" && await page.evaluate(() => window.back) === 0, [grown, redrawn, await kinds("i0"), await kinds("i3"), await page.evaluate(() => window.back)]);
+});
+
 // An open file has a step of its own in the history, which knows the channel it was opened in.
 await part("channel address", {}, async (b) => {
   const { p, page, $ } = b, [X, Y] = [1, 2].map((n) => `00000000-0000-4000-8000-00000000000${n}`), at = (id) => `${home}#c=${id}`, usual = p.tables.channels[0];

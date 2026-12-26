@@ -536,6 +536,23 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* Room for a time, a place and a note on a small phone. */
 @media (max-width: 760px) { .msg .text table { font-size: 15px; } .msg .text :is(th, td) { min-width: 5em; padding-right: 10px; } }
 .msg .text :is(th, td).mid { text-align: center; } .msg .text :is(th, td).end { text-align: right; }
+/* A day's plan (tableView in app.js): the same table as a timeline. The times share a column as wide as the widest. */
+.msg .text .table.itinerary { width: 26rem; max-width: 100%; margin: 8px 0; padding: 6px 14px; overflow: visible; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); }
+.msg .text .itinerary table { position: relative; display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; font-size: 15px; line-height: 24px; }
+.msg .text .itinerary :is(tbody, tr) { display: grid; grid-column: 1 / -1; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
+@supports (grid-template-columns: subgrid) { .msg .text .itinerary :is(tbody, tr) { grid-template-columns: subgrid; } }
+.msg .text .itinerary thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.msg .text .itinerary tr { padding: 8px 0; }
+.msg .text .itinerary td { position: relative; display: block; grid-column: 2; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.msg .text .itinerary td:first-child { grid-area: 1 / 1 / span 4; }
+.msg .text .itinerary td:nth-child(2) { font-weight: 650; }
+.msg .text .itinerary td:nth-child(n + 3) { font-size: 13px; line-height: 20px; }
+.msg .text .itinerary td[data-label]::before { content: attr(data-label) " "; margin-right: 4px; color: var(--muted); }
+.msg .text .itinerary tr:not(:last-child) > td:first-child::after { content: ""; position: absolute; top: 24px; bottom: -16px; left: calc(50% - 1px); width: 2px; background: color-mix(in srgb, var(--accent) 35%, var(--paper)); }
+.itinerary .hours { display: block; padding: 0 9px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 650; text-align: center; white-space: nowrap; }
+/* Beside the first line; where there is no room for a letter next to it, the place goes under it. */
+.itinerary .picture { float: right; margin-left: 8px; font-size: 20px; font-weight: 400; }
+@media (max-width: 380px) { .msg .text .table.itinerary { padding-inline: 10px; } .msg .text .itinerary :is(table, tbody, tr) { column-gap: 8px; } .itinerary .hours { padding: 0 7px; } }
 .msg .text .item { display: grid; grid-template-columns: minmax(1.1em, auto) minmax(0, 1fr); column-gap: .35em; font-variant-numeric: tabular-nums; }
 .msg .text :not(pre) > code { background: var(--mist); padding: 2px 5px; border-radius: 6px; }
 .msg .text a { color: var(--accent-text); }
