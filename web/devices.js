@@ -14,7 +14,7 @@ export function deviceName(ua) {
   return [system === "Mac" && browser === "Safari" ? t("devices.mac") : system, browser].filter(Boolean).join(" · "); // an iPad says that it is a Mac
 }
 
-// what: { sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn, lifetime(), renewKeys() }: renewKeys() gives what opens the page for
+// what: { sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn, lifetime(), passkeys(), renewKeys() }: passkeys(): whether there are any; renewKeys() gives what opens the page for
 // making new 🔒 keys, or null for an account without any.
 export function openDevices(what) {
   const { sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn } = what;
@@ -84,15 +84,17 @@ export function openDevices(what) {
     const renew = what.renewKeys();
     return renew ? [el("button", { type: "button", class: "link-btn", onclick: () => { lost = renew; ask.answer(false); } }, t("devices.ask.keys"))] : [];
   }
+  // Nor does it take a passkey away: with that one could just sign in again.
+  const stays = () => what.passkeys?.() ? [t("devices.ask.passkeys")] : [];
   async function signOut(x) {
     const name = deviceName(x.user_agent);
-    if (!await ask(t("devices.ask", { name }), [t("devices.ask.text"), ...keys()], t("side.signout"))) return false;
+    if (!await ask(t("devices.ask", { name }), [t("devices.ask.text"), ...stays(), ...keys()], t("side.signout"))) return false;
     const { signed_out: n } = await call("sign_out_device", { p_session_id: x.id });
     toast(t(n ? "devices.done" : "devices.already", { name }));
     return true;
   }
   async function signOutOthers(n) {
-    if (!await ask(t("devices.others.ask"), [t("devices.others.text", { n }), ...keys()], t("devices.others.go"))) return false;
+    if (!await ask(t("devices.others.ask"), [t("devices.others.text", { n }), ...stays(), ...keys()], t("devices.others.go"))) return false;
     toast(t("devices.others.done", { n: (await call("sign_out_other_devices")).signed_out }));
     return true;
   }
