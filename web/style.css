@@ -752,7 +752,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #attach-btn { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 99px; cursor: pointer; color: var(--muted); }
 #attach-btn:hover { background: var(--mist); }
 #attach-btn:focus-within { outline: 2px solid var(--accent); }
-#attach-btn input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
+/* In Safari what is in it is as large as ever and lies over the buttons beside it: a press there would pick a file. */
+#attach-btn input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; overflow: hidden; pointer-events: none; }
 #paste-btn, #at-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px; background: none; color: var(--muted); }
 /* Files dragged over the conversation. Frames would keep the drag to themselves. */
 body.file-drag iframe { pointer-events: none; }

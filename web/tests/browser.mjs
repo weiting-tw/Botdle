@@ -221,7 +221,8 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     addEventListener("beforeunload", () => { leaving = true; });
     // What the page still waits for when it is let go fails in Firefox and WebKit, and the page says so. Only that is left out.
     const error = console.error.bind(console), cut = /Load failed|NetworkError|Failed to fetch/;
-    console.error = (...said) => { if (!leaving || !said.some((x) => cut.test(x?.message ?? x))) error(...said); };
+    console.error = (...said) => { if (!leaving || !said.some((x) => cut.test(x?.message ?? x))) error(...said.map((x) => !(x instanceof Error) && x?.message || x)); }; // Firefox has no words for an object
+    addEventListener("error", (e) => { if (/ResizeObserver/.test(e.message)) error(e.message); }); // only WebKit tells Playwright
     window.fetch = (to, ...more) => leaving && versions.includes(String(to)) ? new Promise(() => {}) : real(to, ...more);
   }, Object.keys(VERSIONS));
   await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
@@ -1167,10 +1168,11 @@ const reaches = (page, within) => page.evaluate(([pressed, smaller, within]) => 
   });
 }, [PRESSED, SMALLER, within]);
 const deletable = (channels) => channels.map((c) => ({ archived_at: null, is_default: false, ...c })); // none is the default one, so that all of a channel's settings are there
+const SMALL = engine === "firefox" ? 43 : 43.5; // measured in steps of .25 from the middle, and Firefox finds nothing in the last half pixel of an edge
 const touched = [];
 // must: what has to be among them, or the check would pass on a page that shows too little.
 async function fits({ page }, where, within, ...must) {
-  const all = await reaches(page, within), small = all.filter((x) => !x.why && Math.min(x.wide, x.high) < 43.5);
+  const all = await reaches(page, within), small = all.filter((x) => !x.why && Math.min(x.wide, x.high) < SMALL);
   const none = await page.evaluate(([within, must]) => must.filter((s) => ![...document.querySelector(within).querySelectorAll(s)].some((n) => n.checkVisibility({ visibilityProperty: true }))), [within, must]);
   touched.push(...all.map((x) => ({ where, ...x })));
   check(`touch: ${where}, each of ${all.length} is 44 by 44 or more`, all.length && !small.length && !none.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...none.map((s) => `\n  not there: ${s}`)].join(""));
