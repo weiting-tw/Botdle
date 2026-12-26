@@ -4819,8 +4819,8 @@ function drawTask() {
   const back = ["review", "blocked", "done"].includes(x.state);
   $("task-note-row").hidden = !(mine && back) && !gives;
   const act = (what, words, cls = "") => el("button", { type: "button", class: cls, "data-do": what, "aria-disabled": going && "true" }, words);
-  putIn("task-acts", mine ? [x.state !== "done" ? act("done", t("work.do.done"), x.state === "review" ? "primary" : "") : null, back ? act("return", t("work.do.return")) : null].filter(Boolean) : null);
-  putIn("task-only", mine ? null : t("work.only"));
+  putIn("task-acts", mine ? [x.state !== "done" ? act("done", t("work.do.done"), x.state === "review" ? "primary" : "") : null, back ? act("return", t(x.state === "blocked" ? "work.do.answered" : "work.do.return")) : null].filter(Boolean) : null);
+  putIn("task-only", mine ? null : t("err.task.notyours"));
   const others = task.bots.filter((a) => a.id !== x.agent_id), says = JSON.stringify([lang, others.map((a) => [a.id, botHealth(a).label])]);
   $("task-give").hidden = !gives;
   if ($("task-bot").dataset.says !== says) { $("task-bot").dataset.says = says; fillBots($("task-bot"), t(others.length ? "work.give.pick" : "work.give.none"), others); }
@@ -4902,7 +4902,7 @@ function openMsgMenu(m) {
   msgMenuFor = m.id;
   // In a 🔒 channel it can be reached and says why, and does nothing.
   box.replaceChildren(el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
-    onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(taskOf(m.id) ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("work.sealed")) : null));
+    onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(taskOf(m.id) ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("err.task.e2e")) : null));
   box.setAttribute("aria-label", t("msg.more", { who: senderName(m) }));
   box.hidden = false;
   placeMenu(box, msgMenuButton(m.id));

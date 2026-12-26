@@ -2297,7 +2297,7 @@ async function workList(b, size) {
   const rows = works(p), drawer = async () => { if (phone) { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); } };
   const open = async () => { await drawer(); await $("#work-open").click(); await $("#work").waitFor(); };
   const held = () => $("#messages").evaluate((n) => [n.scrollTop, n.clientHeight, n.scrollHeight]);
-  const both = async (name) => { for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); for (const code of ["zh-Hant", "en"]) { await speak(page, code); await page.evaluate(() => { for (const id of ["work", "task-body"]) document.getElementById(id).scrollTop = 0; }); await shot(b, `${name}-${size}-${mode}-${code}`); } await speak(page, "zh-Hant"); } await page.emulateMedia({ colorScheme: "light" }); };
+  const both = async (name, again = () => {}) => { for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); for (const code of ["zh-Hant", "en"]) { await speak(page, code); await again(); await page.evaluate(() => { for (const id of ["work", "task-body"]) document.getElementById(id).scrollTop = 0; }); await shot(b, `${name}-${size}-${mode}-${code}`); } await speak(page, "zh-Hant"); } await page.emulateMedia({ colorScheme: "light" }); };
   const answers = (path, f) => { p.hub = { ...p.hub, [path]: f }; };
   await enter(b); await $("#work-count").waitFor({ state: "attached" });
   // Somewhere in the middle, with a word begun and a file.
@@ -2327,6 +2327,7 @@ async function workList(b, size) {
   if (phone) await fits(b, "the list of work", "#channel", ".work-row", ".work-more", ".work-acts button", "summary", "#menu", "#search-open");
   await both("work");
   await speak(page, "en"); l = await look(); say("the same in English", fine(l), l); await speak(page, "zh-Hant");
+  await $("#work .work-group").nth(1).evaluate((n) => n.scrollIntoView()); await shot(b, `work-${size}-goals`);
   await $("#work").evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await shot(b, `work-${size}-further`); await $("#work").evaluate((n) => { n.scrollTop = 0; });
   await $("#work summary:visible").first().click(); await $("#work summary:visible").last().click();
   await sweeper(b, size, ["light", "dark"])("the list of work", "#channel", [".work-what", ".work-why.fail", ".work-why:not(.fail)", ".stuck", ".work-group h2", ".pill.you", ".pill.bad", ".pill.warn", ".pill.ok", ".pill.paused", ".work-acts .primary", "summary", "time"], null, ".work-row");
@@ -2390,7 +2391,8 @@ async function workList(b, size) {
   await page.keyboard.press("Enter"); await $("#task-add-sheet").waitFor(); await until(() => $("#task-add-bot option").count().then((n) => n > 2));
   say("the title is there to be changed, without the name", await $("#task-add-title").inputValue() === "我看可以，@scout 你覺得呢？", await $("#task-add-title").inputValue());
   i = await inside(); say("the small window fits", !i.wide && i.on && !i.out.length, i);
-  await both("task-add");
+  const reopen = async () => { await page.keyboard.press("Escape"); await $("#task-add-sheet").waitFor({ state: "hidden" }); await more("m5").click(); await $("#msg-menu button").click(); await until(() => $("#task-add-bot option").count().then((n) => n > 2)); };
+  await both("task-add", reopen); await reopen();
   await $("#task-add-goal").selectOption("new"); await $("#task-add-goal-name").fill("春季出遊"); await shot(b, `task-add-${size}-goal`);
   if (phone) { await fits(b, "making a task", "#task-add-sheet", "#task-add-title", "#task-add-goal", "#task-add-goal-name", "#task-add-bot", "#task-add-go"); say("nothing zooms in when it is typed in", await page.evaluate(() => [...document.querySelectorAll("#task-add-sheet :is(input, select), #task-sheet :is(input, select, textarea)")].every((n) => parseFloat(getComputedStyle(n).fontSize) >= 16))); }
   await sweeper(b, size, ["light", "dark"])("making a task", "#task-add-sheet", ["#task-add-heading", "#task-add-help", "#task-add-go"]); await page.emulateMedia({ colorScheme: "light" });
@@ -2403,7 +2405,7 @@ async function workList(b, size) {
   await open(); await $("#work-none button").waitFor();
   const none = await page.evaluate(() => { const n = document.getElementById("work-none"), r = n.getBoundingClientRect(), w = document.getElementById("work"); return { inside: r.left >= 0 && r.right <= innerWidth, wide: w.scrollWidth > w.clientWidth, down: w.scrollHeight > w.clientHeight, high: n.querySelector("button").offsetHeight, count: document.getElementById("work-count").hidden }; });
   say("nothing at all: a sentence and a button, no number, nothing to scroll", none.inside && !none.wide && !none.down && none.high >= (phone ? 43.5 : 24) && none.count, none);
-  await both("work-none");
+  await $("#toast").waitFor({ state: "hidden" }); await both("work-none");
   await sweeper(b, size, ["light", "dark"])("the list of work, empty", "#work", ["#work-none p", "#work-none button"], null, "#work-none button");
 }
 const SHARP = process.env.SHOTS ? { deviceScaleFactor: 2 } : {};
@@ -2415,7 +2417,7 @@ await Promise.all([part("work, desktop", { ...LOOK, ...SHARP }, (b) => workList(
     await enter(b); const button = $('#messages [data-id="m5"] .more-btn');
     await $('[data-id="m5"]').scrollIntoViewIfNeeded(); if (size === "desktop") await $('[data-id="m5"]').hover();
     await button.click(); const said = await $("#msg-menu").ariaSnapshot();
-    check(`work, 🔒, ${size}: the menu says that it can't and why`, /menuitem "加入任務" \[disabled\]/.test(said) && await $("#msg-menu small").textContent() === "🔒 頻道不能加任務，標題會變成沒加密的文字", said);
+    check(`work, 🔒, ${size}: the menu says that it can't and why`, /menuitem "加入任務" \[disabled\]/.test(said) && await $("#msg-menu small").textContent() === "🔒 頻道還不能加任務，因為標題會存成沒有加密的文字", said);
     for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); await shot(b, `task-locked-${size}-${mode}`); }
     // What can't be pressed is passed over there, and this has to be read.
     await $("#msg-menu button").evaluate((n) => n.removeAttribute("aria-disabled"));

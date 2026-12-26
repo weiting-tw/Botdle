@@ -103,6 +103,7 @@ const toastSays = () => tidy(w.document.querySelector("#toast"));
 const count = () => $("work-count")?.hidden ? "" : $("work-count")?.querySelector("[aria-hidden]")?.textContent;
 const key = (n, k) => n.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
 const menuOf = (id) => $("messages").querySelector(`[data-id="${id}"] .more-btn`), item = () => $("msg-menu")?.querySelector("button");
+const options = (id) => [...$(id).options].map((o) => o.textContent).join("|");
 const sheet = (id) => !!$(id)?.open;
 const set = (id, value, event = "input") => { $(id).value = value; $(id).dispatchEvent(new w.Event(event, { bubbles: true })); };
 const submit = (id) => $(id).dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
@@ -188,6 +189,10 @@ check("when it is gone the keyboard is on the one in its place, not lost", $("wo
 const ORIGIN = [task("mine", "review", G1), task("stuck", "blocked", { reason: "缺帳號", waiting_user_id: U }), task("fail", "doing", { reason_code: "processing_timeout", also: [{ agent_id: "a5", agent_handle: "away", state: "done", replied: true }, { agent_id: "a3", agent_handle: "scout", state: "open", replied: false }, { agent_id: "a2", agent_handle: "muse", state: "done", replied: true }] }), task("alone", "doing", { reason_code: "processing_timeout" })];
 await show(ORIGIN, [row("here", [bot(1, "failed")], { body: "@orca 修好登入" })]);
 check("the buttons: done and send back; answer; give to a bot that was given it, has answered and is there; or pick one; add", [acts("mine"), acts("stuck"), acts("fail"), acts("alone"), acts("here")].join("|") === "完成,退回|回答|改交給 @muse|改交給別的 bot|加入任務", [acts("mine"), acts("stuck"), acts("fail"), acts("alone"), acts("here")]);
+press("stuck", "answer"); await wait(60);
+check("answer: its window, with the keyboard where the answer goes, and the button that sends it", sheet("task-sheet") && w.document.activeElement === $("task-note") && tidy($("task-acts")) === "完成回答並退回", tidy($("task-acts"))); $("task-sheet").close();
+press("alone", "pick"); await until(() => $("task-bot").options.length > 1);
+check("give to another: its window, with the keyboard on the bots", sheet("task-sheet") && w.document.activeElement === $("task-bot") && options("task-bot").includes("@muse")); $("task-sheet").close();
 let hold; hubSays = () => new Promise((ok) => { hold = ok; });
 hub.length = 0; press("mine", "done"); press("mine", "done"); await wait(30);
 check("pressed twice it is sent once, and says that it can't be pressed now", hub.length === 1 && hub[0][0] === "/owner/tasks/mine/decide" && hub[0][1].decision === "done" && li("mine").querySelector('[data-do="done"]').getAttribute("aria-disabled") === "true", hub);
@@ -221,7 +226,6 @@ key(item(), "Escape");
 check("Escape closes it, and the keyboard is back on its button", $("msg-menu").hidden && w.document.activeElement === menuOf("plain") && menuOf("plain").getAttribute("aria-expanded") === "false");
 menuOf("plain").click(); item().click(); await wait(60);
 check("the title is filled in: without the names, the first line, no marks", sheet("task-add-sheet") && $("task-add-title").value === "整理旅館" && w.document.activeElement === $("task-add-title"), $("task-add-title").value);
-const options = (id) => [...$(id).options].map((o) => o.textContent).join("|");
 check("the bots of this channel that can take it, or let one claim it; one that is away says so", /^讓 bot 自己認領\|@away · .+\|@muse\|@orca\|@scout$/.test(options("task-add-bot").split("|").toSorted((a, b) => a.startsWith("讓") ? -1 : b.startsWith("讓") ? 1 : a < b ? -1 : 1).join("|")) && !$("task-add-help").hidden, options("task-add-bot"));
 check("a goal need not be picked", options("task-add-goal") === "沒有目標|新增目標…" && $("task-add-goal").value === "" && $("task-add-new").hidden, options("task-add-goal"));
 set("task-add-title", "  "); hub.length = 0; submit("task-add-form"); await wait(30);
@@ -254,7 +258,7 @@ check("a request for approval can't be one: no menu", !menuOf("asks") && !!$("me
 // --- 🔒
 click("secret"); await until(() => menuOf("sealed"));
 menuOf("sealed").click(); hub.length = 0;
-check("🔒: it can be reached, says that it can't and why", item().getAttribute("aria-disabled") === "true" && w.document.activeElement === item() && $(item().getAttribute("aria-describedby")).textContent === "🔒 頻道不能加任務，標題會變成沒加密的文字", tidy($("msg-menu")));
+check("🔒: it can be reached, says that it can't and why", item().getAttribute("aria-disabled") === "true" && w.document.activeElement === item() && $(item().getAttribute("aria-describedby")).textContent === "🔒 頻道還不能加任務，因為標題會存成沒有加密的文字", tidy($("msg-menu")));
 item().click(); await wait(30);
 check("and pressing it does nothing", !hub.length && !sheet("task-add-sheet"));
 key(item(), "Escape"); click("general"); await until(() => menuOf("plain"));
@@ -284,7 +288,7 @@ hub.length = 0; hubSays = () => { TASKS = [{ ...TASKS[0], agent_id: "a3", agent_
 check("given to the bot that was picked", hub[0][0] === "/owner/tasks/full/give" && hub[0][1].agent_id === "a3", hub);
 $("task-sheet").close();
 await show([task("theirs", "review", { confirm_user_id: "u2", added_by_user_id: "u2" })]); press("theirs", "more"); await wait(60);
-check("not mine: no buttons but why, and the title can only be read", $("task-acts").hidden && $("task-give").hidden && $("task-note-row").hidden && tidy($("task-only")).startsWith("只有加入的人") && $("task-name").readOnly, tidy($("task-only")));
+check("not mine: no buttons but why, and the title can only be read", $("task-acts").hidden && $("task-give").hidden && $("task-note-row").hidden && tidy($("task-only")).startsWith("只有加入任務的人") && $("task-name").readOnly, tidy($("task-only")));
 says.task_history = () => ({ data: null, error: { message: "task not found" } }); await quietly(async () => { heard(); await until(() => !sheet("task-sheet")); });
 check("it can't be seen any more: the window closes and says so", !sheet("task-sheet") && toastSays() === "這個任務看不到了", toastSays());
 

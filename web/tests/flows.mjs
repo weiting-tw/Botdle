@@ -553,6 +553,37 @@ async function channel(b) {
   const inDatabase = async () => (await f.messages()).filter((m) => m.channel_id === made.id && m.body?.includes("echo（收到")).map((m) => m.body);
   check("channel: the bot's reply shows, without a reload", await until(() => reply.filter({ hasText: asked }).filter({ visible: true }).count(), 30000), { "replies in the database": await inDatabase(), live: [...b.live], bot: bot.said });
   check("channel: it answered once, and only what was said to it", await reply.count() === 1 && !(await reply.allInnerTexts()).join().includes(plain), await reply.allInnerTexts());
+
+  // The first message becomes a task for the bot. Its answer brings it to what waits, and a person says that it is done.
+  const mine = $("#messages .msg.human").filter({ hasText: plain }).first(), /* what gives it to the bot quotes it */ task = $("#work li").filter({ hasText: plain }), waiting = () => $("#work-count [aria-hidden]").allTextContents().then((x) => x.join());
+  check("work: nothing waits yet, and no number says so", await $("#work-open").isVisible() && await $("#work-count").isHidden());
+  await mine.hover(); await mine.locator(".more-btn").click(); await $("#msg-menu button").click();
+  await until(() => $("#task-add-bot option", { hasText: "flowbot" }).count());
+  check("work: the title is filled in", await $("#task-add-title").inputValue() === `good morning ${plain}`, await $("#task-add-title").inputValue());
+  await $("#task-add-goal").selectOption("new"); await $("#task-add-goal-name").fill("Spring trip");
+  await $("#task-add-bot").selectOption({ label: "@flowbot" }); await $("#task-add-go").click();
+  await $("#task-add-sheet").waitFor({ state: "hidden" });
+  const inTable = async () => api(f.token, "POST", "/rest/v1/rpc/task_list", { p_workspace_id: f.ws });
+  check("work: the bot replies, and by itself the side says that one waits", await until(async () => await waiting() === "1", 30000), { task: await inTable(), bot: bot.said });
+  await mine.hover(); await mine.locator(".more-btn").click();
+  check("work: the message knows its task", await $("#msg-menu").innerText() === "打開任務", await $("#msg-menu").innerText()); await page.keyboard.press("Escape");
+  await $("#work-open").click(); await task.waitFor();
+  const row = await task.innerText();
+  check("work: it waits for me, by reply, with its bot and its channel", ["回覆了，請看是不是做完", "待你確認", "@flowbot", "launch"].every((x) => row.includes(x)) && await $('#work [data-group="you"] li').count() === 1, row);
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${engine}-work.png`) });
+  await task.locator(".work-more").click(); await until(() => $("#task-log li").count().then((n) => n > 2));
+  const log = await $("#task-log").innerText();
+  check("work: its record says who did what", ["你 加入任務", "@flowbot 交回來"].every((x) => log.includes(x)), log); await page.keyboard.press("Escape");
+  await task.locator("[data-do=return]").click();
+  check("work: sent back, the bot gets it again and answers again", await until(async () => (await inTable())[0]?.state === "review" && (await api(f.token, "POST", "/rest/v1/rpc/task_history", { p_task_id: (await inTable())[0].task_id })).filter((x) => x.kind === "handed_in").length === 2 && await waiting() === "1", 30000), await inTable());
+  await task.locator("[data-do=done]").click();
+  check("work: done, nothing waits, and it is under its goal", await until(async () => await $("#work-count").isHidden() && await $("#work h2").allInnerTexts().then((x) => x.join()) === "Spring trip") && (await inTable())[0].state === "done", await inTable());
+  await $("#work summary:visible").click(); await task.locator(".work-row").click();
+  check("work: pressed, it leads to its message, marked", await until(() => $("#messages .msg.found").filter({ hasText: plain }).count()) && await $("#channel-title").innerText() === "# launch");
+  // Failing somewhere this page does not look: only the connection of the work brings it.
+  await $("#channels button", { hasText: "general" }).first().click(); await until(async () => await $("#channel-title").innerText() === "# general");
+  const [again] = await inTable(); await api(f.token, "POST", `/functions/v1/api/owner/tasks/${again.task_id}/decide`, { decision: "return", note: "once more" });
+  check("work: sent back elsewhere, the number comes here too", await until(async () => await waiting() === "1", 30000), await inTable());
 }
 
 // ---- a phone ----
