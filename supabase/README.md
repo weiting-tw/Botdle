@@ -78,6 +78,7 @@ project's migration history.
 | `20261227030000_mention_people` | People are called with `@`: `<@USER_ID>` in a message, or `<@owner>` from a bot for the person who owns it, becomes `@Name` in the text and a row in `messages.mentioned_people` (`id`, and `at` and `len` in code points), written by the trigger `messages_s_people` only. Who can read the channel gets a notification (kind `mention`, which goes together with replies of the same sender within a minute); for anyone else the text stays as typed. At most 10 people a message, and 6 messages an hour from one bot to one person, after that `quiet`: posted, no notification. No bot is woken by a person's name or by `<@owner>`. Nothing is read in 🔒 channels, approval requests, the hub's own messages and a person's status. `hub_send_message` also says who was called (`people`, `people_not_called`), `hub_bot_people` who can be, for each channel of the bot. Changes no message that is there. Apply it before deploying `api` and `mcp`; an `api` from before calls a mention a reply. It gives up after 0.8 s without its locks: run it again |
 | `20261227040000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel`, `messages_dispatch`, `hub_request_approval`, `holds_work_of_others`, `revoke_connector`, `hub_remove_member`, `push_on_message` and the functions for message keys, which now take the texts of tasks along; and, for the order of locks, `hub_sweep`, `hub_delete_account`, `plan_close_waiting` and what changes a bot (name, face, duty, audience, permissions, people only, resuming, deleting). Stops after 0.8 seconds without its locks, so that nobody waits behind it for longer: run it again. That holds only inside a transaction (`set local`): apply the whole file in one, as `supabase db push` does. To go back, take `20261227041000` back first. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
 | `20261227041000_waiting_on_me` | `waiting_on_me`, for the signed-in person: approvals they may decide, and messages in which they asked a bot by @ that failed or timed out in the last 2 days. Read only; leaves out what is a task. Needs `20261227040000_tasks`; apply it before publishing the web page that calls it |
+| `20261227070000_e2e_pro` | 🔒 channels come with a plan: `private.plans.e2e_channels` (Pro), and every account that is there when it is applied goes on `private.e2e_people` for good. Nobody else can open a 🔒 channel, be let into one or register keys. `private.e2e_may_open`, `private.e2e_may_join` and `private.e2e_may_have_keys` are the rules, `private.plan_settings.e2e_guests` (false) opens joining to every plan, `e2e_access()` and `e2e_joinable()` tell the page. When a plan ends nothing changes in the channels the person is in. Does not look at `enforce`. Edits `hub_plan_status`. Apply it before publishing the web page that calls `e2e_access()`; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and plans" |
 
 ## Signing out at once
 
@@ -567,19 +568,14 @@ Design: [docs/e2e-encryption.md](../docs/e2e-encryption.md); what is stored:
 [docs/e2e-format.md](../docs/e2e-format.md), section 5 says what the server checks. It
 can't read these channels or check a signature, so devices never rely on it.
 
-For now it is a trial for one account, with test content only (design, section 13, point 7).
-To let an account in, as the database owner:
-
-```sql
-insert into private.e2e_people (user_id) values ('<the account''s id>');
-```
-
-Taking the row away stops new keys, new channels and new rosters with that person. What is
-there stays readable for who has the key. A channel is 🔒 from the start or never.
+Opening one, or being let into one, takes a plan that has them or a row in `private.e2e_people`: "🔒 channels and
+plans" below. A channel is 🔒 from the start or never.
 
 | Function | Who | What |
 |---|---|---|
-| `e2e_enabled()` | person | may this account use it |
+| `e2e_access()` | person | `{open, keys, plan}`: may this account open a 🔒 channel, may it have keys, and the name of the cheapest plan that has them (null: none) |
+| `e2e_joinable(channel)` | person who manages it | the ids of the people of its workspace that `e2e_grant` would take, with or without keys |
+| `e2e_enabled()` | person | the same as `keys`, for pages from before `e2e_access` |
 | `e2e_set_identity`, `e2e_add_backup`, `e2e_save_state` | person | own public keys, with a locked backup; another backup; the signed state |
 | `e2e_create_channel`, `e2e_grant` | person who manages it | the first and every next roster; members follow in the same transaction |
 | `e2e_add_history` | the same | an older key for a person in the roster, never for a bot |
@@ -587,6 +583,162 @@ there stays readable for who has the key. A channel is 🔒 from the start or ne
 | `hub_e2e_key`, `hub_e2e_grants` | service role | a bot's computer registers its keys, and reads the rosters |
 
 Errors start with a code (`e2e_stale_epoch: ...`) and never quote what was sent.
+
+### 🔒 channels and plans
+
+| | On a plan with `e2e_channels`, or on the list | On another plan |
+|---|---|---|
+| Open a 🔒 channel | yes | no: `e2e_plan` |
+| Have keys | yes | only who ever had some: `e2e_plan` |
+| Be let into a 🔒 channel | yes | no: `e2e_member: ... can't be added on their plan` |
+| In a 🔒 channel they are in: read, post, new keys, change the roster, remove people, their bot on another computer | yes | yes |
+
+The list, `private.e2e_people`, has everyone who had an account when `20261227070000_e2e_pro` was
+applied, and who was on it before. It has no end. Who loses the plan, or is taken off the list,
+stays in the channels they are in: the next roster may name them again, also with new keys. They
+open no new channel and are let into no other one; once a roster is without them they are as new.
+While `plan_settings.e2e_guests` is true, people on every plan may be let in, and may have keys when
+their workspace has a 🔒 channel. Nothing here looks at `plan_settings.enforce`.
+
+```sql
+-- which plans have 🔒 channels
+update private.plans set e2e_channels = true where id = 'pro';
+-- may people on other plans be let into one: false, the default. Back to false: nobody new, who is in one stays
+update private.plan_settings set e2e_guests = true;
+-- let one account open them whatever its plan is
+insert into private.e2e_people (user_id) values ('<the account''s id>') on conflict do nothing;
+```
+
+**An account made after the migration** is on `default_plan`, Free, so it can't open one
+or be let into one, also while `enforce` is false. It can:
+
+- while it has a row in `private.account_plans` for a plan with `e2e_channels`, put there by hand or
+  by an invite code for a trial, until `expires_at`;
+- while it has the gift: once `charging_from` is set and that day has come, everyone who signed up
+  before that day is on `gift_plan` for `gift_days`. While `charging_from` is null, the default, there
+  is no gift. Who signs up on that day or later gets none. This too does not wait for `enforce`.
+
+Someone on two plans at once counts as on the one with more connection units: a new plan above
+Pro needs `e2e_channels = true` as well.
+
+Look **before** applying `20261227070000_e2e_pro` (reads only). The first has to give `t`, `t`, `t`.
+Note down the answer of the second:
+
+```sql
+-- e2e_pro: before
+select to_regprocedure('public.e2e_access()') is null as not_applied_yet,
+       exists (select 1 from private.plans where id = 'pro') as pro_is_there,
+       (select bool_and(md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) = v.stamp)
+          from (values ('public.e2e_enabled()', '6f2bf60dce500e0e3c64102d7c69407b'),
+               ('public.e2e_set_identity(text,text,jsonb,uuid)', '6b3dc0647832aadcab1b35101e198e1a'),
+               ('private.e2e_store_grant(uuid,uuid,jsonb)', '7369437e6e7fc51810d3624a90d373a3'),
+               ('public.e2e_create_channel(uuid,uuid,text,jsonb)', 'a464cc84661468805cab438fea2df74a'),
+               ('public.hub_e2e_key(text,uuid,text,text)', 'a695617e685bc802d7ac85d9d83de25f'),
+               ('public.hub_plan_status(uuid)', '991d8087c89e4343674afff1f1cf03a4')) v (signature, stamp)
+          left join pg_proc on oid = to_regprocedure(v.signature)) is true as functions_as_expected;
+select now() as at, count(*) as listed, md5(string_agg(user_id::text, ',' order by user_id)) as who from private.e2e_people;
+```
+
+Apply the whole file in one transaction, as `supabase db push` does. Messages wait for it for a
+moment. It gives up after 0.8 s (`lock timeout`) when a table is busy, and leaves nothing behind:
+apply it again.
+
+Look **after** applying (reads only), with the noted `at` in both places. `listed` and `who` have to
+be the same as before: nobody who was on the list is gone, unless an account was deleted meanwhile.
+The rest gives `0`, `{pro}`, `f`, `t`, `f`:
+
+```sql
+-- e2e_pro: after
+select count(*) as listed, md5(string_agg(user_id::text, ',' order by user_id)) as who from private.e2e_people where added_at < '<at>';
+select (select count(*) from auth.users u where u.created_at < '<at>' and u.deleted_at is null and not u.is_anonymous
+           and not exists (select 1 from private.e2e_people p where p.user_id = u.id)) as left_out,
+       (select array_agg(id order by id) from private.plans where e2e_channels) as plans,
+       (select e2e_guests from private.plan_settings) as guests,
+       has_function_privilege('authenticated', 'public.e2e_access()', 'execute')
+         and has_function_privilege('authenticated', 'public.e2e_joinable(uuid)', 'execute') as people_ask,
+       has_function_privilege('anon', 'public.e2e_access()', 'execute') or has_function_privilege('anon', 'public.e2e_joinable(uuid)', 'execute')
+         or has_function_privilege('authenticated', 'private.e2e_may_open(uuid)', 'execute')
+         or has_function_privilege('authenticated', 'private.e2e_may_join(uuid, uuid)', 'execute') as others_ask;
+```
+
+To take it back, publish a page that doesn't call `e2e_access()` and `e2e_joinable()` **first**: the new
+page asks the database who may open or join one. Then run this. The old rules only know the list, for everything: who has
+keys but is not on it, such as someone new on Pro, could still read and post, but not make
+new keys, and nobody could change the key of a channel with them in it. So everyone with keys, and the
+owner of every bot with keys, goes on the list first, and can then also open channels. The list keeps
+everyone it has. A `lock timeout` changes nothing: run it again.
+
+```sql
+-- e2e_pro: take it back
+begin;
+set local lock_timeout = '800ms';
+insert into private.e2e_people (user_id)
+select i.user_id from public.e2e_identities i
+union
+select u.id from public.e2e_bot_keys k join auth.users u on u.id = private.bot_owner(k.agent_id) where k.retired_at is null
+on conflict (user_id) do nothing;
+-- Each function as it was: the changed part back, then compared with the one before the migration.
+do $do$
+declare
+  f record;
+  def text;
+begin
+  for f in select * from (values
+    ('public.e2e_enabled()', '6f2bf60dce500e0e3c64102d7c69407b', $q$private.e2e_may_have_keys(private.e2e_person())$q$, $q$exists (select 1 from private.e2e_people p where p.user_id = private.e2e_person())$q$),
+    ('public.e2e_set_identity(text,text,jsonb,uuid)', '6b3dc0647832aadcab1b35101e198e1a', $q$'e2e_plan: keys need a plan with 🔒 channels'$q$, $q$'e2e_off: not open to this account yet'$q$),
+    ('private.e2e_store_grant(uuid,uuid,jsonb)', '7369437e6e7fc51810d3624a90d373a3', $q$                       join public.workspace_members w on w.user_id = i.user_id and w.workspace_id = ch.workspace_id
+                      where i.user_id = who and i.retired_at is null and i.enc = m->>'enc' and i.sig = m->>'sig') then
+        raise exception 'e2e_member: % is not in the workspace with these keys', r using errcode = '55000';
+      elsif not private.e2e_may_join(ch.id, who) then
+        raise exception 'e2e_member: % can''t be added on their plan', r using errcode = '55000';
+      end if;
+$q$, $q$                       join private.e2e_people p on p.user_id = i.user_id
+                       join public.workspace_members w on w.user_id = i.user_id and w.workspace_id = ch.workspace_id
+                      where i.user_id = who and i.retired_at is null and i.enc = m->>'enc' and i.sig = m->>'sig') then
+        raise exception 'e2e_member: % is not in the workspace with these keys', r using errcode = '55000';
+      end if;
+$q$),
+    ('public.e2e_create_channel(uuid,uuid,text,jsonb)', 'a464cc84661468805cab438fea2df74a', $q$  end if;
+  if exists (select 1 from public.channels c join public.e2e_channels e on e.channel_id = c.id
+              where c.id = p_channel_id and c.workspace_id = p_workspace_id and c.created_by = me and e.epoch = 1) then
+    -- Sent again. The channel is there, so this comes before the plan, which may have ended meanwhile.
+    return private.e2e_store_grant(me, p_channel_id, p_upload);
+  end if;
+  if not private.e2e_may_open(me) then
+    raise exception 'e2e_plan: opening a 🔒 channel needs a plan that has them' using errcode = '42501';
+  end if;
+$q$, $q$  elsif not public.e2e_enabled() then
+    raise exception 'e2e_off: not open to this account yet' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.channels c join public.e2e_channels e on e.channel_id = c.id
+              where c.id = p_channel_id and c.workspace_id = p_workspace_id and c.created_by = me and e.epoch = 1) then
+    return private.e2e_store_grant(me, p_channel_id, p_upload); -- sent again
+  end if;
+$q$),
+    ('public.hub_e2e_key(text,uuid,text,text)', 'a695617e685bc802d7ac85d9d83de25f', $q$elsif not private.e2e_may_have_keys(private.bot_owner(c.agent_id))
+        -- A bot that had keys before: on a new computer it gets new ones, whoever owns it now.
+        and not exists (select 1 from public.e2e_bot_keys x where x.agent_id = c.agent_id) then$q$, $q$elsif not exists (select 1 from private.e2e_people p where p.user_id = private.bot_owner(c.agent_id)) then$q$),
+    ('public.hub_plan_status(uuid)', '991d8087c89e4343674afff1f1cf03a4', $q$, 'e2e_channels', p.e2e_channels$q$, $q$$q$)
+  ) v (signature, stamp, is_now, was) loop
+    def := pg_get_functiondef(f.signature::regprocedure);
+    if length(def) - length(replace(def, f.is_now, '')) <> length(f.is_now) then
+      raise exception '% has changed since', f.signature;
+    end if;
+    execute replace(def, f.is_now, f.was);
+    if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = f.signature::regprocedure) <> f.stamp then
+      raise exception '% is not as it was before', f.signature;
+    end if;
+  end loop;
+end;
+$do$;
+drop function public.e2e_joinable(uuid), public.e2e_access(), private.e2e_may_join(uuid, uuid), private.e2e_may_have_keys(uuid), private.e2e_may_open(uuid);
+alter table private.plan_settings drop column e2e_guests;
+alter table private.plans drop column e2e_channels;
+delete from supabase_migrations.schema_migrations where version = '20261227070000';
+commit;
+```
+
+`tests/e2e_pro_migration.py` runs these three on a scratch database.
 
 ## Hub functions
 
@@ -754,6 +906,8 @@ update private.plans set intro_price_month = null, intro_until = null where id =
 update private.plans set price_year = 50 where id = 'pro';
 -- which plans may use their own pictures for bots
 update private.plans set own_icon = true where id = 'pro';
+-- which plans have 🔒 channels, to open and to be let into ("🔒 channels and plans"). Counts also while enforce is false
+update private.plans set e2e_channels = true where id = 'pro';
 -- limits that are the same for everyone
 update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60, polling_units = 0.25, polling_min_seconds = 60;
 -- put someone on a plan (expires_at null = no end); without a row they are on default_plan
@@ -1005,6 +1159,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mention_people.py      # a bot and a person call people with <@USER_ID>, over the api, MCP and the page's way; the hourly limit
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_e2e_pro.py             # signed-in people call it themselves: refused without a plan, by every way in; a plan that ended keeps the channel
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
 deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
 ```

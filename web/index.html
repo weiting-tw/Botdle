@@ -227,13 +227,14 @@
       <span class="prefixed"><span aria-hidden="true">#</span><input id="new-channel-name" data-i18n-placeholder="new.name.placeholder" maxlength="80" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="new-channel-help"></span></label>
     <p id="new-channel-help" class="help" data-i18n="new.name.help"></p>
     <fieldset id="new-channel-kind" hidden><legend data-i18n="new.kind"></legend>
-      <label class="kind"><input type="radio" name="kind" value="open" checked><span><b data-i18n="new.kind.open"></b><span class="help" data-i18n="new.kind.open.help"></span></span></label>
-      <label class="kind"><input type="radio" name="kind" value="locked" id="new-kind-locked"><span><b data-i18n="new.kind.locked"></b><span class="help" data-i18n="new.kind.locked.help"></span></span></label>
-      <button type="button" class="link-btn" id="new-kind-keys" data-i18n="new.kind.keys"></button></fieldset>
+      <label class="kind"><input type="radio" name="kind" value="open" id="new-kind-open" checked><span><b data-i18n="new.kind.open"></b><span class="help" data-i18n="new.kind.open.help"></span></span></label>
+      <label class="kind"><input type="radio" name="kind" value="locked" id="new-kind-locked"><span><span><b data-i18n="new.kind.locked"></b> <span class="pill" id="new-kind-plan" hidden></span></span><span class="help" data-i18n="new.kind.locked.help"></span></span></label>
+      <div id="new-kind-note" role="status"></div>
+      <button type="button" class="link-btn" id="new-kind-keys"></button></fieldset>
     <fieldset id="new-channel-pick"><legend data-i18n="new.pick"></legend><div id="new-channel-bots" class="picks"></div>
       <p class="help" data-i18n="new.pick.help"></p></fieldset>
     <p id="new-channel-msg" class="error" role="alert"></p>
-    <button class="primary wide" id="new-channel-submit" data-i18n="new.submit"></button>
+    <button class="primary wide" id="new-channel-submit" aria-describedby="new-kind-note" data-i18n="new.submit"></button>
   </form>
 </dialog>
 

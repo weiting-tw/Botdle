@@ -7,6 +7,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-rooms-"));
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -57,7 +58,7 @@ const T = {
   e2e_identities: [me, ann].map(({ contact }) => ({ id: `i${contact.id}`, user_id: contact.id, enc: contact.enc, sig: contact.sig, created_at: "2026-12-01T00:00:00Z", retired_at: null })),
   e2e_bot_keys: [{ agent_id: HELPER, device: DEVICE, enc: helper.contact.enc, sig: helper.contact.sig, workspace_id: WS, retired_at: null }],
 };
-const wire = [], server = { outdated: [], once: null, dropAnswer: false, down: null };
+const wire = [], server = { joinable: null, access: { open: true, keys: true, plan: "Pro" }, outdated: [], once: null, dropAnswer: false, down: null };
 function from(t) {
   let rows = T[t] ?? [], add = null;
   const q = { then: (ok, no) => Promise.resolve().then(() => add ? add() : t === server.down ? { data: null, error: { message: "Failed to fetch" } } : { data: structuredClone(rows), error: null }).then(ok, no) };
@@ -107,11 +108,13 @@ async function put(id, upload, h = parse(upload), hash = null) {
 }
 async function rpc(name, a) {
   wire.push([name, structuredClone(a)]);
-  if (name === "e2e_enabled") return { data: true, error: null };
+  if (name === "e2e_access") return { data: structuredClone(server.access), error: null };
   if (name === "e2e_create_channel") {
+    if (server.noPlan) return refuse("e2e_plan: opening a 🔒 channel needs a plan that has them", "42501");
     if (T.channels.some((c) => c.name === a.p_name)) return refuse("duplicate key value", "23505");
     T.channels.push({ id: a.p_channel_id, name: a.p_name, workspace_id: WS, hop_limit: 10, e2e: true });
   }
+  if (name === "e2e_grant" && server.noGuests) return refuse(`e2e_member: ${ME} can't be added on their plan`);
   if (name === "e2e_create_channel" || name === "e2e_grant") {
     const said = await grant(a.p_channel_id, a.p_upload);
     if (server.dropAnswer) { server.dropAnswer = false; return { data: null, error: { message: "Failed to fetch" } }; }
@@ -122,6 +125,7 @@ async function rpc(name, a) {
     T.e2e_states.push({ version: a.p_version, state: a.p_state });
   }
   if (name === "e2e_add_history") T.e2e_history.push({ channel_id: a.p_channel_id, epoch: a.p_epoch, to: a.p_history.to, history: a.p_history });
+  if (name === "e2e_joinable") return { data: server.joinable ?? T.workspace_members.map((m) => m.user_id), error: null };
   if (name === "e2e_outdated") return { data: server.outdated, error: null };
   if (name === "search_messages") return { data: [], error: null };
   return { data: null, error: null };
@@ -129,7 +133,7 @@ async function rpc(name, a) {
 let authCb;
 globalThis.indexedDB = { databases: async () => [] };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { authCb("SIGNED_OUT", null); return { error: null }; } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { authCb("SIGNED_OUT", null); }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
 globalThis.fetch = async (url, o) => { wire.push([String(url), o?.body]); return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }) }; };
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
@@ -230,6 +234,8 @@ check("alone: after that it works", S.secret.status(ROOM).state === "ready" && $
 
 // --- adding a bot
 $("channel-gear").click(); await wait(200);
+const sole = () => $("e2e-sole")?.textContent ?? "", SOLE = ["只有你一位管理者", "弄丟救援碼或離開後，沒有人能加人、移除成員或換鑰匙", "勾「讓他也能加人和移除成員」"];
+check("alone in it: what happens if they are gone, and what to do; no word about bots or others", SOLE.every((x) => sole().includes(x)) && !/bot|已經在這裡/.test(sole()) && !$("e2e-sheet").open, sole());
 await press("加入成員", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@google"));
 const google = [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@google"));
 check("a bot without the connector is listed with the reason, and no button", google && google.textContent.includes("進不來") && !google.querySelector("button"), google?.textContent);
@@ -281,6 +287,8 @@ wire.length = 0; await read(true); await say("still secret");
 check("the server says it is a normal channel: still sealed", sentHere().length === 1 && sentHere()[0].body === "" && !!sentHere()[0].e2e && !JSON.stringify(wire).includes("still secret"));
 const secret = S.secret; S.secret = null; wire.length = 0; await say("no keys loaded");
 check("and with the encryption not loaded: nothing goes out, the text stays in the box", !sentHere().length && $("body").value === "no keys loaded" && !JSON.stringify(wire).includes("no keys loaded"));
+await read(); const unloaded = $("e2e-note").textContent; S.lock.keys = false; S.sig = ""; await read(); const notFor = $("e2e-note").textContent; S.lock.keys = true;
+check("over the box: not loaded offers to try again, an account that may have no keys is told that", unloaded.includes("沒有載入") && unloaded.includes("再試一次") && notFor.includes("這個帳號現在不能用") && !notFor.includes("再試一次"), `${unloaded} / ${notFor}`);
 S.secret = secret; $("body").value = "";
 T.channels[1].e2e = true;
 const { openAdd } = { openAdd: () => $("add-open").click() }; openAdd(); await wait();
@@ -300,6 +308,7 @@ $("channel-gear").click(); await wait(200);
 const keyRow = (who) => [...$("channel-people").querySelectorAll(".rows > *")].find((x) => x.textContent.includes(who));
 check("each who can be taken out is a row that opens to it; oneself is not", keyRow("helper")?.tagName === "DETAILS" && !keyRow("helper").querySelector("summary button") && !!keyRow("helper").querySelector(".remove-bot") && [...$("channel-people").querySelectorAll(".rows > :not(details)")].length === 1, $("channel-people").innerHTML.slice(0, 400));
 check("no list of bots and no permissions besides, and the brief is not there", !$("channel-bots").children.length && !$("channel-guard").children.length && !$("channel-brief").children.length);
+check("with only a bot besides: still the only manager, and a bot can't be one", SOLE.every((x) => sole().includes(x)) && sole().includes("bot 不能當管理者") && !sole().includes("已經在這裡"), sole());
 keyRow("helper").querySelector(".remove-bot").click(); await wait();
 check("taking one out asks first", $("ask").open && $("ask-title").textContent.includes("helper"), $("ask-title").textContent); $("ask-no").click(); await wait();
 await press("頻道代碼", $("channel-people")); await until(() => $("e2e-body").querySelector(".e2e-code code")?.textContent);
@@ -307,7 +316,22 @@ check("the channel's code is one press away, with its copy button", $("e2e-body"
 $("channel-sheet").close();
 
 // --- a person, who may read back
-$("channel-gear").click(); await wait(200); await press("加入成員", $("channel-people")); await until(() => $("e2e-body").textContent.includes("Ann"));
+const annRow = () => [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Ann"));
+const looks = async (joinable, plan = "Pro") => { // the list of who can be added, as it opens for someone while the server lets these in
+  server.joinable = joinable; S.lock.plan = plan; $("e2e-sheet").close(); await press("加入成員", $("channel-people")); await until(annRow);
+  return { text: annRow().textContent, button: !!annRow().querySelector("button"), below: [...$("e2e-body").querySelectorAll("h3")].some((h) => h.textContent === "還不能加入" && h.compareDocumentPosition(annRow()) & w.Node.DOCUMENT_POSITION_FOLLOWING) };
+};
+$("channel-gear").click(); await wait(200);
+let seen = await looks([ME]);
+check("not on a plan that lets her in: said beside her name before anything is compared, and no button", seen.text.includes("要 Pro 方案") && !seen.button && seen.below, JSON.stringify(seen));
+seen = await looks([ME], null);
+check("... without the name of the plan if the server gave none", seen.text.includes("現在的方案不能加入 🔒 頻道") && !/Pro|null|\{/.test(seen.text) && !seen.button, seen.text);
+const keysOf = T.e2e_identities; T.e2e_identities = keysOf.filter((i) => i.user_id !== ANN); seen = await looks([ME]);
+check("... and that comes before not having keys", seen.text.includes("要 Pro 方案") && !seen.text.includes("還沒設定") && !seen.button, seen.text);
+seen = await looks(null);
+check("on the plan but without keys: that is what is said", seen.text.includes("還沒設定 🔒 頻道的鑰匙") && !seen.text.includes("方案") && !seen.button, seen.text);
+T.e2e_identities = keysOf; seen = await looks(null);
+check("on the plan and with keys: she can be added", seen.button && !seen.below && !seen.text.includes("方案"), JSON.stringify(seen));
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Ann")).querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
 $("e2e-body").querySelector("input[type=checkbox]").checked = true; server.dropAnswer = true;
 await press("一樣，加入頻道"); await wait(300);
@@ -321,6 +345,22 @@ const annBefore = annChannel.save(), annRoster = annChannel.roster;
 const hist = T.e2e_history.find((h) => h.epoch === 2)?.history;
 if (hist) await annChannel.acceptHistory(server_(ann.ref, 2), hist);
 check("with it she reads what was said before", hist && (await annChannel.open(rowOf(asked), asked.e2e)).content.text.startsWith("@helper"));
+
+// --- who manages it, now that she is in
+{
+  const { rooms } = S.secret, real = rooms.roster, list = rooms.roster(ROOM), said = (l, rows = []) => { rooms.roster = () => l; S.secret.outdated = { id: ROOM, at: Date.now(), rows }; const box = S.secret.panel(ROOM).find((n) => n.id === "e2e-sole")?.textContent ?? ""; rooms.roster = real; return box; };
+  const ann_ = list.find((m) => m.id === ANN), both = list, one = list.map((m) => m === ann_ ? { ...m, manage: false } : m), was = S.secret.outdated;
+  check("others are in it, none manages: that those can't be made managers here, and nobody is to be removed", ann_.manage && SOLE.every((x) => said(one).includes(x)) && said(one).includes("已經在這裡的成員不能直接改成管理者") && !/bot|先移除|再加回/.test(said(one)), said(one));
+  check("two managers: nothing is said", !said(both), said(both));
+  check("... unless the other one left the workspace", said(both, [{ ref: ann_.ref ?? ANN, reason: "left" }]).includes("只有你一位管理者"), JSON.stringify(ann_));
+  check("... but not if she only has other keys", !said(both, [{ ref: ann_.ref ?? ANN, reason: "keys" }]));
+  const manages = rooms.manages; rooms.manages = () => false; const other = said(one); rooms.manages = manages;
+  check("who doesn't manage it isn't told", !other, other);
+  // Her plan is over and she made new keys: the server still names her, as she is in the list now.
+  T.e2e_identities = keysOf.map((i) => i.user_id === ANN ? { ...i, enc: helper.contact.enc, sig: helper.contact.sig } : i);
+  const { can } = await S.secret.candidates(ROOM); T.e2e_identities = keysOf; S.secret.outdated = was;
+  check("in it, with new keys since: she can be compared and added again", can.some((m) => m.id === ANN && m.enc === helper.contact.enc), JSON.stringify(can));
+}
 
 // --- late: an old key, and a message that wasn't there when it changed
 store(await botSays("written long ago, really"), { sender_agent_id: HELPER }); await read();
@@ -438,10 +478,38 @@ $("e2e-sheet").close(); await openChannel(ROOM); await wait(200);
   Object.assign(T, before); await read(true);
 }
 
+// --- the plan is over: no new ones, and nothing else changes
+const kindTo = (id) => { $(id).checked = true; $(id).dispatchEvent(new w.Event("change", { bubbles: true })); };
+await openChannel(TWO); await wait(200);
+$("new-open").click(); await wait(); kindTo("new-kind-locked"); $("new-channel-name").value = "third"; server.noPlan = true; // over since the page asked
+const channelsNow = T.channels.length; submit($("new-channel")); await until(() => $("new-channel-msg").textContent);
+check("refused at the last moment: why, in words, the name kept, and the button off", T.channels.length === channelsNow && $("new-channel-msg").textContent.includes("你現在的方案沒有這個功能") && $("new-sheet").open && $("new-channel-name").value === "third" && $("new-channel-submit").getAttribute("aria-disabled") === "true" && $("new-kind-note").textContent.includes("你已經在的 🔒 頻道不受影響"), $("new-channel-msg").textContent);
+kindTo("new-kind-open");
+check("... and a normal one can be made with that name", !$("new-channel-msg").textContent && $("new-channel-submit").getAttribute("aria-disabled") === "false" && $("new-channel-name").value === "third");
+$("new-sheet").close(); authCb("SIGNED_OUT", null); await wait(200); server.access = { open: false, keys: true, plan: "Pro" }; await signIn();
+await openChannel(ROOM); await wait(300);
+check("plan over: what was written is read", screen().includes("friday") && S.secret.status(ROOM).state === "ready", S.secret.status(ROOM).state);
+wire.length = 0; await say("still here"); await read();
+check("plan over: writing goes on, encrypted", sentHere().length === 1 && !!sentHere()[0].e2e && screen().includes("still here") && $("e2e-note").hidden);
+await openChannel(TWO); await wait(300); $("channel-gear").click(); await wait(200);
+wire.length = 0; [...$("channel-people").querySelectorAll("button.remove-bot")].at(-1)?.click(); await wait(); $("ask-yes").click(); await until(() => wire.some(([n]) => n === "e2e_grant")); await wait(300);
+check("plan over: a member is removed, and the channel has a new key", !S.secret.rooms.roster(TWO).some((m) => m.kind === "bot"), S.secret.rooms.roster(TWO).length);
+await read(); await press("加入成員", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@helper"));
+[...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@helper"))?.querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
+server.noGuests = true; await press("一樣，加入頻道"); await wait(400);
+check("who can't be added on their plan: what they need and what to do then, not that their keys changed", $("e2e-body").textContent.includes("對方要有 Pro 方案才能加入。等他有了以後，再加一次。") && !$("e2e-body").textContent.includes("換過") && !S.secret.rooms.roster(TWO).some((m) => m.kind === "bot"), $("e2e-body").textContent.slice(-120));
+S.lock.plan = null; await press("一樣，加入頻道"); await wait(400);
+check("... and without the name of a plan if there is none", $("e2e-body").textContent.includes("對方現在的方案不能加入 🔒 頻道") && !/null|\{name/.test($("e2e-body").textContent), $("e2e-body").textContent.slice(-120)); S.lock.plan = "Pro";
+server.noGuests = false; await press("一樣，加入頻道"); await wait(400);
+check("plan over: and one is added after comparing", S.secret.rooms.roster(TWO).some((m) => m.kind === "bot"));
+$("e2e-sheet").close(); S.secret.renew(); await wait();
+check("plan over: new keys can still be made", $("e2e-body").textContent.includes("我知道，產生新的救援碼"));
+$("e2e-sheet").close();
+
 // --- signing out
 $("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await wait(400);
 const book = JSON.parse(w.localStorage.getItem("botdle.e2e") ?? "{}");
-check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 2);
+check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 3); // the third is the one that was refused: signed once, kept for another try
 
 console.log(`${results.filter(Boolean).length}/${results.length}`);
 process.exit(results.every(Boolean) ? 0 : 1);

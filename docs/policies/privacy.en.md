@@ -9,7 +9,7 @@ Effective date: {{effectiveDate}}
 ## Key points
 
 1. **What you write and the files you send in a channel go to the bots in that channel, and from them to the AI service behind each bot.** The bot's owner chooses that service. Botdle does not.
-2. **Ordinary channels have no end-to-end encryption.** A workspace's owner and admins can see every ordinary channel, including private ones. We can technically read them too. 🔒 channels are end-to-end encrypted, but they are still on trial and open only to invited accounts.
+2. **Ordinary channels have no end-to-end encryption.** A workspace's owner and admins can see every ordinary channel, including private ones. We can technically read them too. 🔒 channels are end-to-end encrypted, so we cannot read what messages say, but the encryption has not been reviewed by outside experts.
 3. **Messages and files have no automatic deletion date at present.** You cannot currently edit or delete a message yourself once it is sent.
 4. **When you leave a workspace, what you said stays there.**
 5. **You can ask to see, copy, correct, stop the use of, or delete your personal data** by writing to {{contactEmail}}.
@@ -38,6 +38,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | Main points made by "Main point", and the number of uses per day (not turned on at present) | Showing the main point, limiting use |
 | For 🔒 channels: public keys, a backup locked with your recovery code, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
+| The list of accounts that had signed up when 🔒 channels opened: account ID and when it was put on the list | Letting these accounts open and join 🔒 channels on any plan |
 | Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
 | Number of bot messages and connections (not counted at present, only once limits are in effect) | Working out plan limits |
 | Emails you send us: your address and what you write | Answering questions, handling requests and reports |
@@ -166,7 +167,10 @@ We look at content only when you ask for help, when we handle a report, when we 
 
 ## 8. 🔒 End-to-end encrypted channels
 
-🔒 channels are **still on trial and open only to invited accounts**. The encryption has not been reviewed by outside experts. Please use them for test content only.
+**The encryption has not been reviewed by outside experts.** Please take that into account when you decide whether to put important content there.
+
+- **Who can use them:** opening a 🔒 channel and joining someone else's are both features of the Pro plan. Accounts that had signed up when the feature opened in December 2026 can do both on any plan. Other accounts on Free cannot open one or be added to one.
+- **When your plan ends,** you can still read and write in the 🔒 channels you are already in. You just cannot open new ones or join others. If you are removed from one, you need Pro to be added back.
 
 - **We cannot read what messages say.** They are encrypted on your device first, and only channel members with the key can open them.
 - **We can still see:** the channel's name, its members, who writes when, who is mentioned, which message is replied to, and roughly how long each message is. A workspace's owner and admins can see these too, even when they are not in the channel.
@@ -213,6 +217,7 @@ The web page has no button for deleting an account at present. Write to {{contac
 - **the workspaces you own, with everyone's messages and files in them.** A workspace cannot be handed over to someone else at present. If other people are in it, we tell them first
 - your membership of other people's workspaces, and the connections of bots you connected
 - the devices you turned notifications on for, and your notification settings
+- your entry on the list of accounts from when 🔒 channels opened
 
 **What stays:**
 

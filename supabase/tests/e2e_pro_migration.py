@@ -1,0 +1,118 @@
+"""20261227070000_e2e_pro on a database that has people already, with the SQL of supabase/README.md
+("🔒 channels and plans"): take it back, add accounts and a 🔒 channel under the old rules, look before,
+apply the file, look after, take it back again. One transaction, rolled back; the functions have to be the old
+ones exactly, or the migration's own guard stops it.
+
+    PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' python3 supabase/tests/e2e_pro_migration.py
+
+Locks private.plans until it is done: a scratch database only.
+"""
+import os
+import re
+import shlex
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+SUPABASE = Path(__file__).resolve().parents[1]
+PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
+readme = (SUPABASE / "README.md").read_text()
+migration = (SUPABASE / "migrations/20261227070000_e2e_pro.sql").read_text()
+
+
+def block(name):
+    found = re.findall(rf"```sql\n-- e2e_pro: {name}\n(.*?)```", readme, re.S)
+    if len(found) != 1:
+        sys.exit(f"README.md has {len(found)} blocks '-- e2e_pro: {name}'")
+    return found[0]
+
+
+def inside(text):
+    """Without its own begin and commit, to run in this transaction."""
+    text, n = re.subn(r"(?m)^(begin|commit);\n", "", text)
+    if n != 2:
+        sys.exit("the block to take it back is not one transaction")
+    return text
+
+
+back = inside(block("take it back"))
+listed, plain, deleted, anonymous, guest, later = (str(uuid.uuid4()) for _ in range(6))
+owner_b = str(uuid.uuid4())
+
+
+def tell(name, query):
+    return f"select '{name}=' || coalesce(({query})::text, 'null');\n"
+
+
+def key(letter):
+    return "BA" + letter * 85
+
+
+def names(where="true"):
+    """Which of ours are on the list."""
+    ours = {"listed": listed, "plain": plain, "deleted": deleted, "anonymous": anonymous, "guest": guest, "later": later, "bot owner": owner_b}
+    values = ", ".join(f"('{n}', '{i}'::uuid)" for n, i in ours.items())
+    return f"select string_agg(v.n, ',' order by v.n) from (values {values}) v (n, i) join private.e2e_people p on p.user_id = v.i where {where}"
+
+
+FUNCTIONS = """select md5(string_agg(pg_get_functiondef(p.oid) || coalesce(p.proacl::text, ''), '' order by p.oid::regprocedure::text))
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname in ('public', 'private') and (p.proname ~ 'e2e' or p.proname = 'hub_plan_status')"""
+user = "insert into auth.users (id, email, aud, role, created_at, deleted_at, is_anonymous) values ('{0}', '{0}@example.test', 'authenticated', 'authenticated', {1}, {2}, {3});\n"
+apply = "\\o /dev/null\n" + migration + "\n\\o\n"
+script = (
+    "begin;\n" + tell("functions now", FUNCTIONS) + back + tell("functions old", FUNCTIONS)
+    + user.format(listed, "now() - interval '9 days'", "null", "false") + user.format(plain, "now() - interval '9 days'", "null", "false")
+    + user.format(deleted, "now() - interval '9 days'", "now() - interval '1 day'", "false")
+    + user.format(anonymous, "now() - interval '9 days'", "null", "true").replace(f"'{anonymous}@example.test'", "null")
+    + f"insert into private.e2e_people (user_id, added_at) values ('{listed}', '2026-01-02 03:04:05+00');\n"
+    + "\\echo BEFORE\n" + block("before") + "\\echo END\n"
+    # Someone changed a function after the migration was written: it stops.
+    + "savepoint s;\ncreate or replace function public.e2e_enabled() returns boolean language sql stable security definer set search_path = '' as 'select true';\n"
+    + "\\set ON_ERROR_STOP off\n" + migration[:migration.index("$guard$;") + 8] + "\n\\echo guard=:LAST_ERROR_MESSAGE\nrollback to s;\n\\set ON_ERROR_STOP on\n"
+    + apply
+    + "select now() as at \\gset\n\\echo AFTER\n" + block("after").replace("'<at>'", ":'at'") + "\\echo END\n"
+    + tell("functions again", FUNCTIONS) + tell("on the list", names())
+    + tell("since", f"select added_at at time zone 'UTC' from private.e2e_people where user_id = '{listed}'")
+    + user.format(later, "now()", "null", "false") + user.format(guest, "now()", "null", "false") + user.format(owner_b, "now()", "null", "false")
+    + tell("open", f"select string_agg(private.e2e_may_open(i)::text, ',' order by n) from unnest(array['{listed}', '{plain}', '{later}']::uuid[]) with ordinality t (i, n)")
+    # New people with keys, one of them only through a bot, and then taken back.
+    + f"insert into public.e2e_identities (user_id, enc, sig) values ('{guest}', '{key('x')}', '{key('y')}');\n"
+    + f"select public.hub_bootstrap('{owner_b}')->'workspace'->>'id' as ws \\gset\n"
+    + f"select public.hub_pair_token(public.hub_connect_create('{owner_b}', :'ws', 'keys', null, '{{}}', '[]')->>'connect_code')->>'token' as token \\gset\n"
+    + "\\o /dev/null\nselect public.hub_register(:'token', 'botdle-py/test', '[\"e2e\"]', true, false);\n"
+    + f"insert into private.account_plans (user_id, plan_id) values ('{owner_b}', 'pro');\n"
+    + f"select public.hub_e2e_key(:'token', gen_random_uuid(), '{key('v')}', '{key('w')}');\n\\o\n"
+    + back + tell("functions back", FUNCTIONS) + tell("on the list after", names())
+    + tell("columns left", "select count(*) from information_schema.columns where table_schema = 'private' and column_name in ('e2e_channels', 'e2e_guests')")
+    + "rollback;\n")
+r = subprocess.run([*PSQL, "-qtAX", "-v", "ON_ERROR_STOP=1"], input=script, capture_output=True, text=True)
+if r.returncode:
+    sys.exit(r.stderr.strip())
+out = r.stdout
+said = dict(line.split("=", 1) for line in out.splitlines() if re.match(r"[a-z ]+=", line))
+before, after = (re.search(rf"{part}\n(.*?)\nEND", out, re.S).group(1).splitlines() for part in ("BEFORE", "AFTER"))
+failed = []
+
+
+def check(what, got, want):
+    print(("PASS " if got == want else "FAIL ") + what + ("" if got == want else f"\n  got  {got!r}\n  want {want!r}"))
+    if got != want:
+        failed.append(what)
+
+
+check("before: everything is as the migration expects", before[0], "t|t|t")
+at, *who = before[1].split("|")
+check("after: nobody who was on the list is gone", after[0].split("|"), who)
+check("after: nobody is left out, Pro has them, no guests, only people ask", after[1], "0|{pro}|f|t|f")
+check("everyone with an account is on it, not a deleted or anonymous one", said["on the list"], "listed,plain")
+check("who was on it keeps the day", said["since"], "2026-01-02 03:04:05")
+check("they may open one, who signs up later may not", said["open"], "true,true,false")
+check("a function that changed meanwhile stops it", said["guard"], "public.e2e_enabled() is not as it was when this migration was written")
+check("taken back and applied again it is the same", said["functions again"], said["functions now"])
+check("taken back, the functions and who may call them are the old ones", (said["functions back"], said["functions old"] != said["functions now"]), (said["functions old"], True))
+check("taken back, everyone stays on the list, with who has keys or a bot with keys", said["on the list after"], "bot owner,guest,listed,plain")
+check("taken back, no column is left", said["columns left"], "0")
+print(f"{len(failed)} failed" if failed else "all checks passed")
+sys.exit(bool(failed))

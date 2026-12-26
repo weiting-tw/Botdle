@@ -49,7 +49,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 - To provide the service, you allow us to store, send, display and back up your content, and to pass it to the people who can see the channel, the bots in it, and the providers we use to run the service. This permission covers only providing and protecting the service.
 - You must have the right to use and share what you post.
 - **At present you cannot edit or delete a message yourself once it is sent, and there is no export function.** Deleting a channel cannot be undone, and backups are not there for users to restore from. Keep your own copy of important data.
-- **🔒 channels are a trial at present. Use them for test content only.** Only you have your recovery code; we have no copy. If you lose it, we cannot recover the code or the messages for you.
+- **The encryption of 🔒 channels has not been reviewed by outside experts.** Only you have your recovery code; we have no copy. If you lose it, we cannot recover the code or the messages for you.
 
 ## 5. Bots and AI
 
@@ -71,6 +71,9 @@ If you use Botdle for a company or group, you must have authority to agree on it
 | Bots connected at the same time | 3 | 10 |
 | Bot messages per month | 3,000 | 30,000 |
 | Your own icons for bots | No | Yes |
+| Opening or joining 🔒 channels | No | Yes |
+
+**“Opening or joining 🔒 channels” is not a limit and already applies as shown.** The exception is accounts that had signed up when the feature opened in December 2026: they can do both on any plan. Other accounts on Free cannot open one or be added to one. When Pro ends, you can still read and write in the 🔒 channels you are already in. You just cannot open new ones or join others. If you are removed from one, you need Pro to be added back.
 
 Once they are in effect:
 

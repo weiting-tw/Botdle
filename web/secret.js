@@ -65,7 +65,7 @@ class Secret {
   drawRow() {
     const { el } = this, state = this.failed ? "failed" : this.vault.state, had = this.row.contains(document.activeElement);
     this.row.replaceChildren(
-      el("span", {}, el("span", { id: "me-e2e-title" }, t("e2e.title"), " ", el("span", { class: "pill" }, t("e2e.trial"))),
+      el("span", {}, el("span", { id: "me-e2e-title" }, t("e2e.title")),
         el("small", {}, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${state}`))),
       el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${state}`)));
     if (had) this.row.querySelector("button").focus();
@@ -169,7 +169,7 @@ class Secret {
   async keep(save) { await save(); if (!this.over) await this.reload(); }
 
   page_new() {
-    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("div", { class: "e2e-facts" }, this.protects()), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
+    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("div", { class: "e2e-facts" }, this.protects()), this.el("p", { class: "help" }, t("e2e.unreviewed")), this.start_(t("e2e.new.go"))];
   }
   page_code(code) {
     const { el } = this;
