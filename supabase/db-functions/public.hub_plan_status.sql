@@ -47,7 +47,7 @@ begin
       from private.plans p cross join lateral (select private.intro_ends(p, p_user_id) as ends) e),
     'bot_messages', jsonb_build_object('used', private.bot_messages_used(p_user_id), 'limit', plan.bot_messages_per_month,
       'resets_at', (private.usage_month(now()) + interval '1 month') at time zone 'UTC'),
-    -- On the list and not done, in all the workspaces they own (20261226200000). No limit: null.
+    -- On the list and not done, in all the workspaces they own (20261226230000). No limit: null.
     'tasks', jsonb_build_object('used', private.tasks_used(p_user_id), 'limit', plan.tasks_at_once),
     'connection_units', jsonb_build_object('limit', private.unit_limit(p_user_id),
       'used', (select coalesce(sum(l.units), 0) from private.live_seats(p_user_id) l),

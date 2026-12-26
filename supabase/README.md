@@ -73,7 +73,7 @@ project's migration history.
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
 | `20261226180000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel`, `messages_dispatch`, `hub_request_approval`, `holds_work_of_others`, `revoke_connector`, `hub_remove_member`, `push_on_message` and the functions for message keys, which now take the texts of tasks along. Stops after 3 seconds without its locks (`lock_timeout`): run it again. To go back, take `20261226190000` back first. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
 | `20261226190000_waiting_on_me` | `waiting_on_me`, for the signed-in person: approvals they may decide, and messages in which they asked a bot by @ that failed or timed out in the last 2 days. Read only; leaves out what is a task. Needs `20261226180000_tasks`; apply it before publishing the web page that calls it |
-| `20261226200000_task_limit` | How many unfinished tasks an account may have at a time: `private.plans.tasks_at_once` (free 2, null = no limit), only while limits are on. A person who adds one more gets `task_limit`; a `task_request` is sent all the same and only stays off the list (`messages.task_listed`). `task_quota` for the signed-in page. See "Plans and invite codes". Apply it before deploying `api` and `mcp` and before publishing the web page that reads `task_listed` |
+| `20261226230000_task_limit` | How many unfinished tasks an account may have at a time: `private.plans.tasks_at_once` (free 2, null = no limit), only while limits are on. A person who adds one more gets `task_limit`; a `task_request` is sent all the same and only stays off the list (`messages.task_listed`). `task_quota` for the signed-in page. See "Plans and invite codes". Apply it before deploying `api` and `mcp` and before publishing the web page that reads `task_listed` |
 
 ## Signing out at once
 
@@ -636,7 +636,7 @@ stopped or taken off, also after a change of plan; only one more can't be added.
 refused for it: it wakes its bots and is answered, has its rows in `task_assignments` and no
 task, and `messages.task_listed` is `false` until someone adds it (then `true`). There is one
 lock per owner (`private.tasks_full`); its place in the order of locks is at the top of
-`20261226200000_task_limit`.
+`20261226230000_task_limit`.
 
 Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
 a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.
