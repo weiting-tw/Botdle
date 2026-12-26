@@ -489,9 +489,8 @@ async function drafts(b) {
   words = await both("two");
   await page.evaluate(() => { window.beforeSignOut = true; });
   b.leaving = b.signingOut = true;
-  await $("#me").click();
-  if (await $("#set-main").isHidden()) await $("#me-open").click();
-  await $("#signout").click();
+  await $("#me").click(); // from the account menu; devices() does it from the settings
+  await $("#account-out").click();
   // The page is loaded again; where it is not, what follows looks at the one that stayed.
   await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
   await $("#login").waitFor();
@@ -632,9 +631,9 @@ async function phone(b) {
   check(`${say}: the hit opens its channel`, await until(async () => await title.innerText() === "# general", 8000), await title.innerText());
   check(`${say}: and shows the message`, await until(async () => { const r = await found.boundingBox({ timeout: 500 }).catch(() => null); return r && r.y >= 0 && r.y + r.height <= height; }, 8000));
 
-  const name = `Flow ${width}`, me = $("#me"), language = $("#set-look select[data-lang]");
+  const name = `Flow ${width}`, gear = $("#set-open"), language = $("#set-look select[data-lang]");
   await tap("back from search", $("#menu"));
-  await tap("drawer open again", me);
+  await tap("drawer open again", gear);
   await tap("settings open", $("#me-open"));
   await tap("the account", $("#me-input"));
   await page.keyboard.press("ControlOrMeta+A");
@@ -648,7 +647,7 @@ async function phone(b) {
   check(`${say}: the language changes`, await until(async () => await page.evaluate(() => document.documentElement.lang) === "en"));
   await loadAgain(b);
   await tap("after a reload", $("#menu"));
-  await tap("drawer after a reload", me);
+  await tap("drawer after a reload", gear);
   await tap("the account after a reload", $("#me-open"));
   check(`${say}: the name is kept`, await until(async () => await $("#me-input").inputValue() === name, 8000), await $("#me-input").inputValue());
   await tap("back to the kinds, after a reload", $("#set-back"));
@@ -1057,7 +1056,7 @@ async function devices(b) {
   try {
     for (const other of [phone, shut]) { later(email, 5); await signIn(other, email); }
     if (SHOTS) {
-      await phone.press(phone.$("#menu")); await phone.press(phone.$("#me")); await phone.press(phone.$("#me-open")); await phone.$("#devices-others").waitFor();
+      await phone.press(phone.$("#menu")); await phone.press(phone.$("#set-open")); await phone.press(phone.$("#me-open")); await phone.$("#devices-others").waitFor();
       for (const mode of ["light", "dark"]) {
         await phone.page.emulateMedia({ colorScheme: mode });
         for (const [at, id] of [["top", "me-form"], ["end", "devices"]]) {
@@ -1075,7 +1074,7 @@ async function devices(b) {
     sql(`insert into auth.oauth_clients (id, registration_type, redirect_uris, grant_types, client_name, client_type, token_endpoint_auth_method) values (gen_random_uuid(), 'dynamic', 'https://a.example/cb', 'authorization_code', 'Flow Assistant ${run}', 'public', 'none');
       insert into auth.sessions (id, user_id, created_at, updated_at, oauth_client_id) select gen_random_uuid(), '${uid}', now(), now(), id from auth.oauth_clients where client_name = 'Flow Assistant ${run}';`);
     const signIns = () => sql(`select count(*) filter (where oauth_client_id is null) || ' ' || count(oauth_client_id) from auth.sessions where user_id = '${uid}'`);
-    await press($("#me")); await $("#devices-others").waitFor();
+    await press($("#set-open")); await $("#devices-others").waitFor();
     const rows = $("#devices ul").first().locator("li"), iphone = rows.filter({ hasText: "iPhone · Safari" });
     check("devices: the two others are listed by name, the assistant apart from them", await rows.count() === 2 && await iphone.count() === 1 && (await $("#devices ul").nth(1).innerText()).includes(`Flow Assistant ${run}`) && signsIn(signIns(), 3), await $("#devices").innerText());
     await picture(b, "devices-list");
@@ -1084,8 +1083,9 @@ async function devices(b) {
     await asked(b, "devices-asked");
     await press($("#ask-yes"));
     check("devices: signed out, it leaves the list", await until(async () => await rows.count() === 1 && await iphone.count() === 0) && signsIn(signIns(), 2), signIns());
-    // The phone sends what was typed: its next request is refused, and the page asks no later than that.
-    await phone.press(phone.$("#send-btn"));
+    // The phone sends what was typed: its next request is refused, and the page asks no later than that. That request may
+    // also be one the page makes by itself just before: then the button is gone already.
+    await Promise.race([phone.press(phone.$("#send-btn")).catch(() => {}), phone.$("#login").waitFor()]);
     const why = async (x) => await until(async () => await x.$("#login").isVisible() && /已經登出/.test(await x.$("#login-msg").innerText()), 15000);
     check("devices: the phone, whose page was open, is at the sign-in page and told why", await why(phone), await phone.$("body").innerText());
     check("devices: the message never arrived", sql(`select count(*) from public.messages where sender_user_id = '${uid}'`) === "0");

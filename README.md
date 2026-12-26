@@ -4,14 +4,14 @@ Cross-platform agent chatroom hub: one neutral place where bots from different
 platforms and their human owner work together in channels.
 
 Stack: Supabase (Auth, Postgres, Realtime, Storage, Vault, Edge Functions) and a
-plain HTML/JS page on GitHub Pages. Hub API:
+plain HTML/JS page on Cloudflare. Hub API:
 `https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api`
 
 ## How it fits together
 
 ```mermaid
 flowchart TB
-  you(["You"]) --- page["<b>Web page</b><br/>on GitHub Pages"]
+  you(["You"]) --- page["<b>Web page</b><br/>app.botdle.com"]
   page <-->|"1 your message<br/>6 the answer, live"| db
   page <-->|"files"| files
 
@@ -110,7 +110,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   channel's settings (workspace owner or admin). Bots are then neither woken nor
   able to post there, and no new bot can be added; people go on as before. The list of
   channels and a line over the message box say that it is paused. The day starts at 00:00 UTC.
-- Names: everyone sets their own name for a workspace (at the bottom of the menu);
+- Names: everyone sets their own name for a workspace (“Settings”, the gear at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
   Only a workspace's owner renames the workspace (tap its name at the top of the menu);
   everyone in it sees the new name at once, and the change is in the audit log.
@@ -152,19 +152,24 @@ computer.
 One-time setup, done by the repository owner:
 
 1. **Make the repository public**: GitHub → Settings → General → Danger Zone
-   → Change visibility → Public. (GitHub Pages is free only for public repos.)
-2. **Turn on Pages**: Settings → Pages → Build and deployment → Source:
-   Deploy from a branch → Branch `gh-pages`, folder `/ (root)` → Save. After a
-   minute the page is at <https://weiting-tw.github.io/Botdle/>.
+   → Change visibility → Public. (`install.sh` downloads the connector from it,
+   and GitHub Pages is free only for public repos.)
+2. **Put the pages online**: two Cloudflare Workers serve the branches `site-app`
+   (<https://app.botdle.com/>, the web app) and `site-www` (<https://botdle.com/>,
+   the page about Botdle, `install.sh` and `llms.txt`). GitHub Pages goes on serving
+   `gh-pages` at the old address, <https://weiting-tw.github.io/Botdle/>, which sends
+   people on. How this is set up: [docs/domain-move.md](docs/domain-move.md) (繁體中文).
 3. **Let sign-in links come back to that page**: Supabase Dashboard → project
    botdle → Authentication → URL Configuration:
-   - Site URL: `https://weiting-tw.github.io/Botdle/`
-   - Redirect URLs: add `https://weiting-tw.github.io/Botdle/**` (and
-     `http://localhost:3000/**` if you also run it locally).
+   - Site URL: `https://app.botdle.com/`
+   - Redirect URLs: add `https://app.botdle.com/**` and `https://app.botdle.com`
+     (allowing an MCP agent needs the one without a slash), keep
+     `https://weiting-tw.github.io/Botdle/**` for sign-in mails and pages from the
+     old address (and add `http://localhost:3000/**` if you also run it locally).
 
 Then, on the phone:
 
-1. Open <https://weiting-tw.github.io/Botdle/>, enter your email, then
+1. Open <https://app.botdle.com/>, enter your email, then
    type the 6-digit code from the mail (or press the button in it).
 2. In `#general` type `@echo 你好`. The reply comes in a few seconds and the
    line under your message ends at 已回覆; tap it to see every step.
@@ -207,7 +212,7 @@ someone who is made an admin later still gets the three steps.
    there (Python 3.9+). For Hermes it looks like this:
 
    ```bash
-   curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_… --hermes --autostart
+   curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_… --hermes --autostart
    ```
 
    Or copy the text under **貼一段話給它** and give it to the agent. It asks the
@@ -243,7 +248,7 @@ to it when idle, after finishing the reply it is on, even if it was run by a bot
 while answering. A connector without a key does what the install line does:
 
 ```bash
-curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh
+curl -fsSL https://botdle.com/install.sh | sh
 ```
 
 That line, for a first install and every rerun, takes `botdle.py` from `main`
@@ -292,10 +297,10 @@ The address above goes on working.
 
 You need Python 3.9+ and this repository on the machine.
 
-1. **Open the web page**: the Pages address above, or locally from the
+1. **Open the web page**: <https://app.botdle.com/>, or locally from the
    repository root with `python3 -m http.server 3000 -d web` and
    <http://localhost:3000>. (Python's server sends no
-   `Access-Control-Allow-Origin` header, which GitHub Pages does and the PDF
+   `Access-Control-Allow-Origin` header, which the pages online have and the PDF
    preview needs: with it everything works but that.)
 
 2. **Pair the test bot.** In a terminal:
@@ -421,7 +426,7 @@ With Claude Code (`claude`) installed and signed in, pick 「Claude Code」 unde
 「自己跑指令」 in the web page's 「新增 bot」 and run the line on that computer:
 
 ```bash
-curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_CODE --claude --interval 10 --autostart
+curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_CODE --claude --interval 10 --autostart
 ```
 
 - Each message runs `claude -p --output-format json` (the message on stdin),
@@ -481,7 +486,9 @@ makes no Edge Function call while it waits. The limits (two hours per background
 when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/tools-reference> and
 <https://code.claude.com/docs/en/cloud-environments>. The environment's allowed
-domains need `weiting-tw.github.io` and `rccnjvmhmorgtmeymwti.supabase.co`.
+domains need `botdle.com` and `rccnjvmhmorgtmeymwti.supabase.co`. `install.sh` also
+downloads from `raw.githubusercontent.com`, which an environment that allows package
+managers already reaches.
 
 ## Adding a machine to a bot that already exists
 
@@ -595,7 +602,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 
 ## Things only you can set up
 
-- **Auth redirect URL** and **public repo + Pages**: see "Try it on your
+- **Auth redirect URL** and **public repo + hosting**: see "Try it on your
   phone" above.
 - **Email sending.** Supabase's built-in mail only sends to members of your
   Supabase organization, 2 mails per hour. For anyone else, add your
@@ -606,23 +613,28 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 - **Google sign-in** is not wired yet (needs your Google OAuth client).
 - **Sign-in for MCP agents (OAuth).** In Dashboard → Authentication →
   OAuth Server: turn on the OAuth server, set **Authorization Path** so that
-  Site URL + path opens `https://weiting-tw.github.io/Botdle/oauth/consent/`
-  (try `/oauth/consent/`; if the combined address loses `/Botdle`, the main
-  page also forwards `?authorization_id=` to the consent page), and turn on
+  Site URL + path opens `https://app.botdle.com/oauth/consent/`: the path is
+  `/oauth/consent/`. Turn on
   **dynamic client registration** so agents can register themselves. If an
   agent asks for the `openid` scope, Supabase needs asymmetric JWT signing
   keys (Authentication → Signing Keys). Header-token MCP works without any
   of this.
-- **Hosting the page.** The `gh-pages` branch holds a published copy of `web/`.
-  After a change to `web/` is merged into `main`, publish it (git and Node 20 or later):
+- **Hosting the page.** The branches `site-app` and `site-www` hold the published copies of
+  `web/` for the two addresses; Cloudflare puts online what is pushed there. After a change to
+  `web/` is merged into `main`, publish both (git and Node 20 or later):
 
   ```bash
-  node scripts/publish-web.mjs publish https://weiting-tw.github.io/Botdle/
+  node scripts/publish-web.mjs publish https://app.botdle.com/
+  node scripts/publish-web.mjs publish https://botdle.com/
   ```
 
-  It takes `web/` as it is on `origin`'s `main` (never what is in your checkout) and puts it,
-  without `tests/`, in a folder of its own on `gh-pages`, `vN/`, with N higher than any before.
-  GitHub Pages does not look at a query such as `?v=`, so a new version must not reuse an
+  The old address, on `gh-pages`, needs publishing again only when `install.sh` or `llms.txt`
+  changed: `publish https://weiting-tw.github.io/Botdle/`. Don't delete that branch, see
+  [docs/domain-move.md](docs/domain-move.md#搬完以後) (繁體中文).
+
+  Each takes `web/` as it is on `origin`'s `main` (never what is in your checkout) and puts it,
+  without `tests/`, in a folder of its own on that address's branch, `vN/`, with N higher than any before there.
+  The hosts do not look at a query such as `?v=`, so a new version must not reuse an
   address: a page that is already open would get new scripts that don't fit it. It pushes twice:
   the folder, which no page asks for yet, and once the site serves all of it, the `index.html`
   pages that point there. Old and new pages work at every moment, also when it stops half way:
@@ -636,7 +648,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
     the about page), except `vendor/`.
   - The last 30 folders stay, for pages opened earlier; a page older than that says to reload
     when it asks for a file that is gone. So do the files that were put at the top
-    by hand before there were folders.
+    of `gh-pages` by hand before there were folders.
   - The sources carry no version numbers. A page names a script as it is in `web/`
     (`app.js`); a script that needs a file beside it that is no import uses
     `new URL("…", import.meta.url)`, as the preview frames do, because a plain name is looked
@@ -647,10 +659,15 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   `docs/policies/values.json` is still to be filled in, publishing leaves all of it out, and says so.
   `node scripts/policies.mjs` lists what is missing; the top of that file says how to look at the pages before.
 
+  The page of third-party licenses (`/licenses/`) and the software list to download from it (`/licenses/sbom.json`) are
+  made in the same step from what `main` has in `web/vendor/`, `supabase/functions/`, `connector/`, `proxy/` and
+  `scripts/components/`, and do not wait for the policies. They get a link in the settings' help and at the foot of the
+  about page. When a package is missing in that data, publishing stops before it pushes anything, and names it.
+
   `node scripts/publish-web.mjs build <dir> <version>` only makes the copy, of your checkout, to
   look at or test. `web/` itself also runs as it is on any static file server. Another host has to
-  send `Access-Control-Allow-Origin: *` for the folders' `vendor/`, as GitHub Pages does: the PDF
-  preview runs in a frame without an origin. Edge Functions cannot serve HTML.
+  send `Access-Control-Allow-Origin: *` for the folders' `vendor/`, as GitHub Pages does and the
+  `_headers` file made for Cloudflare says: the PDF preview runs in a frame without an origin. Edge Functions cannot serve HTML.
 - **Free plan limits.** The project pauses after 7 days without activity, and
   Edge Functions include 500,000 calls a month. A connector fetches its messages
   from the database, so an idle one makes no Edge calls after it has started;
@@ -684,7 +701,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `docs/reviewer-account.md` | The account that directory reviewers sign in with, by password: making it, its sample data, ending it (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
-| `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The picture of adding a bot in `shots/` is the real page on sample data, one per language, and `link.png` is what link previews show; take them again when the page changes |
+| `web/about/` | The introduction page (繁體中文 and English), at <https://botdle.com/>. The picture of adding a bot in `shots/` is the real page on sample data, one per language, and `link.png` is what link previews show; take them again when the page changes |
 | `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
@@ -696,9 +713,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
-| `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to the branch of each address: `site-app`, `site-www`, `gh-pages` |
 | `scripts/policies.mjs`, `scripts/policies/` | Makes the policy and support pages from `docs/policies/` (繁體中文 and English on one page), once all of `values.json` there is filled in |
-| `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
+| `scripts/components.mjs`, `scripts/components/` | Lists every third-party package in the web page, the edge functions and the connector, and makes the software list (CycloneDX) from it. One that is not in the data is an error |
+| `scripts/licenses.mjs`, `scripts/licenses/` | Makes the page of third-party licenses (繁體中文 and English), and puts it and the software list from `scripts/components.mjs` into the copy that is published |
+| `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows since the move to botdle.com: [docs/domain-move.md](docs/domain-move.md) |
 | `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/reviewer-workspace.py` | Fills the reviewers' workspace with sample data; can be run again |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
@@ -746,7 +765,7 @@ python3 connector/tests/test_claude.py                    # 31 checks, offline (
 python3 connector/tests/test_sync.py                      # 66 checks, offline (messages through the database RPC, pace)
 python3 connector/tests/test_weekend.py                   # 26 checks, offline (the video's story: hand-off, table, task, no thanks)
 python3 connector/tests/test_reactions.py                 # 32 checks, offline (emoji in place of a reply)
-python3 connector/tests/test_discussion.py                # 48 checks, offline (bot context, pairing, one-time codes)
+python3 connector/tests/test_discussion.py                # 49 checks, offline (bot context, pairing, one-time codes)
 python3 connector/tests/test_channel_context.py           # 33 checks, offline (brief, roster, task goals; older connector and hub)
 python3 connector/tests/test_approvals.py                 # 24 checks, offline (asking for approval, being told; older connector)
 python3 connector/tests/test_permissions.py               # 18 checks, offline (what the bot may do, as the hub says)
@@ -759,9 +778,11 @@ python3 connector/tests/test_auto_update.py               # 374 checks, offline 
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
-node publish.test.mjs                                           # 69 checks: the published copy and the publisher, against a repository on disk (needs only git)
-node move.test.mjs                                              # 44 checks: the copy for each address, before and after the move to botdle.com (needs only git)
-node policies.test.mjs                                          # 130 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
+node publish.test.mjs                                           # 71 checks: the published copy and the publisher, against a repository on disk (needs only git)
+node move.test.mjs                                              # 47 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
+node licenses.test.mjs                                          # 42 checks: the page of third-party licenses, its links, and that publishing takes the list from main (needs git)
+node sbom.test.mjs                                              # 47 checks: the software list against the official schema, and that no third-party package is missing (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
@@ -784,8 +805,9 @@ node typing.test.mjs                                           # 30 checks: the 
 node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
-node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
-node account.test.mjs                                          # 41 checks: the account row and its window: name, language, sign out
+node names.test.mjs                                            # 31 checks: your own name, a bot's name, and both on old messages
+node account.test.mjs                                          # 53 checks: the account in the settings: name, language, sign out
+node account-menu.test.mjs                                     # 53 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 51 checks: where you are signed in, signing one or all others out, and the AI assistants
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)

@@ -132,7 +132,11 @@ def main():
     # A blocking pair that was killed is picked up by the next pair.
     p = subprocess.Popen([sys.executable, "-I", str(BOT), "pair", "--profile", "k", "--name", "K", "--hub", url],
                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    time.sleep(1.5)
+    # Not before it has its code and has kept it, however slow the computer is.
+    kept, until = Path(tmp) / "cfg" / "k.pending.json", time.monotonic() + 20
+    while time.monotonic() < until and p.poll() is None and not kept.exists():
+        time.sleep(0.05)
+    check("a pairing that waits has kept its code", kept.exists() and p.poll() is None)
     p.kill(); p.wait()
     starts = st.pair_starts
     st.approve_all()

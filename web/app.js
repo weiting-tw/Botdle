@@ -129,6 +129,7 @@ const icon = (name) => el("span", { class: `i i-${name}`, "aria-hidden": "true" 
 function openSheet(id) {
   const d = $(id);
   if (d.open) return;
+  closeAccountMenu(true); // before the dialog notes where the focus goes back to
   if (d.showModal) d.showModal(); else d.open = true;
 }
 function closeSheet(id) {
@@ -816,18 +817,22 @@ function drawChannelMenu() {
   box.replaceChildren(item("settings", () => channelSettings(c.id), el("b", { id: "menu-settings" }, t("channel.settings"))),
     ...channelOptions(c).map((o) => item(o.id, o.run, el("b", { id: `menu-${o.id}` }, t(`option.${o.id}`)), el("small", { id: `menu-${o.id}-what` }, t(`option.${o.id}.what`)))),
     ...(mustStay(c) ? [el("div", { role: "menuitem", tabindex: "-1", "aria-disabled": "true" }, t("option.default"))] : []));
-  box.hidden = false;
+  box.hidden = false; box.scrollTop = 0;
   placeChannelMenu();
 }
 // Under the button, or above it where there is more room, and never off the screen.
 function placeChannelMenu() {
-  const button = moreButton(channelMenu.id), box = $("channel-menu"), at = button.getBoundingClientRect(), gap = 8;
+  placeMenu($("channel-menu"), moreButton(channelMenu.id));
+}
+function placeMenu(box, button) {
+  const at = button.getBoundingClientRect(), gap = 8, down = box.scrollTop;
   button.setAttribute("aria-expanded", "true");
   box.style.maxHeight = "";
   const tall = box.offsetHeight, below = window.innerHeight - at.bottom - gap - 4, above = at.top - gap - 4, under = tall <= below || below >= above;
   box.style.maxHeight = `${Math.max(120, under ? below : above)}px`;
   box.style.left = `${Math.max(gap, Math.min(at.left, window.innerWidth - box.offsetWidth - gap))}px`;
   box.style.top = `${under ? at.bottom + 4 : Math.max(gap, at.top - 4 - box.offsetHeight)}px`;
+  box.scrollTop = down; // without its limit it was as tall as all it has, and went back to the top
 }
 // The list was drawn again: the menu stays, unless its row is gone or it would say something else.
 function keepChannelMenu() {
@@ -850,6 +855,33 @@ function channelMenuKey(e) {
   if (to !== undefined) { e.preventDefault(); all.at(to % all.length).focus(); }
   else if (e.key === "Escape") { e.preventDefault(); closeChannelMenu(true); }
   else if (e.key === "Tab") closeChannelMenu(true); // and on from its button
+}
+// ---- the account's menu ----
+// Above one's own row at the foot of the left side. Opened, the menu itself has the focus: on a phone
+// a focused select may open its list by itself.
+const accountOpen = () => !$("account-menu").hidden;
+function openAccountMenu() {
+  closeChannelMenu();
+  $("account-menu").hidden = false; $("account-menu").scrollTop = 0; // a browser remembers how far it was scrolled
+  placeAccountMenu();
+  $("account-menu").focus({ preventScroll: true });
+}
+function placeAccountMenu() { if (accountOpen()) placeMenu($("account-menu"), $("me")); }
+function closeAccountMenu(back = false) {
+  if (!accountOpen()) return;
+  const box = $("account-menu"), had = document.activeElement;
+  back &&= had === document.body || box.contains(had);
+  box.hidden = true;
+  $("me").setAttribute("aria-expanded", "false");
+  if (back) $("me").focus({ preventScroll: true });
+}
+// Is the list of a select open? Then the keys are its own. undefined: this browser can't tell.
+const listOpen = (n) => { try { return n.matches("select") && n.matches(":open"); } catch { return undefined; } };
+function accountMenuKey(e) {
+  const all = [...$("account-menu").querySelectorAll("button, select")].filter((n) => !n.hidden && !n.disabled), at = all.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at < 1 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+  if (to !== undefined && !e.altKey && listOpen(e.target) === false) { e.preventDefault(); all.at(to % all.length).focus(); }
+  else if (e.key === "Tab" && (e.shiftKey ? at < 1 : at === all.length - 1)) closeAccountMenu(true); // and on from its button
 }
 async function channelSettings(id) {
   closeMenu();
@@ -918,8 +950,46 @@ function sameRow(list, row) {
   const was = list.querySelector(`[data-id="${row.dataset.id}"]`);
   return was && unstyled(was).isEqualNode(unstyled(row)) ? was : row;
 }
+// The list shows a bot's name, which has the row to itself. Its @handle comes beside it only
+// when the name does not say which bot it is: another has the same one, or it is nothing like the handle.
+const letters = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+function needsHandle(a) {
+  const name = letters(a.display_name), handle = letters(a.handle);
+  return !name || !(name.includes(handle) || handle.includes(name)) || S.agents.some((b) => b !== a && letters(b.display_name) === name);
+}
+// A name too long for its row is cut here and not by CSS, so that the page knows what is left to see. The end is
+// cut off ("claude-comp…"), or, where another bot would then look the same, the middle ("claude-wo…taipei-01"):
+// as much of the end as tells them apart. -> what to write, and whether another can still look like it.
+const signs = globalThis.Intl?.Segmenter && new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const signsOf = (text) => signs ? [...signs.segment(text)].map((x) => x.segment) : [...text]; // an emoji of several characters is one
+let side = null; // the room for a name in the list, in pixels, and a pen with its font; null until a row is laid out
+function sideRoom() {
+  const b = $("bots").querySelector(".bot-head b"), wide = b?.closest(".bot-text").clientWidth;
+  if (!wide) return null;
+  const pen = side?.pen ?? document.createElement("canvas").getContext("2d"), font = getComputedStyle(b);
+  pen.font = `650 ${font.fontSize} ${font.fontFamily}`; // asleep it is lighter; the cut stays where it is
+  return { wide, pen };
+}
+function cutName(name, others) {
+  const text = name.normalize(), rest = others.map((x) => x.normalize());
+  const fits = (s) => side.pen.measureText(s).width <= side.wide - 1;
+  if (!side || fits(text)) return { text, alike: rest.includes(text) };
+  const all = signsOf(text), letter = (x) => /[\p{L}\p{N}]/u.test(x);
+  // As much of the start as there is room for beside this end.
+  const cut = (at) => {
+    const end = all.slice(at).join("");
+    let few = 0, many = at;
+    while (few < many) { const n = Math.ceil((few + many) / 2); if (fits(`${all.slice(0, n).join("").trimEnd()}…${end}`)) few = n; else many = n - 1; }
+    const start = all.slice(0, few).join("").trimEnd();
+    return few < 4 && end ? null : { text: `${start}…${end}`, alike: rest.some((x) => x.startsWith(start) && x.endsWith(end)) };
+  };
+  const ends = all.map((_, i) => i).reverse(), words = ends.filter((i) => i && letter(all[i]) && !letter(all[i - 1])), plain = cut(all.length);
+  if (!plain.alike) return plain;
+  for (const at of [...words, ...ends]) { const c = cut(at); if (c && !c.alike) return c; }
+  return plain;
+}
 function renderBots() {
-  const ul = $("bots"), rows = [];
+  const ul = $("bots"), rows = [], at = ul.contains(document.activeElement) && document.activeElement.closest("li").dataset.id;
   // A bot that stopped working is still noticed, also one that hasn't come by for
   // long. A revoked one was stopped on purpose.
   const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.offline || h.overdue); };
@@ -931,20 +1001,24 @@ function renderBots() {
     const pending = main ? waitingFor(main) : 0;
     // A second line only when there is something to know: here and up to date needs none.
     const fine = h.cls === "ok", says = [fine ? null : h.label, pending ? t("bot.waiting", { n: pending }) : null, update ? t("bot.new") : null].filter(Boolean);
-    const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, onclick: () => openBot(a.id) },
+    const handle = `@${a.handle}`, name = cutName(a.display_name, S.agents.filter((b) => b !== a).map((b) => b.display_name));
+    // What is wrong comes first. Each piece stays whole when there is more than one line of them.
+    const pause = planPill(a), only = a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null;
+    const under = [pause, ...says.map((x, i) => el("span", {}, i < says.length - 1 ? `${x} ·` : x)), only].filter(Boolean);
+    const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, title: [`${a.display_name} ${handle}`, pause?.textContent, fine ? h.label : null, ...says, only?.textContent].filter(Boolean).join(" · "), onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
-          el("span", { class: "bot-head" }, el("b", { title: a.display_name }, a.display_name), " ",
-            el("span", { class: "bot-at" }, `@${a.handle}`), " ",
-            a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
-            planPill(a)),
-          fine ? el("span", { class: "sr" }, ` ${h.label} `) : null,
-          says.length ? el("span", { class: `bot-sub ${h.cls}` }, says.join(" · ")) : null)));
+          el("span", { class: "sr" }, `${a.display_name} ${handle} ${fine ? h.label : ""}`),
+          el("span", { class: "bot-head", "aria-hidden": "true" }, el("b", {}, name.text), needsHandle(a) || name.alike ? el("span", { class: "bot-at" }, handle) : null),
+          under.length ? el("span", { class: `bot-sub ${h.cls}` }, under.flatMap((x, i) => i ? [" ", x] : [x])) : null)));
     rows.push(sameRow(ul, li));
   }
   putRows(ul, rows);
+  if (at && !ul.contains(document.activeElement)) [...ul.children].find((li) => li.dataset.id === at)?.querySelector("button").focus({ preventScroll: true });
+  if (!side && (side = sideRoom())) return renderBots(); // the first rows there are: now the names can be cut
   renderBotSheet();
 }
+if (window.ResizeObserver) new ResizeObserver(() => { const now = S.session && sideRoom(); if (now && now.wide !== side?.wide) { side = now; renderBots(); } }).observe($("bots"));
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
 const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
@@ -1444,6 +1518,10 @@ function renderMe() {
   put("me-name", name ?? t("me.none"));
   $("me-name").classList.toggle("none", !name);
   put("me-face", personLetter(S.session.user.id));
+  put("account-name", name ?? "");
+  if (name && document.activeElement === $("account-set-name")) $("account-menu").focus(); // a hidden button loses it
+  $("account-name").hidden = !name; $("account-set-name").hidden = !!name;
+  placeAccountMenu();
 }
 // ---- settings: the kinds on the left, the one picked on the right ----
 // On a phone the kinds come first, and the picked one covers them (class "in").
@@ -1455,7 +1533,7 @@ function openSet(id = null) {
     $("me-input").value = person(S.session.user.id)?.display_name ?? "";
     say($("me-msg"), () => "");
     // Safari does not focus a pressed button, and the dialog gives the focus back to what had it.
-    if (document.activeElement === document.body) $("me").focus();
+    if (document.activeElement === document.body) $("set-open").focus();
     S.ws = S.newLink = null;
     renderSetNav();
     openSheet("settings-sheet");
@@ -4703,13 +4781,24 @@ async function takeBack(out) {
 }
 function openNewChannel() {
   $("new-channel").reset(); $("new-channel-msg").textContent = "";
+  mayPickLocked(); newKind();
+  $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
+  openSheet("new-sheet");
+}
+function mayPickLocked() {
   const secret = S.secret, may = secret?.vault.state === "ready" && S.channels.some((c) => "e2e" in c);
   $("new-channel-kind").hidden = !secret;
   $("new-kind-locked").disabled = !may;
   $("new-kind-keys").hidden = may;
-  newKind();
-  $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
-  openSheet("new-sheet");
+  return may;
+}
+// The keys are here now. Whoever went back before that keeps the kind that is picked.
+function keysMade(here) {
+  if (!$("new-sheet").open) return;
+  const lost = document.activeElement === $("new-kind-keys"); // it hides now
+  if (!mayPickLocked()) return;
+  if (here) { $("new-kind-locked").checked = true; newKind(); }
+  if (here || lost) $("new-kind-locked").focus();
 }
 const wantsLocked = () => !$("new-channel-kind").hidden && $("new-kind-locked").checked;
 function newKind() { $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); } // bots come into a 🔒 one after comparing keys
@@ -5794,6 +5883,7 @@ function sayOut() {
   try { out = !!sessionStorage.getItem(WAS_OUT); sessionStorage.removeItem(WAS_OUT); } catch { /* storage may be blocked */ }
   if (out && !mailLink && !$("login-msg").textContent) say($("login-msg"), () => t("login.out"));
 }
+const SAYS_MAIL = ["me-mail", "me-line", "account-mail"];
 async function signedIn(session) {
   S.session = session;
   leftHere(false);
@@ -5804,7 +5894,7 @@ async function signedIn(session) {
   dropByPassword();
   if (mailLink) alreadyIn();
   $("login").hidden = true; $("signout").hidden = false; $("left-keys")?.remove();
-  $("me-mail").textContent = session.user.email ?? "";
+  for (const id of SAYS_MAIL) $(id).textContent = session.user.email ?? "";
   const words = () => t(signingIn ? "login.busy" : "load.channels");
   showLoading(words());
   try {
@@ -5860,6 +5950,7 @@ async function loadSecret(session) {
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
+      noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
       around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
@@ -5918,7 +6009,7 @@ function signedOut() {
   renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
-  closeMenu(); closeEmoji(); closeChannelMenu();
+  closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
   $("messages").replaceChildren(); $("e2e-note").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
@@ -5927,7 +6018,7 @@ function signedOut() {
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
   showLogin();
   keepLink();
-  $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
+  $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
   syncLayout(); showHome(true);
   offerLeftKeys();
   // Not when only the connection is gone: the browser then still has the login, and the page goes on with it later.
@@ -6172,10 +6263,15 @@ $("login-link-no").addEventListener("click", () => {
   say($("login-msg"), () => ""); if (mailed) saySent();
   showLogin();
 });
-$("signout").addEventListener("click", async () => {
+// Pressed in the settings, in the account's menu, or found by the search.
+const outButtons = { signout: "side.signout", "account-out": "signout.here" };
+async function signOut() {
   if (S.secret && !await S.secret.leave()) return;
   let hadPush = false;
-  $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
+  for (const id in outButtons) { $(id).disabled = true; say($(id), () => t("signout.busy")); } // offline this can take half a minute
+  // From the search, or once the menu made room for the question about the keys, neither button is in sight.
+  const busy = !$("settings-sheet").open && !accountOpen() && t("signout.busy");
+  if (busy) toast(busy, 60_000);
   leftHere(true);
   try {
     if (S.push || pushKept()) hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
@@ -6189,9 +6285,13 @@ $("signout").addEventListener("click", async () => {
     S.secret?.reload(); // its keys are gone from here by now
     if (S.session && hadPush) toast(`${t("signout.failed", { why: friendly(err) })} ${t("push.signout.failed")}`, 8000); // instead of the one above
   }
-  $("signout").disabled = false; say($("signout"), () => t("side.signout"));
-  if ($("settings-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
-});
+  if (busy && $("toast").textContent === busy) $("toast").hidden = true;
+  for (const id in outButtons) { $(id).disabled = false; say($(id), () => t(outButtons[id])); }
+  if (document.activeElement !== document.body) return;
+  if ($("settings-sheet").open) $("signout").focus(); // a disabled button loses it
+  else if (accountOpen()) $("account-out").focus();
+}
+for (const id in outButtons) $(id).addEventListener("click", signOut);
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("click", () => { picking = true; });
 $("attach-input").addEventListener("cancel", () => { picking = false; });
@@ -6239,7 +6339,7 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); placeAccountMenu(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
 $("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
@@ -6250,7 +6350,7 @@ $("delete-instead").addEventListener("click", () => { const { c } = deleting; cl
 $("delete-sheet").addEventListener("close", () => { deleting = null; });
 $("new-channel").addEventListener("submit", newChannel);
 $("new-channel-kind").addEventListener("change", newKind);
-$("new-kind-keys").addEventListener("click", () => S.secret?.open());
+$("new-kind-keys").addEventListener("click", () => S.secret?.open(keysMade));
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
 $("pair-cancel").addEventListener("click", pairCancel);
@@ -6282,7 +6382,20 @@ for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click",
 $("new-open").addEventListener("click", openNewChannel);
 $("guide-open").addEventListener("click", () => { closeSheet("settings-sheet"); closeMenu(); if (isArchived()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
 $("add-open").addEventListener("click", openAdd);
-$("me").addEventListener("click", () => openSet());
+$("set-open").addEventListener("click", () => openSet());
+$("me").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else openAccountMenu(); });
+$("account-menu").addEventListener("keydown", accountMenuKey);
+$("account-set-name").addEventListener("click", () => { closeAccountMenu(true); openSet("me"); $("me-input").focus(); });
+// The press that closes it goes on to take the focus away, unless it is on something that takes it. A press that turns into a scroll has no "mouseup".
+let pressedOutside = false;
+document.addEventListener("pointerdown", (e) => {
+  pressedOutside = accountOpen() && !e.target.closest?.("#account-menu, #me, #scrim");
+  if (pressedOutside) closeAccountMenu(true);
+});
+document.addEventListener("mouseup", () => {
+  if (pressedOutside && document.activeElement === document.body) $("me").focus({ preventScroll: true });
+  pressedOutside = false;
+});
 $("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));
@@ -6295,6 +6408,8 @@ for (const d of document.querySelectorAll("dialog.sheet")) {
 $("bot-sheet").addEventListener("close", () => {
   // The channel's settings may have been drawn anew under it.
   if (botFrom.settings && $("channel-sheet").open) $("channel-bots").querySelector(`[data-duty="${S.botId}"]`)?.focus();
+  // So may its row in the list, which the browser then no longer finds to go back to.
+  else if ($("bot-sheet").contains(document.activeElement)) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
   S.botId = null;
 });
 for (const x of BOT_TABS) $(`bot-tab-${x}`).addEventListener("click", () => showBotTab(x));
@@ -6385,6 +6500,7 @@ const isDrawer = () => narrow.matches || (isBeside() && !roomy.matches);
 function syncLayout() {
   const drawer = isDrawer();
   if (!drawer) layout.drawer = false;
+  if (drawer ? !layout.drawer : !layout.side) closeAccountMenu(); // its button is out of sight
   document.body.classList.toggle("side-drawer", drawer);
   document.body.classList.toggle("menu-open", layout.drawer);
   document.body.classList.toggle("side-off", !drawer && !layout.side);
@@ -6452,11 +6568,13 @@ function placeViewer() {
 // conversation Esc is left alone, so that writing beside a file doesn't lose it.
 function escapeKey(e) {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || document.querySelector(MODAL)) return;
-  if (layout.drawer) setMenu(false);
+  if (accountOpen()) { if (!listOpen(e.target)) { e.preventDefault(); closeAccountMenu(true); } }
+  else if (layout.drawer) setMenu(false);
   else if (isBeside() && !$("channel").contains(document.activeElement)) shutViewer();
 }
 $("menu").addEventListener("click", () => setMenu(true));
-for (const id of ["menu-close", "scrim"]) $(id).addEventListener("click", () => setMenu(false));
+$("menu-close").addEventListener("click", () => setMenu(false));
+$("scrim").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else setMenu(false); }); // one thing at a time
 document.addEventListener("keydown", escapeKey);
 for (const m of [narrow, beside, roomy]) m.addEventListener?.("change", () => { if ($("viewer").open) placeViewer(); syncLayout(); });
 
