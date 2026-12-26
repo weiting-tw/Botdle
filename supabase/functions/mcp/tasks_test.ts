@@ -11,14 +11,14 @@ const ME = "44444444-4444-4444-8444-444444444444", OTHER = "55555555-5555-4555-8
 type Answer = (args: any) => unknown;
 let hub: Record<string, Answer> = {};
 let asked: [string, any][] = [];
-let deliveries: { id: number; state: string; reply_message_id?: string | null }[] = [];
+let deliveries: { id: number; state: string; reply_message_id?: string | null }[] | Response = [];
 const refuse = (code: string, message: string) => Response.json({ code, message }, { status: 400 });
 
 globalThis.fetch = async (input: any, init?: any) => {
   const req = new Request(input, init), url = new URL(req.url);
   if (url.pathname === "/rest/v1/delivery_events") {
     asked.push(["delivery_events", Object.fromEntries(url.searchParams)]);
-    return Response.json(deliveries);
+    return deliveries instanceof Response ? deliveries.clone() : Response.json(deliveries);
   }
   const fn = url.pathname.replace("/rest/v1/rpc/", ""), args = await req.json();
   if (fn === "hub_bot_check") return Response.json({});
@@ -124,6 +124,21 @@ Deno.test("finish_task: hands in, then ends the open message that gave the task 
   equal([asked[1][1].message_id, asked[1][1].agent_id], [`eq.${GIVEN}`, `eq.${ME}`], "its own delivery only");
   equal([asked[4][1].p_reply_to_event_id, asked[4][1].p_type, asked[4][1].p_body, asked[4][1].p_idempotency_key], [7, "task_result", "it is there", "reply:7"]);
   equal([r.state, r.posted], ["review", true]);
+});
+
+Deno.test("finish_task: says whom the text called, and whom not, as reply does", async () => {
+  deliveries = [{ id: 7, state: "accepted" }];
+  const people = [{ user_id: ANN, notified: true }], people_not_called = [{ user_id: OTHER, why: "not_in_channel" }];
+  hub = { ...LIST, hub_task_report: () => REVIEW, hub_send_message: () => ({ message_id: "m", duplicate: false, people, people_not_called }) };
+  const r = await tool("finish_task", { task_id: ID, text: `<@${ANN}> <@${OTHER}> it is there` });
+  equal([r.posted, r.people, r.people_not_called], [true, people, people_not_called]);
+});
+
+Deno.test("finish_task: when it can't be seen what is unread, nothing is handed in", async () => {
+  deliveries = Response.json({ code: "XX000", message: "boom" }, { status: 400 });
+  hub = LIST;
+  const { error } = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([!!error, /boom/.test(error), asked.some(([fn]) => fn === "hub_task_report")], [true, false, false], error);
 });
 
 Deno.test("finish_task: no message open, nothing posted", async () => {

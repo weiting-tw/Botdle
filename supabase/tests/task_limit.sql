@@ -246,6 +246,8 @@ begin
   j := pg_temp.j(pg_temp.hub('select public.hub_send_task(%L, %L, ''@two help'', null, null, null, %L, ''goal'', ''then'')', k1, gen::text, (now() + interval '3 hours')::text));
   m2 := (j->>'message_id')::uuid;
   perform pg_temp.ok('... with a deadline', j->'task_listed' = 'false' and (pg_temp.a(m2, two)).due_at = now() + interval '3 hours', j::text);
+  j := pg_temp.j(pg_temp.hub('select public.hub_send_message(%L, %L, %L, null, null, ''task_request'')', k1, gen::text, '@two help <@' || p || '>'));
+  perform pg_temp.ok('... besides whom it called', j->'task_listed' = 'false' and j->'people'->0->>'user_id' = p::text and j->'people_not_called' = '[]', j::text);
   j := pg_temp.j(pg_temp.hub('select public.hub_send_message(%L, %L, ''hello'', null, null, ''text'')', k1, gen::text));
   perform pg_temp.ok('a message that is no task says nothing of it', j ? 'message_id' and not j ? 'task_listed', j::text);
 

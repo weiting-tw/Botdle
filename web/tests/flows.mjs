@@ -593,7 +593,7 @@ async function channel(b) {
   await $("#work-open").click(); await task.waitFor();
   const row = await task.innerText();
   check("work: it waits for me, by reply, with its bot and its channel", ["回覆了，請看是不是做完", "待你確認", "@flowbot", "launch"].every((x) => row.includes(x)) && await $('#work [data-group="you"] li').count() === 1, row);
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${engine}-work.png`) });
+  await picture(b, "work");
   await task.locator(".work-more").click(); await until(() => $("#task-log li").count().then((n) => n > 2));
   const log = await $("#task-log").innerText();
   check("work: its record says who did what", ["你 加入任務", "@flowbot 交回來"].every((x) => log.includes(x)), log); await page.keyboard.press("Escape");
@@ -1029,8 +1029,8 @@ const listen = (page, token) => page.evaluate(async ([url, key, token]) => {
     .subscribe((status) => { if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") no(status); }));
 }, [stack, KEY, token]);
 const heard = (page) => page.evaluate(() => window.heard.map(({ id, name }) => ({ id, name })));
-// In the middle of a walk. WebKit refuses the style that Playwright puts in the page to take a picture, under the
-// page's CSP; what is said about that while taking it is not the page's fault.
+// For every picture in the middle of a walk. WebKit refuses the style that Playwright puts in the page to take it,
+// under the page's CSP; what is said about that while taking it is not the page's fault.
 async function picture(b, name) {
   if (!SHOTS) return;
   const from = b.log.length;
@@ -1214,6 +1214,19 @@ async function passkeys(b) {
   };
   const said = (what, where = "#login-msg") => until(async () => (await text(where)).includes(what));
   const { uid, lab } = await ready(b, email);
+
+  // --- asked once whether to add one, and one press adds it
+  const tip = $("#passkey-tip"), off = () => sql(`select raw_user_meta_data->>'passkey_tip' from auth.users where id = '${uid}'`) === "off";
+  check("passkeys: not asked beside the first steps", await $("#guide").isVisible() && !await tip.isVisible());
+  await loadAgain(b); await tip.waitFor();
+  await shots("tip");
+  await press($("#passkey-tip-no"));
+  check("passkeys: asked after signing in by mail; not now is kept with the account", !await tip.isVisible() && await until(off));
+  sql(`update auth.users set raw_user_meta_data = raw_user_meta_data - 'passkey_tip' where id = '${uid}'`);
+  await signOut(); later(email, 5); await signIn(b, email); await tip.waitFor();
+  await touching(async () => { await press($("#passkey-tip-go")); await until(async () => !await tip.isVisible()); });
+  check("passkeys: one press there adds it, without a code, and it is not asked again", inAuth() === "1" && await holds() === 1 && !await $("#confirm-sheet").isVisible() && await until(off), [inAuth(), await holds()]);
+  sql(`delete from auth.webauthn_credentials where user_id = '${uid}'`); await swap(); await loadAgain(b);
 
   // --- the first one, right after signing in by mail
   await settings();

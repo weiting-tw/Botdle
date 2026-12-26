@@ -426,7 +426,7 @@ $function$;
 -- From supabase/db-functions/public.hub_send_message.sql
 do $guard$
 begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_send_message(text,uuid,text,text,bigint,text,jsonb,jsonb)'::regprocedure) is distinct from '65de624b3740b91b1b7c34ec2fc2e746' then
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_send_message(text,uuid,text,text,bigint,text,jsonb,jsonb)'::regprocedure) is distinct from '51f985b07c931dd562df9b72306d6c9f' then
     raise exception 'public.hub_send_message is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
@@ -446,6 +446,7 @@ declare
   new_hop smallint := 1;
   dup boolean := false;
   att jsonb := coalesce(p_attachments, '[]'::jsonb);
+  people jsonb := '{}';
 begin
   if jsonb_typeof(att) <> 'array' then
     raise exception 'attachments must be a list' using errcode = '22023';
@@ -543,15 +544,32 @@ begin
     update public.connectors set self_status = 'idle' where id = c.id;
   end if;
 
+  -- Whom the message called, when it was to call someone. For a repeated call: whom the first one did.
+  if p_body ~ private.person_token(true) then
+    people := jsonb_build_object(
+      'people', (select coalesce(jsonb_agg(jsonb_build_object(
+                   'user_id', x.id, 'display_name', private.hub_sender(msg.workspace_id, 'human', x.id, null, null)->>'display_name',
+                   'notified', not x.quiet) order by x.n), '[]')
+                   from (select (e->>'id')::uuid as id, bool_or(e ? 'quiet') as quiet, min(n) as n
+                           from jsonb_array_elements(msg.mentioned_people) with ordinality y (e, n) group by 1) x),
+      'people_not_called', (select coalesce(jsonb_agg(x.token order by x.n), '[]')
+                   from (select m[1] as token, min(n) as n
+                           from regexp_matches(p_body, private.person_token(true), 'g') with ordinality y (m, n) group by 1) x
+                  where not msg.mentioned_people @> jsonb_build_array(jsonb_build_object('id',
+                          case when lower(x.token) = 'owner' then private.bot_owner(c.agent_id) else x.token::uuid end))));
+  end if;
+
   return jsonb_build_object('message_id', msg.id, 'channel_id', msg.channel_id,
-                            'hop', msg.hop, 'duplicate', dup, 'attachments', msg.attachments)
+                            'hop', msg.hop, 'duplicate', dup, 'attachments', msg.attachments) || people
     -- A task_request that found the task list full (20261227042000).
     || case when msg.task_listed is false then '{"task_listed": false}' else '{}' end::jsonb;
 end;
 $function$;
 
 -- To take it back, after the api and mcp functions and the page are back as they were
--- (tasks stay as they are, and what was left out is only no longer marked):
+-- (tasks stay as they are, and what was left out is only no longer marked), in one
+-- transaction. If it stops because of a lock that a job of the hub has, nothing has
+-- changed: run it again.
 --   drop trigger messages_b_task_limit on public.messages;
 --   drop trigger tasks_b_limit on public.tasks;
 --   put back public.hub_plan_status, hub_send_message, hub_poll and hub_bot_read: their

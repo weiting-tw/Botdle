@@ -1735,11 +1735,35 @@ async function offerPasskey() {
   passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
   passkeyLogin.show();
 }
-async function readPasskeys() {
+async function openKeys() {
   const m = await passkeysPart();
-  if (!m || !S.session) return;
-  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn });
-  await passkeys.load();
+  if (!m || !S.session) return null;
+  return passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn, added: endPasskeyTip });
+}
+const readPasskeys = async () => { await (await openKeys())?.load(); };
+// Right after signing in by mail, an account without a passkey is asked whether to add one: once. The answer goes with
+// the account, like that of the guide, as a passkey does: who said no on the phone is not asked again on the computer.
+const PASSKEY_TIP = "botdle.passkey-tip."; // by person: "off" on this device, until the account has it
+const tipOver = (user) => user.user_metadata?.passkey_tip === "off";
+function endPasskeyTip() {
+  $("passkey-tip").hidden = true;
+  if (!tipOver(S.session.user)) markAccount(PASSKEY_TIP + S.session.user.id, "passkey_tip", "off");
+}
+$("passkey-tip-no").addEventListener("click", () => { endPasskeyTip(); $("body").focus({ preventScroll: true }); });
+// How this sign-in was made is in its token, also after the page was loaded again. The database has the last word on the time.
+function justByMail() {
+  try {
+    const { amr } = JSON.parse(atob(S.session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return amr.some((x) => ["otp", "magiclink", "invite", "email/signup"].includes(x.method) && Date.now() - x.timestamp * 1000 < 600000);
+  } catch { return false; }
+}
+async function offerPasskeyTip(guided) {
+  const { user } = S.session;
+  if (tipOver(user) || !justByMail()) return;
+  try { if (localStorage.getItem(PASSKEY_TIP + user.id) === "off") { endPasskeyTip(); return; } } catch { /* storage may be blocked */ }
+  await guided;
+  const may = () => S.session?.user.id === user.id && !tipOver(S.session.user) && !guide.on && $("push-note").hidden;
+  if (may()) await (await openKeys())?.offer(may);
 }
 // Where this person is signed in, and the AI assistants that use their account: devices.js.
 let devices = null;
@@ -4613,6 +4637,7 @@ function tick() {
     if (pendingRead.wanted) refreshSoon(); // it was held by a read that hangs
     redraw();
   }
+  lookWakes();
 }
 // `at`: open it at the messages from around then.
 // One that was open before is there at once, at its newest message, also when it was
@@ -5743,7 +5768,7 @@ function showAdd(view) {
   if (view === "code") { renderConnectPreview(); renderConnectStatus(); }
 }
 // Closing while it waits keeps the code: "add a bot" comes back to it.
-function openAdd() { showAdd(S.connect ? "code" : "pick"); openSheet("add-sheet"); }
+function openAdd() { showAdd(S.connect ? "code" : "pick"); openSheet("add-sheet"); lookWakes(); }
 function renderConnectPreview() {
   const name = $("connect-name").value.trim(), handle = $("connect-handle").value.trim();
   $("connect-preview").replaceChildren(face(handle || "bot"), el("span", {}, el("b", {}, name || t("add.preview.name")), el("span", {}, `@${handle || t("add.preview.handle")}`)));
@@ -5817,12 +5842,50 @@ function forgetConnect() {
   $("connect-form").reset(); delete $("connect-handle").dataset.touched;
   showWay("prompt"); showAdd("pick");
 }
+// ---- a bot on MCP: does a mention wake it? ----
+// Not unless it subscribed to mentions, which only the roster tells. S.connect.wakes is what is known of the bot that
+// is connected: yes is undefined until the first answer, and false when that didn't come. An answer goes to the object
+// it was asked for, so one about another bot, workspace or person changes nothing here.
+const schedulePrompt = (handle) => t("schedule.prompt", { you: handle ? t("schedule.you", { handle }) : "" });
+const WAKES_AGAIN = 15000;
+async function lookWakes() {
+  const c = S.connect, w = c?.wakes;
+  if (!w || w.busy || !$("add-sheet").open || document.hidden || Date.now() - w.at < WAKES_AGAIN) return;
+  Object.assign(w, { busy: true, at: Date.now() });
+  try {
+    const late = new Promise((_, no) => { setTimeout(() => no(new Error("no answer in time")), 10000); }); // a phone can leave a request hanging
+    const roster = await Promise.race([sb.rpc("channel_roster", { p_channel_id: c.channel_ids[0] }).then(must), late]);
+    w.yes = roster.find((b) => b.agent_id === w.agent)?.connection?.kind === "mcp_webhook";
+  } catch (err) { console.error(err); w.yes ??= false; }
+  w.busy = false;
+  if (S.session && S.connect?.wakes === w) renderConnectStatus();
+}
+// The line under its name and what to paste to it, put in place: the face may be waking up, and the button may say "copied".
+function renderWakes(c, agent) {
+  const box = $("connect-status"), help = $("connect-help"), part = $("connect-schedule"), pre = $("connect-schedule-text");
+  if (!agent) c.wakes = null;
+  else if (c.wakes?.agent !== agent.id) c.wakes = { agent: agent.id, yes: undefined, at: 0, busy: false };
+  const w = c.wakes, tall = $("add-sheet").offsetHeight, was = part.hidden;
+  const says = !w ? t("add.ok.help") : w.yes === undefined ? "" : t(w.yes ? "add.ok.help" : "add.ok.mcp.help");
+  if (help && help.textContent !== says) help.textContent = says;
+  part.hidden = !w || w.yes === true;
+  part.classList.toggle("wait", !!w && w.yes === undefined);
+  const prompt = part.hidden ? "" : schedulePrompt(c.handle);
+  if (pre.textContent !== prompt) pre.textContent = prompt;
+  if (!was && part.hidden) fillSheet(box, tall); else if (was && !part.hidden) box.style.minHeight = "";
+  lookWakes();
+}
+// What went out of the sheet leaves its room to the bot, so that the sheet doesn't jump.
+function fillSheet(box, tall) {
+  const less = tall - $("add-sheet").offsetHeight;
+  if (less > 0) box.style.minHeight = `${box.offsetHeight + less}px`;
+}
 function connectDone() { forgetConnect(); closeSheet("add-sheet"); }
 // The live line at the top of the add sheet's result: has the bot used the code,
 // is it running, and what to do next.
 function renderConnectStatus() {
   const c = S.connect, box = $("connect-status");
-  if (!c) { box.replaceChildren(); $("connect-howto").hidden = false; $("connect-again").hidden = false; addStep(1); return; }
+  if (!c) { box.replaceChildren(); $("connect-schedule").hidden = true; $("connect-howto").hidden = false; $("connect-again").hidden = false; addStep(1); return; }
   const agent = S.agents.find((a) => a.handle === c.handle);
   $("connect-cancel").hidden = !agent || !neverCame(agent); // one that was here before is not taken away
   // A code for an existing bot joins its connector: watch for that connector
@@ -5850,12 +5913,14 @@ function renderConnectStatus() {
   addStep(conn ? 3 : 2);
   $("connect-again").classList.toggle("primary", !!expired);
   if (conn && !h.notStarted) c.online = true;
+  const mcp = c.online && isMcp(conn) ? agent : null;
   if (same) {
     const dot = box.querySelector(".dot");
     if (dot && conn) { dot.className = `dot ${h.cls}`; dot.replaceChildren(...statusDot(h).childNodes); dot.parentNode.classList.toggle("busy", !!h.busy); }
+    renderWakes(c, mcp);
     return;
   }
-  box.className = "status-box"; box.style.minHeight = "";
+  box.className = "status-box"; box.style.minHeight = ""; $("connect-schedule").hidden = true;
   if (!conn) {
     box.classList.add(expired ? "bad" : "wait");
     box.replaceChildren(...(expired
@@ -5871,13 +5936,11 @@ function renderConnectStatus() {
   }
   box.classList.add("ok");
   renderConnectStatus.was = asleep;
-  box.replaceChildren(face(c.handle, h), el("b", {}, t(isMcp(conn) ? "add.ok.mcp" : "add.ok", { handle: c.handle })),
-    el("span", {}, t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help")),
+  box.replaceChildren(face(c.handle, h), el("b", {}, t(mcp ? "add.ok.mcp" : "add.ok", { handle: c.handle })),
+    el("span", { id: "connect-help" }),
     ...(ch ? [el("button", { type: "button", class: "primary wide", onclick: () => greet(ch.id, c.handle) }, t("add.greet", { channel: ch.name }))] : []));
-  // What was needed to connect is gone. The room goes to the bot, so that the
-  // sheet doesn't jump at the very moment there is something to look at.
-  const less = tall - $("add-sheet").offsetHeight;
-  if (less > 0) box.style.minHeight = `${box.offsetHeight + less}px`;
+  renderWakes(c, mcp);
+  fillSheet(box, tall); // at the very moment there is something to look at
 }
 async function greet(channelId, handle) {
   closeMenu();
@@ -5988,11 +6051,11 @@ function guideRun() {
   return () => run === guide.run && S.session?.user.id === me;
 }
 const guideKey = () => GUIDE + (guide.member ? "member." : "") + S.session.user.id;
-async function markGuide(mark) {
-  const key = guideKey(), name = guide.member ? "guide_member" : "guide";
+const markGuide = (mark) => markAccount(guideKey(), guide.member ? "guide_member" : "guide", mark);
+async function markAccount(key, name, mark) {
   try { if (mark === "off") localStorage.setItem(key, mark); else localStorage.removeItem(key); } catch { /* storage may be blocked */ }
   try {
-    const { error } = await (markGuide.now = sb.auth.updateUser({ data: { [name]: mark } })); // the server leaves the other keys alone
+    const { error } = await (markAccount.now = sb.auth.updateUser({ data: { [name]: mark } })); // the server leaves the other keys alone
     if (!error && mark === "off") localStorage.removeItem(key);
   } catch { /* "off" is sent again when the page is loaded the next time */ }
 }
@@ -6718,6 +6781,7 @@ async function signedIn(session) {
   for (const id of SAYS_MAIL) $(id).textContent = session.user.email ?? "";
   const words = () => t(signingIn ? "login.busy" : "load.channels");
   showLoading(words());
+  let guided;
   try {
     const id = await answerInvite();
     takeAlong(); // first: there may be no workspace to say it in
@@ -6735,7 +6799,7 @@ async function signedIn(session) {
     S.people = [];
     await loadWorkspace(had);
     if (linked === link) linked = null;
-    startGuide(); restoreConnect();
+    guided = startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
     S.secretReady = loadSecret(session);
@@ -6759,6 +6823,7 @@ async function signedIn(session) {
   if (code && onlyMember()) { // only an owner or admin connects bots here
     if (await ask(t("pair.elsewhere"), t("pair.elsewhere.text", { name: S.workspace.name }), t("pair.elsewhere.go"), false)) ownWorkspace(); else sessionStorage.removeItem("botdle.pair");
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
+  else offerPasskeyTip(guided);
 }
 // The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
 let secretRun = 0;
@@ -6793,7 +6858,7 @@ async function loadPush(session) {
     const { openPush } = await import("./push.js");
     if (gone()) return;
     const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
-      around: () => ({ channel: work.open ? null : S.channelId, token: S.session?.access_token, guide: !$("guide").hidden }),
+      around: () => ({ channel: work.open ? null : S.channelId, token: S.session?.access_token, guide: !$("guide").hidden || !$("passkey-tip").hidden }),
       go: goToChannel, changed: () => renderChannelPanel(channelById()) });
     if (gone()) return made.stop();
     S.push = made; renderSetNav(); renderChannelPanel(channelById());
@@ -6834,7 +6899,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
-  $("messages").replaceChildren(); $("e2e-note").hidden = true;
+  $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
@@ -7098,7 +7163,7 @@ async function signOut() {
   leftHere(true); signOut.told = false;
   try {
     if (S.push || pushKept()) hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
-    await markGuide.now?.catch(() => {}); // its answer would put the session back
+    await markAccount.now?.catch(() => {}); // its answer would put the session back
     // The server first. supabase-js forgets the session before it asks, and the page is loaded again at that: the
     // request could be cut off, or fail, and this device would stay signed in there with nobody told.
     renewNow();
@@ -7318,7 +7383,7 @@ window.addEventListener("resize", () => { opening = false; clearTimeout(still); 
 if (globalThis.ResizeObserver) {
   new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
 }
-for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {
+for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"], ["mcp-schedule-copy", "mcp-schedule-text", "prompt"], ["connect-schedule-copy", "connect-schedule-text", "prompt"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
   $(box).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
 }
@@ -7326,6 +7391,7 @@ $("connect-run").addEventListener("change", showConnect); $("connect-run").addEv
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); renderConnectPreview(); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; renderConnectPreview(); });
 $("mcp-url").textContent = MCP_URL;
+say($("mcp-schedule-text"), () => schedulePrompt());
 loadLatestVersion();
 
 // ---------------------------------------------------------------------------
@@ -7478,6 +7544,7 @@ sb.auth.onAuthStateChange((event, session) => {
     signedIn(session).catch((e) => toast(t("load.failed", { why: friendly(e) }), 8000));
   } else if (session) {
     S.session = session; // token refresh
+    if (tipOver(session.user)) $("passkey-tip").hidden = true; // answered in another tab
   } else {
     const first = !booted;
     booted = true; signedOut(); sayOut();
