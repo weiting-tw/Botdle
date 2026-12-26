@@ -1103,7 +1103,11 @@ async function password(b) {
   await signIn(b, email);
   const { token } = await fixtures(page);
   await api(token, "PUT", "/auth/v1/user", { password: secret }); // as the operator gives it one
+  // Signed out behind the conversation's back: from a page that reads nothing, or what is still being read is refused.
+  b.leaving = true;
+  await page.goto(`${home}about/`);
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  b.leaving = false;
   // As an MCP client does it: Auth sends the browser to the consent page with an id.
   const callback = `${home}about/`;
   const client = await api(token, "POST", "/auth/v1/oauth/clients/register", { client_name: "Flows Agent", redirect_uris: [callback], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" });
