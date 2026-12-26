@@ -91,6 +91,7 @@ function project() {
 const PLAN = { enforced: true, plan: "pro", source: "manual", expires_at: null, choice: { plan: "pro", units: 10, bots: [] }, bot_messages: { used: 0, limit: 1 }, light_per_bot: 4,
   plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, bots: 10, bot_messages_per_month: 30000, own_icon: true }] };
 const HUB = {
+  "/owner/workspace-invites/list": () => ({ invites: [] }),
   "/owner/bootstrap": () => ({ workspace: { id: WS, name: "我的工作區", owner_id: U } }), "/owner/plan": () => PLAN,
   "/owner/attachments/urls": (b, p) => ({ expires_in: 3600, urls: Object.fromEntries(p.tables.messages.filter((m) => b.message_ids.includes(m.id)).flatMap((m) => m.attachments).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path}?token=sample`])) }),
   "/owner/attachments": (b) => ({ path: `ws1/c/${b.name}`, token: "uptoken", attachment: { path: `ws1/c/${b.name}`, name: b.name, mime: FILES[b.name].mime, size: b.size } }),
@@ -418,10 +419,10 @@ for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
     "/owner/workspace-invites/create": () => ({ id: "i2", token: "x".repeat(43) }) };
   await enter(b);
   if (size === "phone") await $("#menu").click();
-  await $("#ws-open").click();
+  await $("#me").click(); await $("#people-open").click();
   await $("#ws-people details summary").click();
   await shot(b, `members-${size}`);
-  const fits = () => $("#ws-body").evaluate((n) => n.scrollWidth <= n.clientWidth);
+  const fits = () => $("#set-body").evaluate((n) => n.scrollWidth <= n.clientWidth);
   check(`members, ${size}: everything fits`, await fits() && await $("#ws-people .member-acts button").count() === 2);
   await $("#link-form button.primary").click();
   await $("#link-url").waitFor();
@@ -573,7 +574,7 @@ await part("sound and faces", {}, async (b) => {
     AudioBufferSourceNode.prototype.start = function () { const s = { state: this.context.state, loud: Math.max(...this.buffer.getChannelData(0)) }; window.sounds.push(s); this.addEventListener("ended", () => { s.ended = true; }); return start.call(this); };
   });
   await enter(b);
-  await $("#sound").click(); await $("#sound").click();
+  await $("#me").click(); await $("#look-open").click(); await $("#sound").click(); await $("#sound").click(); await $("#set-main .sheet-close").click();
   check("sound: it plays to its end", await until(() => page.evaluate(() => window.sounds.length === 1 && window.sounds[0].ended && window.sounds[0].loud > .05)), await page.evaluate(() => window.sounds));
   const bot = (name) => $("#bots li.bot").filter({ hasText: name }), own = (name) => bot(name).locator(".face.own img");
   check("faces: a bot's own picture comes from Storage", await until(() => own("Scout").count()) && await loaded(own("Scout")) === 256 && (await own("Scout").getAttribute("src")).startsWith("blob:"));
@@ -679,7 +680,9 @@ await part("plans", {}, async (b) => {
   await enter(b);
   const bot = (name) => $("#bots li.bot").filter({ hasText: name }), body = $("#plan-body"), sent = (what) => call("POST", `/functions/v1/api/owner/${what}`).at(-1)?.postDataJSON();
   const says = (where, ...all) => until(async () => { const text = await $(where).innerText(); return all.every((x) => text.includes(x)); });
-  check("plans: the side says which one it is and what they cost", await says("#plan-line", "目前方案：Free", "Pro 試營運 US$3／月（正式 US$5）"), await $("#plan-line").innerText());
+  await $("#me").click(); await $("#plan-open").click();
+  check("plans: the settings say which one it is and what they cost", await says("#plan-body", "目前方案：Free", "Pro 試營運 US$3／月（正式 US$5）"), await $("#plan-body").innerText());
+  await $("#set-main .sheet-close").click();
   check("plans: more bots than fit: the page asks", await says("#plan-note", "最多 1 個 bot"));
   await $("#plan-note button").click();
   check("plans: the sheet shows each with what it gives", await body.locator(".plan").count() === 2 && await says("#plan-body", "發了 12 則，最多 3000 則", "最多 1 個 bot 同時在線，每月 3000 則", "最多 10 個 bot 同時在線，每月 30000 則", "自己的 bot 圖示"), await body.innerText());
@@ -689,24 +692,24 @@ await part("plans", {}, async (b) => {
   check("plans: only as many bots as fit can be kept", full && await keep.isEnabled() && await says("#plan-body", "選了 1／1 個"));
   await keep.click();
   check("plans: the choice is sent, and the question is gone", await until(() => $("#plan-note").isHidden()) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":["a1"]}', sent("plan/choose"));
-  await $("#plan-sheet .sheet-close").click();
+  await $("#set-main .sheet-close").click();
   check("plans: the bot that was not chosen is marked", await until(async () => (await bot("Coder").innerText()).includes("方案暫停")));
   await bot("Coder").click();
   check("plans: its sheet says why", await says("#bot-body", "放不下全部的 bot"));
   await $("#bot-body").getByRole("button", { name: "選要留哪些 bot" }).click();
   await body.getByRole("button", { name: "不指定" }).click();
   check("plans: from there the choice can be taken back", await until(async () => !(await bot("Coder").innerText()).includes("方案暫停")) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":null}' && await $("#plan-note").isVisible(), sent("plan/choose"));
-  await $("#plan-sheet .sheet-close").click();
+  await $("#set-main .sheet-close").click();
   await bot("Scout").click();
   await $("#bot-body").getByRole("button", { name: "讓它繼續" }).click();
   check("plans: a bot that sent too much can go on", await until(async () => !(await bot("Scout").innerText()).includes("方案暫停")) && !!sent("agents/a1/resume"));
   if (await $("#bot-sheet").isVisible()) await $("#bot-sheet .sheet-close").click();
   now = { ...free, plan: "pro", source: "manual", choice: { ...free.choice, plan: "pro", units: 10 } };
-  await $("#plan-line button").click();
+  await $("#me").click(); await $("#plan-open").click();
   await body.getByRole("button", { name: "改回 Free" }).click();
   check("plans: going back to Free is asked about first", await says("#ask", "現在改回 Free？", "Pro 會馬上結束") && !sent("plan/leave"));
   await $("#ask-yes").click();
-  check("plans: and then done", await says("#plan-body", "目前方案：Free") && await says("#plan-line", "目前方案：Free") && JSON.stringify(sent("plan/leave")) === '{"leave":true}' && !await body.getByRole("button", { name: "改回 Free" }).count(), sent("plan/leave"));
+  check("plans: and then done", await says("#plan-body", "目前方案：Free") && JSON.stringify(sent("plan/leave")) === '{"leave":true}' && !await body.getByRole("button", { name: "改回 Free" }).count(), sent("plan/leave"));
 });
 
 await part("connector update", {}, async (b) => {
@@ -1035,7 +1038,7 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
 }),
 part("touch, bots and channels", PHONE, async (b) => {
   const { page, $, p } = b, menu = async () => { if (!await $("body.menu-open").count()) await $("#menu").click(); };
-  const shut = (id) => $(`#${id} .sheet-close`).click(), bot = async (name) => { await menu(); await $("#bots li.bot").filter({ hasText: name }).click(); };
+  const shut = (id) => $(`#${id} .sheet-close:visible`).click(), bot = async (name) => { await menu(); await $("#bots li.bot").filter({ hasText: name }).click(); };
   p.tables.channel_briefs = [];
   await onPhone(b);
   await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor(); await $("#channel-pause").waitFor();
@@ -1088,25 +1091,33 @@ part("touch, bots and channels", PHONE, async (b) => {
 part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" }, async (b) => { // an iPhone has no install button of its own
   const { page, $, p } = b, free = { ...PLAN, plan: "free", source: "default", plans: [{ ...PLAN.plans[0], bots: 1 }, PLAN.plans[1]], choice: { plan: "free", units: 1, from: null, made: true, bots: p.tables.agents.map((a, i) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: !i })) } };
   await onPhone(b);
-  const more = () => $("#side-scroll ~ * [aria-expanded=false], #side-scroll ~ [aria-expanded=false]");
   await $("#menu").click();
-  await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#sound", "#menu-close", "#plan-line button", "#me");
-  if (await more().count()) await more().first().click();
-  check("phone: what is under More takes the whole row, as its heading does", await $("#more").evaluate((n) => [...n.children].every((x) => Math.abs(x.offsetWidth - document.getElementById("more-fold").offsetWidth) < 2)));
-  await fits(b, "the side, all of it", "#sidebar", "#audit-open", "#guide-open", ".install");
-  await $("#sidebar .install").click(); await fits(b, "installing it", "#install-sheet", "#install-done"); await $("#install-sheet .sheet-close").click();
-  await $("#me").click(); await fits(b, "the account", "#me-sheet", "#me-input", "#me-save", "[data-lang]", "#signout"); await $("#me-sheet .sheet-close").click();
-  await $("#audit-open").click(); await $("#audit-list li").first().waitFor();
-  const audit = await page.evaluate(() => ({ open: document.querySelector("details#audit-filter-box")?.open, wide: [...document.querySelectorAll("#audit-sheet, #audit-sheet .sheet-body")].some((n) => n.scrollWidth > n.clientWidth) }));
+  await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#ws-name", "#menu-close", "#me");
+  // The settings: the kinds first, each a page of its own, and back.
+  const into = async (kind) => { await $(`#${kind}-open`).click(); await $(`#set-${kind}`).waitFor(); };
+  await $("#me").click();
+  check("phone: the settings start with the kinds, each a row of 56 or more", await $("#set-main").isHidden() && await $("#set-nav button:visible").evaluateAll((all) => all.length >= 6 && all.every((n) => n.offsetHeight >= 56)));
+  await fits(b, "the kinds of settings", "#settings-sheet", "#me-open", "#look-open", "#help-open", "#set-side .sheet-close");
+  await into("me"); await fits(b, "the account", "#settings-sheet", "#me-input", "#me-save", "#signout", "#set-back");
+  await $("#set-back").click();
+  check("phone: back goes to the kinds, with the focus on the one it came from", await $("#set-main").isHidden() && await page.evaluate(() => document.activeElement.id) === "me-open");
+  await into("look"); await fits(b, "general and appearance", "#settings-sheet", ".seg label", ".hues label", "[data-lang]", ".install");
+  check("phone: nothing there is wider than the screen", await $("#set-body").evaluate((n) => n.scrollWidth <= n.clientWidth));
+  await $("#set-look .install").click(); await fits(b, "installing it", "#install-sheet", "#install-done"); await $("#install-sheet .sheet-close").click();
+  await page.keyboard.press("Escape");
+  check("phone: Esc and the back button go one step too", await $("#settings-sheet").isVisible() && await $("#set-main").isHidden());
+  await into("help"); await fits(b, "the help", "#settings-sheet", "#guide-open", "#set-help a"); await $("#set-back").click();
+  await into("audit"); await $("#audit-list li").first().waitFor();
+  const audit = await page.evaluate(() => ({ open: document.querySelector("details#audit-filter-box")?.open, wide: [...document.querySelectorAll("#settings-sheet, #set-body")].some((n) => n.scrollWidth > n.clientWidth) }));
   check("phone: the audit log starts with its filters put away, and is no wider than the screen", audit.open === false && !audit.wide, audit);
   await $("#audit-filter-box > summary").click();
   const filters = await $("#audit-filters").evaluate((n) => ({ columns: new Set([...n.children].map((x) => Math.round(x.getBoundingClientRect().left))).size, rows: n.children.length, wide: [n, n.closest(".sheet-body")].some((x) => x.scrollWidth > x.clientWidth) }));
   check("phone: the filters of the audit log are one below the other", filters.columns === 1 && filters.rows === 4 && !filters.wide, filters);
-  await fits(b, "the audit log", "#audit-sheet", "#audit-filter-box > summary", "#audit-kind", "#audit-to", "#audit-list summary", "#audit-more");
-  await $("#audit-sheet .sheet-close").click();
+  await fits(b, "the audit log", "#settings-sheet", "#audit-filter-box > summary", "#audit-kind", "#audit-to", "#audit-list summary", "#audit-more");
+  await $("#set-main .sheet-close").click();
   p.hub["/owner/plan"] = () => free;
-  await $("#menu").click(); await $("#plan-line button").click(); await $("#plan-body .picks input").first().waitFor();
-  await fits(b, "the plans", "#plan-sheet", ".picks input", ".row button"); await $("#plan-sheet .sheet-close").click();
+  await $("#me").click(); await $("#plan-open").click(); await $("#plan-body .picks input").first().waitFor();
+  await fits(b, "the plans", "#settings-sheet", ".picks input", ".row button"); await $("#set-main .sheet-close").click();
   await $("body.menu-open #scrim").click({ position: { x: 350, y: 300 } });
   free.choice.made = false; // the question above the conversation
   await page.reload(); await $("#plan-note button").waitFor(); await fits(b, "a question about the plan", "#plan-note", "button");
@@ -1284,7 +1295,7 @@ await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { sig
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, JSON.stringify(session)]);
   await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await look("the main page", true);
   await shot(b, `lang-${device}-main`);
-  for (const [name, press, there, close] of [["the account", "#me", "#me-sheet", "#me-sheet .sheet-close"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-open", "#ws-sheet", "#ws-sheet .sheet-close"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
+  for (const [name, press, there, close] of [["the account", "#me", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-name", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
     await $(press).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(close).click();
   }
 })));
@@ -1323,7 +1334,7 @@ async function pictureButton({ page }, size, within, selector) {
   check(`icons, ${size}: ${selector} takes 44 by 44, none of it a neighbour's`, found.length && !small.length && !over.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...over.map((x) => `\n  ${x}`)].join(""));
 }
 const iconButtons = (size, options) => part(`icon buttons, ${size}`, options, async (b) => {
-  const { page, $ } = b, phone = size === "phone", shut = (id) => $(`#${id} .sheet-close`).click(), side = async () => { if (phone && !await $("body.menu-open").count()) await $("#menu").click(); };
+  const { page, $ } = b, phone = size === "phone", shut = (id) => $(`#${id} .sheet-close:visible`).click(), side = async () => { if (phone && !await $("body.menu-open").count()) await $("#menu").click(); };
   await onPhone(b);
   await pictureButton(b, size, "#messages", ".react-btn");
 
@@ -1455,7 +1466,7 @@ const mode = (page) => page.evaluate(() => document.documentElement.dataset.mode
 async function tour({ page, $, p }, sweep) {
   const drawer = async () => { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); };
   const unfold = (within) => $(`${within} details`).evaluateAll((list) => list.forEach((n) => { n.open = true; }));
-  const shut = (id) => $(`#${id} .sheet-close`).click(), bot = async (name) => { await drawer(); await $("#bots li.bot").filter({ hasText: name }).click(); };
+  const shut = (id) => $(`#${id} .sheet-close:visible`).click(), bot = async (name) => { await drawer(); await $("#bots li.bot").filter({ hasText: name }).click(); };
   busy(p);
   const [, coder, , ada, planner] = p.tables.connectors; // with Scout, who is well, and Writer, who is away: every dot there is
   p.tables.connectors.push({ ...coder, id: "k6", agent_id: "a6", capabilities: ["mcp"], last_heartbeat_at: iso(900), last_poll_at: iso(900) }); // Newcomer comes by now and then
@@ -1470,12 +1481,14 @@ async function tour({ page, $, p }, sweep) {
   await unfold("#messages");
   await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
   await $("#body").fill(""); await drawer();
-  if (await $("#more").isHidden()) await $("#more-fold").click();
-  await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#look-open", "#audit-open", "#me"], ".face .dot", "button");
-  await $("#look-open").click(); await sweep("the look", "#look-sheet", [".looks label", ".help"]); await shut("look-sheet");
-  await drawer(); await $("#me").click(); await sweep("the account", "#me-sheet", ["#me-input", "#signout", ".help"]); await shut("me-sheet");
-  await drawer(); await $("#audit-open").click(); await $("#audit-list li").first().waitFor(); await unfold("#audit-sheet");
-  await sweep("the audit log", "#audit-sheet", ["#audit-list li", "#audit-kind", "#audit-more"]); await shut("audit-sheet");
+  await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me"], ".face .dot", "button");
+  await $("#me").click(); if (await $("#set-main").isHidden()) await sweep("the kinds of settings", "#settings-sheet", ["#set-nav button", "#people-count"]);
+  const kind = async (id) => { if (await $("#set-back").isVisible()) await $("#set-back").click(); await $(`#${id}-open`).click(); };
+  await kind("me"); await sweep("the account", "#settings-sheet", ["#me-input", "#signout", "small"]);
+  await kind("look"); await sweep("general and appearance", "#settings-sheet", [".seg label", ".help"]);
+  await kind("people"); await $("#ws-people .member").first().waitFor(); await sweep("the members", "#settings-sheet", [".member", "#link-uses", ".picks label"]);
+  await kind("audit"); await $("#audit-list li").first().waitFor(); await unfold("#set-audit");
+  await sweep("the audit log", "#settings-sheet", ["#audit-list li", "#audit-kind", "#audit-more"]); await shut("settings-sheet");
   await drawer(); await $("#new-open").click(); await $("#new-channel-submit").click();
   await sweep("a new channel, with an error", "#new-sheet", ["#new-channel-msg:not(:empty)", "#new-channel-bots label", ".prefixed", "#new-channel-submit"]); await shut("new-sheet");
   await drawer(); await $("#add-open").click(); await sweep("adding a bot", "#add-sheet", [".choice small", "#pick-pair"]);
@@ -1533,7 +1546,7 @@ await Promise.all([
   part("light or dark", { ...LOOK, colorScheme: "light" }, async (b) => {
     const { page, $ } = b, device = (colorScheme) => page.emulateMedia({ colorScheme }), is = (want) => until(async () => await mode(page) === want, 2000);
     const bar = () => page.evaluate(() => [document.querySelector("meta[name=theme-color]").content, getComputedStyle(document.documentElement).getPropertyValue("--bg-sidebar").trim()]);
-    const open = async () => { if (await $("#more").isHidden()) await $("#more-fold").click(); await $("#look-open").click(); }, picked = () => $("input[name=mode]:checked").evaluateAll((all) => all.map((n) => n.value).join());
+    const open = async () => { await $("#me").click(); await $("#look-open").click(); }, picked = () => $("input[name=mode]:checked").evaluateAll((all) => all.map((n) => n.value).join());
     await enter(b);
     const [light, side] = await bar();
     await device("dark");
@@ -1600,7 +1613,7 @@ await part("pressed while drawn", {}, async (b) => {
   let renamed = 0;
   const rename = () => { const name = `Scout ${++renamed}`; scout.display_name = name; return $("#bots li").filter({ hasText: name }); };
   const bot = $("#bots li").filter({ hasText: coder.display_name }), sheet = () => until(() => $("#bot-sheet").isVisible(), 3000);
-  const shut = async (id) => { if (await $(`#${id}`).isVisible()) await $(`#${id} .sheet-close`).click(); };
+  const shut = async (id) => { if (await $(`#${id}`).isVisible()) await $(`#${id} .sheet-close:visible`).click(); };
   // Coder has a drawn face: its eyes follow the pointer, which is no change of the row.
   check("pressed: the page is drawn anew under a bot", await pressThroughRead(b, bot.locator("button"), rename));
   check("pressed: and the bot's window still opens", await sheet());
@@ -1626,8 +1639,8 @@ await part("pressed while drawn", {}, async (b) => {
   await shut("bot-sheet");
   for (const what of ["name", "face"]) { // WebKit drops the click when the text under the pointer is written again, also unchanged
     check(`pressed: the page is drawn anew under one's own ${what}`, await pressThroughRead(b, $(`#me-${what}`), rename, what === "name" ? { x: 6, y: 8 } : undefined)); // on the letters
-    check(`pressed: and the account window still opens, from the ${what}`, await until(() => $("#me-sheet").isVisible(), 3000));
-    await shut("me-sheet");
+    check(`pressed: and the account window still opens, from the ${what}`, await until(() => $("#settings-sheet").isVisible(), 3000));
+    await shut("settings-sheet");
   }
 });
 
@@ -1825,36 +1838,18 @@ async function sideBar(b, where) {
     say(`many ${much}, few ${little}: the many scroll and take the rest of the side bar`, !!big && big.high > big.room && gap >= -1 && gap <= 20 && left >= -1 && left <= 20 && t.heads.every((h) => h.shown), { gap, left, ...t });
   }
 
-  // What "More" opens gives way to the lists: it scrolls by itself where there is no room for all of it.
+  // On a low screen both lists still show several rows: nothing else in the side bar takes their height.
   const { width, height } = page.viewportSize();
-  const more = () => page.evaluate(() => {
-    const n = document.getElementById("more"), v = n.getBoundingClientRect(), last = [...n.children].filter((x) => !x.hidden).at(-1).getBoundingClientRect();
-    const whole = (r, o) => r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
-    // Those that are really there to see: not cut off, and nothing lies over them.
-    const rows = (id) => [...document.querySelectorAll(`#${id} > li`)].filter((li) => { const r = li.getBoundingClientRect(); return whole(r, document.getElementById(`${id}-rows`).getBoundingClientRect()) && li.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 6)); }).length;
-    return { shown: !n.hidden, high: n.scrollHeight, room: n.clientHeight, last: whole(last, v), side: document.getElementById("side-scroll").scrollTop,
-      channels: rows("channels"), bots: rows("bots") };
-  });
-  const layout = (s) => JSON.stringify([s.heads, s.channels.height, s.bots.height]);
-  // With every row that can stand under the lists, so also the one to install it.
+  const rows = () => page.evaluate(() => Object.fromEntries(["channels", "bots"].map((id) => {
+    const v = document.getElementById(`${id}-rows`).getBoundingClientRect();
+    return [id, [...document.querySelectorAll(`#${id} > li`)].filter((li) => { const r = li.getBoundingClientRect(); return r.top >= v.top - 1 && r.bottom <= v.bottom + 1 && li.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 6)); }).length];
+  })));
   await show(many.channels, many.agents);
-  await page.evaluate(() => { document.querySelector("#sidebar .install").hidden = false; });
-  for (const high of [height, phone ? 667 : 720, 600]) {
-    const at = `More opened, ${high} high`;
+  for (const [high, least] of [[720, 4], [600, 3]]) {
     await page.setViewportSize({ width, height: high });
-    await page.evaluate(() => { for (const id of ["channels-rows", "side-scroll"]) document.getElementById(id).scrollTop = 0; });
-    const closed = await sideNow(page);
-    await $("#more-fold").click();
-    const t = await sideNow(page), m = await more();
-    say(`${at}: the headings and each + stay in sight, and nothing had to be scrolled`, m.shown && m.side === 0 && t.heads.every((h) => h.shown), { m, heads: t.heads });
-    say(`${at}: so does the first bot`, m.bots >= 1, m);
-    const least = high > (phone ? 667 : 600) ? 2 : 1; // that low, there is no room for two and a bot
-    say(`${at}: so do the first channels, ${least} or more`, m.channels >= least, m);
-    await $("#more").evaluate((n) => { n.scrollTop = n.scrollHeight; });
-    say(`${at}: the last row under it can be reached`, (await more()).last && await $("#look-open").evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), await more());
-    await $("#more-fold").click();
-    const after = await sideNow(page);
-    say(`${at}: closed again, all is where it was`, layout(after) === layout(closed), { closed, after });
+    await page.evaluate(() => { for (const id of ["channels-rows", "bots-rows", "side-scroll"]) document.getElementById(id).scrollTop = 0; });
+    const n = await rows(), t = await sideNow(page);
+    say(`${high} high: ${least} channels and ${least} bots or more are in sight, with the headings`, n.channels >= least && n.bots >= least && t.heads.every((h) => h.shown), { ...n, heads: t.heads });
   }
 
   // A real wheel, or a real finger, over each part: the tests above would also pass where neither did anything.
@@ -1877,16 +1872,14 @@ async function sideBar(b, where) {
     } else { await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, by); }
     return true;
   };
-  const tops = () => page.evaluate(() => Object.fromEntries(["sidebar", "side-scroll", "channels-rows", "bots-rows", "more"].map((id) => [id, document.getElementById(id).scrollTop])));
-  const rest = () => page.evaluate(() => { for (const id of ["sidebar", "side-scroll", "channels-rows", "bots-rows", "more"]) document.getElementById(id).scrollTop = 0; });
+  const tops = () => page.evaluate(() => Object.fromEntries(["sidebar", "side-scroll", "channels-rows", "bots-rows"].map((id) => [id, document.getElementById(id).scrollTop])));
+  const rest = () => page.evaluate(() => { for (const id of ["sidebar", "side-scroll", "channels-rows", "bots-rows"]) document.getElementById(id).scrollTop = 0; });
   const moves = async (over, what) => { const was = (await tops())[what], there = await roll(over, 60); return there && !!await until(async () => (await tops())[what] > was + 5, 2000); };
-  if (!phone || cdp) for (const high of [height, 600, 480, 400]) for (const open of [false, true]) {
-    const at = `${phone ? "a finger" : "the wheel"}, ${high} high, More ${open ? "opened" : "closed"}`;
+  if (!phone || cdp) for (const high of [height, 600, 480, 300]) {
+    const at = `${phone ? "a finger" : "the wheel"}, ${high} high`;
     await page.setViewportSize({ width, height: high });
-    if (await $("#more").isVisible() !== open) await $("#more-fold").click();
-    if (open) say(`${at}: something of what it opened is in sight`, await $("#more").evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 20)); }));
     await rest();
-    const size = await page.evaluate(() => { const n = document.getElementById("sidebar"), m = document.getElementById("more"); return { low: n.scrollHeight > n.clientHeight + 1, more: m.scrollHeight > m.clientHeight + 6, side: document.getElementById("side-scroll").scrollHeight - document.getElementById("side-scroll").clientHeight }; });
+    const size = await page.evaluate(() => { const n = document.getElementById("sidebar"); return { low: n.scrollHeight > n.clientHeight + 1, side: document.getElementById("side-scroll").scrollHeight - document.getElementById("side-scroll").clientHeight }; });
     say(`${at}: it moves the channels`, await moves("channels-rows", "channels-rows"), await tops());
     if (size.low) {
       await rest();
@@ -1894,21 +1887,11 @@ async function sideBar(b, where) {
     }
     await $("#bots-rows").evaluate((n) => n.scrollIntoView({ block: "nearest" }));
     say(`${at}: it moves the bots`, await moves("bots-rows", "bots-rows"), { size, ...await tops() });
-    if (open) {
-      await $("#more").evaluate((n) => n.scrollIntoView({ block: "nearest" }));
-      if (size.more) say(`${at}: it moves what is under More`, await moves("more", "more"), { size, ...await tops() });
-    }
     say(`${at}: no list is cut off by the part around it`, size.side <= 1, size);
     await $("#sidebar").evaluate((n) => { n.scrollTop = n.scrollHeight; });
-    const under = open ? "more" : "more-fold";
-    say(`${at}: at its end, all under the lists can be seen, and the account too`, await page.evaluate((id) => { const foot = document.getElementById("side-foot").getBoundingClientRect(), r = document.getElementById(id).getBoundingClientRect(); return r.bottom <= foot.top + 1 && foot.bottom <= innerHeight + 1; }, under));
+    say(`${at}: at its end, the last list ends above the account, which is in sight`, await page.evaluate((id) => { const foot = document.getElementById("side-foot").getBoundingClientRect(), r = document.getElementById(id).getBoundingClientRect(); return r.bottom <= foot.top + 1 && foot.bottom <= innerHeight + 1; }, "bots-rows"));
   }
-  if (await $("#more").isVisible()) await $("#more-fold").click();
   await page.setViewportSize({ width, height });
-  await show(few.channels, few.agents);
-  await $("#more-fold").click();
-  const all = await more();
-  say("More opened, few of both: all of it shows, without scrolling", all.high <= all.room + 1 && all.last, all);
 }
 await Promise.all([part("side bar, desktop", {}, (b) => sideBar(b, "desktop")), part("side bar, phone", PHONE, (b) => sideBar(b, "phone"))]);
 
