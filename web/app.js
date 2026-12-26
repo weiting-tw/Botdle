@@ -5965,7 +5965,7 @@ let leftMark = null, allLeft = false, resuming = ""; // the mark on it; all is l
 function leaveTexts(all) {
   const box = $("body").value, locked = (ch, x) => !!x.locked || isLocked(ch), may = ([ch, x]) => all || !locked(ch, x);
   const out = S.outbox.filter((o) => (all ? o.state === "sending" : o.state !== "sent") && !locked(o.channel_id, o) && o.uploaded.length >= o.files.length);
-  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
+  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o) && !(o.state === "sending" && locked(o.channel_id, o))).map((o) => [o.channel_id, o]).filter(may);
   const drafts = [...S.drafts, ...back, ...(box === resuming ? [] : [[S.channelId, { body: box, replyTo: S.replyTo }]])].filter(may);
   const texts = drafts.map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
   leftMark = null;

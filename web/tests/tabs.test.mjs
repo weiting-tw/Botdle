@@ -302,14 +302,18 @@ async function two(W = browser(world())) {
   one.press("Back to the box"); await until(() => /Pick them again/.test(one.says()));
   check("... back to the box: it says that the file has to be picked again", /Pick them again/.test(one.says()), one.info());
 }
-{
-  const [, one] = await two(); one.hub["/owner/attachments"] = () => never; one.file("d.txt"); await one.send("still going up");
+for (const locked of [false, true]) {
+  const [W, one] = await two(); one.hub["/owner/attachments"] = () => never; one.file("d.txt"); await one.send("still going up");
+  const row = () => one.d.querySelector(`#channels [data-id="${GENERAL}"]`)?.innerHTML, open = row();
+  if (locked) { W.B.channels.find((c) => c.id === GENERAL).e2e = true; one.w.dispatchEvent(new one.w.Event("online")); } // as if written there: without keys nothing can be sent in one
+  const going = !locked || await until(() => row() !== open);
   let code = false; one.hub["/owner/invites/redeem"] = () => { code = true; return {}; };
   one.hub["/owner/workspaces/create"] = () => { if (!code) throw new Error("invite_required: enter an invite code"); return { workspace: { id: "wc", name: "The club" } }; };
   const submit = (n) => one.$(n).dispatchEvent(new one.w.Event("submit", { cancelable: true }));
   one.$("ws-name").click(); one.$("ws-menu").querySelector('[data-key="add"]').click(); one.$("ws-new-name").value = "New"; submit("ws-new");
-  await until(() => one.$("invite-form")); one.$("invite-code").value = "AAAA"; submit("invite-form"); await until(() => one.pages === 2); await one.at("in the club"); one.link(GENERAL); await one.at("in general");
-  check("a new workspace that took an invite code: the words of a message whose file was still going up are in its box", one.box() === "still going up", one.info());
+  await until(() => one.$("invite-form")); one.$("invite-code").value = "AAAA"; submit("invite-form"); await until(() => one.pages === 2); await one.at("in the club"); one.link(GENERAL); await until(() => !one.$("app").hidden && one.in() === "Ann's lab" && one.$("messages").textContent);
+  if (locked) check("... but not those of a 🔒 channel, which are written nowhere", going && one.box() === "", one.info());
+  else check("a new workspace that took an invite code: the words of a message whose file was still going up are in its box", one.box() === "still going up", one.info());
 }
 { // "Duplicate tab" copies the storage of the tab
   const [W, one] = await two(), h = held(); W.next = [{ before: h.until }];
