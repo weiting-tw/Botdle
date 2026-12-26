@@ -2348,12 +2348,12 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
   check(`${what}: those that say the same of themselves differ in what is written under them and in what their buttons say`, new Set(await rows.allInnerTexts()).size === 4 && new Set(await $("#devices li button[aria-label]").evaluateAll((all) => all.map((n) => n.ariaLabel))).size === 6);
   check(`${what}: the long unused are folded away, and it says how many`, (await $("#devices-old summary").innerText()).includes("3") && !await $("#devices-old li").first().isVisible());
   check(`${what}: signing out others is not in red`, !(await red()).length, await red());
-  const high = () => box.evaluate((n) => n.scrollHeight / n.clientHeight);
-  // It was 1.9 and 2.4 of them with everything in sight; in Chinese 2.1 on a phone.
-  check(`${what}: with the rest folded it is short enough`, await high() <= (options.hasTouch ? 2.05 : 1.75), await high());
+  // Not so many windows long: that depends on the fonts of the computer. Three devices and an assistant, each a row of 44 or more.
+  const high = () => box.evaluate((n) => n.scrollHeight), folded = await high();
   await box.evaluate((n) => { n.scrollTop = 1e6; }); await pictures("end");
   if (options.hasTouch) await fits(b, what, "#settings-sheet", "#devices-old summary", "#assistants-all summary", ".to-account", "#devices li button", "#devices-others", "#passkeys-add");
   await $("#devices-old summary").click(); await $("#assistants-all summary").click();
+  check(`${what}: what is folded away makes it that much shorter`, await high() - folded >= 4 * 44, [folded, await high()]);
   if (options.hasTouch) await fits(b, `${what}, unfolded`, "#settings-sheet", "#devices-old li button", "#assistants li button");
   check(`${what}: nothing sticks out`, await box.evaluate((n) => n.scrollWidth <= n.clientWidth && [...n.querySelectorAll("#devices *, #assistants *")].every((x) => x.getBoundingClientRect().right <= n.getBoundingClientRect().right)));
   await $("#devices-old").evaluate((n) => n.scrollIntoView()); await pictures("unfolded");
