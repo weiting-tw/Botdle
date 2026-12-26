@@ -62,9 +62,9 @@ const ours = (options) => ({ ...options, challenge: bytesOf(options.challenge), 
 const known = (list) => (list ?? []).map((x) => ({ ...x, id: bytesOf(x.id) }));
 
 // Both: -> { challengeId, payload, held }. Which address the passkeys are for is for the server to say. A finger, a face
-// or a PIN is asked for whatever it says: who only holds the device must not get in.
-export async function ask(sb, { mediation, signal } = {}) {
-  const { data, error } = await sb.auth.passkey.startAuthentication();
+// or a PIN is asked for whatever it says: who only holds the device must not get in. captchaToken: from human.js.
+export async function ask(sb, { mediation, signal, captchaToken } = {}) {
+  const { data, error } = await sb.auth.passkey.startAuthentication({ options: { captchaToken } });
   if (error) throw error;
   const { options } = data;
   const publicKey = { ...ours(options), allowCredentials: known(options.allowCredentials), userVerification: "required" };

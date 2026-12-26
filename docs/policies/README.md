@@ -82,7 +82,7 @@ node scripts/policies.mjs
 
 ## 要在正式環境查的
 
-2026-12-26 查過一次，4、5、6 的結果由經營者在 2026-12-27 更新。4 和 6 還沒查完，11、13 還沒查，所以 `production` 還是 `false`。查完要核對隱私權政策和[資料清單](data-inventory.md)的寫法。之後打開表裡任何一項功能前，也要先改政策。
+2026-12-26 查過一次，4、5、6 的結果由經營者在 2026-12-27 更新。4 和 6 還沒查完，11、13、14 還沒查，所以 `production` 還是 `false`。查完要核對隱私權政策和[資料清單](data-inventory.md)的寫法。之後打開表裡任何一項功能前，也要先改政策。
 
 | # | 項目 | 結果（2026-12-26） | 還沒查 | 去哪裡查 |
 |---|---|---|---|---|
@@ -99,6 +99,7 @@ node scripts/policies.mjs
 | 11 | AI 平台能不能從登入授權拿到使用者的 email | | 用測試帳號連一次，看 token 的內容 | 隱私權政策的 AI 助理一節 |
 | 12 | 測試 bot 的自動喚醒 | 有一個測試 bot 開著。會通知 Anthropic，不含訊息內容。隱私權政策的服務商清單寫了 | | [supabase/README.md](../../supabase/README.md#waking-a-test-bots-routine) |
 | 13 | 網址什麼時候切到 botdle.com | | 切換日。影響提供網頁的是 GitHub 還是 Cloudflare，和送件要填的網址 | [domain-move.md](../domain-move.md) |
+| 14 | 登入的真人檢查（Turnstile） | | Supabase 的 CAPTCHA 保護有沒有打開；widget 的 Pre-clearance 有沒有關著（開著會多一個 `cf_clearance` cookie） | [human-check.md](../human-check.md) |
 
 介紹頁寫「訊息和檔案存放時都會加密」。訊息和 R2 裡的檔案由 Botdle 加密；還留在 Supabase Storage 的原檔靠 Supabase，[它的說明](https://supabase.com/security)是所有客戶資料存放時都有加密，但沒有特別提到檔案。隱私權政策把兩層分開寫。
 

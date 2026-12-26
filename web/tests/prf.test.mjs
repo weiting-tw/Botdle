@@ -186,6 +186,8 @@ verdict = [{ code: "webauthn_verification_failed", message: "no" }, 400]; { cons
 // ---- asking without signing in, and errors ----
 { const bytes = secret(32, 50); give(bytes); sent = []; asked = []; const r = await ask(sb);
   check("asked for alone, as the 🔒 window does: a key, and nothing goes back to the server", await same(r.held, bytes) && r.challengeId === "ch1" && sent.length === 1 && takeHeld() === null, sent); nothing("asked for alone", bytes); }
+sent = []; give(secret(32, 51)); await ask(sb, { captchaToken: "a-token" });
+check("asked for with a token of the human check: it goes along, and only there", sent.length === 1 && JSON.stringify(sent[0].body) === JSON.stringify({ gotrue_meta_security: { captcha_token: "a-token" } }), sent);
 const caught = async (p) => { try { await p; } catch (e) { errors("error", e); return e; } };
 // The worst a browser or a program that keeps passkeys could throw: an error that carries the result.
 for (const name of ["NotAllowedError", "SecurityError", "UnknownError", "AbortError", "TypeError"]) {
