@@ -1110,7 +1110,8 @@ function newWidth() {
   if (!now || now.wide === side?.wide) return false;
   side = now; renderBots(); return true;
 }
-if (window.ResizeObserver) new ResizeObserver(() => { if (S.session) newWidth(); }).observe($("bots"));
+// By itself, a scroll bar beside it: in the next frame, as this may change the heights around it, which the browser has told already.
+if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => { if (S.session) newWidth(); })).observe($("bots"));
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
 const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
@@ -6667,7 +6668,7 @@ let still = 0;
 window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd && !held) toBottom(true); }, 250); });
 if (globalThis.ResizeObserver) {
   new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
-  new ResizeObserver(chipsEdge).observe($("mention-chips"));
+  new ResizeObserver(() => requestAnimationFrame(chipsEdge)).observe($("mention-chips"));
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
