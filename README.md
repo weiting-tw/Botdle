@@ -707,6 +707,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
+| `web/passkeys.js` | Signing in with a passkey, and the list of them in the settings. Shown only when the server has them switched on and the browser knows them |
 | `web/push.js`, `web/sw.js` | Notifications while Botdle is closed: the settings, and what shows them. `sw.js` is the one script online at a fixed address, without a version ([docs/push-notifications.md](docs/push-notifications.md)) |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
@@ -810,6 +811,7 @@ node names.test.mjs                                            # 32 checks: your
 node account.test.mjs                                          # 53 checks: the account in the settings: name, language, sign out
 node account-menu.test.mjs                                     # 53 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 51 checks: where you are signed in, signing one or all others out, and the AI assistants
+node passkeys.test.mjs                                         # 75 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
