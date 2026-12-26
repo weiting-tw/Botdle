@@ -87,7 +87,7 @@
   --over: rgba(25, 26, 46, .8); --on-over: #FFFFFF; --lightbox: rgba(20, 21, 38, .96);
 }
 /* What lies over the page has a lighter ground in the dark, so that it stands out. */
-.sheet, #search-sheet, #channel-menu, #account-menu, #emoji-pick, #mention-list { --paper: var(--paper-elevated); --accent-soft: var(--accent-soft-elevated); }
+.sheet, #search-sheet, #channel-menu, #account-menu, #ws-menu, #emoji-pick, #mention-list { --paper: var(--paper-elevated); --accent-soft: var(--accent-soft-elevated); }
 /* The left side is dark in both: its states have their dark values. */
 #sidebar { --ring: var(--bg-sidebar); --ok: #34D399; --warn: #FBBF24; --bad: #FCA5A5; --busy: #FBBF24; --on-busy: #0F1419; --idle: #9CA3AF; }
 /* The picture on the sign-in page stays as it is. */
@@ -361,7 +361,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #app { flex: 1 1 auto; min-height: 0; display: flex; }
 #sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scroll-padding-bottom: calc(53px + max(8px, env(safe-area-inset-bottom))); scrollbar-color: var(--on-sidebar-muted) transparent; background: var(--bg-sidebar); color: var(--on-sidebar); }
 #side-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px 10px; }
-/* The workspace's name, pressed for its settings. The arrow says that it can be. */
+/* The workspace's name, pressed for the menu of all of them. The arrow says that there is one. */
 #sidebar #ws-name { display: block; position: relative; min-width: 0; min-height: 44px; padding: 0 28px 0 10px; font-size: 17px; font-weight: 650; text-align: left; color: var(--on-sidebar); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 10px; }
 #ws-name::after { content: ""; position: absolute; right: 8px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; background: var(--on-sidebar-muted); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 #menu-close { color: var(--on-sidebar-muted); }
@@ -403,12 +403,20 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channels .active .channel-more, #channels .active .channel-more:hover { background: none; } #channels .active .channel-more .i { color: var(--muted); }
 #channels .channel-more:hover .i, #channels .channel-more[aria-expanded="true"] .i { color: var(--on-sidebar); } #channels .active .channel-more:is(:hover, [aria-expanded="true"]) .i { color: var(--on-sidebar-active); }
 @media (hover: hover) and (min-width: 761px) { #channels li:not(.active, :hover, :focus-within) .channel-more:not([aria-expanded="true"]) { opacity: 0; } }
-#channel-menu, #account-menu { position: fixed; z-index: 8; width: min(364px, calc(100vw - 16px)); padding: 6px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-md); }
-#channel-menu > *, #account-menu button { display: block; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; font-size: 15px; font-weight: 400; line-height: 1.4; text-align: left; }
-:is(#channel-menu, #account-menu) button:is(:hover, :focus-visible) { background: var(--mist); } :is(#channel-menu, #account-menu) :focus-visible { outline-offset: -3px; }
+#channel-menu, #account-menu, #ws-menu { position: fixed; z-index: 8; width: min(364px, calc(100vw - 16px)); padding: 6px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-md); }
+#channel-menu > *, #account-menu button, #ws-menu button { display: block; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; font-size: 15px; font-weight: 400; line-height: 1.4; text-align: left; }
+:is(#channel-menu, #account-menu, #ws-menu) button:is(:hover, :focus-visible) { background: var(--mist); } :is(#channel-menu, #account-menu, #ws-menu) :focus-visible { outline-offset: -3px; }
 #channel-menu > :first-child:not(:last-child) { margin-bottom: 13px; position: relative; } #channel-menu > :first-child:not(:last-child)::after { content: ""; position: absolute; inset: auto 6px -7px; border-top: 1px solid var(--line); }
 #channel-menu [aria-disabled="true"] { color: var(--muted); font-size: 13px; }
-:is(#channel-menu, .options) b { display: block; font-weight: 600; } :is(#channel-menu, .options) small { display: block; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+:is(#channel-menu, #ws-menu, .options) b { display: block; font-weight: 600; } :is(#channel-menu, #ws-menu, .options) small { display: block; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+/* The menu of the workspaces: the one that is open has a check; names are written out, so that long ones can be told apart. */
+#ws-menu { width: min(320px, calc(100vw - 16px)); }
+#ws-menu button { display: flex; align-items: flex-start; gap: 10px; } #ws-menu button > span:last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#ws-menu .i { flex: none; width: 20px; height: 21px; color: var(--muted); } #ws-menu .i-check { color: var(--accent-text); } #ws-menu [aria-checked="false"] .i-check { visibility: hidden; }
+#ws-menu [role="group"] { position: relative; margin-bottom: 13px; } #ws-menu [role="group"]::after { content: ""; position: absolute; inset: auto 6px -7px; border-top: 1px solid var(--line); }
+#ws-menu .news { margin-left: 8px; white-space: nowrap; font-weight: 600; color: var(--accent-text); } #ws-menu .news::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 99px; background: currentColor; }
+#ws-menu [aria-disabled="true"] { cursor: default; color: var(--muted); } #ws-menu [aria-disabled="true"]:hover { background: none; } #ws-menu .help { margin: 0; padding: 4px 12px 8px 42px; }
+#ws-new-help span:not([hidden]) { display: block; }
 /* The account's menu: who is signed in, the language, and signing out below a line. */
 #account-menu { width: min(276px, calc(100vw - 16px)); } #account-menu:focus { outline: 0; }
 #account-who { padding: 8px 12px; line-height: 1.4; overflow-wrap: anywhere; } #account-name { display: block; font-weight: 650; } #account-mail { display: block; font-size: 13px; color: var(--muted); }

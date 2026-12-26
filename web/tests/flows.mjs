@@ -1039,9 +1039,9 @@ async function rename(b) {
     const before = await member.$("#ws-name").innerText();
 
     const name = word("Renamed ");
-    await press($("#ws-name"));
+    await press($("#ws-name")); await press($('#ws-menu [data-key="settings"]'));
     const focused = await until(() => page.evaluate(() => { const n = document.activeElement; return n?.id === "ws-rename" && n.selectionStart === 0 && n.selectionEnd === n.value.length; }), 8000);
-    check("rename: the name in the side bar opens the form, focused, with the name selected", focused);
+    check("rename: the menu under the name in the side bar leads to the form, focused, with the name selected", focused);
     await picture(b, "rename-owner-form");
     await page.keyboard.type(name);
     const sent = Date.now();

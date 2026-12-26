@@ -1270,6 +1270,8 @@ async function fits({ page }, where, within, ...must) {
   touched.push(...all.map((x) => ({ where, ...x })));
   check(`touch: ${where}, each of ${all.length} is 44 by 44 or more`, all.length && !small.length && !none.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...none.map((s) => `\n  not there: ${s}`)].join(""));
 }
+// my_workspaces() for someone in five, two of them their own. max: how many of those they may have.
+const fiveOf = (max) => ({ max_owned: max, owned: 2, workspaces: [[WS, "我的工作區", true, true], ["ws2", "旅行計畫", true, true], ["ws3", "山貓讀書會", false, true], ["ws4", "週末樂團", false], ["ws5", "實驗室", false]].map(([id, name, mine, news = false]) => ({ id, name, mine, news, owner_id: mine ? U : "u2", role: mine ? "owner" : "member", created_at: iso(9000) })) });
 const LONG = Array.from({ length: 9 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下，所以會先摺起來。`).join("\n\n");
 const LONGER = Array.from({ length: 14 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下。`).join("\n\n");
 const SHORT = "行程排好了，**星期五**前要決定訂哪一家。";
@@ -1889,6 +1891,9 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   await $("#menu").click();
   await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#ws-name", "#menu-close", "#me", "#set-open");
   await $("#me").click(); await fits(b, "the account menu", "#account-menu", "[data-lang]", "#signout"); await page.keyboard.press("Escape");
+  p.rpc.my_workspaces = fiveOf(5);
+  await $("#ws-name").click(); await $("#ws-menu .news").first().waitFor(); await fits(b, "the workspaces", "#ws-menu", "[aria-checked=true]", "[aria-checked=false]", "[data-key=settings]", "[data-key=add]");
+  await $("#ws-menu [data-key=add]").click(); await $("#ws-new-sheet").waitFor(); await fits(b, "a new workspace", "#ws-new-sheet", "#ws-new-name", "#ws-new-go", ".sheet-close"); await page.keyboard.press("Escape");
   // The settings: the kinds first, each a page of its own, and back.
   const into = async (kind) => { await $(`#${kind}-open`).click(); await $(`#set-${kind}`).waitFor(); };
   await $("#set-open").click();
@@ -2289,8 +2294,11 @@ await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { sig
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, JSON.stringify(session)]);
   await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await look("the main page", true);
   await shot(b, `lang-${device}-main`);
-  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-name", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
+  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspaces", "#ws-name", "#ws-menu", "#ws-name"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
     await $(press).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(close).click();
+  }
+  for (const [name, line, there] of [["the workspace", "settings", "#settings-sheet"], ["a new workspace", "add", "#ws-new-sheet"]]) {
+    await $("#ws-name").click(); await $(`#ws-menu [data-key="${line}"]`).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(`${there} .sheet-close:visible`).click();
   }
 })));
 // What was picked by hand comes before the device, and the about page and the main page keep one choice.
@@ -2498,6 +2506,8 @@ async function tour({ page, $, p }, sweep) {
   await $("#body").fill(""); await drawer();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me", "#me-line", "#set-open"], ".face .dot", "button");
   await $("#me").click(); await sweep("the account menu", "#account-menu", ["#account-name", "#account-mail", "[data-lang]", "#signout"], undefined, "button"); await page.keyboard.press("Escape");
+  p.rpc.my_workspaces = fiveOf(2);
+  await $("#ws-name").focus(); await page.keyboard.press("Enter"); await $("#ws-menu .news").first().waitFor(); await sweep("the workspaces", "#ws-menu", ["[aria-checked=true]", "b", "small", ".news", "[aria-disabled=true]"], undefined, "button"); await page.keyboard.press("Escape");
   await $("#set-open").click(); if (await $("#set-main").isHidden()) await sweep("the kinds of settings", "#settings-sheet", ["#set-nav button", "#people-count"]);
   const kind = async (id) => { if (await $("#set-back").isVisible()) await $("#set-back").click(); await $(`#${id}-open`).click(); };
   await kind("me"); await $("#devices-others").waitFor(); await sweep("the account", "#settings-sheet", ["#me-input", ".to-account", "#devices .pill", "small", "#devices li button", "#devices-others", "#devices .help", "#assistants-all summary"]);
@@ -3332,6 +3342,54 @@ const accountMenu = (size, options) => part(`account menu, ${size}`, { ...option
   say("without a name: a line of the menu says so too, high enough", lies(s) && s.items.length === 3 && s.items[0].id === "account-set-name" && s.items.every((x) => x.seen && x.height >= least) && !await $("#account-name").isVisible(), s);
   await $("#account-set-name").click(); await $("#me-input").waitFor();
   say("and leads to the field for it", await isShut(b) && await until(async () => (await inMenu(b)).at === "me-input", 2000), await inMenu(b));
+});
+// The menu under the workspace's name: where it lies, what tells the workspaces apart, and a press beside it.
+const ALIKE = "二〇二六年秋季台灣東部自行車環島與山屋住宿規劃小組第";
+for (const [size, options] of [["desktop", { viewport: { width: 1280, height: 720 } }], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`workspace menu, ${size}`, options, async (b) => {
+  const { page, $, p } = b, phone = size === "phone", say = (what, ok, detail) => check(`workspace menu, ${size}: ${what}`, ok, detail), open = () => $("#ws-menu").isVisible();
+  const five = fiveOf(5); p.rpc.my_workspaces = five;
+  await enter(b); await sideOpen(b);
+  const seen = () => page.evaluate(() => {
+    const box = document.getElementById("ws-menu"), r = box.getBoundingClientRect(), name = document.getElementById("ws-name").getBoundingClientRect();
+    return { box: [r.left, r.top, r.right, r.bottom].map(Math.round), inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, under: r.top >= name.bottom, sideways: box.scrollWidth > box.clientWidth || document.documentElement.scrollWidth > innerWidth, scrolls: box.scrollHeight > box.clientHeight, top: box.scrollTop,
+      rows: [...box.querySelectorAll("button")].map((n) => ({ key: n.dataset.key, high: n.offsetHeight, name: n.querySelector("b").textContent, cut: [...n.querySelectorAll("b, small")].some((x) => { const at = x.getBoundingClientRect(), own = n.getBoundingClientRect(); return at.left < own.left || at.right > own.right || at.bottom > own.bottom || getComputedStyle(x).textOverflow === "ellipsis" || x.scrollWidth > x.clientWidth; }), check: getComputedStyle(n.querySelector(".i")).visibility })), at: document.activeElement.dataset.key || document.activeElement.id || document.activeElement.outerHTML.slice(0, 80) };
+  });
+  const lies = (s) => s.inside && s.under && !s.sideways && s.rows.every((x) => x.high >= 44 && !x.cut);
+  await $("#ws-name").click();
+  let s = await seen();
+  say("under the name, inside the screen, each line 44 high or more, the new one last", lies(s) && s.rows.map((x) => x.key).join() === `${WS},ws2,ws3,ws4,ws5,settings,add`, s);
+  say("only the open one has a mark that shows, and the focus", s.rows.slice(0, 5).map((x) => x.check).join() === "visible,hidden,hidden,hidden,hidden" && s.at === WS, s);
+  await shot(b, `workspaces-${size}`);
+  // Beside it: only the menu goes. On a phone that is the shade over the page, and the drawer stays.
+  if (phone) await page.mouse.click(380, 600); else await page.mouse.click(700, 30);
+  say("a press beside it closes it, with the focus on the name", await until(async () => !await open(), 2000) && (await seen()).at === "ws-name" && (!phone || await drawerOpen(b)), await seen());
+  // Names of 80 that are alike but for the end, one without a space, and more of them than fit.
+  five.workspaces = [{ ...five.workspaces[0], name: `${ALIKE}一梯次` }, ...["二", "三"].map((n, i) => ({ ...five.workspaces[1], id: `l${i}`, name: `${ALIKE.repeat(3).slice(0, 76)}${n}梯次` })), { ...five.workspaces[1], id: "l2", name: "W".repeat(80) }, ...Array.from({ length: 12 }, (_, i) => ({ ...five.workspaces[3], id: `m${i}`, name: `第 ${i + 1} 個` }))];
+  await $("#ws-name").click(); await $("#ws-menu [data-key=l1]").waitFor(); s = await seen();
+  say("long names are written out, so those that end differently can be told apart, and many scroll", lies(s) && s.scrolls && new Set(s.rows.map((x) => x.name)).size === s.rows.length, s);
+  await shot(b, `workspaces-long-${size}`);
+  await page.keyboard.press("End"); s = await seen();
+  say("... down to the last one, with the focus in sight", s.at === "add" && s.top > 0 && await $("#ws-menu [data-key=add]").evaluate((n) => n.getBoundingClientRect().bottom <= n.parentElement.getBoundingClientRect().bottom), s);
+  for (const [width, height] of phone ? [[320, 568], [667, 375]] : [[1280, 400]]) {
+    await page.setViewportSize({ width, height }); await page.waitForTimeout(300); s = await seen();
+    say(`${width} by ${height}: it stays inside the screen`, lies(s) && await open(), s);
+  }
+  await page.setViewportSize(options.viewport); await page.keyboard.press("Escape");
+  say("Esc closes it, and only it", !await open() && (await seen()).at === "ws-name" && (!phone || await drawerOpen(b)), await seen());
+  // The keyboard alone: open it, go to the last line, make one.
+  await page.keyboard.press("Enter"); await until(open, 2000); await page.keyboard.press("ArrowUp"); s = await seen(); await page.keyboard.press("Enter"); await $("#ws-new-sheet").waitFor();
+  const font = await $("#ws-new-name").evaluate((n) => ({ size: parseFloat(getComputedStyle(n).fontSize), at: document.activeElement === n, wide: document.documentElement.scrollWidth <= innerWidth }));
+  say("the arrow up goes to the last line, which opens the form with the name focused, in letters of 16 or more", s.at === "add" && font.at && font.size >= 16 && font.wide, [s.at, font]);
+  await page.keyboard.press("Escape");
+  say("Esc closes the form, with the focus back on the name", await until(async () => (await seen()).at === "ws-name", 2000) && !await $("#ws-new-sheet").isVisible(), await seen());
+  // Left for another one: the hub is told what was looked at. The page is on its way out by then, and context.route doesn't see
+  // that request, so the page notes it: it has to go out at once, and to outlive the page.
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "l1", name: "旅行計畫", owner_id: U }];
+  await page.evaluate(() => { const real = window.fetch; window.fetch = (to, how) => { if (document.hidden && how?.keepalive && String(to).endsWith("/rpc/workspace_seen")) localStorage.setItem("test.left", how.body); return real(to, how); }; });
+  await $("#ws-name").click(); await $("#ws-menu [data-key=l1]").click();
+  say("another one pressed: it opens", await until(async () => await $("#app").isVisible() && await $("#ws-name").textContent() === "旅行計畫", 8000), await $("#ws-name").textContent());
+  const left = await page.evaluate(() => localStorage.getItem("test.left"));
+  say("... and the one that was left counts as looked at up to then", left === JSON.stringify({ p_workspace_id: WS }), left);
 });
 // Only the keyboard, also in the drawer.
 const accountKeys = (size, options) => part(`account menu, the keyboard, ${size}`, options, async (b) => {

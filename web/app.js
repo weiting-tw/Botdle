@@ -156,7 +156,7 @@ const icon = (name) => el("span", { class: `i i-${name}`, "aria-hidden": "true" 
 function openSheet(id) {
   const d = $(id);
   if (d.open) return;
-  closeAccountMenu(true); // before the dialog notes where the focus goes back to
+  closeAccountMenu(true); closeWsMenu(true); // before the dialog notes where the focus goes back to
   if (d.showModal) d.showModal(); else d.open = true;
 }
 function closeSheet(id) {
@@ -196,6 +196,7 @@ const ERRORS = [
   [/^e2e_/, "e2e.why.other"],
   [/^default_channel/, "err.channel.default"],
   [/^last_channel/, "err.channel.last"],
+  [/^workspace_limit/, "err.wslimit"],
   [/^name_mismatch/, "err.channel.name"],
   [/^channel_archived/, "err.channel.archived"],
   [/^channel_paused/, "err.channel.paused"],
@@ -892,7 +893,7 @@ async function deleteChannel(e) {
 const channelMenu = { id: null, drawn: "" };
 const moreButton = (id) => [...$("channels").children].find((li) => li.dataset.id === id)?.querySelector(".channel-more");
 function openChannelMenu(id) {
-  closeChannelMenu();
+  closeChannelMenu(); closeWsMenu();
   channelMenu.id = id;
   drawChannelMenu();
   $("channel-menu").firstChild.focus({ preventScroll: true });
@@ -939,19 +940,129 @@ function closeChannelMenu(back = false) {
   button?.setAttribute("aria-expanded", "false");
   if (back) button?.focus({ preventScroll: true });
 }
-function channelMenuKey(e) {
-  const all = [...$("channel-menu").children], at = all.indexOf(document.activeElement);
+const channelMenuKey = (e) => menuKey(e, closeChannelMenu);
+function menuKey(e, close) {
+  const all = [...e.currentTarget.querySelectorAll('[role^="menuitem"]')], at = all.indexOf(document.activeElement);
   const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
   if (to !== undefined) { e.preventDefault(); all.at(to % all.length).focus(); }
-  else if (e.key === "Escape") { e.preventDefault(); closeChannelMenu(true); }
-  else if (e.key === "Tab") closeChannelMenu(true); // and on from its button
+  else if (e.key === "Escape") { e.preventDefault(); close(true); }
+  else if (e.key === "Tab") close(true); // and on from its button
+}
+// ---- the menu of the workspaces ----
+// Under the name at the top of the left side. It opens with what is known by then, and is drawn again when the hub has said it.
+// known: the last answer. news, max_owned and owned are missing when only the table could be read.
+const wsMenu = { open: false, known: null, failed: false, drawn: "", run: 0 };
+const wsFull = () => wsMenu.known?.owned >= wsMenu.known?.max_owned;
+function openWsMenu() {
+  closeChannelMenu(); closeAccountMenu();
+  wsMenu.open = true;
+  drawWsMenu(); $("ws-menu").scrollTop = 0;
+  $("ws-menu").querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+  readWorkspaces();
+}
+async function readWorkspaces() {
+  const run = ++wsMenu.run, me = S.session.user.id, gone = () => run !== wsMenu.run || S.session?.user.id !== me;
+  let known = null;
+  try { known = must(await sb.rpc("my_workspaces")); } catch { /* a database that doesn't know it yet: from the table */ }
+  if (gone()) return;
+  if (!Array.isArray(known?.workspaces)) {
+    try { known = { workspaces: must(await sb.from("workspaces").select("id,name,owner_id").order("created_at")).map((w) => ({ ...w, mine: w.owner_id === me })) }; } catch { known = null; }
+    if (gone()) return;
+  }
+  wsMenu.failed = !known; wsMenu.known = known ?? wsMenu.known;
+  if (wsMenu.open) drawWsMenu();
+}
+function drawWsMenu() {
+  const { id, name, owner_id } = S.workspace, box = $("ws-menu"), owner = isOwner(), known = wsMenu.known?.workspaces ?? [], full = wsFull();
+  const all = known.some((w) => w.id === id) ? known : [{ id, mine: owner_id === S.session.user.id }, ...known];
+  const says = JSON.stringify([lang, id, name, owner, all, full, wsMenu.failed]);
+  if (says !== wsMenu.drawn || box.hidden) {
+    wsMenu.drawn = says;
+    const at = box.contains(document.activeElement) && document.activeElement.dataset.key;
+    const item = (key, mark, run, ...kids) => el("button", { type: "button", role: "menuitem", tabindex: "-1", "data-key": key, onclick: run && (() => { closeWsMenu(true); run(); }) }, icon(mark), el("span", {}, kids));
+    const row = (w) => {
+      const here = w.id === id, n = item(w.id, "check", here ? () => {} : () => goToWorkspace(w.id), el("b", {}, here ? name : w.name),
+        el("small", {}, t(w.mine ? "ws.mine" : "ws.others"), !here && w.news && el("span", { class: "news" }, t("ws.news"))));
+      n.setAttribute("role", "menuitemradio"); n.setAttribute("aria-checked", String(here));
+      return n;
+    };
+    const add = item("add", "plus", full ? null : openNewWs, el("b", {}, t("ws.new")), full && el("small", {}, t("ws.full", { n: wsMenu.known.max_owned })));
+    if (full) add.setAttribute("aria-disabled", "true");
+    box.replaceChildren(el("div", { role: "group", "aria-label": t("ws.yours") }, all.map(row)),
+      ...(wsMenu.failed && !known.length ? [el("p", { class: "help", role: "status" }, t("ws.unread"))] : []),
+      item("settings", "gear", renameHere, el("b", {}, t(owner ? "ws.rename" : "ws.settings"))), add);
+    box.hidden = false;
+    if (at) (box.querySelector(`[data-key="${at}"]`) ?? box.querySelector("button")).focus({ preventScroll: true });
+  }
+  placeWsMenu();
+}
+function placeWsMenu() { if (wsMenu.open) placeMenu($("ws-menu"), $("ws-name")); }
+function closeWsMenu(back = false) {
+  if (!wsMenu.open) return;
+  const box = $("ws-menu"), had = document.activeElement;
+  back &&= had === document.body || box.contains(had);
+  wsMenu.open = false; box.hidden = true;
+  $("ws-name").setAttribute("aria-expanded", "false");
+  if (back) $("ws-name").focus({ preventScroll: true });
+}
+// Tells the hub that this workspace was looked at up to now, so that what came before is no news elsewhere. gap: not again within so many ms.
+async function sawWorkspace(gap = 0) {
+  if (!S.session || !S.workspace || (gap && Date.now() - (sawWorkspace.at ?? 0) < gap)) return;
+  sawWorkspace.at = Date.now();
+  try { await sb.rpc("workspace_seen", { p_workspace_id: S.workspace.id }); } catch { /* said again later */ }
+}
+// The same as the page is left. supabase-js first waits for the session, and by then there is no page: this one goes out at once.
+function leftWorkspace() {
+  if (!S.session || !S.workspace) return;
+  sawWorkspace.at = Date.now();
+  fetch(`${SUPABASE_URL}/rest/v1/rpc/workspace_seen`, { method: "POST", keepalive: true, body: JSON.stringify({ p_workspace_id: S.workspace.id }),
+    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${S.session.access_token}`, "Content-Type": "application/json" } }).catch(() => {});
+}
+// ---- another workspace of one's own ----
+// request: made when the form opens and kept for every try, so that an answer that got lost doesn't make two.
+let newWs = { request: null, busy: false };
+function openNewWs() {
+  if (!newWs.busy) {
+    newWs = { request: crypto.randomUUID(), busy: false };
+    $("ws-new").reset(); $("ws-new-msg").textContent = "";
+  }
+  showNewWs();
+}
+function showNewWs() {
+  $("ws-new-plan").hidden = !planNow();
+  openSheet("ws-new-sheet"); $("ws-new-name").focus();
+}
+async function createWs(e) {
+  e.preventDefault();
+  const now = newWs, msg = $("ws-new-msg"), btn = $("ws-new-go"), name = $("ws-new-name").value.trim();
+  if (now.busy) return;
+  if (!name) { msg.textContent = t("ws.name.blank"); $("ws-new-name").focus(); return; }
+  const make = async () => (await hub("/owner/workspaces/create", { name, request_id: now.request })).workspace;
+  const free = () => { now.busy = btn.disabled = false; say(btn, () => t("ws.new.go")); };
+  now.busy = btn.disabled = true; msg.textContent = ""; say(btn, () => t("ws.new.busy"));
+  try {
+    const made = await make();
+    if (now !== newWs) return; // signed out meanwhile
+    free(); closeSheet("ws-new-sheet"); closeSheet("settings-sheet");
+    goToWorkspace(made.id, t("ws.new.done", { name: made.name }));
+  } catch (err) {
+    if (now !== newWs) return;
+    free();
+    if (/^invite_required/.test(err.message)) {
+      closeSheet("ws-new-sheet"); closeSheet("settings-sheet"); $("app").hidden = true;
+      askInvite(async () => { const made = await make(); openAgain(made.id, t("ws.new.done", { name: made.name })); }, () => { showLoading(null); $("app").hidden = false; syncLayout(); showNewWs(); });
+      return;
+    }
+    const max = /^workspace_limit/.test(err.message) && wsMenu.known?.max_owned, why = max ? t("ws.full", { n: max }) : t("ws.own.failed", { why: friendly(err) });
+    if ($("ws-new-sheet").open) msg.textContent = why; else toast(why, 6000);
+  }
 }
 // ---- the account's menu ----
 // Above one's own row at the foot of the left side. Opened, the menu itself has the focus: on a phone
 // a focused select may open its list by itself.
 const accountOpen = () => !$("account-menu").hidden;
 function openAccountMenu() {
-  closeChannelMenu();
+  closeChannelMenu(); closeWsMenu();
   $("account-menu").hidden = false; $("account-menu").scrollTop = 0; // a browser remembers how far it was scrolled
   placeAccountMenu();
   $("account-menu").focus({ preventScroll: true });
@@ -4513,6 +4624,7 @@ const isPlain = (id) => news.coming.has(id) || S.messages.find((m) => m.id === i
 const applySoon = () => { news.timer ??= setTimeout(applyNews, 50); };
 function messageChanged(change) {
   const { eventType, new: m } = change;
+  if (eventType === "INSERT" && !document.hidden) sawWorkspace(60000);
   if (!applies(change) || eventType !== "INSERT" || m.type !== "text" || m.sender_kind === "system" || m.meta?.event
     || (S.messages.some((x) => x.id === m.reply_to_id) && !isPlain(m.reply_to_id))) { refreshSoon(); return; }
   news.ids.add(m.id); news.coming.add(m.id); applySoon();
@@ -4642,6 +4754,8 @@ async function openChannel(id, at = null) {
   redraw();
   subscribe();
   ensureUrls();
+  if (!document.hidden) sawWorkspace(60000);
+  if (!wsMenu.known) readWorkspaces(); // so that the menu has them all when it opens
 }
 const TURN = 200; // ms, for a change of channel. What moves is there from the start and can be read
 function comeIn() {
@@ -5805,11 +5919,11 @@ async function goToWorkspace(id, said, channel) {
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
 const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
-// The name at the top of the side bar. Only the owner is told it can be changed.
+// The name at the top of the side bar.
 function renderWsName() {
-  const owner = isOwner(), put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-  put("ws-name", S.workspace.name);
-  $("ws-name").title = t(owner ? "ws.rename" : "set.ws");
+  const { name } = S.workspace;
+  if ($("ws-name").textContent !== name) $("ws-name").textContent = name;
+  if (wsMenu.open) drawWsMenu();
 }
 // Its name, wherever the page shows it. Someone else's rename must not cost what is being typed, or move the focus:
 // so the open sheet is changed in place, not drawn again.
@@ -5867,7 +5981,7 @@ function renderWs() {
   const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
   const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
     : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
-  if (!S.ws.mine.some((w) => w.owner_id === me)) mine.push(el("button", { type: "button", class: "link-btn", onclick: ownWorkspace }, t("ws.own")));
+  mine.push(el("button", { type: "button", class: "link-btn", id: "ws-add", disabled: wsFull(), onclick: openNewWs }, t("ws.new")), ...(wsFull() ? [el("p", { class: "help" }, t("ws.full", { n: wsMenu.known.max_owned }))] : []));
   const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
   const said = document.activeElement?.id;
   const old = $("ws-rename"), typed = old && old.value !== old.defaultValue ? old.value : null, at = old && [old.selectionStart, old.selectionEnd];
@@ -6341,7 +6455,8 @@ function signedOut() {
   renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
-  closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
+  closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu(); closeWsMenu();
+  wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = { request: null, busy: false }; $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
@@ -6680,7 +6795,7 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); placeAccountMenu(); renderAtBtn(); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); placeAccountMenu(); placeWsMenu(); renderAtBtn(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
 $("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
@@ -6713,7 +6828,9 @@ for (const id of SETS) $(`${id}-open`).addEventListener("click", () => openSet(i
 $("set-back").addEventListener("click", backToSets);
 // On a phone Esc and the back button go one step, as the arrow does.
 $("settings-sheet").addEventListener("cancel", (e) => { if (e.target === e.currentTarget && narrow.matches && e.currentTarget.classList.contains("in")) { e.preventDefault(); backToSets(); } });
-$("ws-name").addEventListener("click", renameHere); // only the owner has a field there to focus
+$("ws-name").addEventListener("click", () => { if (wsMenu.open) closeWsMenu(true); else openWsMenu(); });
+$("ws-menu").addEventListener("keydown", (e) => menuKey(e, closeWsMenu));
+$("ws-new").addEventListener("submit", createWs);
 $("settings-sheet").addEventListener("close", () => { S.ws = S.newLink = S.planKeep = null; $("plan-body").replaceChildren(); toRename = false; $("ws-body").replaceChildren(); $("people-body").replaceChildren(); }); // a link that was made is shown once
 for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => { countAuditFilters(); loadAudit(); });
 // Before the box opens or closes: only a press is the person's own choice.
@@ -6729,14 +6846,15 @@ $("account-menu").addEventListener("keydown", accountMenuKey);
 $("settings-sheet").addEventListener("click", (e) => { if (e.target.closest(".to-account")) toAccountMenu(); });
 $("account-set-name").addEventListener("click", () => { closeAccountMenu(true); openSet("me"); $("me-input").focus(); });
 // The press that closes it goes on to take the focus away, unless it is on something that takes it. A press that turns into a scroll has no "mouseup".
-let pressedOutside = false;
+let pressedOutside = null; // the button of the menu that was open
 document.addEventListener("pointerdown", (e) => {
-  pressedOutside = accountOpen() && !e.target.closest?.("#account-menu, #me, #scrim");
-  if (pressedOutside) closeAccountMenu(true);
+  const out = (nodes) => !e.target.closest?.(`${nodes}, #scrim`);
+  pressedOutside = accountOpen() && out("#account-menu, #me") ? "me" : wsMenu.open && out("#ws-menu, #ws-name") ? "ws-name" : null;
+  if (pressedOutside) { closeAccountMenu(true); closeWsMenu(true); }
 });
 document.addEventListener("mouseup", () => {
-  if (pressedOutside && document.activeElement === document.body) $("me").focus({ preventScroll: true });
-  pressedOutside = false;
+  if (pressedOutside && document.activeElement === document.body) $(pressedOutside).focus({ preventScroll: true });
+  pressedOutside = null;
 });
 $("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
@@ -6842,7 +6960,7 @@ const isDrawer = () => narrow.matches || (isBeside() && !roomy.matches);
 function syncLayout() {
   const drawer = isDrawer();
   if (!drawer) layout.drawer = false;
-  if (drawer ? !layout.drawer : !layout.side) closeAccountMenu(); // its button is out of sight
+  if (drawer ? !layout.drawer : !layout.side) { closeAccountMenu(); closeWsMenu(); } // their button is out of sight
   document.body.classList.toggle("side-drawer", drawer);
   document.body.classList.toggle("menu-open", layout.drawer);
   document.body.classList.toggle("side-off", !drawer && !layout.side);
@@ -6911,12 +7029,13 @@ function placeViewer() {
 function escapeKey(e) {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || document.querySelector(MODAL)) return;
   if (accountOpen()) { if (!listOpen(e.target)) { e.preventDefault(); closeAccountMenu(true); } }
+  else if (wsMenu.open) { e.preventDefault(); closeWsMenu(true); }
   else if (layout.drawer) setMenu(false);
   else if (isBeside() && !$("channel").contains(document.activeElement)) shutViewer();
 }
 $("menu").addEventListener("click", () => setMenu(true));
 $("menu-close").addEventListener("click", () => setMenu(false));
-$("scrim").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else setMenu(false); }); // one thing at a time
+$("scrim").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else if (wsMenu.open) closeWsMenu(true); else setMenu(false); }); // one thing at a time
 document.addEventListener("keydown", escapeKey);
 for (const m of [narrow, beside, roomy]) m.addEventListener?.("change", () => { if ($("viewer").open) placeViewer(); syncLayout(); });
 
@@ -6933,7 +7052,7 @@ function catchUp(reconnect) {
   if (reconnect && S.channelId) subscribe();
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { hiddenSince = Date.now(); return; }
+  if (document.hidden) { hiddenSince = Date.now(); leftWorkspace(); return; } // also as the page is left
   greetNew(); renderGuide(); // a bot may have connected or answered meanwhile
   catchUp(Date.now() - hiddenSince > 5000);
 });
