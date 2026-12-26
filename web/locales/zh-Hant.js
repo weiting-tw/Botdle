@@ -24,7 +24,6 @@ export default {
     "what.prompt": "給 agent 的話",
     "what.url": "網址",
     "list.comma": "、",
-    "aside": "（{text}）",
     "retry": "再試一次",
 
     // ---- sign in ----
@@ -434,6 +433,7 @@ export default {
     "drop.note": "放開就附加到 #{channel}",
     "body.label": "訊息",
     "body.placeholder": "輸入訊息，用 @ 叫 bot",
+    "body.placeholder.short": "輸入訊息",
     "send": "送出",
     "send.uploading": "上傳 {i}/{n}…",
     "send.failed": "沒送出：{why}",

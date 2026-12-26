@@ -61,7 +61,6 @@ fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf
   .replace("setInterval(", "(() => {})(") + "\nexport { S, tick, signedOut, kept, goTo };");
 localStorage.setItem("botdle.lang", "zh-Hant");
 const { S, tick, signedOut, kept, goTo } = await import(path.join(tmp, "app.mjs"));
-globalThis.requestAnimationFrame ??= (fn) => setTimeout(fn); // after it: with this one faces.js takes the page for a real browser
 const $ = (id) => w.document.getElementById(id), results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const click = (name) => [...w.document.querySelectorAll("#channels button")].find((b) => b.textContent.includes(name)).click();

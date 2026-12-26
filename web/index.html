@@ -153,15 +153,12 @@
     <div id="push-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
+    <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
     <div id="paused-note" role="status" hidden></div>
     <form id="composer">
-      <div id="composer-top">
-        <div id="mention-chips"></div>
-        <button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button>
-      </div>
       <div id="reply-to" hidden></div>
       <div id="attach-list" hidden></div>
       <p id="all-note" class="help" role="status" hidden></p>
@@ -170,6 +167,7 @@
         <label id="attach-btn" data-i18n-title="attach.title"><span class="i i-clip" aria-hidden="true"></span><span class="sr" data-i18n="attach"></span>
           <input id="attach-input" type="file" multiple></label>
         <button id="paste-btn" type="button" data-i18n-label="paste.image" data-i18n-title="paste.image" hidden><span class="i i-paste" aria-hidden="true"></span></button>
+        <button id="at-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="mention-list" data-i18n-label="mention.list" data-i18n-title="mention.list" hidden><span class="i i-at" aria-hidden="true"></span></button>
         <textarea id="body" rows="1" aria-autocomplete="list" aria-controls="mention-list" data-i18n-placeholder="body.placeholder" data-i18n-label="body.label"></textarea>
         <button class="primary" id="send-btn" aria-disabled="true" data-i18n="send"></button>
       </div>
