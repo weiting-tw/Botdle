@@ -1,7 +1,8 @@
 """Web Push end to end on a local Supabase stack: the hub makes its keys, a browser's
 subscription is taken, and an answer to a person's message, or a request that waits for
 them, reaches a stand-in push service on this machine, where it is decrypted as a browser
-would. Also what must not be sent, and what the service's answers lead to. The real push
+would; also when a bot calls the person with <@…>, and when more than 100 are due at once.
+Also what must not be sent, and what the service's answers lead to. The real push
 services are never called.
 
 The function has to be told about the stand-in before `supabase start`:
@@ -91,6 +92,7 @@ def main():
         print("Set SUPABASE_ANON_KEY and a local SUPABASE_URL.")
         return 2
     from http_attachment_sweep import DB_API_URL, sql  # needs PSQL
+    ThreadingHTTPServer.request_queue_size = 256  # 131 devices connect at once; the default holds 5 and refuses the rest
     server = ThreadingHTTPServer(("0.0.0.0", PORT), PushService)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -253,6 +255,41 @@ def main():
     later()
     answer("gone")
     check("410: the device is forgotten", wait(lambda: state(owner)["devices"] == 0), last())
+
+    # --- called by a bot: <@owner> --------------------------------------------------------
+    push("subscribe", owner, **good, vapid_key=public)
+    move("/called")
+    later()
+    n = len(got)
+    st, r = call("POST", API + "/v1/messages", {"channel_id": general, "body": "<@owner> the secret plan needs you"}, bot)
+    check("a person whom a bot calls is notified, though it answers nothing of theirs", st == 200 and r["people"][0]["notified"] is True
+          and wait(lambda: len(got) == n + 1), (st, r, last()))
+    called = opened(got[-1])
+    check("it says who, where and that they were called, not what for", called["json"]["notification"]["body"] == "@codex 在 #general 提到你"
+          and called["json"]["notification"]["tag"] == f"botdle:mention:{general}" and "secret" not in called["text"], called["json"])
+    check("and is recorded as sent", wait(lambda: last() == "sent 1 -"), last())
+
+    # --- more than one call of the function sends (100): it calls itself for the rest ---------
+    many = 130
+    sql(f"insert into private.push_subscriptions (user_id, session_id, endpoint, p256dh, auth, vapid_key, origin, lang) "
+        f"select user_id, session_id, 'https://{HOST}/many/' || n, p256dh, auth, vapid_key, origin, lang "
+        f"from private.push_subscriptions, generate_series(1, {many}) n where user_id = '{uid}'")
+    # The minute job would send the rest as well, and hide that the function did not.
+    minute = "select cron.alter_job(jobid, active := %s) from cron.job where jobname = 'botdle-push'"
+    sql(minute % "false")
+    try:
+        later()
+        st, r = call("POST", API + "/v1/messages", {"channel_id": general, "body": "<@owner> on every device"}, bot)
+        waiting = f"select count(*) from private.push_deliveries where message_id = '{r['message_id']}'"
+        check(f"one message for {many + 1} devices is queued for each", sql(waiting) == str(many + 1), (st, r))
+        # The database calls the function once for a message, so whatever is past 100 comes from the function's own call.
+        done = wait(lambda: sql(waiting + " and state = 'sent'") == str(many + 1), 30)
+        check("all of them are sent, without the minute job", done, sql(waiting + " and state = 'sent'"))
+        paths = [g["path"] for g in got if g["path"].startswith("/many/")]
+        check("each device gets it once", len(paths) == len(set(paths)) == many, (len(paths), len(set(paths))))
+    finally:
+        sql(minute % "true")
+    sql(f"delete from private.push_subscriptions where user_id = '{uid}'")
 
     # --- off again, one device at a time --------------------------------------------------
     push("subscribe", owner, **good, vapid_key=public)

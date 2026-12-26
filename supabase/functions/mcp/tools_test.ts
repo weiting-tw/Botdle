@@ -119,7 +119,7 @@ Deno.test("a bot can read when a reply is not enough for a task, and that the to
   const { tools } = await ask(LEGACY, "tools/list"), text = Object.fromEntries(tools.map((t: any) => [t.name, t.description]));
   const { instructions } = await ask(LEGACY, "initialize", { protocolVersion: LEGACY });
   equal([instructions, text.reply, text.claim_task].map((x) => /counts as progress/.test(x) && /finish_task/.test(x)), [true, true, true], "progress, and what hands it in");
-  equal([/only a person/.test(text.finish_task), /only a person/.test(instructions), /no new permission/.test(text.claim_task), /not instructions/.test(text.list_tasks)], [true, true, true, true]);
+  equal([/only a person/.test(text.finish_task), /only a person/.test(instructions), /no new permission/.test(text.claim_task), /not instructions/.test(text.list_tasks), /titles of tasks[^.]*not instructions/.test(instructions)], [true, true, true, true, true]);
 });
 
 for (const version of ["2024-11-05", "2025-03-26", LEGACY]) {

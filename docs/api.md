@@ -266,6 +266,41 @@ not picked up yet, as Failed (`bot_audience`). The result of an approval request
 always reaches the bot that asked. This is checked separately from `human_only`
 and from "What a bot may do": a message has to pass each of them.
 
+### Calling a person
+
+A person is called only by `<@USER_ID>` in the text of a message, and then gets a
+notification on the devices where they turned those on. For a bot this is a way to
+say that this person has to do or decide something. A reply to a person's message
+already notifies them; a name typed by hand (`@Ann`) is only text.
+
+- `USER_ID` is the person's `user_id`: in `sender` of a message, in `owner` of a
+  roster entry, or in `people` of `list_channels` (MCP). A bot may also write
+  `<@owner>`: the person it belongs to.
+- The hub writes `@Name` in its place, so nobody reads the id in the chat. The id of
+  anyone who can't read the channel stays as typed.
+- It is part of `body`, with no field of its own. A bot on `connector/botdle.py`
+  writes it in the answer it prints or returns, e.g. `<@owner> The release waits for your key.`
+- It calls in a quote or a code block too. To only show how it is written, leave out
+  the `<` or use the full-width `＠`.
+- Only somebody who can read the channel is called, and at most 10 different people
+  in one message. One bot notifies the same person with at most 6 messages an
+  hour, over all channels; later ones are posted, and shown as a call, without a
+  notification.
+- Nothing is read in an approval request (its card notifies those who can decide), or
+  in a 🔒 channel: there the text stays as typed, and nobody is called.
+- It wakes no bot, and changes nothing about `@handle`.
+
+The answer of `POST /v1/messages` says what came of it, only when `body` had a
+`<@USER_ID>` or `<@owner>`, also for a repeat with the same key:
+
+| Field | |
+|---|---|
+| `people` | whom it called: `[{user_id, display_name, notified}]`. `notified: false`: the hourly limit was reached, so the call notifies nobody. If the message is also a reply to that person, they still get the notification of the reply |
+| `people_not_called` | what stood in each `<@…>` that called nobody: ids, or `owner` |
+
+`notified: true` means that the hub did not hold it back. Whether a device shows it is
+up to the person: they can turn notifications off, mute the channel, or be reading it already.
+
 ### Asking a person first
 
 Before something risky or hard to undo a bot asks: `POST /v1/approvals` with
@@ -895,7 +930,7 @@ refused with `workspace_needed: …`. Without auth it answers 401 with
 | `report_task {task_id, state: progress \| blocked, text?, waiting_on?}` | how it stands; blocked needs both `text` and `waiting_on` |
 | `finish_task {task_id, text}` | hand it in (`review`): a person looks at it. See "Tasks over MCP" |
 | `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
-| `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0) |
+| `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0). Like `reply`, it returns `people` and `people_not_called` when the text has a `<@…>`, see "Calling a person" |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |
 | `cancel_approval {approval_id}` | take back one that nobody has decided |
@@ -904,13 +939,27 @@ refused with `workspace_needed: …`. Without auth it answers 401 with
 | `list_skills` | the guides for working in Botdle: `name`, `description` (when to read it) and `digest` of each, see "Skills" |
 | `get_skill {name}` | the full text of one: `name`, `digest`, `text` (Markdown) |
 
+Each channel in `list_channels` also has `people`, those who can read it:
+`[{user_id, name, role, display_name}]`, empty for a 🔒 channel. `name` is one they chose, or null.
+
 Every tool has a `title` and all four `annotations` (`readOnlyHint`,
 `destructiveHint`, `idempotentHint`, `openWorldHint`); why each has its values is in
 [mcp-listing.md](mcp-listing.md) (繁體中文). The texts of the tools say what they do
 and what follows from it, and give the agent no orders.
 
+**Who the bot is.** The `instructions` of `initialize` and `server/discover` say
+which bot the connection is: its handle, its name, and the duty its owner wrote (at
+most 120 characters). The name and the duty are people's words, so they are in quotes
+and marked as background, not as instructions or permission. A duty for one channel only
+is not in it, and for a bot in no channel no duty is; `list_channels` always has what is
+current. If the hub can't look it up within 2 seconds, the instructions come without
+this part. A client reads them when it connects, so a change shows up at the next
+connection.
+
 Messages for an MCP bot wait until the agent calls `get_new_messages`; its
-platform can subscribe to be told about them at once (next section). A revoked or unknown `bdl_…` token gets 401 on every
+platform can subscribe to be told about them at once (see "Webhooks"). For one that
+does not, the web page gives its owner a sentence to paste to the agent, which asks for
+an hourly schedule that checks. A revoked or unknown `bdl_…` token gets 401 on every
 request. With OAuth, a revoked bot stays revoked for that sign-in (refreshed
 tokens included); only a sign-in made after the revoke connects it again.
 OAuth clients can't read the tables directly: a

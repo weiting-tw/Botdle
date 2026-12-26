@@ -155,6 +155,13 @@
     <div id="e2e-note" role="status" hidden></div>
     <div id="push-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
+    <!-- passkeys.js, once, after signing in by mail -->
+    <div id="passkey-tip" role="status" hidden>
+      <p data-i18n="passkeys.tip"></p>
+      <button type="button" id="passkey-tip-go" data-i18n="passkeys.add"></button>
+      <button type="button" id="passkey-tip-no" data-i18n="passkeys.tip.no"></button>
+      <p id="passkey-tip-msg" class="error" role="alert"></p>
+    </div>
     <ol id="messages"></ol>
     <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
@@ -267,6 +274,13 @@
       </form>
       <div id="connect-result" hidden>
         <div id="connect-status" class="status-box" role="status"></div>
+        <section id="connect-schedule" class="schedule" aria-labelledby="connect-schedule-title" hidden>
+          <h3 id="connect-schedule-title" data-i18n="schedule.title"></h3>
+          <pre id="connect-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+          <button id="connect-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+          <p class="help" data-i18n="schedule.often"></p>
+          <p class="help" data-i18n="schedule.try"></p>
+        </section>
         <div id="connect-howto">
           <div class="tabs" role="tablist" data-i18n-label="add.way">
             <button id="way-prompt-tab" type="button" role="tab" aria-selected="true" aria-controls="way-prompt" data-i18n="add.way.prompt"></button>
@@ -309,6 +323,13 @@
         <li data-i18n="mcp.header"></li>
         <li data-i18n="mcp.wake"></li>
       </ul>
+      <section class="schedule" aria-labelledby="mcp-schedule-title">
+        <h3 id="mcp-schedule-title" data-i18n="schedule.title"></h3>
+        <pre id="mcp-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+        <button id="mcp-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+        <p class="help" data-i18n="schedule.often"></p>
+        <p class="help" data-i18n="schedule.try"></p>
+      </section>
     </div>
 
     <div id="add-pair" hidden>
