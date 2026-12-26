@@ -248,6 +248,10 @@ async function take(lang, shape) {
     const up = await until(async () => (await api(token, `/rest/v1/connectors?workspace_id=eq.${ws}&select=last_poll_at`, undefined, "GET")).filter((c) => c.last_poll_at).length === wanted.length, 40000);
     if (!up) throw new Error("the connectors did not come up");
     await page.evaluate((id) => localStorage.setItem(`botdle.guide.${id}`, "off"), uid); // the first steps, put away as their ✕ does
+    // Then the page asks once whether to add a passkey. "Not now", as a person would press; the account keeps that answer.
+    await page.reload();
+    await $("#passkey-tip-no").click();
+    await must("the answer about a passkey, kept", async () => (await api(token, "/auth/v1/user", undefined, "GET")).user_metadata?.passkey_tip === "off");
 
     if (only !== "phone") {
       await openChannel(desk, ids.garden, channels.garden);

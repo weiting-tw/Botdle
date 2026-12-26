@@ -45,7 +45,7 @@ const BEZEL = 18;
 // (pixels of the footage); both can differ per language because the texts differ in length; two cuts stand under each other.
 const STILLS = [
   { name: "1-garden", scene: "garden", caption: "hook", scale: { zh: 0.76, en: 0.66 }, pad: 10, cuts: [
-    { at: { zh: ["working2", 0.5], en: ["reply1", 2] }, zh: [150, 676], en: [215, 775] }, { at: ["reply2", 2], zh: [425, 930], en: [215, 912] }] },
+    { at: { zh: ["working2", 0.5], en: ["reply1", 2] }, zh: [196, 714], en: [215, 775] }, { at: ["reply2", 2], zh: [425, 930], en: [215, 912] }] },
   { name: "2-phone", scene: "phone", caption: "phone", scale: { zh: 0.86, en: 0.82 }, cuts: [{ at: ["reply", 2], zh: [0, 1333], en: [0, 1333] }] },
   { name: "3-silent", scene: "silent", caption: "reason", scale: { zh: 1, en: 1 }, pad: 16, cuts: [{ at: ["detail", 2], zh: [372, 1236], en: [372, 1236] }] },
 ];
