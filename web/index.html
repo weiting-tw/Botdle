@@ -549,7 +549,7 @@
     <p id="delete-what" data-i18n="option.delete.what"></p>
     <p data-i18n="option.delete.more"></p>
     <p class="help" data-i18n="option.delete.audit"></p>
-    <label class="field"><span id="delete-label"></span><input id="delete-name" maxlength="81" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+    <div class="field"><label id="delete-label" for="delete-name" data-i18n="option.delete.type"></label><div id="delete-copy"><b id="delete-channel" translate="no"></b></div><input id="delete-name" aria-labelledby="delete-label delete-channel" maxlength="81" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
     <p id="delete-msg" class="error" role="alert"></p>
     <div class="row"><button id="delete-no" type="button" data-i18n="cancel"></button><button id="delete-yes" class="primary danger" disabled></button></div>
     <button id="delete-instead" type="button" class="link-btn" data-i18n="option.delete.instead"></button>

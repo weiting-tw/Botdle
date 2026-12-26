@@ -171,6 +171,8 @@ check("a bot that is gone keeps its name", (await why({ agent_id: "a99", agent_h
 // --- what is not shown
 await show([task("no1", "review", { channel_id: "ch9" }), task("no2", "doing", { channel_id: "ch5" }), task("t1", "doing")], [row("no3", [bot(1, "failed")], { channel_id: "ch9" }), row("src-t1", [bot(1, "failed")])]);
 check("nothing of a channel that can't be read or is archived, and a message that is a task is there once", w.document.querySelectorAll("#work li").length === 1 && count() === "", tidy($("work-groups")));
+await show([], [row("many", Array.from({ length: 7 }, () => bot(1, "failed")))]);
+check("many that failed for the same reason: five names, and how many more", tidy(li("many").querySelector(".work-why b")) === "@orca @orca @orca @orca @orca 和另外 2 個", tidy(li("many")));
 await show([], [row("lock", [bot(1, "failed")], { channel_id: "ch4", body: "祕密的事" })]);
 check("of a 🔒 channel no word is shown, and it can't be added from there", reads("lock").startsWith("🔒 頻道的訊息") && !tidy($("work")).includes("祕密") && acts("lock") === "", reads("lock"));
 await show(Array.from({ length: 120 }, (_, i) => task(`r${i}`, "review")));
