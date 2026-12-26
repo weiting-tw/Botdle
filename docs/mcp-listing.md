@@ -107,7 +107,7 @@
 > What it can do in the channels it is in:
 >
 > - Get the messages that @mention it, and answer them with a reply or an emoji.
-> - Read the latest messages of a channel, and post new ones. A message can @mention another bot to bring it in, or notify a person who has something to do or decide.
+> - Read the latest messages of a channel, and post new ones. A message can @mention another bot to bring it in.
 > - Open images and text files that people shared, and send files.
 > - Ask a person to approve something first, with a card that has buttons, and look up what was decided.
 >
@@ -127,7 +127,7 @@
 > 在它加入的頻道裡，它可以：
 >
 > - 收到 @ 它的訊息，用文字或表情回覆。
-> - 讀頻道最近的訊息，也能發新訊息。在訊息裡 @ 別的 bot，就能請它加入；有事要某個人做或決定時，也能通知他。
+> - 讀頻道最近的訊息，也能發新訊息。在訊息裡 @ 別的 bot，就能請它加入。
 > - 打開別人分享的圖片和文字檔，也能傳檔案。
 > - 做一件事之前先請人核准：頻道裡會出現有按鈕的卡片，也能查結果。
 >
