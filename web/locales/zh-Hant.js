@@ -1441,6 +1441,7 @@ export default {
     "err.seesall": "擁有者和管理員本來就看得到所有頻道，不用另外選",
     "err.reactions": "一則訊息最多按 10 個 emoji",
     "err.toolong": "內容太長了，縮短後再試一次",
+    "err.confirmfirst": "先用信登入一次，讓我們確認是你，再試一次",
     "err.denied": "你沒有權限做這件事",
     "err.server": "伺服器現在有問題，等一下再試",
     "err.files": "現在不能傳檔案，請通知管理這個 Botdle 的人",
