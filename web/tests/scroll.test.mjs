@@ -116,7 +116,7 @@ await import(path.join(tmp, "app.mjs"));
 const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
 // Something was written in the database: tell the page, as Realtime would.
-const push = async (table) => { for (const [f, fn] of subs.at(-1).h) if (f.table === table) fn({ eventType: "INSERT", new: {}, old: {} }); await wait(); };
+const push = async (table) => { for (const [f, fn] of subs.at(-1).h) if (f.table === table) fn({ eventType: "INSERT", new: { channel_id: "ch1" }, old: {} }); await wait(); };
 const arrives = (n = 1) => { for (let i = 0; i < n; i++) T.messages.push(say()); return push("messages"); };
 const reacted = (message_id) => { // a trigger touches the message itself
   for (const emoji of ["👌", "👍", "👎", "❤️", "😂", "🎉", "👀", "🙏"]) T.message_reactions.push({ message_id, channel_id: "ch1", emoji, user_id: null, agent_id: A, created_at: new Date().toISOString() });

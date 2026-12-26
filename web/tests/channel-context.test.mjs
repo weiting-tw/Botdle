@@ -90,7 +90,7 @@ const card = d.querySelector("#messages .card");
 check("a task's card shows its goal and when it is done", card?.textContent.includes("上線<i>首頁</i>") && card.textContent.includes("正式站打得開") && card.textContent.includes("完成條件"), card?.textContent);
 check("as text, never as HTML", !card?.querySelector("i"));
 check("they are read through the function that decrypts them", selects.some(([t, s]) => t === "messages" && s.includes("task:task_spec")));
-check("brief and roster are not read before the settings are opened", !rpcs.length && !selects.some(([t]) => t === "channel_briefs"));
+check("brief and roster are not read before the settings are opened", !rpcs.some(([fn]) => fn !== "my_work") && !selects.some(([t]) => t === "channel_briefs"));
 
 // --- a member looks
 await open("member");

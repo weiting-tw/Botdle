@@ -179,6 +179,7 @@ b, strong { font-weight: 650; }
 .i-space { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 11l8-7 8 7v9H4zM10 20v-6h4v6%22/%3E%3C/svg%3E"); }
 .i-card { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 6h16v12H4zM4 10h16M8 14.5h3%22/%3E%3C/svg%3E"); }
 .i-log { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 6h.01M4 12h.01M4 18h.01M9 6h11M9 12h11M9 18h11%22/%3E%3C/svg%3E"); }
+.i-work { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M3.500 6.500 5 8l3-3.500M12 6.500h9M3.500 13 5 14.500 8 11M12 13h9M5 19h1M12 19h9%22/%3E%3C/svg%3E"); }
 .i-help { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM9.6 9.6a2.4 2.4 0 1 1 3.4 2.2c-.7.4-1 .8-1 1.6M12 16.5h.01%22/%3E%3C/svg%3E"); }
 
 /* ---- controls ---- */
@@ -345,6 +346,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar #ws-name { display: block; position: relative; min-width: 0; min-height: 44px; padding: 0 28px 0 10px; font-size: 17px; font-weight: 650; text-align: left; color: var(--on-sidebar); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 10px; }
 #ws-name::after { content: ""; position: absolute; right: 8px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; background: var(--on-sidebar-muted); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 #menu-close { color: var(--on-sidebar-muted); }
+/* The list of work, above both lists and always in sight. */
+#sidebar #work-open { flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 10px; padding: 0 12px; font-weight: 550; text-align: left; border-radius: 10px; }
+#work-open .i { width: 18px; height: 18px; margin-inline: -2px; color: var(--on-sidebar-muted); }
+#work-count { margin-left: auto; min-width: 24px; padding: 1px 8px; border-radius: 99px; background: var(--on-sidebar); color: var(--bg-sidebar); font-size: 13px; font-weight: 650; text-align: center; font-variant-numeric: tabular-nums; }
+#sidebar #work-open[aria-current], #sidebar #work-open[aria-current]:hover { background: var(--sidebar-active); color: var(--on-sidebar-active); font-weight: 650; }
+#work-open[aria-current] .i { color: var(--accent-text); } #work-open[aria-current] #work-count { background: var(--on-sidebar-active); color: var(--sidebar-active); }
+#sidebar #work-open[aria-current]:focus-visible { outline-color: var(--on-sidebar-active); }
 /* Channels and bots scroll each on their own. The grid shares the height between the two: a short list takes only
    its own, the other gets the rest. Both keep a row in sight (217px with their headings): on a screen too low for that the
    whole side bar scrolls, wherever the wheel or the finger is, and only the account stays at its foot. */
@@ -419,6 +427,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .menu-open #scrim { display: block; position: fixed; inset: 0; z-index: 5; background: var(--scrim); }
 
 /* ---- channel ---- */
+#under { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#talk { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#channel.working #talk { visibility: hidden; } /* not display: it keeps its size, and where it was scrolled to */
 #channel { position: relative; flex: 1 1 0; container: channel / inline-size; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--paper); }
 #channel-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 64px; padding: 6px 16px 6px 28px; border-bottom: 1px solid var(--line); }
 #menu { margin: 0 4px 0 -14px; }
@@ -455,6 +466,23 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #messages > li:first-child { margin-top: 0; }
 #messages > .wait { color: var(--muted); text-align: center; animation: wait .6s; }
 @keyframes wait { 0%, 99% { opacity: 0; } }
+#messages > li:focus { outline: 0; } /* the mark on it says where it is */
+/* The list of work. */
+#work { position: absolute; inset: 0; overflow: hidden auto; padding: 20px max(28px, calc((100% - 800px) / 2)) max(24px, env(safe-area-inset-bottom)); overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+#work:focus { outline: 0; }
+.work-group { margin-bottom: 28px; } .work-group h2 { margin-bottom: 4px; font-size: 15px; font-weight: 700; } .work-group .help { padding-top: 8px; }
+.work-group ul { list-style: none; margin: 0 -12px; padding: 0; } .work-group li + li { border-top: 1px solid var(--line); }
+.work-row { display: block; width: 100%; min-height: 60px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; font-weight: 400; line-height: 1.5; text-align: left; }
+.work-row:focus-visible { outline-offset: -2px; }
+.work-row * { pointer-events: none; } /* a press is on the button, which stays when what is in it is drawn anew */
+.work-what { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.work-how { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; font-size: 14px; color: var(--muted); }
+.work-says { min-width: 0; overflow-wrap: anywhere; } .work-says b { font-weight: 600; }
+.work-says .fail { color: var(--bad); } .work-says :is(.stuck, .warn) { color: var(--warn); }
+.work-where { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; } .work-where > * { flex: none; }
+.work-channel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#work-none { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); }
+#work-none > .i { width: 40px; height: 40px; } #work-none .wait { animation: wait .6s; } #work-none button { max-width: 100%; overflow-wrap: anywhere; }
 .day { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .notice-line { color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
@@ -1105,7 +1133,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: 0 1 44%; }
   #channels button { min-height: 48px; }
   #channel-head { min-height: 60px; padding: 4px 6px; } #menu { margin: 0; }
-  #messages { padding: 16px 16px 20px; }
+  #messages { padding: 16px 16px 20px; } #work { padding: 16px 16px max(20px, env(safe-area-inset-bottom)); }
   .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
   .msg:not(.me) > .text, .point[tabindex] { padding-inline: 12px; }
   /* Without a frame the face stands beside the name, and cards and files get the whole width. */
@@ -1170,7 +1198,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #e2e-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; min-height: 44px; padding: 4px 20px; font-size: 14px; color: var(--warn); background: var(--warn-soft); }
 #e2e-note[hidden] { display: none; } #e2e-note .link-btn { min-height: 44px; }
 #channel.locked #attach-btn, #channel.locked #paste-btn { display: none; }
-#channels .i-lock, #channel-title .i-lock, #channel-sheet-title .i-lock, #e2e-title .i-lock, .hit .i-lock { width: 1em; height: 1em; vertical-align: -.12em; }
+#channels .i-lock, #work .i-lock, #channel-title .i-lock, #channel-sheet-title .i-lock, #e2e-title .i-lock, .hit .i-lock { width: 1em; height: 1em; vertical-align: -.12em; }
 .closed { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); } .closed .i { width: 16px; height: 16px; flex: none; } .closed.warn { color: var(--warn); }
 .empty-lock .i { width: 40px; height: 40px; color: var(--muted); }
 .kind { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 0; min-height: 44px; } .kind > span { display: grid; gap: 2px; } .kind input { margin-top: 3px; }

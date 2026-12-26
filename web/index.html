@@ -101,6 +101,7 @@
       <button type="button" id="ws-name" class="i-next" aria-haspopup="dialog"></button>
       <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close" data-i18n-title="menu.close"><span class="i i-side"></span></button>
     </div>
+    <button id="work-open" type="button"><span class="i i-work" aria-hidden="true"></span><span data-i18n="work.title"></span> <span id="work-count" hidden></span></button>
     <nav id="side-scroll">
       <div class="side-list">
         <h2><button id="channels-fold" type="button" class="fold" aria-expanded="true" aria-controls="channels"><span data-i18n="side.channels"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
@@ -144,6 +145,8 @@
       <button id="update-now" type="button" class="small-btn" data-i18n="update.now"></button>
       <button id="update-later" type="button" class="small-btn" data-i18n="update.later"></button>
     </div>
+    <div id="under">
+    <div id="talk">
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <div id="e2e-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
@@ -170,6 +173,15 @@
       </div>
     </form>
     <div id="archived-note" role="status" hidden></div>
+    </div>
+    <!-- The list of work: over the conversation, which stays as it is under it (app.js) -->
+    <section id="work" aria-labelledby="channel-title" tabindex="-1" hidden>
+      <div id="work-you" class="work-group" hidden><h2 id="work-you-title" data-i18n="work.you"></h2><ul aria-labelledby="work-you-title"></ul><p class="help" hidden></p></div>
+      <div id="work-going" class="work-group" hidden><h2 id="work-going-title" data-i18n="work.going"></h2><ul aria-labelledby="work-going-title"></ul><p class="help" hidden></p></div>
+      <div id="work-done" class="work-group" hidden><h2 id="work-done-title" data-i18n="work.done"></h2><ul aria-labelledby="work-done-title"></ul><p class="help" hidden></p></div>
+      <div id="work-none" role="status" hidden></div>
+    </section>
+    </div>
     <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
   </section>
 

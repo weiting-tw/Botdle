@@ -1965,6 +1965,107 @@ await part("sign-out before a read that waits", { answers: (p, req) => req.url()
 });
 site.change = (path, body) => body;
 
+// ---- the list of work ----
+// What my_work() gives: every group, all kinds of rows, one for five bots, and names as long as they get.
+const FAR = "a-handle-that-is-as-long-as-it-can-be", WIDE = "a-channel-name-that-is-much-longer-than-its-place-in-the-list";
+function works(p) {
+  busy(p);
+  const { channels, agents, connectors } = p.tables;
+  channels.push({ ...channels[0], id: "c-wide", name: WIDE, paused_at: iso(500) }, { ...channels[0], id: "c-locked", name: "locked", e2e: true });
+  agents.push({ ...agents[1], id: "a9", handle: FAR, display_name: FAR }); connectors.push({ ...connectors[1], id: "k9", agent_id: "a9" });
+  p.tables.messages.push({ ...p.tables.messages[0], id: "trip1", channel_id: "c-trip", body: "@coder 排行程", sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0, created_at: iso(500) });
+  const bot = (i, state, x) => ({ agent_id: `a${i}`, connector_id: `k${i}`, state, reason: null, sealed: null, reaction: null, no_reply: false, at: iso(300), ...x });
+  const row = (message_id, grp, body, bots, x) => ({ kind: "message", grp, message_id, channel_id: CH, created_at: iso(720), at: iso(600), body, files: [], bots, ...x });
+  return p.rpc.my_work = [
+    row("m12", "you", "要訂票", [{ agent_id: "a2" }], { kind: "approval", created_at: iso(40) }),
+    row("w-late", "you", "@coder @scout 比較三家旅館的價錢，列成表", [bot(2, "timeout", { reason: "processing_timeout" }), bot(1, "replied")]),
+    row("w-long", "you", `@${FAR} ${"這一行寫得很長，放不下的地方要截掉，".repeat(8)}`, [bot(9, "failed", { reason: "human_only" })], { channel_id: "c-wide", at: iso(7300) }),
+    row("m13", "going", "@coder @ada 幫我看", [bot(2, "delivered"), bot(4, "replied", { no_reply: true, reaction: "👀" })], { created_at: iso(30) }),
+    row("w-five", "going", "@scout @coder @writer @ada @planner 各寫一段介紹", [bot(1, "replied"), bot(2, "processing"), bot(3, "dispatched"), bot(4, "delivered"), bot(5, "replied", { no_reply: true, reaction: "👀" })], { created_at: iso(8000) }),
+    row("w-locked", "going", null, [bot(2, "delivered")], { channel_id: "c-locked" }),
+    row("trip1", "done", "@coder 排行程", [bot(2, "replied")], { channel_id: "c-trip", created_at: iso(500), at: iso(300) }),
+    row("m1", "done", "", [bot(1, "replied")], { files: ["paper.pdf"], at: iso(900), created_at: iso(1000) }),
+  ];
+}
+// A step of a message, as the live connection tells it.
+const stepped = (p, row) => { for (const s of p.sockets) for (const { topic, ids } of s.joined) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.message_state_log], data: { type: "INSERT", schema: "public", table: "message_state_log", commit_timestamp: iso(), columns: [], record: row, errors: null } } }); };
+async function workList(b, size) {
+  const { page, $, p } = b, phone = size === "phone", say = (what, ok, detail) => check(`work, ${size}: ${what}`, ok, detail);
+  const rows = works(p), drawer = async () => { if (phone) { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); } };
+  const open = async () => { await drawer(); await $("#work-open").click(); await $("#work").waitFor(); };
+  const held = () => $("#messages").evaluate((n) => [n.scrollTop, n.clientHeight, n.scrollHeight]);
+  await enter(b); await $("#work-count").waitFor({ state: "attached" });
+  // Somewhere in the middle, with a word begun and a file.
+  await $("#body").fill("打到一半"); await $("#attach-input").setInputFiles(pick("photo.png")); await $("#attach-list > *").first().waitFor();
+  await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await page.waitForTimeout(150);
+  const before = await held();
+  await drawer();
+  const entry = await $("#work-open").evaluate((n) => { const r = n.getBoundingClientRect(), c = document.getElementById("work-count").getBoundingClientRect(); return { high: r.height, over: r.bottom <= document.getElementById("side-scroll").getBoundingClientRect().top + .5, inside: c.right <= r.right && c.left > r.left + r.width / 2 }; });
+  say("the way to it is above both lists, 44 high, with the number at its end", entry.high >= 43.5 && entry.over && entry.inside, entry);
+  const spoken = await $("#work-open").ariaSnapshot();
+  say("what is heard there: its name and how many wait", /button "工作 3 件等你處理"/.test(spoken), spoken);
+  if (phone) { await page.keyboard.press("Escape"); await until(() => $("body.menu-open").count().then((n) => !n)); }
+  await open();
+  if (phone) say("the side closes", await until(async () => !await $("body.menu-open").count()));
+  const look = () => page.evaluate(() => {
+    const box = document.getElementById("work"), r = box.getBoundingClientRect(), all = [...box.querySelectorAll(".work-row")];
+    const cut = all.flatMap((n) => [...n.querySelectorAll(".work-says, .pill, time, .work-how")].filter((x) => { const a = x.getBoundingClientRect(), o = n.getBoundingClientRect(); return a.width && (a.right > o.right + .5 || a.bottom > o.bottom + .5 || x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== "inline"); }).map((x) => x.textContent.slice(0, 40)));
+    return { wide: box.scrollWidth > box.clientWidth || document.documentElement.scrollWidth > innerWidth, cut, low: all.filter((n) => n.offsetHeight < 44).length, count: all.length, one: all.every((n) => n.querySelector(".work-what").getClientRects().length === 1 && n.querySelector(".work-what").offsetHeight < 30),
+      head: r.top >= document.getElementById("channel-head").getBoundingClientRect().bottom - .5, end: r.bottom <= innerHeight + .5, under: document.elementFromPoint(r.left + r.width / 2, r.bottom - 5)?.closest("#work") === box };
+  });
+  const fine = (l) => l.count === rows.length && !l.wide && !l.cut.length && !l.low && l.one && l.head && l.end && l.under;
+  let l = await look();
+  say("rows at least 44 high, first lines on one line, nothing cut off, no scrolling sideways, all of it over the conversation", fine(l), l);
+  const over = await overlaps(page, "#work", ".work-row"); say("no two rows lie over each other", !over.length, over);
+  if (phone) await fits(b, "the list of work", "#channel", ".work-row", "#menu", "#search-open");
+  for (const mode of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: mode });
+    for (const code of ["zh-Hant", "en"]) { await speak(page, code); await until(async () => await $("#channel-title").textContent() === TEXTS[code]["work.title"]); await $("#work").evaluate((n) => { n.scrollTop = 0; }); await shot(b, `work-${size}-${mode}-${code}`); if (mode === "light") { l = await look(); say(`the same in ${code}`, fine(l), l); } }
+    await speak(page, "zh-Hant");
+  }
+  await sweeper(b, size, ["light", "dark"])("the list of work", "#channel", [".work-what", ".work-says .fail", ".work-says .warn", ".work-group h2", ".pill.paused", "time"], null, ".work-row");
+  await drawer(); await page.evaluate(() => document.activeElement.blur()); // pressed with the mouse it shows no ring
+  await sweeper(b, size, ["light", "dark"])("the way to it, open", "#sidebar", ["#work-open[aria-current]"], null, "#work-open");
+  if (phone) await page.keyboard.press("Escape");
+  await page.emulateMedia({ colorScheme: "light" });
+  // ---- what is heard, and the keyboard ----
+  const tree = await $("#channel").ariaSnapshot();
+  say("what is heard: the name, the groups as headings, each row as one button with its state", /heading "工作" \[level=\d\]/.test(tree) && ["等你處理", "進行中", "剛做完"].every((x) => tree.includes(`heading "${x}" [level=2]`) && tree.includes(`list "${x}"`)) && /button "比較三家旅館的價錢，列成表 @coder 逾時：它收到了，但到時限還沒回 · 1 已回覆 .*general/.test(tree), tree);
+  say("nothing of the conversation under it is", !tree.includes("textbox") && !tree.includes("我看可以"), tree);
+  await $("#work").focus();
+  const walk = []; for (let i = 0; i < rows.length; i++) { await page.keyboard.press("Tab"); walk.push(await page.evaluate(() => { const n = document.activeElement, r = n.getBoundingClientRect(), s = getComputedStyle(n); return [n.closest("li")?.dataset.id ?? n.id, r.top >= document.getElementById("work").getBoundingClientRect().top - 1 && r.bottom <= innerHeight + 1, s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2]; })); }
+  say("Tab goes from row to row, each in sight and with a ring", walk.map(([id]) => id).join() === rows.map((r) => r.message_id).join() && walk.every(([, seen, ring]) => seen && ring), walk);
+  await page.keyboard.press("Tab");
+  say("and not into what is under it", !await page.evaluate(() => document.getElementById("talk").contains(document.activeElement)));
+  // ---- a change ----
+  await $("#work").evaluate((n) => { n.scrollTop = 0; });
+  await $('#work [data-id="m13"] button').focus();
+  Object.assign(rows.find((r) => r.message_id === "m13"), { grp: "done", at: iso(1), bots: rows.find((r) => r.message_id === "m13").bots.map((x) => ({ ...x, state: "replied", no_reply: false, at: iso(1) })) });
+  stepped(p, { id: 990, workspace_id: WS, channel_id: "c-trip", message_id: "x", state: "replied", detail: {}, at: iso() });
+  say("a bot answers: the row goes to the last group by itself, and the keyboard with it", await until(() => $('#work-done [data-id="m13"]').count()) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "m13");
+  // ---- back ----
+  const back = async () => { await drawer(); await $("#channels .c-row, #channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden()); };
+  await back();
+  say("back in the channel: where it was scrolled to, the word and the file are as they were", (await held()).join() === before.join() && await $("#body").inputValue() === "打到一半" && await $("#attach-list > *").count() > 0, [before, await held()]);
+  // ---- to a message ----
+  const at = (id) => page.evaluate((id) => { const n = document.querySelector(`#messages [data-id="${id}"]`), r = n?.getBoundingClientRect(), v = document.getElementById("messages").getBoundingClientRect(); return { found: !!n?.classList.contains("found"), seen: !!r && r.top < v.bottom - 20 && r.bottom > v.top + 20 && (r.height > v.height || (r.top >= v.top - 1 && r.bottom <= v.bottom + 1)), on: document.activeElement === n, typing: document.activeElement?.id === "body" }; }, id);
+  for (const [id, where] of [["m13", "general"], ["trip1", "trip"], ["m1", "general"]]) {
+    await open(); const target = $(`#work [data-id="${id}"] button`); if (phone) await target.tap(); else await target.click();
+    await until(async () => (await at(id)).found); await page.waitForTimeout(100);
+    const got = await at(id);
+    say(`a row of #${where} leads to its message: in sight, marked, and the keyboard there and not in the box`, got.found && got.seen && got.on && !got.typing && (await $("#channel-title").textContent()).includes(where), got);
+  }
+  await shot(b, `work-${size}-found`);
+  // ---- nothing ----
+  p.rpc.my_work = []; stepped(p, { id: 991, workspace_id: WS, channel_id: "c-trip", message_id: "x", state: "replied", detail: {}, at: iso() });
+  await open(); await $("#work-none button").waitFor();
+  const none = await page.evaluate(() => { const n = document.getElementById("work-none"), r = n.getBoundingClientRect(), w = document.getElementById("work"); return { inside: r.left >= 0 && r.right <= innerWidth, wide: w.scrollWidth > w.clientWidth, down: w.scrollHeight > w.clientHeight, high: n.querySelector("button").offsetHeight, count: document.getElementById("work-count").hidden }; });
+  say("nothing at all: a sentence and a button, no number, nothing to scroll", none.inside && !none.wide && !none.down && none.high >= (phone ? 43.5 : 24) && none.count, none);
+  for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); for (const code of ["zh-Hant", "en"]) { await speak(page, code); await shot(b, `work-${size}-none-${mode}-${code}`); } }
+  await sweeper(b, size, ["light", "dark"])("the list of work, empty", "#work", ["#work-none p", "#work-none button"], null, "#work-none button");
+}
+await Promise.all([part("work, desktop", LOOK, (b) => workList(b, "desktop")), part("work, phone", { ...PHONE, ...LOOK }, (b) => workList(b, "phone"))]);
+
 // The side bar: two small +, and the channels and the bots each scrolling by themselves under headings that stay.
 const HEADS = ["channels-fold", "new-open", "bots-fold", "add-open"];
 // What is where in the side bar; null for what is not there.

@@ -131,7 +131,7 @@ c2.self_status = "idle"; push("connectors", "UPDATE", structuredClone(c2));
 // --- changes that come together, and changes during a read
 const kim = { id: "a3", handle: "kim", display_name: "Kim", workspace_id: WS };
 T.agents.push(kim);
-push("agents", "INSERT", kim); push("messages", "INSERT", {}); push("message_state_log", "INSERT", {});
+push("agents", "INSERT", kim); push("messages", "INSERT", {}); push("message_state_log", "INSERT", { channel_id: "ch1" });
 await wait();
 check("a new bot is not lost when a message comes right after it", !!bot("kim"), d.getElementById("bots").textContent);
 slow = 100;

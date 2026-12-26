@@ -87,7 +87,7 @@ localStorage.setItem("botdle.lang", "zh-Hant");
 fs.writeFileSync(path.join(tmp, "app.mjs"), src);
 await import(path.join(tmp, "app.mjs"));
 
-const push = async (table = "messages") => { for (const [f, fn] of sub.h) if (f.table === table) fn({ eventType: "INSERT", new: {}, old: {} }); await wait(); };
+const push = async (table = "messages") => { for (const [f, fn] of sub.h) if (f.table === table) fn({ eventType: "INSERT", new: table === "messages" ? {} : { channel_id: "ch1" }, old: {} }); await wait(); };
 const say = async (...m) => { moves = []; sounds = 0; T.messages.push(...m); await push(); };
 const li = (id) => [...ol.children].find((x) => x.dataset.id === id);
 const inRow = (id) => moves.filter((m) => m.node !== li(id) && li(id)?.contains(m.node));

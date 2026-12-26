@@ -282,6 +282,17 @@ export default {
 
     // ---- side menu ----
     "side.label": "頻道和 bot",
+    "work.title": "工作",
+    "work.you": "等你處理",
+    "work.going": "進行中",
+    "work.done": "剛做完",
+    "work.count": "{n} 件等你處理",
+    "work.count.many": "超過 99 件等你處理",
+    "work.locked": "🔒 頻道的訊息",
+    "work.since": "已經 {took}",
+    "work.more": "只列最新 {n} 則",
+    "work.none": "你用 @ 交代 bot 的事會列在這裡",
+    "work.back": "回到 {channel}",
     "side.channels": "頻道",
     "side.bots": "Bot",
     "side.trouble": "{n} 個有狀況",
@@ -470,6 +481,7 @@ export default {
     // What people may type to find each of these, besides its name.
     "search.words.new": " 新增 建立頻道 開 群組 聊天室",
     "search.words.add": " 建立 加入 連接 接上 機器人",
+    "search.words.work": " 清單 待辦 任務 等我 進度 沒回 交代",
     "search.words.settings": " 設定 成員 輪數",
     "search.words.archived": " 封存 收起來 還原 復原 舊頻道",
     "search.words.lang": " 切換語言 中文 英文 翻譯",
@@ -943,6 +955,7 @@ export default {
     "secs": "{n} 秒",
     "mins": "{n} 分鐘",
     "hours": "{n} 小時",
+    "days": "{n} 天",
     "every.secs": "{n} 秒",
     "every.mins": "{n} 分鐘",
     "every.hours": "{n} 小時",

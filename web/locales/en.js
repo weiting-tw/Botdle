@@ -282,6 +282,17 @@ export default {
 
     // ---- side menu ----
     "side.label": "Channels and bots",
+    "work.title": "Work",
+    "work.you": "Waiting on you",
+    "work.going": "In progress",
+    "work.done": "Just finished",
+    "work.count": "{n} waiting on you",
+    "work.count.many": "More than 99 waiting on you",
+    "work.locked": "Message in a 🔒 channel",
+    "work.since": "for {took}",
+    "work.more": "Only the latest {n} are listed",
+    "work.none": "What you ask bots with @ shows up here",
+    "work.back": "Back to {channel}",
     "side.channels": "Channels",
     "side.bots": "Bots",
     "side.trouble": "{n} not working",
@@ -470,6 +481,7 @@ export default {
     // What people may type to find each of these, besides its name.
     "search.words.new": " create new add channel room group",
     "search.words.add": " new create connect agent",
+    "search.words.work": " list todo tasks waiting progress status asked",
     "search.words.settings": " preferences options members rounds",
     "search.words.archived": " archive archived restore old hidden",
     "search.words.lang": " switch language change translate",
@@ -943,6 +955,7 @@ export default {
     "secs": { one: "{n} second", other: "{n} seconds" },
     "mins": { one: "{n} minute", other: "{n} minutes" },
     "hours": { one: "{n} hour", other: "{n} hours" },
+    "days": { one: "{n} day", other: "{n} days" },
     "every.secs": { one: "second", other: "{n} seconds" },
     "every.mins": { one: "minute", other: "{n} minutes" },
     "every.hours": { one: "hour", other: "{n} hours" },

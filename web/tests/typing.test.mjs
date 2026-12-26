@@ -62,7 +62,7 @@ const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info ?? ol.textContent.slice(-160)}`)); };
 const row = () => d.querySelector("#messages .typing"), who = () => row()?.querySelector(".typing-who").textContent;
 let n = 0;
-const push = async (table) => { for (const [f, fn] of sub.h) if (f.table === table) fn({ eventType: "INSERT", new: {}, old: {} }); await wait(); };
+const push = async (table) => { for (const [f, fn] of sub.h) if (f.table === table) fn({ eventType: "INSERT", new: { channel_id: "ch1" }, old: {} }); await wait(); };
 const ask = async (body) => { const id = `m${++n}`; T.messages.push({ id, channel_id: "ch1", sender_kind: "human", sender_user_id: ME, type: "text", body, hop: 0, created_at: iso() }); await push("messages"); return id; };
 const answer = async (agent, body, reply_to_id) => { T.messages.push({ id: `m${++n}`, channel_id: "ch1", sender_kind: "agent", sender_agent_id: agent, type: "text", body, reply_to_id, hop: 1, created_at: iso() }); };
 const goes = async (message_id, bot, state, x = {}) => { T.message_state_log.push({ id: T.message_state_log.length + 1, message_id, channel_id: "ch1", connector_id: `k${bot}`, state, detail: { agent_id: `a${bot}` }, at: iso(), ...x }); await push("message_state_log"); };

@@ -366,9 +366,9 @@ check("a bot that is elsewhere: that it is, and apart from it what pressing does
 const hint = () => [...$("search-keys").children].filter((x) => !x.hidden).map((x) => x.textContent).join(" ");
 check("the keys are shown when there is something to choose", hint() === "↑ ↓ 移動　Enter 選擇 Esc 關閉", hint());
 check("nothing is marked before typing", !$("search-list").querySelector("mark"));
-check("no signing out or language among the common functions", texts("f").length === 3 && !/登出|語言/.test(texts("f").join()), texts("f").join());
+check("no signing out or language among the common functions", texts("f").length === 4 && !/登出|語言/.test(texts("f").join()), texts("f").join());
 $("new-open").hidden = true; await find("");
-check("a function whose button this person does not have is not offered", texts("f").length === 2 && !texts("f").join().includes("新增頻道"), texts("f").join()); $("new-open").hidden = false;
+check("a function whose button this person does not have is not offered", texts("f").length === 3 && !texts("f").join().includes("新增頻道"), texts("f").join()); $("new-open").hidden = false;
 type("search-text", "登出");
 check("found at once, without waiting for messages", texts("f").join() === "登出這台裝置" && titles() === "功能,訊息", titles());
 for (const [q, want] of [["sign out", "登出這台裝置"], ["logout", "登出這台裝置"], ["語言", "切換語言：English"], ["language", "切換語言：English"], ["設定", "頻道設定 #general"], ["settings", "頻道設定 #general"], ["新增 bot", "新增 bot"], ["create channel", "新增頻道"], ["建立頻道", "新增頻道"]]) {

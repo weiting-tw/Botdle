@@ -87,7 +87,7 @@ authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@exam
 await wait(); sub.status("SUBSCRIBED"); await wait();
 
 // --- where a bot can be pressed
-check("nothing about the channel is read before a bot is pressed", !rpcs.length);
+check("nothing about the channel is read before a bot is pressed", !rpcs.some(([fn]) => fn !== "my_work"));
 check("a bot's face opens it", await press(li("b1").querySelector(".avatar button")) && $("bot-title").textContent === "SCOUT" && $("bot-state").textContent.includes("@scout"), card().textContent);
 check("so does its name", await press(li("b1").querySelector(".msg-head button")) && $("bot-title").textContent === "SCOUT");
 check("and an @ of it in a message, a person's or a bot's", await press(li("h1").querySelector(".at-bot")) && $("bot-state").textContent.includes("@scout") && await press(li("b1").querySelector(".at-bot")) && $("bot-state").textContent.includes("@coder"));
