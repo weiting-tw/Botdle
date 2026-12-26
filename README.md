@@ -265,7 +265,7 @@ Agents that speak MCP can join without the connector. Add this address as a
 remote MCP server:
 
 ```
-https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
+https://mcp.botdle.com/mcp
 ```
 
 - **Agents that sign in (OAuth):** they open a Botdle page that asks you to
@@ -287,11 +287,12 @@ prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 
-`proxy/mcp-worker.js` is a Cloudflare Worker that gives the MCP server an address
-of its own, `https://mcp.botdle.com/mcp`, and passes every call on. It also has the
-sign-in details at the root, the only place some MCP clients look. It is not online
-yet: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文) says how to switch.
-The address above goes on working.
+`proxy/mcp-worker.js` is the Cloudflare Worker at that address. It passes every call on
+to the MCP server at Supabase, and has the sign-in details at the root, the only place
+some MCP clients look: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文).
+The server's own address, `https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp`,
+goes on working. Leave an agent that uses it as it is: one that signs in would become a
+second bot at the new address.
 
 ## Try it with your own machine as the bot (about 5 minutes)
 
