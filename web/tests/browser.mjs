@@ -959,6 +959,7 @@ await part("looks", {}, async (b) => {
 // How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
+const TINY = { ...PHONE, viewport: { width: 360, height: 640 } }, WIDE = { viewport: { width: 1280, height: 800 } };
 
 // Programs are refused as they are picked: only those, and nothing that was typed or picked with them is lost.
 for (const [what, options, no] of [["wide", {}, (n) => `不能傳執行檔（${n}）`], ["phone", PHONE, (n) => `不能傳執行檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
@@ -1688,13 +1689,13 @@ part("touch, bots and channels", PHONE, async (b) => {
   p.tables.channels.push({ ...p.tables.channels[0], id: "c-long", name: "a-channel-with-quite-a-long-name-that-has-to-be-cut" }); await page.reload(); await $("#paused-resume").waitFor(); await menu();
   check("phone: next to a long name that word is whole", await $("#channels .pill.paused").evaluateAll((all) => all.length === 2 && all.every((n) => n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().right <= n.closest("li").querySelector(".channel-more").getBoundingClientRect().left)));
 }),
-// A bot on MCP has just connected: what to paste to it, so that it looks on a schedule.
-...[["phone", PHONE], ["phone, in English", { ...PHONE, locale: "en-US" }], ["wide", {}]].map(([size, options]) => part(`a bot on MCP, ${size}`, options, async (b) => {
+// A bot on MCP has just connected (at 360 x 740, 360 x 640 and 1280 x 800): what to paste to it, so that it looks on a schedule.
+...[["phone", PHONE], ["phone, in English", { ...PHONE, locale: "en-US" }], ["small phone", TINY], ["small phone, in English", { ...TINY, locale: "en-US" }], ["wide", WIDE], ["wide, in English", { ...WIDE, locale: "en-US" }]].map(([size, options]) => part(`a bot on MCP, ${size}`, options, async (b) => {
   const { page, $, p } = b, handle = "a-bot-with-the-longest-handle-there-may-"; // 40 characters: no handle is longer
   const inside = (id) => page.evaluate((id) => { const box = document.querySelector("#add-sheet .sheet-body"), n = document.getElementById(id), a = n?.getBoundingClientRect(), o = box.getBoundingClientRect(); return !!a?.width && a.left >= o.left && a.right <= o.right && n.scrollWidth <= n.clientWidth && box.scrollWidth <= box.clientWidth && document.documentElement.scrollWidth <= innerWidth; }, id);
   p.hub["/owner/connect"] = () => ({ agent: { handle, display_name: "Mia" }, connect_code: "bdd_sample", expires_at: iso(-1800) });
   p.rpc.channel_roster = [{ agent_id: "mia", connection: { kind: "mcp" } }];
-  await enter(b); if (size !== "wide") await $("#menu").click();
+  await enter(b); if (options.hasTouch) await $("#menu").click();
   await $("#add-open").click(); await $("#pick-mcp").click();
   check(`a bot on MCP, ${size}: the sentence fits before it is connected`, await inside("mcp-schedule-text") && await inside("mcp-schedule-copy"));
   await $("#add-back").click(); await $("#pick-code").click(); await $("#connect-name").fill("Mia"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
@@ -1704,6 +1705,15 @@ part("touch, bots and channels", PHONE, async (b) => {
   await $("#connect-schedule-copy").waitFor();
   check(`a bot on MCP, ${size}: the sentence fits once it is`, await inside("connect-schedule-text") && await inside("connect-schedule-copy") && await inside("connect-status"));
   if (size === "phone") await fits(b, "a bot that connected with MCP", "#add-sheet", "#connect-schedule-text", "#connect-schedule-copy", "#connect-status .wide", "#connect-done");
+  // What is on top at the middle and just inside each edge of it: itself, not cut off by the sheet or the window, and under nothing.
+  const seen = (id) => page.evaluate((id) => { const n = document.getElementById(id), a = n.getBoundingClientRect(), x = a.left + a.width / 2; return a.height > 0 && [a.top + 2, a.top + a.height / 2, a.bottom - 2].every((y) => n.contains(document.elementFromPoint(x, y))); }, id);
+  const scrolled = (to) => $("#add-sheet .sheet-body").evaluate((n, to) => { n.scrollTop = to; return n.scrollTop; }, to);
+  await scrolled(0);
+  check(`a bot on MCP, ${size}: “done” is in view without scrolling`, await seen("connect-done"), await $("#connect-done").boundingBox());
+  await scrolled(1e6);
+  check(`a bot on MCP, ${size}: at the end it covers none of the text above it`, await seen("connect-done") && await page.evaluate(() => document.querySelector("#connect-schedule .help:last-child").getBoundingClientRect().bottom <= document.getElementById("connect-done").getBoundingClientRect().top));
+  await scrolled(0); await $("#connect-status .wide").focus(); await page.keyboard.press("Tab"); if (await page.evaluate(() => document.activeElement.id) !== "connect-schedule-copy") await page.keyboard.press("Tab"); // the text above it can scroll, and then takes the focus too
+  check(`a bot on MCP, ${size}: with the keyboard, the copy button is not under it`, await page.evaluate(() => document.activeElement.id) === "connect-schedule-copy" && await seen("connect-schedule-copy"), [await page.evaluate(() => document.activeElement.id), await $("#connect-schedule-copy").boundingBox(), await $("#connect-done").boundingBox()]);
   await $("#connect-schedule-copy").click();
   check(`a bot on MCP, ${size}: the button says that it copied`, await until(() => $("#connect-schedule-copy.done").count()));
 })),

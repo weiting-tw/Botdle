@@ -852,6 +852,9 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 /* What to paste to a bot on MCP, so that it looks on a schedule. .wait: its room, while that is not known. */
 .schedule { display: grid; gap: 10px; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); } .schedule[hidden] { display: none; } .schedule.wait { visibility: hidden; }
 .schedule :is(h3, p) { margin: 0; } .schedule h3 { font-size: 15px; line-height: 1.4; } .schedule .copy:not(.done) { border-color: var(--edge); }
+/* With this, "done" stays at the bottom, with a line over it: there is more to scroll to. */
+#connect-schedule:not([hidden]) ~ .row { position: sticky; z-index: 1; bottom: 0; padding: 12px 0 0; border-top: 1px solid var(--line); background: var(--paper); box-shadow: 0 24px 0 var(--paper); }
+.sheet-body:has(#connect-schedule:not([hidden])) { scroll-padding-bottom: 84px; } /* the keyboard brings nothing to under it */
 .schedule .help + .help { margin-top: -4px; } .status-box.ok:has(+ .schedule:not([hidden])) .face { --s: 72px; margin-bottom: 10px; }
 .fix { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); font-size: 14px; }
 .fix.update > *, .self > * { margin: 0; min-width: 0; }
