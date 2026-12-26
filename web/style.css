@@ -1109,6 +1109,12 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 .e2e-code-box { font-family: ui-monospace, Menlo, Consolas, monospace; } .e2e-code-box.caps { text-transform: uppercase; } .e2e-code-box::placeholder { text-transform: none; }
 .e2e-number { display: grid; grid-template-columns: repeat(3, max-content); gap: 6px 18px; font-size: clamp(17px, 5vw, 21px); letter-spacing: 1px; background: none; padding: 0; }
 .e2e-more { display: flex; flex-wrap: wrap; gap: 8px; }
+#e2e-title:focus { outline: none; }
+.e2e-fold { border: 1px solid var(--line); border-radius: var(--r); } .e2e-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 10px 16px; border-radius: var(--r); list-style: none; } .e2e-fold > summary::-webkit-details-marker { display: none; }
+.e2e-fold > summary b { font-size: 15px; font-weight: 550; } .e2e-fold > summary small { display: block; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.e2e-fold > summary::after { --i: var(--next); content: ""; width: 18px; height: 18px; flex: none; background: var(--muted); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); } .e2e-fold[open] > summary::after { transform: rotate(-90deg); }
+.e2e-folded { display: grid; gap: 10px; padding: 4px 16px 16px; }
+.e2e-last { padding-top: 8px; border-top: 1px solid var(--line); } .e2e-last .link-btn { min-height: 44px; padding: 0; font-size: 14px; font-weight: 400; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 #e2e-body .warn-box { padding: 12px 16px; border-radius: 14px; background: var(--warn-soft); font-size: 14px; line-height: 1.6; }
 #left-keys { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 8px; justify-items: start; } #left-keys p { margin: 0; }
 
