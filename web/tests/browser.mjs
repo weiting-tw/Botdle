@@ -2750,7 +2750,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
 }
 
 // 🔒 with a passkey, from the first time to a device that can't open them with it. The browser's own window is played:
-// what a passkey gives depends on the device and on which one it is. For real: ONLY=passkeys in flows.mjs.
+// what a passkey gives depends on the device and on which one it is. For real: ONLY=locked in flows.mjs.
 const devicePasskeys = ([device, id]) => {
   window.device = { device, id, says: null, gave: [] };
   const four = new Uint8Array(4).buffer, base64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
