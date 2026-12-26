@@ -1032,6 +1032,8 @@ for (const [name, options, to, words, frame, end] of [
       requestAnimationFrame(look); };
     requestAnimationFrame(look);
   });
+  // What is there now is noted when the next picture is drawn: nothing goes on, or is read, before that.
+  const noted = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok())));
   try {
     await page.goto(to, { waitUntil: "commit" });
     const at = await until(() => page.evaluate(() => {
@@ -1042,12 +1044,14 @@ for (const [name, options, to, words, frame, end] of [
     say(frame ? "in the outline of the main page" : "without the outline of the main page", !!at && at.head === frame && at.side === (frame && !options.hasTouch) && at.high, at);
     if (to === LINK) say("who it is and their workspace are asked for before app.js is there", await until(() => early() === "1,1,1,1", 3000), early());
     await shot(b, `loading-${name.replace(/\W+/g, "-")}`);
+    await noted();
   } finally {
     const waiting = held; held = null;
     for (const [req, res] of waiting) server.emit("request", req, res);
     site.answer = usual;
   }
   if (end === "app") await $("#messages .msg").first().waitFor(); else await $("#login").waitFor();
+  await noted();
   const seen = await page.evaluate(() => globalThis.__seen);
   say(`then the ${end === "app" ? "main" : "sign-in"} page, with nothing empty and no other page on the way`, seen.filter((x) => x !== "nothing" || seen.indexOf(x) > 0).join() === `loading,${end}`, seen);
   if (options.locale) say("no Chinese in any frame on the way", !await page.evaluate(() => globalThis.__chinese), await page.evaluate(() => globalThis.__chinese));
