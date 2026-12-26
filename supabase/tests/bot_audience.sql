@@ -86,6 +86,8 @@ $$;
 -- Nothing is held any more.
 create function pg_temp.clear(p_ws uuid) returns void language sql as $$
   update public.delivery_events set state = 'replied' where workspace_id = p_ws and state not in ('replied', 'failed');
+  -- A task that went on to another bot counts for a day, or until the first one answers.
+  update public.task_assignments set closed_at = closed_at - interval '1 day' where workspace_id = p_ws and state = 'reassigned';
 $$;
 create function pg_temp.state(p_msg uuid, p_k text) returns text language sql as $$
   select state::text from public.delivery_events where message_id = p_msg and agent_id = pg_temp.id(p_k);
