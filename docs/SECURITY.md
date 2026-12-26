@@ -87,6 +87,7 @@
 | B16 | 網頁加 passkey 前先問資料庫要不要確認，答案和 B15 的規則相同。只有登入中的本人問得到自己的，AI 助理和已經登出的裝置問不到。確認用的登入只放在記憶體，加好就結束 | `must_confirm`（`M/20261226220000_must_confirm.sql`）、`confirmMe`（`web/passkeys.js`） | `T/must_confirm.sql`；`W/passkeys.test.mjs`「its sign-in is kept nowhere」「and has ended, that one alone」 |
 | B17 | passkey 只給已經有帳號的人，不能用來註冊，也不會打開 🔒 鑰匙。刪除帳號時一起刪掉 | `web/passkeys.js`；Supabase Auth 的 `auth.webauthn_credentials` 跟著帳號刪除 | `T/http_account_deletion.py`「and with the account its passkey」 |
 | B18 | 用密碼登入只開放給清單上的帳號，其他人用信或 passkey。更新登入時也會檢查。被擋時的訊息是 `Invalid login credentials`。檢查本身出錯時照常發登入憑證，不會把人鎖在外面。hook 打開後才生效 | `public.password_sign_in`、`private.password_sign_in_allowed`（`M/20261227010000_password_sign_in.sql`） | `T/password_sign_in.sql`；`T/http_password_sign_in.py` |
+| B19 | AI 助理用 OAuth 登入後，bot 只會進本人在授權頁選的工作區，而且第一次連線時本人還要是那裡的擁有者或管理員。選擇先寫下來才會允許；選的那個不能用了又還有好幾個時，拒絕，不自動放進別的。選擇只有本人看得到，助理自己不能改 | `hub_mcp_choose_workspace`、`mcp_workspace_for`（`M/20261227061000_mcp_workspace_choice.sql`）；`decide`（`web/oauth/consent/consent.js`） | `T/mcp_workspace_choice.sql`「not where they are a member, a stranger, or that is none」「with several others it is refused, not put into the oldest」；`T/http_mcp_workspace_choice.py`「its bot is in the workspace that was chosen, and not in the oldest」「the assistant itself can't use /owner/mcp/」；`W/browser.mjs`「when it can't be written down nothing is allowed」 |
 
 ### 人的決定、bot 的上限
 

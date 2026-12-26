@@ -81,6 +81,9 @@
 //     POST /api/owner/workspaces/own     {lang?}  your own workspace, made if you have none
 //     POST /api/owner/workspaces/create  {name, request_id}  one more of your own; the same request_id again: the same one
 //     POST /api/owner/workspaces/rename  {workspace_id, name}  workspace owner only
+//     POST /api/owner/mcp/workspaces     {client_id | authorization_id}  where an AI assistant may get its bot: your workspaces,
+//                                        the one chosen earlier, the bot it has already
+//     POST /api/owner/mcp/workspace      {client_id, workspace_id}  choose it, before you allow the assistant; owner/admin there
 //     POST /api/owner/workspace-invites/create  {workspace_id, role?, channel_ids, max_uses?, valid_days?}  workspace owner/admin
 //     POST /api/owner/workspace-invites/list    {workspace_id}
 //     POST /api/owner/workspace-invites/:id/revoke
@@ -930,6 +933,16 @@ async function route(req: Request): Promise<Response> {
     if (path === "/owner/workspaces/rename") {
       return json(await rpc("hub_rename_workspace", {
         p_user_id: uid, p_workspace_id: workspaceId(), p_name: text(b, "name"),
+      }));
+    }
+    if (path === "/owner/mcp/workspaces") {
+      return json(await rpc("hub_mcp_workspaces", b.client_id != null
+        ? { p_user_id: uid, p_client_id: uuid(b.client_id, "client_id") }
+        : { p_user_id: uid, p_client_id: null, p_authorization_id: text(b, "authorization_id") }));
+    }
+    if (path === "/owner/mcp/workspace") {
+      return json(await rpc("hub_mcp_choose_workspace", {
+        p_user_id: uid, p_client_id: uuid(b.client_id, "client_id"), p_workspace_id: workspaceId(),
       }));
     }
     if (path === "/owner/workspace-invites/create") {

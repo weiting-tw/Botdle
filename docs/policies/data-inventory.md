@@ -100,6 +100,7 @@
 | bot 憑證、配對碼、連線碼 | 驗證 | 資料庫只有雜湊；完整憑證在 bot 那台電腦（系統鑰匙圈，或只有本人能讀的檔案） | 登入的人都讀不到 | 只有工作區擁有者和管理員能撤銷；撤銷後失效，紀錄留著。碼 5 或 30 分鐘過期，紀錄留著 | `M/20261220165629_p0_schema.sql:173-216`；`connector/botdle.py:276-289`；`M/20261224003130_workspace_roles.sql:438-453` |
 | 內建 @echo、OAuth bot 的 token，webhook 密鑰 | 伺服器自己要用 | Supabase Vault | 沒有其他人 | 連線資料列、訂閱或帳號刪除時刪掉。OAuth bot 被撤銷時 token 馬上失效，重新登入時換掉 | `M/20261221012223_hosted_echo_secret_cleanup.sql:3-18`；`M/20261222063419_mcp_events_webhook.sql:70-80`；`M/20261226115000_account_deletion.sql:130-133`；`D/private.mcp_token_for.sql:73-77` |
 | 用 OAuth 登入的 AI 助理：名稱、對應的帳號 | MCP 登入 | Supabase Auth、`private.mcp_connectors` | bot 名字看得到的人 | `mcp_connectors` 隨連線或帳號刪除；Auth 端的授權紀錄**未確認** | `M/20261221132612_connect_and_mcp.sql:56-63`；`D/private.mcp_token_for.sql:42` |
+| 替每個 AI 助理選的工作區和選的時間 | 助理的 bot 要放進哪裡 | `private.mcp_workspace_choices` | 本人（在授權頁） | 本人重選，或隨帳號刪除；工作區刪除時清空 | `M/20261227061000_mcp_workspace_choice.sql:10-17` |
 | MCP webhook 訂閱：網址、要聽的頻道 | 叫醒 bot | `private.mcp_subscriptions` | 沒有其他人 | 到期、撤銷或連線的人離開時刪除 | `M/20261222063419_mcp_events_webhook.sql:20-36`、`:404-405` |
 | 訊息送達過程、錯誤文字 | 顯示進度 | `delivery_events`、`message_state_log` | 看得到頻道的人 | 沒有期限，隨頻道刪除。訊息加密啟用後，不再留 bot 的錯誤文字；🔒 頻道一律不留 | `M/20261220165629_p0_schema.sql:313-383`；`D/public.hub_report_status.sql:66-67`；`M/20261225200000_e2e_channels.sql:629-655` |
 | 頻道對應的 agent session 編號 | 接續對話 | `session_mappings` | 看得到頻道的人 | 沒有期限，隨頻道刪除 | `M/20261220165629_p0_schema.sql:390-406` |
@@ -128,7 +129,7 @@
 | 語言、主題、音效、清單收合、側欄、手機提示、上次的工作區、新手引導、更新檢查結果 | localStorage | 到使用者清除 | `web/i18n.js:91`；`web/theme.js:28`；`web/sound.js:74`；`web/phone.js:30`；`web/app.js:538-549`、`:5099-5103`、`:4853-4861`、`:1576`、`:5963-5965` |
 | 工作區邀請 token | localStorage | 最多 1 小時，回應後刪除 | `web/app.js:5349-5367` |
 | 還沒登入時打開的頻道連結：頻道編號、期限，可能有帳號編號 | localStorage（`botdle.link`） | 1 小時後失效，下次登入時刪除 | `web/app.js` 的 `keepLink`、`useLink` |
-| AI 助理登入的請求編號 | localStorage | 登入後讀回就刪 | `web/oauth/consent/consent.js:38`；`web/app.js:5512-5513` |
+| AI 助理登入的請求編號 | localStorage | 登入後讀回就刪 | `web/oauth/consent/consent.js:70`；`web/app.js:5512-5513` |
 | 還沒送出的草稿、連線碼、配對碼、使用者編號 | sessionStorage | 讀回、登出或關閉分頁時刪除 | `web/app.js:5130-5151`、`:4631-4665`、`:5456-5479`、`:5575-5597`、`:5606` |
 | bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5554` |
 | 🔒 個人私鑰、頻道鑰匙 | IndexedDB（`botdle-e2e`）。私鑰設成不能匯出 | 到使用者按登出。**登入過期時不會自動刪**，登入頁有刪除按鈕 | `web/e2e/store.js:1-9`、`:105-131`；`web/secret.js:144-151`、`:13-24`；`web/app.js:5537-5547` |
@@ -244,8 +245,8 @@ bot 還能自己讀所在頻道最近的訊息，每次最多 50 則（`D/public
 
 ### 從 AI 助理用 MCP 連上時
 
-- **登入**：使用者在 Botdle 的同意畫面看到助理的名稱、自己的帳號和完成後回到哪個網址，按同意才連上（`web/oauth/consent/consent.js:47-65`）。MCP 新網址宣告的授權範圍是 `email` 和 `profile`（`proxy/mcp-worker.js:40`）。AI 助理的公司因此拿到哪些帳號資料，由 Supabase Auth 決定：**未確認**。
-- **連上後**：每個使用者和助理的組合會成為一個 bot，加入使用者自己擁有或管理的工作區的 #general；沒有工作區就建一個。#general 暫停時先不加入任何頻道（`D/private.mcp_token_for.sql:47-71`；`M/20261225010100_workspace_invites.sql:497-513`）。要讀別的頻道，要由人加進去。
+- **登入**：使用者在 Botdle 的同意畫面看到助理的名稱、自己的帳號、會加到哪個工作區和完成後回到哪個網址，按同意才連上（`web/oauth/consent/consent.js:33-128`）。有兩個以上的工作區時要自己選。MCP 新網址宣告的授權範圍是 `email` 和 `profile`（`proxy/mcp-worker.js:40`）。AI 助理的公司因此拿到哪些帳號資料，由 Supabase Auth 決定：**未確認**。
+- **連上後**：每個使用者和助理的組合會成為一個 bot，加入使用者選的、自己擁有或管理的工作區的 #general；沒有工作區就建一個。#general 暫停時先不加入任何頻道（`D/private.mcp_token_for.sql:47-71`；`M/20261225010100_workspace_invites.sql:497-513`；`M/20261227061000_mcp_workspace_choice.sql`）。要讀別的頻道，要由人加進去。
 - **助理拿得到**：所在頻道的名稱、主題、說明、bot 名冊、訊息、發言者的名字、角色和使用者編號、附件（`F/mcp/index.ts:458-478`、`:479-513`、`:539-547`）。圖片（5 MB 內）和純文字檔（1 MB 內）會直接放進回應，其他的給 1 小時有效的網址（`F/mcp/index.ts:626-645`）。
 - **助理送進來**：回覆、新訊息、檔案、表情、核准請求（`F/mcp/index.ts:515-538`、`:548-618`）。這些和一般訊息一樣存在 Botdle。工具的回應不含 email。
 - **什麼時候送**：助理呼叫工具時才給。只有平台訂閱了 webhook，Botdle 才會主動送第 4 節列的內容。

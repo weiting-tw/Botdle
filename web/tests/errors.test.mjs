@@ -198,7 +198,8 @@ async function consent(first, then, getSession = async () => ({ data: { session 
   for (const k of GLOBALS) globalThis[k] = page[k];
   globalThis.window = page;
   globalThis.__mock = { createClient: () => ({ auth: { getSession } }) };
-  globalThis.fetch = async (url, o) => answered(o.method === "POST" ? then : first);
+  globalThis.fetch = async (url, o) => url.includes("/owner/mcp/") ? { ok: true, status: 200, json: async () => ({ client: { id: "c1", name: "Sample" }, workspaces: [{ id: "w1", name: "Home", mine: true }], chosen: null, connected: null, problem: null }) }
+    : answered(o.method === "POST" ? then : first);
   // i18n.js takes the page as it is when it is loaded, so each gets its own.
   const name = `i18n${++run}.js`, own = path.join(tmp, "consent");
   fs.copyFileSync(path.join(own, "i18n.js"), path.join(own, name));

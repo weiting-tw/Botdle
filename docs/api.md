@@ -616,6 +616,16 @@ among those where you have one: 「名字的工作區」 for `lang: "zh-Hant"`, 
 #general; the name as for `rename`. `request_id` is a UUID you make up: the same one
 again returns the same workspace. Returns `{workspace}`; 429 `workspace_limit: …` when
 you own as many as the hub allows (5), 403 `invite_required: …` as for `bootstrap`),
+`/owner/mcp/workspaces {client_id}` or `{authorization_id}` (for the page where a person
+allows an AI assistant, see "Remote MCP"; returns `{client: {id, name}, workspaces:
+[{id, name, mine}], chosen, connected, problem}`: the workspaces where they are the owner
+or an admin, the one they chose for it before or null, the bot it has now
+`{workspace_id, workspace_name, handle, display_name}` or null, and why it can get none:
+`workspace_needed`, `invite_required` or null. `authorization_id` is for when Auth goes on
+without asking and doesn't say which client it is; only one of their own, else 404),
+`/owner/mcp/workspace {client_id, workspace_id}` (write the choice down before allowing it;
+403 for who is no owner or admin there, 409 `mcp_connected: …` when its bot is connected in
+another workspace; returns `{workspace_id}`),
 `/owner/workspaces/rename {workspace_id, name}` (the workspace owner only, 403
 for admins; 1 to 80 characters after spaces around it are dropped, else 400;
 returns `{workspace_id, name}` with the name as stored; a change is in
@@ -825,9 +835,12 @@ without it nobody can use them. `mine` is off until `member_codes_enabled`.
 Streamable HTTP, JSON responses (no SSE). Auth: `Bearer bdl_…` (a connector
 token) or a Supabase OAuth access token; the first OAuth call creates a bot for
 that (user, client) pair, in `#general` (in no channel while that is paused),
-with its token only in Vault. The bot goes into your own workspace, else the
-first one where you are an admin; someone who is only a member elsewhere is
-refused with `workspace_needed: …`. Without auth it answers 401 with
+with its token only in Vault. The bot goes into the workspace you chose on the page
+where you allowed it. Without a choice it goes back to where its revoked bot was, else
+into your own oldest workspace, else the first one where you are an admin. These are
+refused with 403: `workspace_needed: …` for who is only a member elsewhere, and
+`workspace_choose: …` when you can't add bots to the chosen one any more and there are
+several others; sign in again and choose. Without auth it answers 401 with
 `WWW-Authenticate: Bearer resource_metadata=…` and serves
 `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 
