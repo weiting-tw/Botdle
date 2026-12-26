@@ -3448,7 +3448,7 @@ await Promise.all([part("work, desktop", { ...LOOK, ...SHARP }, (b) => workList(
 // A plan that has room for two tasks, and both places are taken.
 await Promise.all([["desktop", {}], ["phone", PHONE]].map(([size, options]) => part(`work, full, ${size}`, { ...options, ...LOOK, ...SHARP, fine: /409/ }, async (b) => {
   const { page, $, p, call } = b, phone = size === "phone", say = (what, ok, detail) => check(`work, full, ${size}: ${what}`, ok, detail);
-  const FULL = "Free 方案同時最多 2 個任務，完成一個就能再加", rows = works(p, 0), pick = (id, x = {}) => Object.assign(rows.find((r) => r.task_id === id), x);
+  const FULL = "Free 方案同時最多 2 個任務，少於 2 個就能再加", rows = works(p, 0), pick = (id, x = {}) => Object.assign(rows.find((r) => r.task_id === id), x);
   p.rpc.task_list = [pick("t-review"), pick("t-blocked", { waiting_user_id: U, confirm_user_id: "u2", added_by_user_id: "u2" }), pick("trip1")];
   for (const m of p.tables.workspace_members) if (m.user_id === U) m.role = "member"; p.rpc.waiting_on_me = p.rpc.waiting_on_me.filter((x) => x.message_id === "m7"); p.rpc.task_quota = { used: 2, limit: 2, plan: "Free" };
   p.tables.messages.push({ ...p.tables.messages.find((m) => m.id === "m13"), id: "off1", body: "@coder 訂民宿，訂好跟 @阿明 說", mentioned_people: [{ id: "u2", at: 15, len: 3 }], mentioned_agent_ids: ["a2"], created_at: iso(20), type: "task_request", task_listed: false });
@@ -3476,7 +3476,7 @@ await Promise.all([["desktop", {}], ["phone", PHONE]].map(([size, options]) => p
   await sweeper(b, size, ["light", "dark"])("that others count", "#work", ["#work-unlisted"]); await page.emulateMedia({ colorScheme: "light" });
   await speak(page, "zh-Hant"); await shot(b, `work-full-none-${size}`); await speak(page, "en");
   p.rpc.task_list = kept; p.rpc.waiting_on_me = waits; taskTold(p); await $('#work [data-id="t-review"]').waitFor();
-  say("the same in English", at.order && at.in && !at.wide && await $("#work-full").textContent() === "The Free plan has room for 2 tasks at a time. Finish one to add another", at); await speak(page, "zh-Hant");
+  say("the same in English", at.order && at.in && !at.wide && await $("#work-full").textContent() === "The Free plan has room for 2 tasks at a time. Once there are fewer than 2, you can add another", at); await speak(page, "zh-Hant");
   if (phone) await $("#menu").click(); await $("#channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden());
   const card = $('#messages [data-id="off1"] .card'); await card.scrollIntoViewIfNeeded();
   const shown = await card.innerText();

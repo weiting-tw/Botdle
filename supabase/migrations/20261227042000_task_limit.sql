@@ -125,8 +125,9 @@ create trigger messages_b_task_limit
   for each row when (new.type = 'task_request')
   execute function private.messages_task_limit();
 
--- Every new task comes by here. From the trigger of its message: what that decided. From a
--- person who adds a message: there is room, or an error.
+-- Every new task comes by here. From the trigger of its message: what that decided, and whether
+-- there still is room, because one statement can write several messages, and all of them are
+-- there before the first has its task. From a person who adds a message: there is room, or an error.
 create function private.tasks_limit()
 returns trigger
 language plpgsql
@@ -139,6 +140,11 @@ begin
   if pg_trigger_depth() > 1 then
     if (select m.task_listed from public.messages m where m.id = new.source_message_id) is false then
       return null; -- private.task_of_request goes on without a task
+    end if;
+    l := private.task_limit(new.workspace_id);
+    if l.owner_id is not null and private.tasks_full(l.owner_id, l.at_once) then
+      update public.messages m set task_listed = false where m.id = new.source_message_id;
+      return null;
     end if;
     return new;
   end if;

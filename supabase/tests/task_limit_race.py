@@ -1,7 +1,8 @@
 """The last place on the task list, two at the same moment, on a scratch database:
 
   1. two people add a message, in one workspace and in two of the same owner: one gets the place
-  2. a task_request with them: it is always sent, only one of the two is on the list
+  2. a task_request with them: it is always sent, only one of the two is on the list; and several
+     in one statement
   3. the same message twice; someone who takes the place and then doesn't
   4. a task ends while another is added
   5. who waits for the place holds nothing that the one before still needs
@@ -129,6 +130,19 @@ def main():
         left(1)
         waited, a, b = both(say(text="@one do it", kind="task_request"), say((ws2, ch2), member, "@one do it", "task_request"))
         check("two task_requests: both sent, the first is on the list", waited and listed(a) == "null true 1" and listed(b) == "false false 1", (waited, a, b))
+
+        def batch(at, who, n=4):
+            ids = admin.run(f"select string_agg(gen_random_uuid()::text, ' ') from generate_series(1, {n})").split()
+            return ids, ("insert into public.messages (id, workspace_id, channel_id, sender_kind, sender_user_id, type, body) values "
+                         + ", ".join(f"('{i}', '{at[0]}', '{at[1]}', 'human', '{who}', 'task_request', '@one do it')" for i in ids))
+        for what, at in (("one workspace", (ws, ch)), ("two workspaces of one owner", (ws2, ch2))):
+            for free, first_ones in ((2, ["null true 1"] * 2 + ["false false 1"] * 2), (1, ["null true 1"] + ["false false 1"] * 3)):
+                left(2 - free)
+                (a, one), (b, two) = batch((ws, ch), owner), batch(at, member)
+                got = both(one, two)
+                check(f"four task_requests in one statement, and four of someone else, {what}, {free} free: all sent, the first {free} on the list",
+                      got == (True, "", "") and [listed(x) for x in a] == first_ones and [listed(x) for x in b] == ["false false 1"] * 4 and used() == 2,
+                      (got, [listed(x) for x in a + b], used()))
 
         # 3.
         left(1)

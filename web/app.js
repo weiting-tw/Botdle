@@ -305,8 +305,9 @@ function friendly(err) {
   if (!noWords.has(e)) { noWords.add(e); console.error("no words for this error:", e.code ?? "", raw); }
   return t("err.unknown");
 }
-// The plan has room for so many unfinished tasks at a time, as task_quota() says it: the words the hub's refusal has too.
-const fullSays = ({ used, limit: n, plan }) => t(used > n ? "work.over" : "err.task.limit", { plan, n });
+// The plan has room for so many unfinished tasks at a time, as task_quota() says it. It tells only the owner of the workspace how
+// many there really are, so only they can be told that finishing one makes room. The others get the words of the hub's refusal, which are always true.
+const fullSays = ({ used, limit: n, plan }) => t(used === n && S.workspace.owner_id === S.session.user.id ? "work.full" : "err.task.limit", { plan, n });
 const hhmm = (iso) => iso ? time(iso) : "";
 const fmtTime = (iso) => iso ? time(iso, true) : "";
 const dayTime = (at) => dayOf(at) === dayOf(Date.now()) ? time(at) : `${date(at, { month: "numeric", day: "numeric" })} ${time(at)}`;
@@ -4970,6 +4971,7 @@ async function readWork() {
   if ($("task-add-sheet").open) drawAddTask();
   if (work.again) workSoon();
 }
+const askQuota = async () => quotaOf(must(await sb.rpc("task_quota", { p_workspace_id: S.workspace.id })));
 const quotaOf = (x) => x?.limit >= 0 && x.used >= 0 ? x : null; // null: no limit, or limits are off
 const fullNow = () => { const q = S.work?.quota; return q && q.used >= q.limit ? q : null; };
 // Live, over all channels: that some task changed, and that a message failed. Only a sign to read the list again. On its own
@@ -5294,7 +5296,7 @@ async function addTask(e) {
   try {
     // No goal is made for a task that finds no room. Whether there is some is asked again: a place may be free by now.
     if ($("task-add-goal").value === NEW_GOAL && fullNow()) {
-      const q = quotaOf(must(await sb.rpc("task_quota", { p_workspace_id: S.workspace.id })));
+      const q = await askQuota();
       if (q && q.used >= q.limit) throw Object.assign(new Error("full"), { says: fullSays(q) });
     }
     const goal_id = await pickedGoal("task-add", m.channel_id);
@@ -5306,7 +5308,10 @@ async function addTask(e) {
     if (x.duplicate) openTask(x);
     toast(x.duplicate ? t("work.add.had") : x.agent_id ? t("work.add.given", { who: taskBot(x) }) : t("work.add.done"));
   } catch (err) {
-    const full = /^task_limit/.test(err.message), why = err.says ?? (full ? friendly(err) : t("work.add.failed", { why: friendly(err) }));
+    const full = /^task_limit/.test(err.message);
+    // The refusal doesn't say by how many it is over.
+    const q = full && S.workspace?.owner_id === S.session?.user.id ? await askQuota().catch(() => null) : null;
+    const why = err.says ?? (q?.used >= q?.limit && S.session ? fullSays(q) : full ? friendly(err) : t("work.add.failed", { why: friendly(err) }));
     if (adding.m === m) $("task-add-msg").textContent = why; else if (S.session) toast(why);
     if (full && S.session) readWorkAgain(); // others have taken what was free
   } finally { if (adding.m === m) { adding.busy = false; drawAddTask(); } }

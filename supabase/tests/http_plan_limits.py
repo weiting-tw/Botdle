@@ -150,6 +150,14 @@ def main():
     st, r = owner_call("tasks", {"message_id": m["id"]}, owner)
     check("one is done: it can be added, and its bot goes on with it", st == 200 and r["state"] == "doing" and r["agent_id"] == b_id
           and rest("GET", f"messages?id=eq.{m['id']}&select=task_listed", None, owner)[1] == [{"task_listed": True}], (st, r))
+    owner_call(f"tasks/{tasks[1][1]['task_id']}/decide", {"decision": "done"}, owner)
+    st, r = rest("POST", "messages", [{"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": owner_id,
+                                       "body": f"@b part {i}", "type": "task_request"} for i in range(4)], owner)
+    ids = ",".join(x["id"] for x in r)
+    marks = [x["task_listed"] for x in rest("GET", f"messages?id=in.({ids})&select=task_listed", None, owner)[1]]
+    check("four in one request with one place: all are sent and wake the bot, one is on the list, the others say that they are not",
+          st == 201 and quota(owner)["used"] == 2 and sorted(marks, key=str) == [False] * 3 + [None]
+          and sql(f"select count(*) from public.delivery_events where message_id = any (string_to_array('{ids}', ',')::uuid[])") == "4", (st, marks, quota(owner)))
     sql("update private.plans set connection_units = 3 where id = 'free'")
 
     # --- invite codes

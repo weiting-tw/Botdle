@@ -677,7 +677,8 @@ nothing is counted. How to change the numbers and switch it on is in
   as fields of their own. A `task_request` is still sent, wakes its bots and is answered
   the same way; it is only not on the list, so there is nothing to `claim` or `report`.
   Then the answer to `POST /v1/messages`, the event's `message` and what `read_channel`
-  shows have `"task_listed": false` (left out otherwise). A person can add it once there
+  shows have `"task_listed": false` (left out otherwise). Who writes several messages in one
+  request to the REST API reads the column again: the answer may still have `null`. A person can add it once there
   is room: a bot that is still at it goes on, and nobody is woken again.
 - Status reports, disconnecting, revoking, deleting, human-only and pausing a
   channel are never limited.

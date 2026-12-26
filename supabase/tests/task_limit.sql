@@ -288,7 +288,44 @@ begin
   perform pg_temp.ok('a workspace that changes hands takes its tasks along, over the limit or not', pg_temp.used(y) = 3 and pg_temp.used(u) = 1
     and pg_temp.add(y, pg_temp.say(far, y, 'x')) = full_error and pg_temp.new(gen, u) is not null);
 
-  -- 9. The edges of the number ----------------------------------------------------------------------------
+  -- 9. Several task_requests in one statement ----------------------------------------------------------------------------
+  delete from public.tasks where workspace_id in (ws, ws2);
+  perform pg_temp.new(gen, u);
+  r := pg_temp.web(u, 'with x as (insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body)
+    select %L, %L, ''human'', %L, ''task_request'', ''@one part '' || nr from generate_series(1, 6) nr returning id, body)
+    select count(*) from x', ws::text, gen::text, u::text);
+  select array_agg(q.id order by private.message_text(q)) into had from public.messages q where q.channel_id = gen and private.message_text(q) like '@one part %';
+  perform pg_temp.ok('six at once with one place: the first is on the list, and no more', r = '6' and pg_temp.used(u) = 2
+    and (select array_agg(t.id is not null order by nr) from unnest(had) with ordinality y (i, nr) left join public.tasks t on t.source_message_id = y.i)
+      = '{t,f,f,f,f,f}', r || ' ' || pg_temp.used(u));
+  perform pg_temp.ok('... the others say so', (select array_agg(pg_temp.listed(i) order by nr) from unnest(had) with ordinality y (i, nr))
+    = '{null,f,f,f,f,f}', (select array_agg(pg_temp.listed(i) order by nr)::text from unnest(had) with ordinality y (i, nr)));
+  perform pg_temp.ok('... all wake their bot, and each is given to it', (select bool_and((pg_temp.ev(i, one)).state = 'dispatched' and (pg_temp.a(i, one)).state = 'open'
+    and ((pg_temp.a(i, one)).task_id is null) = (nr > 1)) from unnest(had) with ordinality y (i, nr)));
+  perform pg_temp.ok('... and nothing else of the message is touched', (select bool_and(to_jsonb(q) - 'task_listed' = to_jsonb(f) - 'task_listed'
+      || jsonb_build_object('id', q.id, 'body', q.body, 'body_enc', q.body_enc, 'body_key', q.body_key, 'created_at', q.created_at))
+    from public.messages q, public.messages f where q.id = any (had) and f.id = had[1]));
+  update public.tasks set state = 'done', claimed_until = null where source_message_id = had[1];
+  perform pg_temp.ok('... one that was left out can be added when there is room', pg_temp.j(pg_temp.add(u, had[4])) ? 'task_id' and pg_temp.listed(had[4])
+    and pg_temp.add(u, had[5]) = full_error, pg_temp.listed(had[4])::text);
+  delete from public.tasks where workspace_id = ws;
+  had := array[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
+  insert into public.workspaces (name, owner_id) values ('Three', u) returning id into ws2;
+  insert into public.channels (workspace_id, name, created_by) values (ws2, 'general', u) returning id into far;
+  insert into public.messages (id, workspace_id, channel_id, sender_kind, sender_user_id, type, body) values
+    (had[1], ws2, far, 'human', u, 'task_request', 'a'), (had[2], wsx, other, 'human', x, 'task_request', 'b'),
+    (had[3], ws, gen, 'human', u, 'task_request', 'c'), (had[4], ws2, far, 'human', u, 'task_request', 'd');
+  perform pg_temp.ok('two workspaces of one owner in one statement share the places, another owner has their own', pg_temp.used(u) = 2
+    and pg_temp.listed(had[4]) is false and pg_temp.listed(had[1]) is null and pg_temp.listed(had[3]) is null
+    and (pg_temp.of(had[2])).id is not null = (pg_temp.listed(had[2]) is null), pg_temp.used(u)::text);
+  update private.plan_settings set enforce = false;
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body)
+    select ws, gen, 'human', u, 'task_request', 'off ' || i from generate_series(1, 3) i;
+  perform pg_temp.ok('limits off: all of them, and nothing is marked', (select count(*) = 5 from public.tasks t join public.workspaces w on w.id = t.workspace_id where w.owner_id = u)
+    and not exists (select 1 from public.messages q where q.channel_id = gen and private.message_text(q) like 'off %' and q.task_listed is not null));
+  update private.plan_settings set enforce = true;
+
+  -- 10. The edges of the number ----------------------------------------------------------------------------
   update private.plans set tasks_at_once = 0 where id = 'free';
   perform pg_temp.ok('0: none', pg_temp.add(x, pg_temp.say(other, x, 'x')) like '%task_limit: at most 0 %');
   update private.plans set tasks_at_once = null where id = 'free';

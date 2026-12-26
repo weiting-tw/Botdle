@@ -393,6 +393,8 @@ await (async () => {
 {
   const quota = () => tidy($("work-quota").querySelector("[aria-hidden]")), spoken = () => tidy($("work-quota").querySelector(".sr")), rest = () => $("work-unlisted").hidden ? "" : tidy($("work-unlisted")), note = () => tidy($("work-full"));
   const FULL = "Free 方案同時最多 2 個任務，完成一個就能再加", two = [task("q1", "review"), task("q2", "doing")];
+  const LESS = "Free 方案同時最多 2 個任務，少於 2 個就能再加";
+  S.workspace.owner_id = U; // the plan is theirs; for a member see below
   if (!listed()) $("work-open").click();
   const planIs = async (x) => { PLAN = x; S.planAt = 0; tick(); await until(() => S.plan?.enforced === x.enforced && !!S.plan.tasks === !!x.tasks); await wait(300); };
   const PLANS = { plan: "free", source: "default", expires_at: null, choice: { plan: "free", units: 3, bots: [] }, bot_messages: { used: 0 }, light_per_bot: 4, plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000 }] };
@@ -445,6 +447,19 @@ await (async () => {
   check("room as far as this page knows", $("task-add-full").hidden); QUOTA.used = 2; now = await full();
   check("someone else took it meanwhile, here from an @ that failed: the same words", now === same, now); $("task-add-sheet").close(); await wait(60);
   check("and the list shows that it is full", quota().includes("2 / 2") && note() === FULL, quota());
+  menuOf("plain").click(); item().click();
+  hubSays = () => { QUOTA.used = 7; return { error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" }; };
+  now = await full();
+  check("over it by now, after a change of plan: not that one of them makes room", now === same.replace(FULL, LESS), now);
+  says.task_quota = () => ({ data: null, error: { message: "down" } }); now = await full();
+  check("how many can't be read: what is true in any case", now === same.replace(FULL, LESS), now); says.task_quota = () => ({ data: structuredClone(QUOTA), error: null });
+  $("task-add-sheet").close(); QUOTA.used = 2; S.workspace.owner_id = "u2"; await show([]); await show(two); // a member: the hub says 2, there may be more
+  check("someone else's plan: nobody says that one of them makes room", quota().includes("2 / 2") && note() === LESS, note());
+  menuOf("plain").click(); item().click(); const said = tidy($("task-add-full"));
+  hubSays = () => ({ error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" }); now = await full();
+  check("nor when it is refused, in the same words", said === LESS && now === same.replace(FULL, LESS), [said, now]);
+  $("task-add-sheet").close(); setLang("en"); await wait(60);
+  check("in English too", note() === "The Free plan has room for 2 tasks at a time. Once there are fewer than 2, you can add another", note()); setLang("zh-Hant"); S.workspace.owner_id = U; await show([]); await show(two);
   setLang("en"); await wait(60);
   check("in English", note() === "The Free plan has room for 2 tasks at a time. Finish one to add another" && spoken() === "2 unfinished tasks, up to 2 allowed", [note(), spoken()]);
   QUOTA = { used: 1, limit: 1, plan: "Free" }; await show([two[1]]);
@@ -467,7 +482,7 @@ await (async () => {
   columnless = true; click("dev"); await until(() => $("messages").querySelector('[data-id="there"]')); await wait(60);
   const first = refused; click("general"); await until(() => $("messages").querySelector('[data-id="plain"]')); await wait(60);
   check("a database without that column: the first read finds out, the messages are there all the same", first > 0 && refused === first && !!$("messages").querySelector('[data-id="h-old"]') && $("stale-note").hidden, [first, refused]);
-  $("work-open").click(); await show(two);
+  $("work-open").click(); await show(two); S.workspace.owner_id = "u2";
 }
 
 // --- live, failures

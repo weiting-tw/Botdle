@@ -805,7 +805,9 @@ stopped or taken off, also after a change of plan; only one more can't be added.
 `hub_task_add` raises `task_limit: at most <n> unfinished tasks at a time, on the plan <name>`:
 `api` and the page read the number and the name from these words. A `task_request` is never
 refused for it: it wakes its bots and is answered, has its rows in `task_assignments` and no
-task, and `messages.task_listed` is `false` until someone adds it (then `true`). There is one
+task, and `messages.task_listed` is `false` until someone adds it (then `true`). Several messages in one statement
+get their tasks when all of them are written, so `private.tasks_limit` counts again for each and
+marks those that find no room: what `returning` gave does not show that yet. There is one
 lock per owner (`private.tasks_full`); its place in the order of locks is under "Tasks".
 
 Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
