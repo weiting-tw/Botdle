@@ -7,7 +7,7 @@
     "liabilityCap": { "value": null, "note": "責任上限，接在「我們的賠償總額以」後面" },
     "sourceLicense": { "value": null, "note": "原始碼的授權，例如授權名稱，或「沒有授權，公開不等於可以自由使用」" },
     "mailService": { "value": "SMTP2GO", "note": "代寄登入信和支援回信。換一家時，隱私權政策裡它保留多久那句也要改" },
-    "backupDays": { "value": null, "note": "備份最多保留幾天（repo 查不到，看 Supabase 的方案）" },
+    "backupDays": { "value": 7, "note": "資料庫備份最多保留幾天。Supabase Pro 每天備份，保留 7 天（2026-12-26 查）。開 PITR、換方案或自己匯出備份時要改" },
     "minAge": { "value": 13, "note": "最低年齡。未成年人另外要有法定代理人同意" },
     "noticeDays": { "value": 30, "note": "重大變更和停止服務，提前幾天用 email 通知" },
     "reportDays": { "value": 3, "note": "收到檢舉後，幾個工作天內回覆" },

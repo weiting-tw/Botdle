@@ -15,6 +15,8 @@ async function askedEarly(url, { headers } = {}) {
   if (new Headers(headers).get("authorization") === was.bearer) return await was.answer ?? undefined;
 }
 let signingIn = /[#&]access_token=/.test(location.hash); // back from Supabase, or the code or the button of the mail was used
+const hasLogin = () => { try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { return false; } }; // storage may be blocked
+const hadLogin = hasLogin(); // before supabase-js looks at it: it takes away one that has ended
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
   if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
@@ -147,6 +149,7 @@ const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while 
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/^signed_out/, "err.signedout"],
   [/^e2e_stopped/, "err.e2e.stopped"],
   [/^e2e_dedicated/, "err.e2e.dedicated"],
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
@@ -1426,6 +1429,7 @@ function showSet(id, into = true) {
 }
 const SET_TITLE = { me: "set.me", look: "look.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
+  me: () => readDevices(),
   ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
 };
@@ -1441,6 +1445,15 @@ function renderSetNav() {
   put("archived-count", S.archived.length ? String(S.archived.length) : "");
   put("plan-name", planNow() ? planName(S.plan.plan) : "");
   if (setOpen("audit", "plan") && $(`${openSet.at}-open`).hidden) showSet("me", $("settings-sheet").classList.contains("in"));
+}
+// Where this person is signed in, and the AI assistants that use their account: devices.js.
+let devices = null;
+async function readDevices() {
+  try {
+    devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
+      lifetime: () => S.session?.expires_in ?? 3600, locks: () => !!S.mayLock });
+  } catch (err) { $("devices").replaceChildren(el("p", { class: "error" }, t("devices.failed", { why: friendly(err) }))); return; }
+  await devices.load();
 }
 async function saveMe(e) {
   e.preventDefault();
@@ -3675,7 +3688,7 @@ async function loadWorkspace(had = {}) {
   // One that was archived meanwhile stays open, to read.
   const before = S.channelId, gone = before && !channelById();
   if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
-  if (!before || gone) S.channelId = homeChannel()?.id ?? null;
+  if (!before || gone) { S.channelId = homeChannel()?.id ?? null; setAddress(S.channelId); }
   if (gone) {
     openChannel.turn = (openChannel.turn ?? 0) + 1; // one that is still being opened doesn't count anymore
     takeChannel(); renderMessages.first = true;
@@ -4164,6 +4177,7 @@ function subscribe() {
 // when it stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
+  stillSignedIn(300000);
   if (Date.now() - S.planAt >= 300000) loadPlan(); else { renderPlan(); renderPlanSheet(); } // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
@@ -4179,6 +4193,7 @@ async function openChannel(id, at = null) {
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
   if (other) { keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id;
+  setAddress(id);
   S.at = at;
   if (!at) unmark(); // not on the way to a message (anymore)
   if (other) takeChannel();
@@ -4675,8 +4690,8 @@ async function removeBot(m, a) {
   if (!m || !await ask(t("members.remove.ask", { who: a ? `@${a.handle}` : t("members.remove.this") }), t("members.remove.text"), t("members.remove"), false)) return;
   try { must(await sb.from("channel_members").delete().eq("id", m.id)); refreshSoon(); } catch (err) { toast(t("members.remove.failed", { why: friendly(err) })); }
 }
-async function revoke(c, a) {
-  if (!await ask(t("bot.revoke.ask", { handle: a.handle }), t("bot.revoke.text"), t("bot.revoke.yes"))) return;
+async function revoke(c, a, text = t("bot.revoke.text")) {
+  if (!await ask(t("bot.revoke.ask", { handle: a.handle }), text, t("bot.revoke.yes"))) return;
   try {
     const r = await hub(`/owner/connectors/${c.id}/revoke`, { reason: "revoked from web" });
     toast(t("bot.revoke.done", { n: r.failed_events }));
@@ -5271,8 +5286,8 @@ async function pickWorkspace(id) {
   mine.sort((a, b) => (b.role === "owner") - (a.role === "owner") || new Date(a.workspace.created_at) - new Date(b.workspace.created_at));
   return unpack(mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace, manages); // someone new gets one there
 }
-// Opens the page again in this workspace (null: the usual one), with something to say there.
-function openAgain(id, said) {
+// Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one).
+function openAgain(id, said, channel = null) {
   keepDraft();
   const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
   try {
@@ -5281,6 +5296,7 @@ function openAgain(id, said) {
   } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
   if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+  setAddress(channel); // the one that is open now is of the workspace they leave
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   $("app").hidden = true; showLoading(t("load.channels"));
   location.reload();
@@ -5295,7 +5311,7 @@ function takeAlong() {
   if (said) toast(said, 8000);
 }
 let going = 0;
-async function goToWorkspace(id, said) {
+async function goToWorkspace(id, said, channel) {
   const run = ++going;
   if (S.outbox.some((o) => o.state === "sending")) {
     toast(t("ws.sending"), 8000);
@@ -5303,7 +5319,7 @@ async function goToWorkspace(id, said) {
     if (run !== going || !S.session) return; // they chose another one meanwhile
   }
   const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length);
-  if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said);
+  if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said, channel);
 }
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
@@ -5550,6 +5566,71 @@ async function answerInvite() {
 }
 
 // ---------------------------------------------------------------------------
+// the address of a channel
+// ---------------------------------------------------------------------------
+// <page>#c=<the channel's id> opens it, and the address follows the open one. What someone may
+// not read, the database doesn't give: they stay where they are. Signed out, the link waits on this
+// device for an hour, because the button in the sign-in mail opens another tab, and works once.
+const LINK = "botdle.link";
+let linked = null, linking = 0; // the one to open, as { id, until, user: whose page it was, if known }; the latest that was looked for
+function linkIn(hash) {
+  const id = new URLSearchParams(hash.slice(1)).get("c");
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
+}
+// In place, with the state as it is: Back does what it did, and the open file keeps its step.
+function setAddress(id) {
+  const hash = id && linkIn(`#c=${id}`) ? `#c=${id}` : "";
+  if (hash ? location.hash !== hash : linkIn(location.hash)) history.replaceState(history.state, "", location.pathname + location.search + hash);
+}
+function takeLink() {
+  const id = linkIn(location.hash);
+  if (id) linked = { id, until: Date.now() + 3600000 };
+  return !!id;
+}
+function keptLink() {
+  try { const was = JSON.parse(localStorage.getItem(LINK)); return was?.until > Date.now() && linkIn(`#c=${was.id}`) ? was : null; } catch { return null; } // storage may be blocked
+}
+function dropKeptLink() { try { localStorage.removeItem(LINK); } catch { /* storage may be blocked */ } }
+// Nobody is signed in: out of the address, unless it can't be kept anywhere else.
+function keepLink() {
+  if (!linked) return;
+  try { localStorage.setItem(LINK, JSON.stringify(linked)); setAddress(null); } catch { /* storage may be blocked */ }
+}
+// Someone signed in. Back in the address until the channel is open, in case the page is loaded again before that.
+function useLink() {
+  if (!(linked?.until > Date.now())) linked = keptLink();
+  dropKeptLink();
+  if (linked?.user && linked.user !== S.session.user.id) { linked = null; setAddress(null); } // where somebody else was
+  if (linked) setAddress(linked.id);
+}
+const findChannel = async (id) => must(await sb.from("channels").select("id,workspace_id").eq("id", id))[0];
+// With the page open. Whatever they open themselves meanwhile counts more.
+async function openLink() {
+  const { id } = linked, run = ++linking, turn = openChannel.turn;
+  linked = null;
+  if (id === S.channelId) return;
+  try {
+    const there = channelById(id) ?? await findChannel(id);
+    if (run !== linking || turn !== openChannel.turn || !S.session) return;
+    setAddress(S.channelId); // until the other one is open
+    if (there && !channelById(id)) {
+      if (there.workspace_id !== S.workspace.id) { await goToWorkspace(there.workspace_id, undefined, id); return; }
+      await loadWorkspace(); // made, or opened to them, a moment ago
+      if (run !== linking || turn !== openChannel.turn || !S.session) return;
+    }
+    if (!channelById(id)) { toast(t("link.missing"), 6000); return; }
+    for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
+    closeMenu();
+    await openChannel(id);
+  } catch (e) {
+    if (!S.session) return;
+    console.error(e);
+    if (run === linking) setAddress(S.channelId);
+    toast(t("load.failed", { why: friendly(e) }));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 const outline = [...$("loading").children], loadingText = $("loading-text"); // as in index.html
@@ -5623,10 +5704,32 @@ function resume() {
   } catch { /* storage may be blocked */ }
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox], [type=radio]), textarea")) n.value = ""; }
+// ---- signed out from somewhere else ----
+// The database takes the token of a sign-in that was ended until it runs out, up to an hour later. So the page asks
+// whether its own is still there, at most every `gap` ms. When it isn't, supabase-js drops it and says SIGNED_OUT;
+// no network, a server error or a token that just ran out change nothing.
+async function stillSignedIn(gap = 0) {
+  if (!S.session || Date.now() - (stillSignedIn.at ?? 0) < gap) return;
+  stillSignedIn.at = Date.now();
+  try { await sb.auth.getUser(S.session.access_token); } catch { /* asked again later */ } // given the token, it doesn't hold up other requests
+}
+// Why the sign-in page is there, unless they pressed "sign out" in this browser: LEFT is when they did, for its
+// other tabs too, and WAS_OUT goes along when the page is loaded again.
+const LEFT = "botdle.left", WAS_OUT = "botdle.out";
+function leftHere(yes) { try { if (yes) localStorage.setItem(LEFT, Date.now()); else localStorage.removeItem(LEFT); } catch { /* storage may be blocked */ } }
+function noteOut() {
+  try { if (!(Date.now() - localStorage.getItem(LEFT) < 120000)) sessionStorage.setItem(WAS_OUT, "1"); } catch { /* storage may be blocked */ }
+}
+function sayOut() {
+  let out = false;
+  try { out = !!sessionStorage.getItem(WAS_OUT); sessionStorage.removeItem(WAS_OUT); } catch { /* storage may be blocked */ }
+  if (out && !mailLink && !$("login-msg").textContent) say($("login-msg"), () => t("login.out"));
+}
 async function signedIn(session) {
   S.session = session;
+  leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
-  resume();
+  resume(); useLink();
   showHome(false);
   setMailed(null); clearTimeout(waiting);
   dropByPassword();
@@ -5638,18 +5741,29 @@ async function signedIn(session) {
   try {
     const id = await answerInvite();
     takeAlong(); // first: there may be no workspace to say it in
-    const { workspace, had } = await pickWorkspace(id);
+    if (id) { linked = null; setAddress(null); } // the invite they just answered counts more than a link
+    let { workspace, had } = await pickWorkspace(id);
+    const link = linked;
+    if (link) {
+      const here = had.channels?.some((c) => c.id === link.id), there = here ? workspace.id : (await findChannel(link.id))?.workspace_id;
+      if (there && there !== workspace.id) ({ workspace, had } = await pickWorkspace(there));
+      if (there) S.channelId = link.id; // instead of the one resume() put there; what was typed in that one waits in it
+    }
     S.workspace = workspace;
     showLoading(words());
     $("ws-name").textContent = S.workspace.name;
     S.people = [];
     await loadWorkspace(had);
+    if (linked === link) linked = null;
     startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
     S.secretReady = loadSecret(session);
+    if (link && S.channelId !== link.id) toast(t("link.missing"), 6000);
     await openChannel(S.channelId);
+    if (linked) openLink(); // another one came while this was loading
   } catch (e) {
+    if (S.session?.user.id !== session.user.id) return; // signed out while it opened: the page is about to be loaded again
     if (/^invite_required/.test(e.message)) { askInvite(); return; }
     showInstead(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
@@ -5709,6 +5823,7 @@ function signedOut() {
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
   showLogin();
+  keepLink();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
   offerLeftKeys();
@@ -5731,10 +5846,13 @@ function lastUser(id) {
 function startOver() {
   if (S.session) {
     if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+    linked = null; dropKeptLink(); setAddress(null); // the channel they had open is not for the next person
     signedOut();
     location.reload();
     return true;
   }
+  const was = lastUser();
+  if (linked && was) linked.user ??= was; // their sign-in had ended before the page was opened again: only they go back there
   lastUser(null);
   dropCode();
   try { for (const k of ["botdle.pair", DRAFTS, SAID]) sessionStorage.removeItem(k); } catch { /* storage may be blocked */ }
@@ -5780,18 +5898,24 @@ function takeMailLink() {
   history.replaceState(history.state, "", location.pathname + location.search);
   return true;
 }
+if (!takeLink()) linked = keptLink(); // before the others: they clear the address
 takeMailLink();
 
 takeInvite();
 // Opened in a tab that has the page already: only the part after # changes then.
 window.addEventListener("hashchange", () => {
   if (takeMailLink()) {
-    if (S.session) alreadyIn(); else { say($("login-msg"), () => ""); showLogin(); }
+    if (S.session) { alreadyIn(); if (S.workspace) setAddress(S.channelId); } else { say($("login-msg"), () => ""); showLogin(); }
     return;
   }
-  if (!takeInvite()) return;
+  if (!takeInvite()) {
+    if (!takeLink()) return;
+    if (!S.session) keepLink();
+    else if (!$("app").hidden) openLink(); // still loading, signedIn() does
+    return;
+  }
   if (!S.session) $("login-invited").hidden = false;
-  else if (S.workspace) goToWorkspace(S.workspace.id); // the page asks when it opens again
+  else if (S.workspace) { setAddress(S.channelId); goToWorkspace(S.workspace.id); } // the page asks when it opens again
   else location.reload();
 });
 
@@ -5946,12 +6070,14 @@ $("login-link-no").addEventListener("click", () => {
 $("signout").addEventListener("click", async () => {
   if (S.secret && !await S.secret.leave()) return;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
+  leftHere(true);
   try {
     // Only here: without a scope every device of this person is signed out.
     const { error } = await sb.auth.signOut({ scope: "local" });
     if (error) throw error;
   } catch (err) {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
+    if (S.session) leftHere(false);
     if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
     S.secret?.reload(); // its keys are gone from here by now
   }
@@ -5973,6 +6099,9 @@ if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a fi
 window.addEventListener("popstate", () => {
   const ours = stepLeaving;
   stepLeaving = false;
+  // The step before was made when the file was opened. If another channel closed it, that is the open one now, and
+  // hashchange, which comes next, must not find the old one.
+  if (ours && S.session) setAddress(S.channelId);
   if (!$("viewer").open || history.state?.viewer) return;
   if (ours) addViewerStep(); // opened again while the old step was going
   else shutViewer(); // beside the conversation too: back puts the file away and stays in the channel
@@ -6230,6 +6359,7 @@ setInterval(tick, 5000);
 let hiddenSince = 0;
 function catchUp(reconnect) {
   if (!S.session || !S.workspace || document.hidden) return;
+  stillSignedIn(60000);
   refreshSoon(true);
   loadPlan();
   if (reconnect && S.channelId) subscribe();
@@ -6254,23 +6384,29 @@ onLang(() => {
   renderConnectPreview();
   showConnect();
   S.secret?.redraw();
+  devices?.draw();
   if (deleting) renderDelete();
 });
 
 $("loading").classList.add("ahead"); // see style.css
-let booted = false;
+let booted = false, reloading = false;
 sb.auth.onAuthStateChange((event, session) => {
   const last = S.session?.user.id ?? lastUser();
-  if (last && last !== session?.user.id && startOver()) return;
+  // It ended while the page was open, or was over when it opened. Still kept: it could only not be checked, as without a network.
+  if (!session && (S.session || (!booted && hadLogin && !signingIn && !hasLogin()))) noteOut();
+  if (session) reloading = false; // someone is in before that, or the page stayed
+  else if (reloading) return; // said twice, as when two requests were refused: what is kept is for the page that comes
+  if (last && last !== session?.user.id && startOver()) { reloading = true; return; }
   if (session) lastUser(session.user.id);
   if (session && (!booted || event === "SIGNED_IN") && S.session?.user?.id !== session.user.id) {
+    if (!booted && !signingIn) setTimeout(() => stillSignedIn()); // one that was kept, not made just now
     booted = true;
     signedIn(session).catch((e) => toast(t("load.failed", { why: friendly(e) }), 8000));
   } else if (session) {
     S.session = session; // token refresh
   } else {
     const first = !booted;
-    booted = true; signedOut();
+    booted = true; signedOut(); sayOut();
     // The link from the mail did not get them in: say why, instead of a sign-in page like any other.
     if (first && signingIn) sb.auth.initialize().then(({ error }) => {
       if (!error || S.session) return;

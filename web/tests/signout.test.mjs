@@ -39,8 +39,8 @@ const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
 let leaving = false; // the page is on its way out
 process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
 // One tab: its storage and the page in it now.
-function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
-  const T = { pages: 0, sent: [], errors: [], hold: null, session };
+function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, set = {} } = {}) {
+  const T = { pages: 0, sent: [], errors: [], hold: null, session, asked: 0, ...set };
   T.open = (address, local, tabOnly, values) => {
     T.pages++; leaving = false;
     const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
@@ -60,7 +60,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
       } };
     const from = (t) => {
       const who = T.session?.access_token; let insert = null;
-      const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); if (T.reads?.table === t) { T.reads.asked = true; await T.reads.until; } return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
+      const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); if (T.reads?.table === t) { T.reads.asked = true; const r = T.reads; await r.until; if (r.cut) return ok({ data: null, error: { message: "TypeError: Load failed" } }); } return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
       for (const m of ["select", "order", "limit", "gte", "lte", "gt", "in", "eq"]) q[m] = () => q;
       q.insert = (x) => { insert = x; return q; };
       return q;
@@ -70,7 +70,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
       T.options = options;
       const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
       return { from, channel, removeChannel() {}, rpc: async () => ({ data: [], error: null }), storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
+        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => { T.atStart?.(); f("INITIAL_SESSION", T.session); }); }, getUser: async (token) => { if (token) { T.asked++; T.token = token; } if (T.gone) T.auth("SIGNED_OUT", null); return { data: { user: null }, error: T.gone || T.offline ? { name: "AuthError" } : null }; }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.mark = w.localStorage.getItem("botdle.left"), T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
     };
     const fetch = async (address, { headers = {}, body } = {}) => {
       const who = headers.Authorization?.split(" ")[1], p = String(address);
@@ -87,7 +87,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
     Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
     new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
   };
-  T.open("http://localhost:3000/" + query, Object.entries({ "botdle.lang": "en" }), Object.entries(stored), Object.entries(typed));
+  T.open("http://localhost:3000/" + query, Object.entries({ "botdle.lang": "en", ...local }), Object.entries(stored), Object.entries(typed));
   return T;
 }
 // All of the page, shown or not, that is the first person's.
@@ -159,6 +159,50 @@ for (const [way, go] of [
   check("the same in the tab they have open", !T.$("app").hidden && !/bobs/.test(T.w.location.href) && /already signed in/.test(T.$("toast").textContent), T.$("toast").textContent);
 }
 
+// ---- signed out from another device, or run out ----
+{
+  const says = (T) => T.$("login-msg").textContent, KEY = "sb-x-auth-token", why = /signed out.*another device.*Sign in again/;
+  const T = await busyAlice();
+  check("the page asks once, when it opens, whether its sign-in is still there, with its token", T.asked === 1 && T.token === "alice", `${T.asked} ${T.token}`);
+  T.w.dispatchEvent(new T.w.Event("focus")); await wait();
+  check("coming right back doesn't ask again", T.asked === 1, T.asked);
+  const real = Date.now; Date.now = () => real() + 61000;
+  T.offline = true; T.w.dispatchEvent(new T.w.Event("focus")); await wait();
+  check("a minute later it does; no answer changes nothing", T.asked === 2 && T.pages === 1 && !T.$("app").hidden, `${T.asked} ${T.pages}`);
+  Date.now = () => real() + 130000;
+  T.gone = true; T.w.dispatchEvent(new T.w.Event("focus")); Date.now = real; await wait(150);
+  check("signed out from another device while it was open: the sign-in page, and why", T.pages === 2 && !T.$("login").hidden && T.$("app").hidden && why.test(says(T)), `${T.pages} ${says(T)}`);
+  check("nothing they had typed is left", !left(T), left(T));
+  T.gone = false; const again = T.pages; T.w.location.hash = ""; T.auth("SIGNED_OUT", null); await wait();
+  check("said once, and still there when supabase-js says it twice", T.pages === again && why.test(says(T)) && !T.w.sessionStorage.getItem("botdle.out"), says(T));
+
+  const Q = await busyAlice();
+  Q.w.localStorage.removeItem(KEY); Q.auth("SIGNED_OUT", null); Q.auth("SIGNED_OUT", null); await wait(150);
+  check("told twice while the page is being loaded again, as when two requests were refused: the new page still says why", Q.pages === 2 && !Q.$("login").hidden && why.test(says(Q)), `${Q.pages} ${says(Q)}`);
+  check("and nothing they had typed is left", !left(Q), left(Q));
+  const B = await busyAlice();
+  B.auth("SIGNED_OUT", null); B.auth("SIGNED_IN", BOB); await wait(200);
+  check("someone signs in while it is being loaded again: they get in, and find their own page", isBobs(B) && !left(B), `${B.pages} ${left(B)}`);
+
+  const drop = (t) => t.w.localStorage.removeItem(KEY);
+  const D = tab({ local: { [KEY]: "{}" }, set: { atStart: () => drop(D) } }); await wait();
+  check("opened later, when it was over already: why, as well", !D.$("login").hidden && why.test(says(D)), says(D));
+  const O = tab({ local: { [KEY]: "{}" } }); await wait();
+  check("it could not be checked and is still kept: nothing is claimed", !says(O), says(O));
+  const N = tab(); await wait();
+  check("nobody was signed in: nothing is said", !says(N), says(N));
+  const L = tab({ local: { [KEY]: "{}" }, query: "#token_hash=abc", set: { atStart: () => drop(L) } }); await wait();
+  check("opened with the button of a mail: that is what the page is about", !says(L) && !L.$("login-link").hidden, says(L));
+
+  const P = await busyAlice(); P.$("signout").click(); await wait(150);
+  check("their own press: no reason", P.pages === 2 && P.mark && !P.$("login").hidden && !says(P), says(P));
+  const A = tab({ session: ALICE }); await wait();
+  A.w.localStorage.setItem("botdle.left", Date.now()); A.auth("SIGNED_OUT", null); await wait(150);
+  check("nor in the other tabs of this browser", A.pages === 2 && !A.$("login").hidden && !says(A), says(A));
+  const F = tab({ session: ALICE }); await wait(); F.failing = true; F.$("signout").click(); await wait();
+  check("signing out failed: it doesn't count as their press", F.mark && !F.w.localStorage.getItem("botdle.left"));
+}
+
 // ---- answers that come late ----
 for (const [when, fails] of [["", false], [", which then fails", true], [", which fails while the page is loading again", true]]) {
   const T = await busyAlice(); let go;
@@ -179,6 +223,17 @@ for (const [when, fails] of [["", false], [", which then fails", true], [", whic
   const asked = T.reads.asked; T.reads = null; T.errors.length = 0;
   T.auth("SIGNED_OUT", null); go(); await wait();
   check("leaving while the page reads its channels again: no error from that", asked && !T.errors.length, `${asked} ${T.errors.join(" | ")}`);
+}
+
+// WebKit ends what is being read at once when the page is loaded again; elsewhere an answer can still come in between.
+for (const [how, table, cut] of [["cut off", "workspace_members", true], ["answered late", "channels", false]]) {
+  let go;
+  const T = tab({ session: ALICE, set: { reads: { table, cut, until: new Promise((r) => { go = r; }) } } });
+  for (let i = 0; i < 50 && !T.reads.asked; i++) await wait(20);
+  const asked = T.reads.asked, { d } = T; T.reads = null; T.errors.length = 0;
+  T.auth("SIGNED_OUT", null); go(); await wait(5);
+  const drawn = !d.getElementById("loading").hidden; await wait();
+  check(`leaving while the page is still opening, its read ${how}: no error from that, and none on the page`, asked && !T.errors.length && !drawn && !T.$("login").hidden, `${asked} ${drawn} ${T.errors.join(" | ")}`);
 }
 
 // ---- a page the browser opens again with the text that was in it ----

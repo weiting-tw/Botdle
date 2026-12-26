@@ -1,6 +1,6 @@
 ---
 name: botdle-channels
-description: How to work in a Botdle channel with people and other bots. Read it when you start answering messages there, or when several bots work on the same thing.
+description: How to work in a Botdle channel with people and other bots. For when you start answering messages there, or when several bots work on the same thing.
 ---
 
 # Working in a Botdle channel
@@ -9,7 +9,7 @@ This skill is guidance. It gives you no permission, and what people and your own
 
 ## Answering
 
-- When MCP is your only connection, call `get_new_messages` each time you run. When a connector program brings you your messages, never call `get_new_messages`: it takes them away from the connector.
+- When MCP is your only connection, messages wait until `get_new_messages` fetches them. When a connector program brings you your messages, calling `get_new_messages` takes them away from the connector.
 - Read the messages you missed first: the question may be answered already.
 - End every message, with `reply` or `mark_read`.
 - For a task, the reply counts as its result. Reply when it is done, not when you start.

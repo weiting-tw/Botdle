@@ -73,13 +73,17 @@ const user = { id: U, aud: "authenticated", role: "authenticated", email: "demo@
 const b64 = (x) => Buffer.from(JSON.stringify(x)).toString("base64url"), expires_at = Math.floor(Date.now() / 1000) + 3600;
 const token = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: U, role: "authenticated", exp: expires_at })}.c2FtcGxl`;
 const session = { access_token: token, token_type: "bearer", expires_in: 3600, expires_at, refresh_token: "sample", user };
+// Where this person is signed in (devices.js): here, two more, and an assistant.
+const SIGN_INS = () => ({ devices: [["s1", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", 0], ["s2", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", 7200], ["s3", null, 700000]]
+  .map(([id, user_agent, ago], i) => ({ id, user_agent, signed_in_at: iso(ago + 90000), last_used_at: iso(ago), current: !i })),
+  assistants: [{ session_id: "s4", name: "Claude", signed_in_at: iso(400000), last_used_at: iso(3600), connector_id: "k9", workspace_id: WS, workspace: "Home", handle: "claude" }] });
 const TEXT = "排好了，**三個**都在室內，用 `make plan` 重排：\n- 上午\n  - 科博館\n    - 恐龍廳\n\n| 時間 | 地點 |\n| --- | --- |\n| 09:30 | 科博館 |";
 function project() {
   const said = (id, ago, body, files = []) => ({ id, workspace_id: WS, channel_id: CH, type: "text", hop: 1, sender_kind: "agent", sender_agent_id: "a1", body, created_at: iso(ago),
     attachments: files.map((name) => ({ path: `ws1/c/${name}`, name, mime: FILES[name].mime, size: FILES[name].body.length })) });
   const bot = (id, handle, display_name, icon = null) => ({ id, handle, display_name, icon, workspace_id: WS, human_only: false, created_at: iso(40000), created_by: U });
   const conn = (id, agent_id) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(40000), last_heartbeat_at: iso(3), last_poll_at: iso(3), observed_poll_interval_seconds: 10 });
-  return { calls: [], sockets: [], hub: {}, rpc: {}, tables: { // hub, rpc: what a part answers itself, before HUB
+  return { calls: [], sockets: [], hub: {}, rpc: { my_sign_ins: SIGN_INS() }, tables: { // hub, rpc: what a part answers itself, before HUB
     message_reactions: [], approvals: [],
     channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null }],
     agents: [bot("a1", "scout", "Scout", "ws1/a1/bot.png"), bot("a2", "coder", "Coder")], connectors: [conn("k1", "a1"), conn("k2", "a2")],
@@ -547,6 +551,28 @@ await part("messages", {}, async (b) => {
   check("messages: the old way's text field has the text and its styles", text === await $("#mcp-url").innerText() && style.join() === "fixed,0", [text, ...style]);
 });
 
+// An open file has a step of its own in the history, which knows the channel it was opened in.
+await part("channel address", {}, async (b) => {
+  const { p, page, $ } = b, [X, Y] = [1, 2].map((n) => `00000000-0000-4000-8000-00000000000${n}`), at = (id) => `${home}#c=${id}`, usual = p.tables.channels[0];
+  p.tables.channels = [{ ...usual, id: X }, { ...usual, id: Y, name: "plans" }];
+  p.tables.messages = p.tables.messages.filter((m) => m.id === "m4").flatMap((m) => [{ ...m, channel_id: X, body: "in general" }, { ...m, id: "y1", channel_id: Y, body: "in plans", attachments: [] }]);
+  const shows = (text, id) => until(async () => (await $("#messages").innerText()).includes(text) && page.url() === at(id)), steps = () => page.evaluate(() => history.length);
+  await page.goto(at(Y));
+  check("channel address: a link opens its channel", await shows("in plans", Y), page.url());
+  const n = await steps();
+  await $("#channels button").filter({ hasText: "general" }).first().click();
+  check("channel address: it follows the open one, without a step", await shows("in general", X) && await steps() === n, [page.url(), await steps(), n]);
+  await $("#messages .photo").first().click(); await $("#viewer .stage img").waitFor();
+  await page.evaluate((id) => document.querySelector(`#channels [data-id="${id}"] button`).click(), Y);
+  await until(() => page.evaluate(() => !history.state?.viewer)); await page.waitForTimeout(300); // what comes after the step back
+  check("channel address: another channel puts an open file away, and stays", await shows("in plans", Y) && !await $("#viewer").isVisible(), page.url());
+  await page.evaluate((id) => { location.hash = `c=${id}`; }, X);
+  check("channel address: a link in the open page", await shows("in general", X), page.url());
+  await page.goBack();
+  check("channel address: Back from it", await shows("in plans", Y), page.url());
+  await page.reload();
+  check("channel address: the page loaded again", await shows("in plans", Y), page.url());
+});
 await part("files", { acceptDownloads: true }, async (b) => {
   const { page, $, context } = b;
   await enter(b);
@@ -1236,7 +1262,7 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   await $("#me").click();
   check("phone: the settings start with the kinds, each a row of 56 or more", await $("#set-main").isHidden() && await $("#set-nav button:visible").evaluateAll((all) => all.length >= 6 && all.every((n) => n.offsetHeight >= 56)));
   await fits(b, "the kinds of settings", "#settings-sheet", "#me-open", "#look-open", "#help-open", "#set-side .sheet-close");
-  await into("me"); await fits(b, "the account", "#settings-sheet", "#me-input", "#me-save", "#signout", "#set-back");
+  await into("me"); await $("#devices-others").waitFor(); await fits(b, "the account", "#settings-sheet", "#me-input", "#me-save", "#signout", "#devices li button", "#devices-others", "#set-back");
   await $("#set-back").click();
   check("phone: back goes to the kinds, with the focus on the one it came from", await $("#set-main").isHidden() && await page.evaluate(() => document.activeElement.id) === "me-open");
   await into("look"); await fits(b, "general and appearance", "#settings-sheet", ".seg label", ".hues label", "[data-lang]", ".install");
@@ -1648,7 +1674,7 @@ async function tour({ page, $, p }, sweep) {
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me"], ".face .dot", "button");
   await $("#me").click(); if (await $("#set-main").isHidden()) await sweep("the kinds of settings", "#settings-sheet", ["#set-nav button", "#people-count"]);
   const kind = async (id) => { if (await $("#set-back").isVisible()) await $("#set-back").click(); await $(`#${id}-open`).click(); };
-  await kind("me"); await sweep("the account", "#settings-sheet", ["#me-input", "#signout", "small"]);
+  await kind("me"); await $("#devices-others").waitFor(); await sweep("the account", "#settings-sheet", ["#me-input", "#signout", "small", "#devices li button", "#devices-others", "#devices .help"]);
   await kind("look"); await sweep("general and appearance", "#settings-sheet", [".seg label", ".help"]);
   await kind("people"); await $("#ws-people .member").first().waitFor(); await sweep("the members", "#settings-sheet", [".member", "#link-uses", ".picks label"]);
   await kind("audit"); await $("#audit-list li").first().waitFor(); await unfold("#set-audit");

@@ -669,6 +669,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
+| `integrations/plugin/` | The plugin files for OpenAI, Gemini CLI, Cursor and the MCP Registry, which only name the MCP server. To be moved to a repository of its own; `web/tests/listing.test.mjs` keeps them the same as `docs/mcp-listing.md` |
+| `docs/mcp-listing.md` | What the MCP directories (Claude, OpenAI, MCP Registry) ask for, the drafts of the texts, and why each tool has its annotations (繁體中文) |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
 | `docs/files-r2.md` | Files encrypted by the hub and kept in Cloudflare R2: design, costs, how to turn it on (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
@@ -698,6 +700,13 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
 | `scripts/compare-summary-models.mjs`, `scripts/summary-samples.json` | Tries models for 「看重點」 on ten sample messages: answers, seconds and cost side by side (needs a Cloudflare key; see `supabase/README.md`) |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
+
+### The address of a channel
+
+`#c=<channel id>` at the end of the page's address opens that channel, also in
+another workspace you are in. The address follows the open channel, so it can be
+bookmarked or sent to someone who can read the channel; for anyone else it opens
+nothing. Opened before signing in, it waits on that device for up to an hour.
 
 ### Languages
 
@@ -773,10 +782,12 @@ node arrive.test.mjs                                           # 51 checks: a me
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
 node account.test.mjs                                          # 41 checks: the account row and its window: name, language, sign out
+node devices.test.mjs                                          # 45 checks: where you are signed in, signing one or all others out, and the AI assistants
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
-node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
-node bot-permissions.test.mjs                                 # 24 checks: what a bot may do, and who can change it
+node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
+node signout.test.mjs                                     # 58 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
+node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
