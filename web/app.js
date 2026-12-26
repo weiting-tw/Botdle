@@ -5654,9 +5654,9 @@ function connectFor(a) {
 const HERE = "botdle.workspace."; // + the person's id: the one this tab is in, and on this device the one opened last, for a new tab
 const DRAFTS = "botdle.drafts", SAID = "botdle.said"; // for the page that opens next in this tab
 const KEEPERS = [() => sessionStorage, () => localStorage]; // each may be blocked: then the other, or their own opens
-function rememberWorkspace(id) {
+function rememberWorkspace(id, where = KEEPERS) {
   const key = HERE + S.session.user.id;
-  for (const at of KEEPERS) try { if (id) at().setItem(key, id); else at().removeItem(key); } catch { /* blocked */ }
+  for (const at of where) try { if (id) at().setItem(key, id); else at().removeItem(key); } catch { /* blocked */ }
 }
 function lastWorkspace() { // as early.js asks for it
   for (const at of KEEPERS) try { const id = at().getItem(HERE + S.session.user.id); if (id) return id; } catch { /* blocked */ }
@@ -5685,7 +5685,7 @@ async function pickWorkspace(id) {
   try { mine = must(await inOrder(sb.from("workspace_members").select(`role,workspace:workspaces(${WHOLE})`).eq("user_id", S.session.user.id), "workspace.")).filter((m) => m.workspace); } catch { /* then the function says */ }
   mine.sort((a, b) => (b.role === "owner") - (a.role === "owner") || new Date(a.workspace.created_at) - new Date(b.workspace.created_at));
   const usual = mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace; // someone new gets one there
-  rememberWorkspace(usual.id); // or another tab could take this one along
+  rememberWorkspace(usual.id, KEEPERS.slice(0, 1)); // in this tab, or another one could take it along
   return unpack(usual, manages);
 }
 // What this page leaves for the one that opens next in this tab: the words of drafts, and messages that are still on their
