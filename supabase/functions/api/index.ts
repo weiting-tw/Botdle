@@ -16,6 +16,10 @@
 //                                        ask a person to approve something; the answer comes as an event
 //     GET  /api/v1/approvals/:id         how a request of this bot stands
 //     POST /api/v1/approvals/:id/cancel  take it back
+//     GET  /api/v1/tasks?channel_id=     tasks nobody has yet, and this bot's own, in the channels it can read
+//     POST /api/v1/tasks/:id/claim       take one; 409 task_taken with the handle of the bot that has it
+//     POST /api/v1/tasks/:id/report      {state: progress|blocked|review, text?, waiting_on?}  how it stands; waiting_on, of
+//                                        a blocked one: a bot's handle or a person's user id
 //     POST /api/v1/attachments           {name, mime, size, channel_id? | reply_to_event_id?}  upload slot
 //     POST /api/v1/events/:id/attachments  {message_ids?}  fresh download URLs for an event's message, and
 //                                        for those other messages that came with it
@@ -44,6 +48,11 @@
 //     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
+//     POST /api/owner/tasks              {message_id, title, goal_id?, agent_id?, due_at?}  make a message a task
+//     POST /api/owner/tasks/:id/edit     {title?, goal_id?}     goal_id null: in no goal
+//     POST /api/owner/tasks/:id/give     {agent_id, note?, due_at?}  to a bot, or from one bot to another
+//     POST /api/owner/tasks/:id/decide   {decision: done|return, note?}  only a person ends a task
+//     POST /api/owner/goals              {channel_id, name, goal_id?}  a new goal, or another name for one
 //     POST /api/owner/approvals          {channel_id, text, approver_ids?, expires_at?, idempotency_key?}  a person asks
 //     POST /api/owner/approvals/:id      how a request stands
 //     POST /api/owner/approvals/:id/decide  {decision: approved|rejected, note?}  workspace owner/admin, or someone it names
@@ -166,7 +175,8 @@ const cors = {
 };
 
 class HttpError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  // more: fields of the answer besides `error` and `message`.
+  constructor(public status: number, public code: string, message: string, public more: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -190,7 +200,11 @@ const SQLSTATE_TO_HTTP: Record<string, [number, string]> = {
 
 function sqlError(fn: string, error: { code?: string; message: string }): HttpError {
   const mapped = SQLSTATE_TO_HTTP[error.code ?? ""];
-  if (mapped) return new HttpError(mapped[0], mapped[1], error.message);
+  if (mapped) {
+    // Two bots went for one task: the later one is told who has it.
+    const taken = error.message.match(/^task_taken: .*?@([\w-]+)/);
+    return new HttpError(mapped[0], mapped[1], error.message, taken ? { handle: taken[1] } : {});
+  }
   console.error(fn, error);
   return new HttpError(500, "internal_error", "internal error");
 }
@@ -333,6 +347,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function uuid(v: unknown, name: string): string {
   if (typeof v !== "string" || !UUID.test(v)) throw new HttpError(400, "bad_request", `${name} must be an id`);
   return v;
+}
+
+// An id, or null when left out.
+function maybeUuid(v: unknown, name: string): string | null {
+  return v == null ? null : uuid(v, name);
 }
 
 function uuidList(v: unknown, name: string): string[] {
@@ -610,6 +629,20 @@ async function route(req: Request): Promise<Response> {
         p_token: token, p_user_id: null, p_approval_id: ap[1],
       }));
     }
+    if (m === "GET" && path === "/v1/tasks") {
+      return json(await rpc("hub_task_list", {
+        p_token: token, p_channel_id: maybeUuid(url.searchParams.get("channel_id"), "channel_id"),
+      }));
+    }
+    const tk = path.match(/^\/v1\/tasks\/([^/]+)\/(claim|report)$/);
+    if (m === "POST" && tk) {
+      const b = await body(req);
+      const task = { p_token: token, p_task_id: uuid(tk[1], "task id") };
+      if (tk[2] === "claim") return json(await rpc("hub_task_claim", task));
+      return json(await rpc("hub_task_report", {
+        ...task, p_state: text(b, "state"), p_text: text(b, "text"), p_waiting_on: text(b, "waiting_on"),
+      }));
+    }
     if (m === "POST" && path === "/v1/attachments") {
       const b = await body(req);
       return json(await uploadSlot(await rpc("hub_attachment_slot", {
@@ -866,6 +899,32 @@ async function route(req: Request): Promise<Response> {
         p_user_id: uid, p_assignment_id: Number(ta[1]), p_agent_id: b.agent_id, p_due_at: dueAt(b.due_at),
       }));
     }
+    if (path === "/owner/tasks") {
+      return json(await rpc("hub_task_add", {
+        p_user_id: uid, p_message_id: uuid(b.message_id, "message_id"), p_title: text(b, "title"),
+        p_goal_id: maybeUuid(b.goal_id, "goal_id"), p_agent_id: maybeUuid(b.agent_id, "agent_id"), p_due_at: dueAt(b.due_at),
+      }));
+    }
+    const tk = path.match(/^\/owner\/tasks\/([^/]+)\/(edit|give|decide)$/);
+    if (tk) {
+      const task = { p_user_id: uid, p_task_id: uuid(tk[1], "task id") };
+      if (tk[2] === "edit") {
+        return json(await rpc("hub_task_edit", {
+          ...task, p_title: text(b, "title"), p_goal_id: maybeUuid(b.goal_id, "goal_id"), p_clear_goal: b.goal_id === null,
+        }));
+      }
+      if (tk[2] === "give") {
+        return json(await rpc("hub_task_give", {
+          ...task, p_agent_id: uuid(b.agent_id, "agent_id"), p_note: text(b, "note"), p_due_at: dueAt(b.due_at),
+        }));
+      }
+      return json(await rpc("hub_task_decide", { ...task, p_decision: text(b, "decision"), p_note: text(b, "note") }));
+    }
+    if (path === "/owner/goals") {
+      return json(await rpc("hub_goal_save", {
+        p_user_id: uid, p_channel_id: uuid(b.channel_id, "channel_id"), p_goal_id: maybeUuid(b.goal_id, "goal_id"), p_name: text(b, "name"),
+      }));
+    }
     if (path === "/owner/approvals") {
       return json(await rpc("hub_request_approval", {
         ...approvalRequest(b), p_token: null, p_user_id: uid, p_reply_to_event_id: null,
@@ -960,7 +1019,8 @@ Deno.serve(async (req) => {
   try {
     return await route(req);
   } catch (e) {
-    if (e instanceof HttpError || e instanceof PushError) return json({ error: e.code, message: e.message }, e.status);
+    if (e instanceof HttpError) return json({ ...e.more, error: e.code, message: e.message }, e.status);
+    if (e instanceof PushError) return json({ error: e.code, message: e.message }, e.status);
     console.error(e);
     if (e instanceof NoFiles) return json({ error: "files_off", message: e.message }, 503);
     return json({ error: "internal_error", message: "internal error" }, 500);
