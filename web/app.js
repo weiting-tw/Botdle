@@ -15,6 +15,8 @@ async function askedEarly(url, { headers } = {}) {
   if (new Headers(headers).get("authorization") === was.bearer) return await was.answer ?? undefined;
 }
 let signingIn = /[#&]access_token=/.test(location.hash); // back from Supabase, or the code or the button of the mail was used
+const hasLogin = () => { try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { return false; } }; // storage may be blocked
+const hadLogin = hasLogin(); // before supabase-js looks at it: it takes away one that has ended
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
   // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
   if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
@@ -147,6 +149,7 @@ const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while 
 // Hub and Supabase errors come back in English, for programs; say what a
 // person can do about them, in their language.
 const ERRORS = [
+  [/^signed_out/, "err.signedout"],
   [/^e2e_stopped/, "err.e2e.stopped"],
   [/^e2e_dedicated/, "err.e2e.dedicated"],
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
@@ -1403,6 +1406,7 @@ function showSet(id, into = true) {
 }
 const SET_TITLE = { me: "set.me", look: "look.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
+  me: () => readDevices(),
   ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
 };
@@ -1418,6 +1422,15 @@ function renderSetNav() {
   put("archived-count", S.archived.length ? String(S.archived.length) : "");
   put("plan-name", planNow() ? planName(S.plan.plan) : "");
   if (setOpen("audit", "plan") && $(`${openSet.at}-open`).hidden) showSet("me", $("settings-sheet").classList.contains("in"));
+}
+// Where this person is signed in, and the AI assistants that use their account: devices.js.
+let devices = null;
+async function readDevices() {
+  try {
+    devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
+      lifetime: () => S.session?.expires_in ?? 3600, locks: () => !!S.mayLock });
+  } catch (err) { $("devices").replaceChildren(el("p", { class: "error" }, t("devices.failed", { why: friendly(err) }))); return; }
+  await devices.load();
 }
 async function saveMe(e) {
   e.preventDefault();
@@ -4141,6 +4154,7 @@ function subscribe() {
 // when it stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
+  stillSignedIn(300000);
   if (Date.now() - S.planAt >= 300000) loadPlan(); else { renderPlan(); renderPlanSheet(); } // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
@@ -4652,8 +4666,8 @@ async function removeBot(m, a) {
   if (!m || !await ask(t("members.remove.ask", { who: a ? `@${a.handle}` : t("members.remove.this") }), t("members.remove.text"), t("members.remove"), false)) return;
   try { must(await sb.from("channel_members").delete().eq("id", m.id)); refreshSoon(); } catch (err) { toast(t("members.remove.failed", { why: friendly(err) })); }
 }
-async function revoke(c, a) {
-  if (!await ask(t("bot.revoke.ask", { handle: a.handle }), t("bot.revoke.text"), t("bot.revoke.yes"))) return;
+async function revoke(c, a, text = t("bot.revoke.text")) {
+  if (!await ask(t("bot.revoke.ask", { handle: a.handle }), text, t("bot.revoke.yes"))) return;
   try {
     const r = await hub(`/owner/connectors/${c.id}/revoke`, { reason: "revoked from web" });
     toast(t("bot.revoke.done", { n: r.failed_events }));
@@ -5600,8 +5614,30 @@ function resume() {
   } catch { /* storage may be blocked */ }
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox], [type=radio]), textarea")) n.value = ""; }
+// ---- signed out from somewhere else ----
+// The database takes the token of a sign-in that was ended until it runs out, up to an hour later. So the page asks
+// whether its own is still there, at most every `gap` ms. When it isn't, supabase-js drops it and says SIGNED_OUT;
+// no network, a server error or a token that just ran out change nothing.
+async function stillSignedIn(gap = 0) {
+  if (!S.session || Date.now() - (stillSignedIn.at ?? 0) < gap) return;
+  stillSignedIn.at = Date.now();
+  try { await sb.auth.getUser(S.session.access_token); } catch { /* asked again later */ } // given the token, it doesn't hold up other requests
+}
+// Why the sign-in page is there, unless they pressed "sign out" in this browser: LEFT is when they did, for its
+// other tabs too, and WAS_OUT goes along when the page is loaded again.
+const LEFT = "botdle.left", WAS_OUT = "botdle.out";
+function leftHere(yes) { try { if (yes) localStorage.setItem(LEFT, Date.now()); else localStorage.removeItem(LEFT); } catch { /* storage may be blocked */ } }
+function noteOut() {
+  try { if (!(Date.now() - localStorage.getItem(LEFT) < 120000)) sessionStorage.setItem(WAS_OUT, "1"); } catch { /* storage may be blocked */ }
+}
+function sayOut() {
+  let out = false;
+  try { out = !!sessionStorage.getItem(WAS_OUT); sessionStorage.removeItem(WAS_OUT); } catch { /* storage may be blocked */ }
+  if (out && !mailLink && !$("login-msg").textContent) say($("login-msg"), () => t("login.out"));
+}
 async function signedIn(session) {
   S.session = session;
+  leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume();
   showHome(false);
@@ -5627,6 +5663,7 @@ async function signedIn(session) {
     S.secretReady = loadSecret(session);
     await openChannel(S.channelId);
   } catch (e) {
+    if (S.session?.user.id !== session.user.id) return; // signed out while it opened: the page is about to be loaded again
     if (/^invite_required/.test(e.message)) { askInvite(); return; }
     showInstead(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
@@ -5923,12 +5960,14 @@ $("login-link-no").addEventListener("click", () => {
 $("signout").addEventListener("click", async () => {
   if (S.secret && !await S.secret.leave()) return;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
+  leftHere(true);
   try {
     // Only here: without a scope every device of this person is signed out.
     const { error } = await sb.auth.signOut({ scope: "local" });
     if (error) throw error;
   } catch (err) {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
+    if (S.session) leftHere(false);
     if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
     S.secret?.reload(); // its keys are gone from here by now
   }
@@ -6207,6 +6246,7 @@ setInterval(tick, 5000);
 let hiddenSince = 0;
 function catchUp(reconnect) {
   if (!S.session || !S.workspace || document.hidden) return;
+  stillSignedIn(60000);
   refreshSoon(true);
   loadPlan();
   if (reconnect && S.channelId) subscribe();
@@ -6231,6 +6271,7 @@ onLang(() => {
   renderConnectPreview();
   showConnect();
   S.secret?.redraw();
+  devices?.draw();
   if (deleting) renderDelete();
 });
 
@@ -6238,16 +6279,19 @@ $("loading").classList.add("ahead"); // see style.css
 let booted = false;
 sb.auth.onAuthStateChange((event, session) => {
   const last = S.session?.user.id ?? lastUser();
+  // It ended while the page was open, or was over when it opened. Still kept: it could only not be checked, as without a network.
+  if (!session && (S.session || (!booted && hadLogin && !signingIn && !hasLogin()))) noteOut();
   if (last && last !== session?.user.id && startOver()) return;
   if (session) lastUser(session.user.id);
   if (session && (!booted || event === "SIGNED_IN") && S.session?.user?.id !== session.user.id) {
+    if (!booted && !signingIn) setTimeout(() => stillSignedIn()); // one that was kept, not made just now
     booted = true;
     signedIn(session).catch((e) => toast(t("load.failed", { why: friendly(e) }), 8000));
   } else if (session) {
     S.session = session; // token refresh
   } else {
     const first = !booted;
-    booted = true; signedOut();
+    booted = true; signedOut(); sayOut();
     // The link from the mail did not get them in: say why, instead of a sign-in page like any other.
     if (first && signingIn) sb.auth.initialize().then(({ error }) => {
       if (!error || S.session) return;

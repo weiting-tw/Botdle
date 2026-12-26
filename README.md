@@ -773,10 +773,11 @@ node arrive.test.mjs                                           # 51 checks: a me
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
 node account.test.mjs                                          # 41 checks: the account row and its window: name, language, sign out
+node devices.test.mjs                                          # 45 checks: where you are signed in, signing one or all others out, and the AI assistants
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
-node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
-node bot-permissions.test.mjs                                 # 24 checks: what a bot may do, and who can change it
+node signout.test.mjs                                     # 55 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
+node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
