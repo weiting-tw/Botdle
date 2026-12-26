@@ -289,8 +289,8 @@ Deno.test("sending what is due: every message has its own outcome, and nothing s
       },
     });
     let sum;
-    const log = await logged(async () => sum = await sendDue(db.rpc, "db-key"));
-    equal(sum, { sent: 2, failed: 5 });
+    const log = await logged(async () => sum = await sends(db.rpc, "db-key"));
+    equal(sum, { claimed: 7, again: 0 });
     equal(db.of("hub_push_result").sort((a, b) => a.p_id - b.p_id).map((r) => [r.p_key, r.p_id, r.p_attempt, r.p_outcome, r.p_error, r.p_retry_after]), [
       ["db-key", 1, 2, "sent", null, null], ["db-key", 2, 2, "gone", "http_410", null], ["db-key", 3, 2, "retry", "http_429", 300], ["db-key", 4, 2, "refused", "http_403", null],
       ["db-key", 5, 2, "refused", "host", null], ["db-key", 6, 2, "refused", "encrypt", null], ["db-key", 7, 2, "sent", null, null]]);
@@ -311,6 +311,60 @@ Deno.test("sending what is due: every message has its own outcome, and nothing s
   });
 });
 
+// One call, with what goes on after its answer; again: how often it asked to be called again.
+async function sends(rpc: Rpc, key: string) {
+  const work: Promise<void>[] = [];
+  let again = 0;
+  const { claimed } = await sendDue(rpc, key, (w) => void work.push(w), () => Promise.resolve(again++));
+  await Promise.all(work);
+  return { claimed, again };
+}
+
+Deno.test("the answer waits for no push service: the calls of other features wait behind it", async () => {
+  const keys = await newKeys(), d = await device();
+  let free = () => {};
+  const slow = new Promise<void>((done) => free = done);
+  await service(async () => (await slow, new Response(null, { status: 201 })), async () => {
+    const items = [{ ...reply, id: 1, attempt: 1, ttl: 1, subscription: { endpoint: "https://push.test/x", ...d.keys } }], work: Promise<void>[] = [];
+    const db = database({ hub_push_claim: () => ({ ...keys, contact: CONTACT, signatures: {}, items: items.splice(0) }) });
+    equal(await sendDue(db.rpc, "k", (w) => void work.push(w), () => Promise.resolve()), { claimed: 1 });
+    equal([work.length, db.of("hub_push_result").length], [1, 0], "answered, and still sending");
+    free();
+    await work[0];
+    equal([db.of("hub_push_result")[0].p_outcome, db.of("hub_push_claim").length], ["sent", 1], "fewer than asked for: no second claim");
+  });
+});
+
+Deno.test("many are due: 100 in one call, then it is called again for the rest", async () => {
+  const keys = await newKeys(), d = await device();
+  await service(() => new Response(null, { status: 201 }), async (seen) => {
+    const run = async (n: number) => {
+      const items = Array.from({ length: n }, (_, i) => ({ ...reply, id: i + 1, attempt: 1, ttl: 1, subscription: { endpoint: "https://push.test/x", ...d.keys } }));
+      const db = database({ hub_push_claim: (p: any) => ({ ...keys, contact: CONTACT, signatures: {}, items: items.splice(0, p.p_limit) }) }), before = seen.length;
+      const { again } = await sends(db.rpc, "k");
+      return [seen.length - before, items.length, again, db.of("hub_push_claim").length];
+    };
+    equal(await run(130), [100, 30, 1, 5]);
+    equal(await run(45), [45, 0, 0, 3]);
+    equal(await run(40), [40, 0, 0, 3]);
+  });
+});
+
+Deno.test("a claim that fails later on ends only that call, and says nothing of the error", async () => {
+  const keys = await newKeys(), d = await device();
+  await service(() => new Response(null, { status: 201 }), async (seen) => {
+    let n = 0;
+    const db = database({
+      hub_push_claim: () => {
+        if (n++) throw new Error("secret detail");
+        return { ...keys, contact: CONTACT, signatures: {}, items: Array.from({ length: 20 }, (_, i) => ({ ...reply, id: i + 1, attempt: 1, ttl: 1, subscription: { endpoint: "https://push.test/x", ...d.keys } })) };
+      },
+    });
+    const log = await logged(() => sends(db.rpc, "k"));
+    equal([seen.length, db.of("hub_push_result").length, /stopped early/.test(log), log.includes("secret")], [20, 20, true, false]);
+  });
+});
+
 Deno.test("a kept signature is used, one that has ended is not, and one that can't be kept is not sent", async () => {
   const keys = await newKeys(), d = await device();
   await service(() => new Response(null, { status: 201 }), async (seen) => {
@@ -318,7 +372,7 @@ Deno.test("a kept signature is used, one that has ended is not, and one that can
       const items = [{ ...reply, id: 1, attempt: 1, ttl: 1, subscription: { endpoint: "https://push.test/x", ...d.keys } }];
       const signatures = { "push.test": { header: "vapid t=kept, k=kept", expires_at: new Date(Date.now() + expires).toISOString() } };
       const db = database({ hub_push_claim: () => ({ ...keys, contact: CONTACT, signatures, items: items.splice(0) }), hub_push_signature_save: save });
-      await logged(() => sendDue(db.rpc, "k"));
+      await logged(() => sends(db.rpc, "k"));
       return db;
     };
     equal((await run(600_000, () => null)).of("hub_push_signature_save").length, 0);
@@ -334,13 +388,13 @@ Deno.test("a kept signature is used, one that has ended is not, and one that can
 
 Deno.test("nothing due: nothing else is asked for; a wrong key ends it", async () => {
   const db = database({ hub_push_claim: () => ({ items: [] }) });
-  equal([await sendDue(db.rpc, "k"), db.calls.length], [{ sent: 0, failed: 0 }, 1]);
+  equal([await sends(db.rpc, "k"), db.calls.length], [{ claimed: 0, again: 0 }, 1]);
   const no = database({
     hub_push_claim: () => {
       throw new Error("push_unauthorized");
     },
   });
-  await fails(() => sendDue(no.rpc, "wrong"), /push_unauthorized/);
+  await fails(() => sends(no.rpc, "wrong"), /push_unauthorized/);
 });
 
 Deno.test("the key pair: saved, and the private key is not in the answer", async () => {

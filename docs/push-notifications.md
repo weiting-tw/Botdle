@@ -2,7 +2,7 @@
 
 分析寫於 2026-12-24，2026-12-26 對照 `main` 的 38eb3ad 更新。外部文件和費用是 2026-12-24 查的。
 
-**現況：** 照這份分三個 PR 做，見[分幾個 PR](#分幾個-pr)。沒有執行[開啟指令](#6-要-weiting-親手做的事)之前，完全不會送出任何通知。
+**現況：** 程式分三個 PR 做，都已合併，見[分幾個 PR](#分幾個-pr)。主人執行[開啟指令](#6-要-weiting-親手做的事)之前，完全不會送出任何通知；執行後，直接開放給所有人。
 
 假設的用途：網頁關著時，bot 回覆了你、有核准請求等你決定，或有人 @ 你，手機或電腦會跳通知。
 
@@ -22,7 +22,7 @@
 
 ### 要 Weiting 決定的事
 
-2026-12-26 都已決定。
+2026-12-26 都已決定。第 6 題同一天改過一次。
 
 | # | 問題 | 決定 |
 |---|---|---|
@@ -31,7 +31,7 @@
 | 3 | 通知要不要顯示訊息內容？ | 不要。鎖定畫面旁人看得到。另外給每個人一個選項：連誰和哪個頻道都不寫，只寫「有新訊息」。🔒 頻道一律只寫「有新訊息」 |
 | 4 | 登出一台裝置，其他裝置要不要一起登出？ | 只登出這一台，已經上線。推播也只停這一台 |
 | 5 | 從別台登出掉了的手機？ | 由「登入中的裝置」處理，不在這三個 PR。推播這邊記著每筆訂閱屬於哪一次登入，那次登入結束時，訂閱會跟著刪掉 |
-| 6 | 先開給誰？ | 先只有名單上的帳號，名單在正式資料庫裡 |
+| 6 | 先開給誰？ | 2026-12-26 改為直接開放給所有人，不用名單（原本要先只開給名單上的帳號）。每台裝置還是要自己按一次「允許」，瀏覽器不讓別人代按 |
 | 7 | 金鑰放哪裡？ | 在伺服器上產生，直接存進 Supabase Vault，見[第 6 節](#6-要-weiting-親手做的事) |
 
 ## 1. FCM 和標準 Web Push 比
@@ -258,7 +258,9 @@ flowchart LR
 
 唯一的例外是記錄「正在看」：做成登入者可以直接呼叫的資料庫函式，不經過 edge function。每分鐘一次、每天 8 小時，一台裝置一個月約 14,400 次，走 edge function 的話約 35 台就會用完免費額度。
 
-欄位見 `supabase/migrations/20261226140000_push_notifications.sql`：總開關、試用名單、訂閱（一個瀏覽器一筆）、頻道靜音、個人選項、正在看哪個頻道、等著送的佇列、簽章、測試通知的次數。佇列只有編號，沒有訊息文字。
+欄位見 `supabase/migrations/20261226140000_push_notifications.sql`：總開關、帳號名單、訂閱（一個瀏覽器一筆）、頻道靜音、個人選項、正在看哪個頻道、等著送的佇列、簽章、測試通知的次數。佇列只有編號，沒有訊息文字。
+
+**開放給誰**由 `private.push_setup` 的 `open_to_all` 決定，預設是 `true`，也就是所有人（`supabase/migrations/20261226170000_push_for_all.sql`）。帳號名單 `private.push_people` 留著，平常沒有作用；把 `open_to_all` 改成 `false`，就只剩名單上的帳號能用。
 
 - **權限**：收回 `anon` 和 `authenticated` 的權限，`service_role` 也一樣，開啟 RLS 但不給 policy。只有函式讀得到：`api` 用 `hub_push_*`，登入的網頁用 `push_state` 和 `push_seen`。
 - **登記訂閱**：`session_id` 從登入 token 取，不收網頁傳來的值，並確認那次登入還在 `auth.sessions`。登出後，舊 token 在到期前仍可能被接受。
@@ -277,6 +279,9 @@ flowchart LR
 ### 誰負責送
 
 在現有的 `api` function 加一條 `/internal/push/send`，用 Vault 裡的金鑰驗證，和 MCP webhook 相同。
+
+- **先回應，再送出。** pg_net 要等一批呼叫全部有回應，才會打下一批，別的功能也排在同一個佇列。所以 `api` 領到要送的就先回應，在背景送。
+- **一次呼叫最多送 100 則**，還有剩就再呼叫自己。一個 worker 只有 2 秒的 CPU，用完會被直接停掉，已送出但還沒記下結果的就會再送一次。
 
 **加密用內建的 WebCrypto，不用 `npm:web-push`。** 這個 function 握有 service key，少帶一個套件和它的十幾個相依套件比較安全。程式用 RFC 8291 的範例逐位元組核對，也在本機的 Supabase edge runtime 實測解得開。
 
@@ -359,8 +364,8 @@ flowchart LR
 |---|---|---|
 | 1 | `feat/push-links`：頻道網址 | 可以把頻道連結存起來 |
 | 2 | `feat/push-send`：資料庫和 `api`：訂閱、觸發、送出、重試、清理、靜音和選項，附測試 | 沒有變化。沒執行開啟指令就不送 |
-| 3 | `feat/push-web`：`sw.js`、設定裡的「通知」、開啟前的說明、測試通知、頻道靜音、登出清理 | 名單上的帳號可以在 `app.botdle.com` 開啟 |
-| 以後 | 實機測過後開放給所有人 | 全部的人可用 |
+| 3 | `feat/push-web`：`sw.js`、設定裡的「通知」、開啟前的說明、測試通知、頻道靜音、登出清理 | 沒有變化。沒執行開啟指令，設定裡不會出現「通知」 |
+| 4 | `push-for-all`：預設開放給所有人 | 執行開啟指令後，每個人都可以在 `app.botdle.com` 開啟 |
 | 以後 | @人：輸入框可選人，資料庫記錄被 @ 的人，並推播 | 可以 @ 人 |
 
 - @人是獨立功能。人沒有像 bot 那樣固定的 `@名稱`，顯示名稱又可以改，所以要存人的編號，不能只從文字找。網頁目前也沒有加入成員的入口，多數工作區只有一個人，可以晚點做。
@@ -392,26 +397,24 @@ flowchart LR
 
 ### 步驟
 
-PR 2 合併前先套用 migration，再部署 `api`。這時還是什麼都不會送。要開始試用時，在 Supabase → SQL Editor：
+先套用 migration（包括 `20261226170000_push_for_all`）、部署 `api`、發佈網頁。這時還是什麼都不會送。要開放給所有人時，在 Supabase → SQL Editor：
 
 ```sql
--- 1. 開啟，並產生金鑰
+-- 1. 開啟，並產生金鑰。從這時起，所有人都看得到「設定 › 通知」
 select private.push_start();
 
--- 2. 幾秒後確認 "keys" 是 true
+-- 2. 幾秒後確認 "enabled"、"open_to_all"、"keys" 都是 true
 select private.push_status();
-
--- 3. 把試用的帳號加進名單（換成那個帳號的信箱）
-insert into private.push_people (user_id)
-select id from auth.users where email = '試用帳號的信箱'
-on conflict do nothing;
 ```
 
 | 想做什麼 | 指令 |
 |---|---|
 | 全部停掉（金鑰和訂閱都留著） | `select private.push_stop();` |
-| 拿掉一個試用帳號 | `delete from private.push_people where user_id = (select id from auth.users where email = '…');` |
-| 開放給所有人 | `update private.push_setup set open_to_all = true where only_row;` |
+| 停掉後再開 | `select private.push_start();` |
+| 看目前的狀況：開了沒、幾個人、幾台裝置、最近一天的錯誤 | `select private.push_status();` |
+| 改成只給名單上的帳號 | `update private.push_setup set open_to_all = false where only_row;` |
+| 把一個帳號加進名單 | `insert into private.push_people (user_id) select id from auth.users where email = '…' on conflict do nothing;` |
+| 改回所有人 | `update private.push_setup set open_to_all = true where only_row;` |
 
 私鑰弄丟時，所有人都要重新開啟通知，不會有其他損失。想備份就在 SQL Editor 執行下面這行，直接存進密碼管理器，不要貼到別的地方：
 
@@ -419,7 +422,7 @@ on conflict do nothing;
 select decrypted_secret from vault.decrypted_secrets where name = 'botdle_push_private_key';
 ```
 
-PR 3 上線後，用自己的 iPhone、Android 手機和電腦各試一次。
+開啟後，馬上用自己的 iPhone、Android 手機和電腦照[實機測試清單](push-device-test.md)測一次。有大問題就先執行 `select private.push_stop();`。
 
 ## 還沒實測
 

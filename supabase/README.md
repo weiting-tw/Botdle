@@ -68,7 +68,8 @@ project's migration history.
 | `20261226115000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, `hub_delete_account_cancel`, for `service_role` only. While an account is being deleted it gets nothing new: triggers on the tables refuse it workspaces, memberships, names, codes, bots, 🔒 keys and invite codes (`42501 account_deleting`). `hub_delete_account` waits for what began before; `account_busy` means run it again. `hub_delete_account_cancel` opens the account again while it still exists; what was deleted does not come back. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row, and the last step takes the account's lines out of Auth's own log; a line that is also about someone else stays, without this person's address. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; refusing works without a deploy, and `mcp` and the page say why in their own words once they are deployed |
 | `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 | `20261226130000_devices` | A person sees where their account is signed in and signs other devices out: `my_sign_ins`, `sign_out_device`, `sign_out_other_devices`, called by the signed-in page directly. They answer for the person of the token only, refuse OAuth clients and a device that is itself signed out, and give no IP address; `auth.sessions` stays closed. AI assistants are listed apart and are not among "the others"; one whose bot is connected is stopped with `hub_revoke_connector`, as before. `private.end_sign_ins` is the one place that ends sign-ins, `private.signed_in_now` says which sign-in is asking. Changes no data. Apply it before publishing the web page; no function needs a deploy |
-| `20261226140000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();`, then only for `private.push_people` (see "Notifications"). Apply it before deploying `api` |
+| `20261226140000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();` (see "Notifications"). Apply it before deploying `api` |
+| `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
 
 ## Functions kept in full
 
@@ -343,15 +344,17 @@ Web Push ([docs/push-notifications.md](../docs/push-notifications.md), in Chines
 the owner runs this in the SQL editor:
 
 ```sql
-select private.push_start();    -- on; the first time the api function makes the key pair
+select private.push_start();    -- on, for everyone; the first time the api function makes the key pair
 select private.push_status();   -- wait for "keys": true; also devices, error codes of the last day
 select private.push_stop();     -- off; keeps keys and subscriptions
 ```
 
 The private key goes straight into Vault (`botdle_push_private_key`) and is never shown; there
 is nothing to put into the Edge Function secrets. It needs the Vault secret `botdle_api_url`.
-Only people in `private.push_people` are offered notifications until
-`private.push_setup.open_to_all` is true, and only at the address in `private.push_setup.site`.
+Once on, everyone is offered notifications, at the address in `private.push_setup.site` only,
+and switches them on for each device: browsers ask the person, so nobody can do it for them.
+With `private.push_setup.open_to_all` set to `false`, only the people in `private.push_people`
+are offered them; while it is `true`, the default, that list has no effect.
 A key pair that is there is never replaced: with a new one everyone would have to switch
 notifications on again. `PUSH_TEST_HOST` is for local tests; never set it on a real project.
 
