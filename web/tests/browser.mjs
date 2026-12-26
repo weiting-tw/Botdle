@@ -888,6 +888,7 @@ const reaches = (page, within) => page.evaluate(([pressed, smaller, within]) => 
     return [{ name, says: (n.getAttribute("aria-label") ?? box.textContent).trim().slice(0, 20), wide, high, why: smaller.find(([s]) => n.matches(s))?.[1] }];
   });
 }, [PRESSED, SMALLER, within]);
+const deletable = (channels) => channels.map((c) => ({ archived_at: null, is_default: false, ...c })); // none is the default one, so that all of a channel's settings are there
 const touched = [];
 // must: what has to be among them, or the check would pass on a page that shows too little.
 async function fits({ page }, where, within, ...must) {
@@ -1039,11 +1040,12 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
 part("touch, bots and channels", PHONE, async (b) => {
   const { page, $, p } = b, menu = async () => { if (!await $("body.menu-open").count()) await $("#menu").click(); };
   const shut = (id) => $(`#${id} .sheet-close:visible`).click(), bot = async (name) => { await menu(); await $("#bots li.bot").filter({ hasText: name }).click(); };
-  p.tables.channel_briefs = [];
+  p.tables.channel_briefs = []; p.tables.channels = deletable(p.tables.channels);
   await onPhone(b);
-  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor(); await $("#channel-pause").waitFor();
-  await $("#channel-guard details").first().evaluate((n) => { n.open = true; });
-  await fits(b, "the channel's settings", "#channel-sheet", ".remove-bot", ".add-bot", "#channel-guard summary", "#channel-guard input", ".stepper button", "#brief-edit", "#channel-budget");
+  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor({ state: "attached" }); await $("#channel-pause").waitFor();
+  await fits(b, "the channel's settings", "#channel-sheet", "#channel-bots summary", "#channel-guard summary", ".stepper button", "#brief-edit", "#channel-budget", "#channel-archive", "#channel-delete");
+  for (const row of [$("#channel-bots details:has(input.duty) > summary").first(), $("#channel-bots summary").last()]) await row.click();
+  await fits(b, "the channel's settings, a bot and adding one", "#channel-sheet", ".remove-bot", ".add-bot", ".guards input", "input.duty");
   await $("#brief-edit").click(); await fits(b, "the channel's brief", "#channel-brief", "textarea", ".row button");
   await shut("channel-sheet");
   await $("#messages .name-btn").first().click(); await $("#bot-card .duty-here button").waitFor();
@@ -1471,7 +1473,7 @@ async function tour({ page, $, p }, sweep) {
   const [, coder, , ada, planner] = p.tables.connectors; // with Scout, who is well, and Writer, who is away: every dot there is
   p.tables.connectors.push({ ...coder, id: "k6", agent_id: "a6", capabilities: ["mcp"], last_heartbeat_at: iso(900), last_poll_at: iso(900) }); // Newcomer comes by now and then
   coder.self_status = "busy"; ada.self_status = "model_auth_failed"; Object.assign(planner, { last_heartbeat_at: iso(150), last_poll_at: iso(150) });
-  p.tables.channel_briefs = [];
+  p.tables.channel_briefs = []; p.tables.channels = deletable(p.tables.channels);
   await enter({ page, $ }); await $("#mention-chips button").first().waitFor();
   for (const [id, state] of [["m14", "done"], ["m16", "failed"]]) { await $(`[data-id="${id}"] .point button`).click(); await $(`.point.${state}`).waitFor(); }
   p.down = true;
@@ -1500,8 +1502,8 @@ async function tour({ page, $, p }, sweep) {
     await sweep(`a bot, ${name}`, "#bot-sheet", must); await shut("bot-sheet");
   }
   if (await $("body.menu-open").count()) await $("#menu-close").click();
-  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor(); await $("#channel-pause").waitFor(); await unfold("#channel-sheet");
-  await sweep("the channel's settings", "#channel-sheet", ["#brief-edit", ".remove-bot", "#channel-pause"]); await shut("channel-sheet");
+  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor({ state: "attached" }); await $("#channel-pause").waitFor(); await unfold("#channel-sheet");
+  await sweep("the channel's settings", "#channel-sheet", ["#brief-edit", ".remove-bot", "#channel-pause", "#channel-delete"]); await shut("channel-sheet");
   await $("#search-open").click(); await $("#search-jumps .hit").first().waitFor(); await sweep("searching, before a word", "#search-sheet", [".hit", "#search-text", "#search-all"]);
   p.rpc.search_messages = p.tables.messages.slice(0, 3); await $("#search-text").fill("檔案"); await $("#search-results .hit").first().waitFor();
   await sweep("searching, with hits", "#search-sheet", ["#search-results .hit", "#search-results mark", "#search-here", ...(await $("body.side-drawer").count() ? [] : [".hit[aria-selected=true]"])]);
@@ -1683,6 +1685,22 @@ await part("pressed while drawn, a bot's new name", {}, async (b) => {
   await drawn.waitFor();
   await button.click();
   check("pressed: with the name as it is now", await field.inputValue() === "Coder 2", await field.inputValue());
+});
+
+// A browser says "change" of a field that goes away while it is typed in.
+await part("a bot taken out while its duty is typed", {}, async (b) => {
+  const { page, $, p } = b;
+  p.rpc = { ...p.rpc, is_workspace_admin: true, channel_roster: p.tables.agents.map((a) => ({ agent_id: a.id, handle: a.handle, connection: { replies: "when_it_checks" }, owner: { user_id: U }, open_task_count: 0, open_tasks: [], duty: null, human_only: false })) };
+  await enter(b);
+  await $("#channel-gear").click();
+  const row = $("#channel-bots details:has(input.duty)").first(); await row.waitFor({ state: "attached" });
+  const gone = await row.getAttribute("data-row");
+  await row.locator("summary").click(); await row.locator("input.duty").click(); await page.keyboard.type("half a wo");
+  p.tables.channel_members = p.tables.channel_members.filter((m) => m.agent_id !== gone);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  check("taken out while its duty is typed: its row goes", await until(async () => !await $(`#channel-bots [data-row="${gone}"]`).count()));
+  await page.waitForLoadState("networkidle");
+  check("taken out while its duty is typed: the half word is not sent", !p.calls.some((r) => r.url().endsWith("/duty")), p.calls.filter((r) => r.url().endsWith("/duty")).map((r) => r.postData()));
 });
 
 // Signing out loads the page again. A read that ends before the new page is there must not draw the old one.

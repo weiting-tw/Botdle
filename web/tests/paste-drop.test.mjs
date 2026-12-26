@@ -63,7 +63,7 @@ async function leave() {
       const w = new JSDOM(page, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window, d = w.document;
       for (const [k, v] of local) w.localStorage.setItem(k, v);
       for (const [k, v] of session) w.sessionStorage.setItem(k, v);
-      for (const [id, v] of values) d.getElementById(id).value = v;
+      for (const [id, v] of values) { const n = d.getElementById(id); if (n) n.value = v; } // what the app draws later is not there yet, and a browser puts nothing back in it
       w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
       w.HTMLDialogElement.prototype.close = function () { this.open = false; };
       w.Element.prototype.scrollIntoView = () => {};
