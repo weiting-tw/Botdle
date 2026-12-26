@@ -214,7 +214,8 @@ may execute the function, and lets roles do it that should not. When that has ha
 revoke execute on function public.password_sign_in(jsonb) from public, anon, authenticated;
 ```
 
-Before the hook is added again, give Auth its right back, or nobody can sign in until it has it:
+Before the hook is added again, give Auth its right back. Until it has it, nobody can sign in and
+nobody's sign-in is renewed:
 
 ```sql
 grant execute on function public.password_sign_in(jsonb) to supabase_auth_admin;
