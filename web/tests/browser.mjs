@@ -241,7 +241,7 @@ await part("sign-in", { signedIn: false }, async (b) => {
   await shot(b, "signin");
   await $("#login-about").click();
   await page.waitForURL("**/about/");
-  check("sign-in: the about page opens with its pictures", await until(() => page.evaluate(() => { const i = [...document.images].filter((x) => x.src); return i.length > 0 && i.some((x) => x.naturalWidth > 0); })));
+  check("sign-in: the about page opens with its example, the bot's face drawn", await until(() => $(".ab-demo .face.drawn").isVisible()));
   await page.goto("about:blank");
   await page.goto(`${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`);
   await $("#messages .msg").first().waitFor();
@@ -1178,17 +1178,31 @@ await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: t
   await fits(b, "the button in the mail", "#login", "#login-link-go", "#login-link-no", "[data-lang]");
 }),
 part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
-  await b.page.goto(`${home}about/`); await b.$(".ab-foot a").waitFor();
-  await fits(b, "what Botdle is", "body", ".ab-brand", ".ab-cta", ".ab-more", ".ab-foot a", "[data-lang]", "summary");
+  await b.page.goto(`${home}about/`); await b.$(".ab-foot a").first().waitFor();
+  await fits(b, "what Botdle is", "body", ".ab-brand", ".ab-cta", ".ab-foot a", "[data-lang]", "summary");
 }),
-part("the menu of the about page", { viewport: { width: 961, height: 800 }, signedIn: false }, async ({ page, $ }) => { // the narrowest that shows it
-  for (const lang of ["zh-Hant", "en"]) {
-    await page.goto(`${home}about/?lang=${lang}`); await $('.ab-top nav a[href="#privacy"]').waitFor();
-    const lines = await page.evaluate(() => [...document.querySelectorAll(".ab-top nav a, .ab-signin")].map((a) => { const r = document.createRange(); r.selectNodeContents(a); return r.getClientRects().length; }));
-    check(`about, ${lang}: each word of the menu is on one line and nothing is wider than the page`, lines.length === 5 && lines.every((n) => n === 1) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), lines.join(" "));
+part("the about page", { signedIn: false, reducedMotion: "reduce" }, async ({ page, $ }) => {
+  for (const lang of ["zh-Hant", "en"]) for (const width of [320, 360, 390, 701, 861, 961, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${home}about/?lang=${lang}`); await $(".ab-foot a").first().waitFor();
+    const { broken, wide } = await page.evaluate(() => ({
+      broken: [...document.querySelectorAll(".ab-signin, .ab-cta, .ab-foot a")].filter((a) => { const r = document.createRange(); r.selectNodeContents(a); return r.getClientRects().length !== 1; }).map((a) => a.textContent),
+      wide: [...document.querySelectorAll("body *")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().right > innerWidth + .5).map((n) => n.className),
+    }));
+    check(`about, ${lang}, ${width} wide: each button and link is on one line and nothing is wider than the page`, !broken.length && !wide.length && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), { broken, wide });
   }
-  await page.setViewportSize({ width: 390, height: 780 });
-  check("about: a phone has no menu, and the part about privacy fits", await $(".ab-top nav").isHidden() && await $("#privacy").evaluate((n) => n.scrollWidth <= n.clientWidth && document.documentElement.scrollWidth <= innerWidth));
+  const help = $("#connect details"), foot = $('.ab-foot a[href="#connect"]');
+  const inSight = () => page.evaluate(() => { const n = document.querySelector("#connect summary"), r = n.getBoundingClientRect(); return n.parentNode.open && document.activeElement === n && r.top >= document.querySelector(".ab-top").getBoundingClientRect().bottom - 1 && r.bottom <= innerHeight; });
+  check("about: how to connect a bot is closed at first", await help.getAttribute("open") === null && await $("#stuck").isHidden());
+  await foot.click();
+  check("about: the link at the foot opens it, in sight and with the keyboard at it", await until(inSight));
+  await $(".ab-phone").scrollIntoViewIfNeeded();
+  check("about: with its picture", await until(() => $(".ab-phone").evaluate((n) => n.complete && n.naturalWidth > 0)));
+  await $("#connect summary").click(); await foot.click();
+  check("about: also a second time", await until(inSight));
+  await page.goto("about:blank"); await page.goto(`${home}about/#connect`); await until(() => page.evaluate(() => document.querySelector("#connect details").open && scrollY > 0));
+  await page.keyboard.press("Tab"); // the browser starts from what the address names, and gives nothing the focus itself
+  check("about: so does a link from elsewhere, and Tab goes on from there", await until(inSight));
 }),
 part("touch, consent", PHONE, async (b) => {
   await b.page.goto(consent); await b.$("#details").waitFor();
@@ -1275,7 +1289,7 @@ await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { sig
   };
   await page.goto(home); await $("#login").waitFor(); await look("the sign-in page", true);
   await shot(b, `lang-${device}-signin`);
-  await page.goto(`${home}about/`); await $("#stuck code").waitFor(); await look("the about page", true);
+  await page.goto(`${home}about/`); await $("#stuck code").waitFor({ state: "attached" }); await look("the about page", true);
   await shot(b, `lang-${device}-about`);
   await page.goto(`${home}oauth/consent/`); await $("#msg:not(:empty)").waitFor(); await look("the consent page", true);
   // Signed in, among people who write no language of ours, so that every word is the page's own.
@@ -1293,7 +1307,7 @@ await part("a picked language", { signedIn: false, locale: "zh-TW" }, async ({ p
   const lang = () => page.evaluate(() => document.documentElement.lang);
   await page.goto(`${home}about/`); await $("[data-lang]").selectOption("en"); await page.goto(home); await $("#login").waitFor();
   check("a picked language: from the about page to the main page", await lang() === "en" && !mixed("en", await page.evaluate(wordsOf)).length, await lang());
-  await $("#login [data-lang]").selectOption(""); await page.goto(`${home}about/`); await $("#stuck code").waitFor();
+  await $("#login [data-lang]").selectOption(""); await page.goto(`${home}about/`); await $("#stuck code").waitFor({ state: "attached" });
   check("a picked language: back to the device's, from the main page to the about page", await lang() === "zh-Hant" && !mixed("zh-Hant", await page.evaluate(wordsOf)).length, await lang());
 });
 
@@ -1495,15 +1509,17 @@ async function tour({ page, $, p }, sweep) {
   await $("#search-close").click();
 }
 const LOOK = { reducedMotion: "reduce", fine: CHAT.fine, answers: CHAT.answers }; // reduce: nothing is caught halfway through a movement
+const THEMES = ["blue", "green", "pink", "purple", "amber"];
 // Sweeps a screen in each of the modes; `device` says which the device has.
 const sweeper = ({ page }, size, modes) => async (where, within, must, ...more) => {
   for (const device of modes) {
     await page.emulateMedia({ colorScheme: device });
     const on = await until(async () => await mode(page) === device);
     const none = await page.evaluate(([within, must]) => must.filter((s) => ![...document.querySelector(within).querySelectorAll(s)].some((n) => n.checkVisibility({ visibilityProperty: true }))), [within, must]);
+    const picks = await page.$$eval("input[name=theme]", (all) => all.map((n) => n.value)), themes = picks.length ? picks : THEMES; // the about page has none to pick
     const bad = [];
     let count = 0;
-    for (const theme of [...await page.$$eval("input[name=theme]", (all) => all.map((n) => n.value)), "blue"]) { // blue again: it is what stays
+    for (const theme of [...themes, "blue"]) { // blue again: it is what stays
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
       const got = await contrasts(page, within, ...more);
       count += got.count; bad.push(...got.bad.map((x) => `${theme}: ${x}`));
@@ -1580,6 +1596,15 @@ await Promise.all([
     await sweeper(b, "wide", ["light", "dark"])("signing in", "#login", must);
     await page.setViewportSize({ width: 390, height: 844 });
     await sweeper(b, "phone", ["dark"])("signing in", "#login", must);
+  }),
+  part("contrast, about", { ...LOOK, signedIn: false, colorScheme: "light" }, async (b) => {
+    const { page, $ } = b;
+    await page.goto(`${home}about/`); await $("#stuck code").waitFor({ state: "attached" });
+    await $("details").evaluateAll((all) => all.forEach((n) => { n.open = true; }));
+    for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+      await page.setViewportSize(viewport);
+      await sweeper(b, size, ["light", "dark"])("what Botdle is", "body", ["h1", ".ab-cta", ".ab-note", ".ab-demo .chain", ".ab-privacy p", "summary", "#stuck", ".ab-foot a"], undefined, "a, summary");
+    }
   }),
 ]);
 

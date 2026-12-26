@@ -1,4 +1,4 @@
-// What the introduction page says about privacy, how soon a bot answers, and who can join: short, reachable from the top, and nothing that isn't so.
+// What the introduction page says about privacy, how soon a bot answers, and who can join: short, in plain sight, and nothing that isn't so.
 //   cd web/tests && node about.test.mjs       (needs jsdom)
 import fs from "fs";
 import path from "path";
@@ -12,8 +12,16 @@ const results = [];
 const check = (name, ok, extra) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${extra ?? ""}`}`); };
 
 const section = doc.getElementById("privacy");
-check("the menu leads to the part about privacy", section?.localName === "section" && doc.querySelector('.ab-top nav a[href="#privacy"]')?.dataset.i18n === "about.nav.privacy");
-for (const a of doc.querySelectorAll(".ab-top nav a")) check(`the menu's ${a.hash} is on the page`, doc.getElementById(a.hash.slice(1)));
+// Without a menu the page has to be short, and what matters to everybody has to be open.
+check("privacy is on the page itself, not put away in something to open", section?.localName === "section" && !section.closest("details, [hidden]") && !section.querySelector("details, [hidden]"));
+for (const a of doc.querySelectorAll('a[href^="#"]')) check(`the link to ${a.hash} leads somewhere on the page`, doc.getElementById(a.hash.slice(1)));
+const help = doc.querySelector("#connect details");
+check("how to connect a bot is one press away, at the foot of the page", help && doc.querySelector('.ab-foot a[href="#connect"]')?.dataset.i18n === help.querySelector("summary [data-i18n]")?.dataset.i18n);
+const inHelp = new Set([...(help?.querySelectorAll("[data-i18n]") ?? [])].map((n) => n.dataset.i18n)), openly = [...doc.querySelectorAll("main [data-i18n], .ab-end [data-i18n]")].filter((n) => !n.closest("details")).map((n) => n.dataset.i18n);
+check("it has every way to connect, where the keys stay, the limits, and what to do when a bot is silent", ["connect.add.text", ...["code", "mcp", "echo"].flatMap((k) => [`connect.${k}.text`, `connect.${k}.needs`, `connect.${k}.when`]), "connect.key.text", "control.channels.text", "control.human.text", "control.revoke.text", "relay.text", "relay.limit.text", "relay.task.text", "files.text", "files.limit"].every((k) => inHelp.has(`about.${k}`)) && help.querySelector("#stuck"), [...inHelp].join(" "));
+check("under each button to start it says who can join", [...doc.querySelectorAll(".ab-cta")].length === 2 && [...doc.querySelectorAll(".ab-cta")].every((a) => a.nextElementSibling?.matches(".ab-note[data-i18n]")));
+check("the example shows one bot handing over to another that is at work, in the words of the channel", doc.querySelectorAll(".ab-demo .at-bot").length === 2 && doc.querySelector('.ab-demo .now [data-i18n="now.processing"]') && doc.querySelector('.ab-demo [data-i18n="about.demo"]'));
+check("what it is good for has icons, no bot's face", doc.querySelectorAll(".ab-use .ab-three > div > .ab-icon[aria-hidden=true]").length === 3 && !doc.querySelector(".ab-use .face"));
 
 const points = [...(section?.querySelectorAll("h3") ?? [])];
 check("one title and at most four points, each a short title with one text", section?.querySelectorAll("h2").length === 1 && points.length > 0 && points.length <= 4
@@ -30,6 +38,9 @@ for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
   // Not a bot: the page itself sends it, and only then.
   check(`${name}: a message whose main point is asked for goes to Cloudflare's AI`, said.includes(name === "en" ? `When someone presses “${text["point.do"]}”, that message is sent to Cloudflare's AI.` : `有人按「${text["point.do"]}」時，那則訊息會送給 Cloudflare 的 AI。`), said);
   check(`${name}: owners and admins see every channel`, /擁有者和管理員看得到全部|owners and admins see (all|every)/i.test(said), said);
+  const notes = [...doc.querySelectorAll(".ab-cta + .ab-note")].map((n) => text[n.dataset.i18n]);
+  check(`${name}: both buttons to start say that it is by invitation`, notes.length === 2 && notes.every((s) => s.replaceAll("**", "").startsWith(name === "en" ? "Invite-only for now." : "目前為邀請制。")), notes.join("\n"));
+  check(`${name}: Echo only repeats, and real work takes an AI helper of one's own`, /重複一次[\s\S]*接上自己的 AI 幫手/.test(text["about.faq.new.text"]) || /repeats what you say[\s\S]*connect an AI helper of your own/.test(text["about.faq.new.text"]));
   // There is no privacy policy in force to point to.
   check(`${name}: no policy is referred to`, !/政策|policy/i.test(said + kept) && !section?.querySelector("a"));
 }
@@ -40,6 +51,7 @@ const [slowest, unlessTold] = [/"--max-interval", type=float, default=(\d+)/, /m
 check("the connector's slowest pace is the same with and without the command line", slowest && slowest === unlessTold, `${slowest} ${unlessTold}`);
 for (const [name, { text }, wait, closed] of [["zh-Hant", zh, `第一則最多等約 ${slowest} 秒`, "不開放自行註冊，要有人邀請才能加入"], ["en", en, `first message can wait up to about ${slowest} seconds`, "Someone has to invite you before you can join"]]) {
   check(`${name}: how long the first message after a quiet time can wait, as the connector does it`, doc.querySelector('[data-i18n="about.connect.code.when"]') && text["about.connect.code.when"].includes(wait), text["about.connect.code.when"]);
+  check(`${name}: and it says so without anything to open`, openly.some((k) => text[k].includes(wait)));
   check(`${name}: the first steps say how long that can take as well`, new RegExp(`\\b${slowest} ?(秒|seconds)`).test(text["guide.add.add"].replace(/約 /, "")), text["guide.add.add"]);
   check(`${name}: the first of the three steps says that it takes an invite`, /要有人邀請|need an invite/.test(text["about.how.one.text"]), text["about.how.one.text"]);
   // Sign-up is off in the hosted project; the page can't see that, so this only keeps the two places saying the same.
