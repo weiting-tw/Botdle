@@ -8,7 +8,7 @@
      config.js, and the newest connector (loadLatestVersion in app.js). Nothing
      from another site runs here. GitHub Pages can't send headers, and a <meta>
      can't say frame-ancestors (who may show this page in a frame). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self' https://botdle.com; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Botdle</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -90,6 +90,8 @@
       <p class="help" data-i18n="login.link.else"></p>
       <button type="button" class="wide" id="login-link-no" data-i18n="login.link.no"></button>
     </form>
+    <!-- human.js: the words, the frame, and the button for when it didn't work -->
+    <div id="login-check" class="human shut"><p role="status"></p><div></div><button type="button" hidden data-i18n="human.retry"></button></div>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select><span class="i i-fold" aria-hidden="true"></span></label>
@@ -527,6 +529,7 @@
     <p id="confirm-text"></p>
     <label id="confirm-field" class="field" hidden><span data-i18n="login.code"></span><input id="confirm-digits" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="confirm-msg"></label>
     <p id="confirm-msg" class="error" role="alert"></p>
+    <div id="confirm-check" class="human shut"><p role="status"></p><div></div><button type="button" hidden data-i18n="human.retry"></button></div>
     <div class="row"><button id="confirm-no" type="button" data-i18n="cancel"></button><button id="confirm-go" class="primary"></button></div>
     <button id="confirm-again" type="button" class="link-btn" hidden></button>
   </form>

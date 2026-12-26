@@ -35,6 +35,7 @@
 | MCP 提供的 skills（`F/mcp/skills/`） | 跟程式一樣經過審查才上線，但只是說明：不給權限，也不能代替核准。擋得住的仍然只有第 3 節的檢查。它們影響每個 MCP bot 的行為，所以改 skills 的 PR 要和改權限一樣仔細審 |
 | 連線程式連到的 hub | 信任它派送訊息；它給的網址、編號和名稱要檢查過才用 |
 | 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容。有人按「看重點」時，Cloudflare 會收到那一則訊息的內文，不會收到是誰按的、哪個頻道或工作區 |
+| Cloudflare Turnstile（真人檢查） | 信任它判斷是不是機器人，不信任它在主程式頁面執行程式。它收到訪客的 IP 和瀏覽器資訊，不會收到 email、訊息或 🔒 鑰匙。通過檢查不等於登入，也不給任何權限 |
 | 能改 Botdle 的 Cloudflare 帳號或 `botdle.com` 網域的人 | 要信任：安裝指令和網頁從那裡來。走 `mcp.botdle.com` 的 bot token 和訊息也會經過 `proxy/mcp-worker.js`，它不看也不記錄內容 |
 | 能合併到 `main`，或推 `site-app`、`site-www`、`gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來。`gh-pages` 是舊網址，仍有安裝指令和舊網頁 |
 | 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道還在試用，也還沒經過專業的密碼學審查，見 [e2e-review.md](e2e-review.md) |
@@ -114,7 +115,7 @@
 | E4 | bot 圖示要讀位元組確認，只留圖片本身；只有 bot 擁有者、工作區擁有者和管理員能換，只有同工作區的人能讀 | `readIcon`（`F/api/icon.ts`）；`M/20261224150936_bot_icons.sql` | `F/api/icon_test.ts`「anything else is refused, whatever it is called」；`T/bot_icons.sql`「another member may not touch it」「and cannot read the file」 |
 | E5 | 訊息和名字在網頁上只當文字，不當 HTML；連結只認 http(s) | `web/app.js` | `W/render.test.mjs`「nothing in them is read as HTML, and other links stay text」 |
 | E6 | PDF 和 Office 只在沒有來源的 sandbox 框架裡開 | `web/app.js`、`web/pdf-view.html`、`web/office-view.html` | `W/render.test.mjs`「a PDF opens in a sandboxed frame without this page's origin」；`W/office.test.mjs`「it does not run outside a sandboxed frame」 |
-| E7 | 網頁只執行 repo 裡鎖定版本的程式；CSP 只放行本站、hub，和用來比對新版的 `botdle.py` 網址 | `web/index.html`、`web/oauth/consent/index.html`、`web/vendor/SHA256SUMS` | `W/vendor.test.mjs`「every file in vendor/ is listed with its hash」「the CSP allows this site, the hub of config.js and nothing else」 |
+| E7 | 網頁只執行 repo 裡鎖定版本的程式；CSP 只放行本站、hub、用來比對新版的 `botdle.py` 網址，和嵌入真人檢查頁（E28） | `web/index.html`、`web/oauth/consent/index.html`、`web/vendor/SHA256SUMS` | `W/vendor.test.mjs`「every file in vendor/ is listed with its hash」「the CSP allows this site, the hub of config.js and nothing else」 |
 | E8 | 連線程式下載的檔名不能帶出資料夾，超過宣告大小就丟掉；bot 的回覆不會被當成 shell 指令 | `connector/botdle.py` | `C/test_attachments.py`「plain file name」「oversized download」；`C/test_listen.py`「no line of the reply is run」 |
 | E9 | webhook 只送公開的 https 位址，每次重查，不跟轉址；撤銷後不再送 | `F/mcp/webhook.ts`；`hub_mcp_webhook_claim`（從 `M/20261222063419_mcp_events_webhook.sql` 起） | `F/mcp/webhook_test.ts`「only public addresses pass」「DNS rebinding」；`T/http_mcp_events.py`「not sent after the revoke」 |
 | E10 | 伺服器端加密啟用後，新訊息的內文、任務的標題、目標名稱、原因和備註不存明文；金鑰不見時拒收，不改存明文 | `M/20261223180000_message_encryption.sql`、`M/20261227040000_tasks.sql` | `T/message_encryption.sql`「message not encrypted」「plain text stored when the key is lost」；`T/tasks.sql`「are nowhere in the tables」 |
@@ -135,6 +136,8 @@
 | E25 | 推播只送到已知的推播服務（Google、Mozilla、Microsoft、Apple），只用 https，不跟轉址 | `push_known_service`（同上）；`pushUrl`（`F/api/push.ts`） | `T/push.sql`「only a known push service」；`F/api/push_test.ts`「only the known push services」 |
 | E26 | 沒執行 `private.push_start()` 就不排入、不送出；執行後開放給所有人。`open_to_all` 改成 `false`，就只剩 `private.push_people` 裡的帳號 | `push_offered`（同上）；`M/20261226170000_push_for_all.sql` | `T/push.sql`「off: nothing is queued」「on for everyone by default」 |
 | E27 | 訊息只能提到讀得到那個頻道的人。`mentioned_people` 只存編號和位置，不存名字，由資料庫寫，用戶端不能寫；🔒 頻道不找提到了誰。換上的人名不會叫醒同名的 bot | `messages_people`、`messages_resolve_mentions`（`M/20261227030000_mention_people.sql`） | `T/http_mention_people.py`「and what called nobody」「mentioned_people can't be sent: 403」 |
+| E28 | 真人檢查的第三方程式（Cloudflare Turnstile）只在另一個來源的檢查頁 `botdle.com/human-check/` 裡執行。主程式的 `script-src` 維持 `'self'`，只多准許嵌入 `https://botdle.com`。只有登入畫面和加 passkey 前寄信確認時才載入 | `web/index.html` 的 CSP、`web/human.js`、`web/human-check/` | `W/vendor.test.mjs`、`W/human.test.mjs` |
+| E29 | 檢查頁和主程式互傳訊息時，兩邊都核對來源網址和來源視窗，不對就忽略，也只回給核對過的來源。檢查頁用 `frame-ancestors` 限制只有我們的網址能嵌入；收到主程式的開始訊息前，不載入 Turnstile | `web/human.js`、`web/human-check/check.js`；可以嵌入的網址由 `scripts/sites.mjs` 在發佈時寫入 | `W/human.test.mjs`、`W/human-check.test.mjs`；`frame-ancestors`：`W/move.test.mjs`「only the sign-in pages may show it in a frame, said once」 |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 

@@ -40,6 +40,7 @@
 | `supabase/migrations/`、`supabase/db-functions/` | 資料庫、加密加資料庫、走一遍 |
 | `supabase/functions/` | 函式、資料庫、走一遍 |
 | `web/` | 相關的 `web/tests/*.test.mjs`、瀏覽器、走一遍；送 PR 前跑整組網頁 |
+| `web/human.js`、`web/human-check/`（登入的真人檢查） | `node web/tests/human.test.mjs`、`node web/tests/human-check.test.mjs`、`ONLY="human check" node web/tests/browser.mjs`、資料庫。怎麼運作見 [docs/human-check.md](docs/human-check.md) |
 | `web/install.sh` | 加跑 `python3 connector/tests/test_install.py` |
 | `scripts/`（發佈和網址）、`proxy/` | `node web/tests/publish.test.mjs`、`node web/tests/move.test.mjs`、`node web/tests/mcp-address.test.mjs`、`ONLY=move web/tests/flows.sh chromium`。只改這裡時，GitHub 不會跑「流程」 |
 | `docs/policies/` 的四份政策和 `values.json`、`scripts/policies.mjs`、`scripts/policies/` | `node web/tests/policies.test.mjs`、`ONLY=polic node web/tests/browser.mjs`。還缺什麼用 `node scripts/policies.mjs` 看 |

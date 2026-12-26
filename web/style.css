@@ -339,6 +339,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-invited:not([hidden]) ~ #login-form .help { display: none; } /* it says that an invite is needed, and this person has one */
 #join { width: min(420px, 100%); text-align: left; color: var(--text); } #join form { display: grid; gap: 14px; } #join :is(h2, p, ul) { margin: 0; overflow-wrap: anywhere; } #join ul { max-height: 30dvh; overflow: auto; padding-left: 20px; } #join > .row { margin-top: 16px; }
 #login-code, #login-link, #login-password { display: grid; gap: 14px; margin-top: 8px; }
+/* The check for robots (human.js). The frame runs unseen, over nothing and in nobody's way, until someone has to press in it. */
+.human { scroll-margin-bottom: 16px; display: grid; gap: 10px; justify-items: center; align-content: start; }
+.human.shut { position: fixed; left: 0; bottom: 0; visibility: hidden; }
+.human p { margin: 0; text-align: center; text-wrap: balance; }
+.human iframe { position: fixed; left: 0; bottom: 0; visibility: hidden; border: 0; width: 300px; height: 65px; color-scheme: light; }
+.human iframe.compact { width: 150px; height: 140px; }
+.human.asks iframe { position: static; visibility: visible; display: block; }
+:root[data-mode="dark"] .human iframe { color-scheme: dark; }
 #login-digits { font-size: 24px; font-weight: 600; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
 .ios-app #login-code .other, body:not(.ios-app) #login-code .ios { display: none; }
 /* One column, as wide as the form: what is written under it is centred on it, and the languages are a field like the email. */

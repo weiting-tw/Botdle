@@ -132,7 +132,7 @@
 
 ### 留在使用者瀏覽器的資料
 
-不使用廣告或分析追蹤：頁面的 CSP 只允許連到本站、Botdle 的 Supabase 專案，和 GitHub 上兩個版本檔（`web/index.html:11`）。Botdle 自己的程式沒有寫 cookie。
+不使用廣告或分析追蹤：頁面的 CSP 只允許連到本站、Botdle 的 Supabase 專案，和 GitHub 上兩個版本檔，另外只能嵌入 `botdle.com` 的真人檢查頁（`web/index.html` 的 CSP）。Botdle 自己的程式沒有寫 cookie。Turnstile 會不會在它自己的網域留 cookie：**未確認**。
 
 | 資料 | 位置 | 留多久 | 程式位置 |
 |---|---|---|---|
@@ -162,6 +162,7 @@
 | GitHub Pages | 只剩舊網址：轉到新網址的頁面、舊網頁和安裝程式；GitHub 會收到訪客的 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | `README.md:619-630` |
 | GitHub（`raw.githubusercontent.com`） | 網頁和連線程式檢查新版時，收到 IP；連線程式還會帶版本。不含訊息 | 經營者 | **未確認** | `web/app.js:1448-1453`；`connector/botdle.py:1856`、`:1978` |
 | Cloudflare Workers（網站） | 正式網站 `app.botdle.com`、`botdle.com`，提供網頁和安裝程式；Cloudflare 會收到訪客的 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | `scripts/sites.json:2-5`；`docs/domain-move.md` |
+| Cloudflare Turnstile（真人檢查） | 分辨真人和機器人，擋大量註冊和寄信。瀏覽器直接給 Cloudflare：IP、TLS 指紋、User-Agent、site key 和所在的網站。Supabase 的 CAPTCHA 保護打開後，Supabase Auth 會再把一次性的 token 和訪客的 IP 交給它核對。**不含** email 和訊息；token 5 分鐘失效，我們不保存 | 經營者 | 在哪裡處理：**未確認**。Supabase 那邊的保護有沒有打開，見 [README](README.md#要在正式環境查的) 第 14 項 | `web/human.js`、`web/human-check/`；[Cloudflare 的 Turnstile 隱私說明](https://www.cloudflare.com/turnstile-privacy-policy/)；[human-check.md](../human-check.md) |
 | Cloudflare Worker（MCP 的新網址） | 走 `mcp.botdle.com` 的 MCP 請求和回應全部經過，包括登入憑證和訊息。程式原樣轉送，不讀內容，也不把來源 IP 往後傳 | 經營者 | 已部署，`https://mcp.botdle.com/mcp` 有回應（2026-12-26 查）；在哪裡處理：**未確認**。網頁顯示的就是這個網址 | `proxy/mcp-worker.js:61-73`；`scripts/sites.json:6`；`docs/domain-move.md:240-244` |
 | Cloudflare Workers AI（看重點） | 有人按「看重點」時，那則訊息的全文和要用的語言。**不含**誰按的、哪個頻道、哪個工作區。結果會存起來，同一則同一語言不再送 | 經營者 | **沒有啟用**：沒設金鑰，從沒用過，沒有內容交給它（2026-12-26 查）。沒設金鑰時按鈕不出現 | `F/api/summary.ts:18-41`、`:59-85`、`:114-123`；`F/api/index.ts:273-290`、`:888` |
 | Cloudflare R2（檔案） | 加密後的檔案，見第 2 節 | 經營者 | **沒有啟用**（2026-12-26 查） | `M/20261226120000_files_r2.sql:3-15`；`docs/files-r2.md` |
@@ -179,6 +180,8 @@
 - 後台的寄信紀錄：付費方案 30 天，可以延長；免費方案 5 天（[說明](https://www.smtp2go.com/blog/increase-activity-storage-duration/)）。
 - 退訂和被標成垃圾信的名單：沒有期限（[說明](https://www.smtp2go.com/blog/smtp2go-questions-answered/)）。
 - 開信和點擊追蹤：SMTP 帳號預設關閉（[API 文件](https://developers.smtp2go.com/reference/add-an-smtp-user)）。我們的設定：**未確認**。
+
+**Turnstile 什麼時候載入**：只有登入頁，以及已登入的人新增 passkey 前，在「設定 › 帳號 › Passkey」按下寄信確認本人之後。其他時候完全不載入。Supabase 的保護關著時，登入頁照樣會載入它，只是不會擋人。依它的說明，替我們擋機器人時 Cloudflare 是受託處理；拿同一批資料改進 Turnstile 時，它自己是控管者（2026-12-26 查）。
 
 「看重點」每人每天最多送 20 次、每個工作區 100 次（`F/api/summary.ts:19-22`）。Cloudflare 會不會保存或拿去訓練，repo 引用的是 [Cloudflare 的說明](https://developers.cloudflare.com/workers-ai/platform/data-usage/)（`supabase/README.md:421-422`），程式本身保證不了。
 

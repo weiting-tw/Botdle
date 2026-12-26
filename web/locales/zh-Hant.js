@@ -58,6 +58,12 @@ export default {
     "login.password": "密碼",
     "login.password.go": "用密碼登入",
     "login.password.wrong": "Email 或密碼不對。",
+    "human.title": "真人檢查",
+    "human.working": "正在確認你是真人…",
+    "human.ask": "點一下方塊，確認你是真人。",
+    "human.blocked": "這次沒能確認你是真人。再試一次；還是不行，就換個瀏覽器或網路。",
+    "human.failed": "真人檢查打不開。擋廣告的外掛或公司網路可能擋住了，關掉外掛或換個網路，再試一次。",
+    "human.retry": "再試一次",
     "login.about": "看看 Botdle 能做什麼",
     "install.open": "安裝成 app",
     "install.title": "把 Botdle 放到主畫面",
@@ -1520,6 +1526,7 @@ export default {
     "err.task.title": "標題要有 1 到 200 個字",
     "err.goal.name": "目標的名稱要有 1 到 80 個字",
     "err.task.cant": "現在不能把任務交給這個 bot，換一個試試",
+    "err.human": "沒能確認你是真人，請重新整理這個網頁再試",
     "err.unknown": "發生錯誤，請再試一次",
 
     // ---- letting an MCP agent in (oauth/consent/) ----
