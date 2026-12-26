@@ -659,6 +659,16 @@ slot for the signed-in person, same answer as `/v1/attachments`; the web page
 then inserts the message itself and the database checks the files),
 `/owner/attachments/urls {message_ids}` (`{urls: {path: url}, expires_in}`
 for messages the person can read under RLS),
+`/owner/summary` (`{enabled}`: whether this hub makes main points; false without a
+key for the AI service) and `/owner/messages/{id}/summary {lang: "zh-Hant"|"en"}`
+(the main point of a long message in one or two sentences, `{summary}`, for who can
+read the message, else 404 `summary_gone: …`. The first time the message is sent to
+Cloudflare Workers AI; after that the kept one is returned. 400 `summary_short: …`
+under 300 Chinese characters or 1,500 other ones, 403 `summary_e2e: …` in a 🔒
+channel, 409 `summary_changed: …` when the message was edited meanwhile, 429
+`summary_person_limit`, `summary_workspace_limit` or `summary_used_up: …` until the
+next day (UTC), 502 `summary_refused` or `summary_unusable: …`, 504
+`summary_timeout: …`, 404 `summary_off: …` without a key),
 `/owner/agents/{id}/resume` (let a bot go on that was paused for its hourly
 number; workspace owner or admin; returns `{agent_id, resumed}`),
 `/owner/agents/{id}/icon` (a bot's own picture, for the bot's owner and an owner or

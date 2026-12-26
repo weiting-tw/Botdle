@@ -65,6 +65,9 @@
 //                                        create a bot and a one-time connect code (botdle.py connect <code>)
 //     POST /api/owner/attachments        {channel_id, name, mime, size}  upload slot for a signed-in person
 //     POST /api/owner/attachments/urls   {message_ids}  download URLs for messages the person can read
+//     POST /api/owner/summary            {enabled}: is there "看重點" on this hub (it needs a key, see summary.ts)
+//     POST /api/owner/messages/:id/summary  {lang: zh-Hant|en}  the main point of a long message the person can read,
+//                                        {summary}: made by an AI service the first time, kept after that
 //     POST /api/owner/members/:user_id/role    {workspace_id, role}  make a member admin or member
 //     POST /api/owner/members/:user_id/remove  {workspace_id}  remove a member, or leave
 //     POST /api/owner/members/:user_id/channels  {workspace_id, channel_ids}  workspace owner/admin: the channels a member is in
@@ -91,6 +94,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
+import { isLang, NoSummary, PERSON_LIMIT, settings, summarize, WORKSPACE_LIMIT } from "./summary.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 function serviceKey(): string {
@@ -245,6 +249,32 @@ async function setIcon(who: { p_user_id: string; p_agent_id: string }, image: un
   }
   if (res.old) await drop(res.old);
   return { agent_id: res.agent_id, icon: res.icon };
+}
+
+// The main point of a long message. SQL decides who may have it and counts it.
+const NO_SUMMARY: Record<string, [number, string, string]> = {
+  used_up: [429, "rate_limited", "the hub's AI service is used up for today"],
+  timeout: [504, "upstream_timeout", "the AI service did not answer in time"],
+  refused: [502, "upstream_error", "the AI service refused"],
+  unusable: [502, "upstream_error", "the AI service gave no usable answer"],
+};
+async function summaryOf(p_user_id: string, p_message_id: string, lang: unknown) {
+  const to = settings((name) => Deno.env.get(name));
+  if (!to) throw new HttpError(404, "not_found", "summary_off: not set up on this hub");
+  if (!isLang(lang)) throw new HttpError(400, "bad_request", "lang must be zh-Hant or en");
+  const which = { p_user_id, p_message_id, p_lang: lang };
+  const open = await rpc("hub_summary_open", { ...which, p_person_limit: PERSON_LIMIT, p_workspace_limit: WORKSPACE_LIMIT });
+  if (open.summary) return { summary: open.summary };
+  let made;
+  try {
+    made = await summarize(to, open.text, lang);
+  } catch (e) {
+    if (!(e instanceof NoSummary)) throw e;
+    console.error("summary", e.why, e.message); // never the text
+    const [status, code, words] = NO_SUMMARY[e.why];
+    throw new HttpError(status, code, `summary_${e.why}: ${words}`);
+  }
+  return await rpc("hub_summary_save", { ...which, p_digest: open.digest, p_summary: made.text });
 }
 
 // An ISO 8601 time with a time zone, or null when left out.
@@ -820,6 +850,9 @@ async function route(req: Request): Promise<Response> {
         p_user_id: uid, p_agent_id: uuid(au[1], "agent id"), p_audience: text(b, "audience"),
       }));
     }
+    if (path === "/owner/summary") return json({ enabled: !!settings((name) => Deno.env.get(name)) });
+    const sm = path.match(/^\/owner\/messages\/([^/]+)\/summary$/);
+    if (sm) return json(await summaryOf(uid, uuid(sm[1], "message id"), b.lang));
     if (path === "/owner/workspaces/own") {
       return json(await rpc("hub_own_workspace", { p_user_id: uid, p_lang: lang }));
     }
