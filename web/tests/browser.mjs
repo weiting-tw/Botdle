@@ -29,7 +29,7 @@ site.answer = (path, req, res) => {
     res.writeHead(body ? 200 : 404).end(body);
     return true;
   }
-  if (site.root === built) asked.push(req.url);
+  if (site.root === built || site.root === site.policies) asked.push(req.url);
   return false;
 };
 const tried = []; // the hosts a browser asked the proxy for
@@ -437,6 +437,72 @@ await part("consent, signed out", { signedIn: false }, async ({ page, $ }) => {
   await $("#msg a").waitFor();
   check("consent: says to sign in, with a way there", await $("#msg a").evaluate((a) => a.href) === home && await $("#details").isHidden());
 });
+
+// ---- signing in with a password: only for an address that asks for it, docs/reviewer-account.md ----
+const BY_PASSWORD = "signin=password", SECRET = "sample-pass-1", RIGHT = "demo@example.com";
+// As Auth answers: the same for a wrong password and for an address without an account.
+const passwords = (p, req) => {
+  const url = new URL(req.url());
+  if (url.pathname !== "/auth/v1/token" || url.searchParams.get("grant_type") !== "password") return answer(p, req);
+  const { email, password } = req.postDataJSON();
+  return email === RIGHT && password === SECRET ? [200, session] : [400, { code: "invalid_credentials", msg: "Invalid login credentials" }];
+};
+const byPassword = async ({ $ }, email, password) => { await $("#password-email").fill(email); await $("#password").fill(password); await $("#password-go").click(); };
+await part("password, not asked for", { signedIn: false }, async ({ page, $ }) => {
+  for (const [what, address] of [["the usual address", home], ["another word", `${home}?signin=mail`], ["the word in other letters", `${home}?signin=Password`]]) {
+    await page.goto(address); await $("#login-form").waitFor();
+    check(`password, ${what}: no field for one`, await $("#login-password").isHidden() && await $("input[type=password]:visible").count() === 0);
+  }
+  await page.goto(consent); await $("#msg a").waitFor();
+  check("password, the consent page: nothing about it", !/密碼/.test(await $("body").innerText()));
+});
+await part("password, signing in", { signedIn: false, answers: passwords, fine: /status of (400|429|503)/ }, async (b) => {
+  const { page, $, call } = b;
+  await page.goto(`${home}?${BY_PASSWORD}`); await $("#login-password").waitFor();
+  await shot(b, "password");
+  check("password: the fields, and not the form for the mail", await $("#login-form").isHidden() && await $("#login-code").isHidden() && await $("#password").getAttribute("autocomplete") === "current-password");
+  const said = [];
+  for (const [email, password] of [[RIGHT, "not-it"], ["nobody@example.com", SECRET]]) {
+    await byPassword(b, email, password);
+    await until(async () => await $("#password-msg").isVisible() && await $("#password-msg").innerText());
+    said.push(await $("#password-msg").innerText());
+    check(`password, ${email}: refused, the box is empty and has the focus`, await $("#password").inputValue() === "" && await page.evaluate(() => document.activeElement.id) === "password");
+  }
+  check("password: a wrong one and an unknown address get the same words", said[0] === "Email 或密碼不對。" && said[1] === said[0], said);
+  await shot(b, "password-wrong");
+  await byPassword(b, ` ${RIGHT} `, SECRET);
+  await $("#messages .msg").first().waitFor();
+  check("password: the right one signs in, and the address no longer asks for it", page.url() === home, page.url());
+  check("password: no mail was sent and no account made", !call("POST", "/auth/v1/otp").length && !call("POST", "/auth/v1/signup").length);
+  const kept = await page.evaluate(() => [location.href, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), JSON.stringify(history.state), document.getElementById("password").value].join("\n"));
+  check("password: it is kept nowhere", !kept.includes(SECRET));
+});
+for (const [what, got, words] of [["too many tries", [429, { code: "over_request_rate_limit", msg: "Request rate limit reached" }], "試太多次了"], ["the server is down", [503, { msg: "down" }], "沒有登入成功"], ["no network", null, "沒有登入成功"]]) {
+  await part(`password, ${what}`, { signedIn: false, fine: /status of (429|503)|ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/token" ? got : answer(p, req) }, async (b) => {
+    await b.page.goto(`${home}?${BY_PASSWORD}`); await b.$("#login-password").waitFor();
+    await byPassword(b, RIGHT, SECRET);
+    check(`password, ${what}: says that, and not that the password is wrong`, await until(async () => (await b.$("#password-msg").innerText()).includes(words)), await b.$("#password-msg").innerText());
+  });
+}
+// The three ways from the consent page; docs/reviewer-account.md names the first two.
+for (const [what, walk] of [
+  ["its address with the word added", async ({ page, $ }) => { await page.goto(consent); await $("#msg a").waitFor(); await page.goto(`${consent}&${BY_PASSWORD}`); await $("#msg a").click(); }],
+  ["the sign-in address in the same browser", async ({ page, $ }) => { await page.goto(consent); await $("#msg a").waitFor(); await page.goto(`${home}?${BY_PASSWORD}`); }],
+  ["Auth's redirect to the main page", async ({ page, $ }) => { await page.goto(`${home}?authorization_id=auth1&${BY_PASSWORD}`); await $("#msg a").click(); }],
+]) await part(`password, from the consent page: ${what}`, { signedIn: false, answers: passwords }, async (b) => {
+  await walk(b);
+  await b.$("#login-password").waitFor();
+  await byPassword(b, RIGHT, SECRET);
+  await b.$("#approve").waitFor();
+  check(`password, ${what}: back on the consent page, for the same request`, b.page.url() === consent, b.page.url());
+});
+await part("password, consent never leads elsewhere", { signedIn: false }, async ({ page, $ }) => {
+  for (const word of ["https://evil.example/", "//evil.example", "password&next=https://evil.example/"]) {
+    await page.goto(`${consent}&signin=${word}`); await $("#msg a").waitFor();
+    const href = await $("#msg a").evaluate((a) => a.href);
+    check(`password, consent with signin=${word}: the link stays here`, href === home || href === `${home}?${BY_PASSWORD}`, href);
+  }
+});
 for (const [button, action] of [["#approve", "approve"], ["#deny", "deny"]]) {
   let down = [[500, { msg: "down" }], null]; // first an error, then no network, then it works
   await part(`consent, ${action}`, { fine: /Failed to load resource|consent.*(access control|due to)|NetworkError|Cross-Origin Request/i, answers: (p, req) => req.url().endsWith("/consent") ? (down.length ? down.shift() : [200, { redirect_url: `https://agent.example/cb?did=${action}` }]) : answer(p, req) }, async (b) => {
@@ -489,8 +555,14 @@ await part("files", { acceptDownloads: true }, async (b) => {
   check("files: a picture on a message loads", await loaded(photo) === 640);
   check("files: a video from Storage loads", await plays($("#messages video")) && await $("#messages video").evaluate((v) => v.videoWidth > 0 && v.src.includes("/object/sign/")), await $("#messages video").evaluateAll((v) => v.map((x) => x.error?.message)));
   check("files: a recording from Storage loads", await plays($("#messages audio")));
-  await photo.click();
+  // The conversation is drawn again between the press and the release (a bot was renamed): the press still counts.
+  await photo.hover(); await page.mouse.down();
+  b.p.tables.agents[1].display_name = "Coder 2";
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const redrawn = await until(async () => (await $("#bots").innerText()).includes("Coder 2"));
+  await page.mouse.up();
   const big = $("#viewer .stage img");
+  check("files: a press on a picture counts, also when the messages are drawn again before the release", redrawn && await until(() => big.isVisible()));
   check("files: it opens large", await loaded(big) === 640);
   await big.click();
   check("files: a click zooms in", await until(() => big.evaluate((n) => new DOMMatrix(getComputedStyle(n).transform).a === 2.5)), await big.getAttribute("style"));
@@ -578,10 +650,10 @@ await part("sound and faces", {}, async (b) => {
   check("sound: it plays to its end", await until(() => page.evaluate(() => window.sounds.length === 1 && window.sounds[0].ended && window.sounds[0].loud > .05)), await page.evaluate(() => window.sounds));
   const bot = (name) => $("#bots li.bot").filter({ hasText: name }), own = (name) => bot(name).locator(".face.own img");
   check("faces: a bot's own picture comes from Storage", await until(() => own("Scout").count()) && await loaded(own("Scout")) === 256 && (await own("Scout").getAttribute("src")).startsWith("blob:"));
-  await bot("Coder").click();
+  await bot("Coder").click(); await $("#bot-tab-set").click();
   // Only a browser lays it out: the buttons once had no height at all here.
-  const acts = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = [...document.querySelectorAll("#bot-body .hero-acts button")].map((x) => x.getBoundingClientRect()), g = r("#bot-body .hero-acts"), f = r("#bot-face .face"), t = r("#bot-title"); return { high: Math.min(g.height, ...b.map((x) => x.height)), row: new Set(b.map((x) => x.top)).size, n: b.length, beside: t.left > f.right && t.top >= f.top - 4 && t.bottom < f.bottom }; });
-  check("faces: a bot's window has its buttons in one row, 44px high, and its name beside its face", acts.high >= 44 && acts.row === 1 && acts.n === 3 && acts.beside, acts);
+  const acts = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = [...document.querySelectorAll("#bot-body .set-rows button")].map((x) => x.getBoundingClientRect()), g = r("#bot-body .set-rows"), f = r("#bot-face .face"), t = r("#bot-title"); return { high: Math.min(g.height, ...b.map((x) => x.height)), apart: b.every((x, i) => !i || x.top >= b[i - 1].bottom - 1), n: b.length, beside: t.left > f.right && t.top >= f.top - 4 && t.bottom < f.bottom }; });
+  check("faces: a bot's window has its settings in rows, 44px high, and its name beside its face", acts.high >= 44 && acts.apart && acts.n === 4 && acts.beside, acts);
   await $("#bot-body .dress-open").click();
   const face = () => $(".dress-stage svg").innerHTML(), was = await face();
   await $(".dress-any").click();
@@ -928,6 +1000,7 @@ await part("several workspaces", {}, async (b) => {
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why
   [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
+  [".po article a", "as above, in a policy page"],
   [".msg.cont.talk .face-btn", "behind the cover of .msg.cont until it is scrolled to; the bot's name above opens the same"],
 ];
 const reaches = (page, within) => page.evaluate(([pressed, smaller, within]) => {
@@ -1104,20 +1177,23 @@ part("touch, bots and channels", PHONE, async (b) => {
   await onPhone(b);
   await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor({ state: "attached" }); await $("#channel-pause").waitFor();
   await fits(b, "the channel's settings", "#channel-sheet", "#channel-bots summary", "#channel-guard summary", ".stepper button", "#brief-edit", "#channel-budget", "#channel-archive", "#channel-delete");
-  for (const row of [$("#channel-bots details:has(input.duty) > summary").first(), $("#channel-bots summary").last()]) await row.click();
-  await fits(b, "the channel's settings, a bot and adding one", "#channel-sheet", ".remove-bot", ".add-bot", ".guards input", "input.duty");
+  for (const row of [$("#channel-bots details:has(button.duty-open) > summary").first(), $("#channel-bots summary").last()]) await row.click();
+  await fits(b, "the channel's settings, a bot and adding one", "#channel-sheet", ".remove-bot", ".add-bot", ".guards input", ".duty-open");
   await $("#brief-edit").click(); await fits(b, "the channel's brief", "#channel-brief", "textarea", ".row button");
   await shut("channel-sheet");
-  await $("#messages .name-btn").first().click(); await $("#bot-card .duty-here button").waitFor();
-  await fits(b, "a bot's card", "#bot-card", ".duty-here button", ".row button");
-  await $("#bot-card .duty-here button").click(); await fits(b, "a bot's card, writing", "#bot-card", "textarea");
-  await shut("bot-card");
-  await bot("Scout"); await $("#bot-body .fix.update").waitFor(); await $("#bot-body .guard").waitFor();
+  await $("#messages .name-btn").first().click(); await $("#bot-body .duty-here button").waitFor();
+  await fits(b, "a bot, pressed in the conversation", "#bot-sheet", "[role=tab]", ".duty-here button", ".mention-bot");
+  await $("#bot-body .duty-here button").click(); await fits(b, "what a bot does, writing", "#bot-sheet", ".duties textarea", ".duties .row button");
+  await shut("bot-sheet");
+  await bot("Scout"); await $("#bot-body .fix.update").waitFor();
   await until(async () => { await $("#bot-body details.self").evaluate((n) => { n.open = true; }); return $("#bot-body .cmd button").first().isVisible(); }); // it may be drawn anew just then
-  await fits(b, "a bot", "#bot-sheet", ".rename", ".change-icon", ".fix summary", ".cmd button", ".human-only", ".guards input", ".duty", ".conn button");
+  await fits(b, "a bot", "#bot-sheet", "[role=tab]", ".fix summary", ".cmd button");
+  await $("#bot-tab-rights").click(); await $("#bot-body .guard").waitFor(); await fits(b, "what a bot may do", "#bot-sheet", ".guard input");
+  await $("#bot-tab-link").click(); await fits(b, "a bot's connection", "#bot-sheet", ".danger-zone button");
+  await $("#bot-tab-set").click(); await fits(b, "a bot's settings", "#bot-sheet", ".rename", ".change-icon", ".write-duty", ".human-only");
   await $("#bot-body .rename").click(); await fits(b, "a bot's name", "#bot-sheet", ".rename-form input");
   await shut("bot-sheet");
-  await bot("Coder"); await $("#bot-body .dress-open").click();
+  await bot("Coder"); await $("#bot-tab-set").click(); await $("#bot-body .dress-open").click();
   await fits(b, "a bot's face", "#bot-sheet", ".dress-any", ".dress-tabs button", ".dress-options button");
   await $("form.dress .row button").first().click();
   await $("#bot-body .change-icon").click(); await $("#icon-body .primary").waitFor();
@@ -1125,7 +1201,7 @@ part("touch, bots and channels", PHONE, async (b) => {
   await $("#icon-body input[type=file]").setInputFiles(pick("photo.png")); await $("canvas.crop").waitFor();
   await fits(b, "a bot's picture, cropping", "#icon-sheet", "input[type=range]");
   await shut("icon-sheet"); await shut("bot-sheet");
-  await bot("Newcomer"); await $("#bot-body .danger").first().click(); await $("#ask").waitFor();
+  await bot("Newcomer"); await $("#bot-tab-link").click(); await $("#bot-body .danger").first().click(); await $("#ask").waitFor();
   await fits(b, "a question", "#ask", "#ask-no", "#ask-yes");
   await $("#ask-no").click(); await shut("bot-sheet");
   await menu(); await $("#new-open").click();
@@ -1240,6 +1316,9 @@ for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: 
   await code("login column, desktop, English, the code");
   await $("#login-other").click();
   await address("login column, desktop, English");
+  await page.goto(`${home}?signin=password`); await $("#login-password").waitFor();
+  await $("#login-card .install").evaluate((n) => { n.hidden = false; });
+  await column(b, "login column, desktop, English, a password", "#login-password", "#password", under);
 });
 
 await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: true }, async (b) => {
@@ -1249,6 +1328,8 @@ await Promise.all([part("touch, signing in", { ...PHONE, signedIn: false, app: t
   await fits(b, "the code from the mail", "#login", "#login-digits", "#login-code-go", "#login-again", "#login-other", "[data-lang]");
   await b.page.goto(`${home}?mail=en#token_hash=abc`); await b.$("#login-link").waitFor();
   await fits(b, "the button in the mail", "#login", "#login-link-go", "#login-link-no", "[data-lang]");
+  await b.page.goto(`${home}?signin=password`); await b.$("#login-password").waitFor();
+  await fits(b, "signing in with a password", "#login", "#password-email", "#password", "#password-go", "[data-lang]");
 }),
 part("touch, about", { ...PHONE, signedIn: false }, async (b) => {
   await b.page.goto(`${home}about/`); await b.$(".ab-foot a").first().waitFor();
@@ -1578,9 +1659,12 @@ async function tour({ page, $, p }, sweep) {
   await $("#pick-code").click(); await sweep("adding a bot, its name", "#add-sheet", ["#add-steps li", "#connect-name", "#connect-submit"]);
   await $("#connect-name").fill("Newcomer"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
   await sweep("adding a bot, what to tell it", "#add-sheet", [".status-box", "[role=tab]", "#connect-prompt"]); await shut("add-sheet");
-  for (const [name, ...must] of [["Scout", "#bot-state", ".fix", ".cmd", ".duty"], ["Ada", "#bot-state", ".fix"]]) {
-    await bot(name); await $("#bot-body .guard").waitFor(); await unfold("#bot-sheet");
-    await sweep(`a bot, ${name}`, "#bot-sheet", must); await shut("bot-sheet");
+  for (const [name, ...must] of [["Scout", "#bot-state", ".fix", ".cmd", ".duty-here"], ["Ada", "#bot-state", ".fix"]]) {
+    await bot(name); for (const x of must) await $(`#bot-sheet ${x}`).first().waitFor({ state: "attached" }); // the new version is read meanwhile
+    await unfold("#bot-sheet");
+    await sweep(`a bot, ${name}`, "#bot-sheet", must);
+    for (const [page, what] of [["set", ".set-rows .now"], ["rights", ".guard th"], ["link", ".danger-zone button"]]) { await $(`#bot-tab-${page}`).click(); await $(`#bot-page-${page} ${what}`).first().waitFor(); await sweep(`a bot, ${name}, ${page}`, "#bot-sheet", [what]); }
+    await shut("bot-sheet");
   }
   if (await $("body.menu-open").count()) await $("#menu-close").click();
   await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor({ state: "attached" }); await $("#channel-pause").waitFor(); await unfold("#channel-sheet");
@@ -1720,7 +1804,7 @@ await part("pressed while drawn", {}, async (b) => {
   await drawn.waitFor();
   check("pressed: a row that says the same is the same element", await bot.evaluate((n) => n.stayed === true));
   await bot.locator("button").click();
-  check("pressed: and opens the bot as it is now", await until(async () => (await $("#bot-body").innerText()).includes("0.12.7"), 3000));
+  check("pressed: and opens the bot as it is now", await until(async () => (await $("#bot-page-link").textContent()).includes("0.12.7"), 3000));
   await shut("bot-sheet");
   conn.last_heartbeat_at = conn.last_poll_at = iso(86400);
   const gone = rename();
@@ -1767,6 +1851,7 @@ await part("pressed while drawn, a bot's new name", {}, async (b) => {
   const [scout, coder] = p.tables.agents;
   const rename = (a, name) => { a.display_name = name; return $("#bots li").filter({ hasText: name }); };
   await $("#bots li").filter({ hasText: coder.display_name }).locator("button").click();
+  await $("#bot-tab-set").click();
   const button = $("#bot-body .rename"), field = $("#bot-body .rename-form input");
   check("pressed: the page is drawn anew under the button to rename", await pressThroughRead(b, button, () => rename(scout, "Scout 1")));
   check("pressed: and it still asks for the name", await until(() => field.isVisible(), 3000));
@@ -1785,17 +1870,21 @@ await part("a bot taken out while its duty is typed", {}, async (b) => {
   p.rpc = { ...p.rpc, is_workspace_admin: true, channel_roster: p.tables.agents.map((a) => ({ agent_id: a.id, handle: a.handle, connection: { replies: "when_it_checks" }, owner: { user_id: U }, open_task_count: 0, open_tasks: [], duty: null, human_only: false })) };
   await enter(b);
   await $("#channel-gear").click();
-  const row = $("#channel-bots details:has(input.duty)").first(); await row.waitFor({ state: "attached" });
+  const row = $("#channel-bots details:has(button.duty-open)").first(); await row.waitFor({ state: "attached" });
   const gone = await row.getAttribute("data-row");
-  const sent = () => p.calls.filter((r) => r.url().endsWith("/duty") || r.method() === "PATCH").map((r) => r.postData()), duty = row.locator("input.duty"), hops = $("#channel-hops");
+  const sent = () => p.calls.filter((r) => r.url().endsWith("/duty") || r.method() === "PATCH").map((r) => r.postData()), duty = $("#bot-body .duties textarea").first(), hops = $("#channel-hops");
   p.hub[`/owner/channels/${CH}/bots/${gone}/duty`] = () => ({});
-  await row.locator("summary").click(); await duty.fill("saved before"); await page.keyboard.press("Tab"); await until(() => sent().length === 1);
-  await duty.click(); await page.keyboard.type(" and half a wo");
+  const write = async () => { await row.locator("button.duty-open").click(); await duty.waitFor(); };
+  await row.locator("summary").click(); await write(); await $(".duties textarea:focus").fill("saved before"); await $(".duties .primary").click(); await until(() => sent().length === 1);
+  await $("#bot-sheet").waitFor({ state: "hidden" });
+  await write(); await page.keyboard.type(" and half a wo");
   p.tables.channel_members = p.tables.channel_members.filter((m) => m.agent_id !== gone);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   check("taken out while its duty is typed: its row goes", await until(async () => !await $(`#channel-bots [data-row="${gone}"]`).count()));
   await page.waitForLoadState("networkidle");
   check("taken out while its duty is typed: neither the half word nor an older one is sent", sent().length === 1, sent());
+  await $("#bot-sheet .sheet-close").click();
+  check("nor when its window is closed", sent().length === 1, sent());
   await hops.fill("12"); await page.keyboard.press("Tab"); await until(() => sent().length === 2);
   await hops.click(); await page.keyboard.type("5");
   Object.assign(p.tables.channels.find((c) => c.id === CH), { archived_at: iso(), archived_by: U });
@@ -2035,6 +2124,85 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
   log.length = 0;
 });
 
+// ---- the policy pages ----
+// Made from docs/policies/ with everything filled in, as they go online then (scripts/policies.mjs), with the links to them.
+{
+  const { NAMES, sample } = await import("../../scripts/policies.mjs");
+  const filled = mkdtempSync(join(tmpdir(), "botdle-policies-")), site2 = join(filled, "site"), values = join(filled, "values.json");
+  writeFileSync(values, sample(readFileSync(new URL("../../docs/policies/values.json", import.meta.url), "utf8")));
+  execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", site2, "81"], { stdio: "inherit", env: { ...process.env, PUBLISH_POLICY_VALUES: values } });
+  site.root = site.policies = site2;
+  const shown = (page) => page.evaluate(() => [...document.querySelectorAll("article")].filter((a) => a.checkVisibility()).map((a) => a.lang).join());
+  const go = async ({ page }, name, more = "") => { await page.goto(`${home}${name}/${more}`); await page.waitForFunction(() => document.documentElement.lang && document.querySelector("[data-lang] option")); };
+  await part("policy pages", { signedIn: false, locale: "zh-TW", reducedMotion: "reduce" }, async (b) => {
+    const { page, $ } = b;
+    for (const name of NAMES) for (const lang of ["zh-Hant", "en"]) {
+      const wide = [];
+      for (const width of [360, 390, 701, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        await go(b, name, `?lang=${lang}`);
+        wide.push(...await page.evaluate(() => { const w = innerWidth; return [...document.querySelectorAll("body *")].filter((n) => n.checkVisibility() && !n.closest("thead") && n.getBoundingClientRect().right > w + .5).map((n) => `${w}: ${n.localName} ${n.textContent.slice(0, 30)}`).concat(document.documentElement.scrollWidth > w ? [`${w}: the page`] : []); }));
+        if (width === 390 || width === 1440) await shot(b, `policy-${name}-${lang}-${width}`);
+      }
+      check(`policy pages: ${name}, ${lang}: from 360 to 1440 wide nothing is wider than the page`, !wide.length, wide.slice(0, 5));
+      check(`policy pages: ${name}, ${lang}: only that language is shown, also in the title and around the text`, await shown(page) === lang && await page.evaluate(() => document.title.replace(/ · Botdle$/, "") === [...document.querySelectorAll("h1")].find((h) => h.checkVisibility()).textContent) && !mixed(lang, await $("header, footer").allInnerTexts().then((all) => all.flatMap((s) => s.split("\n")))).length);
+      const links = await page.$$eval("a[data-keep]", (all) => all.map((a) => a.href));
+      check(`policy pages: ${name}, ${lang}: every link to another page keeps the language`, links.length > 5 && links.every((u) => new URL(u).searchParams.get("lang") === lang), links);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await go(b, "terms");
+    check("policy pages: the language of the device", await shown(page) === "zh-Hant");
+    await $("[data-lang]").selectOption("en");
+    check("policy pages: another can be picked", await shown(page) === "en" && await $(".policies a").first().textContent() === en.text["policy.privacy"]);
+    await $(".policies a").first().click(); await page.waitForURL("**/privacy/");
+    check("policy pages: and stays on the next page", await until(async () => await shown(page) === "en"));
+    // An address made in one language, opened in the other.
+    const id = await page.evaluate(() => [...document.querySelectorAll('article[lang="zh-Hant"] h2')].at(-1).id);
+    const near = (id) => until(() => page.evaluate((id) => { const top = document.getElementById(id).getBoundingClientRect().top; return top >= 60 && top < innerHeight; }, id));
+    for (const [lang, asked, want] of [["en", id, `${id}-en`], ["zh-Hant", `${id}-en`, id], ["en", `${id}-en`, `${id}-en`]]) {
+      await page.goto("about:blank"); await go(b, "privacy", `?lang=${lang}#${asked}`);
+      check(`policy pages: #${asked} in ${lang} leads to the heading in that language`, !!await near(want));
+    }
+    await go(b, "privacy"); await $(".ab-brand").click(); await page.waitForURL("**/about/");
+    check("policy pages: the name leads to the page about Botdle, which has the links at its foot", await $("footer .policies a").count() === 4);
+    await $("footer .policies a").nth(1).click(); await page.waitForURL("**/terms/");
+    await $(".ab-signin").click(); await page.waitForURL(home);
+    await $("#login-card .policies a").nth(3).click(); await page.waitForURL("**/support/");
+    check("policy pages: from the sign-in page to the support page", await until(async () => !!await shown(page)));
+  });
+  await part("policy pages without scripts", { signedIn: false, javaScriptEnabled: false }, async ({ page, $ }) => {
+    await page.goto(`${home}privacy/`);
+    check("policy pages: without scripts both languages can be read, and every link has words", await $("article >> visible=true").count() === 2 && await $(".policies a, .ab-signin").evaluateAll((all) => all.every((a) => a.textContent.trim())) && await $(".lang").isHidden());
+  });
+  await part("policy pages from the settings", {}, async (b) => {
+    const { page, $, context } = b;
+    await enter(b); await $("#me").click(); await $("#help-open").click(); await $("#set-help .policies a").first().waitFor();
+    await shot(b, "policy-settings");
+    const [beside] = await Promise.all([context.waitForEvent("page"), $("#set-help .policies a").first().click()]);
+    await beside.waitForURL("**/privacy/");
+    check("policy pages: from the settings they open beside the app", await until(async () => !!await shown(beside)) && await $("#settings-sheet").isVisible());
+    await beside.close();
+  });
+  await part("touch, policy pages", { ...PHONE, signedIn: false }, async (b) => {
+    for (const name of NAMES) { await go(b, name); await fits(b, `the ${name} page`, "body", ".ab-brand", ".ab-signin", "[data-lang]", ".policies a"); }
+    await b.page.goto(home); await b.$("#login-card .policies a").first().waitFor();
+    await fits(b, "signing in, with the policy pages", "#login", ".policies a");
+    await shot(b, "policy-signin");
+  });
+  await part("contrast, policy pages", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
+    for (const name of NAMES) for (const width of [1440, 390]) {
+      await b.page.setViewportSize({ width, height: 900 });
+      await go(b, name);
+      await sweeper(b, `${width} wide`, ["light", "dark"])(`the ${name} page`, "body", ["h1", "article p", ".policies a"], undefined, "a");
+      await shot(b, `policy-${name}-dark-${width}`);
+    }
+    await b.page.goto(`${home}about/`);
+    await sweeper(b, "wide", ["light", "dark"])("the policy links of the page about Botdle", ".policies", ["a"], undefined, "a");
+  });
+  site.root = built;
+  rmSync(filled, { recursive: true, force: true });
+}
+
 // ---- pages that are already out, while a new version is published ----
 // GitHub Pages does not look at the query: an old page gets whatever is at the path it asks for. The real
 // publisher runs here, against a remote on disk. The new version is one that an old page can't run with.
@@ -2109,6 +2277,7 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     check(`${what}: the window from before still previews a PDF`, await $("#viewer-body iframe").contentFrame().locator("canvas").waitFor().then(() => true, () => false));
     await $("#viewer-close").click();
     await $("#bots li.bot").filter({ hasText: "Coder" }).click();
+    if (await $("#bot-tab-set").count()) await $("#bot-tab-set").click(); // not on an old page
     await $("#bot-body .change-icon").click();
     await $("#icon-body input[type=file]").setInputFiles(pick("photo.png"));
     check(`${what}: and still crops a bot's picture`, await $("canvas.crop").waitFor().then(() => true, () => false));

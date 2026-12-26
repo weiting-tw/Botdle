@@ -2,7 +2,7 @@
 //   old  GitHub Pages. While "moved" is false: web/ byte for byte. After: its pages send people on to the new
 //        address; install.sh, llms.txt and the version folders stay as they are.
 //   app  the web app on Cloudflare
-//   www  the page about Botdle, install.sh and llms.txt on Cloudflare. Without it in sites.json, `app` has them too.
+//   www  the page about Botdle, the policy pages (policies.mjs), install.sh and llms.txt on Cloudflare. Without it in sites.json, `app` has them too.
 // "mcp" is the address of the MCP server that the pages show once "shown" is true (proxy/ serves it). The one at
 // Supabase goes on working.
 // web/ is written for the old address (LIVE), and is changed only in the copy for a new one. Moving is
@@ -43,17 +43,19 @@ function edit(file, change) {
   if (after !== before) fs.writeFileSync(file, after, "latin1");
 }
 
-// Changes `dir`, a copy of web/, into the sources of the site `kind`.
-export function prepare(dir, sites, kind) {
+// Changes `dir`, a copy of web/, into the sources of the site `kind`. policies: the names of the policy pages it has;
+// they are on the same site as the page about Botdle.
+export function prepare(dir, sites, kind, policies = []) {
   const { app, www, about } = places(sites, kind);
   if (sites.mcp?.shown) { // once, or the page would go on showing the other one
     for (const [file, from, to] of [["app.js", 'const MCP_URL = SUPABASE_URL + "/functions/v1/mcp";', `const MCP_URL = "${sites.mcp.url}";`], ["llms.txt", /`https:\/\/\w+\.supabase\.co\/functions\/v1\/mcp`/, `\`${sites.mcp.url}\``]]) {
       edit(path.join(dir, file), (text) => { if (text.split(from).length !== 2) throw new Error(`${file}: the MCP address is not there once`); return text.replace(from, () => to); });
     }
   }
+  const theirs = policies.map((name) => [`${LIVE}${name}/`, `${www}${name}/`]);
   each(dir, (file) => {
     if (/^(vendor|tests)\//.test(file) || !/\.(html|m?js|css|txt|sh|webmanifest)$/.test(file)) return;
-    edit(path.join(dir, file), (text) => text
+    edit(path.join(dir, file), (text) => theirs.reduce((all, [from, to]) => all.replaceAll(from, to), text)
       .replaceAll(`const SITE = "${LIVE}"`, `const SITE = "${www}"`) // app.js: for install.sh and llms.txt
       .replaceAll(`${LIVE}about/shots/`, `${www}about/shots/`).replaceAll(`${LIVE}about/`, about)
       .replaceAll(`${LIVE}install.sh`, `${www}install.sh`).replaceAll(`${LIVE}llms.txt`, `${www}llms.txt`)
@@ -62,10 +64,15 @@ export function prepare(dir, sites, kind) {
   if (kind === "old") return;
   edit(path.join(dir, "icons/site.webmanifest"), (text) => text.replace(`"id": "${new URL(LIVE).pathname}"`, `"id": "${new URL(app).pathname}"`));
   if (www === app) return;
-  if (kind === "app") return fs.rmSync(path.join(dir, "about/index.html"));
-  // The page about Botdle is the front page there, one folder up. It is no app to install.
+  if (kind === "app") {
+    for (const page of ["about", ...policies]) fs.rmSync(path.join(dir, page, "index.html"));
+    return;
+  }
+  const MANIFEST = /^<link rel="manifest".*\n/m; // it is no app to install there
+  for (const name of policies) edit(path.join(dir, name, "index.html"), (text) => text.replace(MANIFEST, "").replaceAll('href="../"', `href="${app}"`).replaceAll('href="../about/"', 'href="../"'));
+  // The page about Botdle is the front page there, one folder up.
   const page = path.join(dir, "about/index.html");
-  edit(page, (text) => text.replace(/^<link rel="manifest".*\n/m, "")
+  edit(page, (text) => text.replace(MANIFEST, "")
     .replaceAll('"../"', `"${app}"`).replaceAll("`../?", `\`${app}?`).replaceAll("../", "./")
     .replaceAll('"about.css"', '"./about/about.css"').replaceAll("`shots/", "`about/shots/"));
   fs.renameSync(page, path.join(dir, "index.html"));
@@ -73,8 +80,8 @@ export function prepare(dir, sites, kind) {
 }
 
 // Adds to `out`, the build of version `version`, what only this site has.
-export function finish(out, sites, kind, version, templates) {
-  if (kind === "old") { if (sites.moved) sendOn(out, sites, version, templates); return; }
+export function finish(out, sites, kind, version, templates, policies = []) {
+  if (kind === "old") { if (sites.moved) sendOn(out, sites, version, templates, policies); return; }
   const { app, www } = places(sites, kind), here = sites[kind];
   const put = (name, text) => fs.writeFileSync(path.join(out, name), text);
   put("wrangler.jsonc", `${JSON.stringify({ name: here.worker, compatibility_date: "2026-12-01", workers_dev: false, preview_urls: false,
@@ -85,20 +92,20 @@ export function finish(out, sites, kind, version, templates) {
   put("_headers", `/*\n  Access-Control-Allow-Origin: *\n  Content-Security-Policy: frame-ancestors 'self'\n  X-Content-Type-Options: nosniff\n`);
   // Cloudflare looks at _redirects before the files, so none may be where it sends people away.
   if (www !== app && kind === "app") fs.rmSync(path.join(out, "about"), { recursive: true });
-  if (www !== app) put("_redirects", kind === "app" ? `/about ${www} 302\n/about/* ${www} 302\n` : "/about / 302\n/about/ / 302\n");
+  if (www !== app) put("_redirects", kind === "app" ? [["about", www], ...policies.map((name) => [name, `${www}${name}/`])].map(([from, to]) => `/${from} ${to} 302\n/${from}/* ${to} 302\n`).join("") : "/about / 302\n/about/ / 302\n");
 }
 
 // The old site after the move: each page becomes one that sends people to the same place at the new address.
 // The app itself stays at old.html, for whoever has keys in this browser and still needs them there.
-function sendOn(out, sites, version, templates) {
-  const { app, about } = places(sites, "app"), folder = `v${version}`;
+function sendOn(out, sites, version, templates, policies) {
+  const { app, www, about } = places(sites, "app"), folder = `v${version}`;
   const template = fs.readFileSync(path.join(templates, "index.html"), "utf8");
   for (const name of ["moved.js", "moved.css"]) fs.copyFileSync(path.join(templates, name), path.join(out, folder, name));
   const pages = [];
   each(out, (file) => { if (path.basename(file) === "index.html" && !/^v\d+\//.test(file)) pages.push(file); });
   for (const file of pages) {
     const dir = path.posix.dirname(file), text = fs.readFileSync(path.join(out, file), "utf8");
-    const to = dir === "." ? app : dir === "about" ? about : `${app}${dir}/`;
+    const to = dir === "." ? app : dir === "about" ? about : `${policies.includes(dir) ? www : app}${dir}/`;
     // What link previews read, and the news for open pages.
     const head = (text.match(/^<meta (name="(description|twitter:card)"|property="og:).*$/gm) ?? []).concat(text.match(/<meta name="botdle-news"[^>]*>/) ?? []);
     if (dir === ".") fs.renameSync(path.join(out, file), path.join(out, "old.html"));
