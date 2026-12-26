@@ -24,9 +24,15 @@ function follow(file) {
 follow("app.js");
 for (const [, src] of html.matchAll(/<script type="module" src="([^"]+)"/g)) needed.add(src);
 const early = refs("modulepreload");
-check("the page has ten modules or more to find", needed.size >= 10, [...needed]);
+check("the page has nine modules or more to find", needed.size >= 9, [...needed]);
 check("index.html names every module that app.js needs, in its head", [...needed].every((f) => early.includes(f)), [...needed].filter((f) => !early.includes(f)));
 check("and none that it does not need, none twice", early.length === needed.size && early.every((f) => needed.has(f)), early.filter((f) => !needed.has(f)));
+// supabase-js is no module: supabase.js finds only the global that the file has set before.
+for (const [page, module] of [["index.html", "app.js"], ["oauth/consent/index.html", "consent.js"]]) {
+  const text = read(page).replace(/<!--[\s\S]*?-->/g, ""), tag = /<script defer src="([^"]*vendor\/supabase-js-[^"]+)"><\/script>/.exec(text);
+  check(`${page}: supabase-js is a plain script before ${module}`, tag && read(path.posix.join(path.posix.dirname(page), tag[1])) && tag.index < text.indexOf(`<script type="module" src="${module}"`), tag?.[1]);
+  if (page === "index.html") check("and it is asked for as early as the modules", refs("preload").includes(tag?.[1]), refs("preload"));
+}
 const first = head.search(/<script\b/);
 check("style.css and the small scripts don't wait for one another", ["theme.js", "early.js", "style.css", "boot.js"].every((f) => refs("preload").includes(f) && head.indexOf(`href="${f}"`) < first), refs("preload"));
 check("early.js does not wait for style.css", head.includes('<script src="early.js"></script>') && head.indexOf('<script src="early.js">') < head.indexOf('<link rel="stylesheet"'));

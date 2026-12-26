@@ -59,10 +59,10 @@ const T = {
   e2e_identities: [me, ann].map(({ contact }) => ({ id: `i${contact.id}`, user_id: contact.id, enc: contact.enc, sig: contact.sig, created_at: "2026-12-01T00:00:00Z", retired_at: null })),
   e2e_bot_keys: [{ agent_id: HELPER, device: DEVICE, enc: helper.contact.enc, sig: helper.contact.sig, workspace_id: WS, retired_at: null }],
 };
-const wire = [], server = { outdated: [], once: null, dropAnswer: false, cut: null, hold: null };
+const wire = [], server = { outdated: [], once: null, dropAnswer: false, cut: null, hold: null, down: null };
 function from(t) {
   let rows = T[t] ?? [], add = null;
-  const q = { then: (ok, no) => Promise.resolve().then(() => add ? add() : { data: structuredClone(rows), error: null }).then(ok, no) };
+  const q = { then: (ok, no) => Promise.resolve().then(() => add ? add() : t === server.down ? { data: null, error: { message: "Failed to fetch" } } : { data: structuredClone(rows), error: null }).then(ok, no) };
   const key = (r, k) => t === "e2e_states" && k === "version" ? r.version : r[k];
   Object.assign(q, {
     select: () => q, gt: () => q, or: () => q, not: () => q,
@@ -179,6 +179,61 @@ await read();
 check("it can be read here", screen().includes(SECRET), screen().slice(0, 200));
 check("not one request carried the text", !JSON.stringify(wire).includes(SECRET));
 
+// --- a new device, and nobody else in the channel
+const newDevice = async () => { await S.secret.rooms.look(ROOM); kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e"); S.secret.vault.forgetHere(); await S.secret.reload(); await read(); };
+await newDevice(); $("e2e-note").querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-code code"));
+const aloneSays = $("e2e-body").textContent, compare = $("e2e-body").querySelector("details");
+check("alone: it lists them alone, and asks nobody to compare", S.secret.status(ROOM).state === "confirm" && aloneSays.includes("只有你一個人") && !aloneSays.includes("跟頻道裡的人對") && $("e2e-body").querySelectorAll(".e2e-list li").length === 1, aloneSays);
+check("alone: whoever added someone is told not to start", aloneSays.includes("先不要開始"));
+check("alone: the code to compare with another device is put away", compare && !compare.open && compare.textContent.includes("另一台裝置") && compare.querySelector(".e2e-code code").textContent === await S.secret.rooms.code(ROOM));
+wire.length = 0; await say("too early");
+check("alone: nothing goes out before it is checked", !sentHere().length); $("body").value = "";
+check("whoever removed someone is told to compare first", aloneSays.includes("移除過成員的話，先比對代碼"));
+const yes = () => $("e2e-body").querySelector(".primary"), mayPress = () => until(() => yes() && !yes().disabled);
+const tap = (up = true) => { yes().dispatchEvent(new w.MouseEvent("pointerdown", { bubbles: true })); if (up) yes().dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1 })); };
+tap(false); await mayPress(); yes().dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1 })); await wait();
+check("a press that began before the button was ready confirms nothing", S.secret.status(ROOM).state === "confirm" && $("e2e-sheet").open);
+
+// The list changes while it is on the page: another device of this person lets the bot in.
+const before = { T: structuredClone(T), rooms: structuredClone([...kept.rooms]) }, shownList = S.secret.rooms.listed(ROOM);
+const undo = async () => { Object.assign(T, structuredClone(before.T)); kept.rooms.clear(); for (const [k, v] of structuredClone(before.rooms)) kept.rooms.set(k, v); w.localStorage.removeItem("botdle.e2e"); $("e2e-sheet").close(); await S.secret.reload(); await read(true); };
+const elsewhere = await e2e.Channel.load(me, [...kept.rooms.values()][0].saved);
+elsewhere.pin(e2e.refOf(helper.contact), await e2e.fingerprint(helper.contact));
+const withBot = await elsewhere.prepareGrant([...elsewhere.roster, { ...helper.contact, manage: false }]);
+await put(ROOM, withBot); await S.secret.rooms.look(ROOM); await wait();
+const nowSays = $("e2e-body").textContent;
+check("the list changed on the page: it is drawn anew, says so, and names the bot", nowSays.includes("名單剛剛變了") && nowSays.includes("@helper") && !nowSays.includes("只有你一個人") && $("e2e-body").querySelectorAll(".e2e-list li").length === 2 && d.activeElement === $("e2e-title"), nowSays);
+check("... and its button starts again as one that can't be pressed", yes().disabled);
+check("a yes to the list from before doesn't count", await S.secret.rooms.confirm(ROOM, shownList) === false && await S.secret.rooms.confirm(ROOM, undefined) === false && S.secret.status(ROOM).state === "confirm");
+const newer = structuredClone([...kept.rooms]);
+await undo(); $("e2e-note").querySelector("button").click(); await mayPress();
+kept.rooms.clear(); for (const [k, v] of newer) kept.rooms.set(k, { ...v, revision: "another tab" }); // this tab hasn't heard of it
+tap(); await until(() => $("e2e-body").textContent.includes("@helper"));
+check("changed in another tab: the press confirms nothing, and the new list is shown", S.secret.status(ROOM).state === "confirm" && $("e2e-sheet").open && $("e2e-body").textContent.includes("名單剛剛變了") && $("e2e-body").textContent.includes("@helper"), $("e2e-body").textContent);
+await mayPress(); tap(); await until(() => !$("e2e-sheet").open);
+check("then the yes is to the list that is shown", S.secret.status(ROOM).state === "ready" && S.secret.rooms.roster(ROOM).length === 2);
+await undo();
+const mineToo = S.secret.rooms.roster; S.secret.rooms.roster = () => [{ ...ann.contact, manage: true }];
+$("e2e-note").querySelector("button").click(); await wait();
+check("one member who is someone else: not called alone", !$("e2e-body").textContent.includes("只有你一個人") && $("e2e-body").textContent.includes("跟頻道裡的人對"), $("e2e-body").textContent);
+S.secret.rooms.roster = mineToo; $("e2e-sheet").close();
+
+// Keys that can't be read, and keys that were changed: neither is "not set up".
+for (const table of ["e2e_identities", "e2e_states"]) {
+  server.down = table; await S.secret.reload(); await read(true);
+  const bar = $("e2e-note").textContent; $("e2e-note").querySelector("button").click(); await wait(150);
+  check(`${table} can't be read: the channel says so and offers nothing to set up`, bar.includes("現在讀不到") && !bar.includes("要先設定") && bar.includes("再試一次") && !$("e2e-sheet").open && $("toast").textContent.includes("讀不到"), `${bar} / ${$("toast").textContent}`);
+  $("new-open").click(); await wait(); check("... a new channel can't be a 🔒 one meanwhile", $("new-kind-locked").disabled); $("new-sheet").close();
+  server.down = null; $("e2e-note").querySelector("button").click();
+  check("... tried again when it can: straight to what is left to do", await until(() => $("e2e-sheet").open && $("e2e-body").textContent.includes("只有你一個人")), $("e2e-body").textContent); $("e2e-sheet").close();
+}
+const { state: stateNow } = S.secret.vault; S.secret.vault.state = "replaced"; const roomsNow = S.secret.vault.rooms; S.secret.vault.rooms = null;
+const changedBar = S.secret.banner(ROOM).map((n) => n.textContent).join(" "); Object.assign(S.secret.vault, { state: stateNow, rooms: roomsNow });
+check("keys changed elsewhere: the channel says that, not that they were never set up", changedBar.includes("在別的地方換過") && changedBar.includes("看看怎麼做"), changedBar);
+
+$("e2e-note").querySelector("button").click(); await mayPress(); yes().click(); await read();
+check("alone: after that it works", S.secret.status(ROOM).state === "ready" && $("e2e-note").hidden && !$("e2e-sheet").open);
+
 // --- adding a bot
 $("channel-gear").click(); await wait(200);
 await press("加入成員", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@google"));
@@ -283,9 +338,11 @@ await S.secret.rooms.look(ROOM);
 kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e");
 S.secret.vault.forgetHere(); await S.secret.reload(); await read();
 check("on a new device it is there again, and asks to check before writing", S.secret.status(ROOM).state === "confirm" && !$("e2e-note").hidden && screen().includes("written long ago"), S.secret.status(ROOM).state);
+$("e2e-note").querySelector("button").click(); await wait();
+check("with others in it: compare with them, all of it at once", $("e2e-body").textContent.includes("跟頻道裡的人對一下這組代碼") && !$("e2e-body").querySelector("details") && $("e2e-body").querySelectorAll(".e2e-list li").length > 1, $("e2e-body").textContent);
 wire.length = 0; await say("too early");
 check("until then nothing goes out", !sentHere().length && $("body").value === "too early"); $("body").value = "";
-await press("都對，開始使用"); await read();
+await mayPress(); await press("都對，開始使用"); await read();
 check("after that it works", S.secret.status(ROOM).state === "ready" && $("e2e-note").hidden);
 
 // --- the three reasons to stop. Each on a copy, put back afterwards.

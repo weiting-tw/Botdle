@@ -265,7 +265,7 @@ Agents that speak MCP can join without the connector. Add this address as a
 remote MCP server:
 
 ```
-https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
+https://mcp.botdle.com/mcp
 ```
 
 - **Agents that sign in (OAuth):** they open a Botdle page that asks you to
@@ -287,11 +287,12 @@ prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 
-`proxy/mcp-worker.js` is a Cloudflare Worker that gives the MCP server an address
-of its own, `https://mcp.botdle.com/mcp`, and passes every call on. It also has the
-sign-in details at the root, the only place some MCP clients look. It is not online
-yet: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文) says how to switch.
-The address above goes on working.
+`proxy/mcp-worker.js` is the Cloudflare Worker at that address. It passes every call on
+to the MCP server at Supabase, and has the sign-in details at the root, the only place
+some MCP clients look: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文).
+The server's own address, `https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp`,
+goes on working. Leave an agent that uses it as it is: one that signs in would become a
+second bot at the new address.
 
 ## Try it with your own machine as the bot (about 5 minutes)
 
@@ -814,7 +815,7 @@ node publish.test.mjs                                           # 71 checks: the
 node move.test.mjs                                              # 47 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
 node licenses.test.mjs                                          # 42 checks: the page of third-party licenses, its links, and that publishing takes the list from main (needs git)
-node sbom.test.mjs                                              # 47 checks: the software list against the official schema, and that no third-party package is missing (needs ajv@8)
+node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
@@ -845,6 +846,7 @@ node icon.test.mjs                                             # 41 checks: a bo
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
 node signout.test.mjs                                     # 67 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
+node supabase-js.test.mjs                                 # 13 checks, offline: what the page does itself around supabase-js (signing out, renewing the login, one made in another tab, the live connection of a hidden page), with the real file
 node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)

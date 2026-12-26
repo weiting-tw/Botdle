@@ -8,6 +8,7 @@ import os from "os";
 import path from "path";
 import { MessageChannel as Channel } from "node:worker_threads";
 import { fileURLToPath } from "url";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-push-"));
 const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
@@ -141,7 +142,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
       if (fn === "push_state") return P.state instanceof Error ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: structuredClone(P.state), error: null };
       return { data: fn === "e2e_enabled" ? false : [], error: null };
     },
-    auth: { onAuthStateChange: (f) => { tell = f; }, initialize: async () => ({ error: null }), signOut: async () => { D.log.push("signOut"); if (signOut) return signOut(P); w.localStorage.removeItem("sb-x-auth-token"); tell("SIGNED_OUT", null); return { error: null }; } },
+    auth: { onAuthStateChange: (f) => { tell = f; }, initialize: async () => ({ error: null }), ...signsOut(async () => { D.log.push("signOut"); if (signOut) return signOut(P); w.localStorage.removeItem("sb-x-auth-token"); tell("SIGNED_OUT", null); return { error: null }; }) },
     channel: () => (subbed = { h: [], on(_, f, fn) { this.h.push([f, fn]); return this; }, subscribe(cb) { this.say = cb; return this; } }) }) };
   globalThis.fetch = async (url, init = {}) => {
     const at = String(url).split("/functions/v1/api")[1] ?? String(url), body = init.body ? JSON.parse(init.body) : null;

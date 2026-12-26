@@ -37,7 +37,8 @@ export class Rooms {
   #opened = new Map(); // message id -> { s, what }: opened once is enough
   #version = 0;
 
-  constructor(sb, identity) { this.#sb = sb; this.#me = identity; this.#user = identity.contact.id; }
+  #tell; // what is known about a channel may have changed: whoever shows it looks again
+  constructor(sb, identity, tell = () => {}) { this.#sb = sb; this.#me = identity; this.#user = identity.contact.id; this.#tell = tell; }
 
   #loose = new Map(); // pages the browser refused to store: they count until the page is closed
   #page(id) { return this.#loose.get(id) ?? readBook()[id]?.[this.#user] ?? {}; }
@@ -45,6 +46,7 @@ export class Rooms {
     const all = readBook(), mine = { ...this.#page(id), ...change };
     all[id] = { ...all[id], [this.#user]: mine };
     try { localStorage.setItem(BOOK, JSON.stringify(all)); this.#loose.delete(id); } catch { this.#loose.set(id, mine); }
+    this.#tell(id);
   }
 
   // ---- what is on this device ----
@@ -71,6 +73,7 @@ export class Rooms {
       const channel = await Channel.load(this.#me, saved);
       this.#rooms.set(id, { channel, revision });
       for (const [ref, print] of Object.entries(channel.pins)) this.#pins.set(ref, print);
+      this.#tell(id);
     } catch (e) { // broken: only the channel code starts it again
       this.#rooms.delete(id);
       this.#hold(id, { code: code(e) ?? "broken", key: "broken", who: null });
@@ -104,6 +107,7 @@ export class Rooms {
         await this.#reread(id);
         continue;
       }
+      this.#tell(id);
       if (failed) throw failed;
       return result;
     }
@@ -131,16 +135,35 @@ export class Rooms {
     this.#write(id, { holds: [...holds, hold] });
   }
   #release(id, which) { this.#write(id, { holds: (this.#page(id).holds ?? []).filter((h) => !which(h)) }); }
+  // Which list this is: what a person says yes to is the one they were shown, and no other.
+  // null: none, or none that counts.
+  listed(id) {
+    const { channel } = this.#rooms.get(id) ?? {};
+    return channel?.latest ? `${channel.latest}:${channel.hash(channel.latest)}` : null;
+  }
+  // Still that one, here and in every other tab?
+  async #isListed(id, seen) {
+    const room = this.#rooms.get(id);
+    if (!room || !await device.isCurrent(this.#user, id, room.revision)) await this.#reread(id);
+    return !!seen && this.listed(id) === seen;
+  }
   // A person has compared outside Botdle, and what this device has is right.
   // A channel that has split starts again with our own code; that fails as long as the
   // server has the other half.
-  async sure(id) {
+  // Both say whether it counted: false when `seen`, from listed(), is not the list any more.
+  async sure(id, seen) {
+    if (!await this.#isListed(id, seen)) return false;
     if (this.#rooms.get(id)?.channel.forked) await this.#enter(id, await this.code(id));
     const { holds = [], sure = [] } = this.#page(id);
     const compared = holds.filter((h) => MAY_COMPARE.includes(h.code));
     this.#write(id, { ok: true, holds: holds.filter((h) => !compared.includes(h)), sure: [...sure, ...compared.map((h) => h.key)].slice(-50) });
+    return true;
   }
-  confirm(id) { this.#write(id, { ok: true }); }
+  async confirm(id, seen) {
+    if (!await this.#isListed(id, seen) || this.status(id).state !== "confirm") return false;
+    this.#write(id, { ok: true });
+    return true;
+  }
 
   // ---- rosters from the server ----
   async look(id) { await this.sync(id); await this.backfill(id); await this.#payHistory(id); }

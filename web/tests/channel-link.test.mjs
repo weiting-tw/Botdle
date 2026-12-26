@@ -7,6 +7,7 @@ import { JSDOM } from "jsdom";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const read = (f) => fs.readFileSync(dir + f, "utf8");
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -82,7 +83,7 @@ function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
     let tell;
     const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) }, rpc: async () => ({ data: [], error: null }),
       channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-      auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.auth("SIGNED_IN", ANN), { error: null }), signOut: async () => (T.auth("SIGNED_OUT", null), { error: null }) } });
+      auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.auth("SIGNED_IN", ANN), { error: null }), ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) } });
     const fetch = async (address) => {
       const p = String(address).replace(/^\/api/, ""), me = T.session?.user.id;
       const usual = { "/owner/bootstrap": () => ({ workspace: seen(B, me, "workspaces")[0] }), "/owner/attachments/urls": () => ({ expires_in: 3600, urls: { "wa/note.txt": "https://x.supabase.co/storage/v1/object/sign/attachments/wa/note.txt?token=t" } }) };
