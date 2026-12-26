@@ -15,7 +15,7 @@ import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-// Version folders left on gh-pages, for pages opened before that still load more. About 6 MB each, and
+// Version folders left on gh-pages, for pages opened before that still load more. About 8 MB each, and
 // Pages puts up the whole site each time. A page older than that says to reload (gone() in app.js).
 const KEEP = 30;
 const LICENSES = "licenses"; // the folder of the page of licenses.mjs, which is loaded only where it is needed
