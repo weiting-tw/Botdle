@@ -58,8 +58,10 @@
     <p class="muted"><span class="whole" data-i18n="login.lead1"></span><wbr><span class="whole" data-i18n="login.lead2"></span></p>
     <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b></div>
     <form id="login-form">
-      <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></label>
+      <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email webauthn" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
+      <!-- passkeys.js 在伺服器和瀏覽器都能用時才打開 -->
+      <button type="button" class="wide" id="login-passkey" data-i18n="passkeys.login" hidden></button>
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
@@ -381,6 +383,8 @@
         <h3 data-i18n="devices.title"></h3>
         <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="me-this" hidden></small><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
         <div id="devices"></div>
+        <!-- passkeys.js 畫，伺服器或瀏覽器不能用時不出現 -->
+        <div id="passkeys" hidden></div>
       </section>
       <!-- 只影響這台裝置：深淺和主色（theme.js）、語言、音效（sound.js）、安裝（phone.js） -->
       <section id="set-look" hidden>
@@ -494,6 +498,18 @@
     <p class="help" data-i18n="install.after"></p>
     <button id="install-done" type="button" class="link-btn" data-i18n="install.done"></button>
   </div>
+</dialog>
+
+<!-- 加 passkey 前先確認是本人：寄信、輸入驗證碼（passkeys.js） -->
+<dialog id="confirm-sheet" class="sheet small-sheet" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+  <form id="confirm-form" class="sheet-body" novalidate>
+    <h2 id="confirm-title" data-i18n="confirm.title"></h2>
+    <p id="confirm-text"></p>
+    <label id="confirm-field" class="field" hidden><span data-i18n="login.code"></span><input id="confirm-digits" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="confirm-msg"></label>
+    <p id="confirm-msg" class="error" role="alert"></p>
+    <div class="row"><button id="confirm-no" type="button" data-i18n="cancel"></button><button id="confirm-go" class="primary"></button></div>
+    <button id="confirm-again" type="button" class="link-btn" hidden></button>
+  </form>
 </dialog>
 
 <!-- 做不能反悔的事之前先問 -->
