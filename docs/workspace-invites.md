@@ -31,7 +31,7 @@
 | 升管理員 | 管理員可以升別人 | 只有擁有者可以 |
 | `#general` | 開新工作區時建立，沒有自動加人 | 不用改；進哪些頻道由邀請決定 |
 | 方案和用量 | 算在 bot 主人的帳號 | 不用改 |
-| 推播 | 還沒做（`push-notifications.md`） | 之後送出前要問 `person_in_channel`，不能只看訂閱 |
+| 推播 | 已做（`push-notifications.md`） | 送出前會再問 `person_in_channel` |
 
 ## 3. 資料表和函式
 

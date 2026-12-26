@@ -275,26 +275,37 @@ async function deliver(item: Item & { ttl?: number; subscription: Subscription }
   return out;
 }
 
-const BATCH = 20, ROUND_MS = 40_000; // a claim has to be done within 60 s; pg_net waits as long
+// A worker has 2 s of CPU: ended there, it would send again what it had sent and not yet reported. 100 sends take about 0.4 s.
+const BATCH = 20, BATCHES = 5;
 
 // Sends what is due. Called by the database (something new, or the minute job) with its key; hub_push_claim checks the
 // key, and again who may still get what.
-export async function sendDue(rpc: Rpc, p_key: string): Promise<{ sent: number; failed: number }> {
-  const done = { sent: 0, failed: 0 }, until = Date.now() + ROUND_MS;
-  while (Date.now() < until) {
-    const due = await rpc("hub_push_claim", { p_key, p_limit: BATCH });
-    if (!due.items.length) break;
+// Only the first claim is waited for. pg_net makes its next calls when all of the ones before are answered, and other
+// features wait there too: so the sending goes on in `later`, after the answer. `more` calls this again for the rest.
+export async function sendDue(rpc: Rpc, p_key: string, later: (work: Promise<void>) => void, more: () => Promise<unknown>): Promise<{ claimed: number }> {
+  const claim = () => rpc("hub_push_claim", { p_key, p_limit: BATCH });
+  const send = async (due: any) => {
     const signature = signatures(due, (p) => rpc("hub_push_signature_save", { p_key, ...p }));
     await Promise.all(due.items.map(async (item: any) => {
       const { outcome, error, retryAfter } = await deliver(item, signature, `delivery ${item.id}`);
-      outcome === "sent" ? done.sent++ : done.failed++;
       // Without its result it is due again in a few minutes; the others go on.
       await rpc("hub_push_result", {
         p_key, p_id: item.id, p_attempt: item.attempt, p_outcome: outcome, p_error: error, p_retry_after: retryAfter,
       }).catch(() => console.error("push", `delivery ${item.id}`, "its result was not kept"));
     }));
-  }
-  return done;
+  };
+  const first = await claim();
+  const rest = async () => {
+    let due = first;
+    for (let n = 1; due.items.length; n++) {
+      await send(due);
+      if (due.items.length < BATCH) return; // nothing else was due; what is new since then made a call of its own
+      if (n === BATCHES) return void await more();
+      due = await claim();
+    }
+  };
+  if (first.items.length) later(rest().catch(() => console.error("push", "stopped early, the next minute goes on")));
+  return { claimed: first.items.length };
 }
 
 // Makes the hub's key pair, once. The private key goes into Vault and nowhere else; SQL keeps the first pair.

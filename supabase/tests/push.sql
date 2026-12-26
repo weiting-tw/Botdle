@@ -130,8 +130,11 @@ begin
   perform pg_temp.want('off: the page is told nothing', pg_temp.as_role('authenticated', $q$do $d$ begin
     if public.push_state() <> '{"offered": false}' then raise exception '%', public.push_state(); end if; end $d$ $q$, a, pg_temp.login('ann')), 'ok');
   perform pg_temp.want('off: nobody can subscribe', pg_temp.subscribes('ann', 'early'), '42501 push_off');
+  perform pg_temp.want('on for everyone by default', (select concat_ws(' ', c.open_to_all, c.enabled, (select count(*) from private.push_people),
+    (select d.column_default from information_schema.columns d where d.table_schema = 'private' and d.table_name = 'push_setup' and d.column_name = 'open_to_all')) from private.push_setup c), 't f 0 true');
+  update private.push_setup set open_to_all = false; -- first with the list, which still works
   insert into private.push_people values (a);
-  perform pg_temp.want('off: nor someone on the trial list', pg_temp.subscribes('ann', 'early'), '42501 push_off');
+  perform pg_temp.want('off: nor someone on the list', pg_temp.subscribes('ann', 'early'), '42501 push_off');
   -- A row that should not be there: still nothing.
   insert into private.push_subscriptions (user_id, session_id, endpoint, p256dh, auth, vapid_key, origin, lang) values (a, pg_temp.login('ann'), pg_temp.addr('early'), 'x', 'x', pg_temp.pub(), 'x', 'en');
   delete from net.http_request_queue;
@@ -180,7 +183,7 @@ begin
   perform pg_temp.want('the same browser again is no second row', pg_temp.subscribes('ann', 'phone', 'fr'), 'ok');
   perform pg_temp.want('brought up to date, another language is English', (select string_agg(lang, ' ') from private.push_subscriptions), 'en');
   perform pg_temp.subscribes('ann', 'phone');
-  perform pg_temp.want('not on the trial list', pg_temp.subscribes('ben', 'ben'), '42501 push_off');
+  perform pg_temp.want('not on the list', pg_temp.subscribes('ben', 'ben'), '42501 push_off');
   update private.push_setup set open_to_all = true;
   perform pg_temp.want('open to all: anyone', pg_temp.subscribes('ben', 'ben'), 'ok');
   update private.push_setup set open_to_all = false;
@@ -418,7 +421,7 @@ begin
   m := pg_temp.says('codex', mine);
   update private.push_setup set open_to_all = false;
   delete from private.push_people where user_id = a;
-  perform pg_temp.want('taken off the trial list', pg_temp.takes() || pg_temp.states(m), 'dropped/off');
+  perform pg_temp.want('taken off the list', pg_temp.takes() || pg_temp.states(m), 'dropped/off');
   perform pg_temp.want('and nothing new is queued', pg_temp.states(pg_temp.says('codex', mine)), null);
   insert into private.push_people values (a);
   m := pg_temp.says('codex', mine);
