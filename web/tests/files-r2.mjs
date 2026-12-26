@@ -5,7 +5,7 @@
 // PROJECT=<name> is the stack's project (botdle-flows). SHOTS=<dir> keeps pictures. Not while something else uses the
 // stack: files through its own entrance are refused meanwhile. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,18 @@ async function startR2() {
   const why = await Promise.race([until(() => said.includes("\n"), 180000).then((up) => up ? null : "it did not start in 3 minutes"), r2.ended.then((code) => `it ended: ${code}`)]);
   if (why || stopping) throw new Error(`r2_stack.py: ${why ?? "stopped"}`);
   return JSON.parse(said).SUPABASE_URL;
+}
+// Each new container brings a network interface, whose IPv6 address is ready a second or two later. At that moment Chromium
+// drops what it is loading (ERR_NETWORK_CHANGED), so no page is opened before. Without IPv6 there is nothing to wait for.
+const unready = () => {
+  if (!existsSync("/proc/net/if_inet6")) return [];
+  const ready = readFileSync("/proc/net/if_inet6", "utf8").trim().split("\n").map((l) => l.split(/\s+/)).filter((f) => !(parseInt(f[4], 16) & 0x40)).map((f) => f[5]); // 0x40: still tentative
+  return readdirSync("/sys/class/net").filter((n) => n.startsWith("veth") && !ready.includes(n) && readFileSync(`/proc/sys/net/ipv6/conf/${n}/disable_ipv6`, "utf8").trim() === "0");
+};
+async function settled() {
+  const from = Date.now(), first = unready().length;
+  if (!await until(() => !unready().length, 10000)) throw new Error(`no IPv6 address yet: ${unready()}`);
+  console.log(`     ${first} new network interfaces were not ready, all are after ${Date.now() - from} ms`);
 }
 // It takes the key out of use and removes its containers, also when it is still starting.
 const stopR2 = async () => { if (r2) { r2.kill("SIGTERM"); return await r2.ended; } };
@@ -188,6 +200,7 @@ async function walk() {
 
   // ---- a key is in use ----
   hub = await startR2();
+  await settled();
   console.log(`     the second entrance is up after ${Math.round((Date.now() - started) / 1000)} s`);
   // A bot's own picture is for some plans only.
   undo.push(`update private.plan_settings set enforce = ${sql("select enforce from private.plan_settings") === "t"}`, `delete from private.account_plans where user_id = '${owner.user.id}'`);
