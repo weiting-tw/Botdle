@@ -3,8 +3,7 @@
 export default {
   name: "繁體中文",
   matches: /^(zh|yue|cmn)\b/i, // also 简体, which this page has no translation for, and 粵語 (yue-Hant-HK on an iPhone)
-  dates: () => "zh-TW",
-  hour: "2-digit",
+  dates: () => "zh-TW-u-hc-h23", // 24 hours: 00:28, not 上午12:28
   text: {
     "lang.label": "語言",
     "lang.auto": "跟著裝置",

@@ -4,7 +4,6 @@ export default {
   name: "English",
   matches: /^en\b/i,
   dates: (wanted) => wanted.find((tag) => /^en\b/i.test(tag)) ?? "en-US", // 24 hours for en-GB, and so on
-  hour: "numeric",
   text: {
     "lang.label": "Language",
     "lang.auto": "Same as device",

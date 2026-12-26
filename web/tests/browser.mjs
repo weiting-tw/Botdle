@@ -789,11 +789,12 @@ await part("reactions", {}, async (b) => {
 
 // "Reply" and the emoji button: with a mouse only on the message under it, or that the keyboard is in; for fingers always.
 const inSight = (page) => page.locator("#messages .msg:has(.reply-btn)").evaluateAll((all) => all.filter((li) => [...li.querySelectorAll(".reply-btn, .react-btn")].every((n) => getComputedStyle(n).opacity === "1" && getComputedStyle(n).pointerEvents !== "none")).map((li) => li.dataset.id).join());
+const settled = ($) => $("#messages").evaluate(async (n) => { for (const i of n.querySelectorAll("img")) i.loading = "eager"; /* also those further up */ for (let was = "", same = 0; same < 10; await new Promise((r) => setTimeout(r, 50))) { const now = [n.scrollTop, n.scrollHeight].join(); same = now === was && [...n.querySelectorAll("img")].every((i) => i.complete) ? same + 1 : 0; was = now; } });
 await part("message buttons, a mouse", {}, async (b) => {
   const { page, $, p } = b, row = (id) => $(`#messages [data-id="${id}"]`), away = () => page.mouse.move(700, 5), shown = (want) => until(async () => await inSight(page) === want);
   p.tables.message_reactions.push({ message_id: "m4", channel_id: CH, emoji: "👌", user_id: null, agent_id: "a1", created_at: iso() });
   await enter(b); await away();
-  await $("#messages").evaluate(async (n) => { for (let was = "", same = 0; same < 10; await new Promise((r) => setTimeout(r, 50))) { const now = [n.scrollTop, n.scrollHeight].join(); same = now === was && [...n.querySelectorAll("img")].every((i) => i.complete) ? same + 1 : 0; was = now; } });
+  await settled($);
   const places = () => $("#messages").evaluate((n) => JSON.stringify([n.scrollTop, n.scrollHeight, ...[...n.querySelectorAll("li, .text, .acts, .reaction, .chain")].map((x) => { const r = x.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })]));
   await row("m4").scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
   const still = await places();
@@ -1231,6 +1232,88 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`main
   give(); await $('[data-id="m15"] .point.done').waitFor(); await page.waitForTimeout(100);
   check(`main point, ${size}: what is being read below it stays in place`, Math.abs(await top('[data-id="m15"] .text') - read) <= 1, [read, await top('[data-id="m15"] .text')]);
   await shot(b, `point-${size}`);
+});
+
+// ---- times, half an hour after midnight ----
+// The same clock wherever a time is written: 00:28 where a day has 24 hours, 12:28 AM where it has two halves.
+for (const [locale, clock, others] of [["zh-TW", /^00:28$/, /[上下]午|凌晨|中午|24:28|12:28/], ["en-GB", /^00:28$/, /\b[ap]m\b|24:28|12:28/i], ["en-US", /^12:28\sAM$/, /00:28|24:28/]]) await part(`times, ${locale}`, { locale, timezoneId: "Asia/Taipei" }, async (b) => {
+  const { page, $, p } = b, at = "2026-01-05T00:28:09+08:00", says = clock.source.slice(1, -1), many = (n) => new RegExp(says, "g")[Symbol.match](n)?.length ?? 0;
+  busy(p);
+  const [first] = p.tables.messages;
+  p.tables.messages = [{ ...first, id: "n1", body: "one" }, { ...first, id: "n2", body: "two", sender_agent_id: "a2" }, { ...first, id: "n3", body: "three", reply_to_id: "n1" }, { ...first, id: "n4", body: "four", type: "approval_request" }].map((m) => ({ ...m, created_at: at }));
+  p.tables.message_reactions = [];
+  Object.assign(p.tables.approvals[0], { request_message_id: "n4", expires_at: "2099-01-05T00:28:09+08:00" });
+  p.tables.message_state_log = ["dispatched", "failed"].map((state, i) => ({ id: i + 1, message_id: "n1", channel_id: CH, connector_id: "k2", state, reason_code: null, detail: {}, at }));
+  for (const e of p.tables.audit_log) e.at = at;
+  p.rpc.search_messages = p.tables.messages.slice(0, 1);
+  // All that is written in there, also what only shows with the mouse on it.
+  const written = (within) => $(within).evaluate((n) => [n.textContent, ...[...n.querySelectorAll("[title]")].map((x) => x.title)].join("\n"));
+  const right = async (what, within, least) => { const text = await written(within); check(`times, ${locale}: ${what}`, many(text) >= least && !others.test(text), text.slice(0, 1500)); };
+  await enter(b);
+  const whens = await $("#messages .msg-head .when").allTextContents();
+  check(`times, ${locale}: beside each name`, whens.length === 4 && whens.every((x) => clock.test(x)), whens);
+  await right("the quote, the time an approval ends and the steps of a bot too", "#messages", 7);
+  await $("#search-open").click(); await $("#search-text").fill("one"); await $("#search-results .hit").first().waitFor();
+  await right("a message that was looked for", "#search-results", 1);
+  await page.keyboard.press("Escape"); await $("#search-sheet").waitFor({ state: "hidden" });
+  await $("#set-open").click(); await $('#set-nav [data-set="audit"]').click(); await $("#audit-list li").first().waitFor();
+  await right("the audit log", "#audit-list li:first-child time", 1);
+});
+
+// ---- the buttons under a message, and room for one more ----
+// Nothing on the page may move when they come and go, not by a hair, and they lie on nothing. Also with a third button
+// as large as the emoji one, put into the page here, and with more emoji than fit in a line.
+async function crowded(b, third) {
+  busy(b.p);
+  for (const message_id of ["m9", "m13"]) for (const emoji of ["👌", "🎉", "👀", "👍", "😂"]) for (const agent_id of ["a1", "a2", "a4"]) b.p.tables.message_reactions.push({ message_id, channel_id: CH, emoji, agent_id, user_id: null, created_at: iso() });
+  const was = site.change;
+  if (third) site.change = (path, body) => !path.endsWith("app.js") ? body : `${String(body).replace(/replyButton\(m\), reactButton\(m\)|reactButton\(m\), replyButton\(m\)/g, "$&, thirdButton(m)")}
+    function thirdButton(m) { const n = reactButton(m); if (n) n.className += " third"; return n; }`;
+  try { await enter(b); } finally { site.change = was; }
+  await settled(b.$);
+}
+// What is wrong with where the buttons are: off the screen, on each other, or on what is said.
+const misplaced = ($) => $("#messages").evaluate((box) => {
+  const all = [...box.querySelectorAll(".msg")].filter((li) => li.querySelector(".reply-btn")), at = (n) => n.getBoundingClientRect(), room = at(box);
+  const on = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5;
+  return [...(box.scrollWidth > box.clientWidth ? ["the list is wider than its box"] : []), ...all.flatMap((li) => {
+    const buttons = [...li.querySelectorAll(".reply-btn, .react-btn")].map(at), rest = [...li.querySelectorAll(".text, .quote, .reaction, .attachments > *, .card, .point, .chain, .when, .who")].filter((n) => n.checkVisibility()).map(at);
+    return [buttons.some((r) => r.left < room.left || r.right > room.right || r.width < 30 || r.height < 30) && "off the screen, or squeezed", buttons.some((r, i) => buttons.some((o, j) => j > i && on(r, o))) && "on each other", buttons.some((r) => rest.some((o) => on(r, o))) && "on something else"].filter(Boolean).map((x) => `${li.dataset.id}: ${x}`);
+  })];
+});
+for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], ["a narrow window, English", true, { viewport: { width: 390, height: 800 }, locale: "en-US" }]]) await part(`message buttons stay put, ${size}${third ? ", a third one" : ""}`, options, async (b) => {
+  const { page, $ } = b, name = `message buttons, ${size}${third ? ", a third one" : ""}`;
+  await crowded(b, third);
+  const places = () => $("#messages").evaluate((n) => [`the list ${n.scrollHeight} ${n.scrollTop}`, ...[...n.querySelectorAll("li, li *")].map((x) => { const r = x.getBoundingClientRect(); return `${x.closest("li").dataset.id} ${x.localName}.${x.className} ${[r.x, r.y, r.width, r.height]}`; })]);
+  const rows = await $("#messages .msg:has(.reply-btn)").evaluateAll((all) => all.map((n) => ({ id: n.dataset.id, buttons: n.querySelectorAll(".reply-btn, .react-btn").length }))), moved = [], unseen = [];
+  for (const { id } of rows) {
+    const row = $(`#messages [data-id="${id}"]`);
+    await row.evaluate((n) => n.scrollIntoView({ block: "end" })); await page.mouse.move(200, 5); await until(async () => !(await inSight(page)).split(",").includes(id));
+    const was = await places(), same = async (what) => {
+      if (!await until(async () => (await inSight(page)).split(",").includes(id), 2000)) unseen.push(`${id}, ${what}`);
+      const now = await places(), off = now.findIndex((x, i) => x !== was[i]); if (off >= 0 || now.length !== was.length) moved.push(`${id}, ${what}: ${was[off]} -> ${now[off]}`);
+    };
+    const { x, y, height } = await row.boundingBox(); await page.mouse.move(x + 3, y + height - 6); await same("the mouse on it");
+    await row.locator(".react-btn").first().click(); await page.mouse.move(200, 5); await same("its emoji open");
+    await page.keyboard.press("Escape");
+    await row.locator(".reply-btn, .react-btn").first().focus(); await page.keyboard.press("Tab"); await same("the keyboard on the next one");
+    await page.evaluate(() => document.activeElement.blur());
+    await page.evaluate(() => document.body.classList.add("touching")); await same("a finger on the screen of a laptop");
+    await page.evaluate(() => document.body.classList.remove("touching"));
+  }
+  const kinds = await $("#messages").evaluate((n) => [".me", ".cont:not(.me)", ".msg:not(.cont):not(.me)", ".msg:has(.reaction)", ".msg:has(.attachments)", ".msg:last-child"].filter((s) => !n.querySelector(`${s}:has(.reply-btn)`)));
+  check(`${name}: all kinds of messages are there, each with its buttons`, rows.length > 10 && !kinds.length && rows.every((r) => r.buttons === (third ? 3 : 2)), [kinds, rows]);
+  check(`${name}: they come with the mouse, the emoji, the keyboard and a finger`, !unseen.length, unseen);
+  check(`${name}: and nothing moves`, !moved.length, moved.slice(0, 5).join("\n  "));
+  const wrong = await misplaced($);
+  check(`${name}: each has its room`, !wrong.length, wrong.join("\n  "));
+});
+for (const width of [320, 360, 390]) for (const locale of ["zh-TW", "en-US"]) await part(`message buttons stay put, a phone, ${width}, ${locale}`, { ...PHONE, viewport: { width, height: 740 }, locale }, async (b) => {
+  const { page, $ } = b, name = `message buttons, a phone, ${width}, ${locale}`;
+  await crowded(b, true);
+  const all = await $("#messages .msg:has(.reply-btn)").count(), wrong = await misplaced($), near = await overlaps(page, "#messages", ".third");
+  check(`${name}: three under each, always there`, all > 10 && (await inSight(page)).split(",").length === all && await $("#messages .third").count() === all, await inSight(page));
+  check(`${name}: each has its room, and takes nothing of a neighbour's`, !wrong.length && !near.length, [...wrong, ...near].join("\n  "));
 });
 
 // Three at a time: they have nothing to do with each other.
