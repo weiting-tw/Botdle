@@ -176,6 +176,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
 }
 const shows = (n) => { for (; n; n = n.parentElement) if (n.hidden) return false; return true; };
 const fails = (code, status, message = `${code}: said for a programmer`) => Object.assign(new Error(message), { code, status });
+const hints = (P) => { const [ask, each] = P.$("push-on").closest("label").querySelectorAll("small"); return [shows(ask), shows(each)].join(); };
 const switchedOn = async (x = {}, o = {}) => { const D = device({ permission: "granted", registered: 1, ...x }); D.stored = { ...D.stored, "botdle.push": ME }; D.sub = subscription(D, o.oldKey ?? KEY); D.log.length = 0; return D; };
 
 // ---- where nothing may be seen of it ----
@@ -195,6 +196,7 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   check("offered: it has a page of its own in the settings", shows(P.$("push-open")) && P.$("set-heading").textContent === "Notifications" && shows(s));
   check("nothing was asked or registered by itself", !D.asked && !D.registered && !P.hubbed("subscribe").length);
   check("it starts with what it is good for, then what to know, then the switch", s.firstElementChild.textContent.startsWith("While this page is closed") && s.children[1].id === "push-know" && s.children[2].contains(P.$("push-on")) && !P.$("push-on").checked, s.textContent);
+  check("and says beforehand that the browser will ask", hints(P) === "true,false", hints(P));
   check("what to know is about this device, and the others are folded away", P.$("push-know").textContent.includes("quit the whole browser") && !P.$("push-know").textContent.includes("iPhone") && !s.querySelector("details").open && s.querySelector("details").textContent.includes("iPhone"), P.$("push-know").textContent);
   check("no test and no other switch before it is on", !shows(P.$("push-test")) && !shows(P.$("push-hide")));
   let go; D.asking = new Promise((r) => { go = r; });
@@ -206,6 +208,7 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   check("with the server's key, and only for what is shown", D.options?.userVisibleOnly === true && Buffer.from(D.options.applicationServerKey).toString("base64url") === KEY);
   check("the server gets the subscription, the address and the language", JSON.stringify(sent) === JSON.stringify({ endpoint: D.sub.endpoint, p256dh: "P", auth: "A", vapid_key: KEY, origin: SITE, lang: "en" }), sent);
   check("it is on, and says nothing more", P.$("push-on").checked && P.says() === "" && P.w.localStorage.getItem("botdle.push") === ME, P.says());
+  check("then no longer", hints(P) === "false,true", hints(P));
   check("then what to know stands under it, and the test and the other switch are there", s.lastElementChild.previousElementSibling.id === "push-know" && shows(P.$("push-test")) && shows(P.$("push-hide")));
 
   P.$("push-test").click(); await wait(60);
@@ -229,6 +232,7 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
 
   D.log.length = 0; await P.turn(false);
   check("off: the server drops it and so does the browser", D.log.sort().join() === "unsubscribe,unsubscribe" && P.hubbed("unsubscribe").length === 1 && !D.sub && !P.$("push-on").checked && !P.w.localStorage.getItem("botdle.push"), D.log);
+  check("and it doesn't say that the browser will ask: it was answered", hints(P) === "false,true", hints(P));
   const before = P.hubbed("subscribe").length; await P.turn(true);
   check("and on again", P.$("push-on").checked && P.hubbed("subscribe").length === before + 1);
   P.hub["/owner/push/test"] = fails("push_gone", 404); P.$("push-test").click(); await wait(150);
@@ -238,6 +242,7 @@ for (const [what, x, says, asked] of [["not answered", { answers: "default" }, /
   const D = device(x), P = await open(D); P.settings();
   if (asked) await P.turn(true);
   check(`${what}: off, and it says what to do`, !P.$("push-on").checked && says.test(P.says()) && D.asked === asked && !D.registered && !P.hubbed("subscribe").length, P.says());
+  check(`${what}: the browser ${P.D.permission === "default" ? "asks again" : "doesn't ask any more"}`, hints(P) === (P.D.permission === "default" ? "true,false" : "false,true"), hints(P));
 }
 for (const [what, x, hub] of [["the browser's service", { refuses: new Error("push service error") }, {}], ["the server", {}, { "/owner/push/subscribe": fails("push_malformed", 400) }], ["the connection", {}, { "/owner/push/subscribe": new TypeError("fetch failed") }]]) {
   const D = device(x), P = await open(D, { hub }); P.settings(); await P.turn(true); await wait(60);

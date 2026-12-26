@@ -140,7 +140,8 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   const list = (...keys) => el("ul", {}, keys.map((k) => words(k, {}, "li")));
   const sw = el("input", { type: "checkbox", role: "switch", class: "toggle", id: "push-on", "aria-describedby": "push-state" });
   const hide = el("input", { type: "checkbox", role: "switch", class: "toggle", id: "push-hide" });
-  const ownRow = el("label", { class: "set-row" }, el("span", {}, words("me.device"), words("push.each", {}, "small")), sw);
+  const first = words("push.each.ask", {}, "small"), each = words("push.each", {}, "small");
+  const ownRow = el("label", { class: "set-row" }, el("span", {}, words("push.on"), first, each), sw);
   const box = el("div", { id: "push-state", role: "status" });
   const testing = words("push.test.go", { type: "button", id: "push-test" }, "button"), tested = words("push.test.help", { role: "status" }, "small");
   const testRow = el("div", { class: "set-row" }, el("span", {}, words("push.test"), tested), testing);
@@ -154,6 +155,7 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     if (!alive) return;
     const at = place();
     ownRow.hidden = at === "home" || at === "none";
+    first.hidden = on || at !== "ok" || Notification.permission !== "default"; each.hidden = !first.hidden; // the browser asks only where nothing was answered
     sw.checked = on || busy === "asking" || (busy === "working" && !on);
     // Before it is switched on, what to know stands above the switch. Where there is no switch yet, first comes what to do.
     const above = !on && !ownRow.hidden ? ownRow : others;
