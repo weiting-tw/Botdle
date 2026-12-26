@@ -17,25 +17,25 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v120/theme.js">
-<link rel="preload" as="script" href="v120/early.js">
-<link rel="modulepreload" href="v120/config.js">
-<link rel="preload" as="style" href="v120/style.css">
-<link rel="preload" as="script" href="v120/boot.js">
-<link rel="modulepreload" href="v120/i18n.js">
-<link rel="modulepreload" href="v120/locales/zh-Hant.js">
-<link rel="modulepreload" href="v120/locales/en.js">
-<link rel="modulepreload" href="v120/phone.js">
-<link rel="modulepreload" href="v120/sound.js">
-<link rel="modulepreload" href="v120/faces.js">
-<link rel="modulepreload" href="v120/supabase.js">
-<link rel="preload" as="script" href="v120/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v120/app.js?v=120">
-<script src="v120/theme.js"></script>
+<link rel="preload" as="script" href="v121/theme.js">
+<link rel="preload" as="script" href="v121/early.js">
+<link rel="modulepreload" href="v121/config.js">
+<link rel="preload" as="style" href="v121/style.css">
+<link rel="preload" as="script" href="v121/boot.js">
+<link rel="modulepreload" href="v121/i18n.js">
+<link rel="modulepreload" href="v121/locales/zh-Hant.js">
+<link rel="modulepreload" href="v121/locales/en.js">
+<link rel="modulepreload" href="v121/phone.js">
+<link rel="modulepreload" href="v121/sound.js">
+<link rel="modulepreload" href="v121/faces.js">
+<link rel="modulepreload" href="v121/supabase.js">
+<link rel="preload" as="script" href="v121/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v121/app.js?v=121">
+<script src="v121/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v120/early.js"></script>
-<link rel="stylesheet" href="v120/style.css">
+<script src="v121/early.js"></script>
+<link rel="stylesheet" href="v121/style.css">
 <meta name="botdle-news" content="Botdle%20%E6%90%AC%E5%88%B0%20app.botdle.com%20%E4%BA%86"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v120/boot.js"></script>
+<script src="v121/boot.js"></script>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
@@ -541,12 +541,13 @@
   </div>
 </dialog>
 
+<div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v120/i18n.js"></script>
-<script type="module" src="v120/phone.js"></script>
-<script type="module" src="v120/sound.js"></script>
+<script type="module" src="v121/i18n.js"></script>
+<script type="module" src="v121/phone.js"></script>
+<script type="module" src="v121/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v120/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v120/app.js?v=120"></script>
+<script defer src="v121/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v121/app.js?v=121"></script>
 </body>
 </html>
