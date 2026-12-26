@@ -2721,11 +2721,31 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   check(`signing out a device, ${size}: all others, as short`, await lines() === `另外 2 個登入會結束，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。|${LOST}`, await lines());
 });
 
+const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
+// What comes late to the sign-in page may not push away the button that is being pressed: a press that ends beside it is none.
+for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390", { ...PHONE, viewport: { width: 390, height: 844 } }]]) {
+  await part(`signing in, ${size}, more buttons during the press`, { ...options, signedIn: false, reducedMotion: "reduce" }, async (b) => {
+    const { page, $, call, p, context } = b, what = `signing in, ${size}`;
+    let asked, say; const wasAsked = new Promise((ok) => { asked = ok; }), said = new Promise((ok) => { say = ok; });
+    await context.addInitScript(knowsPasskeys, [true]);
+    p.passkeys = [];
+    await context.route("**/auth/v1/settings", async (route) => { asked(); await said; await route.fallback(); });
+    await page.goto(home); await $("#email").fill("demo@example.com"); await wasAsked;
+    check(`${what}: no passkeys before the server has said so`, await $("#login-passkey").isHidden());
+    const at = async () => (await $("#login-send").boundingBox()).y, box = await $("#login-send").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+    say(); await $("#login-passkey").waitFor();
+    check(`${what}: the button for the mail stays when passkeys come`, await at() === box.y, [box.y, await at()]);
+    await $("#login-card .install").evaluate((n) => { n.hidden = false; });
+    check(`${what}: and when the one to install comes`, await at() === box.y, [box.y, await at()]);
+    await page.mouse.up();
+    check(`${what}: that press sends the mail`, await until(() => call("POST", "/auth/v1/otp").length === 1, 3000), call("POST", "/auth/v1/otp").length);
+  });
+}
 // Passkeys, where the browser and the server have them, and nothing of them where one doesn't. How they work is in flows.mjs.
 const PASSKEYS = [["k1", "Windows · Chrome", 4000, null], ["k2", "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer", 90000, 3000], ["k3", "iCloud Keychain", 9000000, 86400]]
   .map(([id, friendly_name, ago, used]) => ({ id, friendly_name, created_at: iso(ago), ...(used !== null && { last_used_at: iso(used) }) }));
 // WebKit on Linux knows none. Whether this one suggests any for the address is not what is looked at here: it doesn't.
-const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
 await part("passkeys, where there are none", { signedIn: false }, async (b) => {
   const { page, $, call, p, context } = b, about = () => p.calls.filter((r) => /passkeys|\/settings$/.test(new URL(r.url()).pathname)).map((r) => new URL(r.url()).pathname);
   await context.addInitScript(knowsPasskeys, [true]);
