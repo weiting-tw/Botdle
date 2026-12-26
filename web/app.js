@@ -427,8 +427,10 @@ function chainFor(msg) {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
       const how = reached.get("replied").detail;
       if (how?.no_reply) {
-        seen = asks ? "asks" : ["rejected", "expired"].includes(after.asked) ? after.asked : isEyes(how.reaction) ? "later" : "done";
-        if (how.reaction && seen === "done") hint = t("chain.reacted", { emoji: how.reaction });
+        // Among old messages its answer may be further on, and of a bot that can't be read nothing is known: only that it has read this.
+        const sure = !S.at && agent;
+        seen = asks ? "asks" : ["rejected", "expired"].includes(after.asked) ? after.asked : isEyes(how.reaction) && sure ? "later" : "done";
+        if (how.reaction && seen === "done" && !isEyes(how.reaction)) hint = t("chain.reacted", { emoji: how.reaction });
       } else { cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied"); }
     } else if (TAKEN.includes(current)) seen = "work";
     else {
@@ -445,12 +447,12 @@ function chainFor(msg) {
       }
     }
     // It has the message and still owes an answer, and none comes while it is away: that is no 👀.
-    const left = ["work", "asks", "later"].includes(seen) ? leftOff(conn, agent) : null;
+    const left = ["work", "asks", "later"].includes(seen) && !(asks && S.at) ? leftOff(conn, agent) : null;
     if (left) { cls = "now stuck"; icon = ""; summary = asks ? `${t("seen.asks")} · ${left.says}` : left.says; hint = left.hint ?? ""; }
     else if (seen) { cls = "seen"; icon = EYES; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
-    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t("step.read") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {

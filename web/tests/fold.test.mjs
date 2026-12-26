@@ -355,7 +355,24 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   check("words first, then a request: waiting for approval", said("s1") === waits, said("s1"));
   await asks([{ ...req, sender_agent_id: "a1" }], [row("r1", "pending")]);
   check("another bot's request is not its own", said("s1") === promise, said("s1"));
-  app.S.approvals = approvals;
+  check("while it waits, its steps don't say that it won't answer", !li("s1").querySelector(".steps").textContent.includes("沒有回覆"), li("s1").querySelector(".steps").textContent);
+
+  // Among old messages the answer may be further on than what is here: nothing is made up about a bot that is gone now.
+  await asks([], [], { connectors: gone, at: iso(100) });
+  check("old messages, it said later and is offline now: only that it has read this", said("s1") === "👀@away 看過了" && !li("s1").querySelector(".steps").textContent.includes("沒有回覆"), said("s1"));
+  await asks([post("words", "s1", 20)], [], { connectors: gone, at: iso(100) });
+  check("the same, with its answer here: answered", said("s1").startsWith("✓@away 已回覆"), said("s1"));
+  await asks([req], [row("r1", "pending")], { connectors: gone, at: iso(100) });
+  check("old messages, a request that still waits: only that", said("s1") === waits, said("s1"));
+  app.S.at = null;
+  await asks([post("words", "s1", 20)], [], { connectors: gone });
+  check("it answered in words and went offline after that: still answered", said("s1").startsWith("✓@away 已回覆"), said("s1"));
+  // Someone who isn't a manager can't read a bot that was taken out of the channel, nor its connection.
+  await asks([], [], { connectors: [], agents: agents.filter((a) => a.id !== "a4"), members: members.filter((m) => m.agent_id !== "a4"), log: promised.map((l) => ({ ...l, detail: { ...l.detail, agent_id: "a4" } })) });
+  check("a bot that can't be read: neither a promise nor a reason is made up", said("s1").startsWith("👀") && said("s1").endsWith("看過了") && !li("s1").querySelector(".steps").textContent.includes("沒有回覆"), said("s1"));
+  app.S.log = chain("s1", "a4", "dispatched", "processing"); app.redraw(); await wait(20);
+  check("the same while it is at work", said("s1").startsWith("👀") && said("s1").endsWith("處理中"), said("s1"));
+  Object.assign(app.S, { approvals, agents, members, connectors: back });
 
   const crowd = Array.from({ length: 8 }, (_, i) => ({ id: `b${i}`, handle: `bot${i}`, display_name: `bot${i}`, workspace_id: WS })), few = app.S.agents;
   await show(crowd.flatMap((a) => chain("s1", a.id, "dispatched", "accepted")), { agents: [...few, ...crowd], members: [...members, ...crowd.map((a) => ({ id: `m-${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch1" }))] });
