@@ -37,12 +37,35 @@ html:has(.ab) { height: auto; scroll-padding-top: 76px; }
 .ab-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 32px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-size: 18px; font-weight: 650; text-decoration: none; }
 .ab-cta:hover { background: var(--accent-press); }
 .ab-cta + .ab-note { margin-top: 14px; }
-.ab-demo { margin: 0; padding: 18px 20px 20px; border-radius: 24px; background: var(--paper); color: var(--text); box-shadow: 0 0 0 1px var(--rim), var(--shadow-lg); font-size: 15px; line-height: 1.6; }
-.ab-demo figcaption { margin-bottom: 10px; color: var(--muted); font-size: 13px; }
-.ab-demo ul { margin: 0; padding: 0; list-style: none; }
+.ab-demo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin: 0; padding: 8px 20px 20px; border-radius: 24px; background: var(--paper); color: var(--text); box-shadow: 0 0 0 1px var(--rim), var(--shadow-lg); font-size: 15px; line-height: 1.6; }
+.ab-demo figcaption { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 13px; } /* as high as the button, which is not always there */
+.ab-demo ul { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .ab-demo .msg + .msg { margin-top: 18px; }
-.ab-demo .chain { margin-top: 8px; font-size: 14px; color: var(--text); }
-.ab-demo .target { display: flex; align-items: center; gap: 6px; }
+/* The line below a message starts where the message does, also on a phone. Both its states lie in one place. */
+.ab .ab-demo .msg > .chain { display: grid; grid-column: 2; justify-content: start; margin-top: 8px; color: var(--muted); }
+.ab .ab-demo .msg.me > .chain { justify-content: end; }
+.ab-demo .target { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; }
+.ab-demo .me .target { justify-content: flex-end; }
+.ab-demo .seen { opacity: 0; }
+.ab-play { min-width: 44px; margin-right: -10px; padding: 0 10px; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
+.ab-play:hover { background: none; color: var(--text); }
+.ab-play > span { display: flex; align-items: center; gap: 6px; }
+.ab-play .i { width: 14px; height: 14px; }
+.ab-demo:not([data-paused]) .ab-off, .ab-demo[data-paused] .ab-on { display: none; }
+.ab-hero .ab-demo :focus-visible { outline-color: var(--accent); }
+.ab-i-pause { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M8 5v14M16 5v14%22/%3E%3C/svg%3E"); }
+.ab-i-play { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M7 5l12 7-12 7z%22/%3E%3C/svg%3E"); }
+/* While it plays: what is not there yet has its place all the same, so nothing moves. It can be heard, not picked.
+   Not on paper, and not for who wants no movement: there it is whole. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .ab-demo[data-step] :is(.msg, .ab-plan) { transition: opacity .35s ease-out, transform .35s ease-out; }
+  .ab-demo[data-step] .target { transition: opacity .25s ease-out; }
+  .ab-demo:is([data-step="0"], [data-step="1"]) .msg:nth-child(2), .ab-demo[data-step]:not([data-step="4"], [data-step="5"]) .msg:nth-child(3), .ab-demo[data-step]:not([data-step="5"]) .ab-plan { opacity: 0; transform: translateY(8px); -webkit-user-select: none; user-select: none; pointer-events: none; }
+  .ab-demo:is([data-step="0"], [data-step="1"]) .msg:nth-child(1) .ok, .ab-demo[data-step]:not([data-step="4"], [data-step="5"]) .msg:nth-child(2) .ok { opacity: 0; -webkit-user-select: none; user-select: none; }
+  .ab-demo[data-step="1"] .msg:nth-child(1) .seen, .ab-demo[data-step="3"] .msg:nth-child(2) .seen { opacity: 1; }
+}
+/* The plan in the last message. How it looks is up to what is in it, .msg .text .table of ../style.css. */
+.ab-plan { margin-top: 8px; }
 
 /* In the dark, --ink and --paper are nearly alike: a line says where the header, the first screen and the foot end. */
 :root[data-mode="dark"] :is(.ab-top, .ab-hero) { box-shadow: 0 1px 0 var(--line); }
@@ -116,7 +139,9 @@ html:has(.ab) { height: auto; scroll-padding-top: 76px; }
   .ab-hero h1 { font-size: clamp(28px, 9vw, 38px); }
   .ab-lead { margin: 14px 0 22px; font-size: 17px; }
   .ab-cta { width: 100%; }
-  .ab-demo { padding: 14px 14px 16px; }
+  .ab-demo { padding: 4px 14px 16px; }
+  .ab-demo .msg { --face: 28px; }
+  .ab-demo .at { display: none; }
   .ab .ab-use { padding: 36px 0; }
   .ab-three { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 22px; }
   .ab-use .ab-three { gap: 16px; margin-top: 18px; }
