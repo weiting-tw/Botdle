@@ -2593,6 +2593,14 @@ await part("passkeys, where there are none", { signedIn: false }, async (b) => {
   await page.goto(home); await $("#login").waitFor(); await until(() => about().length);
   await page.waitForTimeout(200);
   check("passkeys: switched off at the server: one question, and nothing of them at the sign-in page", about().join() === "/auth/v1/settings" && await $("#login-passkey").isHidden() && !await $("#login-msg").innerText(), about());
+  // Switched on while somebody is signed in: loading the page again is enough to find them in the settings.
+  const settings = async () => { await $("#set-open").click(); await $("#devices-others").waitFor(); };
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();
+  await settings(); await page.waitForTimeout(200);
+  check("passkeys: switched off: nothing of them in the settings", await $("#passkeys").isHidden());
+  p.passkeys = []; await page.reload(); await $("#app").waitFor(); await settings();
+  check("passkeys: switched on meanwhile: there after loading the page again, with the button to add one", await until(() => $("#passkeys-add").isVisible()));
+  await page.evaluate(() => localStorage.clear());
   await context.addInitScript(knowsPasskeys, [false]); p.passkeys = PASSKEYS; p.calls.length = 0;
   await page.goto("about:blank"); await page.goto(home); await $("#login").waitFor(); await page.waitForTimeout(200);
   check("passkeys: a browser that knows none: not even that question", !about().length && await $("#login-passkey").isHidden(), about());
@@ -2612,6 +2620,13 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
     await page.goto(home); await $("#login-passkey").waitFor(); await pictures("login");
     if (options.hasTouch) await fits(b, `${what}: the sign-in page`, "#login", "#email", "#login-send", "#login-passkey");
     await sweep("the sign-in page with passkeys", "#login-card", ["#login-send", "#login-passkey"], undefined, "button");
+    // Someone who never added one sees the button, presses it, and the browser says only that nothing came of it.
+    await page.evaluate(() => { navigator.credentials.get = async () => { throw new DOMException("no", "NotAllowedError"); }; });
+    await $("#login-passkey").click(); await until(async () => await $("#login-msg").innerText());
+    const [how, sets, account] = await page.evaluate(() => ["#login-msg", '[data-i18n="set.title"]', '[data-i18n="set.me"]'].map((s) => document.querySelector(s).textContent));
+    check(`${what}: no passkey yet: it says to sign in by email first, and where to add one, by the names that are there`, /email|信/.test(how) && how.includes(`${sets} › ${account}`), how);
+    check(`${what}: and all of it is in view`, await $("#login-msg").evaluate((n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; }));
+    await pictures("login-stopped");
     await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").waitFor();
     check(`${what}: not beside the code, when the mail is on its way`, await $("#login-passkey").isHidden());
     await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();
