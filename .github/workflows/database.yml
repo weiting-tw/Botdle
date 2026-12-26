@@ -34,6 +34,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # The database gets 54322, which Linux may give to any connection going out (32768 to 60999), such as those that
+      # download its image. First, so that none of them has it.
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - uses: actions/checkout@v4
       - run: npx --yes supabase@3.8.0 db start
       - uses: actions/setup-node@v6
