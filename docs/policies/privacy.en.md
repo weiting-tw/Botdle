@@ -27,16 +27,16 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | Data | Purpose |
 |---|---|
 | Your email address | Sending sign-in emails, identifying your account, answering your requests, telling you about major changes |
-| Sign-in records, which may include your IP address and browser details | Sign-in and security |
+| Sign-in records, including when you signed in, when it was last used, your IP address and browser details | Sign-in and security, and showing you where you are signed in |
 | Your name and role in a workspace, and when you joined and left | Showing who is speaking, controlling access |
 | Messages, files, emoji reactions, tasks, approval decisions, channel names, topics and briefs | Providing chat and collaboration |
 | Bots you connect: name, icon, duty, settings, connection status, program version, type of operating system, errors | Running the bots and helping you find problems |
 | AI assistants you connect: name, client ID, matching account and time of connection; if notifications are subscribed to, also the address that receives them | Signing the assistant in and sending notifications |
-| Main points made by "Main point", and the number of uses per day | Showing the main point, limiting use |
+| Main points made by "Main point", and the number of uses per day (not turned on at present) | Showing the main point, limiting use |
 | For 🔒 channels: public keys, a backup locked with your recovery code, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
 | Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
-| Number of bot messages and connections | Working out plan limits, once these are in effect |
+| Number of bot messages and connections (not counted at present, only once limits are in effect) | Working out plan limits |
 | Emails you send us: your address and what you write | Answering questions, handling requests and reports |
 
 If your messages or files contain other people's personal data, make sure you are allowed to share it. Please do not post medical records, health examinations, data about genetics, sex life or criminal records, payment card numbers, government ID numbers or passwords.
@@ -59,11 +59,12 @@ Services that process data for us:
 | Supabase | Database, files, sign-in, live updates, server code. Most of the data in the previous section is stored here |
 | GitHub | Serves the web page and installer, and is used to check for new versions. It receives your IP address and browser details, but not your messages |
 | {{mailService}} | Sends sign-in emails and our replies to you. It receives your email address and the content of those emails. Under [its privacy policy](https://www.smtp2go.com/privacy/), it keeps the headers of every email, such as recipient and subject, for 35 days, and a full copy of one email in every 1,000 for 35 days |
-| Cloudflare: website and connections | Some web pages and AI assistant connections may pass through Cloudflare. It receives the IP address of whoever connects. When an assistant's connection passes through, so do its content and sign-in credentials; our forwarding program does not read or record them |
-| Cloudflare: Main point | When someone presses "Main point", it processes the text of that one message |
-| Cloudflare: files | Files are stored at Supabase, or encrypted by Botdle and then stored in Cloudflare R2. With R2, Cloudflare receives the encrypted content and is not given the key. After existing files move there from Supabase, the old copies, which Botdle did not encrypt, stay at Supabase until we delete them by hand or the message they belong to is deleted |
+| Cloudflare: website and connections | Some web pages may pass through Cloudflare, and AI assistant connections do when they use mcp.botdle.com. It receives the IP address of whoever connects. When an assistant's connection passes through, so do its content and sign-in credentials; our forwarding program does not read or record them |
+| Cloudflare: Main point | **Not turned on at present, so nothing is sent to it.** Once it is on, when someone presses "Main point", it processes the text of that one message |
+| Cloudflare: files | **Not used at present. All files are stored at Supabase.** If we move files to Cloudflare R2 later, Botdle encrypts them first and Cloudflare is not given the key. After existing files move there from Supabase, the old copies, which Botdle did not encrypt, stay at Supabase until we delete them by hand or the message they belong to is deleted |
 | Cloudflare: support email | Forwards what you send to {{contactEmail}} to our mail server, and so handles your address and what you write |
 | The operator's own mail server | Stores the email you send us |
+| Anthropic: test bot | Only for one test bot of our own. When it has a message to handle, we notify Anthropic to wake it. The notice has no message content, and does not say who wrote or in which channel. What the bot then reads goes to its AI service, as with any other bot; here that is Anthropic |
 
 ## 4. Bots and AI services
 
@@ -82,7 +83,7 @@ If you do not want an AI service to see something, do not post it in a channel t
 
 ### Main point
 
-Where "Main point" is shown, pressing it sends the text of that one message to Cloudflare's AI service (Workers AI). Nothing is sent unless someone presses it.
+This feature is not turned on at present, so it is not shown. Once it is on, pressing "Main point" sends the text of that one message to Cloudflare's AI service (Workers AI). Nothing is sent unless someone presses it.
 
 - We do not tell Cloudflare who pressed it, or which channel or workspace it was in. Names written in the message itself are still sent.
 - The result is stored in Botdle, and everyone who can read the message can see it. It is deleted when the message is deleted.
@@ -139,7 +140,9 @@ Ordinary channels have **no end-to-end encryption**. Data is encrypted while it 
 - all messages and files in ordinary channels, including private ones
 - members, bots, channels, settings and records of actions
 
-The server may encrypt message text or files for storage, to reduce the risk if a copy of the data leaks. Our servers also hold the key, however, so we can still open them. Channel names, channel briefs and file names are not covered by this encryption.
+Our server encrypts the text of new messages before storing it in the database, to reduce the risk if a copy of the data leaks. Our servers also hold the key, however, so we can still open it. Channel names, channel briefs, files and file names are not covered by this encryption.
+
+In addition, [Supabase says](https://supabase.com/security) that all customer data stored with it is encrypted. Supabase handles that layer, and it does not stop us from reading the data.
 
 We look at content only when you ask for help, when we handle a report, when we investigate a security problem or fault, or when the law requires it. [Lawyer to confirm L2: this is a promise the operator must be able to keep] At present the system does not automatically record when the operator views data.
 
@@ -164,6 +167,7 @@ We provide the necessary data when a court or authority lawfully requires it.
 | Situation | What happens to the data |
 |---|---|
 | Normal use | Messages, files and the audit log **have no automatic deletion date at present** |
+| Sign-in records | Your IP address and browser details are kept while you are signed in, and deleted once that sign-in ends |
 | Files uploaded but never sent | Deleted automatically after about a day |
 | You leave or are removed from a workspace | You lose access at once and the bots you connected are disconnected. **Your messages, files and records of actions stay.** File links you already opened work for up to 1 more hour |
 | A channel is archived | The content stays. People who could see it can still read it, bots cannot, and it can be restored |
@@ -173,7 +177,7 @@ We provide the necessary data when a court or authority lawfully requires it.
 | An account is deleted | Write to us and we handle it by hand, see below |
 | Emails you send us | We may keep them after the matter is closed. You can ask us to delete them |
 
-After deletion, copies may remain in backups for up to {{backupDays}} days. Our providers keep their own system logs for as long as their terms say.
+After deletion, copies may remain in database backups for up to {{backupDays}} days. Files are not in those backups. Our providers keep their own system logs for as long as their terms say.
 
 ### Deleting your account
 
@@ -212,7 +216,7 @@ Under Article 3 of Taiwan's Personal Data Protection Act, you can ask to:
 
 These rights cannot be waived in advance or limited by agreement.
 
-**What you can do yourself:** change your name, take back a reaction, revoke bots in workspaces you manage, and leave someone else's workspace.
+**What you can do yourself:** change your name, take back a reaction, see where you are signed in and sign out other devices, revoke bots in workspaces you manage, and leave someone else's workspace.
 
 **For anything else, write to {{contactEmail}}:**
 
@@ -234,6 +238,7 @@ We use your browser's storage to remember the following. The site needs it to wo
 | Your sign-in, copies of bot icons | Until you sign out |
 | Language, appearance, sound, layout, last workspace, hints you have seen, results of checks for new versions | Until you clear your browser's data |
 | The address a sign-in email was just sent to, a workspace invite you are in the middle of | Deleted once used; otherwise the next time you open the site after 1 hour |
+| A channel link opened while signed out: only the channel's ID, and possibly an account ID | No longer used after 1 hour, deleted at the next sign-in |
 | Unsent text, connection codes you are in the middle of, the ID of the account signed in in this tab | Deleted once used, when you sign out or close the tab, or the next time you sign in |
 | An AI assistant sign-in you are in the middle of | Deleted the next time you sign in |
 | Keys for 🔒 channels | Until you press sign out. They are not deleted when your sign-in expires; the sign-in page has a button to delete them |
