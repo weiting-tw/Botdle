@@ -2963,18 +2963,54 @@ function gapTable(each, i) {
   return { head: titled ? rows[0] : null, rows: titled ? rows.slice(1) : rows, align: [], end };
 }
 const tableAt = (each, i) => pipeTable(each, i) ?? gapTable(each, i);
+// A day's plan is drawn as a timeline: 2 to 20 rows that each start with a time, under "時間" or "Time", and then a
+// place, under one of a few words: the timeline does not show that heading, and a timetable or a report needs it.
+// Strict on purpose. The text alone decides, so every render says the same.
+const CLOCK = "(?:(?:[01]?\\d|2[0-3]):[0-5]\\d|24:00|(?:0?[1-9]|1[0-2]):[0-5]\\d ?[ap]\\.?m\\.?)";
+const HOURS = new RegExp(`^${CLOCK}(?: ?[-\u2013\u2014~\uff5e] ?${CLOCK})?$`, "i");
+const PLACES = ["\u5730\u9ede", "\u666f\u9ede", "\u5730\u65b9", "\u884c\u7a0b", "\u6d3b\u52d5", "Place", "Location", "Stop", "Activity"];
+const isItinerary = (head, rows) => ["\u6642\u9593", "Time"].includes(head?.[0]) && PLACES.includes(head[1]) && head.length <= 4 && rows.length >= 2 && rows.length <= 20
+  && rows.every((r) => r.length <= head.length && r[1] && HOURS.test(r[0]));
+// The emoji a place starts with, and the rest; also when both are in bold. None when no name comes right after it.
+const EMOJI_FIRST = /^\p{Emoji_Presentation}|^(?=[\u{1f000}-\u{1faff}])\p{Extended_Pictographic}|^\p{Extended_Pictographic}.*\ufe0f|\u20e3$/u;
+function pictured(text) {
+  const bold = /^\*\*(?=(?:(?!<br)[^*\n])+\*\*)/i.exec(text)?.[0] ?? "", said = text.slice(bold.length);
+  const first = signs?.segment(said).containing(0)?.segment ?? "", rest = said.slice(first.length);
+  if (first.length > 32 || !EMOJI_FIRST.test(first) || !rest.replaceAll("*", "").trim() || /^\s*<br/i.test(rest) || (bold && /^\s*\*/.test(rest))) return [null, text];
+  return [first, bold + rest];
+}
+// The same table either way, so it is read out and found the same: a timeline is only another look (style.css), and says
+// what it is because some browsers forget that of a table that is laid out differently.
 function tableView({ head, rows, align }, everyone) {
-  const n = (head ?? rows[0]).length;
+  const n = (head ?? rows[0]).length, trip = isItinerary(head, rows), role = (name) => trip ? name : null;
+  // The heading of a note as it reads: marks and people in it are drawn first.
+  const labels = trip && head.map((c) => el("span", {}, inline(c.replace(/<br ?\/?>/gi, " "), everyone)).textContent);
   // What a short row lacks is one empty cell: 20 columns of nothing in each of
   // thousands of rows would hold the page up.
-  const row = (tag) => (cells) => el("tr", {}, Array.from({ length: Math.min(n, cells.length) }, (_, k) => {
-    const text = (k < n - 1 ? cells[k] : cells.slice(k).join(" | ")) ?? "";
+  const row = (tag) => (cells) => el("tr", { role: role("row") }, Array.from({ length: Math.min(n, cells.length) }, (_, k) => {
+    const all = (k < n - 1 ? cells[k] : cells.slice(k).join(" | ")) ?? "", stop = trip && tag === "td";
+    const [picture, text] = stop && k === 1 ? pictured(all) : [null, all];
+    const said = text.split(/<br ?\/?>/i).flatMap((part, j) => [j ? el("br") : null, ...inline(part, everyone)]);
     // A time or a name stays on one line; longer words wrap, but not to a sliver.
-    return el(tag, { class: [wide(text) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" "), scope: tag === "th" ? "col" : null },
-      text.split(/<br ?\/?>/i).flatMap((part, j) => [j ? el("br") : null, ...inline(part, everyone)]));
-  }), cells.length < n ? el(tag, { colspan: n - cells.length }) : null);
-  return el("div", { class: "table" }, el("table", {}, head ? el("thead", {}, row("th")(head)) : null, el("tbody", {}, rows.map(row("td")))));
+    return el(tag, { class: [wide(all) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" "), scope: tag === "th" ? "col" : null,
+      role: role(tag === "th" ? "columnheader" : "cell"), "data-label": stop && k > 1 && text && labels[k] || null },
+      picture && el("span", { class: "picture" }, picture), stop && !k ? el("span", { class: "hours" }, said) : said);
+  }), cells.length < n ? el(tag, { colspan: n - cells.length, role: role("cell") }) : null);
+  return el("div", { class: trip ? "table itinerary" : "table" }, el("table", { role: role("table") }, head ? el("thead", { role: role("rowgroup") }, row("th")(head)) : null, el("tbody", { role: role("rowgroup") }, rows.map(row("td")))));
 }
+// Copied, a timeline is the table it was written as.
+document.addEventListener("copy", (e) => {
+  const chosen = getSelection(), drawn = inField(e.target) || !chosen.rangeCount ? [] : [...document.querySelectorAll(".itinerary")].filter((n) => chosen.containsNode(n, true));
+  if (!drawn.length) return;
+  for (const n of drawn) n.classList.remove("itinerary");
+  const range = chosen.getRangeAt(0), text = String(chosen);
+  let part = range.cloneContents(), at = range.commonAncestorContainer;
+  for (; at.matches?.("table, thead, tbody, tr"); at = at.parentNode) { const around = at.cloneNode(false); around.append(part); part = around; } // rows alone are no table
+  const box = el("div", {}, part);
+  for (const n of drawn) n.classList.add("itinerary");
+  e.clipboardData.setData("text/plain", text); e.clipboardData.setData("text/html", box.innerHTML);
+  e.preventDefault();
+});
 function blocks(text, everyone) {
   const each = text.split("\n"), out = [];
   let from = 0;
