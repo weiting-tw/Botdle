@@ -135,10 +135,11 @@ check("an admin can rename any bot", !!pen());
 
 // --- the list on the side: names, and the @handle only where a name does not tell
 {
-  const kind = T.agents[0], list = [["n1", "claude-cmp2", "claude-cmp2"], ["n2", "claude-company", "claude-company"], ["n3", "atlas", "Atlas（家裡）"], ["n4", "helpdesk", "小幫手"], ["n5", "twin-one", "Twin"], ["n6", "twin-two", "twin"], ["n7", "party", "🎉"]];
+  const kind = T.agents[0], list = [["n1", "claude-cmp2", "claude-cmp2"], ["n2", "claude-company", "claude-company"], ["n3", "atlas", "Atlas（家裡）"], ["n4", "helpdesk", "小幫手"], ["n5", "twin-one", "Twin"], ["n6", "twin-two", "twin"], ["n7", "party", "🎉"], ["n8", "relay-desk", "Relay Desk"], ["n9", "beacon", "Beacon 2（辦公室）"], ["n10", "otter-lab", "otterlab"], ["n11", "fern", "小fern"]];
   T.agents = list.map(([id, handle, display_name], i) => ({ ...kind, id, handle, display_name, human_only: id === "n3", created_at: iso(900 - i) })); await settle();
   const row = (id) => $("bots").querySelector(`[data-id="${id}"]`), beside = (id) => row(id).querySelector(".bot-at")?.textContent ?? "";
   check("side: a name that is like the @handle stands alone", ["n1", "n2", "n3"].every((id) => row(id) && !beside(id)), $("bots").textContent);
+  check("side: so does one that differs from it in capitals, blanks, hyphens, brackets or a letter more", ["n8", "n9", "n10", "n11"].every((id) => row(id) && !beside(id)), ["n8", "n9", "n10", "n11"].map(beside));
   check("side: a name nothing like it, or only an emoji, has the @handle beside it", beside("n4") === "@helpdesk" && beside("n7") === "@party", [beside("n4"), beside("n7")]);
   check("side: two of the same name both have theirs", beside("n5") === "@twin-one" && beside("n6") === "@twin-two", [beside("n5"), beside("n6")]);
   check("side: a name is one piece, without a blank in it", list.every(([id, , name]) => row(id).querySelector("b").childNodes.length === 1 && row(id).querySelector("b").textContent === name), row("n1").innerHTML);

@@ -44,6 +44,7 @@
   <div class="f-main">
     <div class="f-head" aria-hidden="true"><i></i></div>
     <div class="f-words"><strong>Botdle</strong><p id="loading-text" role="status" data-i18n="loading"></p></div>
+    <div class="f-rows" aria-hidden="true"><div><i></i><i></i><i></i></div><div><i></i></div><div><i></i><i></i><i></i></div></div>
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
@@ -155,15 +156,12 @@
     <div id="push-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
+    <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
     <div id="paused-note" role="status" hidden></div>
     <form id="composer">
-      <div id="composer-top">
-        <div id="mention-chips"></div>
-        <button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button>
-      </div>
       <div id="reply-to" hidden></div>
       <div id="attach-list" hidden></div>
       <p id="all-note" class="help" role="status" hidden></p>
@@ -172,6 +170,7 @@
         <label id="attach-btn" data-i18n-title="attach.title"><span class="i i-clip" aria-hidden="true"></span><span class="sr" data-i18n="attach"></span>
           <input id="attach-input" type="file" multiple></label>
         <button id="paste-btn" type="button" data-i18n-label="paste.image" data-i18n-title="paste.image" hidden><span class="i i-paste" aria-hidden="true"></span></button>
+        <button id="at-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="mention-list" data-i18n-label="mention.list" data-i18n-title="mention.list" hidden><span class="i i-at" aria-hidden="true"></span></button>
         <textarea id="body" rows="1" aria-autocomplete="list" aria-controls="mention-list" data-i18n-placeholder="body.placeholder" data-i18n-label="body.label"></textarea>
         <button class="primary" id="send-btn" aria-disabled="true" data-i18n="send"></button>
       </div>
@@ -383,7 +382,7 @@
   <div id="set-main">
     <div class="sheet-head"><button id="set-back" type="button" class="icon-btn" data-i18n-label="set.back" data-i18n-title="set.back"><span class="i i-back"></span></button><h2 id="set-heading" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
     <div id="set-body" class="sheet-body">
-      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登入中的裝置：這台先，其餘和 AI 助理由 devices.js 畫 -->
+      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登入中的裝置和 AI 助理（devices.js）。登出這台和語言在左下角的帳號選單 -->
       <section id="set-me" hidden>
         <form id="me-form" class="set-row">
           <label for="me-input"><span data-i18n="me.label"></span><small data-i18n="me.help"></small></label>
@@ -392,12 +391,12 @@
         </form>
         <div id="me-account" class="set-row"><span data-i18n="me.mail"></span><span id="me-mail" class="set-value"></span></div>
         <h3 data-i18n="devices.title"></h3>
-        <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="me-this" hidden></small><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
         <div id="devices"></div>
         <!-- passkeys.js 畫，伺服器或瀏覽器不能用時不出現 -->
         <div id="passkeys" hidden></div>
+        <div id="assistants" hidden></div>
       </section>
-      <!-- 只影響這台裝置：深淺和主色（theme.js）、語言、音效（sound.js）、安裝（phone.js） -->
+      <!-- 只影響這台裝置：深淺和主色（theme.js）、音效（sound.js）、安裝（phone.js） -->
       <section id="set-look" hidden>
         <h3 data-i18n="look.part"></h3>
         <div class="set-row" role="radiogroup" aria-labelledby="look-mode"><span id="look-mode" data-i18n="look.mode"></span>
@@ -417,10 +416,10 @@
           </div>
         </div>
         <h3 data-i18n="look.general"></h3>
-        <label class="set-row"><span data-i18n="lang.label"></span><select data-lang data-i18n-label="lang.label"></select></label>
         <label class="set-row"><span data-i18n="sound.label"></span><input id="sound" type="checkbox" role="switch" class="toggle"></label>
         <div class="set-row"><span id="install-label" data-i18n="install.open"></span><button type="button" class="install" aria-describedby="install-label" data-i18n="install.go" hidden></button></div>
         <p class="help" data-i18n="look.help"></p>
+        <p class="help"><span data-i18n="look.lang"></span> <button type="button" class="link-btn to-account" data-i18n="me.menu.go"></button></p>
       </section>
       <!-- 通知：內容由 push.js 放進來，伺服器開放給這個人時才有 -->
       <section id="set-push" hidden></section>
@@ -519,7 +518,7 @@
 <div id="account-menu" role="dialog" tabindex="-1" data-i18n-label="me.menu" hidden>
   <div id="account-who"><b id="account-name"></b><button id="account-set-name" type="button" data-i18n="me.none" hidden></button><span id="account-mail"></span></div>
   <label><span data-i18n="lang.label"></span><select id="account-lang" data-lang data-i18n-label="lang.label"></select></label>
-  <button id="account-out" type="button" class="danger" data-i18n="signout.here"></button>
+  <button id="signout" type="button" class="danger" data-i18n="signout.here"></button>
 </div>
 
 <!-- 永久刪除頻道：要打出頻道名稱才能按 -->
