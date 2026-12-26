@@ -1125,7 +1125,7 @@ async function rename(b) {
     const { token: link } = await api(f.token, "POST", "/functions/v1/api/owner/workspace-invites/create", { workspace_id: f.ws, role: "member", channel_ids: [f.general], max_uses: 1, valid_days: 1 });
     await api(m.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token: link });
     await member.page.evaluate(([uid, ws]) => {
-      localStorage.setItem(`botdle.workspace.${uid}`, ws);
+      for (const kept of [sessionStorage, localStorage]) kept.setItem(`botdle.workspace.${uid}`, ws); // this tab is in their own
       history.replaceState(null, "", location.pathname); // the address is of a channel in their own workspace, and counts more
     }, [m.uid, f.ws]);
     await loadAgain(member);

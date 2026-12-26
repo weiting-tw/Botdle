@@ -1032,10 +1032,11 @@ async function sawWorkspace(gap = 0) {
   try { await sb.rpc("workspace_seen", { p_workspace_id: S.workspace.id }); } catch { /* said again later */ }
 }
 // The same as the page is left. supabase-js first waits for the session, and by then there is no page: this one goes out at once.
-function leftWorkspace() {
+// A page that goes away can still cut it off, so goToWorkspace waits for it.
+async function leftWorkspace() {
   if (!S.session || !S.workspace) return;
   sawWorkspace.at = Date.now();
-  fetch(`${SUPABASE_URL}/rest/v1/rpc/workspace_seen`, { method: "POST", keepalive: true, body: JSON.stringify({ p_workspace_id: S.workspace.id }),
+  await fetch(`${SUPABASE_URL}/rest/v1/rpc/workspace_seen`, { method: "POST", keepalive: true, body: JSON.stringify({ p_workspace_id: S.workspace.id }),
     headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${S.session.access_token}`, "Content-Type": "application/json" } }).catch(() => {});
 }
 // ---- another workspace of one's own ----
@@ -6192,6 +6193,9 @@ async function goToWorkspace(id, said, channel) {
     while (S.outbox.some((o) => o.state === "sending")) await new Promise((go) => { setTimeout(go, 200); });
     if (run !== going || !S.session) return; // they chose another one meanwhile
   }
+  // Before the questions: what is typed while this waits is asked about too.
+  await Promise.race([leftWorkspace(), new Promise((go) => { setTimeout(go, 1000); })]);
+  if (run !== going || !S.session) return;
   const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length || x.uploaded?.length);
   if (files && !await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) return false; // they stay
   if (!await leavesLocked()) return false;
