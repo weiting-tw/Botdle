@@ -23,24 +23,29 @@ export async function leftKeys({ el, ask, toast, friendly }) {
   return box;
 }
 
+const SLOW = 1500; // ms before a button that says yes can be pressed
+
 class Secret {
   constructor(app) {
     Object.assign(this, app);
     this.friendly = (e) => this.why(e) ?? app.friendly(e);
-    this.vault = new Vault(app.sb, app.user);
+    this.vault = new Vault(app.sb, app.user, (id) => this.lookAgain(id));
     this.over = false; // signed out: nothing that was still on its way may draw
   }
   async start() {
     const { el } = this;
     this.row = el("section", { id: "me-e2e", class: "set-row", "aria-labelledby": "me-e2e-title" });
     this.body = el("div", { class: "sheet-body", id: "e2e-body" });
-    this.heading = el("h2", { id: "e2e-title" });
+    this.heading = el("h2", { id: "e2e-title", tabindex: "-1" });
     this.sheet = el("dialog", { id: "e2e-sheet", class: "sheet", "aria-labelledby": "e2e-title" },
       el("div", { class: "sheet-head" }, this.heading,
         el("button", { type: "button", class: "icon-btn sheet-close", "data-i18n-label": "close", "aria-label": t("close"), onclick: () => this.shut() }, el("span", { class: "i i-x" }))),
       this.body);
     // Closed half way: the code on it is gone, and so are the keys made for it. Keys that are being
     // saved right now still come, so whoever waits for them is told then.
+    // When the finger that is down went down, for buttons that must not be pressed by accident (slow()).
+    this.sheet.addEventListener("pointerdown", () => { this.down = performance.now(); }, true);
+    this.sheet.addEventListener("click", () => { this.down = null; });
     this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); this.page = null; if (!this.busy) this.then = null; });
     document.getElementById("me-account").after(this.row);
     document.body.append(this.sheet);
@@ -49,7 +54,7 @@ class Secret {
   }
   async reload() {
     this.failed = null;
-    try { await this.vault.load(); } catch (e) { this.failed = e; }
+    try { await this.vault.load(); } catch (e) { this.failed = e; this.vault.rooms = null; }
     if (!this.over) { this.drawRow(); this.changed(); }
   }
   // What a refusal of the encryption says to a person, or null for any other error.
@@ -66,7 +71,18 @@ class Secret {
     if (had) this.row.querySelector("button").focus();
   }
   // `then`: where to go once the keys are here, for a window that opened this one over itself.
-  open(then = null, page = this.vault.state) { this.then = then; this.openSheet("e2e-sheet"); this.show(page); }
+  open(then = null, page = this.vault.state) {
+    if (this.failed) { this.again(then); return; }
+    this.then = then; this.openSheet("e2e-sheet"); this.show(page);
+  }
+  // The keys couldn't be read: whether there are any isn't known, so nothing is offered before that.
+  async again(then = null) {
+    await this.reload();
+    if (this.over) return;
+    if (this.failed) this.toast(t("e2e.state.failed", { why: this.friendly(this.failed) }));
+    else if (this.vault.state === "ready") { this.then = then; this.goOn(true); }
+    else this.open(then);
+  }
   // For the question about signing out a device (devices.js): the account has keys, here or elsewhere.
   get hasKeys() { return !this.failed && this.vault.state !== "new"; }
   renew() { this.open(null, "renew"); }
@@ -99,6 +115,16 @@ class Secret {
       go.disabled = this.busy = false;
     } }, el("label", { class: "field" }, label, box), other?.note ?? this.never(), msg, go);
   }
+  // A button that comes up where another one was just pressed: a second press of that one must not reach it.
+  slow(label, press) {
+    const button = this.el("button", { type: "button", class: "primary wide", disabled: true, onclick: (e) => {
+      if (e.detail && this.down !== null && this.down < ready) return; // begun before it could be pressed
+      press(button);
+    } }, label);
+    let ready = Infinity;
+    setTimeout(() => { ready = performance.now(); button.disabled = false; }, SLOW);
+    return button;
+  }
   never() { return this.el("p", { class: "help", id: "e2e-never" }, t("e2e.never")); }
   protects() {
     const { el } = this, list = (keys) => el("ul", { class: "e2e-list" }, keys.map((k) => el("li", {}, parts(k))));
@@ -119,19 +145,28 @@ class Secret {
       if (this.over || !this.sheet.open || ![from, "code"].includes(this.page)) this.vault.drop(); else this.show("code", code);
     } catch (err) { this.toast(t("save.failed", { why: this.friendly(err) })); e.target.disabled = false; }
   } }, yes); }
-  // `then` hears whether the person was still here, or had gone back while the keys were being saved.
+  done(said) {
+    if (this.failed) { this.then = null; this.shut(); this.toast(t("e2e.kept.failed", { why: this.friendly(this.failed) }), 8000); return; } // the row and the channel offer to try again
+    if (this.vault.state === "ready") this.goOn(this.sheet.open);
+    else { this.show(this.vault.state); this.heading.focus(); }
+    this.toast(said);
+  }
   // Nothing is left to do with the keys, so what comes next is not behind this window: whoever waits, the
   // settings it was opened from, or the open channel, which a new device may have to check first.
-  done(said) {
-    const ready = this.vault.state === "ready", { then } = this, here = this.sheet.open;
-    const settings = document.getElementById("settings-sheet").open, { channel } = this.around();
-    if (!ready) this.show(this.vault.state);
-    else if (here && !then && !settings && this.status(channel).state === "confirm") this.openRoom(channel);
-    else { this.then = null; this.shut(); }
-    this.drawRow(); this.changed(); this.toast(said);
-    if (!ready) return;
+  // `here`: whether the person was still here, or had gone back while the keys were being saved.
+  goOn(here) {
+    const { then } = this, settings = document.getElementById("settings-sheet").open, { channel } = this.around();
+    if (here && !then && !settings && this.status(channel).state === "confirm") {
+      this.openRoom(channel);
+      this.heading.focus(); // or a screen reader says nothing of the page that took the place of the other
+      return;
+    }
+    this.then = null; this.shut();
     if (then) then(here); else if (settings) this.row.querySelector("button").focus(); // the one that had it is drawn anew
   }
+
+  // Kept first, then read: what goes wrong after that doesn't mean that the code was wrong.
+  async keep(save) { await save(); if (!this.over) await this.reload(); }
 
   page_new() {
     return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("div", { class: "e2e-facts" }, this.protects()), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
@@ -141,12 +176,12 @@ class Secret {
     return [this.leaveBack(), el("p", {}, parts("e2e.code.lead")),
       el("div", { class: "e2e-code", translate: "no" }, el("code", {}, code.split("-").map((four, i, all) => el("span", {}, i < all.length - 1 ? `${four}-` : four))), this.copyChip(code, "code")),
       el("p", { class: "help" }, parts("e2e.code.lost")),
-      this.codeForm(t("e2e.code.again"), t("e2e.code.done"), (typed) => this.vault.finish(typed), () => this.done(t("e2e.made")))];
+      this.codeForm(t("e2e.code.again"), t("e2e.code.done"), (typed) => this.keep(() => this.vault.finish(typed)), () => this.done(t("e2e.made")))];
   }
   page_locked() {
     const { el } = this;
     return [this.leaveBack(), el("p", {}, t("e2e.locked.lead")),
-      this.codeForm(t("e2e.code.enter"), t("e2e.locked.go"), (typed) => this.vault.restore(typed), () => this.done(t("e2e.opened"))),
+      this.codeForm(t("e2e.code.enter"), t("e2e.locked.go"), (typed) => this.keep(() => this.vault.restore(typed)), () => this.done(t("e2e.opened"))),
       el("button", { type: "button", class: "link-btn", onclick: () => this.show("renew") }, t("e2e.lost.go"))];
   }
   page_replaced() {

@@ -1518,9 +1518,16 @@ await part("🔒 a channel on a new device", LOCK, async (b) => {
     const { $ } = other;
     await goTo(other, "only-me");
     const bar = await $("#e2e-note").innerText();
-    check(`${what}: over the message box, that it was set up elsewhere`, bar.includes("你在別台裝置設定過了") && bar.includes("輸入救援碼"), bar);
-    await $("#e2e-note button").click(); await typeCode(other, code);
+    check(`${what}: over the message box, that they have set it up before`, bar.includes("你設定過 🔒 頻道了") && bar.includes("輸入救援碼"), bar);
+    await $("#e2e-note button").click(); await $("#e2e-body form input").fill(code);
+    const box = await $("#e2e-body form .primary").boundingBox(), finger = [box.x + box.width / 2, box.y + box.height / 2], { mouse } = other.page;
+    await mouse.click(...finger);
     const asks = await $("#e2e-title", { hasText: "only-me" }).waitFor({ timeout: 5000 }).then(() => true, () => false), text = await $("#e2e-body").innerText();
+    // Where the finger was, and where the button is now: a second press 0.7 seconds later reaches neither.
+    const goAt = await $("#e2e-body .primary").boundingBox(), said = await other.page.evaluate(() => document.activeElement.id);
+    await other.page.waitForTimeout(700); await mouse.click(...finger); await mouse.click(goAt.x + goAt.width / 2, goAt.y + goAt.height / 2); await other.page.waitForTimeout(200);
+    check(`${what}: a second press 0.7 seconds later confirms nothing`, await $("#e2e-sheet").isVisible() && await $("#e2e-note").isVisible() && await $("#e2e-body .primary").isVisible());
+    check(`${what}: the keyboard is on the title of the new page`, said === "e2e-title", said);
     check(`${what}: opened, the check of that channel comes by itself`, asks && text.includes("只有你一個人") && (await $("#toast").innerText()).includes("打開了，這台裝置可以讀 🔒 頻道"), text);
     check(`${what}: the code is kept nowhere`, !(await traces(other, code)).length, await traces(other, code));
     await fits(other, "the check of a channel with nobody else", "#e2e-sheet", "summary", ".primary");
@@ -1532,6 +1539,14 @@ await part("🔒 a channel on a new device", LOCK, async (b) => {
     const { $ } = other;
     await goTo(other, "only-me"); await openSettings(other); await $("#me-e2e button").click(); await typeCode(other, code);
     check(`${what}: from the settings it is the settings again, and the channel still asks`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#e2e-note").evaluate((n) => !n.hidden && n.innerText.includes("先核對")), 5000));
+  });
+  await there(async (other) => { // closed while the code is being tried: what comes next waits for them
+    const { $, page } = other; let go, asked = 0; const held = new Promise((ok) => { go = ok; });
+    await page.route(/rest\/v1\/e2e_backups/, async (route) => { asked++; await held; await route.fallback(); });
+    await goTo(other, "only-me"); await $("#e2e-note button").click(); await typeCode(other, code);
+    await until(() => asked > 0); await $("#e2e-sheet .sheet-close").click(); go();
+    const done = await until(async () => (await $("#e2e-note").innerText()).includes("先核對"), 5000); await page.waitForTimeout(300);
+    check(`${what}: closed meanwhile, nothing comes up over what they are doing`, done && await $("#e2e-sheet").isHidden());
   });
   // Nothing to check: another channel's keys, here one that this person was let into and has no code for.
   await there(async (other) => {

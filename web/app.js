@@ -4808,7 +4808,7 @@ function openNewChannel() {
   openSheet("new-sheet");
 }
 function mayPickLocked() {
-  const secret = S.secret, may = secret?.vault.state === "ready" && S.channels.some((c) => "e2e" in c);
+  const secret = S.secret, may = !!secret?.vault.rooms && S.channels.some((c) => "e2e" in c);
   $("new-channel-kind").hidden = !secret;
   $("new-kind-locked").disabled = !may;
   $("new-kind-keys").hidden = may;

@@ -25,8 +25,8 @@ export const roomPages = {
     this.openSheet("e2e-sheet"); this.show(`room_${page}`);
   },
 
-  // What stands for the state in the texts: keys that wait elsewhere are not the same as none.
-  barOf(state) { return state === "nokeys" && ["locked", "replaced"].includes(this.vault.state) ? this.vault.state : state; },
+  // What stands for the state in the texts: keys that wait elsewhere, or that couldn't be read, are not the same as none.
+  barOf(state) { return state !== "nokeys" ? state : this.failed ? "failed" : ["locked", "replaced"].includes(this.vault.state) ? this.vault.state : state; },
   // Over the message box, while this person can't write there. null: they can.
   banner(id) {
     const { el } = this, { state } = this.status(id), bar = this.barOf(state);
@@ -158,19 +158,38 @@ export const roomPages = {
       { holder: "bdc1_…", note: el("p", { class: "help", id: "e2e-never" }, t(lead)) });
   },
   page_room_code() { return [line(this.el, "e2e.join.lead"), this.codeEntry(this.room, "e2e.join.why")]; },
-  page_room_confirm() {
+  // `anew`: the list changed while it was on the page.
+  page_room_confirm(anew = false) {
     const { el, rooms } = this, id = this.room, here = rooms.roster(id), alone = here.length === 1 && here[0].id === this.user;
-    const list = el("ul", { class: "e2e-list" }, here.map((m) => el("li", {}, this.nameOf(m))));
-    // This page can come up under the finger that opened the keys: the second click of two confirms nothing.
-    const go = el("button", { type: "button", class: "primary wide", onclick: (e) => { if (e.detail > 1) return; rooms.confirm(id); this.closeSheet("e2e-sheet"); this.changed(); } }, t(alone ? "e2e.confirm.alone.yes" : "e2e.confirm.yes"));
+    const seen = this.seen = rooms.listed(id); // yes is said to this list
+    const list = el("ul", { class: "e2e-list" }, here.map((m) => el("li", {}, this.nameOf(m)))), news = anew && el("p", { class: "warn-box", role: "alert" }, t("e2e.confirm.anew"));
+    const go = this.slow(t(alone ? "e2e.confirm.alone.yes" : "e2e.confirm.yes"), async (button) => {
+      button.disabled = true;
+      let ok;
+      try { ok = await rooms.confirm(id, seen); } catch (e) { this.toast(this.friendly(e), 6000); button.disabled = false; return; }
+      if (this.over || this.page !== "room_confirm" || this.room !== id) return;
+      if (ok) { this.closeSheet("e2e-sheet"); this.changed(); } else if (button.isConnected) this.drawAnew();
+    });
     // Nobody to compare with: the list itself is what to check, and the code only with a device of their own.
-    if (alone) return [line(el, "e2e.confirm.alone"), list, line(el, "e2e.confirm.alone.no"), go,
+    if (alone) return [news, line(el, "e2e.confirm.alone"), list, line(el, "e2e.confirm.alone.no"), line(el, "e2e.confirm.removed"), go,
       this.fold(t("e2e.confirm.sure"), null, line(el, "e2e.confirm.sure.how"), this.codeBox(id))];
-    return [line(el, "e2e.confirm.lead"), this.codeBox(id), list, go, el("p", { class: "help" }, t("e2e.confirm.no"))];
+    return [news, line(el, "e2e.confirm.lead"), this.codeBox(id), list, line(el, "e2e.confirm.removed"), go, el("p", { class: "help" }, t("e2e.confirm.no"))];
+  },
+  // Something about this channel changed. The page that asks for a yes must show what is true now.
+  lookAgain(id) {
+    if (this.over || !this.sheet?.open || this.page !== "room_confirm" || this.room !== id || !this.rooms) return;
+    const { state } = this.status(id);
+    if (state !== "ready" && (state !== "confirm" || this.rooms.listed(id) !== this.seen)) this.drawAnew();
+  },
+  drawAnew() {
+    const { state } = this.status(this.room);
+    if (state === "ready") { this.closeSheet("e2e-sheet"); this.changed(); return; }
+    this.show(`room_${state}`, state === "confirm");
+    this.heading.focus();
   },
   // Writing has stopped: what happened, and the two ways on.
   page_room_stopped() {
-    const { el, rooms } = this, id = this.room, { hold } = this.status(id);
+    const { el, rooms } = this, id = this.room, { hold } = this.status(id), seen = rooms.listed(id);
     if (!hold) return [line(el, "e2e.stop.over")];
     const compare = MAY_COMPARE.includes(hold.code) && rooms.epoch(id) > 0, known = this.around().people.some((p) => p.user_id === hold.who) || this.around().agents.some((a) => a.id === hold.who);
     return [el("p", { class: "warn-box" }, parts(compare ? "e2e.stop.two" : hold.code === "no_roster" ? "e2e.stop.gone" : "e2e.stop.bad")),
@@ -178,7 +197,7 @@ export const roomPages = {
       line(el, "e2e.stop.what"),
       ...(compare ? [this.codeBox(id), el("button", { type: "button", class: "wide", onclick: async () => {
         if (!await this.ask(t("e2e.stop.same.ask"), t("e2e.stop.same.text"), t("e2e.stop.same"), false)) return;
-        try { await rooms.sure(id); this.closeSheet("e2e-sheet"); } catch (e) { this.toast(this.friendly(e), 6000); }
+        try { if (await rooms.sure(id, seen)) this.closeSheet("e2e-sheet"); else { this.drawAnew(); this.toast(t("e2e.confirm.anew"), 6000); } } catch (e) { this.toast(this.friendly(e), 6000); }
         this.changed();
       } }, t("e2e.stop.same"))] : []),
       this.codeEntry(id, "e2e.stop.other")];
