@@ -29,12 +29,13 @@ const out = path.join(tmp, "out");
 const built = node(script, "build", out, "81");
 check("build of web/ succeeds", built.status === 0, built.stderr);
 if (built.status === 0) {
-  const sources = files(web), pages = sources.filter(isPage), bytes = (dir, f) => fs.readFileSync(path.join(dir, f), "latin1");
+  // sw.js is code, and still only at the top: a browser asks for it at that one address.
+  const everyFile = files(web), sources = everyFile.filter((f) => f !== "sw.js"), pages = sources.filter(isPage), bytes = (dir, f) => fs.readFileSync(path.join(dir, f), "latin1");
   // At the top: the pages, and what is no code and keeps its address. Under v81/: all of web/ but the pages.
-  const top = [...pages, ...sources.filter((f) => !/\.(m?js|css|html)$/.test(f) && !f.startsWith("vendor/"))];
+  const top = [...pages, "sw.js", ...sources.filter((f) => !/\.(m?js|css|html)$/.test(f) && !f.startsWith("vendor/"))];
   const want = [...top, ...sources.filter((f) => !isPage(f)).map((f) => `v81/${f}`), ".nojekyll"].sort();
   const all = fs.readdirSync(out, { recursive: true }).filter((f) => fs.statSync(path.join(out, f)).isFile()).sort();
-  check("it holds web/ under v81/, the pages and the other files that are no code at the top, and no tests/", all.join() === want.join() && !bytes(out, ".nojekyll"),
+  check("it holds web/ under v81/, the pages, sw.js and the other files that are no code at the top, and no tests/", all.join() === want.join() && !bytes(out, ".nojekyll"),
     [...all.filter((f) => !want.includes(f)), ...want.filter((f) => !all.includes(f))].join(" "));
   const changed = [...sources.filter((f) => !isPage(f)).filter((f) => bytes(out, `v81/${f}`) !== bytes(web, f)), ...top.filter((f) => !isPage(f) && bytes(out, f) !== bytes(web, f))];
   check("but for the pages, every byte is the same", !changed.length, changed.join(" "));
@@ -56,6 +57,11 @@ if (built.status === 0) {
   check("every script, style and import of the pages is the one in v81/, and only app.js has a ?v=", moved > 10 && !wrong.length, `${moved} ${wrong.join(" | ")}`);
   check("index.html asks for app.js?v=81, which is what an open page looks for", bytes(out, "index.html").includes('src="v81/app.js?v=81"'));
 }
+
+// --- sw.js stays where it is while the version folders come and go, so it can't use anything of them
+const worker = fs.readFileSync(path.join(web, "sw.js"), "utf8");
+check("sw.js imports nothing and names no script", !/\bimport\b\s*[("'{*\w]|importScripts|\.m?js\b(?!\)|:)/.test(worker.replace(/^\s*\/\/.*$/gm, "")), worker.match(/import.*/g)?.join(" | "));
+check("and what it shows is at a fixed address too", [...worker.matchAll(/"(icons\/[^"]+)"/g)].length === 2 && [...worker.matchAll(/"(icons\/[^"]+)"/g)].every(([, f]) => fs.existsSync(path.join(out, f))), worker.match(/"icons[^"]*"/g)?.join());
 
 // --- PUBLISH_NEWS: one sentence about what is new, in the top index.html
 const withNews = (name, news) => {
@@ -227,8 +233,8 @@ check("every request asks past the cache", seen.length > 200 && seen.every((s) =
 // What a page from before asks for, now or later, is what it was.
 const moved = [...tree(seed)].filter(([f, body]) => !isPage(f) && f !== "install.sh" && !/^v(48|49|50|51)\//.test(f) && !tree(second).get(f)?.equals(body)).map(([f]) => f);
 check("every file a page from before can ask for is as it was", !moved.length, moved.join(" "));
-const off = late.filter(([what, f]) => what === "D" ? !/^v(48|49|50|51)\//.test(f) : /\.(m?js|css|html)$/.test(f) && !isPage(f));
-check("the second one changes only the pages and files that are no code, and removes only the oldest folders", !off.length, off.join(" "));
+const off = late.filter(([what, f]) => what === "D" ? !/^v(48|49|50|51)\//.test(f) : /\.(m?js|css|html)$/.test(f) && !isPage(f) && f !== "sw.js"); // sw.js: always the newest one
+check("the second one changes only the pages, sw.js and files that are no code, and removes only the oldest folders", !off.length, off.join(" "));
 check("30 folders less the one there never was for the page by hand: v52 to v79 and v81", kept().join() === [...by(52, 79), 81].join(), kept().join(" "));
 const expect = path.join(tmp, "expect");
 git(other, "pull", "-q", "origin", "main");

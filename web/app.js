@@ -63,6 +63,7 @@ const S = {
   // ({url, exp} or {failed, exp}), and the <img>/<video>/<audio> shown for each
   // path, reused across re-renders so what is playing keeps playing.
   // broken: the paths of files this browser turned out not to show.
+  push: null, // notifications on this device (push.js), where the server offers them
   secret: null, // the keys for 🔒 channels (secret.js), where this account may use them
   secretReady: null, // done once that is loaded, or once it is known that it isn't there
   icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
@@ -261,7 +262,7 @@ async function hub(path, body = {}) {
   const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
   const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status, code: data.error });
   return data;
 }
 const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -1257,9 +1258,9 @@ function showSet(id, into = true) {
   if (into && narrow.matches) $("set-heading").focus(); // what was pressed is out of sight now
   SET_READ[id]?.();
 }
-const SET_TITLE = { me: "set.me", look: "look.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
+const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
-  ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
+  push: () => S.push?.open(), ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
 };
 function backToSets() { $("settings-sheet").classList.remove("in"); $(`${openSet.at}-open`).focus(); }
@@ -1269,6 +1270,7 @@ function renderSetNav() {
   $("audit-open").hidden = !S.session || !runsWorkspace();
   $("plan-open").hidden = !planNow();
   $("archived-open").hidden = !S.archived.length;
+  $("push-open").hidden = !S.push;
   const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
   put("people-count", S.people.length ? t("set.people", { n: S.people.length }) : "");
   put("archived-count", S.archived.length ? String(S.archived.length) : "");
@@ -1819,6 +1821,7 @@ function renderChannelPanel(ch) {
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
   fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, t("e2e.bar.none"))] : []);
+  fill($("channel-push"), ch && !ch.archived_at && S.push ? S.push.muteRow(ch) : []); // nothing new comes in an archived one
   if (ch) $("channel-sheet-title").replaceChildren(...hashName(ch));
   if (!ch || ch.archived_at) return fill($("channel-settings"), []);
   const manages = managesChannel(), hops = ch.hop_limit ?? 10;
@@ -2658,7 +2661,7 @@ const NO_GAP = 90000; // while someone looks, everything is read again well with
 // missed since then, because the connection was up all the time.
 const follow = { channel: null, latest: false, at: 0, live: false };
 const arriving = new Map(); // message id -> { start, li, moves }, while it moves into place
-function noteArrivals(ch, at, messages, began, up) {
+function noteArrivals(ch, at, messages, began, up, known) {
   const { channel, latest, at: before, live } = follow, first = S.messages[0]?.created_at ?? "";
   Object.assign(follow, { channel: ch, latest: !at, at: began, live: up && !S.downSince });
   if (channel !== ch || !latest || at || !(began - before < NO_GAP || (document.hidden && live))) return;
@@ -2670,9 +2673,19 @@ function noteArrivals(ch, at, messages, began, up) {
   const heard = fresh.filter((m) => m.sender_kind !== "system" && !mine(m));
   if (!heard.length) return;
   pleased(heard);
-  window.dispatchEvent(new Event("botdle:message"));
+  if (!S.push?.arrived(heard.map((m) => notified(m, messages, known)), ch)) window.dispatchEvent(new Event("botdle:message"));
   // For a screen reader. Not the list itself: it is drawn again at every new status.
   $("arrived").textContent = heard.length > 1 ? t("arrived.many", { n: heard.length }) : t("arrived.one", { who: senderName(heard[0]), text: gist(heard[0]) });
+}
+// Whether the server notifies this person of a message from someone else: it answers one of theirs, or asks for a decision they can make.
+function notified(m, messages, { quoted, approvals, admin }) {
+  const me = S.session.user.id;
+  if (m.type === "approval_request") {
+    const a = approvals.find((x) => x.request_message_id === m.id);
+    return a?.status === "pending" && (a.approver_ids?.length ? a.approver_ids.includes(me) : !!admin);
+  }
+  const to = m.reply_to_id && (messages.find((x) => x.id === m.reply_to_id) ?? quoted.get(m.reply_to_id));
+  return to?.sender_kind === "human" && to.sender_user_id === me;
 }
 // A bot is pleased when it has answered: it smiles, and hops once its message is there.
 function pleased(heard) {
@@ -3648,7 +3661,7 @@ async function readChannel() {
   ]);
   const decides = admin && approvals.some((a) => a.status === "pending");
   if (gone()) return;
-  noteArrivals(ch, at, messages, began, up);
+  noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin });
   readChannel.done = turn;
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false, stale: false });
   // One that was sent before this read and is not in it was deleted again.
@@ -3958,7 +3971,7 @@ async function applyNews() {
   if (fresh.length < ids.length || S.at || loads || reading() || pendingRead.wanted) { refreshSoon(); return; } // a read that runs may have begun before this
   const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const messages = add(S.messages, fresh, (a, b) => less(a.created_at, b.created_at) || less(a.id, b.id)); // as readMessages() sorts them
-  if (fresh.length) noteArrivals(S.channelId, null, messages, Date.now(), true);
+  if (fresh.length) noteArrivals(S.channelId, null, messages, Date.now(), true, { quoted, approvals: [], admin: false }); // plain text only
   Object.assign(S, { messages, quoted: new Map([...S.quoted, ...quoted]) });
   emptyOutbox();
   redraw();
@@ -4041,6 +4054,7 @@ async function openChannel(id, at = null) {
   renderMessages.first = !at;
   closeEmoji();
   redraw(); // what is in the box goes there, also while it is still being read
+  S.push?.looks();
   if (other) { slideTo(was); if (S.shown) comeIn(); }
   if (S.shown && !at) { toBottom(); ensureUrls(); }
   try { await loadChannel(); } catch (e) {
@@ -4159,6 +4173,7 @@ const ACTIONS = [
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
   { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
   { id: "look", icon: "look", button: "look-open", label: () => t("look.title"), words: () => inLocales("look.title") + inLocales("search.words.look") },
+  { id: "push", icon: "bell", button: "push-open", label: () => t("push.title"), words: () => inLocales("push.title") + inLocales("search.words.push") },
   { id: "audit", icon: "log", button: "audit-open", label: () => t("audit.title"), words: () => inLocales("audit.title") + inLocales("search.words.audit") },
   { id: "me", icon: "user", button: "me-open", label: () => t("set.me"), words: () => inLocales("set.me") + inLocales("search.words.me") },
   { id: "plan", icon: "card", button: "plan-open", label: () => t("plan.title"), words: () => inLocales("plan.title") },
@@ -5509,6 +5524,7 @@ async function signedIn(session) {
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
   }
+  loadPush(session);
   const oauth = localStorage.getItem("botdle.oauth");
   if (oauth) { localStorage.removeItem("botdle.oauth"); location.href = `oauth/consent/?authorization_id=${encodeURIComponent(oauth)}`; return; }
   const code = sessionStorage.getItem("botdle.pair");
@@ -5534,6 +5550,38 @@ async function loadSecret(session) {
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }
+// Notifications (push.js), once the page is there: only where the server offers them, and only at the address they are
+// for. Everyone else loads none of it, but for taking away what somebody left in this browser.
+let pushRun = 0;
+const pushKept = () => { try { return localStorage.getItem("botdle.push"); } catch { return null; } }; // who switched them on here
+async function loadPush(session) {
+  const run = ++pushRun, user = session.user.id, gone = () => run !== pushRun || S.session?.user.id !== user;
+  S.push?.stop(); S.push = null;
+  try {
+    const { data: state } = await sb.rpc("push_state");
+    if (gone()) return;
+    if (state?.offered !== true || state.site !== location.origin) { if (pushKept() && pushKept() !== user) await dropPush(); return; }
+    const { openPush } = await import("./push.js");
+    if (gone()) return;
+    const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
+      around: () => ({ channel: S.channelId, token: S.session?.access_token, guide: !$("guide").hidden }),
+      go: goToChannel, changed: () => renderChannelPanel(channelById()) });
+    if (gone()) return made.stop();
+    S.push = made; renderSetNav(); renderChannelPanel(channelById());
+  } catch (e) { console.warn("push", e?.code ?? e?.name); } // the rest of the page works without it
+}
+// The same address as in a link to it. A window that is open stays in front only of the channel it is about.
+function goToChannel(id) {
+  if (id !== S.channelId) { location.hash = `c=${id}`; return; }
+  for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
+  closeMenu(); toLatest().catch(console.error);
+}
+// This device gets no more notifications: before signing out, and when nobody is signed in. True when they were on.
+async function dropPush(asWhom = null) {
+  if (S.push) return S.push.leave();
+  if (!pushKept()) return false;
+  try { return await (await import("./push.js")).leavePush(asWhom); } catch { return false; } // the next page tries again
+}
 // Signed out by the server or by time, the keys stay here on purpose: it could otherwise make
 // people type their recovery code whenever it likes. The login page offers to take them away.
 async function offerLeftKeys() {
@@ -5546,6 +5594,7 @@ async function offerLeftKeys() {
   } catch { /* blocked storage, or a browser that can't list it: nothing to offer */ }
 }
 function signedOut() {
+  pushRun++; S.push?.stop(); S.push = null; $("push-open").hidden = true;
   secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
@@ -5566,6 +5615,8 @@ function signedOut() {
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
   offerLeftKeys();
+  // Not when only the connection is gone: the browser then still has the login, and the page goes on with it later.
+  try { if (!Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) dropPush(); } catch { /* storage may be blocked */ }
 }
 
 // Nothing of one person may be left for the next one in this tab: not what is on
@@ -5773,13 +5824,14 @@ $("login-link-no").addEventListener("click", () => {
 $("signout").addEventListener("click", async () => {
   if (S.secret && !await S.secret.leave()) return;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
+  const hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
   try {
     // Only here: without a scope every device of this person is signed out.
     const { error } = await sb.auth.signOut({ scope: "local" });
     if (error) throw error;
   } catch (err) {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
-    if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
+    if (S.session) toast([t("signout.failed", { why: friendly(err) }), hadPush && t("push.signout.failed")].filter(Boolean).join(" "), 8000); // a toast: the search panel gets here with the window closed
     S.secret?.reload(); // its keys are gone from here by now
   }
   $("signout").disabled = false; say($("signout"), () => t("side.signout"));

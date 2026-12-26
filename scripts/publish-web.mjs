@@ -5,8 +5,8 @@
 //   node scripts/publish-web.mjs publish <site-url> [remote]   main of the remote -> its gh-pages
 //   node scripts/publish-web.mjs build <dir> <version> [site]  only the copy, of this checkout
 // The addresses are in sites.json; <site-url> is one of them, and [site] is old, app or www.
-// At the top of the copy are the index.html pages, and the files that are no
-// code and keep their address (icons, install.sh, llms.txt, pictures).
+// At the top of the copy are the index.html pages, the files that are no
+// code and keep their address (icons, install.sh, llms.txt, pictures), and sw.js.
 import { execFileSync } from "child_process";
 import fs from "fs";
 import os from "os";
@@ -16,6 +16,10 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Version folders left on gh-pages, for pages opened before that still load more. About 6 MB each, and
 // Pages puts up the whole site each time. A page older than that says to reload (gone() in app.js).
 const KEEP = 30;
+
+// Shows notifications. A browser that has it asks for a newer one at the address it got it from, and it works only for
+// pages beside it or below. So it is at the top, never in a version folder. Only the app has it (sites.mjs).
+const WORKER = "sw.js";
 
 // A relative name of a script or style in a string, as the imports have it.
 const IN_CODE = /(["'`])(\.\.?\/[^"'`\s]*?\.(?:m?js|css)(?:[?#][^"'`\s]*)?)\1/g;
@@ -70,7 +74,8 @@ function build(src, out, version) {
         page = page.replace("</head>", `${meta}</head>`);
       }
       fs.writeFileSync(path.join(out, file), page, "latin1");
-    } else if (!code) fs.copyFileSync(path.join(web, file), path.join(out, file));
+    } else if (file === WORKER) fs.renameSync(path.join(web, file), path.join(out, file));
+    else if (!code) fs.copyFileSync(path.join(web, file), path.join(out, file));
   }
   for (const file of pages) fs.rmSync(path.join(web, file)); // one address for each page
   fs.writeFileSync(path.join(out, ".nojekyll"), "");

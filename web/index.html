@@ -138,6 +138,7 @@
     </div>
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <div id="e2e-note" role="status" hidden></div>
+    <div id="push-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
     <ol id="messages"></ol>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
@@ -331,6 +332,7 @@
       <div>
         <button type="button" id="me-open" data-set="me"><span class="i i-user" aria-hidden="true"></span><span data-i18n="set.me"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="look-open" data-set="look"><span class="i i-look" aria-hidden="true"></span><span data-i18n="look.title"></span><span class="i i-next" aria-hidden="true"></span></button>
+        <button type="button" id="push-open" data-set="push" hidden><span class="i i-bell" aria-hidden="true"></span><span data-i18n="push.title"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
       <div>
         <button type="button" id="ws-open" data-set="ws"><span class="i i-space" aria-hidden="true"></span><span data-i18n="set.ws"></span><span class="i i-next" aria-hidden="true"></span></button>
@@ -382,6 +384,8 @@
         <div class="set-row"><span id="install-label" data-i18n="install.open"></span><button type="button" class="install" aria-describedby="install-label" data-i18n="install.go" hidden></button></div>
         <p class="help" data-i18n="look.help"></p>
       </section>
+      <!-- 通知：內容由 push.js 放進來，伺服器開放給這個人時才有 -->
+      <section id="set-push" hidden></section>
       <section id="set-ws" hidden><div id="ws-body"></div></section>
       <section id="set-people" hidden><div id="people-body"></div></section>
       <section id="set-archived" hidden>
@@ -430,6 +434,7 @@
     <div id="channel-brief"></div>
     <div id="channel-settings"></div>
     <div id="channel-people"></div>
+    <div id="channel-push"></div>
     <div id="channel-options"></div>
     <div id="channel-end"></div>
   </div>

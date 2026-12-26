@@ -32,7 +32,9 @@ function build(kind, sites = SITES, env = {}) {
 }
 const plain = build(), old = build("old", { ...SITES, moved: false }), app = build("app"), www = build("www"), moved = build("old", { ...SITES, moved: true });
 
-check("until the move, GitHub Pages gets web/ as before, byte for byte", !unlike(plain, old).length && files(old).length > 200, unlike(plain, old).join(" "));
+check("until the move, GitHub Pages gets web/ as before, byte for byte, but not what shows notifications", unlike(plain, old).join() === "sw.js" && bytes(old, "sw.js") === null && files(old).length > 200, unlike(plain, old).join(" "));
+
+check("notifications: only the app has sw.js, at the top, the same for every version", bytes(app, "sw.js") === fs.readFileSync(path.join(root, "web/sw.js"), "latin1") && [app, www, old, moved].every((dir) => !files(dir).some((f) => /\/sw\.js$/.test(f))) && [www, moved].every((dir) => bytes(dir, "sw.js") === null));
 
 // --- the new addresses
 for (const [name, dir] of [["app", app], ["www", www]]) {
@@ -74,7 +76,7 @@ check("without www in sites.json everything is at one address", bytes(one, "abou
   && !files(one).some((f) => /weiting-tw\.github\.io/.test(bytes(one, f))));
 
 // --- the old address after the move
-const changed = unlike(plain, moved);
+const changed = unlike(old, moved);
 check("after the move only the pages differ, and what they need is added", changed.join() === ["about/index.html", "index.html", "oauth/consent/index.html", "old.html", "v81/moved.css", "v81/moved.js"].join(), changed.join(" "));
 check("install.sh, llms.txt and every version folder stay", ["install.sh", "llms.txt", "v81/app.js"].every((f) => bytes(moved, f) === bytes(plain, f)));
 check("the app stays at old.html", bytes(moved, "old.html") === bytes(plain, "index.html"));
