@@ -82,48 +82,54 @@ authCb("SIGNED_IN", session); await wait(600);
 // --- the foot of the left side
 check("signed in", !$("app").hidden && !$("signout").hidden);
 check("no language picker or sign out in the left side", !d.querySelector("#sidebar select, #sidebar #signout"));
-check("one sound switch on the page, at the top of the left side", d.querySelectorAll("#sound").length === 1 && $("side-head").contains($("sound")) && $("sound").localName === "button", [...d.querySelectorAll("#sound")].map((n) => n.outerHTML).join());
+check("one sound switch on the page, in the settings, not in the left side", d.querySelectorAll("#sound").length === 1 && $("set-look").contains($("sound")) && $("sound").getAttribute("role") === "switch" && $("sound").closest("label").textContent.includes("新訊息音效"), $("sound").outerHTML);
+check("nothing about settings is left in the left side but the workspace's name and the account row", [...d.querySelectorAll("#sidebar button")].filter((b) => !b.closest("#side-scroll")).map((b) => b.id).join() === "ws-name,menu-close,me" && $("me").textContent.includes("設定"), [...d.querySelectorAll("#sidebar button")].map((b) => b.id).join());
 check("its foot holds only the account row", [...$("side-foot").children].map((n) => n.id).join() === "me", $("side-foot").innerHTML);
 check("the row shows the letter and the name", $("me").contains($("me-face")) && $("me-face").textContent === "W" && $("me").contains($("me-name")) && $("me-name").textContent === "weiting", $("me").textContent);
 check("the address is not in the row, its title or its label", ![$("me").textContent, $("me").title, $("me").getAttribute("aria-label") ?? "", $("side-foot").innerHTML].some((s) => s.includes("me@example.com")), $("side-foot").innerHTML);
-check("it is in the account window, with what it is", $("me-sheet").contains($("me-mail")) && $("me-mail").textContent === "me@example.com" && $("me-account").textContent.startsWith("登入用的電子郵件"), $("me-account").textContent);
+check("it is in the account window, with what it is", $("settings-sheet").contains($("me-mail")) && $("me-mail").textContent === "me@example.com" && $("me-account").textContent.startsWith("登入信箱"), $("me-account").textContent);
 
 // --- the window
 d.activeElement?.blur(); focused.length = 0;
 $("me").click(); // as in Safari, a press does not focus the button by itself
-check("pressing the row opens the window", $("me-sheet").open && $("me-title").textContent === "帳號與設定", $("me-title").textContent);
-check("the row has the focus before the window is opened, so that it is given back", focused.join() === "me-sheet,me", JSON.stringify(focused));
-const body = $("me-sheet").querySelector(".sheet-body");
-const zones = [...body.children].map((n) => `${n.localName}#${n.id}`).join();
-check("in this order: your name, the workspace's (for its owner only, hidden otherwise), preferences, sign out", zones === "form#me-form,div#me-ws,section#me-prefs,div#me-out", zones);
-check("the last zone holds sign out, and says that it is for this device only", [...$("me-out").children].map((n) => `${n.localName}#${n.id}`).join() === "p#me-account,button#signout,p#signout-help" && $("signout").getAttribute("aria-describedby") === "signout-help" && $("signout-help").textContent === "只登出這台裝置，其他裝置會維持登入。", $("me-out").innerHTML);
-const help = () => $("me-form").querySelector(".help")?.textContent;
-check("under your name, who sees it", help() === "其他人與 bot 會看到（舊訊息也會更新）。留空則顯示「成員」。", help());
+check("pressing the row opens the window", $("settings-sheet").open && $("settings-title").textContent === "設定" && $("set-heading").textContent === "帳號" && !$("set-me").hidden, $("set-heading").textContent);
+check("the row has the focus before the window is opened, so that it is given back", focused.join() === "settings-sheet,me", JSON.stringify(focused));
+const zones = [...$("set-me").children].map((n) => `${n.localName}#${n.id}`).join();
+check("in this order: your name, your address, sign out", zones === "form#me-form,div#me-account,div#me-out", zones);
+check("the last row holds sign out, and says that it is for this device only", $("me-out").contains($("signout")) && $("signout").getAttribute("aria-describedby") === "signout-help" && $("me-out").textContent === "這台裝置其他裝置會維持登入。登出", $("me-out").textContent);
+const help = () => $("me-form").querySelector("small")?.textContent;
+check("under your name, who sees it", help() === "這個工作區的人和 bot 會看到，舊訊息也會更新。留空就顯示「成員」。", help());
 check("only the name is in the form", [...$("me-form").querySelectorAll("input, select, textarea")].map((n) => n.id).join() === "me-input" && [...$("me-form").querySelectorAll("button")].map((n) => n.id).join() === "me-save" && $("me-input").value === "weiting", $("me-form").innerHTML);
-const pick = () => $("me-prefs").querySelector("select[data-lang]");
-check("the window has no sound switch", !$("me-sheet").querySelector('#sound, input[type="checkbox"], [role="switch"]'), $("me-sheet").innerHTML);
-const controls = [...$("me-prefs").querySelectorAll("input, select, textarea, button, a[href], [tabindex]")];
-check("the only control in preferences is the language select", controls.length === 1 && controls[0] === pick() && $("me-prefs").getAttribute("aria-labelledby") === "me-prefs-title" && $("me-prefs-title").textContent.includes("偏好設定"), $("me-prefs").innerHTML);
-check("with its own words", pick().closest("label")?.textContent.includes("語言"), $("me-prefs").textContent);
-$("me-sheet").querySelector(".sheet-close").click();
-check("the close button closes it", !$("me-sheet").open);
+const pick = () => $("set-look").querySelector("select[data-lang]");
+// --- the kinds of settings
+const kinds = () => [...$("set-nav").querySelectorAll("button")].filter((b) => !b.hidden);
+const shows = () => [...$("set-body").children].filter((n) => !n.hidden).map((n) => n.id).join(), marked = () => [...$("set-nav").querySelectorAll("[aria-current]")].map((b) => b.id).join();
+check("each kind has an icon and a short name, in three groups", kinds().every((b) => b.querySelector(".i") && b.textContent.replace(/[\d\s]+人?/g, "").length <= 5) && $("set-nav").children.length === 3, kinds().map((b) => b.textContent));
+check("only the picked kind shows, and it is marked", shows() === "set-me" && marked() === "me-open", `${shows()} ${marked()}`);
+for (const b of kinds()) { b.click(); check(`${b.id}: opens its own page with its name on top`, shows() === `set-${b.dataset.set}` && marked() === b.id && b.textContent.startsWith($("set-heading").textContent), `${shows()} ${marked()} ${$("set-heading").textContent}`); }
+$("look-open").click();
+check("the look, language and sound are on one page, pressed right there", $("set-heading").textContent === "一般與外觀" && $("set-look").querySelectorAll("input[name=mode]").length === 3 && $("set-look").querySelectorAll("input[name=theme]").length === 5 && !!pick() && $("set-look").contains($("sound")), $("set-look").textContent);
+check("the three modes have an icon and a word", [...$("set-look").querySelectorAll(".seg label")].map((l) => l.textContent).join() === "系統,淺色,深色" && [...$("set-look").querySelectorAll(".seg label")].every((l) => l.querySelector(".i") && !l.querySelector(".sr")), $("set-look").querySelector(".seg")?.textContent);
+check("the five colours have their names, for a mouse and a screen reader", [...$("set-look").querySelectorAll(".hues label")].map((l) => l.title === l.textContent && l.title).join() === "藍,綠,粉,紫,暖橘", $("set-look").querySelector(".hues")?.outerHTML);
+check("language with its own word", pick().closest("label")?.textContent.includes("語言"));
+$("settings-sheet").querySelector(".sheet-close").click();
+check("the close button closes it", !$("settings-sheet").open);
 
 // --- another language, picked in the window
 $("me").click();
 typeIn($("me-input"), "Boss");
 $("me-form").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait();
 const inChinese = $("me-msg").textContent;
-const speaker = $("sound").title;
 change(pick(), "en"); await wait(50);
-check("picking a language changes the page at once", $("me-title").textContent === "Account and settings" && d.documentElement.lang === "en", `${$("me-title").textContent} ${d.documentElement.lang}`);
-check("and so is the loudspeaker's title", speaker === "新訊息音效：開" && $("sound").title === "New message sound: on", `${speaker} -> ${$("sound").title}`);
-check("and so is who sees your name", help() === "Other people and bots see it (old messages update too). Leave it empty to show “Member”.", help());
+check("picking a language changes the page at once", $("settings-title").textContent === "Settings" && d.documentElement.lang === "en", `${$("settings-title").textContent} ${d.documentElement.lang}`);
+check("and so is the name of the open page", $("set-heading").textContent === "Account", $("set-heading").textContent);
+check("and so is who sees your name", help() === "People and bots in this workspace see it, on old messages too. Leave it empty to show “Member”.", help());
 check("and it is kept on this device", stored("botdle.lang") === "en" && pick().value === "en");
-check("the window stays open, with what was typed", $("me-sheet").open && $("me-input").value === "Boss", $("me-input").value);
+check("the window stays open, with what was typed", $("settings-sheet").open && $("me-input").value === "Boss", $("me-input").value);
 check("an error that is shown changes language too", /[\u3000-\u9fff]/.test(inChinese) && $("me-msg").textContent && !/[\u3000-\u9fff]/.test($("me-msg").textContent), `${inChinese} -> ${$("me-msg").textContent}`);
 
 change(pick(), "zh-Hant");
-check("and back again, the loudspeaker's title too", $("sound").title === "新訊息音效：開", $("sound").title);
+check("and back again", $("set-heading").textContent === "帳號", $("set-heading").textContent);
 
 // --- signing out, and the search panel
 $("signout").click(); await wait(50);
@@ -138,10 +144,10 @@ for (const [how, answer] of [["answers with an error", async () => ({ error: new
   check(`signing out ${how}: the button says that it is busy`, $("signout").textContent === "登出中…", $("signout").textContent);
   go(); await wait(50);
   check(`signing out ${how}: it says so`, !$("toast").hidden && $("toast").textContent === "登出失敗：連不到伺服器，檢查網路後再試一次", $("toast").textContent);
-  check(`signing out ${how}: still signed in, and it can be pressed again`, !$("app").hidden && $("login").hidden && $("me-sheet").open && !$("signout").hidden && !$("signout").disabled && $("signout").textContent === "登出", $("signout").textContent);
+  check(`signing out ${how}: still signed in, and it can be pressed again`, !$("app").hidden && $("login").hidden && $("settings-sheet").open && !$("signout").hidden && !$("signout").disabled && $("signout").textContent === "登出", $("signout").textContent);
 }
 signOutAnswer = async () => ({ error: null }); signedOut = 1; $("toast").hidden = true;
-$("me-sheet").querySelector(".sheet-close").click();
+$("settings-sheet").querySelector(".sheet-close").click();
 const find = async (words) => { $("search-open").click(); typeIn($("search-text"), words); await wait(450); };
 await find("sign out");
 check("the search panel still finds sign out", !!$("hit-f-signout"), $("search-list").textContent);
@@ -159,7 +165,7 @@ $("me").click(); $("toast").hidden = true;
 signOutAnswer = async () => { authCb("SIGNED_OUT", null); return { error: new Error("Invalid Refresh Token") }; };
 $("signout").click(); await wait(50);
 check("an error after the session has ended is not called a failure", $("toast").hidden, $("toast").textContent);
-check("signed out: the window closes and the row is emptied", !$("me-sheet").open && !$("login").hidden && !$("me-face").textContent && !$("me-name").textContent && !$("me-mail").textContent, $("me").textContent);
+check("signed out: the window closes and the row is emptied", !$("settings-sheet").open && !$("login").hidden && !$("me-face").textContent && !$("me-name").textContent && !$("me-mail").textContent, $("me").textContent);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);

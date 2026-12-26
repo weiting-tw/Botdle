@@ -149,7 +149,7 @@ const rows = () => [...d.querySelectorAll("#audit-list > li")];
 const says = () => rows().map((li) => li.querySelector(".audit-what")?.textContent);
 const title = () => $("audit-filter-title").textContent;
 const pick = async (id, value) => { $(id).value = value; $(id).dispatchEvent(new w.Event("change", { bubbles: true })); await wait(); };
-const open = async () => { $("audit-sheet").open = false; $("audit-open").click(); await wait(); };
+const open = async () => { $("settings-sheet").open = false; $("audit-open").click(); await wait(); };
 
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
 await wait(); sub.status("SUBSCRIBED"); await wait();
@@ -157,17 +157,7 @@ await wait(); sub.status("SUBSCRIBED"); await wait();
 check("there is a button for it, which only owners and admins see", d.getElementById("audit-open") && $("audit-open").hidden === (as === "member"));
 check("nothing of it is read before it is opened", !asked.length && !rpcs.some(([fn]) => fn === "audit_people"));
 
-// --- "More" at the bottom of the side
-const folded = () => $("more-fold").getAttribute("aria-expanded") === "false" && $("more").hidden;
-check("More starts folded, and says what it folds", folded() && $("more-fold").getAttribute("aria-controls") === "more" && $("more-fold").textContent === "更多");
-// Inside a hidden box nothing can be reached with Tab; the buttons' own `hidden` is left to what they mean.
-check("both buttons are folded away by the box around them, not the install button", ["audit-open", "guide-open"].every((id) => $("more").contains(d.getElementById(id)))
-  && !$("more").contains(d.querySelector("#sidebar .install")) && d.querySelector("#sidebar .install").compareDocumentPosition($("more-fold")) & w.Node.DOCUMENT_POSITION_FOLLOWING);
-check("More is for everyone: the first steps and how the page looks are there", !$("guide-open").hidden && !$("more-fold").hidden && !$("look-open").hidden && $("more").contains($("look-open")));
-$("more-fold").click();
-check("pressed, it opens, and the device remembers", !folded() && $("more-fold").getAttribute("aria-expanded") === "true" && localStorage.getItem("botdle.more") === "open", localStorage.getItem("botdle.more"));
-$("more-fold").click();
-check("pressed again, it folds, and that is remembered too", folded() && localStorage.getItem("botdle.more") !== "open");
+check("the first steps and how the page looks are for everyone", !$("help-open").hidden && !$("look-open").hidden && $("set-help").contains($("guide-open")));
 const find = async (text) => { $("search-open").click(); $("search-text").value = text; $("search-text").dispatchEvent(new w.Event("input", { bubbles: true })); await wait(450); return d.getElementById("hit-f-audit"); };
 if (as === "member") {
   check("who may not read it doesn't find it by searching either", !await find("稽核"));
@@ -224,8 +214,8 @@ if (as === "locks") {
 const hit = await find("history");
 check("found by searching, also by a word of the other language", hit?.textContent.includes("稽核紀錄"), hit?.textContent);
 hit?.click(); await wait();
-check("and it opens from there while More is folded", $("audit-sheet").open && folded());
-$("audit-sheet").open = false; asked.length = 0; rpcs.length = 0;
+check("and it opens from there", $("settings-sheet").open && !$("set-audit").hidden);
+$("settings-sheet").open = false; asked.length = 0; rpcs.length = 0;
 
 // --- the filters fold away
 const box = () => $("audit-filter-box"), press = async () => { box().querySelector("summary")?.click(); await wait(20); };
@@ -249,7 +239,7 @@ logError = null;
 await open();
 const newest = [...cases].reverse();
 check("another workspace's entries are not shown, even to who may read them", rows().length > 0 && rows().every((li) => JSON.parse(li.querySelector("pre").textContent).workspace_id === WS), says()[0]);
-check("the newest come first", $("audit-sheet").open && says().length === cases.length && says()[0] === newest[0][1], says().join(" | "));
+check("the newest come first", $("settings-sheet").open && says().length === cases.length && says()[0] === newest[0][1], says().join(" | "));
 for (const [i, [e, want]] of newest.entries()) check(`${e.action}: ${want}`, says()[i] === want, says()[i]);
 check("each says when", rows().length > 0 && rows().every((li) => li.querySelector("time")?.getAttribute("datetime") && li.querySelector("time").textContent.includes("12")));
 const briefRow = rows().find((li) => li.textContent.includes("第 3 版")) ?? d.createElement("li");
@@ -317,7 +307,7 @@ peopleError = "workspace owner or admin required"; T.audit_log = []; await pick(
 check("no longer an admin while it is open: a filter says so too", $("audit-note").textContent.includes("管理員"), $("audit-note").textContent);
 peopleError = null; T.audit_log = cases.map(([e]) => e); $("audit-kind").value = "";
 people = people.map((p) => p.user_id === ANN ? { ...p, name: "anna" } : p); slowNames = 300;
-$("audit-sheet").open = false; $("audit-open").click(); await wait(50); await pick("audit-from", "2026-12-01"); await wait(400);
+$("settings-sheet").open = false; $("audit-open").click(); await wait(50); await pick("audit-from", "2026-12-01"); await wait(400);
 check("a day picked before the names are there: the names still come", says().at(-1) === "anna 建立了工作區", says().at(-1));
 await pick("audit-from", ""); people = people.map((p) => p.user_id === ANN ? { ...p, name: "ann" } : p);
 const named = people, NEW = "55555555-0000-4000-8000-000000000005", IDLE = "66666666-0000-4000-8000-000000000006";
@@ -336,19 +326,16 @@ check("the heading changes language, with one filter in the singular", title() =
 await pick("audit-to", "2026-12-31");
 check("and two in the plural", title() === "Filters · 2 filters applied", title());
 const speak = async (code) => { other.value = code; other.dispatchEvent(new w.Event("change")); await wait(); };
-$("audit-sheet").open = false; await speak("zh-Hant");
+$("settings-sheet").open = false; await speak("zh-Hant");
 check("also when the language changes while the log is closed", title() === "篩選 · 已套用 2 個", title());
-$("audit-sheet").open = true; await speak("en");
+$("settings-sheet").open = true; await speak("en");
 check("another language words it anew", says().at(-1) === "ann (22222222) created the workspace", says().at(-1));
 check("and what it doesn't know, without a long id", says().includes("ann (22222222) took another action (approval.expired)") && says().includes("ann (22222222) took another action (agent.moved) on @scout"), says().join(" | "));
 authCb("SIGNED_OUT", null); await wait();
 check("signed out: no names or entries are left for the next person", !rows().length && !$("audit-person").textContent.includes("ann"), $("audit-person").textContent);
 check("nor the days picked, nor a count of them", !$("audit-from").value && !$("audit-to").value && title() === "Filters", `${$("audit-from").value} ${title()}`);
+authCb("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(); sub.status("SUBSCRIBED"); await wait(100);
 phone = true; box().open = true; await open();
 check("nor what they chose about the box: a phone starts folded again", !box().open);
 
-// --- the page loaded again on a device where More was opened
-$("more-fold").click(); $("more-fold").setAttribute("aria-expanded", "false"); $("more").hidden = true; // as in the file
-await import(path.join(tmp, "app.mjs") + "?again");
-check("opened More is still open after loading again", !folded() && $("more-fold").getAttribute("aria-expanded") === "true");
 done();

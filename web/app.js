@@ -561,21 +561,6 @@ function setChannels(all) {
   S.archived = all.filter((c) => c.archived_at).sort((a, b) => new Date(b.archived_at) - new Date(a.archived_at));
 }
 const homeChannel = () => S.channels.find((c) => c.is_default) ?? S.channels.find((c) => c.name === "general") ?? S.channels[0];
-// The rows at the bottom that are rarely needed, under "More". Unlike the lists
-// these start out folded, so what is remembered is that they were opened.
-const MORE = "botdle.more"; // "open", on this device
-let moreOpen = false;
-try { moreOpen = localStorage.getItem(MORE) === "open"; } catch { /* storage may be blocked */ }
-function showMore() {
-  $("more-fold").setAttribute("aria-expanded", String(moreOpen));
-  $("more").hidden = !moreOpen; // the buttons keep their own `hidden`: ACTIONS goes by it
-}
-function toggleMore() {
-  moreOpen = !moreOpen;
-  try { if (moreOpen) localStorage.setItem(MORE, "open"); else localStorage.removeItem(MORE); } catch { /* kept until the page closes */ }
-  showMore();
-  if (moreOpen) $("more").scrollIntoView({ block: "nearest" }); // on a low screen it opens below what is in sight
-}
 // The channel just made here: its row slides in, and its empty conversation
 // greets once. Pages are redrawn meanwhile, so both go by the clock.
 const ROW_IN = 1100, GREET = 700;
@@ -640,11 +625,6 @@ function renderChannels() {
   }
   putRows(ul, rows); // the mark may be on its way
   if (back && !ul.contains(document.activeElement)) [...ul.querySelectorAll("button")].find((b) => b.closest("li").dataset.id === back[0] && b.className === back[1])?.focus({ preventScroll: true });
-  const shelf = $("archived-open"), here = isArchived();
-  shelf.hidden = !S.archived.length;
-  shelf.classList.toggle("active", here);
-  if (here) shelf.setAttribute("aria-current", "true"); else shelf.removeAttribute("aria-current");
-  shelf.lastElementChild.textContent = t("archived.row", { n: S.archived.length });
   keepChannelMenu();
 }
 // A long list is brought to the row just made, and to the channel that was opened: each once, then it is the person's to
@@ -659,7 +639,7 @@ function showRow() {
   if (above < 0 || below > 0) box.scrollTop += made ? above - view.height / 2 : above < 0 ? above : below;
   showRow.top = box.scrollTop;
 }
-// The plan is read later, "More" opens, a phone is turned: the list got lower, and the row stays in sight unless the person scrolled.
+// A phone is turned, a note comes: the list got lower, and the row stays in sight unless the person scrolled.
 if (window.ResizeObserver) new ResizeObserver(() => { if (S.session && $("channels-rows").scrollTop === showRow.top) { showRow.at = null; showRow(); } }).observe($("channels-rows"));
 // ---- pausing, archiving and deleting a channel ----
 // They stand together, in the menu of a channel's row and at the top of its
@@ -803,16 +783,17 @@ async function channelSettings(id) {
 }
 // ---- the archived channels ----
 function renderArchived() {
-  const list = $("archived-list"), at = list.contains(document.activeElement) && document.activeElement.dataset.key;
+  const list = $("archived-list"), at = list.contains(document.activeElement) && document.activeElement.dataset.key, open = list.querySelector("details[open]")?.dataset.id;
   list.replaceChildren(...S.archived.map((c) => el("li", {},
-    el("button", { type: "button", class: "archived-name", "data-key": `${c.id} open`, onclick: () => { closeSheet("archived-sheet"); closeMenu(); openChannel(c.id); } }, el("b", {}, hashName(c)),
+    el("button", { type: "button", class: "archived-name", "data-key": `${c.id} open`, onclick: () => { closeSheet("settings-sheet"); closeMenu(); openChannel(c.id); } }, el("b", {}, hashName(c)),
       el("small", {}, c.archived_by ? t("archived.by", { who: personName(c.archived_by), ago: ago(c.archived_at) }) : t("archived.at", { ago: ago(c.archived_at) }))),
     mayArchive(c) ? el("div", { class: "row" },
       el("button", { type: "button", class: "small-btn", "data-key": `${c.id} restore`, "aria-label": t("archived.restore.label", { channel: c.name }), onclick: () => restoreChannel(c) }, t("option.restore")),
-      mayDelete(c) && el("button", { type: "button", class: "small-btn danger", "data-key": `${c.id} delete`, "aria-label": t("archived.delete.label", { channel: c.name }), onclick: () => openDelete(c) }, t("archived.delete"))) : null)));
+      mayDelete(c) && el("details", { "data-id": c.id, open: open === c.id }, el("summary", { "data-key": `${c.id} more`, "aria-label": t("channel.more", { channel: c.name }), title: t("channel.more", { channel: c.name }) }, icon("more")),
+        el("button", { type: "button", class: "small-btn danger", "data-key": `${c.id} delete`, "aria-label": t("archived.delete.label", { channel: c.name }), onclick: () => openDelete(c) }, t("archived.delete")))) : null)));
   $("archived-none").hidden = S.archived.length > 0;
   // The keyboard stays in the list, also when the row it was on has left it.
-  if (at) ([...list.querySelectorAll("button")].find((b) => b.dataset.key === at) ?? list.querySelector("button") ?? $("archived-sheet").querySelector(".sheet-close")).focus({ preventScroll: true });
+  if (at) ([...list.querySelectorAll("button, summary")].find((b) => b.dataset.key === at) ?? list.querySelector("button") ?? $("set-heading")).focus({ preventScroll: true });
 }
 // What stands where the message box was. The draft in the box stays there, out
 // of sight, and is back when the channel is.
@@ -873,13 +854,17 @@ function renderBots() {
     const main = liveConnector(a.id), h = botHealth(a);
     const update = botUpdate(a)?.[1].todo;
     const pending = main ? waitingFor(main) : 0;
+    // A second line only when there is something to know: here and up to date needs none.
+    const fine = h.cls === "ok", says = [fine ? null : h.label, pending ? t("bot.waiting", { n: pending }) : null, update ? t("bot.new") : null].filter(Boolean);
     const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
-          el("span", { class: "bot-head" }, el("b", {}, a.display_name),
+          el("span", { class: "bot-head" }, el("b", { title: a.display_name }, a.display_name), " ",
+            el("span", { class: "bot-at" }, `@${a.handle}`), " ",
             a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
-            planPill(a), update ? el("span", { class: "pill" }, t("bot.new")) : null),
-          el("span", { class: `bot-sub ${h.cls}` }, `${h.label} · @${a.handle}${pending ? ` · ${t("bot.waiting", { n: pending })}` : ""}`))));
+            planPill(a)),
+          fine ? el("span", { class: "sr" }, ` ${h.label} `) : null,
+          says.length ? el("span", { class: `bot-sub ${h.cls}` }, says.join(" · ")) : null)));
     rows.push(sameRow(ul, li));
   }
   putRows(ul, rows);
@@ -904,6 +889,7 @@ const unitsOf = (bots) => bots.reduce((n, b) => n + Number(b.units), 0);
 const overPlan = (p) => unitsOf(p.choice.bots) > p.choice.units;
 const roomFor = (p) => p.plans.find((x) => x.id === p.choice.plan)?.bots ?? p.choice.units;
 function renderPlan() {
+  renderSetNav();
   const p = planNow();
   // The page's clock comes here every few seconds: leave what is the same, someone may be on its button.
   const put = (id, ...kids) => {
@@ -911,9 +897,6 @@ function renderPlan() {
     box.hidden = !kids.length;
     if (box.textContent !== next.textContent) box.replaceChildren(...next.childNodes);
   };
-  put("plan-line", ...(p ? [el("button", { type: "button", "aria-haspopup": "dialog", onclick: openPlan },
-    t(p.expires_at ? "plan.mine.until" : "plan.mine", { name: planName(p.plan), date: p.expires_at && planDay(p.expires_at) })),
-  ...p.plans.filter((x) => x.price_month > 0).map(planPrice)] : []));
   const note = p && planNote(p);
   put("plan-note", ...(note ? [note, " ", el("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", onclick: openPlan }, t("plan.open"))] : []));
 }
@@ -930,11 +913,11 @@ function planNote(p) {
   return null;
 }
 const freeName = (p) => p.plans.find((x) => x.price_month === 0)?.name ?? "";
-function openPlan() { S.planKeep = null; openSheet("plan-sheet"); renderPlanSheet(); loadPlan(); }
+function openPlan() { S.planKeep = null; openSet("plan"); }
 function renderPlanSheet() {
   const p = planNow();
-  if (!p) { $("plan-body").replaceChildren(); closeSheet("plan-sheet"); return; }
-  if (!$("plan-sheet").open) return;
+  if (!p) { $("plan-body").replaceChildren(); return; }
+  if (!setOpen("plan")) return;
   const own = p.plans.find((x) => x.id === p.plan), { bots, units, from, made, auto_from: auto } = p.choice;
   const box = [el("div", {}, el("b", {}, t("plan.mine", { name: planName(p.plan) })),
     p.expires_at ? el("div", {}, t("plan.ends", { date: planDay(p.expires_at), free: freeName(p) })) : null,
@@ -964,7 +947,8 @@ function renderPlanSheet() {
     box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
       p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
   }
-  $("plan-body").replaceChildren(...box);
+  const next = el("div", {}, box.filter(Boolean));
+  if ($("plan-body").textContent !== next.textContent) $("plan-body").replaceChildren(...next.childNodes); // the page's clock comes here too: someone may be on a button
 }
 // While the introductory price runs it can be taken back until its end; after that it is at once.
 async function leavePlan(p, own) {
@@ -1241,11 +1225,54 @@ function renderMe() {
   $("me-name").classList.toggle("none", !name);
   put("me-face", personLetter(S.session.user.id));
 }
-function openMe() {
-  $("me-input").value = person(S.session.user.id)?.display_name ?? "";
-  say($("me-msg"), () => "");
-  $("me").focus(); // Safari does not focus a pressed button, and the dialog gives the focus back to what had it
-  openSheet("me-sheet");
+// ---- settings: the kinds on the left, the one picked on the right ----
+// On a phone the kinds come first, and the picked one covers them (class "in").
+const SETS = [...$("set-nav").querySelectorAll("[data-set]")].map((b) => b.dataset.set);
+const setOpen = (...ids) => $("settings-sheet").open && ids.includes(openSet.at);
+function openSet(id = null) {
+  const box = $("settings-sheet");
+  if (!box.open) {
+    $("me-input").value = person(S.session.user.id)?.display_name ?? "";
+    say($("me-msg"), () => "");
+    // Safari does not focus a pressed button, and the dialog gives the focus back to what had it.
+    if (document.activeElement === document.body) $("me").focus();
+    S.ws = S.newLink = null;
+    renderSetNav();
+    openSheet("settings-sheet");
+  }
+  showSet(id ?? "me", !!id);
+  if (!id && narrow.matches) $("me-open").focus();
+}
+function showSet(id, into = true) {
+  const other = openSet.at !== id || !into;
+  openSet.at = id;
+  $("settings-sheet").classList.toggle("in", into);
+  for (const x of SETS) {
+    $(`set-${x}`).hidden = x !== id;
+    if (x === id) $(`${x}-open`).setAttribute("aria-current", "true"); else $(`${x}-open`).removeAttribute("aria-current");
+  }
+  say($("set-heading"), () => t(SET_TITLE[id]));
+  if (other) $("set-body").scrollTop = 0;
+  if (into && narrow.matches) $("set-heading").focus(); // what was pressed is out of sight now
+  SET_READ[id]?.();
+}
+const SET_TITLE = { me: "set.me", look: "look.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
+const SET_READ = {
+  ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
+  plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
+};
+function backToSets() { $("settings-sheet").classList.remove("in"); $(`${openSet.at}-open`).focus(); }
+// Which kinds there are for this person. One that is gone while it is open gives way to the first;
+// the archived channels stay, to say that there are none left.
+function renderSetNav() {
+  $("audit-open").hidden = !S.session || !runsWorkspace();
+  $("plan-open").hidden = !planNow();
+  $("archived-open").hidden = !S.archived.length;
+  const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  put("people-count", S.people.length ? t("set.people", { n: S.people.length }) : "");
+  put("archived-count", S.archived.length ? String(S.archived.length) : "");
+  put("plan-name", planNow() ? planName(S.plan.plan) : "");
+  if (setOpen("audit", "plan") && $(`${openSet.at}-open`).hidden) showSet("me", $("settings-sheet").classList.contains("in"));
 }
 async function saveMe(e) {
   e.preventDefault();
@@ -1255,10 +1282,10 @@ async function saveMe(e) {
     const me = person(S.session.user.id);
     if (me) me.display_name = display_name;
     toast(display_name ? t("me.saved", { name: display_name }) : t("me.cleared"));
-    closeSheet("me-sheet");
     renderMe(); refreshSoon(true);
   } catch (err) { say($("me-msg"), () => t("save.failed", { why: friendly(err) })); }
   $("me-save").disabled = false;
+  if ($("settings-sheet").open && document.activeElement === document.body) $("me-save").focus(); // a disabled button loses it
 }
 // ---- pressing a bot in the conversation: what it does in this channel ----
 // A button that opens it. In the middle of a sentence it is a span, so that the
@@ -3381,7 +3408,7 @@ function renderBotChannels(box) {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if (setOpen("archived")) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3706,7 +3733,7 @@ function renderAuditFilters() {
   const label = (p) => p.role ? auditPerson(p.user_id) : t("audit.former", { who: auditPerson(p.user_id) });
   fill("audit-person", option("", t("audit.all")), ...audit.people.map((p) => option(p.user_id, label(p))));
   countAuditFilters(); // someone picked may be gone from the list
-  if (kind && !$("audit-kind").value && $("audit-sheet").open) loadAudit(); // so may a kind: what shows is all again
+  if (kind && !$("audit-kind").value && setOpen("audit")) loadAudit(); // so may a kind: what shows is all again
 }
 // Drawn again only when the kinds about 🔒 come or go, not under someone's finger.
 function freshAuditKinds() {
@@ -3773,10 +3800,9 @@ async function loadAudit(more = false) {
   } finally { if (run === audit.run) audit.busy = false; }
 }
 function openAudit() {
-  closeMenu();
   if (!$("audit-kind").options.length) renderAuditFilters(); // also when nothing can be read
   $("audit-filter-box").open = auditFiltersOpen ?? !narrow.matches;
-  openSheet("audit-sheet"); loadAudit();
+  loadAudit();
 }
 function clearAudit() {
   Object.assign(audit, { rows: [], people: [], run: audit.run + 1, busy: false, sealed: false });
@@ -3936,7 +3962,7 @@ function subscribe() {
 // when it stays down.
 function tick() {
   if (!S.session || !S.workspace || document.hidden) return;
-  if (Date.now() - S.planAt >= 300000) loadPlan(); else renderPlan(); // an introductory price may have ended
+  if (Date.now() - S.planAt >= 300000) loadPlan(); else { renderPlan(); renderPlanSheet(); } // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
   else {
@@ -4071,11 +4097,14 @@ const ACTIONS = [
   { id: "add", icon: "plus", button: "add-open", label: () => t("add.title"), words: () => inLocales("add.title") + inLocales("search.words.add"), common: true },
   { id: "archived", icon: "archive", button: "archived-open", label: () => t("archived.title"), words: () => inLocales("archived.title") + inLocales("search.words.archived") },
   { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
-  { id: "ws", icon: "home", button: "ws-open", label: () => t("ws.title"), words: () => inLocales("ws.title") + inLocales("search.words.ws") },
+  { id: "ws", icon: "space", button: "ws-open", label: () => t("set.ws"), words: () => inLocales("set.ws") + inLocales("search.words.ws") },
+  { id: "people", icon: "people", button: "people-open", label: () => t("people.title"), words: () => inLocales("people.title") + inLocales("search.words.people") },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
   { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
   { id: "look", icon: "look", button: "look-open", label: () => t("look.title"), words: () => inLocales("look.title") + inLocales("search.words.look") },
-  { id: "audit", icon: "check", button: "audit-open", label: () => t("audit.title"), words: () => inLocales("audit.title") + inLocales("search.words.audit") },
+  { id: "audit", icon: "log", button: "audit-open", label: () => t("audit.title"), words: () => inLocales("audit.title") + inLocales("search.words.audit") },
+  { id: "me", icon: "user", button: "me-open", label: () => t("set.me"), words: () => inLocales("set.me") + inLocales("search.words.me") },
+  { id: "plan", icon: "card", button: "plan-open", label: () => t("plan.title"), words: () => inLocales("plan.title") },
   // Not found by its own label: "dev" would find "device".
   { id: "signout", icon: "out", button: "signout", label: () => t("search.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
 ];
@@ -5077,12 +5106,11 @@ async function goToWorkspace(id, said) {
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
 const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
-// The name in the side bar and in the account sheet. Only the owner is told it can be changed, here and there.
+// The name at the top of the side bar. Only the owner is told it can be changed.
 function renderWsName() {
   const owner = isOwner(), put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-  put("ws-name", S.workspace.name); put("me-ws-name", S.workspace.name);
-  $("ws-name").title = t(owner ? "ws.rename" : "ws.title");
-  $("me-ws").hidden = !owner;
+  put("ws-name", S.workspace.name);
+  $("ws-name").title = t(owner ? "ws.rename" : "set.ws");
 }
 // Its name, wherever the page shows it. Someone else's rename must not cost what is being typed, or move the focus:
 // so the open sheet is changed in place, not drawn again.
@@ -5099,8 +5127,12 @@ function setWsName(name) {
   renderWsName();
 }
 let toRename = false; // the sheet was opened to change the name: the field gets the focus when it is there
-function renameHere() { openWs(); toRename = true; }
-function openWs() { toRename = false; closeMenu(); S.ws = S.newLink = null; $("ws-body").replaceChildren(el("p", { class: "muted" }, t("loading"))); openSheet("ws-sheet"); loadWs(); }
+function renameHere() { toRename = true; openSet("ws"); }
+// The workspace and its members are read together, and drawn each in its own kind.
+function openWs() {
+  if (S.ws) renderWs(); else for (const id of ["ws-body", "people-body"]) $(id).replaceChildren(el("p", { class: "muted" }, t("loading")));
+  loadWs();
+}
 async function loadWs() {
   const ws = S.workspace.id, called = S.workspace.name;
   try {
@@ -5112,13 +5144,13 @@ async function loadWs() {
       mayInvite() ? sb.from("channel_members").select("channel_id,user_id").eq("workspace_id", ws).eq("kind", "human").then(must) : [],
     ]);
     stillIn(people); S.people = people;
-    if (!$("ws-sheet").open) return;
+    if (!setOpen("ws", "people")) { toRename = false; return; }
     S.ws = { mine, names, links, inChannels };
     const here = mine.find((w) => w.id === ws);
     if (here && S.workspace.name === called) setWsName(here.name); else if (here) here.name = S.workspace.name; // as in loadWorkspace()
     renderWs();
     if (toRename) { toRename = false; $("ws-rename")?.focus(); $("ws-rename")?.select(); }
-  } catch (err) { if ($("ws-sheet").open) $("ws-body").replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
+  } catch (err) { if (setOpen("ws", "people")) for (const id of ["ws-body", "people-body"]) $(id).replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
 }
 const nameOf = (id) => id === S.session.user.id ? personName(id) : person(id)?.display_name ?? S.ws.names.find((x) => x.user_id === id)?.name ?? t("member");
 // Who is in a 🔒 channel is only what its signed roster says, so those are not picked here.
@@ -5131,7 +5163,7 @@ const channelPicks = (who, channels, on, change) => el("div", { class: "picks" }
 const first = (text) => [...text][0]?.toUpperCase() ?? "";
 const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
 function renderWs() {
-  const me = S.session.user.id, open = $("ws-body").querySelector("details[open]")?.dataset.user;
+  const me = S.session.user.id, open = $("people-body").querySelector("details[open]")?.dataset.user;
   const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
   const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
     : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
@@ -5142,13 +5174,14 @@ function renderWs() {
   const value = (n) => n.type === "checkbox" ? "checked" : "value", half = [...$("link-form")?.querySelectorAll("input, select") ?? []].map((n) => [n.id, n[value(n)]]);
   $("ws-body").replaceChildren(
     ...(isOwner() ? [renameWs()] : []),
-    el("div", { class: "section", id: "ws-people" }, el("h3", {}, t("people.title")), others.map((p) => {
+    el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
+  $("people-body").replaceChildren(
+    el("div", { class: "section", id: "ws-people" }, others.map((p) => {
       const name = nameOf(p.user_id), line = row(first(name), name, roleName(p.role));
       const acts = memberActs(p, name);
-      return acts ? el("details", { "data-user": p.user_id, open: open === p.user_id }, el("summary", { "aria-label": t("people.manage", { name }) }, line), el("div", { class: "member-acts" }, acts)) : line;
+      return acts ? el("details", { "data-user": p.user_id, open: open === p.user_id }, el("summary", { id: `person-${p.user_id}`, "aria-label": t("people.manage", { name }) }, line), el("div", { class: "member-acts" }, acts)) : line;
     })),
-    ...(mayInvite() ? [linkSection()] : []),
-    el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
+    ...(mayInvite() ? [linkSection()] : []));
   for (const [id, was] of half) { const n = $(id); if (n) n[value(n)] = was; } // a link that is being filled in stays as it is
   if (typed !== null && $("ws-rename")) $("ws-rename").value = typed; // and so does a new name
   $("link-role")?.onchange();
@@ -5157,7 +5190,7 @@ function renderWs() {
 }
 function renameWs() {
   const inp = el("input", { id: "ws-rename", required: true, maxlength: 80, autocomplete: "off", value: S.workspace.name });
-  const form = el("form", { class: "field-row" }, el("label", { class: "field" }, el("span", {}, t("ws.name")), inp), el("button", {}, t("brief.save")));
+  const form = el("form", { class: "set-row" }, el("label", { for: "ws-rename" }, t("ws.name")), el("span", { class: "set-do" }, inp, el("button", {}, t("brief.save"))));
   inp.addEventListener("input", () => inp.setCustomValidity(""));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -5217,7 +5250,7 @@ async function leaveWs() {
 }
 async function ownWorkspace() {
   try { goToWorkspace((await hub("/owner/workspaces/own", { lang })).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("ws-sheet"); $("app").hidden = true; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
+    if (/^invite_required/.test(err.message)) { closeSheet("settings-sheet"); $("app").hidden = true; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }
@@ -5230,8 +5263,8 @@ function linkSection() {
   const all = el("p", { class: "help", hidden: true }, t("people.channels.all"));
   role.onchange = () => { which.hidden = role.value === "admin"; all.hidden = !which.hidden; };
   const msg = el("p", { class: "error", role: "alert" }), make = el("button", { class: "primary" }, t("link.make"));
-  const form = el("form", { id: "link-form" }, isOwner() && el("label", { class: "field" }, el("span", {}, t("link.role")), role), which, all,
-    el("div", { class: "row" }, el("label", { class: "field" }, el("span", {}, t("link.uses")), uses), el("label", { class: "field" }, el("span", {}, t("link.days")), days)), msg, make);
+  const form = el("form", { id: "link-form" }, isOwner() && el("label", { class: "set-row" }, el("span", {}, t("link.role")), role), which, all,
+    el("label", { class: "set-row" }, el("span", {}, t("link.uses")), uses), el("label", { class: "set-row" }, el("span", {}, t("link.days")), days), msg, make);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const channel_ids = role.value === "admin" ? [] : picked(which);
@@ -5693,7 +5726,7 @@ $("signout").addEventListener("click", async () => {
     S.secret?.reload(); // its keys are gone from here by now
   }
   $("signout").disabled = false; say($("signout"), () => t("side.signout"));
-  if ($("me-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
+  if ($("settings-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
 });
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("click", () => { picking = true; });
@@ -5736,7 +5769,6 @@ window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChann
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
 $("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
-$("archived-open").addEventListener("click", () => { renderArchived(); openSheet("archived-sheet"); });
 $("delete-form").addEventListener("submit", deleteChannel);
 $("delete-name").addEventListener("input", renderDelete);
 $("delete-no").addEventListener("click", () => closeSheet("delete-sheet"));
@@ -5759,30 +5791,28 @@ $("channel-gear").addEventListener("click", async () => {
   renderChannelHead(); openSheet("channel-sheet"); $("channel-panel").scrollTop = 0; loadGuard(); // what can be done with the channel comes first
   try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
 });
-$("audit-open").addEventListener("click", openAudit);
-$("ws-open").addEventListener("click", openWs);
+for (const id of SETS) $(`${id}-open`).addEventListener("click", () => openSet(id));
+$("set-back").addEventListener("click", backToSets);
+// On a phone Esc and the back button go one step, as the arrow does.
+$("settings-sheet").addEventListener("cancel", (e) => { if (e.target === e.currentTarget && narrow.matches && e.currentTarget.classList.contains("in")) { e.preventDefault(); backToSets(); } });
 $("ws-name").addEventListener("click", renameHere); // only the owner has a field there to focus
-$("me-ws-rename").addEventListener("click", () => { closeSheet("me-sheet"); renameHere(); });
-$("ws-sheet").addEventListener("close", () => { S.ws = null; $("ws-body").replaceChildren(); }); // a link that was made is shown once
+$("settings-sheet").addEventListener("close", () => { S.ws = S.newLink = S.planKeep = null; $("plan-body").replaceChildren(); toRename = false; $("ws-body").replaceChildren(); $("people-body").replaceChildren(); }); // a link that was made is shown once
 for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => { countAuditFilters(); loadAudit(); });
 // Before the box opens or closes: only a press is the person's own choice.
 $("audit-filter-box").querySelector("summary").addEventListener("click", () => { auditFiltersOpen = !$("audit-filter-box").open; });
 $("audit-more").addEventListener("click", () => loadAudit(true));
 for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
-$("more-fold").addEventListener("click", toggleMore);
-showMore();
 $("new-open").addEventListener("click", openNewChannel);
-$("guide-open").addEventListener("click", () => { closeMenu(); if (isArchived()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
+$("guide-open").addEventListener("click", () => { closeSheet("settings-sheet"); closeMenu(); if (isArchived()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
 $("add-open").addEventListener("click", openAdd);
-$("me").addEventListener("click", openMe);
-$("look-open").addEventListener("click", () => { closeMenu(); openSheet("look-sheet"); });
+$("me").addEventListener("click", () => openSet());
 $("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));
 for (const w of ["prompt", "cmd"]) $(`way-${w}-tab`).addEventListener("click", () => showWay(w));
 // Every sheet closes with its ✕, by pressing beside it, and with Esc or the phone's back button.
 for (const d of document.querySelectorAll("dialog.sheet")) {
-  d.querySelector(".sheet-close")?.addEventListener("click", () => closeSheet(d.id));
+  for (const x of d.querySelectorAll(".sheet-close")) x.addEventListener("click", () => closeSheet(d.id));
   d.addEventListener("click", (e) => { if (e.target === d) closeSheet(d.id); });
 }
 $("bot-sheet").addEventListener("close", () => { S.botId = null; });
@@ -5975,7 +6005,7 @@ onLang(() => {
   renderReplyTo();
   if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
   if (S.ws) renderWs();
-  if (S.session && $("audit-sheet").open) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
+  if (S.session && setOpen("audit")) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
   S.secret?.redraw();

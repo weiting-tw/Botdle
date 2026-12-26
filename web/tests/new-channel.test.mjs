@@ -110,7 +110,7 @@ check("a sleeping face keeps its own movement", css.includes("#messages .empty .
 check("reduced motion stops them all", /@media \(prefers-reduced-motion: reduce\) \{ \*, ::before, ::after \{ animation: none !important;/.test(css));
 check("the buttons look 26px and take 44px to press", /#side-scroll \.side-add \{ position: relative;[^}]*width: 26px; height: 26px; min-height: 0;/.test(css) && /\.side-add::after \{ content: ""; position: absolute; inset: -9px; \}/.test(css));
 check("no ground of their own, and a ring for the keyboard", !/\.side-add[^{]*\{[^}]*background/.test(css) && /#sidebar \.side-add:focus-visible \{ outline: 2px solid var\(--on-sidebar\)/.test(css));
-check("channels and bots scroll each on their own", $("channels-rows").contains($("channels")) && $("channels-rows").contains($("archived-open")) && $("bots").parentElement === $("bots-rows") && /\.side-rows \{[^}]*overflow: hidden auto;/.test(css) && /#side-scroll \{[^}]*grid-template-rows: auto minmax\(auto, max-content\) auto minmax\(auto, max-content\);/.test(css));
+check("channels and bots scroll each on their own", $("channels-rows").contains($("channels")) && !$("sidebar").contains($("archived-open")) && $("bots").parentElement === $("bots-rows") && /\.side-rows \{[^}]*overflow: hidden auto;/.test(css) && /#side-scroll \{[^}]*grid-template-rows: auto minmax\(auto, max-content\) auto minmax\(auto, max-content\);/.test(css));
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
