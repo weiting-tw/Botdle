@@ -21,7 +21,8 @@ ROOT = HERE.parent
 TMP = Path(tempfile.mkdtemp())
 ENV = {"BOTDLE_CONFIG_DIR": str(TMP / "cfg"), "BOTDLE_STATE_DIR": str(TMP / "state"),
        "BOTDLE_E2E_HOME": os.environ.get("BOTDLE_TEST_E2E_HOME", str(TMP / "e2e")), "TMPDIR": str(TMP),
-       "PYTHON_KEYRING_BACKEND": "keyring.backends.fail.Keyring"}
+       "PYTHON_KEYRING_BACKEND": "keyring.backends.fail.Keyring",
+       "LC_ALL": "zh_TW.UTF-8"}      # the checks below read the Chinese texts
 os.environ.update(ENV)
 sys.path[:0] = [str(HERE), str(ROOT)]
 import botdle  # noqa: E402
@@ -211,6 +212,10 @@ def commands():
     check("trust: something that is no code", code == 1 and "沒有加入" in out, out)
     code, out = cli("trust", stdin=room.code() + "\n")
     check("trust: takes the code from stdin", code == 0 and "1 人和 1 個 bot" in out, out)
+    for args in (["key"], ["trust", "abc"], ["trust", room.code()]):
+        code, out = cli(*args, env={"LC_ALL": "en_US.UTF-8"})
+        check(f"{args[0]} on an English computer: no Chinese", code == (args[1:] == ["abc"]) and out.strip()
+              and not re.search("[\u3000-\u9fff\uff00-\uffef]", out), out)
     code, out = cli("status", "--profile", "helper")
     s = json.loads(out)["e2e"] if code == 0 else {}
     check("status: number and channels", s.get("number") == number[1] and s["channels"][0]["id"] == CH, out)

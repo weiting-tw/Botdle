@@ -4,7 +4,8 @@
 export const MODERN = "2026-07-28";
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 const CLIENT_CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities";
-const NAMED = ["tools/call", "events/subscribe", "events/unsubscribe"];
+const NAMED = ["tools/call", "events/subscribe", "events/unsubscribe"]; // Mcp-Name is params.name
+const CACHED = ["server/discover", "tools/list", "skills/list", "skills/get", "resources/list", "resources/templates/list", "resources/read"];
 
 export function isModern(req: Request, msg: any): boolean {
   const header = req.headers.get("mcp-protocol-version") ?? "";
@@ -34,7 +35,8 @@ export function modernError(req: Request, msg: any): { code: number; message: st
     return { code: -32022, message: "Unsupported protocol version", data: { supported: [MODERN], requested: version } };
   }
   if (req.headers.get("mcp-method") !== msg.method) return { code: -32020, message: "Header mismatch: Mcp-Method" };
-  if (NAMED.includes(msg.method) && decode(req.headers.get("mcp-name")) !== msg.params?.name) {
+  const named = NAMED.includes(msg.method) ? msg.params?.name : msg.method === "resources/read" ? msg.params?.uri : null;
+  if (named !== null && decode(req.headers.get("mcp-name")) !== named) {
     return { code: -32020, message: "Header mismatch: Mcp-Name" };
   }
   return null;
@@ -44,7 +46,7 @@ export function modernResult(method: string, result: any, serverInfo: unknown): 
   return {
     resultType: "complete",
     ...result,
-    ...(method === "server/discover" || method === "tools/list" ? { ttlMs: 300_000, cacheScope: "private" } : {}),
+    ...(CACHED.includes(method) ? { ttlMs: 300_000, cacheScope: "private" } : {}),
     _meta: { "io.modelcontextprotocol/serverInfo": serverInfo },
   };
 }

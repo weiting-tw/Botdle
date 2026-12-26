@@ -61,6 +61,12 @@ project's migration history.
 | `20261225200000_e2e_channels` | End-to-end encrypted (🔒) channels, the database's part, **off** for every account without a row in `private.e2e_people`: `channels.e2e`, `messages.e2e` (the envelope), and tables for public keys, backups, signed rosters and locks. A 🔒 channel takes no plain text, files, tasks, brief, session or emoji, and its members change only with a signed roster. Only computers of the installed connector with a key in the roster are woken or handed anything. `hub_send_message` takes `p_e2e`. Turns nothing on and changes nothing for other channels. Apply it before the functions and the web page that use it. See "End-to-end encrypted channels" |
 | `20261225205000_workspace_rename` | `hub_rename_workspace`: only a workspace's owner renames it, each change in `audit_log` (`workspace.renamed`). The direct UPDATE policy and grant, which let admins do it without a trace, are gone. `workspaces` in the Realtime publication. Apply it before deploying the `api` function and the web page; a page from before can no longer rename, and says so |
 | `20261225210000_workspace_default_name` | A new workspace is named after its maker, in the language of their page (`hub_own_workspace` and `hub_bootstrap` take `p_lang`), not `My Botdle`. Existing ones keep their names. Apply it before deploying the `api` function, which sends `p_lang`; the one from before keeps working |
+| `20261225220000_wake_block` | `private.wake_block`: may this message wake this bot, or the reason why not. The one place for these rules, asked by `private.messages_dispatch` and `hub_reassign_task`, which had a copy each; what they decide, log and say is the same. Replaces functions only |
+| `20261226020000_echo_language` | The built-in @echo answers in the language of the message: Chinese when it has Chinese characters, otherwise English. A new one is called `Echo Bot`; existing ones keep their name. Edits `private.hosted_echo_run` and `private.hosted_echo_add`. Needs no deploy; can go before or after the web page |
+| `20261226100000_paused_channel_bots` | No new bot comes into a paused channel, whichever way it is added: a trigger on `channel_members` refuses it with `channel_paused` (409). Bots already in it stay, and people are added as before. An MCP agent that signs in while #general is paused starts in no channel. `hub_bot_channels` says which channels are paused. Apply it before deploying the `mcp` function, whose `list_channels` passes that on |
+| `20261226110000_message_summaries` | The main point of a long message (「看重點」): `hub_summary_open` and `hub_summary_save` decide who may have one, count them per person and workspace, and keep one per message and language, encrypted as the message is, until its text changes or it is deleted. Turns nothing on: that takes a key for the AI service, see "Main points of long messages". Apply it before deploying the `api` function and publishing the web page |
+| `20261226115000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, `hub_delete_account_cancel`, for `service_role` only. While an account is being deleted it gets nothing new: triggers on the tables refuse it workspaces, memberships, names, codes, bots, 🔒 keys and invite codes (`42501 account_deleting`). `hub_delete_account` waits for what began before; `account_busy` means run it again. `hub_delete_account_cancel` opens the account again while it still exists; what was deleted does not come back. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row, and the last step takes the account's lines out of Auth's own log; a line that is also about someone else stays, without this person's address. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; refusing works without a deploy, and `mcp` and the page say why in their own words once they are deployed |
+| `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 
 ## Functions kept in full
 
@@ -225,9 +231,11 @@ keys (the keys themselves are in Vault).
   it away or deletes the bot. The `api` function reads each file before storing
   it (`functions/api/icon.ts`): WebP or PNG by content, the right size, and
   without anything but the picture. The original's name is never sent. The files
-  are not encrypted by Botdle (Supabase encrypts its disks), and the database
+  are not encrypted by Botdle (Supabase encrypts its disks) unless they are in R2, and the database
   holds only the path. Replaced files are deleted at once; what that misses is
   deleted by `botdle-attachment-sweep` after an hour.
+- **Files in R2** (off by default, see "Files in R2") follow the same rules. Links lead
+  to the `api` function, which checks its own signature on them and decrypts.
 - Helper functions live in the `private` schema (not exposed by the Data API),
   are `SECURITY DEFINER` with an empty `search_path`, check `auth.uid()`
   themselves, and are not executable by `anon`.
@@ -249,7 +257,7 @@ Still in the clear: who wrote when and in which channel, @mentions, names and
 topics of channels, names of bots, e-mail addresses (`auth.users`), names of
 attached files, emoji put on messages and by whom, channel briefs (also in `audit_log`), bots' duties, and who
 asked for and gave which approval (not what for, nor why). The files themselves
-are in Storage, not in a database dump. What a failed bot printed is no longer
+are in Storage, not in a database dump, and have an encryption of their own (next section). What a failed bot printed is no longer
 kept while encryption is on (`detail.message`, `last_error`); the bot's own
 computer logs it.
 
@@ -307,6 +315,26 @@ search on the device; and a decision about MCP bots and webhooks, which get
 their text from the server. Messages from before stay readable to the server
 unless a client encrypts them again.
 
+## Files in R2
+
+Off until a file key is in use. From then on the `api` and `mcp` functions encrypt
+every new file and put it in a private Cloudflare R2 bucket; files from before stay
+readable in Supabase Storage until they are moved. The design, the costs and the
+owner's steps are in [docs/files-r2.md](../docs/files-r2.md) (繁體中文).
+
+It is there for a stolen bucket: whoever has only R2 has only ciphertext, as the key
+is in this project's Vault. The server can still decrypt.
+
+| | |
+|---|---|
+| Secrets of the functions | `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+| Keys | `select * from private.file_key_new();`, save the copy from Vault, `select private.file_key_use('<key_id>');`. Also `file_key_status`, `file_key_stop`, `file_key_relink`, `file_key_drop`, as for messages |
+| Move files | `select private.files_move('r2');`, or `'supabase'` for the way back, `null` to stop; `select * from private.files_report();` |
+| A key or setting is missing | new files are refused (`files_key`, `files_off`), never stored in the clear |
+
+A moved file was read back, decrypted, and has the size and SHA-256 of the original.
+The original is not deleted.
+
 ## End-to-end encrypted channels
 
 Design: [docs/e2e-encryption.md](../docs/e2e-encryption.md); what is stored:
@@ -348,7 +376,50 @@ checking a connector token (hashed lookup in SQL) or an access token
 list is ignored) and dispatch one delivery event per woken connector, writing
 the status chain to `message_state_log`. Governance stops (hop limit, archived
 or paused channel, budget, bot not in channel, human-only bot, a sender that may not wake bots, a bot that does not listen to whoever started the conversation, no connector) are logged as Failed with
-the reason, never dropped silently.
+the reason, never dropped silently. The rules and their order are in
+`private.wake_block`, for a new message and for `hub_reassign_task`, which refuses with the
+reason instead: a new rule goes there, its code in `public.reason_code`,
+what a log row says besides in `messages_dispatch`, and its text in `hub_reassign_task`.
+
+## Main points of long messages
+
+「看重點」 sends one message to [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/)
+when someone presses it, and shows the answer. Off until the `api` function has a
+key; without one the page shows nothing of it. Set in Dashboard → Edge Functions →
+Secrets:
+
+| Name | |
+|---|---|
+| `WORKERS_AI_ACCOUNT_ID` | the Cloudflare account's id |
+| `WORKERS_AI_TOKEN` | an API token with Workers AI Read and Edit and nothing else |
+| `WORKERS_AI_MODEL` | optional: another model, such as `@cf/zai-org/glm-4.7-flash` |
+
+Deleting `WORKERS_AI_TOKEN` turns it off again. (`WORKERS_AI_URL` is for the tests.)
+
+- **Long** is 300 Chinese characters or 1,500 other ones (about 300 English words), without
+  spaces: a little over a minute of reading. Below that, reading it takes hardly longer
+  than pressing and waiting. In `private.is_long_text` and `isLong` in `web/app.js`: change both.
+- **Models** ([prices](https://developers.cloudflare.com/workers-ai/platform/pricing/), 2026-12-25):
+
+  | Model | Neurons per million tokens, in / out | A usual press | The longest message |
+  |---|---|---|---|
+  | `@cf/google/gemma-4-26b-a4b-it` (default) | 9,091 / 27,273 | 14 | about 300 |
+  | `@cf/zai-org/glm-4.7-flash` | 5,500 / 36,400 | 10, more if it thinks first | about 180 |
+
+  A usual press is estimated at 1,200 tokens in (a message of 1,000 Chinese characters and
+  the instructions) and 100 out; the longest is 32,000 characters at one token each. Gemma is
+  the default because Cloudflare documents how to turn its thinking off. Both are on the free plan. `@cf/qwen/qwen3-30b-a3b-fp8` is
+  still in the price list but was [retired on 2026-11-20](https://developers.cloudflare.com/changelog/post/2026-11-05-planned-model-deprecations/).
+  `node scripts/compare-summary-models.mjs` compares models on ten messages (Node 22.18 or
+  newer, with the first two settings above in the environment; about 250 neurons for both).
+- **Limits** (`PERSON_LIMIT`, `WORKSPACE_LIMIT` in `functions/api/summary.ts`): 20 a day for
+  each person and 100 for each workspace, from 00:00 UTC, when Cloudflare starts again too.
+  Only what is sent to the service counts, also when it fails; a kept one is free. The free
+  10,000 neurons a day are for the whole hub: about 700 usual presses, or 7 workspaces that
+  use all of theirs. After that Cloudflare refuses (error 3036) and the page says when it
+  works again. On Cloudflare's paid plan it goes on instead and costs $0.011 per 1,000.
+- **Data:** Cloudflare [does not train on it and does not keep it](https://developers.cloudflare.com/workers-ai/platform/data-usage/).
+  It gets the text of the message, and not who asked or where it was.
 
 ## Plans and invite codes
 
@@ -498,11 +569,13 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/pair_lockout.sql                # rolled back; wrong pairing codes are counted and then refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_deletion.sql            # rolled back; what goes with an account and what stays
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/files_r2.sql                    # rolled back; keys, rights, what a message may name
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_limits.sql              # rolled back
 bash supabase/tests/channel_budget_race.sh          # two bot messages for the last place in a budget; set PSQL to change the connection
@@ -534,11 +607,16 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/w
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_rename.sql            # rolled back; only the owner, only through the hub, always logged
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_default_name.sql      # rolled back; what a new workspace is called, in which language
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/wake_block.sql                  # rolled back; every combination of the rules that keep a message from a bot, for a new message and a reassigned task
+python3 supabase/tests/wake_block_race.py          # a bot or the budget changes while a message is on its way; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/echo_language.sql               # rolled back; the language of the built-in bot's answers
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_summaries.sql           # rolled back; who gets a main point, limits, encryption, edits
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
 tests/e2e/.venv/bin/python tests/e2e/database.py    # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection. tests/e2e/run.sh makes .venv
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
+bash supabase/tests/account_deletion_race.sh        # deleting an account while it joins, connects or is renamed; set PSQL to change the connection
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
 python3 supabase/db_functions.py check              # function files match the database; set PSQL to change the connection
 python3 supabase/tests/db_functions.py              # the tool for those files; set PSQL to change the connection
@@ -565,16 +643,29 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_account_deletion.py    # scripts/delete-account.py with Auth and Storage, what the person can do meanwhile, cancelling; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_files_r2.py            # encrypted files in R2, with MinIO in its place; needs Docker and Node, PSQL through the database container
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_plan_limits.py         # limits and invite codes over HTTP; switches both on while it runs, so run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
+python3 supabase/tests/http_message_summaries.py       # main points against a stand-in for Workers AI; needs the same `setup` first
+deno test --allow-net supabase/functions/api/summary_test.ts   # what Workers AI is sent and which answers are accepted; no stack needed
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 deno test --no-lock --allow-env supabase/functions/mcp/get_attachment_test.ts   # what get_attachment returns for an image, a text file and a PDF; no stack needed
+deno test --no-lock --allow-env supabase/functions/mcp/skills_test.ts   # skills as tools and as MCP extension, unknown ones, digests; no stack needed
+node scripts/mcp-skills.mjs --check                    # skills_data.ts is made from the skills as they are now
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_mcp_skills.py          # the same through the served function, and a revoked bot
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
+deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
 ```
 
 `tests/routine_wake.sql` is rolled back too, and nothing it does is sent, so it

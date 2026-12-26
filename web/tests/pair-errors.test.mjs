@@ -120,7 +120,7 @@ for (const lang of ["zh-Hant", "en"]) {
   // ---- reject that fails for another reason ----
   for (const [name, reply, why] of [
     ["offline", "offline", { "zh-Hant": "連不到伺服器，檢查網路後再試一次", en: "Can't reach the server. Check your connection and try again" }],
-    ["500", [500, { error: "internal", message: "boom" }], { "zh-Hant": "boom", en: "boom" }],
+    ["500", [500, { error: "internal", message: "boom" }], { "zh-Hant": "發生錯誤，請再試一次", en: "Something went wrong. Try again" }],
   ]) {
     await fresh();
     await press("cancel", reply);

@@ -101,6 +101,8 @@ hubError = "this name is taken in the workspace"; $("me-input").value = "Boss"; 
 check("a name that is taken: says so and keeps what was typed", $("me-sheet").open && $("me-msg").textContent.includes("已經有人或 bot 用這個名字") && $("me-input").value === "Boss" && !$("me-save").disabled, $("me-msg").textContent);
 hubError = "this name is kept for Botdle itself"; await submit($("me-form"));
 check("so for one that is kept", $("me-msg").textContent.includes("保留給 Botdle"), $("me-msg").textContent);
+hubError = "account_deleting: this account is being deleted"; await submit($("me-form"));
+check("an account that is being deleted: says so", $("me-msg").textContent.includes("這個帳號正在刪除"), $("me-msg").textContent);
 hubError = null; $("me-input").value = " Weiting "; await submit($("me-form"));
 check("saved for this workspace, and shown in the menu", !$("me-sheet").open && $("me-name").textContent === "Weiting" && hubCalls.at(-1)[0] === "/owner/me/name" && hubCalls.at(-1)[1].workspace_id === WS, JSON.stringify(hubCalls.at(-1)));
 $("me").click();

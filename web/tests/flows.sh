@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The flow tests of the web page (flows.mjs), and those of its move to another address (move.mjs), in real browsers,
-# against a Supabase stack of their own:
+# The flow tests of the web page (flows.mjs), those of its move to another address (move.mjs), and then once in each engine
+# those of files that are kept encrypted in R2 (files-r2.mjs; not with BREAK or ONLY), in real browsers, against a
+# Supabase stack of their own:
 #
 #   web/tests/flows.sh                chromium and webkit
 #   web/tests/flows.sh webkit         one of them
@@ -126,6 +127,7 @@ if [ "${KEEP:-}" = 1 ]; then
   for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL; do echo "  export $name='${!name}'"; done
   echo "  node web/tests/flows.mjs chromium"
   echo "  node web/tests/move.mjs chromium"
+  echo "  node web/tests/files-r2.mjs chromium"
 fi
 
 status=0
@@ -145,5 +147,8 @@ for engine in "$@"; do
     node web/tests/move.mjs "$engine" || { result=failed; status=1; }
     echo "== $engine, run $run, the move: $result in ${SECONDS}s"
   done
+  [ -z "${BREAK:-}${ONLY:-}" ] || continue
+  echo "== $engine, files in R2"
+  PROJECT=$project node web/tests/files-r2.mjs "$engine" || status=1
 done
 exit "$status"

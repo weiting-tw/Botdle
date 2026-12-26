@@ -92,8 +92,9 @@ check("pdf-view.html: only PDF.js's own folder is left before anything is loaded
 
 // --- the CSP of the pages where someone is signed in
 const sameEverywhere = { "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "manifest-src": "'self'", "object-src": "'none'", "base-uri": "'none'", "form-action": "'none'" };
+const stored = `${hub}/storage/v1/ ${hub}/functions/v1/api/files/`;
 for (const [page, own] of Object.entries({
-  "index.html": { "img-src": `'self' data: blob: ${hub}/storage/v1/`, "media-src": `blob: ${hub}/storage/v1/`, "connect-src": `'self' ${hub} ${hub.replace("https:", "wss:")} ${connector} ${release}`, "frame-src": "'self'" },
+  "index.html": { "img-src": `'self' data: blob: ${stored}`, "media-src": `blob: ${stored}`, "connect-src": `'self' ${hub} ${hub.replace("https:", "wss:")} ${connector} ${release}`, "frame-src": "'self'" },
   "oauth/consent/index.html": { "img-src": "'self' data:", "connect-src": hub },
 })) {
   const html = read(page), csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html);

@@ -15,6 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+os.environ["LC_ALL"] = "zh_TW.UTF-8"    # the checks below read the Chinese texts
+
 os.environ["BOTDLE_STATE_DIR"] = tempfile.mkdtemp()
 BOT = Path(__file__).resolve().parent.parent / "botdle.py"
 spec = importlib.util.spec_from_file_location("botdle", BOT)

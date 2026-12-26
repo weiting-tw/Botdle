@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
+import zhHant from "../locales/zh-Hant.js";
+import en from "../locales/en.js";
 
 const engine = process.argv[2] ?? "chromium";
 const built = mkdtempSync(join(tmpdir(), "botdle-web-"));
@@ -748,6 +750,9 @@ for (const [name, options, to, words, frame, end] of [
   ["opened with the button in the mail", { signedIn: false, ...PHONE }, `${home}#token_hash=abc123`, "正在打開登入…", false, "login"],
   ["the server can't be reached", { signedIn: false, ...PHONE, answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/ }, LINK, "正在登入…", true, "login"],
   ["signed out", { signedIn: false }, home, "載入中…", false, "login"],
+  ["signed out, English", { signedIn: false, ...PHONE, locale: "en-US" }, home, "Loading…", false, "login"],
+  ["signed out, French", { signedIn: false, locale: "fr-FR" }, home, "Loading…", false, "login"],
+  ["the button in the mail, English", { signedIn: false, ...PHONE, locale: "en-US" }, `${home}#token_hash=abc123`, "Opening the sign-in…", false, "login"],
   ["signed in", {}, home, "載入中…", true, "app"],
 ]) await part(`loading, ${name}`, options, async (b) => {
   const { page, $, call } = b, EARLY = [["GET", "/auth/v1/user"], ["GET", "/rest/v1/workspace_members", "workspaces"], ["POST", "/functions/v1/api/owner/bootstrap"], ["GET", "/rest/v1/channel_members", "permission=eq.admin"]];
@@ -761,7 +766,9 @@ for (const [name, options, to, words, frame, end] of [
   };
   await page.addInitScript(() => { // what is on the page before each picture the browser draws
     const seen = globalThis.__seen = [], shown = (id) => { const n = document.getElementById(id); return !!n?.checkVisibility({ visibilityProperty: true }) && n.innerText.trim() !== ""; };
-    const look = () => { const now = document.body ? ["loading", "login", "app"].filter(shown).join("+") || "nothing" : "nothing"; if (seen.at(-1) !== now) seen.push(now); requestAnimationFrame(look); };
+    const look = () => { const now = document.body ? ["loading", "login", "app"].filter(shown).join("+") || "nothing" : "nothing"; if (seen.at(-1) !== now) seen.push(now);
+      if (now !== "app") for (const text of [document.title, document.documentElement.lang, (document.body?.innerText ?? "").replaceAll("繁體中文", "" /* in the list of languages */)]) if (/[\u3400-\u9fff]|^zh/.test(text)) globalThis.__chinese = text; // the conversation of this test is in Chinese
+      requestAnimationFrame(look); };
     requestAnimationFrame(look);
   });
   try {
@@ -782,6 +789,7 @@ for (const [name, options, to, words, frame, end] of [
   if (end === "app") await $("#messages .msg").first().waitFor(); else await $("#login").waitFor();
   const seen = await page.evaluate(() => globalThis.__seen);
   say(`then the ${end === "app" ? "main" : "sign-in"} page, with nothing empty and no other page on the way`, seen.filter((x) => x !== "nothing" || seen.indexOf(x) > 0).join() === `loading,${end}`, seen);
+  if (options.locale) say("no Chinese in any frame on the way", !await page.evaluate(() => globalThis.__chinese), await page.evaluate(() => globalThis.__chinese));
   if (name === "an expired link") say("which says so as well", (await $("#login-msg").innerText()).startsWith(words));
   if (name.startsWith("the server")) say("which says why, and the link can be tried again", await until(async () => (await $("#login-msg").innerText()).includes("連不到伺服器")) && page.url() === to, await $("#login-msg").innerText());
   // What early.js asked is not asked a second time.
@@ -886,6 +894,9 @@ async function fits({ page }, where, within, ...must) {
   check(`touch: ${where}, each of ${all.length} is 44 by 44 or more`, all.length && !small.length && !none.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...none.map((s) => `\n  not there: ${s}`)].join(""));
 }
 const LONG = Array.from({ length: 9 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下，所以會先摺起來。`).join("\n\n");
+const LONGER = Array.from({ length: 14 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下。`).join("\n\n");
+const SHORT = "行程排好了，**星期五**前要決定訂哪一家。";
+const POINTS = { "/owner/summary": () => ({ enabled: true }), "/owner/messages/m14/summary": () => ({ summary: SHORT }), "/owner/messages/m15/summary": () => ({ summary: SHORT }), "/owner/messages/m16/summary": () => [502, { message: "summary_refused: no" }] };
 // A channel with all there is to press in it: people, bots in every state, quotes, emoji, files, a folded text.
 function busy(p) {
   const { agents, connectors, channel_members, messages, message_reactions, approvals, workspace_members, message_state_log, audit_log, channels } = Object.assign(p.tables, { message_state_log: [], audit_log: [] });
@@ -909,6 +920,8 @@ function busy(p) {
   say("m11", 45, "Ada 加入了", { sender_kind: "system", sender_agent_id: null, meta: { event: "bot_joined", agent_id: "a4", handle: "ada", display_name: "Ada" } });
   say("m12", 40, "要訂票", { type: "approval_request" });
   say("m13", 30, "@coder @ada 幫我看", mine);
+  // Long enough for a button that shows the main point: after a name, after one's own, and one that then fails.
+  say("m14", 28, LONGER); say("m15", 26, LONGER, mine); say("m16", 24, LONGER); say("m17", 22, LONGER);
   approvals.push({ id: "ap1", request_message_id: "m12", action_summary: "訂票", payload: { cost: 1200 }, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
   for (const [message_id, emoji, by] of [["m4", "👌", "a1"], ["m4", "🎉", "a2"], ["m4", "👀", "a3"], ["m5", "👍", "a1"], ["m7", "👀", "a2"], ["m7", "👌", "a1"], ["m8", "👍", null]]) message_reactions.push({ message_id, channel_id: CH, emoji, agent_id: by, user_id: by ? null : U, created_at: iso() });
   const step = (message_id, connector_id, state, more) => message_state_log.push({ id: message_state_log.length + 1, message_id, channel_id: CH, connector_id, state, reason_code: null, detail: {}, at: iso(50), ...more });
@@ -918,11 +931,37 @@ function busy(p) {
   step("m13", "k2", "dispatched"); step("m10", "k1", "replied");
   for (let i = 0; i < 51; i++) audit_log.push({ id: i + 1, workspace_id: WS, at: iso(i * 60), actor_kind: "user", actor_user_id: U, action: "channel.paused", target_type: "channel", target_id: CH, detail: {} });
   Object.assign(p.rpc, { audit_people: [{ user_id: U, role: "owner", name: "小安" }], channel_roster: ["a1", "a2"].map((agent_id) => ({ agent_id, connection: { replies: "at_once" }, owner: { user_id: U }, last_seen_at: iso(3), human_only: false, open_task_count: 0, open_tasks: [] })) });
-  p.hub = { "/owner/connect": (b) => ({ agent: { handle: b.handle, display_name: b.display_name }, connect_code: "bdc_sample", expires_at: iso(-1800) }),
+  p.hub = { ...POINTS, "/owner/connect": (b) => ({ agent: { handle: b.handle, display_name: b.display_name }, connect_code: "bdc_sample", expires_at: iso(-1800) }),
     "/owner/pair/lookup": () => ({ requested_name: "Helper", requested_mode: "polling", capabilities: [], connector_version: "botdle-py/0.12.0", expires_at: iso(-600) }) };
 }
 const onPhone = async (b) => { busy(b.p); await enter(b); await b.$("#mention-chips button").first().waitFor(); };
-const CHAT = { ...PHONE, fine: /^error: Failed to load resource: .* status of 500/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
+const CHAT = { ...PHONE, fine: /^error: (Failed to load resource: .* status of 50[02]|no words for this error: +down$)/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
+
+// ---- the main point of a long message ----
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`main point, ${size}`, { ...options, fine: CHAT.fine }, async (b) => {
+  const { page, $, p, call } = b, list = $("#messages"), point = (id) => $(`[data-id="${id}"] .point`);
+  busy(p);
+  p.tables.messages = p.tables.messages.filter((m) => ["m1", "m14", "m15", "m16", "m17"].includes(m.id));
+  await enter(b); await point("m17").waitFor();
+  const top = (s) => $(s).evaluate((n) => Math.round(n.getBoundingClientRect().top));
+  check(`main point, ${size}: the buttons come above their text, and the newest message is still in sight`, await list.evaluate((n) => n.scrollHeight - n.scrollTop - n.clientHeight < 4 && [...n.querySelectorAll(".point")].every((x) => x.getBoundingClientRect().bottom <= x.nextElementSibling.getBoundingClientRect().top)));
+  const faces = await list.evaluate((n) => [...n.querySelectorAll(".pointed:not(.me)")].map((li) => { const [f, x] = [".avatar", ".text"].map((s) => li.querySelector(s).getBoundingClientRect()); return Math.abs(f.top - x.top); }));
+  check(`main point, ${size}: the face stays beside the text`, faces.length === 3 && faces.every((d) => d <= 4), faces);
+  await point("m14").evaluate((n) => n.scrollIntoView({ block: "center" })); await page.waitForTimeout(100);
+  const was = await top('[data-id="m14"]');
+  await point("m14").locator("button").focus(); await page.keyboard.press("Enter"); await $(".point.done").waitFor(); await page.waitForTimeout(100);
+  check(`main point, ${size}: it shows as plain text, the row stays in place and the keyboard is at it`, await $(".point.done p").textContent() === SHORT && Math.abs(await top('[data-id="m14"]') - was) <= 1 && await page.evaluate(() => document.activeElement.matches(".point.done")), [was, await top('[data-id="m14"]')]);
+  check(`main point, ${size}: only that message was asked for`, p.calls.filter((r) => /\/messages\/.*\/summary$/.test(r.url()) && r.method() === "POST").length === 1 && call("POST", "/functions/v1/api/owner/summary").length === 1);
+  // The answer comes while the text below is being read: that stays where it is.
+  let give; const late = new Promise((ok) => { give = ok; });
+  await b.context.route("**/messages/m15/summary", async (route) => { await late; await route.fallback(); });
+  await point("m15").locator("button").click(); await $(".point.busy").waitFor();
+  await list.evaluate((n) => { n.scrollTop += n.querySelector('[data-id="m15"] .text').getBoundingClientRect().top - n.getBoundingClientRect().top + 60; }); await page.waitForTimeout(100);
+  const read = await top('[data-id="m15"] .text');
+  give(); await $('[data-id="m15"] .point.done').waitFor(); await page.waitForTimeout(100);
+  check(`main point, ${size}: what is being read below it stays in place`, Math.abs(await top('[data-id="m15"] .text') - read) <= 1, [read, await top('[data-id="m15"] .text')]);
+  await shot(b, `point-${size}`);
+});
 
 // Three at a time: they have nothing to do with each other.
 await Promise.all([part("touch, the conversation", CHAT, async (b) => {
@@ -931,7 +970,8 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
+  await $("#toast").evaluate((n) => { n.hidden = true; }); // it goes by itself, and lies over what is measured here
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
   // What holds a bot up is one line, until a tap or the keyboard opens it.
   const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
@@ -951,8 +991,11 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   if (chromium) check("touch: a screen reader hears that it is expanded", await told() === true, await told());
   await first.locator("summary").focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
   await page.keyboard.press("Space"); check("touch: the keyboard closes and opens it", shut && await inner.isVisible());
+  const near = await overlaps(page, "#messages", ".point button");
+  check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
+  await $('[data-id="m16"] .point button').click(); await $(".point.failed").waitFor();
   await open($(".chain details")); await open($(".card details"));
-  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]");
+  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]", ".point.failed button");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
   await fits(b, "the way down", "#composer-top", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
@@ -1033,6 +1076,14 @@ part("touch, bots and channels", PHONE, async (b) => {
   await page.evaluate(() => { document.getElementById("connect-cancel").hidden = false; });
   await fits(b, "adding a bot, what to tell it", "#add-sheet", "[role=tab]", "#connect-prompt", "#connect-other", "#connect-cancel");
   await $("#way-cmd-tab").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-cmd", "#connect-copy");
+  await page.keyboard.press("Escape");
+  p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor(); await $("#body").fill("@scout");
+  await fits(b, "a paused channel", "#paused-note", "#paused-resume");
+  check("phone: over the message box of a paused channel: that it is, and who won't get this", (await $("#paused-note").innerText()).includes("已暫停") && (await $("#all-note").innerText()).includes("@scout"), await $("#all-note").innerText());
+  await menu(); check("phone: the list says that it is paused", (await $("#channels .active").innerText()).includes("已暫停"));
+  await fits(b, "the list with a paused channel", "#channels", "button");
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-long", name: "a-channel-with-quite-a-long-name-that-has-to-be-cut" }); await page.reload(); await $("#paused-resume").waitFor(); await menu();
+  check("phone: next to a long name that word is whole", await $("#channels .pill.paused").evaluateAll((all) => all.length === 2 && all.every((n) => n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().right <= n.closest("li").querySelector(".channel-more").getBoundingClientRect().left)));
 }),
 part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" }, async (b) => { // an iPhone has no install button of its own
   const { page, $, p } = b, free = { ...PLAN, plan: "free", source: "default", plans: [{ ...PLAN.plans[0], bots: 1 }, PLAN.plans[1]], choice: { plan: "free", units: 1, from: null, made: true, bots: p.tables.agents.map((a, i) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: !i })) } };
@@ -1171,10 +1222,85 @@ part("touch, first step of a member", { ...PHONE, guide: null }, async (b) => {
   check("phone: that a member closed it goes with the account, under a name of its own", await $("#guide").isHidden() && await until(() => call("PUT", "/auth/v1/user").at(-1)?.postDataJSON().data?.guide_member === "off"));
 })]);
 
+// ---- the language of the device ----
+// A page opened for the first time is in the right language as it is first drawn, all of it, and never shows another.
+const DEVICES = [["zh-TW", "zh-Hant"], ["zh-HK", "zh-Hant"], ["zh-CN", "zh-Hant"], ["en-US", "en"], ["ja-JP", "en"], ["ja-JP,zh-TW", "zh-Hant"], ["ja-JP,en-US,zh-TW", "en"]];
+const TEXTS = { "zh-Hant": zhHant.text, en: en.text }, CJK = /[\u3000-\u9fff\uff00-\uffef]/;
+const plain = (v) => (typeof v === "string" ? [v] : Object.values(v)).map((s) => s.replace(/\*\*|`/g, "").trim());
+const only = (a, b) => { const others = new Set(Object.values(b).flatMap(plain)); return new Set(Object.values(a).flatMap(plain).filter((s) => !others.has(s))); };
+const FOREIGN = { "zh-Hant": only(en.text, zhHant.text), en: only(zhHant.text, en.text) };
+// What of these words belongs to the other language: one of its texts, and Chinese or a run of English words that no table has.
+// The names of the languages are written in their own, and ＋ is a sign.
+const mixed = (code, words) => words.filter((s) => ![zhHant.name, en.name, "＋"].includes(s)).filter((s) => FOREIGN[code].has(s) || (code === "en" ? CJK.test(s) : /[a-z]{2,}(?: [a-z']{2,}){2,}/.test(s)));
+// Every word there is, also in what is not open yet, and what a screen reader or the mouse is told.
+const wordsOf = () => {
+  const found = [document.title], walk = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    if (n.nodeType === 3) { if (!n.parentElement.closest("script, style, code, title, option:not([value=''])")) found.push(n.data); } else for (const a of ["aria-label", "title", "placeholder", "alt"]) found.push(n.getAttribute(a) ?? "");
+  }
+  return [...new Set(found.map((s) => s.trim()).filter(Boolean))];
+};
+// Before each time the page is drawn: its language, and what can be read on it.
+const watchFrames = () => {
+  window.frames0 = [];
+  const look = () => {
+    const root = document.documentElement;
+    if (document.body) {
+      const said = document.body.innerText.trim(), now = JSON.stringify([root.lang, said]);
+      const blank = [...document.querySelectorAll("[data-i18n]")].filter((n) => n.checkVisibility() && !n.textContent.trim()).map((n) => n.dataset.i18n);
+      if (now !== look.last) window.frames0.push({ lang: root.lang, said: said.split("\n").map((s) => s.trim()).filter(Boolean), blank });
+      look.last = now;
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { signedIn: false, locale: device.split(",")[0] }, async (b) => {
+  const { page, $, p, context } = b, tags = device.split(",");
+  if (engine === "chromium") await (await context.newCDPSession(page)).send("Emulation.setUserAgentOverride", { userAgent: await page.evaluate(() => navigator.userAgent), acceptLanguage: device });
+  else await context.addInitScript((tags) => Object.defineProperty(Navigator.prototype, "languages", { get: () => tags }), tags);
+  await context.addInitScript(watchFrames);
+  // The words come late, as on a slow line: whatever is drawn before them is seen.
+  await context.route(/\/locales\//, async (route) => { await until(() => page.evaluate(() => window.frames0?.length).catch(() => 0), 300); await route.continue(); });
+  const look = async (name, opened) => {
+    const { lang, asked, words, frames } = await page.evaluate(`({ lang: document.documentElement.lang, asked: navigator.languages.join(), words: (${wordsOf})(), frames: window.frames0 })`);
+    check(`device ${device}: ${name} is ${code}`, asked === device && lang === code, { asked, lang });
+    check(`device ${device}: ${name} has no other language on it`, words.length > 10 && !mixed(code, words).length, mixed(code, words));
+    if (!opened) return;
+    // Before the first words: nothing yet, or the outline of the main page, a moment before boot.js says what is going on.
+    const wordless = (f) => !f.said.length && !f.blank.length || f.said.join() === "Botdle" && f.blank.join() === "loading";
+    const first = frames.find((f) => (engine !== "firefox" || f.lang) && !wordless(f)); // Firefox draws before the script, with no words and no language
+    check(`device ${device}: ${name} is right as it is first drawn`, first?.lang === code && first.said.length && !first.blank.length, first);
+    check(`device ${device}: ${name} never shows another language`, frames.every((f) => (f.lang === code || engine === "firefox" && !f.lang) && !mixed(code, f.said).length), frames.map((f) => [f.lang, ...mixed(code, f.said)]));
+  };
+  await page.goto(home); await $("#login").waitFor(); await look("the sign-in page", true);
+  await shot(b, `lang-${device}-signin`);
+  await page.goto(`${home}about/`); await $("#stuck code").waitFor(); await look("the about page", true);
+  await shot(b, `lang-${device}-about`);
+  await page.goto(`${home}oauth/consent/`); await $("#msg:not(:empty)").waitFor(); await look("the consent page", true);
+  // Signed in, among people who write no language of ours, so that every word is the page's own.
+  Object.assign(p.tables, { messages: p.tables.messages.map((m) => ({ ...m, body: "1 2 3" })), workspace_members: [{ ...p.tables.workspace_members[0], display_name: "Ann" }] });
+  Object.assign(p.hub, { "/owner/bootstrap": () => ({ workspace: { id: WS, name: "Botdle", owner_id: U } }), "/owner/workspace-invites/list": () => ({ invites: [] }) });
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, JSON.stringify(session)]);
+  await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await look("the main page", true);
+  await shot(b, `lang-${device}-main`);
+  for (const [name, press, there, close] of [["the account", "#me", "#me-sheet", "#me-sheet .sheet-close"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-open", "#ws-sheet", "#ws-sheet .sheet-close"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
+    await $(press).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(close).click();
+  }
+})));
+// What was picked by hand comes before the device, and the about page and the main page keep one choice.
+await part("a picked language", { signedIn: false, locale: "zh-TW" }, async ({ page, $ }) => {
+  const lang = () => page.evaluate(() => document.documentElement.lang);
+  await page.goto(`${home}about/`); await $("[data-lang]").selectOption("en"); await page.goto(home); await $("#login").waitFor();
+  check("a picked language: from the about page to the main page", await lang() === "en" && !mixed("en", await page.evaluate(wordsOf)).length, await lang());
+  await $("#login [data-lang]").selectOption(""); await page.goto(`${home}about/`); await $("#stuck code").waitFor();
+  check("a picked language: back to the device's, from the main page to the about page", await lang() === "zh-Hant" && !mixed("zh-Hant", await page.evaluate(wordsOf)).length, await lang());
+});
+
 // ---- buttons that are only a picture ----
 // Each says what it does to a screen reader and on hover, takes 44 by 44 with a mouse as with a finger, and takes
 // nothing of its neighbour. reaches() sees only what is on top, so the overlap is counted from each box and its ::before.
-const overlaps = (page, within, of) => page.evaluate(([pressed, within, of]) => {
+function overlaps(page, within, of) { return page.evaluate(([pressed, within, of]) => {
   const all = [...document.querySelector(within).querySelectorAll(pressed)].filter((n) => n.checkVisibility({ visibilityProperty: true }));
   const area = (n) => {
     const r = n.getBoundingClientRect(), s = getComputedStyle(n, "::before");
@@ -1186,7 +1312,7 @@ const overlaps = (page, within, of) => page.evaluate(([pressed, within, of]) => 
     const a = area(n), b = area(o), wide = Math.min(a.right, b.right) - Math.max(a.left, b.left), high = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
     return wide > .5 && high > .5 ? [`${name(n)} and ${name(o)}: ${wide.toFixed(1)} x ${high.toFixed(1)}`] : [];
   }));
-}, [PRESSED, within, of]);
+}, [PRESSED, within, of]); }
 const speak = (page, code) => page.evaluate((code) => { const s = document.querySelector("[data-lang]"); s.value = code; s.dispatchEvent(new Event("change")); }, code);
 async function pictureButton({ page }, size, within, selector) {
   const named = () => page.locator(`${within} ${selector}`).evaluateAll((all) => all.filter((n) => n.checkVisibility({ visibilityProperty: true })).map((n) => ({ label: n.getAttribute("aria-label"), title: n.title })));
@@ -1336,12 +1462,13 @@ async function tour({ page, $, p }, sweep) {
   coder.self_status = "busy"; ada.self_status = "model_auth_failed"; Object.assign(planner, { last_heartbeat_at: iso(150), last_poll_at: iso(150) });
   p.tables.channel_briefs = [];
   await enter({ page, $ }); await $("#mention-chips button").first().waitFor();
+  for (const [id, state] of [["m14", "done"], ["m16", "failed"]]) { await $(`[data-id="${id}"] .point button`).click(); await $(`.point.${state}`).waitFor(); }
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
   p.down = false;
   await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
   await unfold("#messages");
-  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
+  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
   await $("#body").fill(""); await drawer();
   if (await $("#more").isHidden()) await $("#more-fold").click();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#look-open", "#audit-open", "#me"], ".face .dot", "button");

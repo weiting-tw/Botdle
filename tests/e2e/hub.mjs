@@ -23,9 +23,11 @@ globalThis.rpc = (role) => (fn, args) => new Promise((done) => {
 })
 
 const client = `export const createClient = () => ({ rpc: rpc('service_role'), storage: { from: () => ({}) }, auth: {} })`
+const signer = 'export class AwsV4Signer {}'      // of _shared/files.ts, for files only
 registerHooks({
-  resolve: (name, context, next) => name.startsWith('npm:@supabase/supabase-js')
-    ? { url: `data:text/javascript,${encodeURIComponent(client)}`, shortCircuit: true } : next(name, context),
+  resolve: (name, context, next) => name.startsWith('npm:')
+    ? { url: `data:text/javascript,${encodeURIComponent(name.startsWith('npm:@supabase/supabase-js') ? client : signer)}`, shortCircuit: true }
+    : next(name, context),
 })
 const env = { SUPABASE_URL: 'http://hub.invalid', SUPABASE_SERVICE_ROLE_KEY: 'x', SUPABASE_ANON_KEY: 'public' }
 let api
