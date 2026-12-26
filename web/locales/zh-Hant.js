@@ -288,6 +288,12 @@ export default {
     "side.signout": "登出",
     "signout.busy": "登出中…",
     "signout.help": "其他裝置會維持登入。",
+    // The pages made from docs/policies/ (scripts/policies.mjs)
+    "policy.label": "政策和支援",
+    "policy.privacy": "隱私權政策",
+    "policy.terms": "服務條款",
+    "policy.use": "使用規範",
+    "policy.support": "支援",
     "signout.failed": "登出失敗：{why}",
     "side.nobots": "還沒有 bot，接一個進來吧。",
     "menu.open": "打開選單",
