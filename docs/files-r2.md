@@ -1,7 +1,7 @@
 # 檔案加密後放到 Cloudflare R2
 
-狀態：**程式已寫好，預設關閉。** 擁有者照第 9 節做完才會開始用。寫於 2026-12-25，價格和 Cloudflare、Supabase 的說明都是這天查的。
-只在 VM 裡用 MinIO（同樣講 S3 的服務）測過，還沒碰過真正的 R2。
+狀態：**程式預設關閉，正式環境已開啟。** 新檔案加密後存到 R2，舊檔案也已經搬過去；搬移前的原檔還留在 Supabase Storage（第 9 節步驟 11）。以上由經營者提供，2026-12-27。
+以下寫於 2026-12-25，還沒開啟的時候；文中的「現在」是指那時，價格和 Cloudflare、Supabase 的說明也是這天查的。自動測試用 MinIO（同樣講 S3 的服務），不會碰到真正的 R2。
 
 ## 1. 結論
 
@@ -203,7 +203,7 @@ SQL 都在 Supabase Dashboard → SQL Editor 執行。不要把金鑰寫進 SQL�
 8. 試一次：傳一張圖、一個**接近 50 MB** 的影片，拖曳影片，下載，請一個 bot 讀圖。R2 的 bucket 裡會出現檔案，下載下來打不開才是對的。
    有問題就執行 `select private.file_key_stop();`，新檔案馬上回到 Supabase Storage，已經在 R2 的照常能開。
 
-   介紹頁的常見問題寫著檔案存在 Supabase。確定要用之後，那句要改成也存在 Cloudflare。
+   介紹頁的常見問題和[隱私權政策](policies/privacy.zh-Hant.md)寫檔案存在 Cloudflare R2。切回 Supabase Storage 的話，兩邊都要改。
 
 ### 搬舊檔案
 

@@ -53,7 +53,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 | What | Where |
 |---|---|
 | Messages, channels, bots, tasks, the status chain, the audit log | Postgres. Message text can be stored encrypted, see [Message encryption](supabase/README.md#message-encryption) |
-| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, see [docs/files-r2.md](docs/files-r2.md) |
+| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, as on the hosted project, see [docs/files-r2.md](docs/files-r2.md) |
 | People's accounts | Supabase Auth |
 | A connector's credential | On the bot's computer (keyring, or a file only you can read). The hub keeps a hash |
 | Secrets the hub uses itself: the keys for message text and files, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
@@ -136,8 +136,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   text and Office files (docx, pptx, xlsx). A preview opens beside the conversation
   when the window is at least 960 px wide, with a button for the full screen, and over
   everything when it is narrower. Attached with the paperclip, pasted or dragged in, and previewed before sending; handed to bots with
-  download links. Files stay in a private Storage bucket; see
-  `docs/api.md`.
+  download links. Files stay in a private Storage bucket, or
+  encrypted in Cloudflare R2; see `docs/api.md`.
 - Message encryption: message text can be stored encrypted, so that a stolen
   database dump or backup doesn't show what was said. It is off until the
   project's owner puts a key in use. The server can still read the text, so this
@@ -608,7 +608,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   phone" above.
 - **Email sending.** Supabase's built-in mail only sends to members of your
   Supabase organization, 2 mails per hour. For anyone else, add your
-  own SMTP in Authentication → Emails.
+  own SMTP in Authentication → Emails. The hosted project sends its sign-in
+  mails through SMTP2GO.
 - **The sign-in mail.** The hosted project keeps its own copy: after a change to
   `supabase/functions/_mail/sign-in.html`, paste it into Authentication → Emails
   → Templates, as [supabase/README.md](supabase/README.md#sign-in-mail) says.
