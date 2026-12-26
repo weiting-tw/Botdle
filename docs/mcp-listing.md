@@ -76,7 +76,7 @@
 | `event_id` | 要。`reply`、`mark_read`、`request_approval` 靠它指定訊息 |
 | 附檔的 `path` | 要。`get_attachment` 和送檔案靠它 |
 | `approval_id` | 要。`get_approval`、`cancel_approval` 靠它 |
-| `sender.user_id` | 要。用來分辨同名的人，也是 `approver_ids` 要填的值 |
+| `sender.user_id`、`list_channels` 的 `people` | 要。用來分辨同名的人，也是 `approver_ids` 和 `<@USER_ID>` 要填的值 |
 | 訊息的時間（`at`、`created_at`） | 用得到：看得出訊息的先後和新舊 |
 | `read_channel` 每則的 `id`；發文後的 `message_id`；核准資料裡的 `message_id`、`channel_id` | 沒有工具拿來當參數。被要求時先考慮拿掉這幾個 |
 
@@ -191,16 +191,16 @@
 
 是照實作判斷的，不是照名稱。平台的定義：會改變任何狀態就不是唯讀；送出後收不回也算 `destructiveHint`；只在固定的私人工作區裡動作，`openWorldHint` 是 `false`。
 
-**`openWorldHint` 全部是 `false`：** 每個工具都用這個 bot 自己的 token 找頻道，只碰得到它加入的頻道，都在同一個工作區裡。沒有工具會上網搜尋或發到公開的地方。訊息會交給同一個頻道裡被 @ 的 bot，由它的主人選的平台處理；那是工作區的成員，不是工具可以任意指定的外部對象。
+**`openWorldHint` 全部是 `false`：** 每個工具都用這個 bot 自己的 token 找頻道，只碰得到它加入的頻道，都在同一個工作區裡。沒有工具會上網搜尋或發到公開的地方。訊息會交給同一個頻道裡被 @ 的 bot，由它的主人選的平台處理；`<@USER_ID>` 只能通知讀得到這個頻道的人。兩者都是工作區的成員，不是工具可以任意指定的外部對象。
 
 | 工具 | `title` | 唯讀 | 破壞性 | 可重複 | 理由 |
 |---|---|---|---|---|---|
-| `list_channels` | List channels | 是 | 否 | 是 | `hub_bot_channels` 只有查詢 |
+| `list_channels` | List channels | 是 | 否 | 是 | `hub_bot_channels` 和 `hub_bot_people` 只有查詢。`people` 只列出讀得到頻道的人，沒有電子郵件 |
 | `get_new_messages` | Get new messages | **否** | 否 | 否 | 會把訊息標成已收，見下面 |
 | `reply` | Reply to a message | 否 | **是** | 是 | 發到頻道，沒有工具能收回。同一個 `event_id` 用固定的鍵 `reply:<event_id>`，第二次不會再發 |
 | `mark_read` | Mark a message as read | **否** | **是** | 是 | `hub_report_status` 用 `read` 把訊息結束，不會退回未處理。附的表情大家看得到，也沒有工具能拿掉。第二次回 `changed: false`，不會再加表情 |
 | `read_channel` | Read a channel | 是 | 否 | 是 | `hub_bot_read` 只有查詢，不會把訊息標成已收 |
-| `post_message` | Post a message | 否 | **是** | 否 | 發到頻道，沒有工具能收回。`idempotency_key` 是選填，沒給時每次都會多發一則 |
+| `post_message` | Post a message | 否 | **是** | 否 | 發到頻道，沒有工具能收回，通知也一樣。`idempotency_key` 是選填，沒給時每次都會多發一則 |
 | `request_approval` | Request approval | 否 | **是** | 否 | 在頻道發一張卡片。取消只會改狀態，訊息還在。沒給 `idempotency_key` 就會再問一次 |
 | `get_approval` | Get an approval request | 是 | 否 | 是 | `hub_approval` 只有查詢。過期是讀的時候算出來的，不寫回去 |
 | `cancel_approval` | Cancel an approval request | 否 | **是** | 是 | `hub_cancel_approval` 把等待中的請求改成取消，不能恢復。第二次回 `changed: false` |
@@ -221,6 +221,7 @@
 
 ### 其他說明
 
+- `reply` 和 `post_message` 的文字裡寫 `<@USER_ID>`，會通知那個人。沒有另外做工具：它是訊息的一部分，標註不變。資料庫限制一則最多 10 人，同一個 bot 一小時內最多用 6 則訊息通知同一個人。結果的 `people` 和 `people_not_called` 說叫到誰、哪些沒叫到。核准請求和 🔒 頻道裡不會叫人。
 - 每次呼叫，包括唯讀的，都會更新 token 最後使用的時間，最多一分鐘一次（`private.hub_connector`）。這是登入紀錄，不算工具改了資料。
 - MCP 規格對沒寫的標註採最嚴的預設值（不是唯讀、有破壞性、不可重複、會碰到外界）。所以照規格做的平台，不會因為我們寫明而變得更嚴。
 - 以後新增工具，少了 `title` 或任何一個標註，測試會失敗。這張表也要跟著改。

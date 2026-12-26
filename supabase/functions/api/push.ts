@@ -1,5 +1,5 @@
-// Web Push: what a device gets when someone answered its person, or a request waits
-// for them (docs/push-notifications.md). Who gets what, and when, is decided in SQL
+// Web Push: what a device gets when someone answered or called its person, or a request
+// waits for them (docs/push-notifications.md). Who gets what, and when, is decided in SQL
 // (hub_push_*); here the words are put together, encrypted for the one device
 // (RFC 8291), signed (VAPID, RFC 8292) and handed to the browser maker's push service.
 //
@@ -82,7 +82,7 @@ export function pushUrl(raw: unknown): URL | null {
 // What it says
 // ---------------------------------------------------------------------------
 export type Item = {
-  kind: "reply" | "approval" | "test";
+  kind: "reply" | "mention" | "mixed" | "approval" | "test"; // mixed: replies and mentions of one sender, together
   site: string;
   lang: Lang;
   plain?: boolean; // the person wants no names in it
@@ -98,11 +98,17 @@ const WORKS = { "zh-Hant": "通知可以用了。", en: "Notifications work." };
 
 function words({ kind, lang, plain, who, channel, count = 1 }: Item): string {
   if (kind === "test") return WORKS[lang];
-  if (plain || !channel || (kind === "reply" && !who)) return NEW[lang];
+  if (plain || !channel || (kind !== "approval" && !who)) return NEW[lang];
   if (kind === "approval") {
     return lang === "en" ? `An approval request in #${channel} is waiting for you` : `#${channel} 有一則核准請求等你決定`;
   }
   const many = count > 1;
+  if (kind === "mixed") return lang === "en" ? `${who} has ${count} messages for you in #${channel}` : `${who} 在 #${channel} 有 ${count} 則訊息找你`;
+  if (kind === "mention") {
+    return lang === "en"
+      ? `${who} mentioned you ${many ? `${count} times ` : ""}in #${channel}`
+      : `${who} 在 #${channel} 提到你${many ? ` ${count} 次` : ""}`;
+  }
   return lang === "en"
     ? `${who} replied to you ${many ? `${count} times ` : ""}in #${channel}`
     : `${who} 在 #${channel} 回覆了你${many ? ` ${count} 則` : ""}`;
@@ -118,7 +124,7 @@ export function payload(item: Item): Bytes {
         web_push: 8030,
         notification: {
           title: "Botdle", body, navigate: kind === "test" ? `${site}/` : `${site}/#c=${channel_id}`, lang,
-          tag: kind === "test" ? "botdle:test" : `botdle:${kind}:${channel_id}`,
+          tag: kind === "test" ? "botdle:test" : `botdle:${kind === "mixed" ? "mention" : kind}:${channel_id}`,
         },
       },
     ));
