@@ -764,8 +764,9 @@ Deno.serve(async (req) => {
     return out === null ? new Response(null, { status: 202, headers: cors }) : json(out);
   } catch (e) {
     if (e instanceof Unauthorized) return unauthorized(e.message);
-    // A first sign-in makes the bot; its owner needs an invite code or a free connection unit for that.
-    if (e instanceof ToolError && /invite_required|plan_limit/.test(e.message)) {
+    // A first sign-in makes the bot; its owner needs an invite code or a free connection unit for that,
+    // and an account that is not being deleted.
+    if (e instanceof ToolError && /invite_required|plan_limit|account_deleting/.test(e.message)) {
       return json({ error: "forbidden", message: e.message }, 403);
     }
     console.error(e);

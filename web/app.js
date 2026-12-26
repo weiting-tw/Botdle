@@ -177,6 +177,7 @@ const ERRORS = [
   [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
   [/^invite_no_email/, "err.invite.email"],
   [/^invite_/, "err.invite.unknown"],
+  [/^account_deleting/, "err.deleting"],
   [/^join_invalid/, "err.join.invalid"],
   [/^join_revoked/, "err.join.revoked"],
   [/^join_expired/, "err.join.expired"],

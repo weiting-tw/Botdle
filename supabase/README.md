@@ -65,6 +65,7 @@ project's migration history.
 | `20261226020000_echo_language` | The built-in @echo answers in the language of the message: Chinese when it has Chinese characters, otherwise English. A new one is called `Echo Bot`; existing ones keep their name. Edits `private.hosted_echo_run` and `private.hosted_echo_add`. Needs no deploy; can go before or after the web page |
 | `20261226100000_paused_channel_bots` | No new bot comes into a paused channel, whichever way it is added: a trigger on `channel_members` refuses it with `channel_paused` (409). Bots already in it stay, and people are added as before. An MCP agent that signs in while #general is paused starts in no channel. `hub_bot_channels` says which channels are paused. Apply it before deploying the `mcp` function, whose `list_channels` passes that on |
 | `20261226110000_message_summaries` | The main point of a long message (「看重點」): `hub_summary_open` and `hub_summary_save` decide who may have one, count them per person and workspace, and keep one per message and language, encrypted as the message is, until its text changes or it is deleted. Turns nothing on: that takes a key for the AI service, see "Main points of long messages". Apply it before deploying the `api` function and publishing the web page |
+| `20261226115000_account_deletion` | The operator can delete an account with `scripts/delete-account.py` ([steps](../docs/account-deletion.md)): `private.account_deletions`, `hub_delete_account_look`, `hub_delete_account`, `hub_delete_account_files`, `hub_delete_account_done`, `hub_delete_account_cancel`, for `service_role` only. While an account is being deleted it gets nothing new: triggers on the tables refuse it workspaces, memberships, names, codes, bots, 🔒 keys and invite codes (`42501 account_deleting`). `hub_delete_account` waits for what began before; `account_busy` means run it again. `hub_delete_account_cancel` opens the account again while it still exists; what was deleted does not come back. While an account is being deleted the audit log lets its foreign key empty who did it and lets the names in `member.renamed` be erased, and nothing else. An OAuth agent's token leaves Vault with its row, and the last step takes the account's lines out of Auth's own log; a line that is also about someone else stays, without this person's address. Of the address of someone who had a trial only a keyed hash stays (key: Vault secret `botdle_trial_email_key`, made when first needed). Runs nothing by itself; refusing works without a deploy, and `mcp` and the page say why in their own words once they are deployed |
 
 ## Functions kept in full
 
@@ -545,6 +546,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connect_joins_existing_bot.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/pair_lockout.sql                # rolled back; wrong pairing codes are counted and then refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_deletion.sql            # rolled back; what goes with an account and what stays
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -590,6 +592,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 
 tests/e2e/.venv/bin/python tests/e2e/database.py    # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection. tests/e2e/run.sh makes .venv
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
+bash supabase/tests/account_deletion_race.sh        # deleting an account while it joins, connects or is renamed; set PSQL to change the connection
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
 python3 supabase/db_functions.py check              # function files match the database; set PSQL to change the connection
 python3 supabase/tests/db_functions.py              # the tool for those files; set PSQL to change the connection
@@ -615,6 +618,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_workspace_default_name.py  # lang through the owner routes, and calls without it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_account_deletion.py    # scripts/delete-account.py with Auth and Storage, what the person can do meanwhile, cancelling; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
