@@ -49,6 +49,7 @@ async function rpc(name, a) {
   if (name === "e2e_enabled") { const data = db.allowed; await db.asking; return { data, error: null }; }
   if (name !== "e2e_set_identity") return { data: [], error: null };
   db.sent.push(a); await db.saving;
+  if (db.full) return { data: null, error: { message: "Failed to fetch" } };
   const now = db.identities.find((i) => !i.retired_at);
   if ((now?.id ?? null) !== a.p_replaces) return { data: null, error: { message: "e2e_identity_changed: other keys" } };
   if (now) now.retired_at = "now";
@@ -232,7 +233,7 @@ const slowly = async (name) => {
   let go; db.saving = new Promise((ok) => { go = ok; });
   const f = $("e2e-body").querySelector("form"); f.querySelector("input").value = c; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
   await until(() => db.sent.length);
-  return { c, go: async () => { db.saving = null; go(); await until(() => kept.keys.size); await wait(200); } };
+  return { c, fail: go, go: async () => { db.saving = null; go(); await until(() => kept.keys.size); await wait(200); } };
 };
 let slow = await slowly("slow"); goBack(); const before = at(); await slow.go();
 check("back while saving: 🔒 can be picked once they are there, and isn't picked by itself", before === ASIS("slow") && at() === "new:true keys:false name:slow locked:false may:true link:false" && !traces(slow.c), `${before} / ${at()}`);
@@ -240,6 +241,10 @@ slow = await slowly("slow"); closeAll(); press("開始設定", $("me-e2e")); awa
 check("... opened from the account window meanwhile: it stays there", $("e2e-sheet").open && !$("new-sheet").open && !!$("e2e-body").querySelector(".e2e-number") && !traces(slow.c), at());
 slow = await slowly("slow"); authCb("SIGNED_OUT", null); await wait(); await slow.go();
 check("... signed out meanwhile: nothing opens", !$("new-sheet").open && !$("e2e-sheet") && !traces(slow.c), traces(slow.c));
+
+slow = await slowly("slow"); goBack(); $("toast").textContent = ""; db.full = true; db.saving = null; slow.fail();
+check("... and not saved after all: it says so where they are, and 🔒 can't be picked", await until(() => $("toast").textContent.includes("沒存成功")) && at() === ASIS("slow") && !traces(slow.c), `${$("toast").textContent} / ${at()}`);
+db.full = false;
 
 // --- from the account window: it stays there
 await someone(); press("開始設定", $("me-e2e"));

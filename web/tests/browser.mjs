@@ -146,7 +146,7 @@ function lockable(p) {
       if (now) now.retired_at = iso();
       T.e2e_identities.push({ id, user_id: U, enc, sig, created_at: iso(), retired_at: null });
       T.e2e_backups.push({ identity_id: id, backup, created_at: iso() });
-      return [200, id];
+      return [200, JSON.stringify(id)];
     },
     e2e_create_channel: ({ p_workspace_id: workspace_id, p_channel_id: channel_id, p_name: name, p_upload: { h, s, wraps } }) => {
       const { epoch, issuer, roster } = JSON.parse(Buffer.from(h, "base64url")), hash = createHash("sha256").update(Buffer.from(h, "base64url")).digest("base64url");

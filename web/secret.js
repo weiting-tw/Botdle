@@ -88,7 +88,10 @@ class Secret {
       e.preventDefault();
       go.disabled = this.busy = true; say(msg, () => "");
       try { await then(box.value); box.value = ""; if (!this.over) after?.(); }
-      catch (err) { const key = RECOVERY[err.code]; if (!this.over) say(msg, () => key ? t(key) : t("save.failed", { why: this.friendly(err) })); }
+      catch (err) {
+        const key = RECOVERY[err.code], why = () => key ? t(key) : t("save.failed", { why: this.friendly(err) });
+        if (!this.over) { if (msg.isConnected) say(msg, why); else this.toast(why()); } // gone back meanwhile: said over the page they are on
+      }
       go.disabled = this.busy = false;
     } }, el("label", { class: "field" }, label, box), other?.note ?? this.never(), msg, go);
   }
