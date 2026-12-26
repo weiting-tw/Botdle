@@ -244,7 +244,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 .pill.paused { flex: none; background: var(--warn-soft); color: var(--warn); font-size: 12px; white-space: nowrap; }
 
-/* The language picker: quiet, at the end of the sign-in card and on the about page. */
+/* The language picker: quiet, in the corner of the sign-in page and on the about page. */
 .lang { display: flex; align-items: center; justify-self: start; max-width: 100%; color: var(--muted); }
 .lang .i { width: 18px; height: 18px; }
 .lang select { width: auto; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 8px; border-color: transparent; background: none; color: inherit; text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
@@ -315,6 +315,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 /* ---- sign in ---- */
 #login { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--ink); }
+/* In a row of its own above the picture, so that nothing said there gets under it (home.js leaves the top 12px free); in a wide window in the room the card leaves at its top. */
+#login .lang { position: relative; z-index: 1; flex: none; align-self: flex-end; gap: 6px; min-height: 44px; margin: 2px 14px -12px 0; padding: 0 10px; border-radius: 12px; color: var(--on-ink-2); font-size: 14px; white-space: nowrap; }
+#login .lang .i-globe { width: 17px; height: 17px; } #login .lang .i-fold { width: 16px; height: 16px; }
+#login .lang select { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; background: var(--paper); color: var(--text); } /* its colours are those of the open list */
+#login .lang:has(:focus-visible) { outline: 2px solid; outline-offset: -2px; } @media (hover: hover) { #login .lang:hover { text-decoration: underline; text-underline-offset: 3px; } }
+@media (min-width: 761px) {
+  #login { position: relative; }
+  #login .lang { position: absolute; top: calc(6px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); margin: 0; color: var(--muted); }
+}
 #login-art { --s1: 86px; --s2: 68px; --s3: 56px; position: relative; flex: 1; min-height: 210px; max-height: 420px; display: flex; align-items: flex-end; justify-content: center; gap: 24px; padding: 48px 0 34px; overflow: hidden; }
 #login-art .bot { --s: var(--s2); position: relative; isolation: isolate; flex: none; }
 #login-art .bot:nth-child(1), #login-art .bot:nth-child(5) { --s: var(--s3); }
@@ -341,10 +350,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-code, #login-link, #login-password { display: grid; gap: 14px; margin-top: 8px; }
 #login-digits { font-size: 24px; font-weight: 600; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
 .ios-app #login-code .other, body:not(.ios-app) #login-code .ios { display: none; }
-/* One column, as wide as the form: what is written under it is centred on it, and the languages are a field like the email. */
+/* One column, as wide as the form: what is written under it is centred on it. */
 #login-card :is(.help, #login-msg, #login-code-msg, #password-msg, #login-link p) { text-align: center; text-wrap: balance; }
-#login-card .lang { position: relative; justify-self: stretch; } #login-card .lang .i { position: absolute; left: 14px; pointer-events: none; } #login-card .lang .i-fold { left: auto; right: 14px; }
-#login-card .lang select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 48px; padding: 10px 42px; border-color: var(--edge); background: var(--paper); color: var(--text); } #login-card .lang select:focus { border-color: var(--accent); }
 #login-about { justify-self: center; padding: 10px 0; color: var(--accent-text); font-weight: 550; text-decoration: none; }
 #login-about:hover { text-decoration: underline; }
 /* The links to the policy pages, once those are online (scripts/policies.mjs): here, in the settings, and at the foot of other pages.

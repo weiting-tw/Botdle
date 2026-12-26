@@ -85,6 +85,7 @@ function draw() {
     }));
     s.value = choice;
   }
+  for (const n of document.querySelectorAll("[data-lang-name]")) n.textContent = LOCALES[lang].name; // the one in use, also when it follows the device
 }
 export function setLang(code) {
   choice = known(code);
