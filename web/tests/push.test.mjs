@@ -196,7 +196,7 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   const D = device(), P = await open(D), s = P.settings();
   check("offered: it has a page of its own in the settings", shows(P.$("push-open")) && P.$("set-heading").textContent === "Notifications" && shows(s));
   check("nothing was asked or registered by itself", !D.asked && !D.registered && !P.hubbed("subscribe").length);
-  check("it starts with what it is good for, then what to know, then the switch", s.firstElementChild.textContent.startsWith("While this page is closed") && s.children[1].id === "push-know" && s.children[2].contains(P.$("push-on")) && !P.$("push-on").checked, s.textContent);
+  check("it starts with what it is good for, then what to know, then the switch", s.firstElementChild.textContent.startsWith("This device tells you when") && s.children[1].id === "push-know" && s.children[2].contains(P.$("push-on")) && !P.$("push-on").checked, s.textContent);
   check("and says beforehand that the browser will ask", hints(P) === "true,false", hints(P));
   check("what to know is about this device, and the others are folded away", P.$("push-know").textContent.includes("quit the whole browser") && !P.$("push-know").textContent.includes("iPhone") && !s.querySelector("details").open && s.querySelector("details").textContent.includes("iPhone"), P.$("push-know").textContent);
   check("no test and no other switch before it is on", !shows(P.$("push-test")) && !shows(P.$("push-hide")));
@@ -386,6 +386,14 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   await P.arrive(P.said("r2", 0, { reply_to_id: "mine" })); check("in the back: the notification says it, the page is quiet", P.sounds === 0, P.sounds);
   await P.arrive(P.said("r3", 0)); check("a message that isn't for them still sounds", P.sounds === 1, P.sounds);
   await P.arrive(P.said("r4", 0, { reply_to_id: "theirs" })); check("so does an answer to somebody else", P.sounds === 1, P.sounds);
+  const calls = (id, ...people) => ({ body: `@${id} 看`, mentioned_people: people.map((p) => ({ at: 0, len: id.length + 1, ...p })) }), byBob = { sender_kind: "human", sender_agent_id: null, sender_user_id: BOB };
+  await P.arrive(P.said("c1", 0, calls("me", { id: ME }))); check("a bot that calls them: the notification says it", P.sounds === 0, P.sounds);
+  await P.arrive(P.said("c2", 0, { ...calls("me", { id: ME }), ...byBob })); check("so with a person who does", P.sounds === 0, P.sounds);
+  await P.arrive(P.said("c3", 0, calls("me", { id: BOB }, { id: ME }))); check("also when they are not the only one", P.sounds === 0, P.sounds);
+  await P.arrive(P.said("c4", 0, calls("me", { id: ME, quiet: true }))); check("called too often by that bot, so that no notification comes: it sounds", P.sounds === 1, P.sounds);
+  await P.arrive(P.said("c5", 0, calls("bob", { id: BOB }))); check("somebody else is called: it sounds", P.sounds === 1, P.sounds);
+  await P.arrive(P.said("c6", 0, { body: "@me 看" })); check("their name written by hand calls nobody: it sounds", P.sounds === 1, P.sounds);
+  await P.arrive(P.said("c7", 0, { reply_to_id: "mine", ...calls("me", { id: ME, quiet: true }) })); check("quiet, but an answer to them: the notification says it", P.sounds === 0, P.sounds);
   await P.arrive(...ask("q1")); check("a request that they may decide: quiet", P.sounds === 0, P.sounds);
   await P.arrive(...ask("q2", { approver_ids: [BOB] })); check("one for somebody else, though they are the owner: it sounds", P.sounds === 1, P.sounds);
   await P.arrive(...ask("q3", { approver_ids: [ME] })); check("one with their name on it: quiet", P.sounds === 0, P.sounds);
@@ -447,6 +455,13 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   for (const [what, d2] of [["on already", await switchedOn()], ["blocked", device({ permission: "denied" })], ["a browser that can't", device({ can: false })]]) {
     P = await open(d2); await P.live(); await P.arrive(P.said("r1", 0, { reply_to_id: "mine" }));
     check(`not offered: ${what}`, note(P).hidden);
+  }
+  {
+    const Q = await open(device({ stored: { ...quiet } })), call = (id, who, x) => Q.arrive(Q.said(id, 0, { body: "@x", mentioned_people: [{ id: who, at: 0, len: 2, ...x }] })); await Q.live();
+    await Q.arrive(Q.said("own", 0, { body: "@me", sender_kind: "human", sender_agent_id: null, sender_user_id: ME, mentioned_people: [{ id: ME, at: 0, len: 3 }] }));
+    check("not offered when they call themselves", note(Q).hidden && Q.sounds === 0, Q.sounds);
+    await call("other", BOB); await call("often", ME, { quiet: true }); check("nor somebody else, or them without a notification", note(Q).hidden);
+    await call("called", ME); check("the first time someone calls them it is offered as well", !note(Q).hidden && /Want to be told/.test(note(Q).textContent), note(Q).textContent);
   }
   P = await open(device({ ua: UA.iphone, can: false })); await P.live(); await P.arrive(P.said("r1", 0, { reply_to_id: "mine" }));
   check("an iPhone that needs the Home Screen first is offered it too: the settings say how", !note(P).hidden);

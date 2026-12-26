@@ -20,13 +20,13 @@ const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
   "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
-  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
-  "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
-  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", '{ S.drafts.set(S.channelId, { body, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
+  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", ";"],
+  "draft-follows": ["drafts", "app.js", 'fillBox(""); S.replyTo = null; S.files = [];', ""],
+  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", '{ S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
   // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
   "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
   // ... and without that reload, what was not cleared.
-  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); $("body").value = "";', "renderFiles();", "location.reload();\n    return true;", "return false;"],
+  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); forgetRemoved(); fillBox("");', "renderFiles(); forgetRemoved();", "location.reload();\n    return true;", "return false;"],
   "tap-does-not-open": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { closeMenu(); Promise.resolve()"],
   "drawer-stays": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { openChannel(c.id)"],
   "file-not-attached": ["phone", "app.js", "? { attachments", "&& 0 ? { attachments"],
@@ -155,7 +155,7 @@ async function fixtures(page) {
   const [general] = await api(token, "GET", `/rest/v1/channels?workspace_id=eq.${ws}&name=eq.general&select=id`);
   const [lab] = await api(token, "POST", "/rest/v1/channels", { workspace_id: ws, name: "lab", created_by: uid });
   return { token, uid, ws, general: general.id, lab: lab.id,
-    messages: () => api(token, "GET", `/rest/v1/messages?workspace_id=eq.${ws}&select=channel_id,body:body_text,attachments`) };
+    messages: () => api(token, "GET", `/rest/v1/messages?workspace_id=eq.${ws}&select=channel_id,body:body_text,attachments,mentioned_people`) };
 }
 
 // ---- the browser ----
@@ -512,8 +512,8 @@ async function drafts(b) {
   words = await both("two");
   await page.evaluate(() => { window.beforeSignOut = true; });
   b.leaving = b.signingOut = true;
-  await $("#me").click(); // from the account menu; devices() does it from the settings
-  await $("#account-out").click();
+  await $("#me").click(); // devices() gets to the menu from the settings
+  await $("#signout").click();
   // The page is loaded again; where it is not, what follows looks at the one that stayed.
   await until(() => page.evaluate(() => !window.beforeSignOut && document.readyState === "complete").catch(() => false), 10000);
   await $("#login").waitFor();
@@ -654,7 +654,7 @@ async function phone(b) {
   check(`${say}: the hit opens its channel`, await until(async () => await title.innerText() === "# general", 8000), await title.innerText());
   check(`${say}: and shows the message`, await until(async () => { const r = await found.boundingBox({ timeout: 500 }).catch(() => null); return r && r.y >= 0 && r.y + r.height <= height; }, 8000));
 
-  const name = `Flow ${width}`, gear = $("#set-open"), language = $("#set-look select[data-lang]");
+  const name = `Flow ${width}`, gear = $("#set-open"), language = $("#account-lang"), menu = $("#set-look .to-account");
   await tap("back from search", $("#menu"));
   await tap("drawer open again", gear);
   await tap("settings open", $("#me-open"));
@@ -665,7 +665,8 @@ async function phone(b) {
   check(`${say}: the name is saved`, await until(async () => await $("#me-name").textContent() === name, 8000), await $("#me-name").textContent());
   await tap("back to the kinds", $("#set-back"));
   await tap("to the language", $("#look-open"));
-  await fits("settings open again", language);
+  await tap("general and appearance", menu);
+  await fits("the account menu, from the settings", language);
   await language.selectOption("en");
   check(`${say}: the language changes`, await until(async () => await page.evaluate(() => document.documentElement.lang) === "en"));
   await loadAgain(b);
@@ -675,9 +676,11 @@ async function phone(b) {
   check(`${say}: the name is kept`, await until(async () => await $("#me-input").inputValue() === name, 8000), await $("#me-input").inputValue());
   await tap("back to the kinds, after a reload", $("#set-back"));
   await tap("the language after a reload", $("#look-open"));
-  check(`${say}: the language is kept`, await language.inputValue() === "en" && await page.evaluate(() => document.documentElement.lang) === "en", await language.inputValue());
   check(`${say}: the settings fit on the screen`, await until(() => within("#settings-sheet"), 5000), await $("#settings-sheet").boundingBox());
-  await fits("at the end", $("#set-main .sheet-close"));
+  await fits("in the settings", $("#set-main .sheet-close"));
+  await tap("general and appearance after a reload", menu);
+  check(`${say}: the language is kept`, await language.inputValue() === "en" && await page.evaluate(() => document.documentElement.lang) === "en", await language.inputValue());
+  await fits("at the end", $("#signout"));
 }
 
 // ---- switching channels ----
@@ -939,12 +942,12 @@ async function several(b) {
   const line = async () => (await summary.allInnerTexts()).join("|").trim();
 
   check(`${say}: the replies of those that are done arrive without a reload`, await until(async () => (await counts("one")).join() === "1,1,0", 30000), [await counts("one"), said()]);
-  const words = async () => (await alone.locator("summary").allInnerTexts()).join("|").replace(/\s+/g, " ").trim();
-  check(`${say}: while one works, it has 👀, and those that answered are one line`, await until(async () => await line() === "查看 2 個 bot 狀態：2 已回覆" && /^👀 ?@cyd 處理中$/.test(await words()), 15000), [await line(), await words()]);
-  check(`${say}: and no other bot has a line of its own`, await alone.count() === 1 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
+  const eyes = mine.locator(".acts > .eyes > .eyes-open"), words = async () => (await eyes.evaluateAll((all) => all.map((n) => n.getAttribute("aria-label")))).join("|");
+  check(`${say}: while one works, it has 👀, and those that answered are one line`, await until(async () => await line() === "查看 2 個 bot 狀態：2 已回覆" && await words() === "看細節：@cyd 處理中", 15000), [await line(), await words()]);
+  check(`${say}: and no other bot has a line of its own`, await alone.count() === 0 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
   writeFileSync(join(started.cyd.dir, "go"), "");
   check(`${say}: the last reply arrives without a reload`, await until(() => reply("cyd-one").count(), 30000), said());
-  check(`${say}: and the line's count follows`, await until(async () => await line() === "查看 3 個 bot 狀態：3 已回覆" && !await alone.count(), 15000), [await line(), await words()]);
+  check(`${say}: and the line's count follows`, await until(async () => await line() === "查看 3 個 bot 狀態：3 已回覆" && !await alone.count() && !await eyes.count(), 15000), [await line(), await words()]);
   check(`${say}: each bot's reply is there once`, (await counts("one")).join() === "1,1,1", await counts("one"));
 
   const own1 = mine.locator(":scope > .text");
@@ -1048,6 +1051,22 @@ async function rename(b) {
     check("rename: the member's side bar changes by itself", seen && before !== name && await member.page.evaluate(() => window.stayed === true), [before, await member.$("#ws-name").innerText(), [...member.live]]);
     check("rename: and the owner's", await until(async () => await $("#ws-name").innerText() === name));
     await picture(member, "rename-member");
+    // The other person is picked after an @. The hub notes who by the id, and their open page marks it, live.
+    const theirs = word("Ann "), said = word("called ");
+    await api(m.token, "POST", "/functions/v1/api/owner/me/name", { workspace_id: f.ws, name: theirs });
+    await loadAgain(b);
+    await until(() => member.live.has(f.general), 15000);
+    await $("#body").click(); await page.keyboard.type("@");
+    const row = $("#mention-list [role=option]").filter({ hasText: theirs });
+    check("mention: @ lists the other person, and nobody else", await until(() => row.count(), 10000) && await $("#mention-list .person").count() === 1, await $("#mention-list").innerText());
+    await press(row); await page.keyboard.type(said);
+    await picture(b, "mention-owner");
+    await page.keyboard.press("Enter");
+    const marked = member.$("#messages .msg").filter({ hasText: said }).locator(".at-me");
+    check("mention: their open page marks it, without a reload", await until(() => marked.count(), 15000) && /^@(你|you)$/i.test(await marked.innerText()), await member.$("#messages").innerText());
+    const [noted] = (await f.messages()).filter((x) => x.body?.includes(said));
+    check("mention: the hub keeps who it is by the id, and the name as text", noted?.body === `@${theirs} ${said}` && noted.mentioned_people?.length === 1 && noted.mentioned_people[0].id === m.uid, noted);
+    await picture(member, "mention-member");
     const got = await until(async () => (await heard(member.page)).find((w) => w.id === f.ws && w.name === name), 10000);
     check("rename: a member who listens to the whole table hears of it", got, await heard(member.page));
     await new Promise((ok) => setTimeout(ok, 2000));
@@ -1088,7 +1107,7 @@ async function devices(b) {
         }
       }
       await phone.page.emulateMedia({ colorScheme: "light" });
-      await phone.press(phone.$("#devices li button").first()); await phone.$("#ask").waitFor(); await asked(phone, "devices-phone-asked"); await phone.press(phone.$("#ask-no"));
+      await phone.press(phone.$("#devices li button[aria-label]").first()); await phone.$("#ask").waitFor(); await asked(phone, "devices-phone-asked"); await phone.press(phone.$("#ask-no"));
       await phone.page.keyboard.press("Escape"); await phone.page.keyboard.press("Escape"); await phone.press(phone.$("#menu-close"));
     }
     await phone.$("#body").fill("not sent yet");
@@ -1098,8 +1117,8 @@ async function devices(b) {
       insert into auth.sessions (id, user_id, created_at, updated_at, oauth_client_id) select gen_random_uuid(), '${uid}', now(), now(), id from auth.oauth_clients where client_name = 'Flow Assistant ${run}';`);
     const signIns = () => sql(`select count(*) filter (where oauth_client_id is null) || ' ' || count(oauth_client_id) from auth.sessions where user_id = '${uid}'`);
     await press($("#set-open")); await $("#devices-others").waitFor();
-    const rows = $("#devices ul").first().locator("li"), iphone = rows.filter({ hasText: "iPhone · Safari" });
-    check("devices: the two others are listed by name, the assistant apart from them", await rows.count() === 2 && await iphone.count() === 1 && (await $("#devices ul").nth(1).innerText()).includes(`Flow Assistant ${run}`) && signsIn(signIns(), 3), await $("#devices").innerText());
+    const rows = $("#devices li:not([aria-current])"), iphone = rows.filter({ hasText: "iPhone · Safari" });
+    check("devices: the two others are listed by name, the assistant apart from them", await rows.count() === 2 && await iphone.count() === 1 && (await $("#assistants").textContent()).includes(`Flow Assistant ${run}`) && signsIn(signIns(), 3), await $("#devices").innerText());
     await picture(b, "devices-list");
     if (SHOTS) { await page.emulateMedia({ colorScheme: "dark" }); await picture(b, "devices-list-dark"); await page.emulateMedia({ colorScheme: "light" }); }
     await press(iphone.locator("button")); await $("#ask").waitFor();
@@ -1127,11 +1146,11 @@ async function devices(b) {
     check("devices: what was typed there and not sent is gone, as after any signing out", !await phone.$("#body").inputValue() && !await phone.page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not sent yet")));
     await picture(phone, "devices-phone-out");
     await press($("#devices-others")); await press($("#ask-yes"));
-    check("devices: all others out: only this one is left, and the assistant", await until(async () => /只有這台裝置登入/.test(await $("#devices").innerText())) && signsIn(signIns(), 1) && (await $("#devices").innerText()).includes(`Flow Assistant ${run}`), [signIns(), await $("#devices").innerText()]);
+    check("devices: all others out: only this one is left, and the assistant", await until(async () => /只有這台裝置登入/.test(await $("#devices").innerText())) && signsIn(signIns(), 1) && (await $("#assistants").textContent()).includes(`Flow Assistant ${run}`), [signIns(), await $("#devices").innerText()]);
     await shut.page.goto(home);
     check("devices: one whose page was closed is told why when it opens again", await why(shut), await shut.$("body").innerText());
     b.leaving = b.signingOut = true;
-    await press($("#signout")); await $("#login").waitFor();
+    await press($("#devices .to-account")); await press($("#signout")); await $("#login").waitFor();
     await new Promise((ok) => setTimeout(ok, 1000));
     check("devices: who pressed it here is told no reason", !await $("#login-msg").innerText() && signsIn(signIns(), 0), await $("#login-msg").innerText());
   } finally { for (const [who, other] of [["phone", phone], ["closed", shut]]) {
@@ -1172,7 +1191,7 @@ async function passkeys(b) {
   const justNow = () => sql(`insert into auth.mfa_amr_claims (id, session_id, created_at, updated_at, authentication_method) select gen_random_uuid(), id, now(), now(), 'otp' from auth.sessions where user_id = '${uid}' on conflict (session_id, authentication_method) do update set created_at = now()`); // as if this were a sign-in by mail
   const signOut = async () => {
     b.signingOut = b.leaving = true;
-    if (!await $("#settings-sheet").evaluate((d) => d.open)) await press($("#set-open"));
+    if (await $("#settings-sheet").evaluate((d) => d.open)) await press($("#devices .to-account")); else await press($("#me"));
     await page.evaluate(() => { window.beforeSignOut = true; });
     await press($("#signout"));
     await page.waitForFunction(() => !window.beforeSignOut && document.getElementById("login")?.hidden === false);
@@ -1181,6 +1200,19 @@ async function passkeys(b) {
   const said = (what, where = "#login-msg") => until(async () => (await text(where)).includes(what));
   const { uid, lab } = await ready(b, email);
 
+  // --- asked once whether to add one, and one press adds it
+  const tip = $("#passkey-tip"), off = () => sql(`select raw_user_meta_data->>'passkey_tip' from auth.users where id = '${uid}'`) === "off";
+  check("passkeys: not asked beside the first steps", await $("#guide").isVisible() && !await tip.isVisible());
+  await loadAgain(b); await tip.waitFor();
+  await shots("tip");
+  await press($("#passkey-tip-no"));
+  check("passkeys: asked after signing in by mail; not now is kept with the account", !await tip.isVisible() && await until(off));
+  sql(`update auth.users set raw_user_meta_data = raw_user_meta_data - 'passkey_tip' where id = '${uid}'`);
+  await signOut(); later(email, 5); await signIn(b, email); await tip.waitFor();
+  await touching(async () => { await press($("#passkey-tip-go")); await until(async () => !await tip.isVisible()); });
+  check("passkeys: one press there adds it, without a code, and it is not asked again", inAuth() === "1" && await holds() === 1 && !await $("#confirm-sheet").isVisible() && await until(off), [inAuth(), await holds()]);
+  sql(`delete from auth.webauthn_credentials where user_id = '${uid}'`); await swap(); await loadAgain(b);
+
   // --- the first one, right after signing in by mail
   await settings();
   check("passkeys: without any, one line says what they are for, and there is one button", await rows.count() === 0 && (await text("#passkeys")).includes("不用等信") && await $("#passkeys button").count() === 1, await text("#passkeys"));
@@ -1188,7 +1220,7 @@ async function passkeys(b) {
   const before = Date.now();
   await touching(async () => { await press(add); await rows.first().waitFor(); });
   check("passkeys: after signing in by mail it is added with one press", inAuth() === "1" && await holds() === 1 && !await $("#confirm-sheet").isVisible(), [inAuth(), await holds()]);
-  const clock = await page.evaluate((ms) => [0, 1, 2].map((n) => new Date(ms + n * 60000).toLocaleString("zh-TW", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })), before);
+  const clock = await page.evaluate((ms) => [0, 1, 2].map((n) => new Date(ms + n * 60000).toLocaleString("zh-TW", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })), before);
   const first = await rows.first().innerText();
   check("passkeys: it is marked as new, with day and time", first.includes("新加入") && clock.some((x) => first.includes(`${x}加入`)) && first.includes("還沒用過"), [first, clock]);
   check("passkeys: and it has a name that tells it apart", /^Linux · Chrome/.test(first), first);
@@ -1350,7 +1382,7 @@ async function update(b) {
   // Signing out ends it on the server too, also over a slow line.
   await b.context.route(`${stack}/auth/v1/logout*`, async (route) => { await new Promise((ok) => setTimeout(ok, 400)); await route.continue().catch(() => {}); });
   b.leaving = b.signingOut = true;
-  await press($("#set-open")); await press($("#signout")); await $("#login-form").waitFor();
+  await press($("#me")); await press($("#signout")); await $("#login-form").waitFor();
   check("update: signed out here, the sign-in is over on the server", await until(() => sql(`select count(*) from auth.sessions where user_id = '${uid}'`) === "0", 3000));
   check("update: and nothing of it is kept", !await kept());
 }

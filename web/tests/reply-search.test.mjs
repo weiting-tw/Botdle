@@ -327,11 +327,13 @@ check("and that mark ends the same way", lit() === "", lit());
 check("a reply begun in the other channel is dropped, its @ too", $("reply-to").hidden && !$("body").value.includes("@orca"), $("body").value);
 
 // ---- @all ----
-check("no @all where there are not two bots to wake", ![...$("mention-chips").children].some((b) => b.textContent.includes("@all")));
+const listed = () => { $("body").focus(); type("body", "@"); return [...$("mention-list").children]; };
+check("no @all where there are not two bots to wake", !listed().some((b) => b.textContent.includes("@all")));
+type("body", "");
 await go("general");
-const chip = [...$("mention-chips").children].find((b) => b.textContent.includes("@all"));
-check("@all is offered first, in those words only", chip && chip === $("mention-chips").firstElementChild && chip.textContent === "@all", $("mention-chips").textContent);
-type("body", ""); chip.click();
+const first = listed()[0];
+check("@all is offered first, with how many it wakes", first?.textContent === "@@all叫醒 2 個 bot", first?.textContent);
+first.click();
 check("tapping it writes it", $("body").value === "@all ", $("body").value);
 check("before sending: how many it wakes and who has to be named", !$("all-note").hidden && $("all-note").textContent.includes("2") && $("all-note").textContent.includes("@boss"), $("all-note").textContent);
 type("body", "@allies hi");

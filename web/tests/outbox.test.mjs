@@ -24,7 +24,7 @@ const T = {
   messages: [{ id: "first", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: "hi", created_at: new Date(Date.now() - 60000).toISOString(), hop: 1, reply_to_id: null, attachments: [], meta: {}, idempotency_key: null }],
 };
 const inserts = [], slots = [];
-let uploadError = null, offline = false, stuckUpload = false, stuckSlot = false;
+let uploadError = null, offline = false, stuckUpload = false, stuckSlot = false, noSlot = null;
 // How the next message goes. store: does it reach the database; answer: what the page is told, and when.
 let next = [];
 const lost = () => new Error("Failed to fetch"); // supabase-js gives no code when there was no answer
@@ -54,6 +54,7 @@ globalThis.fetch = async (url, { body }) => {
   if (!url.endsWith("/attachments")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) };
   if (stuckSlot) await new Promise(() => {});
   const f = JSON.parse(body); slots.push(f.name);
+  if (noSlot) return { ok: false, status: 400, json: async () => ({ message: noSlot }) };
   return { ok: true, json: async () => ({ path: `p${slots.length}`, token: "t", attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } }) };
 };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
@@ -170,6 +171,23 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   check("an upload that fails: not sent, nothing was written", one("上傳失敗")?.classList.contains("failed") && !keys("上傳失敗").length, show("上傳失敗"));
   uploadError = null; await press("上傳失敗", "重送"); await wait(400);
   check("the upload is tried again too", slots.join() === "c.pdf,c.pdf" && keys("上傳失敗").length === 1 && T.messages.at(-1).body === "上傳失敗", slots.join());
+}
+// ---- a file the server doesn't take, though the page did ----
+{
+  const program = "file_blocked: programs and installers (.exe) are not allowed. Don't send this file again: leave it out, or post a link to where it can be downloaded";
+  const quiet = async () => { for (const tell of [() => heard.messages?.({}), () => w.document.dispatchEvent(new Event("visibilitychange")), () => w.dispatchEvent(new Event("online"))]) { tell(); await wait(200); } await wait(1600); };
+  for (const [what, text, refuse, asks] of [
+    ["when asking for its place", "位置不給", () => { noSlot = program; }, [1, 0]],
+    ["when the message is written", "訊息不收", () => { next.push({ store: false, answer: Object.assign(new Error(program), { code: "22023" }) }); }, [1, 1]],
+  ]) {
+    slots.length = 0; refuse(); pick("c.pdf"); await say(text); await wait(200); await quiet();
+    check(`refused ${what}: it stays, with its text and file, and says why`, one(text)?.classList.contains("failed") && one(text).textContent.includes("c.pdf") && one(text).textContent.includes("不能傳執行檔（exe、apk、msi、dmg 等）"), show(text));
+    check(`refused ${what}: it isn't sent again by itself`, slots.length === asks[0] && keys(text).length === asks[1], `${slots} ${keys(text)}`);
+    noSlot = null; type(""); await press(text, "放回輸入框"); await wait(200);
+    check(`refused ${what}: back in the box, the file can be taken out and the text sent`, box() === JSON.stringify([text, "c.pdf", ""]), box());
+    w.document.querySelector("#attach-list .x").click(); await submit(); await wait(300);
+    check(`refused ${what}: and it goes without the file`, real(text) && !inserts.at(-1).attachments, show(text));
+  }
 }
 // ---- another channel ----
 {
