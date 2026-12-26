@@ -88,7 +88,8 @@ const rules = (sel) => css.split("\n").flatMap((l) => [...l.matchAll(/([^{}]+)\{
 for (const [what, sel] of [["name", "#bots .off .bot-head b"], ["line under it", ".bot .bot-sub"]]) {
   check(`a sleeping row's ${what} is in the quiet colour of the left side`, /color: var\(--on-sidebar-muted\)/.test(rules(sel)), rules(sel));
 }
-check("no dot asleep", /display: none/.test(rules(".face.asleep .dot")));
+check("no dot asleep, where there are z's", /display: none/.test(rules(".face.asleep .dot")));
+check("in the side bar it is the other way round: rows too close for z's have the dot, a moon asleep and a ring when not connected", /display: none/.test(rules("#sidebar .face .zzz")) && /display: block;.*closest-side/.test(rules("#sidebar .face.asleep .dot")) && /radial-gradient\(circle at/.test(rules("#sidebar .face.asleep .dot.off")));
 check("the capsule shows beside the channel's title", /display: flex/.test(rules("#channel-faces .face.busy .dot")) && /width:/.test(rules(".face.busy .dot")));
 check("three z's, the last one large", /content: "z"/.test(rules(".face .zzz span::before")) && /content: "Z"/.test(rules(".face .zzz span:nth-child(3)::before")));
 check("without animation all of it is in sight", [".face .zzz", ".face .zzz span", ".face .dot span"].every((s) => rules(s) && !/opacity|visibility|display: none/.test(rules(s)))

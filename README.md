@@ -808,7 +808,7 @@ node typing.test.mjs                                           # 30 checks: the 
 node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
-node names.test.mjs                                            # 31 checks: your own name, a bot's name, and both on old messages
+node names.test.mjs                                            # 32 checks: your own name, a bot's name, and both on old messages
 node account.test.mjs                                          # 56 checks: the account in the settings: name, address, and what is only in the account menu
 node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
