@@ -1398,16 +1398,16 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   await onPhone(b);
   await $("#menu").click();
   await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#ws-name", "#menu-close", "#me", "#set-open");
-  await $("#me").click(); await fits(b, "the account menu", "#account-menu", "[data-lang]", "#account-out"); await page.keyboard.press("Escape");
+  await $("#me").click(); await fits(b, "the account menu", "#account-menu", "[data-lang]", "#signout"); await page.keyboard.press("Escape");
   // The settings: the kinds first, each a page of its own, and back.
   const into = async (kind) => { await $(`#${kind}-open`).click(); await $(`#set-${kind}`).waitFor(); };
   await $("#set-open").click();
   check("phone: the settings start with the kinds, each a row of 56 or more", await $("#set-main").isHidden() && await $("#set-nav button:visible").evaluateAll((all) => all.length >= 6 && all.every((n) => n.offsetHeight >= 56)));
   await fits(b, "the kinds of settings", "#settings-sheet", "#me-open", "#look-open", "#help-open", "#set-side .sheet-close");
-  await into("me"); await $("#devices-others").waitFor(); await fits(b, "the account", "#settings-sheet", "#me-input", "#me-save", "#signout", "#devices li button", "#devices-others", "#set-back");
+  await into("me"); await $("#devices-others").waitFor(); await fits(b, "the account", "#settings-sheet", "#me-input", "#me-save", ".to-account", "#devices li button", "#devices-others", "#set-back");
   await $("#set-back").click();
   check("phone: back goes to the kinds, with the focus on the one it came from", await $("#set-main").isHidden() && await page.evaluate(() => document.activeElement.id) === "me-open");
-  await into("look"); await fits(b, "general and appearance", "#settings-sheet", ".seg label", ".hues label", "[data-lang]", ".install");
+  await into("look"); await fits(b, "general and appearance", "#settings-sheet", ".seg label", ".hues label", ".to-account", ".install");
   check("phone: nothing there is wider than the screen", await $("#set-body").evaluate((n) => n.scrollWidth <= n.clientWidth));
   await $("#set-look .install").click(); await fits(b, "installing it", "#install-sheet", "#install-done"); await $("#install-sheet .sheet-close").click();
   await page.keyboard.press("Escape");
@@ -1990,10 +1990,10 @@ async function tour({ page, $, p }, sweep) {
   await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".chain .eyes > summary", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
   await $("#body").fill(""); await drawer();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me", "#me-line", "#set-open"], ".face .dot", "button");
-  await $("#me").click(); await sweep("the account menu", "#account-menu", ["#account-name", "#account-mail", "[data-lang]", "#account-out"], undefined, "button"); await page.keyboard.press("Escape");
+  await $("#me").click(); await sweep("the account menu", "#account-menu", ["#account-name", "#account-mail", "[data-lang]", "#signout"], undefined, "button"); await page.keyboard.press("Escape");
   await $("#set-open").click(); if (await $("#set-main").isHidden()) await sweep("the kinds of settings", "#settings-sheet", ["#set-nav button", "#people-count"]);
   const kind = async (id) => { if (await $("#set-back").isVisible()) await $("#set-back").click(); await $(`#${id}-open`).click(); };
-  await kind("me"); await $("#devices-others").waitFor(); await sweep("the account", "#settings-sheet", ["#me-input", "#signout", "small", "#devices li button", "#devices-others", "#devices .help"]);
+  await kind("me"); await $("#devices-others").waitFor(); await sweep("the account", "#settings-sheet", ["#me-input", ".to-account", "#devices .pill", "small", "#devices li button", "#devices-others", "#devices .help", "#assistants-all summary"]);
   await kind("look"); await sweep("general and appearance", "#settings-sheet", [".seg label", ".help"]);
   await kind("people"); await $("#ws-people .member").first().waitFor(); await sweep("the members", "#settings-sheet", [".member", "#link-uses", ".picks label"]);
   await kind("audit"); await $("#audit-list li").first().waitFor(); await unfold("#set-audit");
@@ -2261,16 +2261,16 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   const { page, $, p, call } = b, sweep = sweeper(b, size, ["light", "dark"]);
   const account = async () => { await enter(b); if (!await $("#me").isVisible() || await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); await $("#devices-others").waitFor(); };
   const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `device-${name}-${size}-${colorScheme}`); } };
-  const phone = $("#devices li", { hasText: "iPhone" }).locator("button"), link = $("#ask .link-btn"), lines = async () => (await $("#ask-text p").allInnerTexts()).join("|");
-  const TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。";
+  const phone = $("#devices li", { hasText: "iPhone" }).locator("button"), link = $("#ask .link-btn"), lines = async () => (await $("#ask-text p").allTextContents()).join("|");
+  const when = () => $("#devices li", { hasText: "iPhone" }).locator("small").textContent(), TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。";
   await account(); await phone.click(); await $("#ask").waitFor(); await pictures("plain");
-  check(`signing out a device, ${size}: one line, nothing about keys for who has none`, await lines() === TEXT, await lines());
+  check(`signing out a device, ${size}: which one and what happens, nothing about keys for who has none`, await lines() === `${await when()}|${TEXT}`, await lines());
   p.rpc.e2e_enabled = true; p.tables.e2e_identities = [];
   await account(); await $("#me-e2e").waitFor(); await phone.click(); await $("#ask").waitFor();
-  check(`signing out a device, ${size}: nor for who may have keys and made none`, await lines() === TEXT, await lines());
+  check(`signing out a device, ${size}: nor for who may have keys and made none`, await lines() === `${await when()}|${TEXT}`, await lines());
   p.tables.e2e_identities = [{ id: "i1", enc: "x", sig: "y", user_id: U, created_at: iso(90000) }];
   await account(); await $("#me-e2e").waitFor(); await phone.click(); await $("#ask").waitFor(); await pictures("keys");
-  check(`signing out a device, ${size}: with keys, one more`, await lines() === `${TEXT}|${LOST}`, await lines());
+  check(`signing out a device, ${size}: with keys, one more`, await lines() === `${await when()}|${TEXT}|${LOST}`, await lines());
   check(`signing out a device, ${size}: it is all in sight`, await $("#ask").evaluate((n) => { const r = n.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && [n, ...n.querySelectorAll("*")].every((x) => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline"); }));
   check(`signing out a device, ${size}: the keyboard starts on "cancel", not on that line`, await page.evaluate(() => document.activeElement.id) === "ask-no");
   if (options.hasTouch) await fits(b, `signing out a device, ${size}`, "#ask", ".link-btn", "#ask-no", "#ask-yes");
@@ -2304,7 +2304,7 @@ await part("passkeys, where there are none", { signedIn: false }, async (b) => {
   await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();
   await $("#set-open").click(); await $("#devices-others").waitFor(); await page.waitForTimeout(200);
   check("passkeys: nor anything in the settings", !about().length && await $("#passkeys").isHidden(), about());
-  await $("#devices li button").first().click(); await $("#ask").waitFor();
+  await $("#devices li button[aria-label]").first().click(); await $("#ask").waitFor();
   check("passkeys: nor in the question before signing out", !/passkey/i.test(await $("#ask").innerText()), await $("#ask").innerText());
 });
 for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
@@ -2344,6 +2344,55 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
   });
 }
 
+// The account in the settings, with more sign-ins than fit: several that say the same of themselves, some long unused.
+const MANY = () => { const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", [, phone] = SIGN_INS().devices, DAY = 86400;
+  return { devices: [["m1", MAC, 0, 3 * DAY], ["m2", MAC, 2 * 3600, 5 * DAY], ["m3", MAC, 2 * DAY, 9 * DAY + 5000], ["m4", phone.user_agent, 3 * DAY, 30 * DAY], ["m5", MAC, 20 * DAY, 21 * DAY], ["m6", MAC, 33 * DAY, 40 * DAY], ["m7", phone.user_agent, 60 * DAY, 90 * DAY]]
+    .map(([id, user_agent, used, since], i) => ({ id, user_agent, signed_in_at: iso(since), last_used_at: iso(used), current: !i })), assistants: SIGN_INS().assistants }; };
+const accountPage = async (b) => { // the settings, on the account, the way a person gets there
+  const { $ } = b;
+  await enter(b); if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+  await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); await $("#devices-others").waitFor();
+};
+for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) await part(`the account page, ${size}, ${locale}`, { ...options, locale, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
+  const { page, $, p, context } = b;
+  const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `account-${name}-${size}-${locale}-${colorScheme}`); } };
+  await context.addInitScript(knowsPasskeys, [true]); p.passkeys = PASSKEYS.slice(0, 1); p.rpc.my_sign_ins = MANY();
+  p.rpc.e2e_enabled = true; p.tables.e2e_identities = [];
+  await accountPage(b); await $("#passkeys li").waitFor();
+  await pictures("top");
+  const what = `the account page, ${size}, ${locale}`, rows = $("#devices > ul > li"), box = $("#set-body"), red = () => page.evaluate(() => { const bad = getComputedStyle(document.getElementById("signout")).color; return [...document.querySelectorAll("#devices button, #assistants button")].filter((n) => getComputedStyle(n).color === bad).map((n) => n.textContent); });
+  check(`${what}: this device first and marked, then those in use, the latest first`, await rows.count() === 4 && await rows.locator(".pill").count() === 1 && await rows.first().locator(".pill").isVisible() && await rows.first().getAttribute("aria-current") === "true", await $("#devices").innerText());
+  check(`${what}: those that say the same of themselves differ in what is written under them and in what their buttons say`, new Set(await rows.allInnerTexts()).size === 4 && new Set(await $("#devices li button[aria-label]").evaluateAll((all) => all.map((n) => n.ariaLabel))).size === 6);
+  check(`${what}: the long unused are folded away, and it says how many`, (await $("#devices-old summary").innerText()).includes("3") && !await $("#devices-old li").first().isVisible());
+  check(`${what}: signing out others is not in red`, !(await red()).length, await red());
+  // Not so many windows long: that depends on the fonts of the computer. Three devices and an assistant, each a row of 44 or more.
+  const high = () => box.evaluate((n) => n.scrollHeight), folded = await high();
+  await box.evaluate((n) => { n.scrollTop = 1e6; }); await pictures("end");
+  if (options.hasTouch) await fits(b, what, "#settings-sheet", "#devices-old summary", "#assistants-all summary", ".to-account", "#devices li button", "#devices-others", "#passkeys-add");
+  await $("#devices-old summary").click(); await $("#assistants-all summary").click();
+  check(`${what}: what is folded away makes it that much shorter`, await high() - folded >= 4 * 44, [folded, await high()]);
+  if (options.hasTouch) await fits(b, `${what}, unfolded`, "#settings-sheet", "#devices-old li button", "#assistants li button");
+  check(`${what}: nothing sticks out`, await box.evaluate((n) => n.scrollWidth <= n.clientWidth && [...n.querySelectorAll("#devices *, #assistants *")].every((x) => x.getBoundingClientRect().right <= n.getBoundingClientRect().right)));
+  await $("#devices-old").evaluate((n) => n.scrollIntoView()); await pictures("unfolded");
+  const second = rows.nth(1).locator("button"), at = await rows.nth(1).locator("small").textContent();
+  await second.click(); await $("#ask").waitFor(); await pictures("asked");
+  check(`${what}: the question says which one, by when it signed in`, await $("#ask-text p").first().textContent() === at && !b.call("POST", "/rest/v1/rpc/sign_out_device").length, await $("#ask-text").innerText());
+  await $("#ask-no").click();
+  const toMenu = async (from) => { // where the language and signing out are, from where people may look for them
+    await from.click(); await $("#account-menu").waitFor(); await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})))); // the drawer has come in
+    check(`${what}: its line leads to the menu that has them, all of it in sight`, await $("#settings-sheet").isHidden() && await $("#account-menu").evaluate((n) => { const r = n.getBoundingClientRect(), me = document.getElementById("me").getBoundingClientRect(); return n.contains(document.activeElement) && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= me.top && [...n.querySelectorAll("select, #signout")].every((x) => x.checkVisibility()); }));
+  };
+  await toMenu(rows.first().locator(".to-account")); await pictures("menu");
+  await page.keyboard.press("Escape"); await $("#set-open").click(); await $("#look-open").click(); await pictures("look");
+  check(`${what}: neither the language nor signing out here is in the settings as well`, !await $("#settings-sheet :is([data-lang], #signout)").count());
+  if (options.hasTouch) await fits(b, `${what}: general and appearance`, "#settings-sheet", "#set-look .to-account");
+  await toMenu($("#set-look .to-account"));
+  await page.keyboard.press("Escape");
+  await $("#menu-close").click(); // and with the side put away
+  await page.evaluate(() => document.getElementById("look-open").click()); // as the search does
+  await toMenu($("#set-look .to-account"));
+});
+
 // Signing out loads the page again. A read that ends before the new page is there must not draw the old one.
 // How long that takes is not the test's to say, so here the test is what loads the page again.
 for (const table of ["channels", "messages", "message_state_log"]) {
@@ -2356,7 +2405,7 @@ for (const table of ["channels", "messages", "message_state_log"]) {
     await page.route(`${SUPABASE_URL}/rest/v1/${table}?*`, async (route) => { held.push(route.request()); await shut; await route.fallback(); });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     check(`sign-out during a read of ${table}: the read is under way`, await until(() => held.length));
-    for (const id of table === "messages" ? ["me", "account-out"] : ["set-open", "signout"]) await $(`#${id}`).click(); // from the account menu and from the settings
+    for (const id of table === "messages" ? ["#me", "#signout"] : ["#set-open", "#devices .to-account", "#signout"]) await $(id).click(); // the account menu, opened by itself and from the settings
     check(`sign-out during a read of ${table}: the page is about to be loaded again`, await until(() => page.evaluate(() => !!window.loadAgain)));
     const answered = held.map((r) => r.response());
     open();
@@ -2375,7 +2424,7 @@ await part("sign-out during a read that fails", { fine: /Failed to load resource
   await page.route(`${SUPABASE_URL}/rest/v1/messages?*`, async (route) => { held++; await shut; await route.abort(); });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   check("sign-out during a read that fails: the read is under way", await until(() => held));
-  await $("#set-open").click();
+  await $("#me").click();
   await $("#signout").click();
   check("sign-out during a read that fails: the page is about to be loaded again", await until(() => page.evaluate(() => !!window.loadAgain)));
   open();
@@ -2394,7 +2443,7 @@ await part("sign-out before a read that waits", { answers: (p, req) => req.url()
     window.dispatchEvent(new Event("focus"));
   });
   check("sign-out before a read that waits: it waits", await until(() => page.evaluate(() => window.waiting.length)));
-  await $("#set-open").click();
+  await $("#me").click();
   await $("#signout").click();
   check("sign-out before a read that waits: the page is about to be loaded again", await until(() => page.evaluate(() => !!window.loadAgain)));
   const before = b.call("GET", "/rest/v1/channels").length;
@@ -2707,7 +2756,7 @@ const accountKeys = (size, options) => part(`account menu, the keyboard, ${size}
   say("Enter opens it, with the focus in it but on no line yet", now.open && now.said === "true" && now.at === "account-menu", now); // on the list of languages, a phone may open that by itself
   // Without :open the page can't tell a list that is open from one that is shut, and leaves the arrows to it.
   const tells = await page.evaluate(() => CSS.supports("selector(:open)")), picked = () => $("#account-lang").inputValue(), was = await picked();
-  const [lang, out] = ["account-lang", "account-out"], went = [];
+  const [lang, out] = ["account-lang", "signout"], went = [];
   for (const k of tells ? ["ArrowDown", "ArrowDown", "ArrowUp", "End", "Home", "ArrowUp", "ArrowDown"] : ["ArrowDown", "End", "ArrowUp"]) { await key(k); went.push((await inMenu(b)).at); }
   say("the arrows, Home and End go from line to line and round, and change no language", went.join() === (tells ? [lang, out, lang, out, lang, out, lang] : [lang, out, lang]).join() && await picked() === was && (await inMenu(b)).open, { went, tells, picked: await picked() });
   if (engine === "chromium") { // the others show the list outside the page, where no test can press

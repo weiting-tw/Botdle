@@ -394,7 +394,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #account-menu #account-set-name { width: calc(100% + 24px); margin: -8px -12px 0; font-weight: 600; }
 #account-menu label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 6px 0 12px; font-size: 15px; }
 #account-menu select { flex: 0 1 auto; width: auto; min-width: 0; min-height: 44px; padding: 0 8px; cursor: pointer; }
-#account-menu #account-out { position: relative; margin-top: 13px; } #account-out::before { content: ""; position: absolute; inset: -7px 6px auto; border-top: 1px solid var(--line); }
+#account-menu #signout { position: relative; margin-top: 13px; } #signout::before { content: ""; position: absolute; inset: -7px 6px auto; border-top: 1px solid var(--line); }
 /* A channel just made: its row slides in, then lights up once. --in is how long ago, below zero. */
 #channels li.arriving { overflow: hidden; animation: row-in .42s ease-out var(--in) backwards; }
 #channels li.arriving button:first-child { animation: row-lit .6s ease-out calc(var(--in) + .42s); }
@@ -968,6 +968,10 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 .set-row > .btn { min-height: 44px; font-weight: 600; border: 1px solid var(--line); background: none; color: inherit; } .set-row > .btn:hover { background: var(--mist); }
 .sheet-body form.set-row { display: flex; flex-wrap: wrap; } form.set-row > :first-child { flex: 1 1 220px; } .set-do { flex: 1 1 260px; max-width: 340px; display: flex; gap: 8px; } .set-do input { flex: 1; min-width: 0; } .set-do button { flex: none; } form.set-row > .error { flex-basis: 100%; margin: 0; } form.set-row > .error:empty { display: none; }
 .set-list { margin: 0; padding: 0; list-style: none; } .set-list span { min-width: 0; overflow-wrap: anywhere; } .set-row > button { min-height: 44px; } #devices .help { margin: 0 0 12px; } #devices .set-list + .help { margin-top: 4px; }
+#devices .whole, #assistants .whole, #ask-text .whole { display: inline-block; } #assistants { margin-top: 20px; }
+.device-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.set-fold { border-top: 1px solid var(--line); } .set-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; font-size: 15px; list-style: none; } .set-fold > summary::-webkit-details-marker { display: none; }
+.set-fold > summary::after { --i: var(--next); content: ""; width: 18px; height: 18px; flex: none; margin-left: auto; background: var(--muted); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); } .set-fold[open] > summary::after { transform: rotate(-90deg); }
 #passkeys { display: grid; gap: 8px; justify-items: start; } #passkeys[hidden] { display: none; } #passkeys > :is(h3, p, .set-list) { justify-self: stretch; margin-bottom: 0; } #passkeys-msg:empty { display: none; } #passkeys-add { margin: 4px 0; }
 .passkey-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; } #passkeys li.set-row { flex-wrap: wrap; } #passkeys li.set-row > :first-child { flex: 1 1 200px; } .passkey-do { flex: none; display: flex; gap: 8px; margin-left: auto; } .passkey-do button { min-height: 44px; } .passkey-name > input { flex: 1 1 220px; min-width: 0; width: auto; }
 .set-value { min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--muted); }
