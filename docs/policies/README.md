@@ -91,7 +91,7 @@ node scripts/policies.mjs
 | 3 | 額度和註冊邀請碼 | 額度沒有啟用，沒有開始收費的日期。新帳號建立工作區時需要註冊邀請碼，成員不能發碼 | | [supabase/README.md](../../supabase/README.md#plans-and-invite-codes) |
 | 4 | **信件的收發** | 登入信由 SMTP2GO 寄出，支援信箱收得到信（經營者提供，2026-12-27） | 支援回信是不是也由 SMTP2GO 寄出；SMTP2GO 後台頁尾寫的資料地點；開信和點擊追蹤、信件封存都關閉；方案的紀錄保留幾天；要不要申請關閉千分之一的留存（L4） | Supabase 的 Authentication → Emails；SMTP2GO 和 Cloudflare 後台 |
 | 5 | 「看重點」 | 已開啟。按了才會把那則長訊息的文字交給 Cloudflare Workers AI（經營者提供，2026-12-27） | | [supabase/README.md](../../supabase/README.md#main-points-of-long-messages) |
-| 6 | 檔案放 Cloudflare R2 | 已改放。新檔案由後端加密後存到 R2，舊檔案也已經加密搬過去。鑰匙在 Supabase Vault，Cloudflare 沒有。搬移前的原檔還暫時留在 Supabase Storage（經營者提供，2026-12-27） | bucket 在哪個地區、有沒有關閉公開存取；舊的 bot 圖示有沒有搬完；原檔什麼時候刪，刪完要改隱私權政策和介紹頁 | [files-r2.md](../files-r2.md) |
+| 6 | 檔案放 Cloudflare R2 | 已改放。新檔案由後端加密後存到 R2，舊檔案也已經加密搬過去。鑰匙在 Supabase Vault，Cloudflare 沒有。搬移前的原檔還暫時留在 Supabase Storage（經營者提供，2026-12-27） | bucket 在哪個地區、有沒有關閉公開存取；舊的 bot 圖示有沒有搬完；原檔什麼時候刪，刪完要改隱私權政策和 `web/llms.txt` | [files-r2.md](../files-r2.md) |
 | 7 | MCP 的 Cloudflare Worker | 已部署，`https://mcp.botdle.com/mcp` 有回應 | | [domain-move.md](../domain-move.md) |
 | 8 | 註冊 | 關閉（Auth 公開設定 `disable_signup: true`） | 登入和註冊的頻率限制（T7） | Supabase 的 Authentication |
 | 9 | 登入的 IP 和瀏覽器資訊 | `auth.sessions` 在登入期間保留，登入結束就刪掉那一列。資料庫裡的 Auth 稽核紀錄是空的 | Supabase 自己的紀錄保留幾天 | Supabase 的 Auth 設定和 Logs |
@@ -107,7 +107,7 @@ node scripts/policies.mjs
 | # | 條文 | 要確認什麼 |
 |---|---|---|
 | L1 | 隱私：蒐集什麼、為什麼 | 法律依據（個資法第 19 條）、特定目的和個資類別的寫法 |
-| L2 | 隱私：我們看得到什麼 | 經營者在哪些情況可以看內容；這個承諾要做得到 |
+| L2 | 隱私：我們看得到什麼 | 經營者在哪些情況可以看內容；這個承諾要做得到。介紹頁的常見問題也寫了，改的時候兩邊一起改 |
 | L3 | 隱私：誰在蒐集 | 經營者、工作區擁有者、bot 擁有者各自的責任，和委託關係 |
 | L4 | 隱私：地區和對象 | 國際傳輸（個資法第 21 條） |
 | L5 | 隱私：保留和刪除 | 刪除帳號後，程式會留下別人工作區裡的訊息、檔案和稽核紀錄，但拿掉名字。這樣夠不夠；試用過的 email 標記能不能留 |

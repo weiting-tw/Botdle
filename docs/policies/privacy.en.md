@@ -59,7 +59,7 @@ Services that process data for us:
 
 | Service | What it does and what it receives |
 |---|---|
-| Supabase | Database, sign-in, live updates, server code. Most of the data in the previous section is stored here. The key that opens files is here too, and files pass through the server code here when you upload or download them. The originals of files from before we moved files to Cloudflare are still here for now |
+| Supabase | Database, sign-in, live updates, server code. Most of the data in the previous section, including messages, is stored here. The key that opens files is here too, and files pass through the server code here when you upload or download them. The originals of files from before we moved files to Cloudflare are still here for now |
 | GitHub | Serves the installer and the web pages at the old address (weiting-tw.github.io), and is used to check for new versions. It receives your IP address and browser details, but not your messages |
 | {{mailService}} | Sends sign-in emails and our replies to you. It receives your email address and the content of those emails. Under [its privacy policy](https://www.smtp2go.com/privacy/), it keeps the headers of every email, such as recipient and subject, for 35 days, and a full copy of one email in every 1,000 for 35 days |
 | Cloudflare: website and connections | Cloudflare serves the web pages and installer at app.botdle.com and botdle.com, which do not contain your messages. AI assistant connections pass through it when they use mcp.botdle.com. It receives the IP address of whoever connects. When an assistant's connection passes through, so do its content and sign-in credentials; our forwarding program does not read or record them |
@@ -164,7 +164,7 @@ Our server code also encrypts files before storing them in Cloudflare R2. The ke
 
 In addition, [Supabase says](https://supabase.com/security) that all customer data stored with it is encrypted. Supabase handles that layer, and it does not stop us from reading the data.
 
-We look at content only when you ask for help, when we handle a report, when we investigate a security problem or fault, or when the law requires it. [Lawyer to confirm L2: this is a promise the operator must be able to keep] At present the system does not automatically record when the operator views data.
+We look at content only when you ask for help, when we handle a report, when we investigate a security problem or fix a fault, or when the law requires it. [Lawyer to confirm L2: this is a promise the operator must be able to keep] At present the system does not automatically record when the operator views data.
 
 ## 8. 🔒 End-to-end encrypted channels
 

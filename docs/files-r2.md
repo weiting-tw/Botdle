@@ -203,7 +203,7 @@ SQL 都在 Supabase Dashboard → SQL Editor 執行。不要把金鑰寫進 SQL�
 8. 試一次：傳一張圖、一個**接近 50 MB** 的影片，拖曳影片，下載，請一個 bot 讀圖。R2 的 bucket 裡會出現檔案，下載下來打不開才是對的。
    有問題就執行 `select private.file_key_stop();`，新檔案馬上回到 Supabase Storage，已經在 R2 的照常能開。
 
-   介紹頁的常見問題和[隱私權政策](policies/privacy.zh-Hant.md)寫檔案存在 Cloudflare R2。切回 Supabase Storage 的話，兩邊都要改。
+   [隱私權政策](policies/privacy.zh-Hant.md)和 `web/llms.txt` 寫檔案存在 Cloudflare R2。切回 Supabase Storage 的話，兩邊都要改。
 
 ### 搬舊檔案
 

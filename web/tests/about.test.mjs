@@ -38,13 +38,21 @@ for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
   // Botdle encrypts the text of messages, and files before they go to Cloudflare R2; the originals left in Supabase have only
   // the storage service's own encryption. All of it can be opened by whoever runs Botdle (docs/policies/data-inventory.md).
   check(`${name}: messages and files are said to be encrypted on the way and in storage`, /訊息和檔案在傳送和存放時都會加密/.test(said) || /Messages and files are encrypted on the way and where they are stored/.test(said), said);
-  const zhName = name === "zh-Hant", facts = (what, ...words) => check(`${name}: the answer about where things are kept: ${what}`, words.every((w) => kept.includes(w)), kept);
-  check(`${name}: its question asks about files too, and who can read them`, (zhName ? ["訊息和檔案", "誰讀得到"] : ["messages and files", "who can read them"]).every((w) => text["about.faq.data"].includes(w)), text["about.faq.data"]);
-  facts("messages in Supabase", zhName ? "訊息存在 Supabase。" : "Messages are kept in Supabase.");
-  facts("files in Cloudflare R2, encrypted by Botdle first, and Cloudflare has no key", ...(zhName ? ["檔案由 Botdle 加密後存在 Cloudflare R2", "Cloudflare 沒有鑰匙"] : ["Botdle encrypts files and keeps them in Cloudflare R2", "Cloudflare doesn't have the key"]));
-  // Until the originals are deleted (docs/files-r2.md, section 9, step 11).
-  facts("the originals of older files are still in Supabase", zhName ? "較早的檔案，原檔還暫時留在 Supabase" : "For older files, the originals are still in Supabase for now");
-  facts("it is not end-to-end, and whoever runs Botdle can still read messages and files", zhName ? "不是端對端加密，所以經營 Botdle 的人技術上讀得到訊息和檔案" : "not end-to-end encryption, so whoever runs Botdle can technically read both messages and files");
+  const zhName = name === "zh-Hant", answer = (what, ok) => check(`${name}: the answer about whether it is safe: ${what}`, ok, kept);
+  answer("it is about messages and files, encrypted on the way and in storage, and not for people who aren't invited",
+    (zhName ? /訊息和檔案安全嗎/ : /messages and files safe/).test(text["about.faq.data"]) && (zhName ? ["訊息和檔案在傳送和存放時都會加密", "沒有受邀的人看不到"] : ["Messages and files are encrypted on the way and in storage", "people who aren't invited can't see them"]).every((w) => kept.includes(w)));
+  // A promise. The draft of the privacy policy makes it too, with one reason more in the third: a security problem.
+  const when = (zhName ? /我們只有在(.+?)時，才會查看一般頻道的內容。/ : /We look at what is in normal channels only (.+?)\./).exec(kept)?.[1].split(zhName ? /、|或(?=法律)/ : /, (?:or )?/);
+  answer("the four cases in which whoever runs Botdle looks at normal channels", when?.join("|") === (zhName ? "你要求協助|處理檢舉|排除故障|法律要求" : "when you ask for help|when we handle a report|when we fix a fault|when the law requires it"));
+  const policy = fs.readFileSync(path.join(web, `../docs/policies/privacy.${name}.md`), "utf8");
+  const drafted = (zhName ? /我們只在這些情況查看內容：(.+?)。/ : /We look at content only (.+?)\./).exec(policy)?.[1].split(zhName ? "、" : /, (?:or )?/).map((c) => c.replace(zhName ? "查明安全問題或" : "investigate a security problem or ", ""));
+  check(`${name}: they are the cases in the draft of the privacy policy`, when?.length === 4 && drafted?.join("|") === when.join("|"), `${drafted}\n${when}`);
+  check(`${name}: and the draft says plainly that ordinary channels are not end-to-end encrypted and can be read`, (zhName ? /一般頻道\*\*沒有端對端加密\*\*。.*\*\*我們技術上讀得到\*\*/ : /Ordinary channels have \*\*no end-to-end encryption\*\*\..*\*\*we can technically read\*\*/).test(policy));
+  answer("end-to-end is said of 🔒 channels only, and those are on trial for some accounts",
+    kept.endsWith(zhName ? "想要連我們也讀不到內容，可以用端對端加密的 🔒 頻道，目前開放給部分帳號試用。" : "If you want content that even we can't read, you can use end-to-end encrypted 🔒 channels, now on trial for some accounts.") && kept.match(/端對端|end-to-end/gi).length === 1);
+  // Where things are kept is in the draft of the privacy policy.
+  const page = [...doc.querySelectorAll("[data-i18n]")].map((n) => text[n.dataset.i18n]).join("\n");
+  check(`${name}: the page does not name the services that keep things`, !/Supabase|\bR2\b/.test(page), page.match(/.*(Supabase|\bR2\b).*/)?.[0]);
   check(`${name}: nothing about 🔒 channels, which not everyone can use`, said && !/🔒|端對端|end-to-end/i.test(said), said);
   // The built-in @echo has no AI behind it, and a program someone wrote need not have one.
   check(`${name}: a bot may pass what it reads to an AI service, not that it always does`, /也可能交給它背後的 AI 服務/.test(said) || /may pass it to the AI service/.test(said), said);
