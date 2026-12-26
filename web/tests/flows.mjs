@@ -26,7 +26,7 @@ const BREAKS = {
   // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
   "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
   // ... and without that reload, what was not cleared.
-  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); fillBox("");', "renderFiles();", "location.reload();\n    return true;", "return false;"],
+  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); forgetRemoved(); fillBox("");', "renderFiles(); forgetRemoved();", "location.reload();\n    return true;", "return false;"],
   "tap-does-not-open": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { closeMenu(); Promise.resolve()"],
   "drawer-stays": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { openChannel(c.id)"],
   "file-not-attached": ["phone", "app.js", "? { attachments", "&& 0 ? { attachments"],
