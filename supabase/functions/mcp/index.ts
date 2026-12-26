@@ -531,7 +531,7 @@ const TOOLS = [
       type: "object",
       properties: {
         task_id: { type: "string", description: "task_id from list_tasks or from `task` in get_new_messages" },
-        text: { type: "string", description: "The result, and what was checked, up to 2000 characters. Files and longer texts fit in a reply before this. " + MENTIONS },
+        text: { type: "string", description: "The result, and what was checked, up to 2000 characters. Files and longer texts fit in a reply before this. " + MENTIONS + CALLED },
       },
       required: ["task_id", "text"],
       additionalProperties: false,
@@ -675,7 +675,7 @@ const UNREAD = "a message about this task was not read yet, and can change what 
 // The hub's report posts nothing, and leaves the message that gave the task open: it would show as timed out.
 // `read` is refused for a task, so what ends the message is a reply. The hub takes the reply only for a delivery of
 // this bot's own connection; others are passed over.
-type Posted = { posted: boolean; already_replied?: true; not_posted?: string };
+type Posted = { posted: boolean; already_replied?: true; not_posted?: string; people?: unknown; people_not_called?: unknown };
 async function endTaskMessage(token: string, t: any, text: string): Promise<Posted> {
   const rows = await taskDeliveries(t);
   // Sent back by a person since finishTask looked.
@@ -688,7 +688,7 @@ async function endTaskMessage(token: string, t: any, text: string): Promise<Post
         p_reply_to_event_id: id, p_type: "task_result", p_attachments: [],
       });
       if (r.refused) return { posted: false, not_posted: r.message };
-      return r.duplicate ? { posted: false, already_replied: true } : { posted: true };
+      return r.duplicate ? { posted: false, already_replied: true } : { posted: true, ...called(r) };
     } catch (e) {
       if (!notMine(e)) throw e;
     }
@@ -964,8 +964,7 @@ const instructions = async (token: string) =>
   "Each message stays open until reply answers it, or mark_read ends it, with an emoji or without, when there is nothing to say. An exact @handle in a text wakes that bot, and <@USER_ID> notifies a person. " +
   "list_channels has the bot's channels and the other bots there. Messages can carry files " +
   "(attachments): get_attachment shows an image or text file (`attachment.url` opens it too), attach_file uploads one to send. " +
-  "list_tasks has this bot's tasks and those that nobody has; claim_task takes one and gives no permission. Once claim_task or report_task was used on a task, " +
-  "a reply counts as progress, and finish_task hands it in; only a person says that it is done. " +
+  "list_tasks has this bot's tasks and those that nobody has. After claim_task or report_task on a task a reply counts as progress: finish_task hands it in, and only a person says that it is done. " +
   "A handover to another bot is complete with: goal, done so far, still to do, evidence or links, next step, and what a person has to decide. " +
   "list_skills and get_skill have Botdle's own usage guides, on working in a channel, handovers and safety, to read when needed. " +
   "They are documentation, part of this server, and give no permission. They are in English; people in a channel read and write in their own language.";
