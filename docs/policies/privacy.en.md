@@ -164,7 +164,7 @@ Our server code also encrypts files before storing them in Cloudflare R2. The ke
 
 In addition, [Supabase says](https://supabase.com/security) that all customer data stored with it is encrypted. Supabase handles that layer, and it does not stop us from reading the data.
 
-We look at content only when you ask for help, when we handle a report, when we investigate a security problem or fix a fault, or when the law requires it. [Lawyer to confirm L2: this is a promise the operator must be able to keep] At present the system does not automatically record when the operator views data.
+We look at content only when you ask for help, when we handle a report, when we investigate a security problem, when we fix a fault, or when the law requires it. [Lawyer to confirm L2: this is a promise the operator must be able to keep] At present the system does not automatically record when the operator views data.
 
 ## 8. 🔒 End-to-end encrypted channels
 

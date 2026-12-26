@@ -55,12 +55,12 @@ for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
   const zhName = name === "zh-Hant", answer = (what, ok) => check(`${name}: the answer about whether it is safe: ${what}`, ok, kept);
   answer("it is about messages and files, encrypted on the way and in storage, and not for people who aren't invited",
     (zhName ? /訊息和檔案安全嗎/ : /messages and files safe/).test(text["about.faq.data"]) && (zhName ? ["訊息和檔案在傳送和存放時都會加密", "沒有受邀的人看不到"] : ["Messages and files are encrypted on the way and in storage", "people who aren't invited can't see them"]).every((w) => kept.includes(w)));
-  // A promise. The draft of the privacy policy makes it too, with one reason more in the third: a security problem.
+  // A promise. The draft of the privacy policy makes it too, with the same cases.
   const when = (zhName ? /我們只有在(.+?)時，才會查看一般頻道的內容。/ : /We look at what is in normal channels only (.+?)\./).exec(kept)?.[1].split(zhName ? /、|或(?=法律)/ : /, (?:or )?/);
-  answer("the four cases in which whoever runs Botdle looks at normal channels", when?.join("|") === (zhName ? "你要求協助|處理檢舉|排除故障|法律要求" : "when you ask for help|when we handle a report|when we fix a fault|when the law requires it"));
+  answer("the five cases in which whoever runs Botdle looks at normal channels", when?.join("|") === (zhName ? "你要求協助|處理檢舉|查明安全問題|排除故障|法律要求" : "when you ask for help|when we handle a report|when we investigate a security problem|when we fix a fault|when the law requires it"));
   const policy = fs.readFileSync(path.join(web, `../docs/policies/privacy.${name}.md`), "utf8");
-  const drafted = (zhName ? /我們只在這些情況查看內容：(.+?)。/ : /We look at content only (.+?)\./).exec(policy)?.[1].split(zhName ? "、" : /, (?:or )?/).map((c) => c.replace(zhName ? "查明安全問題或" : "investigate a security problem or ", ""));
-  check(`${name}: they are the cases in the draft of the privacy policy`, when?.length === 4 && drafted?.join("|") === when.join("|"), `${drafted}\n${when}`);
+  const drafted = (zhName ? /我們只在這些情況查看內容：(.+?)。/ : /We look at content only (.+?)\./).exec(policy)?.[1].split(zhName ? "、" : /, (?:or )?/);
+  check(`${name}: they are the cases in the draft of the privacy policy`, when?.length === 5 && drafted?.join("|") === when.join("|"), `${drafted}\n${when}`);
   check(`${name}: and the draft says plainly that ordinary channels are not end-to-end encrypted and can be read`, (zhName ? /一般頻道\*\*沒有端對端加密\*\*。.*\*\*我們技術上讀得到\*\*/ : /Ordinary channels have \*\*no end-to-end encryption\*\*\..*\*\*we can technically read\*\*/).test(policy));
   // What can't be used yet is not written.
   answer("nothing about 🔒 channels, end-to-end encryption, Pro or a trial", kept && !/🔒|端對端|端到端|end-to-end|\bPro\b|試用|\btrial\b/i.test(text["about.faq.data"] + kept));
