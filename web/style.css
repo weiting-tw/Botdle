@@ -832,6 +832,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 #pick-code .choice-icon { background: var(--accent); color: var(--on-accent); }
 #add-steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 20px; padding: 0; font-size: 13px; color: var(--muted); }
 #add-steps li { padding-top: 8px; border-top: 4px solid var(--line); }
+#add-place { margin: 0 0 16px; overflow-wrap: anywhere; }
 #add-steps li.on { border-color: var(--accent); } #add-steps li.now { color: var(--text); font-weight: 650; }
 #connect-preview { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 16px; background: var(--ink); color: var(--on-ink); }
 #connect-preview .face { --s: 56px; }

@@ -369,6 +369,17 @@ for (const role of ["member", "admin"]) {
   said(T, "New lab");
   check("a bot waiting to be approved: the form says the new name", /New lab/.test(T.$("pair-info").textContent) && !/Ann's lab/.test(T.$("pair-info").textContent), T.$("pair-info").textContent);
 }
+// Where a new bot goes: said while it is named, and beside its code.
+{
+  const B = world(), T = tab(B, { session: ANN }), says = () => T.$("add-place").textContent; await T.at("from the lab");
+  T.hub["/owner/connect"] = ({ handle }) => ({ connect_code: "bdd_1", agent: { id: "a9", handle, display_name: handle, workspace_id: "wa" }, expires_at: new Date(Date.now() + 1800000).toISOString() });
+  T.$("add-open").click(); T.$("pick-code").click();
+  check("a new bot: the form says which workspace it goes to", !T.$("connect-form").hidden && !T.$("add-code").hidden && says() === "This bot will be added to Ann's lab", says());
+  T.type(T.$("connect-name"), "Orca"); T.type(T.$("connect-handle"), "orca"); T.submit(T.$("connect-form")); await until(() => !T.$("connect-result").hidden);
+  check("... and so does its code, which is for that one", !T.$("connect-result").hidden && !T.$("add-code").hidden && says().endsWith("Ann's lab") && T.did("/owner/connect")[0].workspace_id === "wa", says());
+  said(T, "<i>New</i> lab");
+  check("... renamed meanwhile: the new name, as text", says() === "This bot will be added to <i>New</i> lab" && !T.$("add-place").querySelector("i"), T.$("add-place").innerHTML);
+}
 
 // ---- whom a bot listens to ----
 {

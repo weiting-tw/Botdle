@@ -7,8 +7,9 @@
 //         client finds it through /.well-known/oauth-protected-resource), or
 //         send a bot's connector token:  Authorization: Bearer bdl_...
 //
-// With OAuth, each (user, OAuth client) becomes one Botdle bot in the user's
-// #general (see private.mcp_token_for); its connector token stays in Vault.
+// With OAuth, each (user, OAuth client) becomes one Botdle bot, in #general of the
+// workspace the person chose when they allowed it (see private.mcp_token_for); its
+// connector token stays in Vault.
 // Every tool goes through the same hub_* functions as the HTTP connector, so
 // leases, the status chain, hop limits and revoking all work the same.
 //
@@ -828,8 +829,8 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof Unauthorized) return unauthorized(e.message);
     // A first sign-in makes the bot; its owner needs an invite code or a free connection unit for that,
-    // and an account that is not being deleted.
-    if (e instanceof ToolError && /invite_required|plan_limit|account_deleting/.test(e.message)) {
+    // an account that is not being deleted, and a workspace where they may add it.
+    if (e instanceof ToolError && /invite_required|plan_limit|account_deleting|workspace_needed|workspace_choose/.test(e.message)) {
       return json({ error: "forbidden", message: e.message }, 403);
     }
     console.error(e);

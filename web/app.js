@@ -5158,8 +5158,9 @@ function showAdd(view) {
   for (const v of Object.keys(ADD_TITLE)) $(`add-${v}`).hidden = v !== view;
   say($("add-title"), () => t(ADD_TITLE[view]));
   $("add-back").hidden = view === "pick" || !!S.connect; // a code that was made stays in view until it is connected
-  if (view === "code") { renderConnectPreview(); renderConnectStatus(); }
+  if (view === "code") { say($("add-place"), addPlace); renderConnectPreview(); renderConnectStatus(); }
 }
+const addPlace = () => parts("add.place", { name: S.workspace?.name ?? "" });
 // Closing while it waits keeps the code: "add a bot" comes back to it.
 function openAdd() { showAdd(S.connect ? "code" : "pick"); openSheet("add-sheet"); }
 function renderConnectPreview() {
@@ -5736,6 +5737,7 @@ function setWsName(name) {
   if (line) { line.querySelector("b").textContent = name; line.querySelector(".person").textContent = first(name); }
   if (inp) { if (inp.value === was) inp.value = name; inp.defaultValue = name; } // one that was typed in keeps its text
   if (!$("pair-review").hidden && S.pairSays) say($("pair-info"), S.pairSays);
+  say($("add-place"), addPlace);
   renderWsName();
 }
 let toRename = false; // the sheet was opened to change the name: the field gets the focus when it is there

@@ -22,9 +22,14 @@
   <h1 id="title" data-i18n="loading"></h1>
   <div id="details" hidden>
     <dl id="info"></dl>
-    <p data-i18n="oauth.lead"></p>
-    <ul>
-      <li data-i18n="oauth.point1"></li>
+    <fieldset id="place" aria-describedby="place-msg" hidden><legend data-i18n="oauth.place.pick"></legend>
+      <p id="place-msg" class="error" role="alert"></p>
+      <div id="places"></div>
+    </fieldset>
+    <p id="place-note" hidden></p>
+    <p id="lead" data-i18n="oauth.lead"></p>
+    <ul id="points">
+      <li id="starts" data-i18n="oauth.point1"></li>
       <li data-i18n="oauth.point2"></li>
       <li data-i18n="oauth.point3"></li>
       <li data-i18n="oauth.point4"></li>
