@@ -101,7 +101,7 @@
   <div id="scrim"></div>
   <aside id="sidebar" data-i18n-label="side.label">
     <div id="side-head">
-      <button type="button" id="ws-name" class="i-next" aria-haspopup="dialog"></button>
+      <button type="button" id="ws-name" class="i-fold" aria-haspopup="menu" aria-expanded="false" aria-controls="ws-menu" data-i18n-title="ws.menu"></button>
       <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close" data-i18n-title="menu.close"><span class="i i-side"></span></button>
     </div>
     <nav id="side-scroll">
@@ -465,12 +465,26 @@
 <!-- 一個頻道的選單，從左邊那一列打開（app.js 決定位置） -->
 <div id="channel-menu" role="menu" hidden></div>
 
+<!-- 工作區選單，從左上角的工作區名稱打開 -->
+<div id="ws-menu" role="menu" data-i18n-label="ws.menu" hidden></div>
+
 <!-- 帳號選單，從左下角自己那一列打開。裡面有語言的 select，所以是 dialog，不是 menu -->
 <div id="account-menu" role="dialog" tabindex="-1" data-i18n-label="me.menu" hidden>
   <div id="account-who"><b id="account-name"></b><button id="account-set-name" type="button" data-i18n="me.none" hidden></button><span id="account-mail"></span></div>
   <label><span data-i18n="lang.label"></span><select id="account-lang" data-lang data-i18n-label="lang.label"></select></label>
   <button id="signout" type="button" class="danger" data-i18n="signout.here"></button>
 </div>
+
+<!-- 新增工作區 -->
+<dialog id="ws-new-sheet" class="sheet" aria-labelledby="ws-new-title">
+  <div class="sheet-head"><h2 id="ws-new-title" data-i18n="ws.new"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
+  <form id="ws-new" class="sheet-body" novalidate>
+    <label class="field"><span data-i18n="ws.name"></span><input id="ws-new-name" maxlength="80" autocomplete="off" enterkeyhint="go" aria-describedby="ws-new-help"></label>
+    <p id="ws-new-help" class="help"><span data-i18n="ws.new.help"></span><span id="ws-new-plan" data-i18n="ws.new.plan"></span></p>
+    <p id="ws-new-msg" class="error" role="alert"></p>
+    <button class="primary wide" id="ws-new-go" data-i18n="ws.new.go"></button>
+  </form>
+</dialog>
 
 <!-- 永久刪除頻道：要打出頻道名稱才能按 -->
 <dialog id="delete-sheet" class="sheet small-sheet" aria-labelledby="delete-title" aria-describedby="delete-what">
