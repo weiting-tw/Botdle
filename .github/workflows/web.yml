@@ -63,10 +63,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install firefox
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install webkit
         working-directory: web/tests
       - uses: ./.github/actions/playwright-deps
         with:
-          engine: firefox
+          engine: webkit
       - run: |
-          for i in 1 2 3 4 5; do for p in "account menu" "side bar, phone" "side names, phone" "waiting for" files; do ONLY="$p" node web/tests/probe.mjs firefox || true; done; done
+          for i in 1 2 3 4 5 6 7 8; do ONLY="side bar, rows" node web/tests/probe.mjs webkit || true; done

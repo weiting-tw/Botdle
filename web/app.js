@@ -1121,8 +1121,8 @@ function newWidth() {
   if (!now || now.wide === side?.wide) return false;
   side = now; renderBots(); return true;
 }
-// By itself, a scroll bar beside it: in the next frame, as this may change the heights around it, which the browser has told already.
-if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => { if (S.session) newWidth(); })).observe($("bots"));
+// By itself, a scroll bar beside it or larger letters: in the next frame, as this may change the heights around it, which the browser has told already.
+if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => { if (S.session && !newWidth()) fitRows(); })).observe($("bots"));
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
 const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
@@ -3050,11 +3050,11 @@ function waitView() {
   if (p.textContent !== t("loading")) p.textContent = t("loading");
   return waitRow;
 }
+let retried = false; // the button was pressed: when it fails again the keyboard goes back to it
 function unreadView() {
   const again = async () => {
-    const at = S.at; S.stale = false; startWait(0); redraw();
+    const at = S.at; S.stale = false; retried = true; startWait(0); redraw();
     await openChannel(S.channelId, at).catch((e) => toast(t("load.failed", { why: friendly(e) })));
-    if (document.activeElement === document.body) $("messages").querySelector(".empty button")?.focus({ preventScroll: true }); // it failed again
   };
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("unread.title")), el("p", {}, t("unread.help")), el("button", { type: "button", class: "primary", onclick: again }, t("retry")));
 }
@@ -3417,7 +3417,10 @@ function renderMessages() {
   const line = document.activeElement?.closest?.(".chain summary")?.parentNode.dataset.key;
   // And the buttons that answer a message or mark it: a mouse or the keyboard on them is all that keeps them in sight.
   const act = document.activeElement?.closest?.(".reply-btn, .react-btn"), actOf = act?.closest("li").dataset.id;
+  const retry = retried || !!document.activeElement?.closest?.("#messages > .empty button");
   putRows(ol, rows);
+  if (here || S.stale) retried = false;
+  if (retry && !here && S.stale && document.activeElement === document.body) ol.querySelector(".empty button")?.focus({ preventScroll: true });
   if (line && !document.activeElement?.closest?.(".chain summary")) {
     // The line for several is gone once one is left, or all have answered: then the first one under that message.
     const at = ol.querySelector(`[data-key="${line}"]`) ?? ol.querySelector(`.chain [data-key^="${line.split("|")[0]}|"]`); // put away among the others, closed: the line for all of them
