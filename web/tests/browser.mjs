@@ -3522,6 +3522,56 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     for (let i = site.missing.length; i--;) if (site.missing[i].includes("/v80/pdf-view.html")) site.missing.splice(i, 1);
   });
 }
+// ---- the side bar of a phone fills the screen, whatever happened before ----
+// Only its lists scroll. Something in them that hangs out of them, even unseen, would let the whole bar be pushed up.
+await part("side bar, whole", { ...PHONE, viewport: { width: 360, height: 740 }, colorScheme: "dark" }, async (b) => {
+  const { page, $, p } = b, say = (what, ok, detail) => check(`side bar, whole: ${what}`, ok, detail);
+  const [bot] = p.tables.agents, [conn] = p.tables.connectors;
+  p.tables.agents = Array.from({ length: 14 }, (_, i) => ({ ...bot, id: `w-${i}`, handle: `worker-${i}`, display_name: `Worker ${i}`, created_at: iso(9000 - i) }));
+  p.tables.connectors = p.tables.agents.map((a) => ({ ...conn, id: `k-${a.id}`, agent_id: a.id }));
+  p.tables.channels = Array.from({ length: 12 }, (_, i) => ({ ...p.tables.channels[0], id: i ? `c-${i}` : CH, name: i ? `room-${i}` : "general" }));
+  await enter(b);
+  const open = async () => { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); };
+  const place = () => page.evaluate(() => {
+    const get = (id) => document.getElementById(id), rect = (id) => get(id).getBoundingClientRect(), bar = get("sidebar");
+    return { head: rect("side-head").top, foot: rect("side-foot").bottom, high: innerHeight, pushed: [bar.scrollTop, get("side-scroll").scrollTop, get("app").scrollTop, document.body.scrollTop, scrollY], more: bar.scrollHeight - bar.clientHeight };
+  });
+  const whole = async (when) => {
+    let at; const ok = await until(async () => { at = await place(); return Math.abs(at.head) < 1 && Math.abs(at.foot - at.high) < 1 && at.pushed.every((x) => !x) && at.more <= 0; }, 2000);
+    say(`${when}: from the top to the bottom`, ok, at);
+  };
+  // As a finger does it: on a title, the account, and a list that is at its end already.
+  const push = async () => {
+    if (engine === "chromium") {
+      const cdp = await page.context().newCDPSession(page), touch = (type, ...touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+      await page.evaluate(() => { for (const n of document.querySelectorAll(".side-rows")) n.scrollTop = 9999; });
+      for (const id of ["bots-fold", "bots-rows", "me"]) {
+        let y = await page.evaluate((id) => { const r = document.getElementById(id).getBoundingClientRect(); return Math.max(20, Math.min(innerHeight - 10, r.top + r.height / 2)); }, id);
+        await touch("touchStart", { x: 110, y });
+        for (let i = 0; i < 10; i++) { y -= 25; await touch("touchMove", { x: 110, y }); await page.waitForTimeout(16); }
+        await touch("touchEnd");
+      }
+      await cdp.detach(); await page.waitForTimeout(300); // it goes on for a moment
+      const { pushed, more } = await place(); say(`a finger pushes up, ${page.viewportSize().height} high: the bar stays`, !pushed[0], { pushed, more });
+    }
+    await page.evaluate(() => { document.getElementById("sidebar").scrollBy(0, 900); document.querySelector("#bots li:last-child button").scrollIntoView({ block: "center" }); document.querySelector("#bots li:last-child button").focus(); });
+  };
+  await open(); await whole("opened"); await push(); await whole("pushed up"); await shot(b, "side-whole-pushed");
+  await page.keyboard.press("Escape");
+  // The keyboard is there as the bar opens (interactive-widget=resizes-content: the page gets smaller), and then goes.
+  await $("#body").tap(); await page.setViewportSize({ width: 360, height: 440 }); await open(); await whole("opened over the keyboard"); await push(); await whole("pushed up over the keyboard");
+  await page.setViewportSize({ width: 360, height: 740 }); await whole("the keyboard went"); await shot(b, "side-whole-keyboard");
+  // Turned and turned back, while it is open.
+  await push(); await page.setViewportSize({ width: 740, height: 360 }); await push(); await page.setViewportSize({ width: 360, height: 740 }); await page.waitForTimeout(100);
+  if (!(await $("#sidebar").isVisible())) await open();
+  await whole("turned and turned back");
+  // To another app and back: the page is hidden, and read anew.
+  await push(); await page.evaluate(() => { for (const s of ["hidden", "visible"]) { Object.defineProperty(document, "visibilityState", { configurable: true, value: s }); document.dispatchEvent(new Event("visibilitychange")); } }); await page.waitForLoadState("networkidle");
+  await whole("back from another app");
+  // Another channel is opened with a finger, and the bar again.
+  await $("#channels-rows").evaluate((n) => { n.scrollTop = 0; }); await $("#channels li").nth(1).locator("button").first().tap(); await until(() => $("#sidebar").evaluate((n) => getComputedStyle(n).visibility === "hidden")); await open(); await whole("opened again after a change of channel");
+});
+
 // ---- a laptop with a mouse and a screen that is touched ----
 // Playwright has only the one or the other, so this is a browser told what there is: 4 is a mouse, 2 a finger.
 if (engine === "chromium" && (!ONLY || "side bar, rows of channels".includes(ONLY))) {
