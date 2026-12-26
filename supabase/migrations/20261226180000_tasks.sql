@@ -351,6 +351,7 @@ alter table public.goals enable row level security;
 alter table public.tasks enable row level security;
 alter table public.task_events enable row level security;
 revoke all on public.goals, public.tasks, public.task_events from public, anon, authenticated, service_role;
+revoke all on sequence public.task_events_id_seq from public, anon, authenticated, service_role;
 -- Not the texts: those come from task_list and task_history.
 grant select (id, workspace_id, channel_id, created_by, created_at) on public.goals to authenticated;
 grant select (id, workspace_id, channel_id, goal_id, source_message_id, state, agent_id, message_id, assignment_id, claimed_until,
@@ -390,6 +391,15 @@ as $$
   ), g as materialized (
     select g.id, case when g.text_key is null then g.name else private.message_open(g.name_enc, g.text_key) end as name
       from public.goals g where g.id in (select t.goal_id from t)
+  ), o as materialized (
+    -- The other bots a message gave this task to, each with its latest.
+    select y.task_id, jsonb_agg(jsonb_build_object('agent_id', y.agent_id, 'agent_handle', coalesce(b.deleted_handle, b.handle),
+                                                   'state', y.state, 'replied', y.replied) order by y.id) as also
+      from (select distinct on (x.task_id, x.agent_id) x.task_id, x.agent_id, x.id, x.state, x.result_message_id is not null as replied
+              from t join public.task_assignments x on x.task_id = t.id and x.agent_id is distinct from t.agent_id
+             order by x.task_id, x.agent_id, x.id desc) y
+      join public.agents b on b.id = y.agent_id
+     group by y.task_id
   )
   select coalesce(jsonb_agg(jsonb_build_object(
            'task_id', t.id, 'channel_id', t.channel_id, 'source_message_id', t.source_message_id, 'message_id', t.message_id,
@@ -401,16 +411,9 @@ as $$
            'waiting_user_id', t.waiting_user_id, 'waiting_agent_id', t.waiting_agent_id, 'confirm_user_id', t.confirm_user_id,
            'added_by_user_id', t.added_by_user_id, 'added_by_agent_id', t.added_by_agent_id,
            'created_at', t.created_at, 'state_at', t.state_at,
-           -- The other bots a message gave this task to, each with its latest.
-           'also', (select coalesce(jsonb_agg(jsonb_build_object(
-                             'agent_id', o.agent_id, 'agent_handle', o.handle, 'state', o.state, 'replied', o.replied) order by o.id), '[]')
-                      from (select distinct on (x.agent_id) x.id, x.agent_id, x.state, x.result_message_id is not null as replied,
-                                   coalesce(b.deleted_handle, b.handle) as handle
-                              from public.task_assignments x join public.agents b on b.id = x.agent_id
-                             where x.task_id = t.id and x.agent_id is distinct from t.agent_id
-                             order by x.agent_id, x.id desc) o))
+           'also', coalesce(o.also, '[]'))
          order by t.n), '[]')
-    from t left join g on g.id = t.goal_id left join public.agents a on a.id = t.agent_id;
+    from t left join g on g.id = t.goal_id left join public.agents a on a.id = t.agent_id left join o on o.task_id = t.id;
 $$;
 
 -- For the web page. The person's channels are looked up once, not for every row.
@@ -433,7 +436,7 @@ as $$
 $$;
 
 -- What is not done, the latest change first, then what was done lately. At most
--- 1000 and 200.
+-- 500 and 200: reading that many sealed titles takes about 20 ms.
 create function public.task_list(p_workspace_id uuid, p_channel_id uuid default null, p_done_days integer default 30)
 returns jsonb
 language plpgsql
@@ -453,7 +456,7 @@ begin
   return private.tasks_json(array(
     select t.id from public.tasks t
      where t.workspace_id = p_workspace_id and t.channel_id = any (mine) and t.state <> 'done'
-     order by t.state_at desc limit 1000)
+     order by t.state_at desc limit 500)
     || array(
     select t.id from public.tasks t
      where t.workspace_id = p_workspace_id and t.channel_id = any (mine) and t.state = 'done'
@@ -1460,11 +1463,17 @@ begin
   end if;
 
   for r in
-    select x.id, x.waiting_agent_id from public.tasks x join public.channels c on c.id = x.channel_id
+    with awaited as materialized (
+      select distinct x.waiting_agent_id as bot, x.waiting_user_id as person, x.channel_id from public.tasks x
+       where x.state = 'blocked' and (p_agent_id is null or x.waiting_agent_id = p_agent_id) and (p_user_id is null or x.waiting_user_id = p_user_id)
+    ), gone as materialized (
+      select a.* from awaited a join public.channels c on c.id = a.channel_id
+       where case when a.bot is not null then private.task_bot_gone(a.bot, a.channel_id) is not null
+                  else not private.person_in_channel(a.person, a.channel_id, false) end
+    )
+    select x.id, x.waiting_agent_id from public.tasks x
+      join gone g on g.channel_id = x.channel_id and (x.waiting_agent_id = g.bot or x.waiting_user_id = g.person)
      where x.state = 'blocked'
-       and (p_agent_id is null or x.waiting_agent_id = p_agent_id) and (p_user_id is null or x.waiting_user_id = p_user_id)
-       and case when x.waiting_agent_id is not null then private.task_bot_gone(x.waiting_agent_id, x.channel_id) is not null
-                else not private.person_in_channel(x.waiting_user_id, x.channel_id, false) end
      order by x.id for no key update of x skip locked
   loop
     update public.tasks x set waiting_agent_id = null, waiting_user_id = private.task_confirmer(x.channel_id, x.confirm_user_id)
