@@ -114,6 +114,7 @@ const type = (box, text) => { $(box).value = text; $(box).dispatchEvent(new w.Ev
 
 // ---- replying ----
 check("every message can be replied to, a notice can't", ["q1", "r1", "q3"].every((id) => li(id)?.querySelector(".reply-btn")) && $("messages").querySelector(".notice-line") && !$("messages").querySelector(".notice-line .reply-btn"));
+check("its button says what it does also where only the picture shows", [...$("messages").querySelectorAll(".reply-btn")].every((b) => b.getAttribute("aria-label").length > 2 && b.title === "回覆" && b.querySelector(".word").textContent === "回覆"));
 reply("r2");
 check("replying shows whom and what above the box", !$("reply-to").hidden && $("reply-to").textContent.includes("@muse") && $("reply-to").textContent.includes("我也覺得是週五"), $("reply-to").textContent);
 check("a reply to a bot starts with its @, so it is woken", $("body").value === "@muse ", $("body").value);

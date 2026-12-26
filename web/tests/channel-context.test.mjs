@@ -77,7 +77,7 @@ const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
 const toast = () => $("toast").hidden ? "" : $("toast").textContent;
 const brief = () => $("channel-brief") ?? d.createElement("div");
-const member = (h) => [...d.querySelectorAll("#channel-bots > div")].find((m) => m.textContent.includes(`@${h} `)) ?? d.createElement("div");
+const member = (h) => [...d.querySelectorAll("#channel-bots .rows > details")].find((m) => m.querySelector("summary").textContent.includes(`@${h}`)) ?? d.createElement("div");
 const part = (h, cls) => member(h).querySelector(cls)?.textContent ?? "";
 const open = async (as) => { T.workspace_members[0].role = as; $("channel-sheet").open = false; $("channel-gear").click(); await wait(); };
 const change = async (inp, value) => { if (!inp) return; inp.value = value; inp.dispatchEvent(new w.Event("change")); await wait(); };
@@ -107,6 +107,23 @@ check("the brief: what was written, by whom, when and which version", ["目標",
 check("an empty part is left out", brief().textContent && !brief().textContent.includes("備註"), brief().textContent);
 check("it says that it gives no permission", brief().textContent.includes("不會給") && brief().textContent.includes("權限"), brief().textContent);
 
+check("the parts are under a row that says the first one", brief().querySelector("details:not([open]) > summary")?.textContent.includes("上線<u>新站</u>") && brief().querySelector("details dl")?.textContent.includes("打得開"), brief().innerHTML);
+
+// --- the rows of the bots
+const reread = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(); };
+const head = (h) => member(h).querySelector("summary"), shown = (h) => T.agents.find((a) => a.handle === h);
+check("a closed row says who, how it is, what it is for, and that it takes people only", member("jobs").open === false && ["@jobs", "排<b>程</b>", "只聽真人"].every((x) => head("jobs").textContent.includes(x)), head("jobs")?.textContent);
+await open("admin");
+member("jobs").open = true; head("jobs").focus();
+shown("jobs").display_name = "Jobs Two"; await reread();
+check("news draws the row again: it stays open, with the keyboard on it", member("jobs").open && head("jobs").textContent.includes("Jobs Two") && d.activeElement === head("jobs"), member("jobs").outerHTML.slice(0, 300));
+let half = member("jobs").querySelector("input.duty"); half.focus(); half.value = "寫到一半";
+shown("jobs").display_name = "Jobs Three"; shown("mine").display_name = "Mine Two"; await reread();
+check("what is being typed in it is left alone, and the other rows still follow", d.activeElement === half && half.isConnected && half.value === "寫到一半" && head("mine").textContent.includes("Mine Two"), d.activeElement?.outerHTML);
+half.value = "排<b>程</b>"; half.blur();
+$("channel-sheet").open = false; $("channel-gear").click(); await wait();
+check("opened anew, the rows are closed", member("jobs").open === false && head("jobs").textContent.includes("Jobs Three"));
+
 // --- an admin edits the brief
 await open("admin");
 $("brief-edit")?.click();
@@ -126,6 +143,8 @@ await submit();
 check("saving again goes over that version, knowingly", hubCalls.filter(([p]) => p === "/owner/channels/ch1/brief").map(([, b]) => b.version).join() === "3,4", JSON.stringify(hubCalls));
 check("all four parts are sent", JSON.stringify(hubCalls.at(-1)?.[1]) === JSON.stringify({ goal: "換一個目標", scope: "", done_when: "打得開", notes: "", version: 4 }), JSON.stringify(hubCalls.at(-1)));
 check("the form is gone once it is saved", brief().children.length && !brief().querySelector("form"));
+$("brief-edit")?.click(); [...brief().querySelectorAll("form button")].find((b) => b.textContent === "取消")?.click();
+check("cancel gives the keyboard back to the button", d.activeElement === $("brief-edit"), d.activeElement?.outerHTML?.slice(0, 100));
 $("brief-edit")?.click();
 $("channel-sheet").open = false; d.querySelectorAll("#channels li")[1].click(); await wait();
 $("channel-gear").click(); await wait();

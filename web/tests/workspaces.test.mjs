@@ -302,14 +302,9 @@ const allSelected = (n) => !!n && n.selectionStart === 0 && n.selectionEnd === n
   const head = () => T.$("ws-name");
   check("owner: the name in the side bar is a button, named by the workspace, that says it renames", head().tagName === "BUTTON" && head().type === "button" && head().textContent === "Ann's lab" && head().title === "Rename workspace" && !head().hasAttribute("aria-label"), head().outerHTML);
   head().click();
-  check("... pressed, the sheet opens with the name focused and selected", await ready(T) && T.$("ws-sheet").open && allSelected(T.$("ws-rename")), T.d.activeElement?.outerHTML);
-  T.$("ws-sheet").close(); await wait();
-  T.$("me").click();
-  const row = () => T.$("me-ws");
-  check("owner: the account sheet has the name and a button to rename it", !!row() && !row().hidden && row().textContent.includes("Ann's lab") && T.$("me-ws-rename").textContent === "Rename workspace", row()?.outerHTML);
-  T.$("me-ws-rename")?.click();
-  check("... which closes it and reaches the same one form, focused", await ready(T) && !T.$("me-sheet").open && T.$("ws-sheet").open && T.d.querySelectorAll("#ws-rename").length === 1 && allSelected(T.$("ws-rename")), T.d.activeElement?.outerHTML);
-  T.$("ws-sheet").close(); await wait(); T.$("ws-open").click(); await until(() => T.$("ws-rename"));
+  check("... pressed, the sheet opens with the name focused and selected", await ready(T) && T.$("settings-sheet").open && allSelected(T.$("ws-rename")), T.d.activeElement?.outerHTML);
+  T.$("settings-sheet").close(); await wait();
+  T.$("settings-sheet").close(); await wait(); T.$("ws-open").click(); await until(() => T.$("ws-rename"));
   check("opened the usual way, nothing is focused by itself", T.d.activeElement !== T.$("ws-rename"));
   const inp = () => T.$("ws-rename"), save = () => T.submit(inp().closest("form"));
   T.type(inp(), "   "); save(); await wait();
@@ -318,7 +313,7 @@ const allSelected = (n) => !!n && n.selectionStart === 0 && n.selectionEnd === n
   check("... typing again takes the refusal away", !inp().validationMessage);
   save(); await until(() => head().textContent === "The lab");
   check("saved through the hub with the trimmed name, and not in the table", JSON.stringify(T.did(RENAME)) === JSON.stringify([{ workspace_id: "wa", name: "The lab" }]) && !T.updates.length, JSON.stringify([T.did(RENAME), T.updates]));
-  check("... the side bar, the account row and the list show it", head().textContent === "The lab" && T.$("me-ws-name")?.textContent === "The lab" && await until(() => /The lab.*Open now/.test(T.$("ws-mine")?.textContent)) && inp().value === "The lab", head().textContent);
+  check("... the side bar and the list show it", head().textContent === "The lab" && await until(() => /The lab.*Open now/.test(T.$("ws-mine")?.textContent)) && inp().value === "The lab", head().textContent);
   T.hub[RENAME] = () => new Error("only the owner");
   T.type(inp(), "Mine now"); save();
   check("refused by the hub: it says so and the name stays", await until(() => /Not saved/.test(T.$("toast").textContent)) && head().textContent === "The lab", T.$("toast").textContent);
@@ -329,7 +324,7 @@ const allSelected = (n) => !!n && n.selectionStart === 0 && n.selectionEnd === n
   const uses = T.$("link-uses");
   check("live: the page listens to its own workspace", T.subs.at(-1).heard.workspaces?.filter === "id=eq.wa", T.subs.at(-1).heard.workspaces?.filter);
   B.workspaces[0].name = "Elsewhere"; said(T, "Elsewhere");
-  check("renamed by someone else: side bar, account row and list change at once, with no reload", head().textContent === "Elsewhere" && T.$("me-ws-name")?.textContent === "Elsewhere" && /Elsewhere.*Open now/.test(T.$("ws-mine").textContent) && T.pages === 1, head().textContent);
+  check("renamed by someone else: side bar and list change at once, with no reload", head().textContent === "Elsewhere" && /Elsewhere.*Open now/.test(T.$("ws-mine").textContent) && T.pages === 1, head().textContent);
   check("... and what is half typed and the focus stay", inp() === at && at.value === "half a na" && T.d.activeElement === at && T.$("link-uses") === uses && uses.value === "7", `${at.value} ${T.d.activeElement?.id}`);
   T.hub["/owner/workspace-invites/create"] = () => ({ id: "i2", token: "tok" }); T.submit(T.$("link-form")); await until(() => T.$("link-url"));
   check("... also when the sheet is drawn again", inp().value === "half a na", inp().value);
@@ -355,10 +350,8 @@ for (const role of ["member", "admin"]) {
   const B = world({ benIn: { role } }), T = tab(B, { session: BEN, local: inWa() }); await T.at("from the lab");
   const head = T.$("ws-name");
   check(`${role}: the name is a button with no word of renaming`, head.tagName === "BUTTON" && head.textContent === "Ann's lab" && !/rename/i.test(head.title + (head.getAttribute("aria-label") ?? "")), head.outerHTML);
-  T.$("me").click();
-  check(`${role}: none in the account sheet`, !!T.$("me-ws") && T.$("me-ws").hidden);
-  T.$("me-sheet").close(); head.click(); await until(() => T.$("ws-people"));
-  check(`${role}: pressing the name opens the sheet, with no form to rename`, T.$("ws-sheet").open && !T.$("ws-rename") && !/Workspace name/.test(T.$("ws-body").textContent), T.$("ws-body").textContent);
+  head.click(); await until(() => T.$("ws-people"));
+  check(`${role}: pressing the name opens the sheet, with no form to rename`, T.$("settings-sheet").open && !T.$("ws-rename") && !/Workspace name/.test(T.$("ws-body").textContent), T.$("ws-body").textContent);
   B.workspaces[0].name = "Renamed"; said(T, "Renamed");
   check(`${role}: a rename shows live`, T.$("ws-name").textContent === "Renamed" && /Renamed.*Open now/.test(T.$("ws-mine").textContent) && T.pages === 1, T.$("ws-name").textContent);
   B.workspaces[0].name = "Missed"; minuteLater(T);
@@ -495,23 +488,23 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
   check("... and one that did not go is in its box", T.$("body").value === "on its way", T.$("body").value);
 }
 
-// ---- what is under More follows the role, without loading the page again ----
+// ---- the kinds of settings follow the role, without loading the page again ----
 {
-  const under = (T) => ["audit-open", "guide-open", "look-open"].filter((id) => !T.$(id).hidden).join();
+  const under = (T) => ["audit-open", "help-open", "look-open"].filter((id) => !T.$(id).hidden).join();
   const searched = async (T) => {
     T.$("search-open").click(); await wait();
     const found = [];
     for (const [word, id] of [["audit", "audit"], ["guide", "guide"], ["appearance", "look"]]) {
       T.type(T.$("search-text"), word); await wait(450);
-      if (T.$(`hit-f-${id}`)) found.push(`${id}-open`);
+      if (T.$(`hit-f-${id}`)) found.push(`${id === "guide" ? "help" : id}-open`);
     }
     T.$("search-sheet").close();
     return found.join();
   };
-  const ALL = "audit-open,guide-open,look-open", MEMBER = "guide-open,look-open";
+  const ALL = "audit-open,help-open,look-open", MEMBER = "help-open,look-open";
   const B = world({ benIn: {} }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
   const ben = B.workspace_members.find((m) => m.workspace_id === "wa" && m.user_id === "u-ben");
-  check("More, a member: the first steps and how the page looks, also in the search panel", under(T) === MEMBER && await searched(T) === MEMBER, under(T));
+  check("Settings, a member: the first steps and how the page looks, also in the search panel", under(T) === MEMBER && await searched(T) === MEMBER, under(T));
   const become = async (role, want) => { ben.role = role; T.w.dispatchEvent(new T.w.Event("focus")); await until(() => under(T) === want); };
   await become("admin", ALL);
   check("... made an admin: the audit log is there at the next read, and found", under(T) === ALL && await searched(T) === ALL && T.pages === 1, `${under(T)} | ${await searched(T)}`);
@@ -524,7 +517,7 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
 }
 {
   const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
-  check("More, an admin of someone else's workspace: all three", !T.$("audit-open").hidden && !T.$("guide-open").hidden && !T.$("look-open").hidden);
+  check("Settings, an admin of someone else's workspace: all three", !T.$("audit-open").hidden && !T.$("guide-open").hidden && !T.$("look-open").hidden);
   B.workspace_members.find((m) => m.workspace_id === "wa" && m.user_id === "u-ben").role = "member";
   T.w.dispatchEvent(new T.w.Event("focus"));
   check("... who is made a member loses the audit log", await until(() => T.$("audit-open").hidden) && !T.$("guide-open").hidden, T.$("audit-open").hidden);
@@ -532,7 +525,7 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
 {
   const B = world({ benIn: {} }); B.unreadable = "workspace_members";
   const T = tab(B, { session: BEN, local: { "botdle.workspace.u-ben": "wa" } }); await T.at("from the lab");
-  check("More, the role can't be read: no audit log", T.$("audit-open").hidden && !T.$("look-open").hidden);
+  check("Settings, the role can't be read: no audit log", T.$("audit-open").hidden && !T.$("look-open").hidden);
 }
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

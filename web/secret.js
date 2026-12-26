@@ -35,7 +35,7 @@ class Secret {
   }
   async start() {
     const { el } = this;
-    this.row = el("section", { id: "me-e2e", "aria-labelledby": "me-e2e-title" });
+    this.row = el("section", { id: "me-e2e", class: "set-row", "aria-labelledby": "me-e2e-title" });
     this.body = el("div", { class: "sheet-body", id: "e2e-body" });
     this.heading = el("h2", { id: "e2e-title" });
     this.sheet = el("dialog", { id: "e2e-sheet", class: "sheet", "aria-labelledby": "e2e-title" },
@@ -62,8 +62,8 @@ class Secret {
   drawRow() {
     const { el } = this, state = this.failed ? "failed" : this.vault.state;
     this.row.replaceChildren(
-      el("h3", { id: "me-e2e-title" }, t("e2e.title"), el("span", { class: "pill" }, t("e2e.trial"))),
-      el("p", { class: "help" }, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${state}`)),
+      el("span", {}, el("span", { id: "me-e2e-title" }, t("e2e.title"), " ", el("span", { class: "pill" }, t("e2e.trial"))),
+        el("small", {}, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${state}`))),
       el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${state}`)));
   }
   open() { this.openSheet("e2e-sheet"); this.show(this.vault.state); }

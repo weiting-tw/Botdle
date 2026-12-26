@@ -106,11 +106,15 @@ T.workspace_members[0].role = "admin";
 await bot("jobs");
 check("as an admin: the workspace's side, not the owner's", box("a2", "workspace", "wake_bots")?.disabled === false && box("a2", "bot_owner", "wake_bots")?.disabled === true);
 $("bot-sheet").close(); $("channel-gear").click(); await wait();
-const line = (id) => d.querySelector(`#channel-guard details[data-agent="${id}"]`);
-check("channel settings: a line per bot in it, with what it can't do", line("a1")?.querySelector("summary").textContent.includes("不能：叫醒其他 bot、交任務給其他 bot") && line("a2")?.querySelector("summary").textContent.includes("都可以") && !line("a3"), $("channel-guard")?.textContent);
+const line = (id) => d.querySelector(`#channel-bots details[data-row="${id}"]`);
+check("channel settings: a line per bot in it, with what it can't do", line("a1")?.querySelector("summary").textContent.includes("不能：叫醒其他 bot、交任務給其他 bot") && line("a2") && !line("a2").querySelector("summary .pill.warn") && !line("a3"), $("channel-guard")?.textContent);
+check("what is off is read on the closed row, in words", line("a1")?.open === false && line("a1").querySelector("summary .pill")?.textContent === "不能：叫醒其他 bot、交任務給其他 bot", line("a1")?.outerHTML.slice(0, 300));
+check("its three switches are in that row, and nowhere else", line("a2")?.querySelectorAll("[data-guard]").length === 3 && d.querySelectorAll("#channel-panel [data-guard]").length === 6);
 line("a2") && (line("a2").open = true);
+box("a2", "workspace", "attach_files", "ch1")?.focus();
 await set(box("a2", "workspace", "attach_files", "ch1"), false);
 check("for this channel only", hubCalls.at(-1)?.[1].channel_id === "ch1" && hubCalls.at(-1)[1].layer === "workspace", JSON.stringify(hubCalls.at(-1)));
+check("the keyboard stays on that switch", d.activeElement === box("a2", "workspace", "attach_files", "ch1"), d.activeElement?.outerHTML.slice(0, 120));
 check("the line stays open and says so", line("a2")?.open && line("a2").querySelector("summary").textContent.includes("不能：傳檔案"), line("a2")?.textContent);
 $("channel-sheet").close(); await bot("jobs");
 check("the bot's page names the channel; its own boxes stay ticked", text().includes("在 #general 另外關掉了：傳檔案") && box("a2", "workspace", "attach_files")?.checked === true

@@ -181,7 +181,7 @@ check("not one request carried the text", !JSON.stringify(wire).includes(SECRET)
 
 // --- adding a bot
 $("channel-gear").click(); await wait(200);
-await press("加人或 bot", $("channel-bots")); await until(() => $("e2e-body").textContent.includes("@google"));
+await press("加人或 bot", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@google"));
 const google = [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@google"));
 check("a bot without the connector is listed with the reason, and no button", google && google.textContent.includes("進不來") && !google.querySelector("button"), google?.textContent);
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@helper")).querySelector("button").click();
@@ -246,8 +246,19 @@ check("and nothing is sent there", !sentHere().length); $("body").value = "";
 w.localStorage.setItem("botdle.e2e", known); delete T.channels[1].archived_at; await read(true);
 check("restored: one can write again", !$("composer").hidden && $("archived-note").hidden);
 
+// --- who has the key, in the settings
+$("channel-gear").click(); await wait(200);
+const keyRow = (who) => [...$("channel-people").querySelectorAll(".rows > *")].find((x) => x.textContent.includes(who));
+check("each who can be taken out is a row that opens to it; oneself is not", keyRow("helper")?.tagName === "DETAILS" && !keyRow("helper").querySelector("summary button") && !!keyRow("helper").querySelector(".remove-bot") && [...$("channel-people").querySelectorAll(".rows > :not(details)")].length === 1, $("channel-people").innerHTML.slice(0, 400));
+check("no list of bots and no permissions besides, and the brief is not there", !$("channel-bots").children.length && !$("channel-guard").children.length && !$("channel-brief").children.length);
+keyRow("helper").querySelector(".remove-bot").click(); await wait();
+check("taking one out asks first", $("ask").open && $("ask-title").textContent.includes("helper"), $("ask-title").textContent); $("ask-no").click(); await wait();
+await press("頻道代碼", $("channel-people")); await until(() => $("e2e-body").querySelector(".e2e-code code")?.textContent);
+check("the channel's code is one press away, with its copy button", $("e2e-body").querySelector(".e2e-code code")?.textContent.startsWith("bdc1_") && !!$("e2e-body").querySelector(".e2e-code button"), $("e2e-body").textContent.slice(0, 200)); $("e2e-sheet").close();
+$("channel-sheet").close();
+
 // --- a person, who may read back
-$("channel-gear").click(); await wait(200); await press("加人或 bot", $("channel-bots")); await until(() => $("e2e-body").textContent.includes("Ann"));
+$("channel-gear").click(); await wait(200); await press("加人或 bot", $("channel-people")); await until(() => $("e2e-body").textContent.includes("Ann"));
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Ann")).querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
 $("e2e-body").querySelector("input[type=checkbox]").checked = true; server.dropAnswer = true;
 await press("一樣，加入頻道"); await wait(300);
@@ -320,6 +331,22 @@ await read(); wire.length = 0; await say("newest key only");
 check("an older roster from the server: still the newest key", sentHere().every((m) => JSON.parse(Buffer.from(m.e2e.h, "base64url")).epoch === 3)); T.e2e_channels = epochs; $("body").value = "";
 await back();
 
+// --- two 🔒 channels: what is done in the settings is done to the one on the screen
+$("new-open").click(); await wait(); $("new-kind-locked").checked = true; $("new-channel-kind").dispatchEvent(new w.Event("change", { bubbles: true }));
+$("new-channel-name").value = "second"; submit($("new-channel")); await until(() => S.channels.some((c) => c.name === "second" && c.id === S.channelId)); await wait(400);
+const TWO = S.channelId;
+await openChannel(ROOM); await wait(200); $("channel-gear").click(); await wait(200); $("channel-sheet").close();
+await openChannel(TWO); await wait(200); $("channel-gear").click(); await wait(200);
+await press("加人或 bot", $("channel-people"));
+check("adding someone after looking at another 🔒 channel is for the one that is open", S.secret.room === TWO, S.secret.room);
+await until(() => $("e2e-body").textContent.includes("@helper"));
+[...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@helper"))?.querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
+wire.length = 0; await press("一樣，加入頻道"); await wait(400);
+const grants = wire.filter(([n]) => n === "e2e_grant").map(([, a]) => a.p_channel_id);
+check("the bot gets the key of that channel alone", grants.length === 1 && grants[0] === TWO, grants);
+$("e2e-sheet").close(); await openChannel(TWO); await wait(200); $("channel-gear").click(); await wait(200);
+await press("頻道代碼", $("channel-people")); check("so is the channel's code", S.secret.room === TWO, S.secret.room);
+$("e2e-sheet").close(); await openChannel(ROOM); await wait(200);
 // --- sharing with a bot that can't be in here
 const IDEAS = uuid(7); T.channels.push({ id: IDEAS, name: "ideas", workspace_id: WS, hop_limit: 10, e2e: false, visibility: "public" });
 T.channel_members.push({ id: "g1", workspace_id: WS, channel_id: IDEAS, kind: "agent", agent_id: GOOGLE, user_id: null });
@@ -398,7 +425,7 @@ $("body").value = "walnut on its way"; submit($("composer")); await until(() => 
 // --- signing out
 $("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await wait(400);
 const book = JSON.parse(w.localStorage.getItem("botdle.e2e") ?? "{}");
-check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 1);
+check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 2);
 const kin = () => [w.localStorage, w.sessionStorage].map((x) => JSON.stringify(Object.fromEntries(Array.from({ length: x.length }, (_, i) => [x.key(i), x.getItem(x.key(i))])))).join() + JSON.stringify([...S.drafts, S.outbox, S.messages, S.quoted ? [...S.quoted] : []]) + d.body.innerHTML + $("body").value;
 check("and nothing of what was unsent or on its way", !kin().includes("walnut"), kin().match(/.{60}walnut.{20}/)?.[0]);
 wire.length = 0; server.hold = null;
