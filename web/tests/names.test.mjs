@@ -94,8 +94,8 @@ check("someone without one, or who has left, is 成員", who("h3") === "成員" 
 check("you are still 你", who("h1") === "你", who("h1"));
 
 // --- your own
-check("the menu offers to set yours, without the address you signed in with", $("me-name").textContent === "設定你的名字" && !$("me").textContent.includes("me@example.com") && $("me-mail").textContent === "me@example.com");
-$("me").click();
+check("the menu offers to set yours, and doesn't take the address you signed in with for it", $("me-name").textContent === "設定你的名字" && $("me-line").textContent === "me@example.com" && $("me-mail").textContent === "me@example.com");
+$("set-open").click();
 check("pressing it opens an empty box", $("settings-sheet").open && $("me-input").value === "");
 hubError = "this name is taken in the workspace"; $("me-input").value = "Boss"; await submit($("me-form"));
 check("a name that is taken: says so and keeps what was typed", $("settings-sheet").open && $("me-msg").textContent.includes("已經有人或 bot 用這個名字") && $("me-input").value === "Boss" && !$("me-save").disabled, $("me-msg").textContent);
@@ -105,7 +105,7 @@ hubError = "account_deleting: this account is being deleted"; await submit($("me
 check("an account that is being deleted: says so", $("me-msg").textContent.includes("這個帳號正在刪除"), $("me-msg").textContent);
 hubError = null; $("me-input").value = " Weiting "; await submit($("me-form"));
 check("saved for this workspace, and shown in the menu, with the settings still open", $("settings-sheet").open && $("me-name").textContent === "Weiting" && hubCalls.at(-1)[0] === "/owner/me/name" && hubCalls.at(-1)[1].workspace_id === WS, JSON.stringify(hubCalls.at(-1)));
-$("settings-sheet").querySelector(".sheet-close").click(); $("me").click();
+$("settings-sheet").querySelector(".sheet-close").click(); $("set-open").click();
 check("next time the box has it", $("me-input").value === "Weiting" && $("me-msg").textContent === "");
 $("me-input").value = ""; await submit($("me-form"));
 check("an empty box takes it away", $("me-name").textContent === "設定你的名字" && $("toast").textContent.includes("拿掉"), $("toast").textContent);

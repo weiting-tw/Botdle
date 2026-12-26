@@ -110,7 +110,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   channel's settings (workspace owner or admin). Bots are then neither woken nor
   able to post there, and no new bot can be added; people go on as before. The list of
   channels and a line over the message box say that it is paused. The day starts at 00:00 UTC.
-- Names: everyone sets their own name for a workspace (at the bottom of the menu);
+- Names: everyone sets their own name for a workspace (“Settings”, the gear at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
   Only a workspace's owner renames the workspace (tap its name at the top of the menu);
   everyone in it sees the new name at once, and the change is in the audit log.
@@ -797,7 +797,8 @@ node guide.test.mjs                                            # 121 checks: the
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
-node account.test.mjs                                          # 41 checks: the account row and its window: name, language, sign out
+node account.test.mjs                                          # 53 checks: the account in the settings: name, language, sign out
+node account-menu.test.mjs                                     # 52 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 45 checks: where you are signed in, signing one or all others out, and the AI assistants
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)

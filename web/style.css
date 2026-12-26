@@ -87,7 +87,7 @@
   --over: rgba(25, 26, 46, .8); --on-over: #FFFFFF; --lightbox: rgba(20, 21, 38, .96);
 }
 /* What lies over the page has a lighter ground in the dark, so that it stands out. */
-.sheet, #search-sheet, #channel-menu, #emoji-pick, #mention-list { --paper: var(--paper-elevated); --accent-soft: var(--accent-soft-elevated); }
+.sheet, #search-sheet, #channel-menu, #account-menu, #emoji-pick, #mention-list { --paper: var(--paper-elevated); --accent-soft: var(--accent-soft-elevated); }
 /* The left side is dark in both: its states have their dark values. */
 #sidebar { --ring: var(--bg-sidebar); --ok: #34D399; --warn: #FBBF24; --bad: #FCA5A5; --busy: #FBBF24; --on-busy: #0F1419; --idle: #9CA3AF; }
 /* The picture on the sign-in page stays as it is. */
@@ -150,6 +150,7 @@ b, strong { font-weight: 650; }
 .i-up { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 19V5M6 11l6-6 6 6%22/%3E%3C/svg%3E"); }
 .i-down { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 5v14M6 13l6 6 6-6%22/%3E%3C/svg%3E"); }
 .i-back { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M15 5l-7 7 7 7%22/%3E%3C/svg%3E"); }
+.i-gear { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10.3 5.2L10.5 2.4L13.5 2.4L13.7 5.2L15.6 6L17.7 4.2L19.8 6.3L18 8.4L18.8 10.3L21.6 10.5L21.6 13.5L18.8 13.7L18 15.6L19.8 17.7L17.7 19.8L15.6 18L13.7 18.8L13.5 21.6L10.5 21.6L10.3 18.8L8.4 18L6.3 19.8L4.2 17.7L6 15.6L5.2 13.7L2.4 13.5L2.4 10.5L5.2 10.3L6 8.4L4.2 6.3L6.3 4.2L8.4 6zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z%22/%3E%3C/svg%3E"); }
 .i-out { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10 4H5v16h5M9 12h11M16 8l4 4-4 4%22/%3E%3C/svg%3E"); }
 .i-next { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M9 5l7 7-7 7%22/%3E%3C/svg%3E"); }
 .i-term { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 7l5 5-5 5M12 18h7%22/%3E%3C/svg%3E"); }
@@ -379,12 +380,19 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channels .active .channel-more, #channels .active .channel-more:hover { background: none; } #channels .active .channel-more .i { color: var(--muted); }
 #channels .channel-more:hover .i, #channels .channel-more[aria-expanded="true"] .i { color: var(--on-sidebar); } #channels .active .channel-more:is(:hover, [aria-expanded="true"]) .i { color: var(--on-sidebar-active); }
 @media (hover: hover) and (min-width: 761px) { #channels li:not(.active, :hover, :focus-within) .channel-more:not([aria-expanded="true"]) { opacity: 0; } }
-#channel-menu { position: fixed; z-index: 8; width: min(364px, calc(100vw - 16px)); padding: 6px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-md); }
-#channel-menu > * { display: block; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; font-size: 15px; font-weight: 400; line-height: 1.4; text-align: left; }
-#channel-menu > button:is(:hover, :focus-visible) { background: var(--mist); } #channel-menu > :focus-visible { outline-offset: -3px; }
+#channel-menu, #account-menu { position: fixed; z-index: 8; width: min(364px, calc(100vw - 16px)); padding: 6px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-md); }
+#channel-menu > *, #account-menu button { display: block; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; font-size: 15px; font-weight: 400; line-height: 1.4; text-align: left; }
+:is(#channel-menu, #account-menu) button:is(:hover, :focus-visible) { background: var(--mist); } :is(#channel-menu, #account-menu) :focus-visible { outline-offset: -3px; }
 #channel-menu > :first-child:not(:last-child) { margin-bottom: 13px; position: relative; } #channel-menu > :first-child:not(:last-child)::after { content: ""; position: absolute; inset: auto 6px -7px; border-top: 1px solid var(--line); }
 #channel-menu [aria-disabled="true"] { color: var(--muted); font-size: 13px; }
 :is(#channel-menu, .options) b { display: block; font-weight: 600; } :is(#channel-menu, .options) small { display: block; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+/* The account's menu: who is signed in, the language, and signing out below a line. */
+#account-menu { width: min(276px, calc(100vw - 16px)); } #account-menu:focus { outline: 0; }
+#account-who { padding: 8px 12px; line-height: 1.4; overflow-wrap: anywhere; } #account-name { display: block; font-weight: 650; } #account-mail { display: block; font-size: 13px; color: var(--muted); }
+#account-menu #account-set-name { width: calc(100% + 24px); margin: -8px -12px 0; font-weight: 600; }
+#account-menu label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 6px 0 12px; font-size: 15px; }
+#account-menu select { flex: 0 1 auto; width: auto; min-width: 0; min-height: 44px; padding: 0 8px; cursor: pointer; }
+#account-menu #account-out { position: relative; margin-top: 13px; } #account-out::before { content: ""; position: absolute; inset: -7px 6px auto; border-top: 1px solid var(--line); }
 /* A channel just made: its row slides in, then lights up once. --in is how long ago, below zero. */
 #channels li.arriving { overflow: hidden; animation: row-in .42s ease-out var(--in) backwards; }
 #channels li.arriving button:first-child { animation: row-lit .6s ease-out calc(var(--in) + .42s); }
@@ -410,8 +418,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #me .person { font-size: 15px; }
 #me .me-who { flex: 1; min-width: 0; }
 .me-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#me .i { width: 18px; height: 18px; color: var(--on-sidebar-muted); }
-#me .me-set { flex: none; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+#me-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--on-sidebar-muted); }
+#set-open { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; } #set-open .i { width: 20px; height: 20px; }
 #me b { font-size: 14px; color: var(--on-sidebar); } #me b.none { color: var(--on-sidebar-muted); font-weight: 550; }
 #scrim { display: none; }
 .side-off #sidebar { display: none; }

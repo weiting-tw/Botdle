@@ -274,7 +274,7 @@ const makeKeys = async (b) => {
 };
 async function openSettings({ page, $ }) { // the row of the keys, in "me"
   if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
-  await $("#me").click(); await $("#me-open").click(); await $("#me-e2e").waitFor();
+  await $("#set-open").click(); await $("#me-open").click(); await $("#me-e2e").waitFor();
 }
 async function openNew({ $ }) { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); await $("#new-open").click(); await $("#new-sheet").waitFor(); }
 
@@ -474,7 +474,7 @@ for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
     "/owner/workspace-invites/create": () => ({ id: "i2", token: "x".repeat(43) }) };
   await enter(b);
   if (size === "phone") await $("#menu").click();
-  await $("#me").click(); await $("#people-open").click();
+  await $("#set-open").click(); await $("#people-open").click();
   await $("#ws-people details summary").click();
   await shot(b, `members-${size}`);
   const fits = () => $("#set-body").evaluate((n) => n.scrollWidth <= n.clientWidth);
@@ -723,7 +723,7 @@ await part("sound and faces", {}, async (b) => {
     AudioBufferSourceNode.prototype.start = function () { const s = { state: this.context.state, loud: Math.max(...this.buffer.getChannelData(0)) }; window.sounds.push(s); this.addEventListener("ended", () => { s.ended = true; }); return start.call(this); };
   });
   await enter(b);
-  await $("#me").click(); await $("#look-open").click(); await $("#sound").click(); await $("#sound").click(); await $("#set-main .sheet-close").click();
+  await $("#set-open").click(); await $("#look-open").click(); await $("#sound").click(); await $("#sound").click(); await $("#set-main .sheet-close").click();
   check("sound: it plays to its end", await until(() => page.evaluate(() => window.sounds.length === 1 && window.sounds[0].ended && window.sounds[0].loud > .05)), await page.evaluate(() => window.sounds));
   const bot = (name) => $("#bots li.bot").filter({ hasText: name }), own = (name) => bot(name).locator(".face.own img");
   check("faces: a bot's own picture comes from Storage", await until(() => own("Scout").count()) && await loaded(own("Scout")) === 256 && (await own("Scout").getAttribute("src")).startsWith("blob:"));
@@ -889,7 +889,7 @@ await part("plans", {}, async (b) => {
   await enter(b);
   const bot = (name) => $("#bots li.bot").filter({ hasText: name }), body = $("#plan-body"), sent = (what) => call("POST", `/functions/v1/api/owner/${what}`).at(-1)?.postDataJSON();
   const says = (where, ...all) => until(async () => { const text = await $(where).innerText(); return all.every((x) => text.includes(x)); });
-  await $("#me").click(); await $("#plan-open").click();
+  await $("#set-open").click(); await $("#plan-open").click();
   check("plans: the settings say which one it is and what they cost", await says("#plan-body", "目前方案：Free", "Pro 試營運 US$3／月（正式 US$5）"), await $("#plan-body").innerText());
   await $("#set-main .sheet-close").click();
   check("plans: more bots than fit: the page asks", await says("#plan-note", "最多 1 個 bot"));
@@ -914,7 +914,7 @@ await part("plans", {}, async (b) => {
   check("plans: a bot that sent too much can go on", await until(async () => !(await bot("Scout").innerText()).includes("方案暫停")) && !!sent("agents/a1/resume"));
   if (await $("#bot-sheet").isVisible()) await $("#bot-sheet .sheet-close").click();
   now = { ...free, plan: "pro", source: "manual", choice: { ...free.choice, plan: "pro", units: 10 } };
-  await $("#me").click(); await $("#plan-open").click();
+  await $("#set-open").click(); await $("#plan-open").click();
   await body.getByRole("button", { name: "改回 Free" }).click();
   check("plans: going back to Free is asked about first", await says("#ask", "現在改回 Free？", "Pro 會馬上結束") && !sent("plan/leave"));
   await $("#ask-yes").click();
@@ -970,7 +970,7 @@ if (engine === "chromium") {
     await context.grantPermissions(["notifications"], { origin });
     await subscribes(context);
     await enter(b);
-    await $("#me").click(); await $("#push-open").click(); await $("#push-on").click();
+    await $("#set-open").click(); await $("#push-open").click(); await $("#push-on").click();
     check("notifications: switched on, and the server is told", await $("#push-test").waitFor().then(() => true, () => false) && b.call("POST", "/functions/v1/api/owner/push/subscribe").length === 1);
     const cdp = await context.newCDPSession(page); let registrationId;
     cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => { registrationId = e.registrations.at(-1)?.registrationId ?? registrationId; });
@@ -995,7 +995,7 @@ await part("notifications, a phone", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone
   const { page, $, p } = b;
   p.rpc.push_state = PUSH;
   await enter(b);
-  await $("#menu").click(); await $("#me").click(); await $("#push-open").click();
+  await $("#menu").click(); await $("#set-open").click(); await $("#push-open").click();
   check("notifications, a phone: an iPhone is told to add Botdle to the Home Screen, and has no switch yet", await $("#push-state").innerText().then((s) => s.includes("主畫面")) && !await $("#push-on").isVisible());
   check("notifications, a phone: nothing is wider than the screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById("set-push").scrollWidth <= innerWidth));
 });
@@ -1361,10 +1361,11 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   const { page, $, p } = b, free = { ...PLAN, plan: "free", source: "default", plans: [{ ...PLAN.plans[0], bots: 1 }, PLAN.plans[1]], choice: { plan: "free", units: 1, from: null, made: true, bots: p.tables.agents.map((a, i) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: !i })) } };
   await onPhone(b);
   await $("#menu").click();
-  await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#ws-name", "#menu-close", "#me");
+  await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#ws-name", "#menu-close", "#me", "#set-open");
+  await $("#me").click(); await fits(b, "the account menu", "#account-menu", "[data-lang]", "#account-out"); await page.keyboard.press("Escape");
   // The settings: the kinds first, each a page of its own, and back.
   const into = async (kind) => { await $(`#${kind}-open`).click(); await $(`#set-${kind}`).waitFor(); };
-  await $("#me").click();
+  await $("#set-open").click();
   check("phone: the settings start with the kinds, each a row of 56 or more", await $("#set-main").isHidden() && await $("#set-nav button:visible").evaluateAll((all) => all.length >= 6 && all.every((n) => n.offsetHeight >= 56)));
   await fits(b, "the kinds of settings", "#settings-sheet", "#me-open", "#look-open", "#help-open", "#set-side .sheet-close");
   await into("me"); await $("#devices-others").waitFor(); await fits(b, "the account", "#settings-sheet", "#me-input", "#me-save", "#signout", "#devices li button", "#devices-others", "#set-back");
@@ -1385,7 +1386,7 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   await fits(b, "the audit log", "#settings-sheet", "#audit-filter-box > summary", "#audit-kind", "#audit-to", "#audit-list summary", "#audit-more");
   await $("#set-main .sheet-close").click();
   p.hub["/owner/plan"] = () => free;
-  await $("#me").click(); await $("#plan-open").click(); await $("#plan-body .picks input").first().waitFor();
+  await $("#set-open").click(); await $("#plan-open").click(); await $("#plan-body .picks input").first().waitFor();
   await fits(b, "the plans", "#settings-sheet", ".picks input", ".row button"); await $("#set-main .sheet-close").click();
   await $("body.menu-open #scrim").click({ position: { x: 350, y: 300 } });
   free.choice.made = false; // the question above the conversation
@@ -1698,7 +1699,7 @@ await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { sig
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, JSON.stringify(session)]);
   await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await look("the main page", true);
   await shot(b, `lang-${device}-main`);
-  for (const [name, press, there, close] of [["the account", "#me", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-name", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
+  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-name", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
     await $(press).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(close).click();
   }
 })));
@@ -1763,7 +1764,9 @@ const iconButtons = (size, options) => part(`icon buttons, ${size}`, options, as
   await speak(page, "zh-Hant");
   await $("#to-latest").click();
 
-  await side(); await $("#add-open").click(); await $("#pick-mcp").click();
+  await side();
+  await pictureButton(b, size, "#sidebar", "#set-open");
+  await $("#add-open").click(); await $("#pick-mcp").click();
   await pictureButton(b, size, "#add-sheet", "#add-back");
   await shut("add-sheet");
   if (await $("body.menu-open").count()) await $("#menu-close").click();
@@ -1888,8 +1891,9 @@ async function tour({ page, $, p }, sweep) {
   await unfold("#messages");
   await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".chain .eyes > summary", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
   await $("#body").fill(""); await drawer();
-  await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me"], ".face .dot", "button");
-  await $("#me").click(); if (await $("#set-main").isHidden()) await sweep("the kinds of settings", "#settings-sheet", ["#set-nav button", "#people-count"]);
+  await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me", "#me-line", "#set-open"], ".face .dot", "button");
+  await $("#me").click(); await sweep("the account menu", "#account-menu", ["#account-name", "#account-mail", "[data-lang]", "#account-out"], undefined, "button"); await page.keyboard.press("Escape");
+  await $("#set-open").click(); if (await $("#set-main").isHidden()) await sweep("the kinds of settings", "#settings-sheet", ["#set-nav button", "#people-count"]);
   const kind = async (id) => { if (await $("#set-back").isVisible()) await $("#set-back").click(); await $(`#${id}-open`).click(); };
   await kind("me"); await $("#devices-others").waitFor(); await sweep("the account", "#settings-sheet", ["#me-input", "#signout", "small", "#devices li button", "#devices-others", "#devices .help"]);
   await kind("look"); await sweep("general and appearance", "#settings-sheet", [".seg label", ".help"]);
@@ -1958,7 +1962,7 @@ await Promise.all([
   part("light or dark", { ...LOOK, colorScheme: "light" }, async (b) => {
     const { page, $ } = b, device = (colorScheme) => page.emulateMedia({ colorScheme }), is = (want) => until(async () => await mode(page) === want, 2000);
     const bar = () => page.evaluate(() => [document.querySelector("meta[name=theme-color]").content, getComputedStyle(document.documentElement).getPropertyValue("--bg-sidebar").trim()]);
-    const open = async () => { await $("#me").click(); await $("#look-open").click(); }, picked = () => $("input[name=mode]:checked").evaluateAll((all) => all.map((n) => n.value).join());
+    const open = async () => { await $("#set-open").click(); await $("#look-open").click(); }, picked = () => $("input[name=mode]:checked").evaluateAll((all) => all.map((n) => n.value).join());
     await enter(b);
     const [light, side] = await bar();
     await device("dark");
@@ -2033,7 +2037,7 @@ await part("pressed while drawn", {}, async (b) => {
   const [scout, coder] = p.tables.agents, conn = p.tables.connectors[1];
   let renamed = 0;
   const rename = () => { const name = `Scout ${++renamed}`; scout.display_name = name; return $("#bots li").filter({ hasText: name }); };
-  const bot = $("#bots li").filter({ hasText: coder.display_name }), sheet = () => until(() => $("#bot-sheet").isVisible(), 3000);
+  const bot = $("#bots li").filter({ hasText: coder.display_name }), sheet = (id = "bot-sheet") => until(() => $(`#${id}`).isVisible(), 3000);
   const shut = async (id) => { if (await $(`#${id}`).isVisible()) await $(`#${id} .sheet-close:visible`).click(); };
   // Coder has a drawn face: its eyes follow the pointer, which is no change of the row.
   check("pressed: the page is drawn anew under a bot", await pressThroughRead(b, bot.locator("button"), rename));
@@ -2058,11 +2062,13 @@ await part("pressed while drawn", {}, async (b) => {
   check("pressed: the page is drawn anew under a sleeping bot", await pressThroughRead(b, bot.locator("button"), rename));
   check("pressed: and its window still opens", await sheet());
   await shut("bot-sheet");
-  for (const what of ["name", "face"]) { // WebKit drops the click when the text under the pointer is written again, also unchanged
-    check(`pressed: the page is drawn anew under one's own ${what}`, await pressThroughRead(b, $(`#me-${what}`), rename, what === "name" ? { x: 6, y: 8 } : undefined)); // on the letters
-    check(`pressed: and the account window still opens, from the ${what}`, await until(() => $("#settings-sheet").isVisible(), 3000));
-    await shut("settings-sheet");
+  for (const what of ["name", "line", "face"]) { // WebKit drops the click when the text under the pointer is written again, also unchanged
+    check(`pressed: the page is drawn anew under one's own ${what}`, await pressThroughRead(b, $(`#me-${what}`), rename, what === "face" ? undefined : { x: 6, y: 8 })); // on the letters
+    check(`pressed: and the account menu still opens, from the ${what}`, await until(() => $("#account-menu").isVisible(), 3000));
+    await page.keyboard.press("Escape"); await $("#account-menu").waitFor({ state: "hidden" });
   }
+  check("pressed: the page is drawn anew under the gear", await pressThroughRead(b, $("#set-open"), rename));
+  check("pressed: and the settings still open", await sheet("settings-sheet"));
 });
 
 await part("pressed while drawn, a channel", {}, async (b) => {
@@ -2148,8 +2154,7 @@ for (const table of ["channels", "messages", "message_state_log"]) {
     await page.route(`${SUPABASE_URL}/rest/v1/${table}?*`, async (route) => { held.push(route.request()); await shut; await route.fallback(); });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     check(`sign-out during a read of ${table}: the read is under way`, await until(() => held.length));
-    await $("#me").click();
-    await $("#signout").click();
+    for (const id of table === "messages" ? ["me", "account-out"] : ["set-open", "signout"]) await $(`#${id}`).click(); // from the account menu and from the settings
     check(`sign-out during a read of ${table}: the page is about to be loaded again`, await until(() => page.evaluate(() => !!window.loadAgain)));
     const answered = held.map((r) => r.response());
     open();
@@ -2168,7 +2173,7 @@ await part("sign-out during a read that fails", { fine: /Failed to load resource
   await page.route(`${SUPABASE_URL}/rest/v1/messages?*`, async (route) => { held++; await shut; await route.abort(); });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   check("sign-out during a read that fails: the read is under way", await until(() => held));
-  await $("#me").click();
+  await $("#set-open").click();
   await $("#signout").click();
   check("sign-out during a read that fails: the page is about to be loaded again", await until(() => page.evaluate(() => !!window.loadAgain)));
   open();
@@ -2187,7 +2192,7 @@ await part("sign-out before a read that waits", { answers: (p, req) => req.url()
     window.dispatchEvent(new Event("focus"));
   });
   check("sign-out before a read that waits: it waits", await until(() => page.evaluate(() => window.waiting.length)));
-  await $("#me").click();
+  await $("#set-open").click();
   await $("#signout").click();
   check("sign-out before a read that waits: the page is about to be loaded again", await until(() => page.evaluate(() => !!window.loadAgain)));
   const before = b.call("GET", "/rest/v1/channels").length;
@@ -2346,6 +2351,194 @@ async function sideBar(b, where) {
 }
 await Promise.all([part("side bar, desktop", {}, (b) => sideBar(b, "desktop")), part("side bar, phone", PHONE, (b) => sideBar(b, "phone"))]);
 
+// The foot of the side bar: who is signed in, with a small menu over it, and the gear beside it.
+const LONG_NAME = "名字很長很長很長很長很長很長很長很長的人 With Quite A Long Name", LONG_MAIL = "a.person-with-a-very-long-address.for-the-sidebar@mail.department.long-company-name.example.com";
+const mailed = (email) => ({ answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/user" ? [200, { ...user, email }] : answer(p, req) });
+async function footOf(b, { name, email }) { // with this name and this address
+  const { page, $, p } = b;
+  p.tables.workspace_members[0].display_name = name;
+  await page.addInitScript(([key, email]) => { if (!location.protocol.startsWith("http")) return; const kept = JSON.parse(localStorage.getItem(key) ?? "null"); if (kept) { kept.user.email = email; localStorage.setItem(key, JSON.stringify(kept)); } }, [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, email]);
+  await enter(b);
+  await $(name ? "#me-name:not(.none)" : "#me-name.none").waitFor({ state: "attached" });
+}
+// With the drawer open where the side bar is one, and at rest.
+async function sideOpen({ page, $ }) {
+  if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+  await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0 && getComputedStyle(n).visibility === "visible"));
+}
+const drawerOpen = ({ page }) => page.evaluate(() => document.body.classList.contains("menu-open"));
+const inMenu = ({ page }) => page.evaluate(() => ({ open: !!document.getElementById("account-menu")?.checkVisibility(), said: document.getElementById("me").getAttribute("aria-expanded"), at: document.activeElement.id || document.activeElement.localName, inside: !!document.activeElement.closest("#account-menu"), lang: document.documentElement.lang }));
+const isShut = async (b) => { const s = await inMenu(b); return !s.open && s.said === "false"; };
+// null for what is not there.
+const footNow = ({ page }) => page.evaluate(() => {
+  const get = (id) => document.getElementById(id), rect = (id) => { const n = get(id); if (!n?.checkVisibility()) return null; const { left, right, top, bottom, width, height } = n.getBoundingClientRect(); return { left, right, top, bottom, width, height }; };
+  const hits = (n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); };
+  const line = (id) => { const n = get(id); return n && { cut: n.scrollWidth > n.clientWidth, dots: getComputedStyle(n).textOverflow === "ellipsis", right: n.getBoundingClientRect().right, lines: n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight) }; };
+  const menu = get("account-menu"), mail = get("account-mail"), range = document.createRange();
+  if (mail) range.selectNodeContents(mail);
+  const boxes = [...range.getClientRects()], around = menu?.getBoundingClientRect();
+  return { wide: innerWidth, high: innerHeight, page: document.documentElement.scrollWidth, side: rect("sidebar"), foot: rect("side-foot"), me: rect("me"), gear: rect("set-open"), menu: rect("account-menu"),
+    name: line("me-name"), line: line("me-line"), hit: { me: hits(get("me")), gear: !!get("set-open") && hits(get("set-open")) },
+    items: menu ? [...menu.querySelectorAll("select, button")].filter((n) => n.checkVisibility()).map((n) => { const r = n.getBoundingClientRect(); return { id: n.id || n.localName, top: r.top, bottom: r.bottom, width: r.width, height: r.height, seen: hits(n) }; }) : [],
+    mail: mail && { says: mail.textContent, seen: boxes.length > 0 && boxes.every((r) => r.left >= around.left && r.right <= around.right && r.top >= around.top && r.bottom <= around.bottom) && mail.scrollWidth <= mail.clientWidth && mail.scrollHeight <= mail.clientHeight + 1 } };
+});
+// Above the button, all of it on the screen.
+const lies = (s) => !!s.menu && s.menu.left >= 0 && s.menu.top >= 0 && s.menu.right <= s.wide && s.menu.bottom <= s.me.top + .5 && s.page <= s.wide;
+const SCREENS = { phone: [[360, 640], [390, 844], [667, 375]], desktop: [[1280, 720]] };
+const accountMenu = (size, options) => part(`account menu, ${size}`, { ...options, viewport: { width: SCREENS[size][0][0], height: SCREENS[size][0][1] }, ...mailed(LONG_MAIL) }, async (b) => {
+  const { page, $, p } = b, phone = size === "phone", least = phone ? 43.5 : 24;
+  const say = (what, ok, detail) => check(`account menu, ${size}: ${what}`, ok, detail);
+  const again = async (name) => { p.tables.workspace_members[0].display_name = name; await page.reload(); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await sideOpen(b); };
+  await footOf(b, { name: "Ann", email: LONG_MAIL }); await sideOpen(b);
+  const plain = await footNow(b);
+  await again(LONG_NAME);
+  for (const [code, menu, settings, out] of [["zh-Hant", "帳號選單", "設定", "登出這台裝置"], ["en", "Account menu", "Settings", "Sign out on this device"]]) {
+    await speak(page, code);
+    const button = (name, exact) => $("#side-foot").getByRole("button", { name, exact });
+    say(`${code}: a screen reader hears two buttons, “${menu}” and “${settings}”`, await $("#side-foot").getByRole("button").count() === 2 && await button(menu, false).count() === 1 && await button(settings, true).count() === 1 && await $("#me").getAttribute("aria-haspopup") === "dialog", await $("#side-foot").innerHTML());
+    for (const [width, height] of SCREENS[size]) {
+      const at = `${code}, ${width}x${height}`;
+      await page.setViewportSize({ width, height }); await sideOpen(b);
+      let s = await footNow(b);
+      say(`${at}: the two are side by side, neither on the other, and high enough`, !!s.gear && s.me.right <= s.gear.left + .5 && s.gear.right <= s.side.right && s.me.top < s.gear.bottom && s.gear.top < s.me.bottom && s.me.bottom <= s.high && s.hit.me && s.hit.gear && [s.me, s.gear].every((r) => r.height >= 43.5 && r.width >= 43.5), s);
+      say(`${at}: a long name and a long address end in dots, one line each, and take nothing of the gear`, [s.name, s.line].every((x) => x?.cut && x.dots && x.lines < 1.6 && x.right <= s.gear?.left) && Math.abs(s.foot.height - plain.foot.height) <= 1 && s.side.width <= s.wide && s.page <= s.wide, s);
+      await $("#me").click();
+      say(`${at}: it opens the menu and not the settings`, await until(async () => { const now = await inMenu(b); return now.open && now.said === "true"; }, 2000) && !await $("#settings-sheet").isVisible() && await $("#account-menu").getByRole("button", { name: out }).count() === 1, await inMenu(b));
+      s = await footNow(b);
+      say(`${at}: it lies above the button, all of it on the screen`, lies(s) && s.hit.me, s);
+      say(`${at}: what can be pressed in it is in sight and high enough`, s.items.length === 2 && s.items.every((x) => x.seen && x.height >= least), s.items);
+      const [lang, leave] = s.items;
+      say(`${at}: signing out keeps its distance from the language`, leave.top - lang.bottom >= 12, s.items);
+      say(`${at}: the whole address can be read there`, s.mail?.says === LONG_MAIL && s.mail.seen, s);
+      await shot(b, `account-${size}-${code}-${width}`);
+      await $("#me").click();
+      say(`${at}: the same button closes it${phone ? ", the drawer stays" : ""}`, await until(() => isShut(b), 2000) && (!phone || await drawerOpen(b)), await inMenu(b));
+    }
+  }
+  await speak(page, "zh-Hant");
+
+  // Turned while it is open, it stays, at its new place.
+  if (phone) {
+    await $("#me").click();
+    for (const [width, height] of [[360, 640], [667, 375], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      say(`turned to ${width}x${height} it stays open, in its place`, await until(async () => lies(await footNow(b)), 2000) && (await inMenu(b)).open, await footNow(b));
+    }
+    await page.keyboard.press("Escape");
+  }
+  // So little room that it has to scroll: it keeps its top on the screen, and a redraw where it was scrolled to.
+  else {
+    await page.setViewportSize({ width: 320, height: 256 }); await $("body.side-drawer").waitFor(); await sideOpen(b); await $("#me").click();
+    const box = () => $("#account-menu").evaluate((n) => ({ top: n.getBoundingClientRect().top, at: n.scrollTop, more: n.scrollHeight - n.clientHeight }));
+    await $("#account-menu").evaluate((n) => { n.scrollTop = 999; });
+    const was = await box();
+    say("with little room it scrolls, and its top stays on the screen", was.more > 20 && was.at > 20 && was.top >= 0, was);
+    await $("#account-lang").evaluate((n) => { n.value = "en"; n.dispatchEvent(new Event("change", { bubbles: true })); });
+    const now = await box();
+    say("drawn again it is still scrolled as far", now.at > 20 && now.top >= 0, { was, now });
+    await speak(page, "zh-Hant"); await page.keyboard.press("Escape"); await $("#me").click();
+    say("opened again it starts at the top", (await box()).at === 0, await box());
+    await page.keyboard.press("Escape"); await page.setViewportSize({ width: 1280, height: 720 }); await $("body:not(.side-drawer)").waitFor();
+  }
+  // The notch and the bar at the bottom, which only Chromium can pretend to have.
+  if (phone && engine === "chromium") {
+    const cdp = await page.context().newCDPSession(page), insets = (all) => cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: all });
+    for (const [width, height, at] of [[390, 844, { top: 47, bottom: 34 }], [667, 375, { left: 47, right: 47, bottom: 21 }]]) {
+      await insets(at); await page.setViewportSize({ width, height }); await sideOpen(b); await $("#me").click();
+      const s = await footNow(b), { left = 0, right = 0, top = 0, bottom = 0 } = at;
+      say(`${width}x${height} with a notch: neither the menu nor the two buttons are under it, nor under the bar at the bottom`, lies(s) && s.menu.top >= top && s.menu.left >= left && s.menu.right <= width - right && s.me.left >= left && s.me.bottom <= height - bottom && s.gear.bottom <= height - bottom && s.items.every((x) => x.seen), s);
+      await shot(b, `account-notch-${width}`);
+      await page.keyboard.press("Escape");
+    }
+    await insets({}); await page.setViewportSize({ width: 390, height: 844 }); await sideOpen(b);
+  }
+
+  // The language: at once, and the menu stays where it can be seen.
+  await $("#me").click();
+  for (const code of ["en", "zh-Hant", ""]) {
+    await $("#account-lang").selectOption(code);
+    const s = await footNow(b), now = await inMenu(b), all = await $("[data-lang]").evaluateAll((all) => all.map((n) => n.value));
+    say(`picking the language “${code}” there holds at once, the menu stays, and the settings say the same`, now.open && now.lang === (code || "zh-Hant") && lies(s) && all.length >= 2 && all.every((x) => x === code), { now, all, s });
+  }
+  await page.keyboard.press("Escape");
+  say("Esc closes it, with the focus back on the button", await isShut(b) && (await inMenu(b)).at === "me" && (!phone || await drawerOpen(b)), await inMenu(b));
+  await $("#me").click();
+  if (phone) {
+    const aside = async () => { const { width, height } = page.viewportSize(), side = await $("#sidebar").boundingBox(); await page.mouse.click((side.x + side.width + width) / 2, height / 2); };
+    await aside();
+    say("a press beside the drawer closes only the menu, with the focus back on the button", await until(() => isShut(b), 2000) && await drawerOpen(b) && (await inMenu(b)).at === "me", await inMenu(b));
+    await aside();
+    say("the next one closes the drawer", await until(async () => !await drawerOpen(b), 2000));
+    await sideOpen(b); await $("#me").click();
+    await $("#channels .active").click();
+    say("a press on a channel closes it", await until(() => isShut(b), 2000), await inMenu(b));
+  } else {
+    await $("#channel-head").click({ position: { x: 300, y: 4 } });
+    say("a press elsewhere closes it, with the focus back on the button", await until(() => isShut(b), 2000) && (await inMenu(b)).at === "me", await inMenu(b));
+    await $("#me").click(); await $("#body").click();
+    say("a press in the text box closes it, and the text box has the focus", await until(() => isShut(b), 2000) && (await inMenu(b)).at === "body", await inMenu(b));
+    await $("#me").click(); await page.keyboard.press("ControlOrMeta+k"); await $("#search-sheet").waitFor();
+    say("the search, opened with the keyboard, closes it", await isShut(b), await inMenu(b));
+    await $("#search-close").click();
+  }
+  await sideOpen(b); await $("#me").click(); await $("#set-open").click(); await $("#settings-sheet").waitFor();
+  say("the gear opens the settings, and closes the menu", await isShut(b), await inMenu(b));
+  await $("#settings-sheet .sheet-close:visible").click();
+
+  // Without a name it leads to where one is written.
+  await again(null); await $("#me-name.none").waitFor({ state: "attached" });
+  say("without a name the button says to set one", (await $("#me-name").innerText()) === "設定你的名字", await $("#me").innerText());
+  await $("#me").click();
+  const s = await footNow(b);
+  say("without a name: a line of the menu says so too, high enough", lies(s) && s.items.length === 3 && s.items[0].id === "account-set-name" && s.items.every((x) => x.seen && x.height >= least) && !await $("#account-name").isVisible(), s);
+  await $("#account-set-name").click(); await $("#me-input").waitFor();
+  say("and leads to the field for it", await isShut(b) && await until(async () => (await inMenu(b)).at === "me-input", 2000), await inMenu(b));
+});
+// Only the keyboard, also in the drawer.
+const accountKeys = (size, options) => part(`account menu, the keyboard, ${size}`, options, async (b) => {
+  const { page, $ } = b, phone = size === "phone", key = async (...all) => { for (const k of all) await page.keyboard.press(k); };
+  const say = (what, ok, detail) => check(`account menu, the keyboard, ${size}: ${what}`, ok, detail);
+  await enter(b); await sideOpen(b);
+  const start = async () => { await $("#me").focus(); await key("Enter"); await until(async () => (await inMenu(b)).inside, 2000); };
+  await start();
+  let now = await inMenu(b);
+  say("Enter opens it, with the focus in it but on no line yet", now.open && now.said === "true" && now.at === "account-menu", now); // on the list of languages, a phone may open that by itself
+  // Without :open the page can't tell a list that is open from one that is shut, and leaves the arrows to it.
+  const tells = await page.evaluate(() => CSS.supports("selector(:open)")), picked = () => $("#account-lang").inputValue(), was = await picked();
+  const [lang, out] = ["account-lang", "account-out"], went = [];
+  for (const k of tells ? ["ArrowDown", "ArrowDown", "ArrowUp", "End", "Home", "ArrowUp", "ArrowDown"] : ["ArrowDown", "End", "ArrowUp"]) { await key(k); went.push((await inMenu(b)).at); }
+  say("the arrows, Home and End go from line to line and round, and change no language", went.join() === (tells ? [lang, out, lang, out, lang, out, lang] : [lang, out, lang]).join() && await picked() === was && (await inMenu(b)).open, { went, tells, picked: await picked() });
+  if (engine === "chromium") { // the others show the list outside the page, where no test can press
+    await key("Space");
+    const list = () => $("#account-lang").evaluate((n) => n.matches(":open"));
+    say("Space opens the list of languages", await until(list, 2000));
+    await key("End", "Enter"); await until(async () => !await list(), 2000);
+    now = await inMenu(b);
+    say("in it the keys pick a language, which holds at once, and the menu stays", await picked() === "en" && now.lang === "en" && now.open && now.at === lang, { picked: await picked(), now });
+    await key("Space"); await until(list, 2000); await key("ArrowUp", "Enter"); await until(async () => !await list(), 2000);
+    now = await inMenu(b);
+    say("so do the arrows", await picked() === "zh-Hant" && now.lang === "zh-Hant" && now.open && now.at === lang, { picked: await picked(), now });
+    await key("Space"); await until(list, 2000); await key("Escape"); await until(async () => !await list(), 2000);
+    say("Esc in the list closes only the list", (await inMenu(b)).open, await inMenu(b));
+  }
+  await key("Escape");
+  now = await inMenu(b);
+  say("Esc closes it, with the focus back on the button", await isShut(b) && now.at === "me" && (!phone || await drawerOpen(b)), now);
+  await start(); await key("ArrowUp");
+  say("the arrow up goes to the last line first", (await inMenu(b)).at === out, await inMenu(b));
+  await key("Tab");
+  now = await inMenu(b);
+  // In WebKit Tab passes over buttons, a setting of the Mac: that it closes is all there is to see.
+  say("Tab from the last line closes it and goes on to the gear", await isShut(b) && (engine === "webkit" || now.at === "set-open"), now);
+  await start(); await key("ArrowDown", "Shift+Tab");
+  now = await inMenu(b);
+  say("Shift+Tab from the first line closes it too", await isShut(b) && !now.inside, now);
+  if (phone) say("the drawer is still open", await drawerOpen(b));
+  await $("#set-open").focus(); await key("Enter");
+  say("Enter on the gear opens the settings", await until(() => $("#settings-sheet").isVisible(), 2000));
+});
+await Promise.all([accountMenu("phone", PHONE), accountMenu("desktop", { reducedMotion: "reduce" }), accountKeys("phone", PHONE), accountKeys("desktop", {})]);
+
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
   const { page, log } = b, hub = new URL(SUPABASE_URL).host;
@@ -2419,7 +2612,7 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
   });
   await part("policy pages from the settings", {}, async (b) => {
     const { page, $, context } = b;
-    await enter(b); await $("#me").click(); await $("#help-open").click(); await $("#set-help .policies a").first().waitFor();
+    await enter(b); await $("#set-open").click(); await $("#help-open").click(); await $("#set-help .policies a").first().waitFor();
     await shot(b, "policy-settings");
     const [beside] = await Promise.all([context.waitForEvent("page"), $("#set-help .policies a").first().click()]);
     await beside.waitForURL("**/privacy/");
