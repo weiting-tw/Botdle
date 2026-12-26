@@ -13,10 +13,12 @@ before at the end. Leaves throwaway users in the scratch database. Never point i
 project. Standard library only.
 """
 import base64
+import contextlib
 import json
 import os
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -25,7 +27,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from http_account_deletion import SERVICE, signed, sql
+from http_account_deletion import PSQL, SERVICE, signed, sql
 from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, join, results
 from http_files_r2 import png
 
@@ -42,6 +44,23 @@ def until(fn, timeout=30):
             return True
         time.sleep(0.1)
     return False
+
+
+def psql(text):
+    return subprocess.run([*PSQL, "-v", "ON_ERROR_STOP=1", "-qAt"], input=text, capture_output=True, text=True, timeout=60)
+
+
+@contextlib.contextmanager
+def locked(table):
+    """Nobody else can read the table meanwhile."""
+    p = subprocess.Popen([*PSQL, "-qAt"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        p.stdin.write(f"begin; lock table {table} in access exclusive mode; select 'locked';\n")
+        p.stdin.flush()
+        assert p.stdout.readline().strip() == "locked"
+        yield
+    finally:
+        p.communicate("rollback;\n", timeout=30)
 
 
 def claims(token):
@@ -398,6 +417,13 @@ def checks():
         check("taken out of PostgREST: the laptop works", reads(laptop) and writes(laptop))
         sql(SET)
         check("put back: refused with 401", until(lambda: out(rest("GET", "workspaces?select=id", phone))))
+        # Auth's table is locked, as when Auth changes it: a request that names no sign-in doesn't even ask for it, and one that does is let in after a moment.
+        with locked("auth.sessions"):
+            for name, who, waits in (("the publishable key", {"role": "anon"}, False), ("the service key", {"role": "service_role"}, False), ("the laptop", claims(laptop["token"]), True)):
+                r = psql(f"select set_config('request.jwt.claims', $c${json.dumps(who)}$c$, false); select 'ended: ' || private.sign_in_ended()")
+                check(f"while the sign-ins are locked: {name} is let in{' after a moment' if waits else ', without waiting'}",
+                      r.returncode == 0 and "ended: false" in r.stdout and ("sign_in_ended: 55P03" in r.stderr) == waits, (r.stdout, r.stderr))
+            check("while the sign-ins are locked: a connector and the service key work", syncs() and service())
         sql("alter function private.sign_in_ended() rename to sign_in_ended_gone")
         for name, ok in others().items():
             check(f"with the check broken: {name}", ok)

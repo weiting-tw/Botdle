@@ -19,6 +19,9 @@
 --
 -- Changes no data. The web page may be published before or after; no edge function needs a deploy.
 
+-- Less than deadlock_timeout (1 s): when a table is busy this gives up, not somebody's request. Then apply it again.
+set local lock_timeout = '800ms';
+
 create table private.sign_in_check (
   only_row boolean primary key default true check (only_row),
   enabled boolean not null default true
@@ -42,7 +45,10 @@ declare
   sid text;
 begin
   sid := auth.jwt() ->> 'session_id';
-  if sid is null or exists (select 1 from auth.sessions s where s.id = sid::uuid and (s.not_after is null or s.not_after > now())) then
+  if sid is null then
+    return false;  -- by itself: a query that names auth.sessions waits for its lock, whatever comes before the "or"
+  end if;
+  if exists (select 1 from auth.sessions s where s.id = sid::uuid and (s.not_after is null or s.not_after > now())) then
     return false;
   end if;
   return exists (select 1 from private.sign_in_check c where c.enabled);
