@@ -1154,7 +1154,7 @@ export default {
     "passkeys.gone": "這支 passkey 已經不在了",
     "passkeys.failed": "讀不到 passkey：{why}",
     "passkeys.login": "用 passkey 登入",
-    "passkeys.login.stopped": "沒有用 passkey 登入。可能是取消了、等太久，或這台裝置沒有你的 passkey。可以再試一次，或用信登入。",
+    "passkeys.login.stopped": "沒有用 passkey 登入，可以再試一次，或用信登入。還沒加過的話，登入後到「設定 › 帳號」新增。",
     "passkeys.login.gone": "這支 passkey 不能用了，可能已經刪除。請用信登入。",
     "passkeys.add.stopped": "沒有加成，可能是取消了或等太久。再按一次就能重來。",
     "passkeys.add.already": "這台裝置已經加過了，不用再加。",
