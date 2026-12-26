@@ -14,6 +14,8 @@ const check = (name, ok, extra) => { results.push(!!ok); console.log(`${ok ? "PA
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-move-test-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 delete process.env.PUBLISH_NEWS;
+fs.writeFileSync(path.join(tmp, "values.json"), '{ "values": { "x": { "value": null } }, "checks": {} }'); // without the policy pages, also once they are online: policies.test.mjs
+process.env.PUBLISH_POLICY_VALUES = path.join(tmp, "values.json");
 
 const SITES = JSON.parse(fs.readFileSync(path.join(root, "scripts/sites.json"), "utf8"));
 const OLD = "https://weiting-tw.github.io/Botdle/", APP = "https://app.botdle.com/", WWW = "https://botdle.com/";

@@ -95,7 +95,7 @@ check("brief and roster are not read before the settings are opened", !rpcs.leng
 // --- a member looks
 await open("member");
 check("without a brief it says so", brief().textContent.includes("還沒有人寫"), brief().textContent);
-check("a member has nothing to edit with", brief().children.length && !brief().querySelector("button") && !d.querySelector("#channel-bots input.duty"));
+check("a member has nothing to edit with", brief().children.length && !brief().querySelector("button") && !d.querySelector("#channel-bots .duty-open"));
 check("the roster is asked for this channel", rpcs.some(([fn, a]) => fn === "channel_roster" && a.p_channel_id === "ch1"));
 check("platform facts: owner, how fast, last seen, tasks", ["你", "被 @ 就會處理", "最後回應", "2 件未完成任務", "「改標題」（逾時）", "標題由發任務的人或 bot 寫"].every((x) => part("mine", ".facts").includes(x)), part("mine", ".facts"));
 check("platform facts of one that comes on a schedule and takes people only", ["成員", "15 分鐘", "只聽真人"].every((x) => part("jobs", ".facts").includes(x)), part("jobs", ".facts"));
@@ -117,11 +117,12 @@ await open("admin");
 member("jobs").open = true; head("jobs").focus();
 shown("jobs").display_name = "Jobs Two"; await reread();
 check("news draws the row again: it stays open, with the keyboard on it", member("jobs").open && head("jobs").textContent.includes("Jobs Two") && d.activeElement === head("jobs"), member("jobs").outerHTML.slice(0, 300));
-let half = member("jobs").querySelector("input.duty"); half.focus(); half.value = "寫到一半";
+member("jobs").querySelector("button.duty-open").focus();
 shown("jobs").display_name = "Jobs Three"; shown("mine").display_name = "Mine Two"; await reread();
-check("what is being typed in it is left alone, and the other rows still follow", d.activeElement === half && half.isConnected && half.value === "寫到一半" && head("mine").textContent.includes("Mine Two"), d.activeElement?.outerHTML);
-half.value = "排<b>程</b>"; half.blur();
+check("on the button of its duty, the keyboard stays there, and the other rows still follow", d.activeElement === member("jobs").querySelector("button.duty-open") && head("jobs").textContent.includes("Jobs Three") && head("mine").textContent.includes("Mine Two"), d.activeElement?.outerHTML);
 $("channel-sheet").open = false; $("channel-gear").click(); await wait();
+{ const m = T.channel_members.find((x) => x.agent_id === "a2"), was = m.duty; m.duty = null; await reread();
+  check("without a duty its row says so in words", head("jobs").textContent.includes("還沒寫負責什麼"), head("jobs").textContent); m.duty = was; await reread(); }
 check("opened anew, the rows are closed", member("jobs").open === false && head("jobs").textContent.includes("Jobs Three"));
 
 // --- an admin edits the brief
@@ -151,23 +152,26 @@ $("channel-gear").click(); await wait();
 check("a form left open does not follow to another channel", brief().children.length && !brief().querySelector("form") && !brief().textContent.includes("上線"), brief().textContent);
 d.querySelectorAll("#channels li")[0].click(); await wait();
 
-// --- duties
+// --- duties: shown here, written in the bot's window
 await open("admin");
-let inp = member("jobs").querySelector("input.duty");
-check("an admin can set a duty for this channel", inp?.value === "排<b>程</b>" && inp.maxLength === 120);
-await change(inp, "跑報表");
+const duty = (h) => member(h).querySelector("button.duty-open"), form = () => $("bot-page-set").querySelector("form.duties"), boxes = () => [...form().querySelectorAll("textarea")];
+const save = async () => { form().dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(); };
+check("an admin sees the duty for this channel, or the usual one, as a button", duty("jobs")?.textContent.includes("排<b>程</b>") && duty("mine").textContent.includes("平常：查資料") && !d.querySelector("#channel-bots input"), member("jobs").textContent);
+duty("jobs").click();
+check("it opens the one place duties are written, at this channel's sentence", $("bot-sheet").open && !$("bot-page-set").hidden && d.activeElement === boxes()[0] && boxes()[0].value === "排<b>程</b>" && boxes()[0].maxLength === 120 && boxes()[0].closest("label").textContent.includes("在 #general"), form()?.textContent);
+check("someone else's bot: its usual sentence is only to be read", boxes().length === 1 && form().textContent.includes("平常 還沒寫"), form().textContent);
+boxes()[0].value = "跑報表"; await save();
 check("for the channel, not for the bot", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/channels/ch1/bots/a2/duty", { duty: "跑報表" }]), JSON.stringify(hubCalls.at(-1)));
-check("the bot's default shows as what counts when the field is empty", member("mine").querySelector("input.duty")?.placeholder.includes("查資料"));
+check("saved: back in the channel's settings, on that button", !$("bot-sheet").open && $("channel-sheet").open);
 $("channel-sheet").open = false;
-const sheet = (h) => { [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`)).click(); return $("bot-body"); };
-check("someone else's bot: no field for its default duty", !sheet("jobs").querySelector("input.duty"));
-inp = sheet("mine").querySelector("input.duty");
-check("one's own bot has one, called a person's words", inp?.value === "查資料" && $("bot-body").textContent.includes("人寫的宣告"));
-await change(inp, "查論文");
-check("it sets the bot's default", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/duty", { duty: "查論文" }]), JSON.stringify(hubCalls.at(-1)));
+[...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes("@mine")).click();
+$("bot-page-set").querySelector(".write-duty").click();
+check("one's own bot: both, and it begins at the usual one", boxes().length === 2 && d.activeElement === boxes()[0] && boxes()[0].value === "查資料" && boxes()[1].value === "" && form().textContent.includes("跟平常一樣") && form().textContent.includes("不會檢查"), form().textContent);
+boxes()[0].value = "查論文"; await save();
+check("it sets the bot's default, and only what was changed", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/duty", { duty: "查論文" }]) && hubCalls.at(-2)[0].includes("/a2/"), JSON.stringify(hubCalls.at(-1)));
 hubError = "only the owner of the bot can change its default duty";
-await change($("bot-body").querySelector("input.duty"), "x");
-check("a refusal is told", toast().includes("沒存成功"), toast());
+$("bot-page-set").querySelector(".write-duty").click(); boxes()[0].value = "x"; await save();
+check("a refusal is told, and what was typed stays", form()?.querySelector(".error").textContent.includes("沒存成功") && boxes()[0].value === "x", form()?.textContent);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

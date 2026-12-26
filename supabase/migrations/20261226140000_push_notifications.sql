@@ -171,7 +171,7 @@ as $$
                     and (c.open_to_all or exists (select 1 from private.push_people p where p.user_id = p_user_id)));
 $$;
 
--- A sign-in of this person on the web page that has not ended. An access token is still
+-- A sign-in of this person on the web page that has not ended, of an account that is not banned. An access token is still
 -- accepted for a while after its sign-in is gone, so the token alone says nothing.
 create function private.push_session_live(p_user_id uuid, p_session_id uuid)
 returns boolean
@@ -180,9 +180,10 @@ stable
 security definer
 set search_path = ''
 as $$
-  select exists (select 1 from auth.sessions s
+  select exists (select 1 from auth.sessions s join auth.users u on u.id = s.user_id
                   where s.id = p_session_id and s.user_id = p_user_id and s.oauth_client_id is null
-                    and (s.not_after is null or s.not_after > now()));
+                    and (s.not_after is null or s.not_after > now())
+                    and (u.banned_until is null or u.banned_until <= now()) and u.deleted_at is null);
 $$;
 
 -- For the calls below that act for a person.
@@ -592,6 +593,8 @@ begin
       from private.push_subscriptions s
      where s.user_id = any (p_people) and private.push_offered(s.user_id)
        and not exists (select 1 from private.push_mutes m where m.user_id = s.user_id and m.channel_id = p_channel_id)
+       -- A device that is signing out right now is left out: its row would fail, and everybody else's with it.
+       for key share of s skip locked
     on conflict do nothing
     returning next_attempt_at
   )
@@ -897,7 +900,7 @@ begin
     update private.push_subscriptions s set last_ok_at = now() where s.id = d.subscription_id;
   else
     next_at := now() + case when p_retry_after is null then make_interval(mins => least(d.attempt, 4))
-                            else make_interval(secs => least(greatest(p_retry_after, 60), 900)) end;
+                            else make_interval(secs => greatest(p_retry_after, 60)) end;
     update private.push_deliveries x
        set state = case when p_outcome = 'retry' and x.attempt < 5 and next_at < x.created_at + interval '30 minutes'
                         then 'pending' else 'failed' end,

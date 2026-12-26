@@ -448,6 +448,11 @@ begin
   update auth.sessions set not_after = null where id = la;
   perform pg_temp.subscribes('ann', 'phone');
   m := pg_temp.says('codex', mine);
+  update auth.users set banned_until = now() + interval '1 day' where id = a;
+  perform pg_temp.want('the account is banned: not sent, subscription gone', pg_temp.takes() || pg_temp.num(format('private.push_subscriptions where user_id = %L', a)), '0');
+  update auth.users set banned_until = now() - interval '1 second' where id = a;
+  perform pg_temp.subscribes('ann', 'phone');
+  m := pg_temp.says('codex', mine);
   delete from auth.sessions where id = la;
   perform pg_temp.want('signed out: the subscription and what waits go at once', pg_temp.num(format('private.push_subscriptions where user_id = %L', a)) || pg_temp.num(format('private.push_deliveries where user_id = %L and message_id = %L', a, m)), '00');
   perform pg_temp.want('signed out: not sent, subscription gone', pg_temp.takes() || pg_temp.num(format('private.push_subscriptions where user_id = %L', a)), '0');
@@ -625,7 +630,7 @@ begin
   perform pg_temp.want('five attempts, 1, 2, 3 and 4 minutes apart', waits, '1 2 3 4 failed');
   perform pg_temp.want('and no sixth', pg_temp.takes(), '');
 
-  for x in select * from (values (5, '60'), (300, '300'), (86400, '900'), (-1, '60'), (2147483647, '900')) v (after, want) loop
+  for x in select * from (values (5, '60'), (300, '300'), (1500, '1500'), (86400, '86400'), (-1, '60'), (2147483647, '2147483647')) v (after, want) loop
     perform pg_temp.clear();
     m := pg_temp.says('codex', mine);
     i := pg_temp.claim()->0;
@@ -755,6 +760,8 @@ begin
   insert into private.push_tests values (a, now() - interval '61 minutes');
   perform private.push_tick();
   perform pg_temp.want('old rows are cleaned up', (select count(*) from private.push_deliveries) || ' ' || pg_temp.num('private.push_presence') || ' ' || (select count(*) from private.push_tests where created_at < now() - interval '1 hour'), '0 0 0');
+  perform pg_temp.want('what belongs to a sign-in goes with it', (select string_agg(conrelid::regclass || ' ' || confdeltype::text, ', ' order by conrelid::regclass::text) from pg_constraint
+    where contype = 'f' and confrelid = 'auth.sessions'::regclass and connamespace = 'private'::regnamespace and conname like 'push\_%'), 'private.push_presence c, private.push_subscriptions c');
   perform pg_temp.want('it runs every minute', (select string_agg(schedule || command, ' ') from cron.job where jobname = 'botdle-push'), '* * * * *select private.push_tick()');
 
   perform pg_temp.says('codex', pg_temp.says('ann'));

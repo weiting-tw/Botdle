@@ -240,7 +240,8 @@ Deno.test("one send: no answer in time, nobody there, and an answer without an e
   });
   Deno.env.set("PUSH_TEST_HOST", "push.test=127.0.0.1:1");
   try {
-    equal(await post(message()), { outcome: "retry", error: "network", retryAfter: null });
+    // The error of fetch has the whole address in it.
+    equal(await logged(async () => equal(await post(message()), { outcome: "retry", error: "network", retryAfter: null })), "");
   } finally {
     Deno.env.delete("PUSH_TEST_HOST");
   }
@@ -300,6 +301,7 @@ Deno.test("sending what is due: every message has its own outcome, and nothing s
     equal(new Set(seen.map((s) => s.headers.get("authorization"))).size, 1, "one signature for one service");
     const saved = db.of("hub_push_signature_save");
     equal([saved.length, saved[0].p_key, saved[0].p_host, saved[0].p_header], [1, "db-key", "push.test", seen[0].headers.get("authorization")]);
+    equal(JSON.parse(atob(saved[0].p_header.split(".")[1].replaceAll("-", "+").replaceAll("_", "/"))).aud, "https://push.test", "signed for the service, not for the address");
     const hours = (Date.parse(saved[0].p_expires_at) - Date.now()) / 3_600_000;
     if (hours < 11.9 || hours > 12) throw new Error("kept for " + hours);
     for (const secret of ["/ok", "/gone", "/busy", "/bad", "/address", "BadJwt", "db-key", "vapid", d.keys.p256dh, d.keys.auth, keys.private_key, "codex"]) {

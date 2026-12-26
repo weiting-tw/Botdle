@@ -639,6 +639,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
     `new URL("…", import.meta.url)`, as the preview frames do, because a plain name is looked
     for beside the page.
 
+  The policy pages (`/privacy/`, `/terms/`, `/acceptable-use/`, `/support/`) are made from `docs/policies/` in the
+  same step, and get links at the sign-in, in the settings and at the foot of the about page. As long as anything in
+  `docs/policies/values.json` is still to be filled in, publishing leaves all of it out, and says so.
+  `node scripts/policies.mjs` lists what is missing; the top of that file says how to look at the pages before.
+
   `node scripts/publish-web.mjs build <dir> <version>` only makes the copy, of your checkout, to
   look at or test. `web/` itself also runs as it is on any static file server. Another host has to
   send `Access-Control-Allow-Origin: *` for the folders' `vendor/`, as GitHub Pages does: the PDF
@@ -671,6 +676,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `docs/design/login-code.md` | Proposal, not built: signing in with a 6-digit code (繁體中文) |
 | `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
 | `docs/account-deletion.md`, `docs/design/account-deletion.md` | Deleting an account: the operator's steps, and the design (繁體中文) |
+| `docs/reviewer-account.md` | The account that directory reviewers sign in with, by password: making it, its sample data, ending it (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The picture of adding a bot in `shots/` is the real page on sample data, one per language, and `link.png` is what link previews show; take them again when the page changes |
@@ -686,8 +692,10 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `scripts/policies.mjs`, `scripts/policies/` | Makes the policy and support pages from `docs/policies/` (繁體中文 and English on one page), once all of `values.json` there is filled in |
 | `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
 | `scripts/delete-account.py` | Deletes an account, for the operator |
+| `scripts/reviewer-workspace.py` | Fills the reviewers' workspace with sample data; can be run again |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
 | `scripts/compare-summary-models.mjs`, `scripts/summary-samples.json` | Tries models for 「看重點」 on ten sample messages: answers, seconds and cost side by side (needs a Cloudflare key; see `supabase/README.md`) |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
@@ -748,10 +756,11 @@ cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, off
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 69 checks: the published copy and the publisher, against a repository on disk (needs only git)
 node move.test.mjs                                              # 44 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node policies.test.mjs                                          # 130 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
-node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
+node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
-node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
+node bot-card.test.mjs                                          # 47 checks: pressing a bot in the conversation, writing what it does
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
@@ -772,11 +781,12 @@ node arrive.test.mjs                                           # 51 checks: a me
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
 node names.test.mjs                                            # 23 checks: your own name, a bot's name, and both on old messages
 node account.test.mjs                                          # 41 checks: the account row and its window: name, language, sign out
+node devices.test.mjs                                          # 45 checks: where you are signed in, signing one or all others out, and the AI assistants
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 46 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
-node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
-node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
+node signout.test.mjs                                     # 55 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
+node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)

@@ -89,8 +89,8 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     try {
       await withKey(() => subscribe(state, hub), refresh);
       if (!alive) { await leavePush(); return; }
-      keep(user); on = true; state.devices = Math.max(1, (state.devices ?? 0) + 1);
-      $("push-note").hidden = true; seen();
+      keep(user); answered(); on = true; state.devices = Math.max(1, (state.devices ?? 0) + 1);
+      seen();
     } catch (e) {
       log(e);
       trouble = WHY[code(e)] ?? "push.failed";
@@ -129,8 +129,9 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     if (!alive || data?.offered !== true) return;
     Object.assign(state, data);
     muted.clear(); for (const id of data.muted ?? []) muted.add(id);
-    draw(); changed();
+    draw(); changed(); looks();
   }
+  const renew = (after) => { if (Date.now() - asked > after) refresh().catch(() => {}); }; // switched on or muted somewhere else
 
   // ---- the settings ----
   let compared = null;
@@ -236,6 +237,7 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   listen(window, ["pointerdown", "pointermove", "keydown", "wheel", "touchmove", "click", "focus"], (e) => {
     if (e.type === "focus" ? e.target !== window : e.type === "pointermove" && !e.movementX && !e.movementY) return; // the page did that, not a person
     acted = Date.now(); looks();
+    if (!(state.devices > 0)) renew(300000); // until there is a device, nobody else asks while the page stays open
   }, { capture: true });
   function looks() {
     const old = () => told !== around().channel || Date.now() - toldAt >= EVERY;
@@ -245,10 +247,10 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     if (document.hidden) return away();
     if (on && Notification.permission !== "granted") { on = false; await leavePush(hub); } // taken away in the browser's settings
     draw();
-    if (Date.now() - asked > 600000) refresh().catch(() => {}); // switched on or muted on another device
+    renew(600000);
   });
   listen(window, ["pagehide"], away);
-  listen(window, ["storage"], (e) => { if (e.key === WHO) { on = e.newValue === user; draw(); } }); // switched in another tab
+  listen(window, ["storage"], (e) => { if (e.key === WHO) { on = e.newValue === user; draw(); renew(-1); } }); // switched in another tab
 
   // A notification was pressed and this page is the one to show it: sw.js wants to hear that it does.
   if (can()) listen(navigator.serviceWorker, ["message"], (e) => {

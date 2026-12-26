@@ -88,7 +88,7 @@ await until(() => $("me-e2e")); const early = !!$("me-e2e"); fail();
 const retry = await until(() => $("loading").querySelector("button")); db.failing = null; retry?.click();
 await until(() => !$("app").hidden && $("loading").hidden); await wait(300);
 check("loading again after an error leaves one place for the keys, not two", early && retry && d.querySelectorAll("#me-e2e").length === 1 && d.querySelectorAll("#e2e-sheet").length === 1, `${early} ${!!retry} ${d.querySelectorAll("#me-e2e").length} ${d.querySelectorAll("#e2e-sheet").length}`);
-check("one that is finds it in the account window, before signing out", $("me-e2e")?.nextElementSibling?.id === "me-out" && $("me-e2e").textContent.includes("還沒有鑰匙"), $("me-e2e")?.textContent);
+check("one that is finds it in the account window, before signing out", $("me-e2e")?.previousElementSibling?.id === "me-account" && $("me-e2e").textContent.includes("還沒有鑰匙"), $("me-e2e")?.textContent);
 
 // --- setting up
 press("開始設定", $("me-e2e"));

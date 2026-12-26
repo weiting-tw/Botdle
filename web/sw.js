@@ -8,10 +8,10 @@ const CHANNEL = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const home = () => new URL("./", self.registration.scope).href;
 
 const langOf = (said) => Object.hasOwn(WORDS, said ?? "") ? said : /^(zh|yue|cmn)\b/i.test(self.navigator?.language ?? "") ? "zh-Hant" : "en";
-// Only ever an address of Botdle itself, whatever the notification says.
+// Only ever a channel or the start of Botdle itself, whatever the notification says.
 function ownAddress(to) {
-  try { const url = new URL(to, home()); if (url.href.startsWith(home())) return url.href; } catch { /* not an address */ }
-  return home();
+  const [at, id] = String(to).split("#c=");
+  return at === home() && CHANNEL.test(id) ? `${home()}#c=${id.toLowerCase()}` : home();
 }
 // What arrived, as { body, lang, tag, url }. Two kinds, see "Payload" in docs/push-notifications.md: one with its
 // words, which newer Safari and Firefox show without this file, and the one of 🔒 channels, whose words are made here.

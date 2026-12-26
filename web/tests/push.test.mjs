@@ -52,6 +52,7 @@ const reply = (more = {}) => padded({ web_push: 8030, notification: { title: "Bo
     check(`a push with ${what} is shown too`, n.title === "Botdle" && n.body === "You have a new message" && /^botdle:/.test(n.tag), n);
   }
   check("in the language of the device when nothing else says it", (await worker({ language: "zh-TW" }).push(null)).body === "有新訊息");
+  for (const to of [`${SITE}/oauth/consent/?authorization_id=z`, `${SITE}/#c=plans`, `${SITE}/undefined`]) check(`only a channel or the start: ${to.slice(SITE.length)}`, (await w.push(reply({ navigate: to }))).data.url === `${SITE}/`);
   for (const to of ["https://evil.example/#c=" + CH, "https://app.botdle.com.evil.example/", "javascript:alert(1)", "//evil.example", "http://app.botdle.com/", undefined, 7]) {
     n = await w.push(reply({ navigate: to }));
     check(`it never leads to another site: ${to}`, n.data.url.startsWith(`${SITE}/`), n.data.url);
@@ -155,7 +156,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   const at = path.join(tmp, `${++pages}`);
   fs.mkdirSync(at);
   fs.writeFileSync(path.join(at, "package.json"), '{"type":"module"}');
-  for (const f of ["i18n.js", "faces.js", "phone.js", "push.js", "config.js"]) fs.cpSync(dir + f, path.join(at, f));
+  for (const f of ["i18n.js", "faces.js", "phone.js", "push.js", "devices.js", "config.js"]) fs.cpSync(dir + f, path.join(at, f));
   fs.cpSync(dir + "locales", path.join(at, "locales"), { recursive: true });
   fs.writeFileSync(path.join(at, "app.mjs"), src);
   fs.writeFileSync(path.join(at, "index.html"), "");
@@ -313,6 +314,9 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   P.keep(); const n = D.registered; P = await open(D);
   check("and the next page doesn't switch them on again", !D.sub && !P.$("push-on").checked && D.registered === n && !P.hubbed("subscribe").length);
 
+  D = await switchedOn(); P = await open(D, { state: new Error("none") }); D.log.length = 0; P.$("signout").click(); await wait(200);
+  check("signing out when the server didn't say whether it offers them: it is told all the same", P.hubbed("unsubscribe").length === 1 && !D.sub && D.log.at(-1) === "signOut", D.log);
+
   D = await switchedOn(); P = await open(D); P.slow = new Promise(() => {}); D.log.length = 0;
   const began = Date.now(); P.$("signout").click(); await until(() => D.log.includes("signOut"), 6000);
   check("a server that doesn't answer holds it up for a few seconds at most, and this browser is out", Date.now() - began < 3500 && !D.sub, `${Date.now() - began} ms`);
@@ -335,6 +339,17 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   let P = await open(device(), { state: { devices: 0 } }); await P.live();
   P.w.dispatchEvent(new P.w.Event("click")); await wait(400);
   check("without a device to notify, nobody is told what they look at", !P.seen().length);
+  const real = Date.now, states = () => P.rpcs.filter(([fn]) => fn === "push_state").length, asked = states();
+  P.state.devices = 1; Date.now = () => real() + 301000;
+  P.w.dispatchEvent(new P.w.Event("click")); await wait(400);
+  check("switched on on another device meanwhile: this page, open all the time, finds out while it is used, and tells", states() === asked + 1 && P.seen().join() === CH, `${states() - asked} ${P.seen()}`);
+  Date.now = () => real() + 900000;
+  P.w.dispatchEvent(new P.w.Event("click")); await wait(400);
+  check("and then doesn't ask again for that", states() === asked + 1, states() - asked);
+  Date.now = real;
+  P = await open(device(), { state: { devices: 0 } }); await P.live(); P.state.devices = 1;
+  P.w.dispatchEvent(new P.w.StorageEvent("storage", { key: "botdle.push", newValue: ME })); await wait(400);
+  check("switched on in another tab: this one tells as well", P.$("push-on").checked && P.seen().join() === CH, P.seen());
   P = await open(device(), { state: { devices: 1 } }); await P.live();
   check("with one, also another one: the open channel, by nobody's name", P.seen().join() === CH && JSON.stringify(P.rpcs.find(([fn]) => fn === "push_seen")[1]) === JSON.stringify({ p_channel_id: CH }), P.seen());
   P.w.dispatchEvent(new P.w.Event("click")); await wait(400);
@@ -406,6 +421,11 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
 // ---- offering it, once ----
 {
   const note = (P) => P.$("push-note"), quiet = { "botdle.lang": "en" };
+  {
+    const P = await open(device({ stored: { ...quiet } })); await P.live(); P.settings(); await P.turn(true); await P.turn(false);
+    await P.arrive(P.said("after", 0, { reply_to_id: "mine" }));
+    check("whoever switched it on and off again isn't offered it", !P.$("push-on").checked && note(P).hidden);
+  }
   let D = device({ stored: quiet }), P = await open(D); await P.live();
   check("nothing is offered when the page opens", note(P).hidden);
   await P.arrive(P.said("x", 0)); check("nor for a message that isn't for them", note(P).hidden);
