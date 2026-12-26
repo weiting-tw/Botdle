@@ -1,5 +1,5 @@
-// "帳號與設定": the one row at the foot of the left side, and the window it opens with your name,
-// the language and signing out. web/app.js with a mocked Supabase client and hub API, and
+// The foot of the left side, and the settings that the button there opens: your name,
+// the language and signing out. The menu beside it is in account-menu.test.mjs. web/app.js with a mocked Supabase client and hub API, and
 // web/sound.js for the loudspeaker's words (arrive.test.mjs has its sound). jsdom has no real dialog: Esc and where the focus
 // goes back to are checked in a browser.
 //   cd web/tests && npm install jsdom@25 && node account.test.mjs
@@ -81,19 +81,19 @@ authCb("SIGNED_IN", session); await wait(600);
 
 // --- the foot of the left side
 check("signed in", !$("app").hidden && !$("signout").hidden);
-check("no language picker or sign out in the left side", !d.querySelector("#sidebar select, #sidebar #signout"));
+check("no language picker or sign out in the left side itself", !d.querySelector("#sidebar select, #sidebar #signout"));
 check("one sound switch on the page, in the settings, not in the left side", d.querySelectorAll("#sound").length === 1 && $("set-look").contains($("sound")) && $("sound").getAttribute("role") === "switch" && $("sound").closest("label").textContent.includes("新訊息音效"), $("sound").outerHTML);
-check("nothing about settings is left in the left side but the workspace's name and the account row", [...d.querySelectorAll("#sidebar button")].filter((b) => !b.closest("#side-scroll")).map((b) => b.id).join() === "ws-name,menu-close,me" && $("me").textContent.includes("設定"), [...d.querySelectorAll("#sidebar button")].map((b) => b.id).join());
-check("its foot holds only the account row", [...$("side-foot").children].map((n) => n.id).join() === "me", $("side-foot").innerHTML);
+check("nothing about settings is left in the left side but the workspace's name, the account and the settings", [...d.querySelectorAll("#sidebar button")].filter((b) => !b.closest("#side-scroll")).map((b) => b.id).join() === "ws-name,menu-close,me,set-open" && !$("me").textContent.includes("設定"), [...d.querySelectorAll("#sidebar button")].map((b) => b.id).join());
+check("its foot holds only those two", [...$("side-foot").children].map((n) => n.id).join() === "me,set-open", $("side-foot").innerHTML);
 check("the row shows the letter and the name", $("me").contains($("me-face")) && $("me-face").textContent === "W" && $("me").contains($("me-name")) && $("me-name").textContent === "weiting", $("me").textContent);
-check("the address is not in the row, its title or its label", ![$("me").textContent, $("me").title, $("me").getAttribute("aria-label") ?? "", $("side-foot").innerHTML].some((s) => s.includes("me@example.com")), $("side-foot").innerHTML);
-check("it is in the account window, with what it is", $("settings-sheet").contains($("me-mail")) && $("me-mail").textContent === "me@example.com" && $("me-account").textContent.startsWith("登入信箱"), $("me-account").textContent);
+check("the address is under the name, and not in what the row is called", $("me").contains($("me-line")) && $("me-line").textContent === "me@example.com" && ![$("me").title, $("me").getAttribute("aria-label") ?? ""].some((s) => s.includes("me@example.com")), $("side-foot").innerHTML);
+check("and in the settings, with what it is", $("settings-sheet").contains($("me-mail")) && $("me-mail").textContent === "me@example.com" && $("me-account").textContent.startsWith("登入信箱"), $("me-account").textContent);
 
 // --- the window
 d.activeElement?.blur(); focused.length = 0;
-$("me").click(); // as in Safari, a press does not focus the button by itself
-check("pressing the row opens the window", $("settings-sheet").open && $("settings-title").textContent === "設定" && $("set-heading").textContent === "帳號" && !$("set-me").hidden, $("set-heading").textContent);
-check("the row has the focus before the window is opened, so that it is given back", focused.join() === "settings-sheet,me", JSON.stringify(focused));
+$("set-open").click(); // as in Safari, a press does not focus the button by itself
+check("pressing the settings button opens the window", $("settings-sheet").open && $("settings-title").textContent === "設定" && $("set-heading").textContent === "帳號" && !$("set-me").hidden, $("set-heading").textContent);
+check("the button has the focus before the window is opened, so that it is given back", focused.join() === "settings-sheet,set-open", JSON.stringify(focused));
 const zones = [...$("set-me").children].map((n) => `${n.localName}#${n.id}`).join();
 check("in this order: your name, your address, where you are signed in, this device first", zones === "form#me-form,div#me-account,h3#,div#me-out,div#devices", zones);
 check("the row of this device holds sign out, and says that it is for this device only", $("me-out").contains($("signout")) && $("signout").getAttribute("aria-describedby") === "signout-help" && $("me-out").textContent === "這台裝置其他裝置會維持登入。登出", $("me-out").textContent);
@@ -116,7 +116,7 @@ $("settings-sheet").querySelector(".sheet-close").click();
 check("the close button closes it", !$("settings-sheet").open);
 
 // --- another language, picked in the window
-$("me").click();
+$("set-open").click();
 typeIn($("me-input"), "Boss");
 $("me-form").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait();
 const inChinese = $("me-msg").textContent;
@@ -161,11 +161,11 @@ check("and runs it", d.documentElement.lang === "en" && stored("botdle.lang") ==
 
 // --- signed out: nothing of the row is left
 // supabase-js does this when the session was already refused: it ends it, and still answers with an error.
-$("me").click(); $("toast").hidden = true;
+$("set-open").click(); $("toast").hidden = true;
 signOutAnswer = async () => { authCb("SIGNED_OUT", null); return { error: new Error("Invalid Refresh Token") }; };
 $("signout").click(); await wait(50);
 check("an error after the session has ended is not called a failure", $("toast").hidden, $("toast").textContent);
-check("signed out: the window closes and the row is emptied", !$("settings-sheet").open && !$("login").hidden && !$("me-face").textContent && !$("me-name").textContent && !$("me-mail").textContent, $("me").textContent);
+check("signed out: the window closes and the row is emptied", !$("settings-sheet").open && !$("login").hidden && !$("me-face").textContent && !$("me-name").textContent && !$("me-line").textContent && !$("me-mail").textContent, $("me").textContent);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);

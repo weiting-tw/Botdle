@@ -219,7 +219,7 @@ await step("before the move", async () => {
   execFileSync("docker", ["exec", "supabase_db_botdle-flows", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `insert into private.e2e_people (user_id) values ('${uid}')`]);
   await ann.page.reload();
   await inside(ann);
-  await ann.$("#me").click(); if (await ann.$("#set-main").isHidden()) await ann.$("#me-open").click();
+  await ann.$("#set-open").click(); if (await ann.$("#set-main").isHidden()) await ann.$("#me-open").click();
   await ann.$("#me-e2e button").click();
   await ann.$("#e2e-body button.primary").click();
   code = (await ann.$(".e2e-code code").innerText()).replace(/\s/g, "");
@@ -293,7 +293,7 @@ await step("a browser with keys", async () => {
   await ann.page.goto(link);
   await enter(ann);
   await inside(ann);
-  await ann.$("#me").click(); if (await ann.$("#set-main").isHidden()) await ann.$("#me-open").click();
+  await ann.$("#set-open").click(); if (await ann.$("#set-main").isHidden()) await ann.$("#me-open").click();
   await ann.$("#me-e2e button").click();
   await ann.$(".e2e-code-box").fill(code);
   await ann.$("#e2e-body form button.primary").click();
@@ -305,7 +305,7 @@ await step("a browser with keys", async () => {
   await old.page.goto(home);
   await old.$("#old").click();
   check("the old page is still there for keys that are only in this browser", await inside(old) && inChannel(old.page.url(), `${home}old.html`), old.page.url());
-  await old.$("#me").click(); if (await old.$("#set-main").isHidden()) await old.$("#me-open").click();
+  await old.$("#set-open").click(); if (await old.$("#set-main").isHidden()) await old.$("#me-open").click();
   await old.$("#me-e2e button").click();
   await old.$(".e2e-number").waitFor();
   await old.page.evaluate(() => document.getElementById("e2e-sheet").close());

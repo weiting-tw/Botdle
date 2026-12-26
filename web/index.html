@@ -118,11 +118,12 @@
       </div>
     </nav>
     <div id="side-foot">
-      <button id="me" type="button" aria-haspopup="dialog" data-i18n-title="set.title">
+      <button id="me" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-menu" data-i18n-title="me.menu">
+        <span class="sr" data-i18n="me.menu"></span>
         <span id="me-face" class="person" aria-hidden="true"></span>
-        <span class="me-who"><b id="me-name"></b></span>
-        <span class="me-set"><span class="i i-tune" aria-hidden="true"></span><span data-i18n="set.title"></span></span>
+        <span class="me-who"><b id="me-name"></b> <small id="me-line"></small></span>
       </button>
+      <button id="set-open" type="button" aria-haspopup="dialog" data-i18n-label="set.title" data-i18n-title="set.title"><span class="i i-gear" aria-hidden="true"></span></button>
     </div>
   </aside>
 
@@ -459,6 +460,13 @@
 
 <!-- 一個頻道的選單，從左邊那一列打開（app.js 決定位置） -->
 <div id="channel-menu" role="menu" hidden></div>
+
+<!-- 帳號選單，從左下角自己那一列打開。裡面有語言的 select，所以是 dialog，不是 menu -->
+<div id="account-menu" role="dialog" tabindex="-1" data-i18n-label="me.menu" hidden>
+  <div id="account-who"><b id="account-name"></b><button id="account-set-name" type="button" data-i18n="me.none" hidden></button><span id="account-mail"></span></div>
+  <label><span data-i18n="lang.label"></span><select id="account-lang" data-lang data-i18n-label="lang.label"></select></label>
+  <button id="account-out" type="button" class="danger" data-i18n="signout.here"></button>
+</div>
 
 <!-- 永久刪除頻道：要打出頻道名稱才能按 -->
 <dialog id="delete-sheet" class="sheet small-sheet" aria-labelledby="delete-title" aria-describedby="delete-what">

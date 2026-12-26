@@ -127,6 +127,7 @@ const icon = (name) => el("span", { class: `i i-${name}`, "aria-hidden": "true" 
 function openSheet(id) {
   const d = $(id);
   if (d.open) return;
+  closeAccountMenu(true); // before the dialog notes where the focus goes back to
   if (d.showModal) d.showModal(); else d.open = true;
 }
 function closeSheet(id) {
@@ -818,7 +819,10 @@ function drawChannelMenu() {
 }
 // Under the button, or above it where there is more room, and never off the screen.
 function placeChannelMenu() {
-  const button = moreButton(channelMenu.id), box = $("channel-menu"), at = button.getBoundingClientRect(), gap = 8;
+  placeMenu($("channel-menu"), moreButton(channelMenu.id));
+}
+function placeMenu(box, button) {
+  const at = button.getBoundingClientRect(), gap = 8;
   button.setAttribute("aria-expanded", "true");
   box.style.maxHeight = "";
   const tall = box.offsetHeight, below = window.innerHeight - at.bottom - gap - 4, above = at.top - gap - 4, under = tall <= below || below >= above;
@@ -847,6 +851,33 @@ function channelMenuKey(e) {
   if (to !== undefined) { e.preventDefault(); all.at(to % all.length).focus(); }
   else if (e.key === "Escape") { e.preventDefault(); closeChannelMenu(true); }
   else if (e.key === "Tab") closeChannelMenu(true); // and on from its button
+}
+// ---- the account's menu ----
+// Above one's own row at the foot of the left side. Opened, the menu itself has the focus: on a phone
+// a focused select may open its list by itself.
+const accountOpen = () => !$("account-menu").hidden;
+function openAccountMenu() {
+  closeChannelMenu();
+  $("account-menu").hidden = false;
+  placeAccountMenu();
+  $("account-menu").focus({ preventScroll: true });
+}
+function placeAccountMenu() { if (accountOpen()) placeMenu($("account-menu"), $("me")); }
+function closeAccountMenu(back = false) {
+  if (!accountOpen()) return;
+  const box = $("account-menu"), had = document.activeElement;
+  back &&= had === document.body || box.contains(had);
+  box.hidden = true;
+  $("me").setAttribute("aria-expanded", "false");
+  if (back) $("me").focus({ preventScroll: true });
+}
+// Is the list of a select open? Then the keys are its own. undefined: this browser can't tell.
+const listOpen = (n) => { try { return n.matches("select") && n.matches(":open"); } catch { return undefined; } };
+function accountMenuKey(e) {
+  const all = [...$("account-menu").querySelectorAll("button, select")].filter((n) => !n.hidden && !n.disabled), at = all.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at < 1 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+  if (to !== undefined && !e.altKey && listOpen(e.target) === false) { e.preventDefault(); all.at(to % all.length).focus(); }
+  else if (e.key === "Tab" && (e.shiftKey ? at < 1 : at === all.length - 1)) closeAccountMenu(true); // and on from its button
 }
 async function channelSettings(id) {
   closeMenu();
@@ -1441,6 +1472,9 @@ function renderMe() {
   put("me-name", name ?? t("me.none"));
   $("me-name").classList.toggle("none", !name);
   put("me-face", personLetter(S.session.user.id));
+  put("account-name", name ?? "");
+  $("account-name").hidden = !name; $("account-set-name").hidden = !!name;
+  placeAccountMenu();
 }
 // ---- settings: the kinds on the left, the one picked on the right ----
 // On a phone the kinds come first, and the picked one covers them (class "in").
@@ -1452,7 +1486,7 @@ function openSet(id = null) {
     $("me-input").value = person(S.session.user.id)?.display_name ?? "";
     say($("me-msg"), () => "");
     // Safari does not focus a pressed button, and the dialog gives the focus back to what had it.
-    if (document.activeElement === document.body) $("me").focus();
+    if (document.activeElement === document.body) $("set-open").focus();
     S.ws = S.newLink = null;
     renderSetNav();
     openSheet("settings-sheet");
@@ -5788,6 +5822,7 @@ function sayOut() {
   try { out = !!sessionStorage.getItem(WAS_OUT); sessionStorage.removeItem(WAS_OUT); } catch { /* storage may be blocked */ }
   if (out && !mailLink && !$("login-msg").textContent) say($("login-msg"), () => t("login.out"));
 }
+const SAYS_MAIL = ["me-mail", "me-line", "account-mail"];
 async function signedIn(session) {
   S.session = session;
   leftHere(false);
@@ -5798,7 +5833,7 @@ async function signedIn(session) {
   dropByPassword();
   if (mailLink) alreadyIn();
   $("login").hidden = true; $("signout").hidden = false; $("left-keys")?.remove();
-  $("me-mail").textContent = session.user.email ?? "";
+  for (const id of SAYS_MAIL) $(id).textContent = session.user.email ?? "";
   const words = () => t(signingIn ? "login.busy" : "load.channels");
   showLoading(words());
   try {
@@ -5912,7 +5947,7 @@ function signedOut() {
   renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
-  closeMenu(); closeEmoji(); closeChannelMenu();
+  closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
   $("messages").replaceChildren(); $("e2e-note").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
@@ -5921,7 +5956,7 @@ function signedOut() {
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
   showLogin();
   keepLink();
-  $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
+  $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
   syncLayout(); showHome(true);
   offerLeftKeys();
   // Not when only the connection is gone: the browser then still has the login, and the page goes on with it later.
@@ -6166,10 +6201,12 @@ $("login-link-no").addEventListener("click", () => {
   say($("login-msg"), () => ""); if (mailed) saySent();
   showLogin();
 });
-$("signout").addEventListener("click", async () => {
+// Pressed in the settings, in the account's menu, or found by the search.
+const outButtons = { signout: "side.signout", "account-out": "signout.here" };
+async function signOut() {
   if (S.secret && !await S.secret.leave()) return;
   let hadPush = false;
-  $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
+  for (const id in outButtons) { $(id).disabled = true; say($(id), () => t("signout.busy")); } // offline this can take half a minute
   leftHere(true);
   try {
     if (S.push || pushKept()) hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
@@ -6183,9 +6220,12 @@ $("signout").addEventListener("click", async () => {
     S.secret?.reload(); // its keys are gone from here by now
     if (S.session && hadPush) toast(`${t("signout.failed", { why: friendly(err) })} ${t("push.signout.failed")}`, 8000); // instead of the one above
   }
-  $("signout").disabled = false; say($("signout"), () => t("side.signout"));
-  if ($("settings-sheet").open && document.activeElement === document.body) $("signout").focus(); // a disabled button loses it
-});
+  for (const id in outButtons) { $(id).disabled = false; say($(id), () => t(outButtons[id])); }
+  if (document.activeElement !== document.body) return;
+  if ($("settings-sheet").open) $("signout").focus(); // a disabled button loses it
+  else if (accountOpen()) $("account-out").focus();
+}
+for (const id in outButtons) $(id).addEventListener("click", signOut);
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("click", () => { picking = true; });
 $("attach-input").addEventListener("cancel", () => { picking = false; });
@@ -6233,7 +6273,7 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); placeAccountMenu(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
 $("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
@@ -6276,7 +6316,20 @@ for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click",
 $("new-open").addEventListener("click", openNewChannel);
 $("guide-open").addEventListener("click", () => { closeSheet("settings-sheet"); closeMenu(); if (isArchived()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
 $("add-open").addEventListener("click", openAdd);
-$("me").addEventListener("click", () => openSet());
+$("set-open").addEventListener("click", () => openSet());
+$("me").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else openAccountMenu(); });
+$("account-menu").addEventListener("keydown", accountMenuKey);
+$("account-set-name").addEventListener("click", () => { closeAccountMenu(true); openSet("me"); $("me-input").focus(); });
+// The press that closes it goes on to take the focus away, unless it is on something that takes it. A press that turns into a scroll has no "mouseup".
+let pressedOutside = false;
+document.addEventListener("pointerdown", (e) => {
+  pressedOutside = accountOpen() && !e.target.closest?.("#account-menu, #me, #scrim");
+  if (pressedOutside) closeAccountMenu(true);
+});
+document.addEventListener("mouseup", () => {
+  if (pressedOutside && document.activeElement === document.body) $("me").focus({ preventScroll: true });
+  pressedOutside = false;
+});
 $("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));
@@ -6379,6 +6432,7 @@ const isDrawer = () => narrow.matches || (isBeside() && !roomy.matches);
 function syncLayout() {
   const drawer = isDrawer();
   if (!drawer) layout.drawer = false;
+  if (drawer ? !layout.drawer : !layout.side) closeAccountMenu(); // its button is out of sight
   document.body.classList.toggle("side-drawer", drawer);
   document.body.classList.toggle("menu-open", layout.drawer);
   document.body.classList.toggle("side-off", !drawer && !layout.side);
@@ -6446,11 +6500,13 @@ function placeViewer() {
 // conversation Esc is left alone, so that writing beside a file doesn't lose it.
 function escapeKey(e) {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || document.querySelector(MODAL)) return;
-  if (layout.drawer) setMenu(false);
+  if (accountOpen()) { if (!listOpen(e.target)) { e.preventDefault(); closeAccountMenu(true); } }
+  else if (layout.drawer) setMenu(false);
   else if (isBeside() && !$("channel").contains(document.activeElement)) shutViewer();
 }
 $("menu").addEventListener("click", () => setMenu(true));
-for (const id of ["menu-close", "scrim"]) $(id).addEventListener("click", () => setMenu(false));
+$("menu-close").addEventListener("click", () => setMenu(false));
+$("scrim").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else setMenu(false); }); // one thing at a time
 document.addEventListener("keydown", escapeKey);
 for (const m of [narrow, beside, roomy]) m.addEventListener?.("change", () => { if ($("viewer").open) placeViewer(); syncLayout(); });
 

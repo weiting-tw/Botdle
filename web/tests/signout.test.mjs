@@ -115,6 +115,7 @@ async function busyAlice(options) {
 // ---- every way out ----
 for (const [way, go] of [
   ["signing out", async (T) => { T.$("signout").click(); await wait(); T.auth("SIGNED_IN", BOB); }],
+  ["signing out from the account menu", async (T) => { T.$("me").click(); T.$("account-out")?.click(); await wait(); if (!T.session) T.auth("SIGNED_IN", BOB); }],
   ["signed out in another tab, or the session ran out", async (T) => { T.auth("SIGNED_OUT", null); await wait(); T.auth("SIGNED_IN", BOB); }],
   ["someone else's session takes its place", async (T) => T.auth("SIGNED_IN", BOB)],
   ["or comes as a refreshed one", async (T) => T.auth("TOKEN_REFRESHED", BOB)],
