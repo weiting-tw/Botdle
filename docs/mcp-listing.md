@@ -227,7 +227,7 @@
 
 ## server.json 草稿
 
-還沒放進 repo 當正式檔案，也沒有發佈。
+檔案在 [`integrations/plugin/server.json`](../integrations/plugin/server.json)，內容要和這裡一樣，測試會檢查。還沒發佈。OpenAI、Gemini CLI、Cursor 的外掛檔案在同一個資料夾，還缺什麼見 [SUBMITTING.md](../integrations/plugin/SUBMITTING.md)。
 
 ```json
 {
