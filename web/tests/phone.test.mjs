@@ -80,7 +80,7 @@ const offer = (asked) => { const e = new w.Event("beforeinstallprompt", { cancel
 
 // --- who sees the install button
 await open();
-check("iPhone in Safari: the button is there, on the sign-in page and in the menu", shown() === "yes" && $("login-card").contains(buttons()[0]) && $("sidebar").contains(buttons()[1]), shown());
+check("iPhone in Safari: the button is there, on the sign-in page and in the settings", shown() === "yes" && $("login-card").contains(buttons()[0]) && $("set-look").contains(buttons()[1]), shown());
 check("and nothing opened by itself", !$("install-sheet").open);
 buttons()[0].click();
 check("it opens the two steps, with their icons", $("install-sheet").open && $("install-steps").children.length === 2 && $("install-steps").querySelector(".i-share") && $("install-steps").textContent.includes("加入主畫面"));

@@ -199,9 +199,9 @@ check("cancel sends nothing", !calls.length && li("c-dev"));
 await more("c-dev"); await pick("archive"); $("ask-yes").click(); await wait(300);
 check("yes sends exactly that", JSON.stringify(calls) === '[["/owner/channels/c-dev/archive",{"archived":true}]]', calls);
 check("it leaves the list, the open channel stays, and the page says so", listed() === "c-home,c-mine,c-trip" && title() === "# lobby" && toast().includes("#dev 已封存"), [listed(), title(), toast()]);
-check("the row of the archived ones comes, with how many", !$("archived-open").hidden && $("archived-open").textContent === "已封存 (1)", $("archived-open").textContent);
+check("the row of the archived ones comes, with how many", !$("archived-open").hidden && $("archived-count").textContent === "1", $("archived-open").textContent);
 await go("c-trip"); await settings(); $("channel-archive").click(); await wait(); $("ask-yes").click(); await wait(300);
-check("archiving the open one leads to the default channel, whatever it is called", title() === "# lobby" && !$("channel-sheet").open && !$("composer").hidden && $("archived-open").textContent === "已封存 (2)", title());
+check("archiving the open one leads to the default channel, whatever it is called", title() === "# lobby" && !$("channel-sheet").open && !$("composer").hidden && $("archived-count").textContent === "2", title());
 await again("admin", "c-dev"); refuse = "last_channel: the workspace's last channel";
 await more("c-dev"); await pick("archive"); $("ask-yes").click(); await wait(200);
 check("a refusal is said, and nothing moves", title() === "# dev" && li("c-dev") && $("archived-open").hidden && toast().includes("最後一個使用中的頻道"), toast());
@@ -212,20 +212,20 @@ const openArchived = async () => { $("archived-open").click(); await wait(10); }
 await again("member", "c-home", both);
 await openArchived();
 const rows = () => [...$("archived-list").children].map((n) => n.textContent);
-check("the list says which, when and by whom, the newest first", $("archived-sheet").open && rows().length === 2 && rows()[0].startsWith("# dev阿哲 封存 · 2 小時前") && rows()[1].startsWith("# mine3 天前封存"), rows());
+check("the list says which, when and by whom, the newest first", $("settings-sheet").open && rows().length === 2 && rows()[0].startsWith("# dev阿哲 封存 · 2 小時前") && rows()[1].startsWith("# mine3 天前封存"), rows());
 check("who may not has no buttons there, who made it can restore it but not delete it", $("archived-list").children[0].querySelectorAll("button").length === 1 && $("archived-list").children[1].querySelectorAll("button").length === 2 && !$("archived-list").querySelector(".danger"));
 $("archived-list").children[1].querySelectorAll("button")[1].click(); await wait(300);
 check("restoring sends exactly that, without asking", JSON.stringify(calls) === '[["/owner/channels/c-mine/archive",{"archived":false}]]' && !$("ask").open && toast().includes("#mine 已還原") && li("c-mine"), calls);
-check("the sheet follows", $("archived-sheet").open && rows().length === 1);
+check("the sheet follows", $("settings-sheet").open && rows().length === 1);
 old("c-trip")(T); await reread(); const two = rows().length; T.channels = T.channels.filter((c) => c.id !== "c-trip"); await reread();
-check("also when someone else deletes one, which changes nothing else on the page", two === 2 && rows().length === 1 && $("archived-open").textContent === "已封存 (1)", [two, rows()]);
+check("also when someone else deletes one, which changes nothing else on the page", two === 2 && rows().length === 1 && $("archived-count").textContent === "1", [two, rows()]);
 T.channels[0].archived_at = null; await reread();
-check("also when someone else restores the last one: it says that there are none", $("archived-sheet").open && !rows().length && !$("archived-none").hidden && $("archived-open").hidden, rows());
+check("also when someone else restores the last one: it says that there are none", $("settings-sheet").open && !rows().length && !$("archived-none").hidden && $("archived-open").hidden, rows());
 
 // ---- reading an archived one ----
 await again("admin", "c-home", (t) => { old("c-trip")(t); t.message_state_log = [{ id: 1, message_id: "t1", connector_id: "k1", state: "failed", reason_code: "channel_archived", detail: { agent_id: "a1" }, at: iso(500) }]; });
 await openArchived(); $("archived-list").querySelector("button").click(); await wait(100);
-check("pressing its name opens it", title() === "# trip" && !$("archived-sheet").open && $("messages").textContent.includes("t1 說的話") && $("archived-open").classList.contains("active"), title());
+check("pressing its name opens it", title() === "# trip" && !$("settings-sheet").open && $("messages").textContent.includes("t1 說的話"), title());
 check("it says that it can only be read, in place of the message box", $("composer").hidden && !$("archived-note").hidden && $("archived-note").textContent.includes("這個頻道已封存，只能看") && $("channel-sub").textContent === "已封存", $("archived-note").textContent);
 check("no replying, no emoji, no deciding", !$("messages").querySelector(".reply-btn, .react-btn, .card-decide") && $("messages").querySelector(".reaction").disabled && $("messages").querySelector(".card"));
 check("a message that was waiting says why it ended", $("messages").querySelector(".chain").textContent.includes("頻道已封存") && $("messages").querySelector(".chain").textContent.includes("還原頻道"), $("messages").querySelector(".chain").textContent);
@@ -256,7 +256,8 @@ hits[0].click(); await wait(150);
 check("it opens there, to read", title() === "# trip" && $("composer").hidden, title());
 $("search-open").click(); $("search-text").value = "封存"; $("search-text").dispatchEvent(new Event("input")); await wait(400);
 $("hit-f-archived")?.click(); await wait();
-check("the search leads to the archived channels", $("archived-sheet").open);
+check("the search leads to the archived channels", $("settings-sheet").open && !$("set-archived").hidden);
+$("settings-sheet").close();
 search = [];
 
 // ---- archived by someone else ----
