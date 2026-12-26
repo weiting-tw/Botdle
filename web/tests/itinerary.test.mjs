@@ -30,6 +30,7 @@ const yes = {
   "headed 時間": plan(2), "headed Time": plan(2, 2, ["Time", "Place"]),
   ...Object.fromEntries(["10:00", "9:30", "09:30", "00:00", "23:59", "24:00", "10:00–12:00", "10:00-12:00", "10:00—12:00", "10:00~12:00", "10:00～12:00", "10:00 – 12:00", "10:00 - 12:00",
     "10:00 AM", "9:30pm", "12:15 p.m.", "01:30 PM", "10:00 AM – 1:30 PM", "9:30am-11:00am", "10:00–11:30 AM"].map((t) => [`a time like ${t}`, at(t)])),
+  ...Object.fromEntries(["地點", "景點", "地方", "行程", "活動", "Place", "Location", "Stop", "Activity"].map((h) => [`its places under ${h}`, plan(3, 2, ["時間", h, "備註"])])),
   "3 columns": plan(3), "4 columns": plan(4), "20 rows": plan(2, 20),
   "lined up with spaces": "時間      地點      備註\n09:30     看展      票已訂\n12:00     野餐      帶水",
   "in a ``` block": "```\n" + plan(3) + "\n```",
@@ -40,6 +41,9 @@ const no = {
   ...Object.fromEntries(["日期", "時間點", "開始時間", "Times", "time", "**時間**", ""].map((h) => [`headed "${h}"`, plan(2, 2, [h, "地點"])])),
   ...Object.fromEntries(["10:00:01", "24:01", "25:00", "10:60", "10:5", "100:00", "13:00 PM", "0:30 AM", "12:60 PM", "15:00 之後", "約 15:00", "", "2026-12-24 10:00", "10", "10 AM", "10.00", "10：00", "10:00–", "–10:00", "10:00–12", "10:00–12:00–14:00", "10:00–25:00", "10:00 12:00", "10:00<br>12:00", "**10:00**", "早上"]
     .map((t) => [`a cell "${t}"`, at(t)])),
+  // A timeline does not show the second heading, and these say nothing without it.
+  ...Object.fromEntries([["週一", "週二", "週三"], ["氣溫（°C）", "降雨機率"], ["事件"], ["地點數"], ["**地點**"], [""], ["place"]].map((h) => [`headed 時間 and "${h.join(", ")}"`, plan(1 + h.length, 2, ["時間", ...h])])),
+  "headed Time, Errors, p95": plan(3, 2, ["Time", "Errors", "p95"]),
   "the last cell no time": md(["時間", "地點"], ["10:00", "科博館"], ["14:00", "國美館"], ["晚上", "回家"]),
   "5 columns": plan(5, 2, [...HEAD, "費用"]), "1 row": plan(2, 1), "21 rows": plan(2, 21),
   "a row longer than the heading": md(["時間", "地點"], ["10:00", "科博館", "公車"], ["14:00", "國美館"]),
@@ -69,8 +73,9 @@ const both = (body) => ({ id: say(body), twin: say(plainOf(body)) });
 for (const k in yes) sent[k] = both(yes[k]);
 for (const k in no) sent[k] = say(no[k]);
 for (const c of [...Object.keys(lifted), ...kept]) sent[c] = both(at("10:00", c));
-const evil = HTML.map((x) => [x, both(row("10:00", x, x, x)), both(md(["時間", x, x, x], ROW, ROW)), say(at(x)), both(row("10:00", `🦕 ${x}`, "", ""))]);
-const links = both(LINKS), empty = both(EMPTY), marked = say(md(["時間", "🦕 地點", "**交通**", ""], ROW, ROW));
+const evil = HTML.map((x) => [x, both(row("10:00", x, x, x)), both(md(["時間", "地點", x, x], ROW, ROW)), say(at(x)), both(row("10:00", `🦕 ${x}`, "", ""))]);
+const links = both(LINKS), empty = both(EMPTY), marked = say(md(["時間", "地點", "🦕 **交通**", ""], ROW, ROW));
+const CALLS = md(["時間", "地點", "@Bo 帶"], ["10:00", "科博館", "水"], ["14:00", "國美館", "票"]), called = say(CALLS, { mentioned_people: [{ id: U, at: [...CALLS.slice(0, CALLS.indexOf("@Bo"))].length, len: 3 }] });
 const ruled = say("| 時間 | 地點 | 備註 |\n|---|:---:|--:|\n| 10:00 | 科博館 | 票 |\n| 14:00 | 國美館 | 票 |");
 const headless = say("10:00\t科博館\t票\n14:00\t國美館\t票\n16:00\t歌劇院\t票");
 const first = say(`${INTRO}\n\n${TRIP}\n\n${para(8, "細節")}\n\n結尾。`), hidden = say(`${INTRO}\n\n${para(8, "細節")}\n\n${TRIP.replaceAll("**", "")}\n\n${para(8, "其他")}\n\n結尾。`);
@@ -134,8 +139,9 @@ check("the third and fourth say what they are", same(labels(sent["4 columns"].id
 check("an empty one does not", agree(empty) && same(labels(empty.id)[0], [null, null, null, "備註"]), JSON.stringify(labels(empty.id)));
 check("an emoji in a note stays in the note", !count(empty.id, ".picture") && cells(empty.id)[0][3] === "🎫 免費");
 check("nor what a short row lacks", same(labels(sent["rows shorter than the heading"].id), [[null, null, null], [null, null, "交通", null]]), JSON.stringify(labels(sent["rows shorter than the heading"].id)));
-check("a label has no marks in it, and an empty heading makes none", same(labels(marked)[0], [null, null, "交通", null]), JSON.stringify(labels(marked)));
-check("the heading is left as it was", !count(marked, "th .picture, th .hours, th[data-label]") && text(marked).querySelector("th:nth-child(2)").textContent === "🦕 地點");
+check("a label has no marks in it, and an empty heading makes none", same(labels(marked)[0], [null, null, "🦕 交通", null]), JSON.stringify(labels(marked)));
+check("the heading is left as it was", !count(marked, "th .picture, th .hours, th[data-label]") && text(marked).querySelector("th:nth-child(3)").textContent === "🦕 交通");
+check("a person called in a heading is a name in the label too", labels(called).length === 2 && labels(called).every((r) => r[2] === text(called).querySelector("th:nth-child(3)").textContent && /^@[^\ud800-\udfff]+ 帶$/.test(r[2])), JSON.stringify(labels(called)));
 check("links, bold, code, <br> and @names work inside", agree(links) && text(links.id).querySelector("td:nth-child(3) a")?.href === "https://example.com/a?b=1" && count(links.id, "td .at-bot") === 1 && count(links.id, "td:nth-child(2) b") === 1 && count(links.id, "td:nth-child(4) :is(b, code, br)") === 3, text(links.id).innerHTML);
 {
   const r = text(links.id).querySelector("tbody tr"), kinds = (s) => [...text(links.id).querySelectorAll(s)].map((n) => n.getAttribute("role"));
