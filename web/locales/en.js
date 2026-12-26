@@ -1163,6 +1163,7 @@ export default {
     "confirm.sent": "Sent to {email}. Enter the code from the email, and we'll go on adding the passkey. Can't find it? Check your spam folder.",
     "confirm.go": "Continue",
     "confirm.checking": "Checking…",
+    "confirm.other": "This sign-in link is for another account. Use the email sent to {email}.",
     "confirm.failed": "Not confirmed: {why}",
     "sound.label": "New message sound",
     "install.go": "Install",

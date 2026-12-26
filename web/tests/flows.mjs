@@ -63,6 +63,8 @@ const BREAKS = {
   "passkey-no-code": ["passkeys", "passkeys.js", "if (!proof && await needed(sb)) await first();", ""],
   "passkey-start-over": ["passkeys", "passkeys.js", "if (await check()) { ok = true;", "if (await check()) { ok = false;"],
   "passkey-stray-sign-in": ["passkeys", "passkeys.js", "const was = proof; proof = null;", "const was = null; proof = null;"],
+  "passkey-silent": ["passkeys", "app.js", "passkeyLogin?.picked();", ";"],
+  "passkey-lost-code": ["passkeys", "passkeys.js", "if (!error) mailed = { email, at: Date.now() };", ""],
   "passkey-not-suggested": ["passkeys", "app.js", "passkeyLogin.show();", '$("login-passkey").hidden = false;'],
   "login-lost": ["update", "app.js", "const hadLogin = hasLogin();", 'for (const k of Object.keys(localStorage)) if (/^sb-.+-auth-token$/.test(k)) localStorage.removeItem(k); const hadLogin = hasLogin();'],
   "out-not-told": ["update", "app.js", 'await sb.auth.admin.signOut(data.session.access_token, "local")', "{}"],
@@ -1147,6 +1149,9 @@ async function passkeys(b) {
   const door = createServer(server.listeners("request")[0]);
   await new Promise((ok, no) => door.on("error", no).listen(new URL(there).port, "127.0.0.1", ok));
   b.home = there; b.wrongCodes = true; // refused on purpose below: a wrong code, and a passkey that was deleted
+  // Whether the browser waits already with what it suggests: a touch before that would go to it, not to the button.
+  await context.addInitScript(() => { const c = navigator.credentials, get = c?.get.bind(c); if (!c) return; c.get = (o) => { const got = get(o); if (o?.mediation === "conditional") window.suggesting = true; return got; }; });
+  const suggesting = () => page.waitForFunction(() => window.suggesting);
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable", { enableUI: false });
   const device = async () => (await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: false } })).authenticatorId;
@@ -1191,12 +1196,15 @@ async function passkeys(b) {
 
   // --- signing in with it: to where they were going
   await signOut();
+  await $("#login-passkey").waitFor(); // once the server has said that there are any
   check("passkeys: the sign-in page offers it, below the mail", await $("#login-passkey").isVisible() && await page.evaluate(() => document.getElementById("login-send").getBoundingClientRect().bottom <= document.getElementById("login-passkey").getBoundingClientRect().top));
   await shots("login");
+  await suggesting();
   await touching(async () => { await press($("#login-passkey")); await said("沒有用 passkey 登入"); }, false);
   check("passkeys: refused by the device: says so, and nobody is signed in", (await text("#login-msg")).includes("用信登入") && await $("#login").isVisible(), await text("#login-msg"));
   await shots("login-stopped");
   b.leaving = true; await page.goto("about:blank"); await page.goto(`${there}#c=${lab}`); await $("#login-passkey").waitFor(); b.leaving = false;
+  await suggesting();
   await touching(async () => { await press($("#login-passkey")); await signedIn(b); });
   check("passkeys: signed in with it, in the channel of the link", page.url() === `${there}#c=${lab}` && (await text("#channel-title")).includes("lab"), page.url());
   check("passkeys: no other account was made", sql(`select count(*) from auth.users where email = '${email}'`) === "1" && sql(`select count(*) from auth.sessions s join auth.mfa_amr_claims c on c.session_id = s.id where s.user_id = '${uid}' and c.authentication_method = 'passkey'`) === "1");
@@ -1214,6 +1222,8 @@ async function passkeys(b) {
   const m = await nextMail(email, () => text("#confirm-msg"), there);
   await $("#confirm-digits").waitFor();
   await shots("confirm-code");
+  await press($("#confirm-no")); await idle(); await press(add); await $("#confirm-sheet").waitFor();
+  check("passkeys: closed and opened again: the code that was sent can still be typed", await $("#confirm-digits").isVisible() && await $("#confirm-again").isDisabled(), await text("#confirm-text"));
   await $("#confirm-digits").fill(m.code === "000000" ? "111111" : "000000"); await press($("#confirm-go"));
   check("passkeys: a wrong code is told, and it can be typed again", await said("驗證碼不對", "#confirm-msg") && await $("#confirm-sheet").isVisible() && inAuth() === "1", await text("#confirm-msg"));
   await touching(async () => { await $("#confirm-digits").fill(m.code); await page.keyboard.press("Enter"); await until(async () => await rows.count() === 2); });
@@ -1253,9 +1263,23 @@ async function passkeys(b) {
   check("passkeys: deleted", await until(async () => await rows.count() === 2) && inAuth() === "2", inAuth());
   await signOut();
   check("passkeys: the device still has it", await holds() === 1);
+  await suggesting();
   await touching(async () => { await press($("#login-passkey")); await said("不能用了"); });
   check("passkeys: signing in with it is refused, and the page says to use the mail", (await text("#login-msg")).includes("可能已經刪除") && await $("#email").isVisible(), await text("#login-msg"));
   await shots("login-gone");
+
+  // --- picked from what the browser suggests, and the network is gone by then
+  const lines = b.log.length; b.leaving = true;
+  let tried = 0, offers = 0;
+  page.on("response", (r) => { if (/passkeys\/authentication\/options$/.test(r.url())) offers++; });
+  await context.route("**/passkeys/authentication/verify", (route) => { tried++; return route.abort("internetdisconnected"); });
+  // Touched before it is asked, as below: the virtual one takes no touch for a request that waits already.
+  await page.goto("about:blank"); offers = 0; // the page before this one had asked too
+  await touching(async () => { await page.goto(there); await until(() => tried > 0); });
+  check("passkeys: one that was suggested, and the network is gone: says so", await said("檢查網路"), [tried, await text("#login-msg")]);
+  await context.unroute("**/passkeys/authentication/verify");
+  check("passkeys: and the browser may suggest again", await until(() => offers > tried), [offers, tried]);
+  b.log.length = lines; b.leaving = false;
 
   // --- an AI assistant that sent them to sign in
   await swap(); later(email, 5); await signIn(b, email); await settings();

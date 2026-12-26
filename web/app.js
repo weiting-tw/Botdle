@@ -23,6 +23,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { db: { retry: f
   if (signOut.told && String(args[0]).includes("/auth/v1/logout")) return new Response(null, { status: 204 }); // the server knows already
   // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
   if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
+  if (/\/auth\/v1\/passkeys\/authentication\/verify$/.test(args[0])) passkeyLogin?.picked();
   const r = await askedEarly(...args) ?? await fetch(...args);
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
@@ -1609,7 +1610,7 @@ async function offerPasskey() {
 async function readPasskeys() {
   const m = await passkeysPart();
   if (!m || !S.session) return;
-  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, stillIn: stillSignedIn });
+  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn });
   await passkeys.load();
 }
 // Where this person is signed in, and the AI assistants that use their account: devices.js.

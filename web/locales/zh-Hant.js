@@ -1163,6 +1163,7 @@ export default {
     "confirm.sent": "已寄到 {email}。輸入信裡的驗證碼，就會接著加 passkey。找不到信的話，看一下垃圾郵件。",
     "confirm.go": "繼續",
     "confirm.checking": "確認中…",
+    "confirm.other": "這是另一個帳號的登入連結。請用寄到 {email} 的那封信。",
     "confirm.failed": "沒有確認成功：{why}",
     "sound.label": "新訊息音效",
     "install.go": "安裝",

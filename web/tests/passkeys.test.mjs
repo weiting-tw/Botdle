@@ -23,6 +23,7 @@ fs.writeFileSync(path.join(tmp, "supabase.js"), "export const createClient = (..
 let settings = { passkeys_enabled: true }, fetched = [];
 globalThis.fetch = async (url, o) => { fetched.push([String(url), o]); if (settings instanceof Error) throw settings; return new Response(JSON.stringify(settings), { status: String(url).includes("/logout") ? 200 : settings.status ?? 200 }); };
 let suggests = true;
+globalThis.addEventListener = w.addEventListener.bind(w);
 globalThis.PublicKeyCredential = { isConditionalMediationAvailable: async () => suggests };
 const { offered, openLogin, openPasskeys } = await import(path.join(tmp, "passkeys.js"));
 const { setLang, onLang } = await import(path.join(tmp, "i18n.js"));
@@ -38,9 +39,10 @@ for (const [name, s] of [["no network", new TypeError("Failed to fetch")], ["the
 settings = {};
 
 // ---- the sign-in page ----
-let logins = [], answers = [], suggested = [], told = [];
+let logins = [], answers = [], suggested = [], told = [], pick = null;
 const auth = { signInWithPasskey: (o) => { logins.push(o?.options ?? {}); return new Promise((done) => {
   o?.options?.signal?.addEventListener("abort", () => done({ data: null, error: fail("ERROR_CEREMONY_ABORTED") }));
+  if (o?.options?.mediation) pick = (error) => done({ data: null, error });
   const quiet = o?.options?.mediation, got = quiet ? suggested.shift() : answers.shift();
   if (!quiet || got) done({ data: null, error: got ?? null }); // one that is suggested waits until it is picked
 }); } };
@@ -61,12 +63,24 @@ await press(null);
 check("signed in: nothing more is said or asked", told.length === 1 && told[0][0] === "" && logins.length === 1, [told, logins]);
 login.show(); await wait(); const last = logins.at(-1).signal; login.stop(); await wait();
 check("signed in another way: nothing waits any more, nothing is said", last.aborted && told.length === 1, told);
-for (const [name, error] of [["a browser that won't even wait", denied()], ["switched off since the page was opened", fail("passkey_disabled", { status: 404 })], ["no network by then", fail(undefined, { status: 0 })]]) {
+for (const [name, error] of [["a browser that won't even wait", denied()], ["switched off since the page was opened", fail("passkey_disabled", { status: 404 })], ["no network by then, and none was picked", fail(undefined, { status: 0 })]]) {
   suggested = [error, error]; told = []; logins = []; login.show(); await wait();
   check(`${name}: no message, and not asked again and again`, !told.length && logins.length === 1, [told, logins.length]);
 }
-suggested = [fail("webauthn_verification_failed")]; told = []; logins = []; login.show(); await wait();
+suggested = []; told = []; logins = []; login.show(); await wait(); login.picked(); pick(fail("webauthn_verification_failed")); await wait();
 check("one that was suggested and picked, and is deleted: said, and the browser may suggest again", told.length === 1 && told[0][1] && /可能已經刪除/.test(told[0][0]) && logins.length === 2, told);
+for (const [name, error, text] of [["the network is gone", fail(undefined, { message: "Failed to fetch", status: 0 }), /^\(Failed to fetch\)$/], ["the server is ill", fail("unexpected_failure", { status: 500, message: "ill" }), /^\(ill\)$/]]) {
+  login.stop(); told = []; logins = []; login.show(); await wait();
+  login.picked(); pick(error); await wait();
+  check(`one that was suggested and picked, and then ${name}: said, and the browser may suggest again`, told.length === 1 && told[0][1] && text.test(told[0][0]) && logins.length === 2 && !logins[1].signal.aborted, [told, logins.length]);
+}
+login.stop(); told = []; logins = []; login.show(); await wait(); login.picked(); login.show(); await wait(); pick(fail("webauthn_verification_failed")); await wait();
+check("the page asks again while one is on its way: its answer is still told", told.length === 1 && logins.length === 2, [told, logins.length]);
+const lost = fail(undefined, { status: 0 });
+for (const [name, back] of [["the address is pressed", () => $("email").dispatchEvent(new w.Event("focus"))], ["the network is back", () => w.dispatchEvent(new w.Event("online"))]]) {
+  suggested = [lost]; told = []; logins = []; login.show(); await wait(); back(); await wait();
+  check(`it could not wait there without a network: it does once ${name}`, logins.length === 2 && !told.length && !logins[1].signal.aborted, [logins.length, told]);
+}
 login.stop(); logins = []; suggests = false; login.show(); await wait();
 check("a browser that suggests nothing: the button alone, no request", !$("login-passkey").hidden && !logins.length, logins);
 suggests = true; login.show(); await wait(); logins = [];
@@ -87,9 +101,9 @@ const passkey = {
 };
 const sb = { rpc: async (name, args) => { calls.push([name, args]); return must instanceof Error ? { data: null, error: must } : { data: typeof must === "function" ? must() : must, error: null }; },
   auth: { passkey, registerPasskey: async () => { calls.push(["register"]); const e = registered.shift(); if (e) return { data: null, error: e }; const made = { id: `new${calls.length}`, friendly_name: "Passkey", created_at: iso(0) }; list.push(made); return { data: made, error: null }; },
-    signInWithOtp: async (x) => { calls.push(["mail", x]); return { error: mailing }; } } };
-let mailing = null, codes = [], made = [];
-globalThis.beside = (url, key, o) => { made.push(o); return { auth: { verifyOtp: async (x) => { calls.push(["verify", x]); const e = codes.shift(); return e ? { data: {}, error: e } : { data: { session: { access_token: "aside" } }, error: null }; } } }; };
+    signInWithOtp: async (x) => { calls.push(["mail", x]); await slow; return { error: mailing }; } } };
+let slow = null, who = "ann", mailing = null, codes = [], made = [];
+globalThis.beside = (url, key, o) => { made.push(o); return { auth: { verifyOtp: async (x) => { calls.push(["verify", x]); const e = codes.shift(); return e ? { data: {}, error: e } : { data: { session: { access_token: "aside", user: { id: who } } }, error: null }; } } }; };
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (v != null && v !== false) n.setAttribute(k, v === true ? "" : v);
@@ -97,9 +111,10 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 const openSheet = (id) => { $(id).open = true; }, closeSheet = (id) => { $(id).open = false; $(id).dispatchEvent(new w.Event("close")); };
+let mine = "ann@example.test";
 const box = $("passkeys"), sheet = $("confirm-sheet"), rows = () => [...box.querySelectorAll("li")], names = () => calls.map(([n]) => n).join(" ");
 $("settings-sheet").open = true; $("set-me").hidden = false;
-const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => "ann@example.test", stillIn: () => still++,
+const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++,
   ask: async (title, text, go) => { asked.push([title, [text].flat().join("|"), go]); return yes; } });
 onLang(() => part.draw());
 const go = async (f) => { calls = []; toasts = []; asked = []; fetched = []; f(); await wait(); };
@@ -147,6 +162,25 @@ check("a link instead of the code", calls[0][1].token_hash === "hash" && !calls[
 check("then cancelled at the device: said", /再按一次/.test($("passkeys-msg").textContent) && !fetched.length, [$("passkeys-msg").textContent, fetched]);
 await add();
 check("again: no second code", names() === "register update" && fetched.length === 1, names());
+// The window closed while a code is on its way, or before it was typed.
+await go(() => w.dispatchEvent(new w.Event("pagehide"))); must = true;
+await add(); await submit(); await go(() => $("confirm-no").click()); await add();
+check("closed after the mail, and opened again: the field for that code, no second mail", names() === "must_confirm" && sheet.open && !$("confirm-field").hidden && document.activeElement === $("confirm-digits") && $("confirm-again").disabled, [names(), $("confirm-field").hidden]);
+await go(() => $("confirm-no").click()); Date.now = () => real() + 601000; await add();
+check("10 minutes later it starts with a mail again", $("confirm-field").hidden && !$("confirm-go").disabled);
+Date.now = real; await go(() => $("confirm-no").click()); mine = "ben@example.test"; await add();
+check("and for another address too", $("confirm-field").hidden && $("confirm-text").textContent.includes("ben@"));
+let sentNow; slow = new Promise((ok) => { sentNow = ok; }); await submit(); await go(() => $("confirm-no").click()); await add();
+check("closed while it is being sent, and opened again: it waits for that one", !names().includes("mail") && $("confirm-go").disabled && $("confirm-field").hidden, names());
+await go(() => $("confirm-no").click()); await go(sentNow); slow = null;
+check("nothing opens or takes the focus when it has gone", !sheet.open && document.activeElement === $("passkeys-add"), document.activeElement?.id);
+await add(); check("and the next one has the field", !$("confirm-field").hidden && !names().includes("mail"), names());
+who = "somebody else"; $("confirm-digits").value = "https://x/#token_hash=hash"; await submit();
+check("a link for another account: said at once, nothing is added", $("confirm-msg").textContent.includes("另一個帳號") && $("confirm-msg").textContent.includes("ben@") && names() === "verify" && sheet.open && !$("confirm-go").disabled, [names(), $("confirm-msg").textContent]);
+check("and that sign-in has ended", fetched.length === 1 && /logout\?scope=local$/.test(fetched[0][0]) && fetched[0][1].headers.Authorization === "Bearer aside", fetched);
+who = "ann"; $("confirm-digits").value = "123456"; await submit();
+check("the right code after that goes on", names() === "verify register update" && !sheet.open, names());
+mine = "ann@example.test";
 let n = 0; must = () => n++ > 0; registered = [fail("unexpected_failure", { status: 500, message: "Database error creating passkey" })]; await add();
 check("the 10 minutes ended at the device: the code is asked for then", names() === "must_confirm register must_confirm" && sheet.open, names());
 await submit(); $("confirm-digits").value = "123456"; await submit();
