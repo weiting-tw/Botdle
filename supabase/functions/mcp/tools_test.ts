@@ -105,3 +105,24 @@ Deno.test("what a bot has to know to miss no message is still said", async () =>
   equal([[/it is not returned again/, /stays open until reply/, /takes them away from the connector/, /given up unread/], [/never posts twice/], [/still brings the result later/], [/is not an approval/, /stays open until a reply after it/]]
     .map((list, i) => list.map((x) => x.test(text[["get_new_messages", "reply", "mark_read", "request_approval"][i]]))), [[true, true, true, true], [true], [true], [true, true]]);
 });
+
+for (const version of ["2024-11-05", "2025-03-26", LEGACY]) {
+  Deno.test(`${version}: initialize says who the server is, with its picture and page beside what was always there`, async () => {
+    const { protocolVersion, serverInfo: { icons, websiteUrl, ...before } } = await ask(version, "initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    equal(protocolVersion, version);
+    equal(before, { name: "botdle", title: "Botdle", version: "botdle-mcp/1" });
+    equal(websiteUrl, "https://botdle.com/");
+    pictures(icons);
+  });
+}
+Deno.test(`${MODERN}: so does every answer`, async () => {
+  const { _meta } = await ask(MODERN, "tools/list");
+  const { icons, websiteUrl } = _meta["io.modelcontextprotocol/serverInfo"];
+  equal(websiteUrl, "https://botdle.com/");
+  pictures(icons);
+});
+// Every client that shows a picture can show PNG, so that comes first. That the files are there: web/tests/mcp-address.test.mjs.
+function pictures(icons: any[]) {
+  equal(icons.map((i) => i.mimeType), ["image/png", "image/png", "image/svg+xml"]);
+  for (const i of icons) equal([Object.keys(i), i.src.startsWith("https://botdle.com/icons/"), Array.isArray(i.sizes)], [["src", "mimeType", "sizes"], true, true], i.src);
+}

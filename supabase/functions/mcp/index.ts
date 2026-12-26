@@ -56,7 +56,15 @@ const RESOURCE = `${SUPABASE_URL}/functions/v1/mcp`;
 const METADATA = `${RESOURCE}/.well-known/oauth-protected-resource`;
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION = "botdle-mcp/1";
-const SERVER_INFO = { name: "botdle", title: "Botdle", version: VERSION };
+const WEBSITE = "https://botdle.com/";
+const SERVER_INFO = {
+  name: "botdle", title: "Botdle", version: VERSION, websiteUrl: WEBSITE,
+  icons: [ // PNG first: every client that shows a picture can show that one
+    { src: `${WEBSITE}icons/icon-192.png`, mimeType: "image/png", sizes: ["192x192"] },
+    { src: `${WEBSITE}icons/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] },
+    { src: `${WEBSITE}icons/icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] },
+  ],
+};
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
