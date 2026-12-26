@@ -51,7 +51,7 @@
 --
 -- To go back, in this order:
 -- 1. Put the api and mcp functions and the page back as they were before they used this.
--- 2. Take back 20261227021000_waiting_on_me (its file says how): it reads public.tasks.
+-- 2. Take back 20261227041000_waiting_on_me (its file says how): it reads public.tasks.
 -- 3. Drop the triggers messages_a_answer_task and messages_task_reply on public.messages,
 --    tasks_clock on public.channels, tasks_bot_left and tasks_person_left on
 --    public.channel_members, tasks_bot_revoked on public.connectors and
@@ -3183,7 +3183,7 @@ begin
   -- Events before the assignment, the order hub_send_message locks them in.
   perform 1 from public.delivery_events e
   where e.message_id = a.message_id and e.agent_id = a.agent_id order by e.id for update;
-  -- What the list says of it, if it is there (20261227020000).
+  -- What the list says of it, if it is there (20261227040000).
   select * into t from public.tasks x where x.message_id = a.message_id for no key update;
   old_state := t.state;
   -- The same people as in hub_task_give.
