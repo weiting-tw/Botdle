@@ -50,7 +50,7 @@ function from(t) {
 }
 let authCb, signedOut = 0, signOutWith, signOutAnswer = async () => ({ error: null });
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), removeChannel: () => {},
+  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null }, removeChannel: () => {},
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); } },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
 }) };
@@ -83,7 +83,7 @@ authCb("SIGNED_IN", session); await wait(600);
 check("signed in", !$("app").hidden && !$("signout").hidden);
 check("no language picker or sign out in the left side itself", !d.querySelector("#sidebar select, #sidebar #signout"));
 check("one sound switch on the page, in the settings, not in the left side", d.querySelectorAll("#sound").length === 1 && $("set-look").contains($("sound")) && $("sound").getAttribute("role") === "switch" && $("sound").closest("label").textContent.includes("新訊息音效"), $("sound").outerHTML);
-check("nothing about settings is left in the left side but the workspace's name, the account and the settings", [...d.querySelectorAll("#sidebar button")].filter((b) => !b.closest("#side-scroll")).map((b) => b.id).join() === "ws-name,menu-close,me,set-open" && !$("me").textContent.includes("設定"), [...d.querySelectorAll("#sidebar button")].map((b) => b.id).join());
+check("nothing about settings is left in the left side but the workspace's name, the work, the account and the settings", [...d.querySelectorAll("#sidebar button")].filter((b) => !b.closest("#side-scroll")).map((b) => b.id).join() === "ws-name,menu-close,work-open,me,set-open" && !$("me").textContent.includes("設定"), [...d.querySelectorAll("#sidebar button")].map((b) => b.id).join());
 check("its foot holds only those two", [...$("side-foot").children].map((n) => n.id).join() === "me,set-open", $("side-foot").innerHTML);
 check("the row shows the letter and the name", $("me").contains($("me-face")) && $("me-face").textContent === "W" && $("me").contains($("me-name")) && $("me-name").textContent === "weiting", $("me").textContent);
 check("the address is under the name, and not in what the row is called", $("me").contains($("me-line")) && $("me-line").textContent === "me@example.com" && ![$("me").title, $("me").getAttribute("aria-label") ?? ""].some((s) => s.includes("me@example.com")), $("side-foot").innerHTML);

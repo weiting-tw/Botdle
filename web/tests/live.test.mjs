@@ -49,7 +49,7 @@ function from(t) {
 const subs = [];
 let authCb;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }),
+  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: (name) => { const c = { name, on: (_, f, fn) => { c.h.push([f, fn]); return c; }, h: [], subscribe: (cb) => { c.status = cb; return c; } }; subs.push(c); return c; },
   removeChannel: (c) => { c.removed = true; },

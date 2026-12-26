@@ -87,7 +87,7 @@ function tab(B, { session = null, hash = "", local = {} } = {}) {
     let tell;
     const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) },
       channel: () => { const sub = { filters: [], heard: {}, on: (_e, c, f) => { if (c.filter) sub.filters.push(c.filter); if (c.table) sub.heard[c.table] = { filter: c.filter, f }; return sub; }, subscribe: () => sub }; T.subs.push(sub); return sub; },
-      rpc: async (fn) => ({ data: fn === "audit_people" ? B.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name ?? m.user_id.slice(2), role: m.role })) : [], error: null }),
+      rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : ({ data: fn === "audit_people" ? B.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name ?? m.user_id.slice(2), role: m.role })) : [], error: null }),
       auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signInWithOtp: async () => ({ error: T.otp ?? null }), signOut: async () => (T.auth("SIGNED_OUT", null), { error: null }) } });
     const fetch = async (address, { body } = {}) => {
       const p = String(address).replace(/^\/api/, ""), b = body ? JSON.parse(body) : {}, me = T.session?.user.id;

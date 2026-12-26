@@ -138,6 +138,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   globalThis.__mock = { createClient: () => ({ from, removeChannel() {},
     rpc: async (fn, args) => {
       P.rpcs.push([fn, args]);
+      if (fn === "task_list") return { data: null, error: { code: "PGRST202" } };
       if (fn === "push_state") return P.state instanceof Error ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: structuredClone(P.state), error: null };
       return { data: fn === "e2e_enabled" ? false : [], error: null };
     },
