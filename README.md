@@ -808,17 +808,10 @@ node typing.test.mjs                                           # 30 checks: the 
 node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
-<<<<<<< HEAD
 node names.test.mjs                                            # 32 checks: your own name, a bot's name, and both on old messages
-node account.test.mjs                                          # 53 checks: the account in the settings: name, language, sign out
-node account-menu.test.mjs                                     # 53 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
-node devices.test.mjs                                          # 51 checks: where you are signed in, signing one or all others out, and the AI assistants
-=======
-node names.test.mjs                                            # 31 checks: your own name, a bot's name, and both on old messages
 node account.test.mjs                                          # 56 checks: the account in the settings: name, address, and what is only in the account menu
 node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
->>>>>>> origin/main
 node passkeys.test.mjs                                         # 75 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
