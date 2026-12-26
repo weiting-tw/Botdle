@@ -51,7 +51,7 @@ def main():
         def auth(method, path, body=None, token=None, headers=None):
             return call(method, f"{url}/{path}", body, token, headers={"apikey": KEY, **(headers or {})})
         first.auth = auth  # the mails and passkeys of that file, at this Auth
-        by_password = lambda word=password: auth("POST", "token?grant_type=password", {"email": email, "password": word})  # noqa: E731
+        by_password = lambda word=None: auth("POST", "token?grant_type=password", {"email": email, "password": word or password})  # noqa: E731
         renew = lambda x: auth("POST", "token?grant_type=refresh_token", {"refresh_token": x["refresh_token"]})  # noqa: E731
         reads = lambda x: call("GET", f"{BASE}/rest/v1/workspaces?select=id", None, x["access_token"], headers={"apikey": KEY})[0]  # noqa: E731
 
@@ -72,7 +72,7 @@ def main():
         sessions = lambda: sql(f"select count(*) from auth.sessions where user_id = '{user}'")  # noqa: E731
         had = sessions()
         st, r = by_password()
-        wrong = by_password("not-" + password)
+        wrong = by_password(os.urandom(6).hex())
         check("a password is refused", st == 400 and "access_token" not in r, (st, r))
         check("in the words for a wrong one", (st, r["msg"]) == (wrong[0], wrong[1]["msg"]), (st, r, wrong))
         check("and no sign-in is left of it", sessions() == had, (sessions(), had))
