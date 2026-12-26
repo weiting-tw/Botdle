@@ -63,6 +63,13 @@
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
+    <!-- Only for ?signin=password -->
+    <form id="login-password" hidden>
+      <label class="field"><span data-i18n="login.email"></span><input id="password-email" type="email" required autocomplete="username" inputmode="email"></label>
+      <label class="field"><span data-i18n="login.password"></span><input id="password" type="password" required autocomplete="current-password" aria-describedby="password-msg"></label>
+      <p id="password-msg" class="error" role="alert"></p>
+      <button class="primary wide" id="password-go" data-i18n="login.password.go"></button>
+    </form>
     <!-- After the mail was sent -->
     <form id="login-code" hidden>
       <label class="field"><span data-i18n="login.code"></span><input id="login-digits" type="text" inputmode="numeric" required autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-code-msg"></label>
