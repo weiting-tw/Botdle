@@ -6371,7 +6371,8 @@ sb.auth.onAuthStateChange((event, session) => {
   const last = S.session?.user.id ?? lastUser();
   // It ended while the page was open, or was over when it opened. Still kept: it could only not be checked, as without a network.
   if (!session && (S.session || (!booted && hadLogin && !signingIn && !hasLogin()))) noteOut();
-  if (!session && reloading) return; // said twice, as when two requests were refused: what is kept is for the page that comes
+  if (session) reloading = false; // someone is in before that, or the page stayed
+  else if (reloading) return; // said twice, as when two requests were refused: what is kept is for the page that comes
   if (last && last !== session?.user.id && startOver()) { reloading = true; return; }
   if (session) lastUser(session.user.id);
   if (session && (!booted || event === "SIGNED_IN") && S.session?.user?.id !== session.user.id) {
