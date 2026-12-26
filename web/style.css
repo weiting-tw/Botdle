@@ -589,6 +589,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg .text :not(pre) > code { background: var(--mist); padding: 2px 5px; border-radius: 6px; }
 .msg .text a { color: var(--accent-text); }
 .msg .text .at-bot { color: var(--accent-text); font-weight: 550; }
+.msg .text .at-person { color: var(--accent-text); font-weight: 550; }
+/* You: a filled label, so that it is not the colour alone that says it. */
+.msg .text .at-me { padding: 1px 5px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 650; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .at-bot[role] { cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; }
 /* What bots and other people say: a light frame that fits the words. Cards and
    files bring their own frame, so they stay outside this one. */
@@ -628,6 +631,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .reply-btn .i { width: 16px; height: 16px; }
 .msg.me .msg-head { align-items: center; } .msg.me .acts > * { margin: 0; } .msg.me .msg-head .acts { margin-right: -8px; }
 /* Emoji on a message, in one row with the buttons that answer it. */
+.i-clock { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2%22/%3E%3C/svg%3E"); }
 .i-smile { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14c.8 1.300 2 2 3.500 2s2.700-.7 3.500-2M9 9.500v.5M15 9.500v.5%22/%3E%3C/svg%3E"); }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .acts:empty { display: none; }
 .acts > .reaction + .reply-btn { margin-left: 2px; } .msg:not(.me) > .acts > * { margin-top: 0; } .msg:not(.me) > .acts { margin-top: 2px; }
@@ -645,15 +649,37 @@ dd { margin: 0; overflow-wrap: anywhere; }
   body:not(.touching) .msg:not(:hover, :has(:focus-visible, :is(.react-btn, .more-btn)[aria-expanded="true"])) :is(.reply-btn, .react-btn, .more-btn) { opacity: 0; pointer-events: none; }
 }
 @media (pointer: coarse) and (forced-colors: none) { .reply-btn .word { display: none; } /* forced colors paint over the picture, so the word stays */ .reply-btn { justify-content: center; min-width: 40px; } .reply-btn .i { width: 18px; height: 18px; } }
-.reaction { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 2px 10px 2px 8px; border: 1px solid var(--line); border-radius: 99px; background: var(--paper); color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
+/* 22px: round at the ends on one line, also at a finger's 44px, and clear of the text on many. */
+.reaction { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 2px 10px 2px 8px; border: 1px solid var(--line); border-radius: 22px; background: var(--paper); color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
 .reaction .emoji { font-size: 16px; line-height: 1.2; }
-.reaction[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.reaction:is([aria-pressed="true"], .mine) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .reaction:disabled { opacity: 1; }
+/* 👀 while bots have the message: the same frame, with two buttons side by side in it. The names add yours or take it back,
+   the arrow opens how each bot is doing. What it says of that lies over the corner of the emoji and takes no room: three
+   dots as in the side bar while one is at work, a clock while one answers later. */
+.eyes { align-items: stretch; gap: 0; padding: 0; }
+.eyes > button { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 0; padding: 2px 8px; border: 0; border-radius: 21px 0 0 21px; background: none; color: inherit; font: inherit; text-align: inherit; }
+.eyes > button:hover { background: var(--mist); } .mine > button:hover { background: none; }
+.eyes:not(.mine) > button:disabled { background: var(--disabled-bg); color: var(--disabled-text); }
+.eyes > button:focus-visible { outline-offset: -1px; }
+.eyes > .eyes-open { flex: none; justify-content: center; width: 32px; padding: 0 3px 0 0; border-left: 1px solid; border-color: inherit; border-radius: 0 21px 21px 0; }
+.mine .badge { border-color: var(--accent-soft); }
+.eyes .emoji { position: relative; }
+.eyes .badge { position: absolute; right: -5px; bottom: -4px; display: flex; align-items: center; justify-content: center; gap: 1.5px; height: 9px; border: 1.5px solid var(--paper); border-radius: 99px; box-sizing: content-box; }
+.eyes .busy { width: 14px; background: var(--busy); }
+.eyes .busy span { width: 2.5px; height: 2.5px; border-radius: 99px; background: var(--on-busy); animation: hopdot 1.5s ease-in-out infinite; }
+.eyes .busy span:nth-child(2) { animation-delay: 150ms; } .eyes .busy span:nth-child(3) { animation-delay: 300ms; }
+.eyes .later { width: 9px; background: var(--muted); }
+.eyes .later::before { content: ""; width: 9px; height: 9px; background: var(--paper); -webkit-mask: var(--hands) center / contain no-repeat; mask: var(--hands) center / contain no-repeat; --hands: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%223.6%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 5.5V13h5%22/%3E%3C/svg%3E"); }
+.eyes-all { width: fit-content; max-width: min(100%, 560px); margin-top: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); color: var(--muted); font-size: 13px; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
+.eyes-all b { color: var(--text); } .eyes-all > div + div { margin-top: 8px; }
+.msg.me > .eyes-all { max-width: min(86%, 560px); }
+@media (forced-colors: active) { .eyes { border-color: ButtonBorder; } .eyes > button { background: Canvas; color: CanvasText; } .eyes > button:disabled { color: GrayText; } .eyes .badge, .eyes-open::after { forced-color-adjust: none; --paper: Canvas; --busy: CanvasText; --on-busy: Canvas; --muted: CanvasText; } }
 #emoji-pick { position: fixed; z-index: 4; display: flex; gap: 2px; width: min(362px, calc(100vw - 16px)); padding: 5px; border: 1px solid var(--line); border-radius: 99px; background: var(--paper); box-shadow: var(--shadow-md); }
 #emoji-pick[hidden] { display: none; }
 #emoji-pick button { flex: 0 1 42px; min-width: 0; height: 42px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 23px; line-height: 1; }
 #emoji-pick button:hover { background: var(--mist); } #emoji-pick button[aria-pressed="true"] { background: var(--accent-soft); }
-@media (pointer: coarse), (max-width: 760px) { :is(.reply-btn, .react-btn, .more-btn, .reaction) { min-height: 36px; font-size: 14px; } :is(.react-btn, .more-btn) { min-width: 40px; } }
+@media (pointer: coarse), (max-width: 760px) { :is(.reply-btn, .react-btn, .more-btn, .reaction) { min-height: 36px; font-size: 14px; } .eyes > .eyes-open { width: 45px; } :is(.react-btn, .more-btn) { min-width: 40px; } }
 /* Its own colour, warmer than the page, both kinds of bubbles and the bots' frames. */
 .quote { justify-self: start; width: fit-content; max-width: min(100%, 560px); margin: 4px 0; border-left: 3px solid var(--quote-edge); border-radius: 4px 12px 12px 4px; background: var(--quote); color: var(--muted); font-size: 14px; line-height: 1.45; overflow: hidden; }
 .quote.gone { padding: 8px 12px; }
@@ -730,21 +756,21 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .target { max-width: 100%; }
 .chain summary { overflow-wrap: anywhere; list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
-.chain summary::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
-.chain details[open] > summary::after { transform: rotate(-90deg); }
+.chain summary::after, .eyes-open::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
+.chain details[open] > summary::after, .eyes-open[aria-expanded="true"]::after { transform: rotate(-90deg); }
 .chain .all > .chain { margin-top: 6px; }
 .msg.me .chain .all > summary { justify-content: flex-end; }
 .chain .icon { flex: none; width: 1.1em; text-align: center; }
 .chain .ok .icon { color: var(--ok); font-weight: 700; }
-.chain .seen .icon, .chain .eyes > summary .icon { width: 1.4em; } .chain .eyes .target .icon { display: none; }
+.chain .i.icon { width: 16px; height: 16px; }
 .chain .now .icon { width: 8px; height: 8px; margin: 0 4px; border-radius: 9px; background: var(--busy); animation: pulse 1.4s ease-in-out infinite; }
-.chain .steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; }
-.chain .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
-.chain .step.fail { background: var(--bad-soft); color: var(--bad); }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; } .eyes-all .steps { padding: 4px 0 0; }
+.steps .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
+.steps .step.fail { background: var(--bad-soft); color: var(--bad); }
 .chain .hint { color: var(--muted); padding: 0 4px; overflow-wrap: anywhere; }
 .chain :is(.stuck, .fail) .body { width: 560px; max-width: 100%; margin-top: 4px; padding: 8px 12px; border-radius: var(--r); background: var(--warn-soft); text-align: left; }
 .chain .fail .body { background: var(--bad-soft); }
-.chain .stuck summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
+.chain :is(.stuck, .asks) summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
 .chain .hint .cmd { margin: 8px 0; }
 .chain .fail .small-btn { margin-top: 8px; display: block; }
@@ -801,7 +827,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 /* ---- composer ---- */
 #composer { flex: none; padding: 8px max(28px, calc((100% - 800px) / 2)) max(16px, env(safe-area-inset-bottom)); }
-#all-note { padding: 0 8px 8px; } #all-note.warn { color: var(--warn); }
+#all-note { padding: 0 8px 8px; white-space: pre-line; } #all-note.warn { color: var(--warn); }
 #reply-to { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding-left: 14px; border-radius: var(--r); background: var(--mist); color: var(--muted); font-size: 14px; line-height: 1.4; }
 #reply-to > div { flex: 1; min-width: 0; padding: 6px 0; }
 #reply-to b, #reply-to span:not(.i) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -817,6 +843,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #mention-list > div { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px; border-radius: 12px; font-size: 14px; line-height: 1.35; cursor: pointer; -webkit-user-select: none; user-select: none; }
 #mention-list > [aria-selected="true"] { background: var(--accent-soft); }
 #mention-list .face, #mention-list .everyone { --s: 28px; flex: none; }
+#mention-list .person { width: 28px; height: 28px; font-size: 12px; }
 #mention-list .everyone { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 650; }
 /* Without room for the @handle beside the name it goes below it, and a row stays 44px high. A name or handle that is still
    too long is cut before the end that is its own (ownEnd in app.js). */
@@ -1030,8 +1057,10 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 #archived-list { list-style: none; margin: 8px 0 0; padding: 0; } #archived-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); } #archived-list .row { flex-wrap: wrap; align-items: center; justify-content: flex-end; } #archived-list .row > button { flex: none; min-height: 40px; } #archived-list details[open] { display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; } /* ⋯ stays where it was pressed */ #archived-list summary { display: grid; place-items: center; width: 44px; height: 44px; list-style: none; border-radius: 10px; color: var(--muted); } #archived-list summary::-webkit-details-marker { display: none; }
 .archived-name { flex: 1 1 170px; min-width: 0; padding: 4px 8px; margin-left: -8px; border: 0; background: none; font-weight: 400; line-height: 1.4; text-align: left; } .archived-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .archived-name small { display: block; font-size: 13px; color: var(--muted); }
 #archived-none { padding: 24px 0; text-align: center; }
-#delete-title, #delete-what { color: var(--bad); } #delete-what { font-weight: 600; } #delete-label b { overflow-wrap: anywhere; } #delete-instead { justify-self: center; }
-.small-sheet > .sheet-body:first-child { padding-top: 24px; } .small-sheet h2 { font-size: 20px; line-height: 1.35; }
+#delete-title, #delete-what { color: var(--bad); } #delete-what { font-weight: 600; } #delete-copy { display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; font-size: 16px; } #delete-channel { min-width: 0; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+#delete-copy .small-btn { flex: none; min-width: 92px; max-width: 50%; } /* as wide as when it says it is copied, so that a long name stays put */
+#delete-instead { justify-self: center; }
+.small-sheet > .sheet-body:first-child { padding-top: 24px; } .small-sheet h2 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
 
 /* Appearance: one of a few, each a tile with a picture and its name. */
 /* ---- settings: the kinds beside the one that is open; on a phone one after the other ---- */
@@ -1124,7 +1153,13 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 #viewer .turn.next { right: 10px; }
 #viewer-body .notice { position: relative; padding: 10px 16px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 #toast .face { --s: 40px; --ring: var(--ink); display: inline-grid; vertical-align: middle; margin: 2px 12px 2px -4px; } #toast .face + .face { margin-left: -14px; }
-#toast { position: fixed; inset: calc(76px + env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid var(--edge); background: var(--ink); color: var(--on-ink); padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); overflow: visible; z-index: 20; text-align: center; white-space: pre-line; overflow-wrap: anywhere; box-shadow: var(--shadow-md); }
+#toast, #undo { position: fixed; inset: calc(76px + env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid var(--edge); background: var(--ink); color: var(--on-ink); padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); overflow: visible; z-index: 20; text-align: center; white-space: pre-line; overflow-wrap: anywhere; box-shadow: var(--shadow-md); }
+/* What × took out can come back. One line high, whatever the name, so that a toast finds its place below it. */
+#undo { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 5px 0 18px; }
+#undo-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#undo-btn { flex: none; min-width: 44px; border-color: var(--on-ink-2); background: none; color: var(--on-ink); }
+#undo-btn:hover { background: var(--ink-2); } #undo-btn:focus-visible { outline-color: var(--on-ink); }
+#undo:not([hidden]) ~ #toast { top: calc(140px + env(safe-area-inset-top)); }
 
 /* ---- search or jump ---- */
 kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--muted); font: 12px/1.5 system-ui, -apple-system, sans-serif; }
@@ -1223,16 +1258,17 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 /* ---- phones ---- */
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  .help, .small, .notice-line, .chain, .day { font-size: 14px; }
+  .help, .small, .notice-line, .chain, .eyes-all, .day { font-size: 14px; }
   #login-art .bot:nth-child(1), #login-art .bot:nth-child(5) { display: none; }
-  #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: 0 1 44%; }
+  /* Where the card begins doesn't depend on how much is in it: a button that comes late (passkeys, install) may not move the one being pressed. */
+  #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: none; height: clamp(210px, 100svh - 582px, 44svh); }
   #channel-head { min-height: 60px; padding: 4px 6px; } #menu { margin: 0; }
   #messages { padding: 16px 16px calc(20px + var(--fit, 0px)); } .work-acts { padding-top: 6px; } #work { padding: 16px 16px max(20px, env(safe-area-inset-bottom)); }
   .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
   .msg:not(.me) > .text, .point[tabindex] { padding-inline: 12px; }
   /* Without a frame the face stands beside the name, and cards and files get the whole width. */
   .msg:not(.me, .talk) > .msg-head { align-self: center; margin-bottom: 0; }
-  .msg:not(.me) > :is(.card, .attachments, .chain) { grid-column: 1 / -1; }
+  .msg:not(.me) > :is(.card, .attachments, .chain, .eyes-all) { grid-column: 1 / -1; }
   .msg:not(.me) > :is(.card, .attachments) { margin-top: 6px; }
   #composer { padding: 4px 12px max(12px, env(safe-area-inset-bottom)); }
   .sheet { width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 24px 24px 0 0; }
@@ -1254,6 +1290,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   :is(.small-btn, .btn, .reply-btn, .react-btn, .more-btn, .reaction, .fold-btn, summary) { position: relative; }
   :is(.small-btn, .btn, .reply-btn, .react-btn, .more-btn, .reaction, .fold-btn, summary)::before, .tile .x::before { content: ""; position: absolute; inset: -5px 0; }
   .btn::before { inset: -2px 0; }
+  .eyes::before { content: none; } .eyes > button { position: relative; } .eyes > button::before { content: ""; position: absolute; inset: -6px 0; }
   #channels .channel-more { width: 44px; min-height: 44px; }
   /* A message: its name and face, then what is under it. */
   .msg .name-btn::before { inset: -17px -4px -6px; } .msg .face-btn::before { inset: -12px -4px -4px -12px; }
@@ -1276,7 +1313,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 @media (max-width: 369px) { #emoji-pick { flex-wrap: wrap; width: 200px; border-radius: 28px; } }
 @media (min-width: 761px) {
   #login { flex-direction: row; } #login-art { --s1: clamp(76px, 10vw, 132px); --s2: clamp(60px, 8vw, 106px); --s3: clamp(46px, 6vw, 80px); max-height: none; gap: clamp(10px, 2.4vw, 36px); padding: 0 0 max(60px, 38vh); }
-  #login-card { width: min(480px, 46%); align-self: flex-start; min-height: 100%; padding: 56px; border-radius: 0; align-content: center; }
+  #login-card { width: min(480px, 46%); align-self: flex-start; min-height: 100%; padding: max(56px, 50svh - 250px) 56px 56px; border-radius: 0; align-content: start; } /* about the middle, and the same with more in it */
 }
 /* In the installed app nothing of the browser lies over the notch, the round
    corners and the bar at the bottom. In a browser these are 0 as a rule. */

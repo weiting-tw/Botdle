@@ -176,6 +176,8 @@ check("a bot that is gone keeps its name", (await why({ agent_id: "a99", agent_h
 // --- what is not shown
 await show([task("no1", "review", { channel_id: "ch9" }), task("no2", "doing", { channel_id: "ch5" }), task("t1", "doing")], [row("no3", [bot(1, "failed")], { channel_id: "ch9" }), row("src-t1", [bot(1, "failed")])]);
 check("nothing of a channel that can't be read or is archived, and a message that is a task is there once", w.document.querySelectorAll("#work li").length === 1 && count() === "", tidy($("work-groups")));
+await show([], [row("many", Array.from({ length: 7 }, () => bot(1, "failed")))]);
+check("many that failed for the same reason: five names, and how many more", tidy(li("many").querySelector(".work-why b")) === "@orca @orca @orca @orca @orca 和另外 2 個", tidy(li("many")));
 await show([], [row("lock", [bot(1, "failed")], { channel_id: "ch4", body: "祕密的事" })]);
 check("of a 🔒 channel no word is shown, and it can't be added from there", reads("lock").startsWith("🔒 頻道的訊息") && !tidy($("work")).includes("祕密") && acts("lock") === "", reads("lock"));
 await show(Array.from({ length: 120 }, (_, i) => task(`r${i}`, "review")));
@@ -443,11 +445,11 @@ await (async () => {
 
   // ---- a hand-off that is not in the list, because it was full
   const sent = (id, x) => msg(id, "ch1", 1, "@orca 訂車票", { type: "task_request", mentioned_agent_ids: ["a1"], ...x }), LOST = "送出時任務已滿，沒有進任務清單。派工照常。";
-  T.messages.push(sent("h-both", { task_listed: false, body: "@orca 訂車票，訂好跟 @小安 說", mentioned_people: [{ id: "u1", at: 14, len: 3 }] }), sent("h-out", { task_listed: false }), sent("h-in", { task_listed: true }), sent("h-old", { task_listed: null }));
+  T.messages.push(sent("h-both", { task_listed: false, body: "@orca 訂車票，訂好跟 @阿明 說", mentioned_people: [{ id: "u2", at: 14, len: 3 }] }), sent("h-out", { task_listed: false }), sent("h-in", { task_listed: true }), sent("h-old", { task_listed: null }));
   await show(two); click("general"); S.refreshedAt = 0; tick(); const card = (id) => tidy($("messages").querySelector(`[data-id="${id}"] .card`));
   await until(() => card("h-old"));
   check("its card says that it is not in the list, why, and that the bot has it all the same; the others say nothing", card("h-out").includes(LOST) && !card("h-in").includes("清單") && !card("h-old").includes("清單"), [card("h-out"), card("h-in")]);
-  check("one that calls a person too: whom, and that it is not in the list", card("h-both").includes("訂好跟 @小安 說") && card("h-both").includes(LOST), card("h-both"));
+  check("one that calls a person too: whom, and that it is not in the list", card("h-both").includes("訂好跟 @阿明 說") && tidy($("messages").querySelector('[data-id="h-both"] .card .at-person')) === "@阿明" && card("h-both").includes(LOST), card("h-both"));
   check("that is no failure", !$("messages").querySelector('[data-id="h-out"] .card .bad') && !/失敗/.test(card("h-out")), card("h-out"));
   await show([task("later", "open", { source_message_id: "h-out" })]); await until(() => !card("h-out").includes(LOST));
   check("added later: it is in the list, and the card says no more of it", !card("h-out").includes("清單"), card("h-out"));

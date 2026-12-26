@@ -84,9 +84,9 @@ check("nothing of the channel before is left while it is read", !on() && $("chan
 check("nor is it called empty, or said to have no bots", !$("messages").querySelector(".empty") && !$("channel-sub").textContent.trim(), $("channel-sub").textContent);
 await wait(100);
 check("the messages are there before how far they are", on() === "d1,task,ap" && S.filling, on());
-check("what is not known yet is not told wrong", !/狀態不明|沒有指定/.test($("messages").textContent) && !li("task").querySelector(".chain") && !li("task").querySelector(".pill"), $("messages").textContent);
+check("what is not known yet is not told wrong", !/狀態不明|沒有指定/.test($("messages").textContent) && !li("task").querySelector(".chain, .eyes") && !li("task").querySelector(".pill"), $("messages").textContent);
 await wait(250);
-check("then the rest", !S.filling && li("task").querySelector(".chain") && li("ap").textContent.includes("已核准") && $("channel-sub").textContent.includes("1 個 bot"), $("messages").textContent);
+check("then the rest", !S.filling && li("task").querySelector(".eyes") && li("ap").textContent.includes("已核准") && $("channel-sub").textContent.includes("1 個 bot"), $("messages").textContent);
 subs.at(-1).status("SUBSCRIBED"); await wait(700);
 
 // --- opened before
