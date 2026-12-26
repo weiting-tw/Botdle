@@ -507,7 +507,8 @@ const TOOLS = [
     description:
       "Hands in a task of this bot when the work is done. Its state becomes review: only a person ends it, or sends it back, which comes as a new message. " +
       "`text` goes into the task's record. While the message that gave the task has no reply from this bot, `text` is also posted as that reply, which ends the message: " +
-      "everyone in the channel sees it, and no tool takes it back. `posted` in the result says whether that happened. Safe to repeat: it never posts twice.",
+      "everyone in the channel sees it, and no tool takes it back. `posted` in the result says whether that happened, and `already_replied` that the message had a reply before. " +
+      "A task with a message that still waits in get_new_messages is not handed in: it can have a person's note. Safe to repeat: it never posts twice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -569,6 +570,10 @@ function sender(s: any) {
 // Tasks
 // ---------------------------------------------------------------------------
 const HOW = "A reply hands this task in. After claim_task or report_task a reply counts as progress, and finish_task hands it in.";
+// By the state that the task has when its message is fetched.
+const howTo = (t: any) => t.state === "review" ? "Already handed in; a person looks at it. finish_task answers this message, once anything new that it asks for is done."
+  : t.state !== "open" ? HOW
+  : t.claim_blocked ? `Nobody has this task, and this bot can't claim it now: ${t.claim_blocked}.` : "Nobody has this task: claim_task takes it.";
 const NEXT = "report_task says how it stands; finish_task hands it in. A reply now counts as progress.";
 // What a bot can do about an error of the hub, by the words it has.
 const TASK_HELP: [RegExp, string][] = [
@@ -612,33 +617,66 @@ function taskView(t: any, channels: any[] = []) {
   };
 }
 
-// The hub's report posts nothing, and leaves the message that gave the task open: it would show as timed out, or, if
-// this bot has not fetched it, be handed to it once more. `read` is refused for a task, so what ends the message is
-// a reply. The hub takes the reply only for a delivery of this bot's own connection; others are passed over.
-async function endTaskMessage(token: string, t: any, text: string): Promise<{ posted: boolean; not_posted?: string }> {
-  const { data, error } = await admin.from("delivery_events").select("id")
-    .eq("message_id", t.message_id ?? t.source_message_id).eq("agent_id", t.agent_id).not("state", "in", "(replied,failed)").order("id");
+// This bot's deliveries of the message that gave it the task.
+async function taskDeliveries(t: any): Promise<{ id: number; state: string }[]> {
+  const { data, error } = await admin.from("delivery_events").select("id, state")
+    .eq("message_id", t.message_id ?? t.source_message_id).eq("agent_id", t.agent_id).order("id");
   if (error) {
     console.error("delivery_events", error);
     throw new ToolError(INTERNAL);
   }
-  for (const { id } of data ?? []) {
+  return data ?? [];
+}
+
+const notMine = (e: unknown) => e instanceof ToolError && /\bevent not found/.test(e.message);
+
+// Whether one still waits for get_new_messages. It can have a person's note, or say why the task came back, so nothing
+// is handed in over it. One that waits at another computer of the bot can't be fetched here, and doesn't count; one
+// that nobody fetched for too long is failed by the hub, and no longer waits.
+async function unread(token: string, rows: { id: number; state: string }[]): Promise<boolean> {
+  for (const { id, state } of rows) {
+    if (state !== "dispatched") continue;
+    try {
+      await rpc("hub_event_attachments", { p_token: token, p_event_id: id }); // changes nothing; refuses what is not this connection's
+      return true;
+    } catch (e) {
+      if (!notMine(e)) throw e;
+    }
+  }
+  return false;
+}
+const UNREAD = "a message about this task was not read yet, and can change what is asked: get_new_messages has it. " +
+  "If it is not there, it was handed out a moment ago and comes again within some minutes";
+
+// The hub's report posts nothing, and leaves the message that gave the task open: it would show as timed out.
+// `read` is refused for a task, so what ends the message is a reply. The hub takes the reply only for a delivery of
+// this bot's own connection; others are passed over.
+type Posted = { posted: boolean; already_replied?: true; not_posted?: string };
+async function endTaskMessage(token: string, t: any, text: string): Promise<Posted> {
+  const rows = await taskDeliveries(t);
+  // Sent back by a person since finishTask looked.
+  if (await unread(token, rows)) return { posted: false, not_posted: UNREAD };
+  for (const { id } of rows.filter((d) => !["replied", "failed"].includes(d.state))) {
     try {
       // The key of the tool reply: one answer to a message, whichever tool gives it.
       const r = await rpc("hub_send_message", {
         p_token: token, p_channel_id: null, p_body: text, p_idempotency_key: `reply:${id}`,
         p_reply_to_event_id: id, p_type: "task_result", p_attachments: [],
       });
-      return r.refused ? { posted: false, not_posted: r.message } : { posted: !r.duplicate };
+      if (r.refused) return { posted: false, not_posted: r.message };
+      return r.duplicate ? { posted: false, already_replied: true } : { posted: true };
     } catch (e) {
-      if (!(e instanceof ToolError && /\bevent not found/.test(e.message))) throw e;
+      if (!notMine(e)) throw e;
     }
   }
-  return { posted: false };
+  return { posted: false, ...(rows.some((d) => d.state === "replied") ? { already_replied: true as const } : {}) };
 }
 
 async function finishTask(token: string, id: string, text: string) {
   const report = (p_text: string | null) => taskRpc("hub_task_report", { p_token: token, p_task_id: id, p_state: "review", p_text, p_waiting_on: null });
+  // The task as it is now, if it is this bot's. A task that is not in the list is left to the report, which says why.
+  const now = (await taskRpc("hub_task_list", { p_token: token, p_channel_id: null }) ?? []).find((x: any) => x.task_id === id && x.state !== "open");
+  if (now && await unread(token, await taskDeliveries(now))) throw new ToolError(`not handed in: ${UNREAD}`);
   let t: any, unrecorded = "";
   try {
     t = await report(text);
@@ -649,7 +687,7 @@ async function finishTask(token: string, id: string, text: string) {
     unrecorded = "; the task is handed in without the text, which post_message can bring later";
   }
   // From here on it is handed in, whatever happens to the message.
-  const message = await endTaskMessage(token, t, text).catch((e) => {
+  const message: Posted = await endTaskMessage(token, t, text).catch((e) => {
     if (!(e instanceof ToolError)) throw e;
     return { posted: false, not_posted: `${e.message}; the task is handed in, and finish_task again tries to post the text` };
   });
@@ -705,7 +743,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
           sender: sender(ev.message?.sender),
           text: ev.message?.body,
           ...(ev.message?.approval ? { approval: ev.message.approval } : {}),
-          ...(ev.message?.task || task ? { task: { ...ev.message.task, ...(task ? { task_id: task.task_id, state: task.state, how: task.state === "open" ? "Nobody has this task: claim_task takes it." : HOW } : {}) } } : {}),
+          ...(ev.message?.task || task ? { task: { ...ev.message.task, ...(task ? { task_id: task.task_id, state: task.state, how: howTo(task) } : {}) } } : {}),
           attachments: ev.message?.attachments ?? [],
           ...(ev.message?.reply_to ? { replying_to: { from: who(ev.message.reply_to.sender), sender: sender(ev.message.reply_to.sender), hop: ev.message.reply_to.hop, text: ev.message.reply_to.body,
             ...(ev.message.reply_to.attachments?.length ? { attachments: ev.message.reply_to.attachments } : {}) } } : {}),

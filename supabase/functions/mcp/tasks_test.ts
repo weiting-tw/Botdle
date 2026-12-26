@@ -11,7 +11,7 @@ const ME = "44444444-4444-4444-8444-444444444444", OTHER = "55555555-5555-4555-8
 type Answer = (args: any) => unknown;
 let hub: Record<string, Answer> = {};
 let asked: [string, any][] = [];
-let deliveries: { id: number }[] = [];
+let deliveries: { id: number; state: string }[] = [];
 const refuse = (code: string, message: string) => Response.json({ code, message }, { status: 400 });
 
 globalThis.fetch = async (input: any, init?: any) => {
@@ -104,35 +104,37 @@ Deno.test("report_task: passes on what the bot says", async () => {
   equal(/task_not_yours.*claim_task/.test((await tool("report_task", { task_id: ID, state: "progress" })).error), true);
 });
 
+const LIST: Record<string, Answer> = { hub_task_list: () => [task()] };
 const REVIEW = task({ state: "review", handed_in: "result", claimed_until: null });
 Deno.test("finish_task: hands in, then ends the open message that gave the task with the text as its reply", async () => {
-  deliveries = [{ id: 7 }];
-  hub = { hub_task_report: () => REVIEW, hub_send_message: () => ({ message_id: "m", duplicate: false }) };
+  deliveries = [{ id: 7, state: "accepted" }];
+  hub = { ...LIST, hub_task_report: () => REVIEW, hub_send_message: () => ({ message_id: "m", duplicate: false }) };
   const r = await tool("finish_task", { task_id: ID, text: "it is there" });
-  equal(asked.map(([fn]) => fn), ["hub_task_report", "delivery_events", "hub_send_message"]);
-  equal(asked[0][1], { p_task_id: ID, p_state: "review", p_text: "it is there", p_waiting_on: null });
+  equal(asked.map(([fn]) => fn), ["hub_task_list", "delivery_events", "hub_task_report", "delivery_events", "hub_send_message"]);
+  equal(asked[2][1], { p_task_id: ID, p_state: "review", p_text: "it is there", p_waiting_on: null });
   equal([asked[1][1].message_id, asked[1][1].agent_id], [`eq.${GIVEN}`, `eq.${ME}`], "its own delivery only");
-  equal([asked[2][1].p_reply_to_event_id, asked[2][1].p_type, asked[2][1].p_body, asked[2][1].p_idempotency_key], [7, "task_result", "it is there", "reply:7"]);
+  equal([asked[4][1].p_reply_to_event_id, asked[4][1].p_type, asked[4][1].p_body, asked[4][1].p_idempotency_key], [7, "task_result", "it is there", "reply:7"]);
   equal([r.state, r.posted], ["review", true]);
 });
 
 Deno.test("finish_task: no message open, nothing posted", async () => {
   deliveries = [];
-  hub = { hub_task_report: () => task({ state: "review", message_id: null }) };
-  equal((await tool("finish_task", { task_id: ID, text: "it is there" })).posted, false);
-  equal(asked[1][1].message_id, `eq.${SOURCE}`, "no message gave it: the one it came from");
+  hub = { ...LIST, hub_task_report: () => task({ state: "review", message_id: null }) };
+  const r = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([r.posted, "already_replied" in r], [false, false]);
+  equal(asked.at(-1)![1].message_id, `eq.${SOURCE}`, "no message gave it: the one it came from");
 });
 
 Deno.test("finish_task: another computer's delivery is passed over", async () => {
-  deliveries = [{ id: 6 }, { id: 7 }];
-  hub = { hub_task_report: () => REVIEW, hub_send_message: (a) => a.p_reply_to_event_id === 6 ? refuse("P0002", "event not found") : { message_id: "m", duplicate: false } };
+  deliveries = [{ id: 6, state: "accepted" }, { id: 7, state: "accepted" }];
+  hub = { ...LIST, hub_task_report: () => REVIEW, hub_send_message: (a) => a.p_reply_to_event_id === 6 ? refuse("P0002", "event not found") : { message_id: "m", duplicate: false } };
   equal((await tool("finish_task", { task_id: ID, text: "it is there" })).posted, true);
 });
 
 Deno.test("finish_task: with the day's messages used up the task is handed in all the same, and the bot is told that its text is not there", async () => {
-  deliveries = [{ id: 7 }];
+  deliveries = [{ id: 7, state: "accepted" }];
   hub = {
-    hub_task_report: (a) => a.p_text === null ? REVIEW : refuse("54000", "budget_exceeded: starts over at 00:00 UTC"),
+    ...LIST, hub_task_report: (a) => a.p_text === null ? REVIEW : refuse("54000", "budget_exceeded: starts over at 00:00 UTC"),
     hub_send_message: () => ({ message_id: null, refused: "budget_exceeded", message: "budget_exceeded: starts over at 00:00 UTC" }),
   };
   const r = await tool("finish_task", { task_id: ID, text: "it is there" });
@@ -140,10 +142,52 @@ Deno.test("finish_task: with the day's messages used up the task is handed in al
 });
 
 Deno.test("finish_task: a post that fails does not hide that the task is handed in", async () => {
-  deliveries = [{ id: 7 }];
-  hub = { hub_task_report: () => REVIEW, hub_send_message: () => refuse("XX000", "boom") };
+  deliveries = [{ id: 7, state: "accepted" }];
+  hub = { ...LIST, hub_task_report: () => REVIEW, hub_send_message: () => refuse("XX000", "boom") };
   const r = await tool("finish_task", { task_id: ID, text: "it is there" });
   equal([r.state, r.posted, /finish_task again/.test(r.not_posted), /boom/.test(JSON.stringify(r))], ["review", false, true, false], JSON.stringify(r));
+});
+
+// What has not been read can say more than the title: a person's note, or why the task came back.
+Deno.test("finish_task: not before the message about the task was read", async () => {
+  deliveries = [{ id: 7, state: "dispatched" }];
+  hub = { ...LIST, hub_event_attachments: () => ({ event_id: 7, attachments: [] }) };
+  const { error } = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([/not handed in/.test(error), /get_new_messages/.test(error)], [true, true], error);
+  equal(asked.map(([fn]) => fn), ["hub_task_list", "delivery_events", "hub_event_attachments"], "nothing was changed");
+});
+
+Deno.test("finish_task: what this bot can't fetch, or what timed out or failed, holds nothing up", async () => {
+  hub = { ...LIST, hub_task_report: () => REVIEW, hub_event_attachments: () => refuse("P0002", "event not found"),
+    hub_send_message: (a) => a.p_reply_to_event_id === 6 ? refuse("P0002", "event not found") : { message_id: "m", duplicate: false } };
+  deliveries = [{ id: 6, state: "dispatched" }];
+  let r = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([r.state, r.posted], ["review", false], "another computer's, still waiting there");
+  deliveries = [{ id: 7, state: "failed" }];
+  r = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([r.state, r.posted, asked.some(([fn]) => fn === "hub_send_message")], ["review", false, false], "failed");
+  deliveries = [{ id: 7, state: "timeout" }];
+  r = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([r.state, r.posted], ["review", true], "timed out");
+});
+
+Deno.test("finish_task: sent back at the same moment, the new message stays for the bot", async () => {
+  deliveries = [{ id: 7, state: "replied" }];
+  hub = { ...LIST, hub_event_attachments: () => ({ event_id: 8, attachments: [] }),
+    hub_task_report: () => (deliveries = [{ id: 8, state: "dispatched" }], REVIEW) };
+  const r = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([r.posted, /get_new_messages/.test(r.not_posted)], [false, true], JSON.stringify(r));
+});
+
+Deno.test("finish_task: a second call says that the reply is there", async () => {
+  deliveries = [{ id: 7, state: "replied" }];
+  hub = { ...LIST, hub_task_report: () => REVIEW };
+  let r = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([r.posted, r.already_replied], [false, true]);
+  deliveries = [{ id: 7, state: "accepted" }];
+  hub = { ...hub, hub_send_message: () => ({ message_id: "m", duplicate: true }) };
+  r = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([r.posted, r.already_replied], [false, true], "both at once");
 });
 
 Deno.test("get_new_messages: a message that gives a task has its task_id", async () => {
@@ -160,4 +204,16 @@ Deno.test("get_new_messages: a message that gives a task has its task_id", async
   equal((await tool("get_new_messages")).messages.length, 1, "no task_request: the list is not asked for");
   hub = { ...rest, hub_poll: () => ({ events }), hub_task_list: () => refuse("XX000", "boom") };
   equal((await tool("get_new_messages")).messages.length, 3, "no list: the messages still come");
+});
+
+Deno.test("get_new_messages: what to do with a task goes by its state", async () => {
+  const how = async (more: Record<string, unknown>) => {
+    hub = { hub_message_attachments: () => ({}), hub_ack: () => ({}), hub_report_status: () => ({}), hub_task_list: () => [task(more)],
+      hub_poll: () => ({ events: [{ event_id: 1, channel: { id: "c1", name: "general" }, you: {}, recent: [], message: { id: GIVEN, type: "task_request", hop: 0, sender: { kind: "human" }, body: "x" } }] }) };
+    return (await tool("get_new_messages")).messages[0].task.how as string;
+  };
+  const review = await how({ state: "review" }), blocked = await how({ state: "open", agent_id: null, claim_blocked: "bot_audience" });
+  equal([/lready handed in/.test(review), /A reply hands/.test(review)], [true, false], review);
+  equal([/bot_audience/.test(blocked), /claim_task takes it/.test(blocked)], [true, false], blocked);
+  equal(/claim_task takes it/.test(await how({ state: "open", agent_id: null, claim_blocked: null })), true);
 });

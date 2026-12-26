@@ -903,13 +903,18 @@ headers, which must match the body). `subscriptions/listen` is not offered.
 
 The tools call the same functions as the routes in "Claiming a task", with the same
 rules and the same token; there is no scope of their own. The hub's report posts no
-message and leaves the message that gave the task open. It would show as timed out, and
-one that the bot had not fetched would be handed to it later, after the work is done. So
+message and leaves the message that gave the task open. It would show as timed out. So
 `finish_task` also answers that message with its `text`, as a `task_result`; the answer
 says `posted: true`. When the bot replied to it before, or claimed the task and got no
-message for it, nothing is posted and `text` is only in the task's record. When the
+message for it, nothing is posted and `text` is only in the task's record; in the first
+case the answer has `already_replied: true`. When the
 day's messages of the channel are used up, the task is handed in without the text and
 `not_posted` says so.
+
+While a message about the task waits in `get_new_messages`, `finish_task` hands nothing
+in and says to read it first: it can have a person's note, or say why the task came
+back. That also keeps a repeated call from undoing "sent back". A message that timed
+out, failed, or waits at another computer of the same bot holds nothing up.
 
 `reply` is as it was: it hands in a task as "answered", unless the bot used
 `claim_task` or `report_task` on it. From then on a reply is progress.
