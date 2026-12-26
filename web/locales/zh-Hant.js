@@ -23,7 +23,9 @@ export default {
     "what.link": "邀請連結",
     "what.prompt": "給 agent 的話",
     "what.url": "網址",
+    "what.channel": "頻道名稱",
     "list.comma": "、",
+    "list.semi": "；",
     "retry": "再試一次",
 
     // ---- sign in ----
@@ -400,7 +402,7 @@ export default {
     "option.delete.more": "每個人的訊息和附件都會刪掉，在 Botdle 裡救不回來。檔案通常在一天左右清除，資料庫備份到期前可能還留著訊息。",
     "option.delete.audit": "稽核紀錄會留下誰在什麼時候刪了哪個頻道，不會留下訊息內容。",
     "option.delete.ask": "永久刪除 #{channel}？",
-    "option.delete.type": "輸入頻道名稱 **{channel}** 來確認",
+    "option.delete.type": "輸入頻道名稱來確認",
     "option.delete.busy": "刪除中…",
     "option.delete.instead": "只想收起來？改成封存",
     "option.delete.done": "#{channel} 已永久刪除",
@@ -992,7 +994,7 @@ export default {
     "seen.expired": "核准請求已過期",
     "seen.later": "在做了，晚點回覆",
     "seen.done": "看過了",
-    "seen.more": "和另外 {n} 個",
+    "seen.show": "看細節：{who}",
     "arrived.one": "{who}：{text}",
     "arrived.many": "{n} 則新訊息",
     "typing.one": "{who} 正在處理",
