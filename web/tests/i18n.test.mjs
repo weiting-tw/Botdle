@@ -117,6 +117,14 @@ const own = fs.readdirSync(web).filter((f) => f.endsWith(".js") && f !== "i18n.j
 check("every time and date on the page is written by i18n.js", !own.length, own.join(" "));
 m.setLang("");
 check("following the device again", m.lang === "en" && !("botdle.lang" in store));
+// Beside a picker (the sign-in page): the language in use by its name, also when it follows the device.
+const shows = {}; document.querySelectorAll = (s) => s === "[data-lang-name]" ? [shows] : [];
+for (const [d, code, want] of [["zh-TW", "", "zh-Hant"], ["zh-TW", "en", "en"], ["en-GB", "", "en"], ["en-GB", "zh-Hant", "zh-Hant"]]) {
+  delete shows.textContent; m = await open({ device: [d], store: code ? { "botdle.lang": code } : {} });
+  check(`a device in ${d}, ${code || "nothing"} picked: the page names ${want} as it opens`, shows.textContent === LOCALES[want].name, shows.textContent);
+  for (const [to, then] of [["en", "en"], ["zh-Hant", "zh-Hant"], ["", d === "zh-TW" ? "zh-Hant" : "en"]]) { m.setLang(to); check(`... and ${then} after ${to || "following the device"} is picked`, shows.textContent === LOCALES[then].name, shows.textContent); }
+}
+document.querySelectorAll = () => [];
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

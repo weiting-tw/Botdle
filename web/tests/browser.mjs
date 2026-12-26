@@ -2149,7 +2149,7 @@ await part("🔒 adding bots", LOCK, async (b) => {
   const rows = await $(".e2e-pick .member").allInnerTexts();
   check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
 });
-// The sign-in page is one column: the form, what is written under it and the language picker.
+// The sign-in page is one column: the form and what is written under it.
 const column = async ({ page }, what, step, field, texts) => {
   const got = await page.evaluate(([step, field, under]) => {
     const $ = (s) => document.querySelector(s), edges = (s) => { const r = $(s).getBoundingClientRect(); return { left: +r.left.toFixed(1), right: +r.right.toFixed(1), width: +r.width.toFixed(1), height: +r.height.toFixed(1) }; };
@@ -2166,12 +2166,12 @@ const column = async ({ page }, what, step, field, texts) => {
       }
       return rows.map((r) => ({ off: +((r.left + r.right) / 2 - middle).toFixed(1), left: +r.left.toFixed(1), right: +r.right.toFixed(1) }));
     };
-    return { form, field: edges(field), picker: edges("#login-card .lang select"),
+    return { form, field: edges(field),
       texts: under.map((s) => [s, [...document.querySelectorAll(s)].filter((n) => n.checkVisibility()).flatMap(lines)]),
       sideways: [document.documentElement, $("#login")].map((n) => n.scrollWidth - n.clientWidth) };
   }, [step, field, texts]);
-  const { form, field: box, picker } = got;
-  for (const [name, as] of [["the form", form], [field, box]]) check(`${what}: the language picker is as wide as ${name}`, ["left", "right", "width"].every((k) => Math.abs(picker[k] - as[k]) <= 1), { picker, [name]: as });
+  const { form, field: box } = got;
+  check(`${what}: ${field} is as wide as the form`, ["left", "right", "width"].every((k) => Math.abs(box[k] - form[k]) <= 1), { form, [field]: box });
   for (const [s, lines] of got.texts) check(`${what}: ${s} is centred under the form`, lines.length && lines.every((l) => Math.abs(l.off) <= 2 && l.left >= form.left - 1 && l.right <= form.right + 1), { form, lines });
   return got;
 };
@@ -2188,10 +2188,9 @@ for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: 
   steps.push(await code(`login column, ${size}, the code`));
   if (size === "phone") {
     check("login column, phone: nothing scrolls sideways", steps.every((got) => got.sideways.every((x) => x <= 0)), steps.map((got) => got.sideways));
-    check("login column, phone: the language picker is 44 high", steps.every((got) => got.picker.height >= 44), steps.map((got) => got.picker));
     return;
   }
-  await $("#login-card select[data-lang]").selectOption("en");
+  await $("#login select[data-lang]").selectOption("en");
   await until(() => page.evaluate(() => document.documentElement.lang.startsWith("en")));
   await code("login column, desktop, English, the code");
   await $("#login-other").click();
@@ -2683,6 +2682,105 @@ async function pressThroughRead({ page, $ }, target, change, at) {
   await page.mouse.up();
   return !!redrawn;
 }
+// The language on the sign-in page: small and in the same corner in every state of that page, and over nothing.
+const cornerNow = ({ page }) => page.evaluate(async () => {
+  const login = document.getElementById("login"), lang = login.querySelector(".lang"), out = { over: [], at: [] };
+  for (const to of [0, login.scrollHeight]) { // where it is on the page, so also: it goes along when that is scrolled
+    login.scrollTop = to;
+    const box = (r) => ({ left: r.left, right: r.right, top: r.top + login.scrollTop, bottom: r.bottom + login.scrollTop }), mine = box(lang.getBoundingClientRect()), range = document.createRange();
+    out.at.push([login.getBoundingClientRect().right - mine.right, mine.top].map(Math.round).join());
+    // The whole picture: what is said there can be anywhere in it, but for its first 12px (put() in home.js).
+    const art = document.getElementById("login-art").getBoundingClientRect(), rects = [["#login-art", new DOMRect(art.x, art.y + 12, art.width, art.height - 12)]], walk = document.createTreeWalker(document.getElementById("login-card"), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      if (n.nodeType === 3 && n.data.trim() && n.parentElement.checkVisibility()) { range.selectNodeContents(n); rects.push(...[...range.getClientRects()].map((r) => [n.data.trim().slice(0, 20), r])); }
+      else if (n.nodeType === 1 && n.matches("input, button, a, .status-box") && n.checkVisibility()) rects.push([n.id || n.className, n.getBoundingClientRect()]);
+    }
+    out.seen = rects.length;
+    for (const [name, r] of rects) { const o = box(r); if (r.width && r.height && o.left < mine.right && o.right > mine.left && o.top < mine.bottom && o.bottom > mine.top) out.over.push(name); }
+  }
+  login.scrollTop = 0;
+  const box = lang.getBoundingClientRect(), select = lang.querySelector("select"), s = select.getBoundingClientRect();
+  return { ...out, box: { left: box.left, right: box.right, top: box.top }, says: [...lang.children].filter((n) => getComputedStyle(n).opacity !== "0").map((n) => n.textContent).join(""), width: Math.min(box.width, s.width), height: Math.min(box.height, s.height), type: parseFloat(getComputedStyle(select).fontSize), words: parseFloat(getComputedStyle(lang).fontSize),
+    sideways: Math.max(...[document.documentElement, login].map((n) => n.scrollWidth - n.clientWidth)) };
+});
+// Its words, its icons and its ring against what they really lie on; and the list when it is open, against its own ground.
+const cornerFaint = ({ page }) => page.evaluate(() => {
+  const lang = document.querySelector("#login .lang"), r = lang.getBoundingClientRect(), style = (n) => getComputedStyle(n), select = lang.querySelector("select");
+  const rgb = (text) => { const m = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(text); if (!m) throw new Error(`can't read the colour ${text}`); return m.slice(1).map(Number); };
+  const light = (c) => c.map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [light(rgb(a)), light(rgb(b))].sort((m, n) => n - m); return (x + .05) / (y + .05); };
+  const ground = style(document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).find((n) => !lang.contains(n) && style(n).backgroundColor !== "rgba(0, 0, 0, 0)")).backgroundColor;
+  const all = { words: ratio(style(lang.querySelector("[data-lang-name]")).color, ground), list: ratio(style(select.options[0]).color, style(select).backgroundColor) };
+  for (const i of lang.querySelectorAll(".i")) all[i.className] = ratio(style(i).backgroundColor, ground);
+  if (style(lang).outlineStyle !== "none") all.ring = ratio(style(lang).outlineColor, ground);
+  const dark = document.documentElement.dataset.mode === "dark";
+  return { all, low: Object.entries(all).filter(([, x]) => x < 4.5), scheme: style(select).colorScheme === (dark ? "dark" : "light") && (light(rgb(style(select).backgroundColor)) < .2) === dark };
+});
+for (const [size, options] of [["wide", {}], ["wide and low", { viewport: { width: 800, height: 360 } }], ["phone, 390", { ...PHONE, viewport: { width: 390, height: 844 } }], ["phone, 360", { ...TINY, locale: "en-US" }], ["phone on its side", { ...PHONE, viewport: { width: 667, height: 375 } }]]) await part(`sign-in language, ${size}`, { ...options, ...LOOK, signedIn: false, colorScheme: "light" }, async (b) => {
+  const { page, $, context } = b, say = (what, ...more) => check(`sign-in language, ${size}: ${what}`, ...more), device = options.locale ? en : zhHant, kept = () => page.evaluate(() => localStorage.getItem("botdle.lang"));
+  const states = {
+    "the address": ["", "#login-form"], "a link that is too old": ["#error=access_denied&error_code=otp_expired", "#login-msg.error"], "a password": ["?signin=password", "#login-password"],
+    "the button in the mail": ["?mail=en#token_hash=abc", "#login-link"], "an invite": ["#invite=tok", "#login-invited"], "the code": ["", "#login-form"],
+  };
+  const open = async (to, there) => { await page.evaluate(() => { sessionStorage.clear(); for (const k of Object.keys(localStorage)) if (k !== "botdle.lang") localStorage.removeItem(k); }); await page.goto("about:blank"); await page.goto(home + to); await $(there).waitFor(); };
+  const walk = async (words, more = "", notched = 0) => {
+    const all = {};
+    for (const [name, [to, there]] of Object.entries(states)) {
+      await open(to, there);
+      if (name === "the code") { await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-code").waitFor(); }
+      all[name] = await cornerNow(b);
+      if (process.env.SHOTS) await shot(b, `corner-${size}-${words.name === "English" ? "en" : "zh"}-${name}${more}`.replace(/[ ,]+/g, "-"));
+    }
+    const list = Object.values(all), tell = (f) => Object.entries(all).map(([name, x]) => `\n  ${name}: ${JSON.stringify(f(x))}`).join("");
+    say(`${words.name}${more}, in the same corner in every state, also when it is scrolled`, new Set(list.flatMap((x) => x.at)).size === 1 && list.every((x) => x.box.top < notched + 10 && x.box.right > page.viewportSize().width - 100), tell((x) => [x.at, x.box]));
+    say(`${words.name}${more}, over nothing in any state`, list.every((x) => x.seen > 4 && !x.over.length), tell((x) => x.over));
+    say(`${words.name}${more}, it names the language in use`, list.every((x) => x.says === words.name), tell((x) => x.says));
+    say(`${words.name}${more}, 44 to press, small to read, and 16 for an iPhone not to zoom in`, list.every((x) => x.width >= 44 && x.height >= 44 && x.words <= 14 && x.type >= 16), tell(({ width, height, words, type }) => ({ width, height, words, type })));
+    say(`${words.name}${more}, nothing scrolls sideways`, list.every((x) => x.sideways <= 0), tell((x) => x.sideways));
+    return list;
+  };
+  await page.goto(home); await $("#login").waitFor();
+  await walk(device);
+  // Another language: at once, and after the page is loaded again. Following the device again, it still says which one that is.
+  const other = device === en ? zhHant : en, code = other === en ? "en" : "zh-Hant", pick = $("#login select[data-lang]"), title = () => $("#login h1").innerText();
+  await open("", "#login-form"); await pick.selectOption(code);
+  say("another one is there at once", (await cornerNow(b)).says === other.name && await title() === other.text["login.title"] && await kept() === code, await title());
+  await page.reload(); await $("#login").waitFor();
+  say("and after the page is loaded again", (await cornerNow(b)).says === other.name && await title() === other.text["login.title"] && await pick.inputValue() === code, await title());
+  await walk(other);
+  await open("", "#login-form"); await pick.selectOption("");
+  const auto = async () => (await cornerNow(b)).says === device.name && await title() === device.text["login.title"] && await pick.inputValue() === "" && await kept() === null;
+  say("the device's again: it says which that is, not that it follows", await auto(), await title());
+  await page.reload(); await $("#login").waitFor();
+  say("and that after the page is loaded again", await auto(), await title());
+  say("following the device is in the list", (await pick.locator("option").allTextContents()).join() === [device.text["lang.auto"], zhHant.name, en.name].join(), await pick.locator("option").allTextContents());
+  // With the keyboard it comes right before the form, and shows where one is.
+  await $("#email").focus(); await page.keyboard.press("Shift+Tab");
+  say("it comes before the form", await pick.evaluate((n) => n === document.activeElement), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme);
+    const bad = [];
+    for (const theme of THEMES) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      const got = await cornerFaint(b);
+      if (got.low.length || !got.all.ring || !got.scheme || Object.keys(got.all).length !== 5) bad.push([theme, got]);
+    }
+    say(`${colorScheme}: words, icons, the ring of the keyboard and the open list can be told from their ground`, !bad.length, bad);
+    await shot(b, `corner-${size}-${colorScheme}-ring`.replace(/[ ,]+/g, "-"));
+  }
+  // Its row takes room above the card: what a press came to is seen all the same.
+  const otp = "**/auth/v1/otp*", down = (route) => route.fulfill({ status: 500, headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" }, body: JSON.stringify({ message: "down" }) });
+  await open("", "#login-form"); await context.route(otp, down);
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg.error:not(:empty)").waitFor();
+  const seen = () => $("#login-msg").evaluate((n) => { const r = n.getBoundingClientRect(); return [r.top, r.bottom, innerHeight].map(Math.round); }), [top, bottom, high] = await seen();
+  say("why the mail was not sent is in view", top >= 0 && bottom <= high, [top, bottom, high]);
+  await context.unroute(otp, down);
+  if (engine !== "chromium") return; // only there can a notch be made
+  const cdp = await context.newCDPSession(page), notch = options.isMobile && size !== "phone on its side" ? { top: 59, bottom: 34 } : { top: 20, left: 59, right: 59, bottom: 21 };
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: notch });
+  const list = await walk(device, ", with a notch", notch.top);
+  say("clear of the notch", list.every((x) => x.box.top >= notch.top && x.box.right <= page.viewportSize().width - (notch.right ?? 0)), list.map((x) => x.box));
+});
 await part("pressed while drawn", {}, async (b) => {
   const { page, $, p } = b;
   await enter(b);
