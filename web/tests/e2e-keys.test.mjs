@@ -6,6 +6,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-keys-"));
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -63,7 +64,7 @@ async function rpc(name, a) {
 let authCb, signOuts = 0, leaving;
 globalThis.indexedDB = { databases: async () => [{ name: "botdle-e2e" }] };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: "ws1", name: "W", owner_id: ME } }) });
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")

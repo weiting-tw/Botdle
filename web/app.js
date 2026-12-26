@@ -17,7 +17,10 @@ async function askedEarly(url, { headers } = {}) {
 let signingIn = /[#&]access_token=/.test(location.hash); // back from Supabase, or the code or the button of the mail was used
 const hasLogin = () => { try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { return false; } }; // storage may be blocked
 const hadLogin = hasLogin(); // before supabase-js looks at it: it takes away one that has ended
-const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
+// db.retry: a read that failed says so at once. The page has its own ways to try again, and supabase-js would first try for 7 s.
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { db: { retry: false }, global: { fetch: async (...args) => {
+  await asThem(...args);
+  if (signOut.told && String(args[0]).includes("/auth/v1/logout")) return new Response(null, { status: 204 }); // the server knows already
   // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
   if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
   const r = await askedEarly(...args) ?? await fetch(...args);
@@ -31,6 +34,19 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetc
   if (!S.session && String(args[0]).includes("/rest/v1/")) return new Promise(() => {});
   return r;
 } } });
+// After a token could not be renewed, as without a network, supabase-js doesn't try again for a minute, and meanwhile
+// reads with the key of the page, which may read nothing. Someone who is signed in doesn't wait for that minute:
+// the next read tries, and goes out as them. There is no other way to end the minute than to take away its note.
+const renewNow = () => { sb.auth.lastRefreshFailure = null; };
+async function asThem(url, { headers } = {}) {
+  // The address first: back from the mail, supabase-js asks Auth before there is an S.
+  if (!String(url).includes("/rest/v1/") || !S.session || headers?.get?.("authorization") !== `Bearer ${SUPABASE_PUBLISHABLE_KEY}`) return;
+  // It failed just now, for this very read: half a minute of trying is over, so it says so instead of starting again.
+  if (sb.auth.lastRefreshFailure?.expiresAt > Date.now() + 59_000) return;
+  renewNow();
+  const { data } = await sb.auth.getSession();
+  if (data.session) headers.set("Authorization", `Bearer ${data.session.access_token}`);
+}
 const $ = (id) => document.getElementById(id);
 drawStill(); liven();
 const S = {
@@ -256,6 +272,7 @@ function friendly(err) {
   if (limit) return t("err.toobig", { n: limit[1] });
   const known = ERRORS.find(([re]) => re.test(raw));
   if (known) return t(known[1]);
+  if (err?.name === "AuthRetryableFetchError" && err.status >= 500) return t("err.server"); // of Auth, in whatever words
   // Never shown as it came, in any language: what it says is for whoever helps.
   const e = Object(err);
   if (!noWords.has(e)) { noWords.add(e); console.error("no words for this error:", e.code ?? "", raw); }
@@ -4306,7 +4323,7 @@ function subscribe() {
   // Join as the person who is signed in. The first time supabase-js still holds the key
   // of the page, with which nobody may read these tables, and after a sleep a token that
   // has run out; this gets the one of now. Without one it is tried all the same.
-  Promise.resolve().then(() => sb.realtime.setAuth()).catch((e) => console.warn("realtime:", e)).then(() => {
+  Promise.resolve().then(() => { renewNow(); return sb.realtime.setAuth(); }).catch((e) => console.warn("realtime:", e)).then(() => {
     if (S.realtime !== sub) return; // replaced meanwhile
     sub.subscribe((status) => {
       if (S.realtime !== sub) return;
@@ -4317,8 +4334,10 @@ function subscribe() {
 // Every 5 seconds while the page is visible: let health go stale on time (a
 // bot that stops sends nothing), read everything once a minute for what is not
 // pushed (every 15 seconds while the live connection is down), and start over
-// when it stays down.
+// when it stays down. Hidden, only the live connection is kept: a sound has to tell of a message then, and
+// supabase-js doesn't connect again by itself while the page is hidden.
 function tick() {
+  if (document.hidden && S.session && S.downSince) { renewNow(); sb.realtime.connect(); } // as the person, not with the key of the page
   if (!S.session || !S.workspace || document.hidden) return;
   stillSignedIn(300000);
   if (Date.now() - S.planAt >= 300000) loadPlan(); else { renderPlan(); renderPlanSheet(); } // an introductory price may have ended
@@ -5171,7 +5190,7 @@ async function markGuide(mark) {
   const key = guideKey(), name = guide.member ? "guide_member" : "guide";
   try { if (mark === "off") localStorage.setItem(key, mark); else localStorage.removeItem(key); } catch { /* storage may be blocked */ }
   try {
-    const { error } = await sb.auth.updateUser({ data: { [name]: mark } }); // the server leaves the other keys alone
+    const { error } = await (markGuide.now = sb.auth.updateUser({ data: { [name]: mark } })); // the server leaves the other keys alone
     if (!error && mark === "off") localStorage.removeItem(key);
   } catch { /* "off" is sent again when the page is loaded the next time */ }
 }
@@ -5200,8 +5219,7 @@ async function whatISaid() {
     return { last: mine.length ? sentAt(mine[0]) : 0, answered: answers.length > 0 };
   } catch (e) { console.error(e); return null; }
 }
-// Signing in doesn't wait for this: supabase-js calls back while it holds its lock,
-// which the calls here need too.
+// Signing in doesn't wait for this.
 async function startGuide() {
   Object.assign(guide, { member: onlyMember(), since: 0 });
   const current = guideRun(), key = guideKey(), name = guide.member ? "guide_member" : "guide";
@@ -5868,7 +5886,7 @@ function clearTyped() { for (const n of document.querySelectorAll("input:not([ty
 async function stillSignedIn(gap = 0) {
   if (!S.session || Date.now() - (stillSignedIn.at ?? 0) < gap) return;
   stillSignedIn.at = Date.now();
-  // Given the token, getUser() waits for no lock: it can be asked from inside another request. Nobody waits longer than 20 s for it.
+  // Given the token, getUser() waits for nothing else: it can be asked from inside another request. Nobody waits longer than 20 s for it.
   const ask = async () => { try { await Promise.race([sb.auth.getUser(S.session.access_token), new Promise((ok) => setTimeout(ok, 20000))]); } catch { /* asked again later */ } };
   await (stillSignedIn.now ??= ask().finally(() => { stillSignedIn.now = null; }));
 }
@@ -6273,12 +6291,23 @@ async function signOut() {
   // From the search, or once the menu made room for the question about the keys, neither button is in sight.
   const busy = !$("settings-sheet").open && !accountOpen() && t("signout.busy");
   if (busy) toast(busy, 60_000);
-  leftHere(true);
+  leftHere(true); signOut.told = false;
   try {
     if (S.push || pushKept()) hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
-    // Only here: without a scope every device of this person is signed out.
-    const { error } = await sb.auth.signOut({ scope: "local" });
+    await markGuide.now?.catch(() => {}); // its answer would put the session back
+    // The server first. supabase-js forgets the session before it asks, and the page is loaded again at that: the
+    // request could be cut off, or fail, and this device would stay signed in there with nobody told.
+    renewNow();
+    const { data, error } = await sb.auth.getSession();
     if (error) throw error;
+    if (data.session) {
+      const { error: kept } = await sb.auth.admin.signOut(data.session.access_token, "local");
+      // Over there already: these, and what supabase-js makes of "session_not_found" (its status is 400 then).
+      if (kept && kept.name !== "AuthSessionMissingError" && ![401, 403, 404].includes(kept.status)) throw kept;
+    }
+    signOut.told = true;
+    // Only here: without a scope every device of this person is signed out.
+    await sb.auth.signOut({ scope: "local" });
   } catch (err) {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
     if (S.session) leftHere(false);

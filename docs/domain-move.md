@@ -308,6 +308,8 @@ DNS 不要自己先加：
 - 確認：
   - `curl https://mcp.botdle.com/.well-known/oauth-protected-resource/mcp`，`resource` 是 `https://mcp.botdle.com/mcp`。憑證可能要等幾分鐘。
   - `curl -i -X POST https://mcp.botdle.com/mcp` 是 401，`www-authenticate` 指到上面那個網址。
+  - `curl -s -o /dev/null -D - -X POST https://mcp.botdle.com/mcp -H 'Authorization: Bearer bdl_x' -d '{}'` 有 `x-sb-edge-region: ap-northeast-1`：每次呼叫都在資料庫旁邊執行。
+  - `https://mcp.botdle.com/` 是一頁說明，`https://mcp.botdle.com/favicon.ico` 是 Botdle 的圖示。
 - 退回：
   - **還沒有 bot 用新網址時**，整個移除：`GET "$API/domains?hostname=mcp.botdle.com"` 找到 id，`DELETE "$API/domains/{id}"`，再 `DELETE "$API/scripts/botdle-mcp"`。
   - **已經有 bot 在用時**，網址不能移除，移除了它們就連不上。只換回上一版程式：從舊的 commit 再做一次第 1 個指令，或 Workers & Pages → `botdle-mcp` → Deployments → 上一版 → Rollback。
@@ -356,6 +358,7 @@ OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確�
 
 ### 連線會不會斷、來源 IP
 
+- **在哪裡執行：** Worker 轉送時指定 `x-region: ap-northeast-1`，和資料庫同一區。[指定以後](https://supabase.com/docs/guides/functions/regional-invocation)，那一區故障時不會自動換區；資料庫也在那裡，換了也沒用。要拿掉，刪掉 `proxy/mcp-worker.js` 裡用到 `REGION` 的兩行，再部署一次。直接用 Supabase 舊網址的 bot 不受影響，仍在離它近的地方執行。
 - **長時間的連線：** 使用者還連著，Worker 就[沒有時間上限](https://developers.cloudflare.com/workers/platform/limits/#duration)。例外是 Cloudflare 更新執行環境時，舊連線有 20 分鐘可以收尾。`mcp` 函式現在每次都是一問一答，沒有長時間的串流，實際上先碰到的是 Supabase 函式自己的時限。
 - **大檔案：** 一次最多 [100 MB](https://developers.cloudflare.com/workers/platform/limits/#request-and-response-limits)。`attach_file` 最大 10 MB。
 - **來源 IP：** `mcp` 函式沒有用 IP 限流或鎖定，都是認 token，所以不會把大家算成同一個人。Worker 會拿掉呼叫的人自己寫的 IP 標頭。以後函式要是用到 IP，測試會失敗：經過 Worker 之後，Supabase 看到的[都是同一個 Cloudflare 位址](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)，得先讓 Worker 用只有兩邊知道的密鑰把真的 IP 帶過去。
