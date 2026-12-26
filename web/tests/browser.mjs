@@ -1190,6 +1190,9 @@ part("the about page", { signedIn: false, reducedMotion: "reduce" }, async ({ pa
       wide: [...document.querySelectorAll("body *")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().right > innerWidth + .5).map((n) => n.className),
     }));
     check(`about, ${lang}, ${width} wide: each button and link is on one line and nothing is wider than the page`, !broken.length && !wide.length && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), { broken, wide });
+    // Fonts differ from one device to another: the same with wider letters.
+    const over = await page.evaluate(() => { document.body.style.letterSpacing = document.querySelector("h1").style.letterSpacing = ".06em"; return [...document.querySelectorAll("body *")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().right > innerWidth + .5).map((n) => n.className || n.localName); });
+    check(`about, ${lang}, ${width} wide: nor with wider letters`, !over.length, over);
   }
   const help = $("#connect details"), foot = $('.ab-foot a[href="#connect"]');
   const inSight = () => page.evaluate(() => { const n = document.querySelector("#connect summary"), r = n.getBoundingClientRect(); return n.parentNode.open && document.activeElement === n && r.top >= document.querySelector(".ab-top").getBoundingClientRect().bottom - 1 && r.bottom <= innerHeight; });

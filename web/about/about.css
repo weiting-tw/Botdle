@@ -31,6 +31,8 @@ html:has(.ab) { height: auto; scroll-padding-top: 76px; }
 .ab .ab-hero { padding: 56px 0 72px; background: var(--ink); color: var(--on-ink); }
 .ab-hero .ab-in { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 72px; align-items: center; }
 .ab-hero h1 { font-size: clamp(36px, 4.6vw, 60px); line-height: 1.2; font-weight: 750; letter-spacing: -.01em; }
+/* Each half of it stays together, and breaks only where the letters are too wide for the screen. */
+.ab-hero h1 .whole { display: inline-block; max-width: 100%; white-space: normal; text-wrap: balance; }
 .ab-lead { margin: 20px 0 28px; max-width: 30em; font-size: 19px; }
 .ab-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 32px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-size: 18px; font-weight: 650; text-decoration: none; }
 .ab-cta:hover { background: var(--accent-press); }

@@ -257,7 +257,8 @@ await step("the old address after the move", async () => {
   await bob.page.waitForURL((u) => u.href.startsWith(WWW));
   await bob.$(".ab-cta").first().waitFor();
   check("the page about Botdle goes to its new address with ?lang=, and its button to the new app", bob.page.url() === `${WWW}?lang=en` && await bob.$(".ab-cta").first().getAttribute("href") === `${NEW}?lang=en`, bob.page.url());
-  check("its pictures are there", await until(() => bob.page.evaluate(() => { const i = document.querySelector("[data-shot=wide]"); return i.complete && i.naturalWidth > 0; })));
+  await bob.$('.ab-foot a[href="#connect"]').click(); await bob.$("[data-shot=add]").scrollIntoViewIfNeeded(); // it is loaded when it comes near
+  check("its pictures are there", await until(() => bob.page.evaluate(() => { const i = document.querySelector("[data-shot=add]"); return i.complete && i.naturalWidth > 0; })));
   const to = (await fetch(`${NEW}about/?lang=en`, { redirect: "manual" })).headers.get("location");
   check("about/ of the new app goes there too", to === `${WWW.replace("http:", "https:")}?lang=en`, to);
 
