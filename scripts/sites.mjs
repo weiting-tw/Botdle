@@ -2,7 +2,7 @@
 //   old  GitHub Pages. While "moved" is false: web/ byte for byte, but for sw.js. After: its pages send people on to the new
 //        address; install.sh, llms.txt and the version folders stay as they are.
 //   app  the web app on Cloudflare
-//   www  the page about Botdle, the policy pages (policies.mjs), the page of licenses (licenses.mjs), install.sh and llms.txt on Cloudflare. Without it in sites.json, `app` has them too.
+//   www  the page about Botdle, the policy pages (policies.mjs), the page of licenses (licenses.mjs), install.sh, llms.txt and the human check of the sign-in page on Cloudflare. Without it in sites.json, `app` has them too.
 // Only the app has sw.js: notifications can be switched on at the new address alone, because they don't move along.
 // "mcp" is the address of the MCP server that the pages show once "shown" is true (proxy/ serves it). The one at
 // Supabase goes on working.
@@ -11,6 +11,7 @@
 import fs from "fs";
 import path from "path";
 const LIVE = "https://weiting-tw.github.io/Botdle/";
+const CHECK = "human-check"; // the page with Cloudflare Turnstile, in a frame of the sign-in page: never at the origin of the app if there is another
 const BESIDE = { licenses: ["sbom.json"] }; // files with an address of their own beside one of the added pages
 
 export function readSites(text) {
@@ -45,6 +46,9 @@ function edit(file, change) {
   if (after !== before) fs.writeFileSync(file, after, "latin1");
 }
 
+// The origins with a sign-in page: they alone may show the human check, and ask it for something.
+const signIns = (sites) => [...new Set([sites.app.url, sites.old.url].map((url) => new URL(url).origin))];
+
 // Changes `dir`, a copy of web/, into the sources of the site `kind`. added: the names of the pages that
 // policies.mjs and licenses.mjs put in it; they are on the same site as the page about Botdle.
 export function prepare(dir, sites, kind, added = []) {
@@ -62,6 +66,12 @@ export function prepare(dir, sites, kind, added = []) {
       .replaceAll(`${LIVE}about/shots/`, `${www}about/shots/`).replaceAll(`${LIVE}about/`, about)
       .replaceAll(`${LIVE}install.sh`, `${www}install.sh`).replaceAll(`${LIVE}llms.txt`, `${www}llms.txt`)
       .replaceAll(LIVE, app).replaceAll(new URL(LIVE).host, new URL(www).host));
+  });
+  if (kind === "old" || (kind === "app" && www !== app)) fs.rmSync(path.join(dir, CHECK), { recursive: true, force: true });
+  else if (fs.existsSync(path.join(dir, CHECK))) edit(path.join(dir, CHECK, "check.js"), (text) => { // after the addresses above: it names the old one too
+    const none = "const PARENTS = [];";
+    if (text.split(none).length !== 2) throw new Error(`${CHECK}/check.js: "${none}" is not there once`);
+    return text.replace(none, () => `const PARENTS = ${JSON.stringify(signIns(sites))};`);
   });
   if (kind === "old") return;
   edit(path.join(dir, "icons/site.webmanifest"), (text) => text.replace(`"id": "${new URL(LIVE).pathname}"`, `"id": "${new URL(app).pathname}"`));
@@ -93,7 +103,10 @@ export function finish(out, sites, kind, version, templates, added = []) {
   put(".assetsignore", `${["wrangler.jsonc", ".nojekyll", ".git", ".wrangler"].join("\n")}\n`);
   // Any origin may read the files, as on GitHub Pages: the PDF preview runs without an origin and loads PDF.js.
   // Nobody else may show these pages in a frame, which a <meta> can't say.
-  put("_headers", `/*\n  Access-Control-Allow-Origin: *\n  Content-Security-Policy: frame-ancestors 'self'\n  X-Content-Type-Options: nosniff\n`);
+  // The human check is for the sign-in pages only. All rules that fit count, /* first, and one header given twice is
+  // joined: so it is taken off before it is set again. No address fits both of the last two.
+  const framed = !fs.existsSync(path.join(out, CHECK)) ? "" : [CHECK, `${CHECK}/*`].map((at) => `/${at}\n  ! Content-Security-Policy\n  Content-Security-Policy: frame-ancestors ${signIns(sites).join(" ")}\n`).join("");
+  put("_headers", `/*\n  Access-Control-Allow-Origin: *\n  Content-Security-Policy: frame-ancestors 'self'\n  X-Content-Type-Options: nosniff\n${framed}`);
   // Cloudflare looks at _redirects before the files, so none may be where it sends people away.
   if (www !== app && kind === "app") fs.rmSync(path.join(out, "about"), { recursive: true });
   // Lines with a * come last: Cloudflare takes every line after the first of them for a pattern too, and which pattern

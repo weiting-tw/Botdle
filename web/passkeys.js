@@ -33,7 +33,8 @@ const why = (error, at, friendly) => { const key = whyKey(error, at); return key
 
 // ---- the sign-in page ----
 // Signed in, onAuthStateChange does the rest, as after the mail. what: { sb, friendly, tell(words, isError) }
-export function openLogin({ sb, friendly, tell }) {
+// asPerson, unseen: what app.js has of the check for robots (human.js).
+export function openLogin({ sb, friendly, tell, asPerson = (run) => run(), unseen }) {
   const btn = $("login-passkey"), field = $("email");
   const STALE = 240000; // what the server gave for it works for 5 minutes
   let offer = null, asked = 0, used = null, lost = false; // used: the offer whose passkey went to the server
@@ -47,12 +48,14 @@ export function openLogin({ sb, friendly, tell }) {
     const mine = offer = new AbortController();
     asked = Date.now(); lost = false;
     if (!await globalThis.PublicKeyCredential?.isConditionalMediationAvailable?.().catch(() => false) || mine.signal.aborted) return;
-    const { error } = await sb.auth.signInWithPasskey({ options: { mediation: "conditional", signal: mine.signal } }).catch((e) => ({ error: e }));
+    const captchaToken = await unseen?.() || undefined; // nobody is asked to do anything for this
+    if (mine.signal.aborted) return;
+    const { error } = await sb.auth.signInWithPasskey({ options: { mediation: "conditional", signal: mine.signal, captchaToken } }).catch((e) => ({ error: e }));
     if (mine !== offer) return;
     offer = null;
     if (!error || $("login").hidden) return;
     // Picked, and it did not work: say why. Not when it could not even wait there: nobody asked for anything.
-    if (used === mine) { failed(error); suggest(); } else lost = !error.code; // no answer at all, as without a network
+    if (used === mine) { failed(error); suggest(); } else lost = !error.code || error.code === "captcha_failed"; // no answer at all, as without a network; or the check for robots wasn't through
   }
   // Only for someone who comes back to the page, not once every few minutes on one that is left open.
   const renew = () => { if (here() && (lost || offer && Date.now() - asked > STALE)) suggest(); };
@@ -63,7 +66,8 @@ export function openLogin({ sb, friendly, tell }) {
   btn.addEventListener("click", async () => {
     offer?.abort(); offer = null; // a browser takes one at a time
     tell(() => ""); btn.disabled = true;
-    const { error } = await sb.auth.signInWithPasskey().catch((e) => ({ error: e }));
+    const { error, stopped } = await asPerson((captchaToken) => sb.auth.signInWithPasskey({ options: { captchaToken } }).catch((e) => ({ error: e })), btn);
+    if (stopped) return;
     btn.disabled = false;
     if (!error || !here()) return;
     failed(error); btn.focus();
@@ -93,10 +97,12 @@ globalThis.addEventListener?.("pagehide", () => { endProof(); });
 
 const AGAIN = 60; // seconds, Supabase: Minimum interval per user
 // The last mail with a code, also when the window was closed meanwhile: opened again, it goes on with that code.
-let mailed = null, mailing = null;
-const mail = (sb, email) => mailing ??= (async () => {
+let mailed = null, mailing = null, human = null;
+// pass: human.js. This is a sign-in too, and the server may want to know that a person is here.
+const mail = (sb, email, pass) => mailing ??= (async () => {
   // The mail reads its language at the end of the address.
-  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } }).catch((e) => ({ error: e }));
+  const { error, stopped } = await pass((captchaToken) => sb.auth.signInWithOtp({ email, options: { captchaToken, shouldCreateUser: false, emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } }).catch((e) => ({ error: e })));
+  if (stopped) return stopped;
   if (!error) mailed = { email, at: Date.now() };
   return error;
 })().finally(() => { mailing = null; });
@@ -115,11 +121,16 @@ function confirmMe({ sb, friendly, linkToken, openSheet, closeSheet, email, me }
     say(again, () => n > 0 ? t("login.wait", { n }) : t("login.again"));
     if (sent && n > 0) waiting = setTimeout(draw, 1000);
   }
-  async function send() {
+  async function send(pressed = true) {
+    human?.cancel(); // pressed again while the check for robots waits for them
     say(msg, () => ""); busy = true; draw();
-    const error = await mail(sb, email);
+    human ??= await import("./human.js").then((m) => m.openCheck($("confirm-check"))).catch(() => null); // only here: whoever is signed in loads nothing of it otherwise
+    const pass = human ? (run) => human.pass(run, (yes) => { if (!signal.aborted) { busy = !yes; draw(); } }) : (run) => run();
+    let error = await mail(sb, email, pass);
+    if (error === true && pressed && !signal.aborted) error = await mail(sb, email, pass); // that was the one that was cancelled
     if (signal.aborted) return;
-    busy = false;
+    if (error === true) { busy = false; draw(); return; }
+    human?.stop(); busy = false;
     if (error) say(msg, () => t("login.failed", { why: friendly(error) })); else { sent = Date.now(); digits.value = ""; }
     draw();
     if (sent) digits.focus(); else go.focus();
@@ -157,11 +168,11 @@ function confirmMe({ sb, friendly, linkToken, openSheet, closeSheet, email, me }
       if (busy) return;
       if (!sent) await send(); else if (await check()) { ok = true; closeSheet("confirm-sheet"); }
     }, { signal });
-    again.addEventListener("click", send, { signal });
+    again.addEventListener("click", () => send(), { signal });
     $("confirm-no").addEventListener("click", () => closeSheet("confirm-sheet"), { signal });
-    sheet.addEventListener("close", () => { over.abort(); clearTimeout(waiting); digits.value = ""; done(ok); }, { signal });
+    sheet.addEventListener("close", () => { over.abort(); human?.stop(); clearTimeout(waiting); digits.value = ""; done(ok); }, { signal });
     say(msg, () => ""); draw(); openSheet("confirm-sheet"); (sent ? digits : go).focus();
-    if (mailing) send(); // closed while it was being sent: waits for that one
+    if (mailing) send(false); // closed while it was being sent: waits for that one
   });
 }
 // Whether the database wants a sign-in by mail first. Null when it could not be asked: then it is tried, and the

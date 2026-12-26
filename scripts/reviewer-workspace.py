@@ -9,7 +9,8 @@
 It signs in as that account and can do only what the account can. It works on one workspace: the
 one the account owns, named "Botdle review". It stops, and changes nothing, when the account is in
 any other workspace. Run it again at any time: what is there stays, what is missing is added, and
-every bot that has signed in since is added to #launch. Standard library only.
+every bot that has signed in since is added to #launch. While the project asks for a human check at
+sign-in (CAPTCHA protection), it cannot sign in and says what to do. Standard library only.
 """
 import http.client
 import json
@@ -52,6 +53,9 @@ MESSAGES = [
     ("answers", "launch", "Offline: yes. Tablet: not in this launch.", False),
     ("last", "launch", "Nobody publishes the announcement before it is approved in this channel.", False),
 ]
+# A script has no page to show the check on, so it can bring no token of it.
+HUMAN_CHECK = ("the project asks for a human check at sign-in, which a script cannot pass. In the Supabase Dashboard, under "
+               "Authentication → Attack Protection, switch off “Enable Captcha protection”, run this again, then switch it back on")
 
 
 class Stop(Exception):
@@ -88,9 +92,11 @@ class Hub:
             try:
                 got = json.loads(e.read())
                 why = got.get("message") or got.get("msg") or got.get("error") or ""
+                if got.get("error_code") == "captcha_failed":
+                    why = HUMAN_CHECK
             except (ValueError, AttributeError):
                 why = ""
-            raise Stop(f"{what}: {e.code} {why}") from None
+            raise Stop(why if why == HUMAN_CHECK else f"{what}: {e.code} {why}") from None
         except (ValueError, http.client.HTTPException):
             raise Stop(f"SUPABASE_URL is no address of a Supabase project: {self.base}") from None
         except OSError as e:

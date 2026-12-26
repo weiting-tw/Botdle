@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
-import { site, server, home, check, results, until } from "./site.mjs";
+import { site, server, origin, home, check, results, until } from "./site.mjs";
+import { standIn } from "./turnstile.mjs";
 import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
 
 const engine = process.argv[2] ?? "chromium", started = Date.now();
@@ -126,12 +127,14 @@ function computer(name) {
 }
 
 // ---- the browser ----
-const browser = await playwright[engine].launch();
+// Nothing answers at that proxy: a request that gets past context.route, as one just before the page is loaded again can, ends there.
+const browser = await playwright[engine].launch({ proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1,localhost" } });
 async function person(name) {
   const context = await browser.newContext({ locale: "zh-TW", reducedMotion: "reduce", viewport: { width: 1280, height: 800 } }), log = [];
   context.setDefaultTimeout(20000);
   await context.route(/^https:\/\//, (route) => route.request().url().startsWith("https://raw.githubusercontent.com/weiting-tw/Botdle/")
     ? route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' }) : (log.push(route.request().url()), route.abort()));
+  await standIn(context, [origin, new URL(NEW).origin]); // the two addresses with a sign-in page
   await context.addInitScript(() => addEventListener("securitypolicyviolation", (e) => console.error(`refused: ${e.effectiveDirective} ${e.blockedURI}`), true));
   context.on("console", (m) => { if (/^refused: /.test(m.text())) log.push(m.text()); });
   context.on("weberror", (e) => log.push(String(e.error()?.stack ?? e.error())));
@@ -282,6 +285,10 @@ await step("the old address after the move", async () => {
   check("its pictures are there", await until(() => bob.page.evaluate(() => { const i = document.querySelector("[data-shot=add]"); return i.complete && i.naturalWidth > 0; })));
   const to = (await fetch(`${NEW}about/?lang=en`, { redirect: "manual" })).headers.get("location");
   check("about/ of the new app goes there too", to === `${WWW.replace("http:", "https:")}?lang=en`, to);
+  const page = await fetch(`${WWW}human-check/`), html = await page.text(), code = await (await fetch(new URL(/src="([^"]+\/check\.js)"/.exec(html)?.[1] ?? "", `${WWW}human-check/`))).text(), signIns = [new URL(NEW).origin, origin];
+  check("the check for robots is there, for the two addresses with a sign-in page alone", page.status === 200 && page.headers.get("content-security-policy") === `frame-ancestors ${signIns.join(" ")}` && code.includes(`const PARENTS = ${JSON.stringify(signIns)};`), [page.status, page.headers.get("content-security-policy"), /const PARENTS.*/.exec(code)?.[0]]);
+  const beside = [(await fetch(`${NEW}human-check/`)).status, (await fetch(`${home}human-check/`)).status];
+  check("and not beside the keys, at the app or the old address", beside.join() === "404,404", beside);
 
   // Installed from the old address: the app can't take the new one, so it says what to do.
   const context = await browser.newContext({ locale: "en-US", viewport: { width: 390, height: 844 } });
