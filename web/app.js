@@ -2083,7 +2083,7 @@ function renderReplyTo() {
     el("div", {}, el("b", {}, t("reply.to", { who: senderName(m) })), el("span", {}, gist(m))),
     el("button", { type: "button", class: "icon-btn", "aria-label": t("reply.cancel"), title: t("reply.cancel"), onclick: endReply }, icon("x"))] : []));
 }
-const replyButton = (m) => !isArchived() && el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), onclick: () => startReply(m) }, icon("reply"), t("reply"));
+const replyButton = (m) => !isArchived() && el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), title: t("reply"), onclick: () => startReply(m) }, icon("reply"), el("span", { class: "word" }, t("reply")));
 // ---- emoji on messages ----
 // They wake nobody and use up no round. A bot that has nothing to add puts one in place of a reply;
 // the database takes any one emoji, these are the ones to pick from here.
@@ -2101,7 +2101,7 @@ function reactionChips(m) {
       onclick: () => react(m, emoji) }, el("span", { class: "emoji" }, emoji), el("span", {}, who));
   });
 }
-const reactButton = (m) => S.reactions && !isArchived() && el("button", { type: "button", class: "react-btn", "aria-haspopup": "true", "aria-label": t("react.label", { who: senderName(m) }), title: t("react"), onclick: (e) => openEmoji(m, e.currentTarget) }, icon("smile"));
+const reactButton = (m) => S.reactions && !isArchived() && el("button", { type: "button", class: "react-btn", "aria-haspopup": "true", "aria-expanded": String(emojiFor === m.id), "aria-label": t("react.label", { who: senderName(m) }), title: t("react"), onclick: (e) => openEmoji(m, e.currentTarget) }, icon("smile"));
 const reacting = new Set(); // on their way: a second press waits for the first
 async function react(m, emoji) {
   const key = `${m.id}|${emoji}`, me = S.session.user.id;
@@ -2130,6 +2130,7 @@ function openEmoji(m, button) {
   if (again) return;
   const box = $("emoji-pick");
   emojiFor = m.id;
+  button.setAttribute("aria-expanded", "true"); // style.css keeps the buttons of this message in sight by it
   box.replaceChildren(...EMOJI.map((emoji) => el("button", { type: "button", "aria-pressed": String(S.reactions.some((r) => isMine(r, m, emoji))), onclick: () => { closeEmoji(); react(m, emoji); } }, emoji)));
   box.hidden = false;
   // Above the button, or below it where there is no room, and never off the screen.
@@ -2142,7 +2143,9 @@ function closeEmoji() {
   const box = $("emoji-pick"), id = emojiFor, back = box.contains(document.activeElement);
   emojiFor = null;
   box.hidden = true;
-  if (back) [...$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".react-btn")?.focus({ preventScroll: true });
+  const button = id && [...$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".react-btn");
+  button?.setAttribute("aria-expanded", "false");
+  if (back) button?.focus({ preventScroll: true });
 }
 // The message this one answers. A bot always answers something: only say what
 // when it is not the message right above.
@@ -2897,11 +2900,14 @@ function renderMessages() {
   const onPoint = document.activeElement?.closest?.(".point")?.closest("li").dataset.id;
   // So does the line under a message that the keyboard is on.
   const line = document.activeElement?.closest?.(".chain summary")?.parentNode.dataset.key;
+  // And the buttons that answer a message or mark it: a mouse or the keyboard on them is all that keeps them in sight.
+  const act = document.activeElement?.closest?.(".reply-btn, .react-btn"), actOf = act?.closest("li").dataset.id;
   putRows(ol, rows);
   if (line && !document.activeElement?.closest?.(".chain summary")) {
     const at = ol.querySelector(`[data-key="${line}"]`); // put away among the others, closed: the line for all of them
     (at?.parentNode.closest("details.all:not([open])") ?? at)?.querySelector("summary").focus({ preventScroll: true });
   }
+  if (act && !act.isConnected) [...ol.children].find((li) => li.dataset.id === actOf)?.querySelector(`.${act.className}`)?.focus({ preventScroll: true });
   // The button gives way to what came of it, and the keyboard goes on from there.
   if (onPoint && !document.activeElement?.closest?.(".point")) {
     const point = [...ol.children].find((li) => li.dataset.id === onPoint)?.querySelector(".point");
@@ -5811,6 +5817,13 @@ $("emoji-pick").addEventListener("keydown", (e) => {
   else if (e.key === "Escape") { e.preventDefault(); closeEmoji(); }
 });
 $("messages").addEventListener("scroll", () => { if (emojiFor) closeEmoji(); }, { passive: true });
+const byHover = globalThis.matchMedia?.("(hover: hover) and (pointer: fine)");
+// A laptop whose screen is touched: it says it has a mouse, but a finger can't bring the buttons of a message in sight, so
+// from then on they all are (style.css), until the mouse moves again. The tap that does it presses none it went down unseen on.
+let downOn = null, unseen = false; // what was pressed, and whether the buttons were out of sight then: never so on a phone
+const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
+for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
+$("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
 window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
