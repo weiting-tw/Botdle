@@ -58,11 +58,12 @@ class Secret {
   redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "room_compare"].includes(this.page)) this.show(this.page); } // a code that is shown stays: nothing else has it
 
   drawRow() {
-    const { el } = this, state = this.failed ? "failed" : this.vault.state;
+    const { el } = this, state = this.failed ? "failed" : this.vault.state, had = this.row.contains(document.activeElement);
     this.row.replaceChildren(
       el("span", {}, el("span", { id: "me-e2e-title" }, t("e2e.title"), " ", el("span", { class: "pill" }, t("e2e.trial"))),
         el("small", {}, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${state}`))),
       el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${state}`)));
+    if (had) this.row.querySelector("button").focus();
   }
   // `then`: where to go once the keys are here, for a window that opened this one over itself.
   open(then = null, page = this.vault.state) { this.then = then; this.openSheet("e2e-sheet"); this.show(page); }
@@ -101,8 +102,13 @@ class Secret {
   never() { return this.el("p", { class: "help", id: "e2e-never" }, t("e2e.never")); }
   protects() {
     const { el } = this, list = (keys) => el("ul", { class: "e2e-list" }, keys.map((k) => el("li", {}, parts(k))));
-    return el("div", { class: "e2e-facts" }, el("h3", {}, t("e2e.does")), list(["e2e.does.server", "e2e.does.bots", "e2e.does.change"]),
-      el("h3", {}, t("e2e.doesnt")), list(["e2e.doesnt.page", "e2e.doesnt.model", "e2e.doesnt.names", "e2e.doesnt.people"]));
+    return [el("h3", {}, t("e2e.does")), list(["e2e.does.server", "e2e.does.bots", "e2e.does.change"]),
+      el("h3", {}, t("e2e.doesnt")), list(["e2e.doesnt.page", "e2e.doesnt.model", "e2e.doesnt.names", "e2e.doesnt.people"])];
+  }
+  // Put away until it is pressed.
+  fold(name, when, ...inside) {
+    const { el } = this;
+    return el("details", { class: "e2e-fold" }, el("summary", {}, el("span", {}, el("b", {}, name), when && el("small", {}, when))), el("div", { class: "e2e-folded" }, ...inside));
   }
   start_(yes) { return this.el("button", { type: "button", class: "primary wide", onclick: async (e) => {
     e.target.disabled = true;
@@ -114,15 +120,21 @@ class Secret {
     } catch (err) { this.toast(t("save.failed", { why: this.friendly(err) })); e.target.disabled = false; }
   } }, yes); }
   // `then` hears whether the person was still here, or had gone back while the keys were being saved.
+  // Nothing is left to do with the keys, so what comes next is not behind this window: whoever waits, the
+  // settings it was opened from, or the open channel, which a new device may have to check first.
   done(said) {
-    const then = this.vault.state === "ready" ? this.then : null, here = this.sheet.open;
-    if (then) { this.then = null; this.shut(); }
+    const ready = this.vault.state === "ready", { then } = this, here = this.sheet.open;
+    const settings = document.getElementById("settings-sheet").open, { channel } = this.around();
+    if (!ready) this.show(this.vault.state);
+    else if (here && !then && !settings && this.status(channel).state === "confirm") this.openRoom(channel);
+    else { this.then = null; this.shut(); }
     this.drawRow(); this.changed(); this.toast(said);
-    if (then) then(here); else this.show(this.vault.state);
+    if (!ready) return;
+    if (then) then(here); else if (settings) this.row.querySelector("button").focus(); // the one that had it is drawn anew
   }
 
   page_new() {
-    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.protects(), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
+    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("div", { class: "e2e-facts" }, this.protects()), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
   }
   page_code(code) {
     const { el } = this;
@@ -144,11 +156,10 @@ class Secret {
     const { el } = this, number = el("code", { class: "e2e-number", translate: "no" });
     this.vault.number().then((n) => this.drawNumber(number, n), () => { number.textContent = "—"; });
     return [el("p", {}, t("e2e.ready.lead")),
-      el("h3", {}, t("e2e.number")), number, el("p", { class: "help" }, t("e2e.number.help")),
-      this.protects(),
-      el("div", { class: "e2e-more" },
-        el("button", { type: "button", class: "small-btn", onclick: () => this.show("check") }, t("e2e.check.go")),
-        el("button", { type: "button", class: "small-btn", onclick: () => this.show("renew") }, t("e2e.renew.go")))];
+      this.fold(t("e2e.number"), t("e2e.number.when"), number, el("p", { class: "help" }, t("e2e.number.help"))),
+      this.fold(t("e2e.facts"), null, this.protects()),
+      el("div", { class: "e2e-more" }, el("button", { type: "button", class: "small-btn", onclick: () => this.show("check") }, t("e2e.check.go"))),
+      el("div", { class: "e2e-last" }, el("button", { type: "button", class: "link-btn", onclick: () => this.show("renew") }, t("e2e.renew.go")), el("p", { class: "help" }, t("e2e.renew.when")))];
   }
   drawNumber(box, n) { box.replaceChildren(...n.split(" ").flatMap((five, i) => [i ? " " : "", this.el("span", {}, five)])); }
   page_check() {

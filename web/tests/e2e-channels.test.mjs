@@ -173,6 +173,20 @@ await read();
 check("it can be read here", screen().includes(SECRET), screen().slice(0, 200));
 check("not one request carried the text", !JSON.stringify(wire).includes(SECRET));
 
+// --- a new device, and nobody else in the channel
+const newDevice = async () => { await S.secret.rooms.look(ROOM); kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e"); S.secret.vault.forgetHere(); await S.secret.reload(); await read(); };
+await newDevice(); $("e2e-note").querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-code code"));
+const aloneSays = $("e2e-body").textContent, compare = $("e2e-body").querySelector("details");
+check("alone: it lists them alone, and asks nobody to compare", S.secret.status(ROOM).state === "confirm" && aloneSays.includes("只有你一個人") && !aloneSays.includes("跟頻道裡的人對") && $("e2e-body").querySelectorAll(".e2e-list li").length === 1, aloneSays);
+check("alone: whoever added someone is told not to start", aloneSays.includes("先不要開始"));
+check("alone: the code to compare with another device is put away", compare && !compare.open && compare.textContent.includes("另一台裝置") && compare.querySelector(".e2e-code code").textContent === await S.secret.rooms.code(ROOM));
+wire.length = 0; await say("too early");
+check("alone: nothing goes out before it is checked", !sentHere().length); $("body").value = "";
+$("e2e-body").querySelector(".primary").dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 2 })); await wait();
+check("alone: the second click of a double click, begun on the page before, confirms nothing", S.secret.status(ROOM).state === "confirm" && $("e2e-sheet").open);
+$("e2e-body").querySelector(".primary").click(); await read();
+check("alone: after that it works", S.secret.status(ROOM).state === "ready" && $("e2e-note").hidden && !$("e2e-sheet").open);
+
 // --- adding a bot
 $("channel-gear").click(); await wait(200);
 await press("加入成員", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@google"));
@@ -277,6 +291,8 @@ await S.secret.rooms.look(ROOM);
 kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e");
 S.secret.vault.forgetHere(); await S.secret.reload(); await read();
 check("on a new device it is there again, and asks to check before writing", S.secret.status(ROOM).state === "confirm" && !$("e2e-note").hidden && screen().includes("written long ago"), S.secret.status(ROOM).state);
+$("e2e-note").querySelector("button").click(); await wait();
+check("with others in it: compare with them, all of it at once", $("e2e-body").textContent.includes("跟頻道裡的人對一下這組代碼") && !$("e2e-body").querySelector("details") && $("e2e-body").querySelectorAll(".e2e-list li").length > 1, $("e2e-body").textContent);
 wire.length = 0; await say("too early");
 check("until then nothing goes out", !sentHere().length && $("body").value === "too early"); $("body").value = "";
 await press("都對，開始使用"); await read();

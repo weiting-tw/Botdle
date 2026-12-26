@@ -1466,10 +1466,18 @@ await part("🔒 keys, back half way", LOCK, async (b) => {
   check(`${what}: done after all, 🔒 is chosen`, await chosen(b, "secret-trip"), await backTo(b));
 });
 await part("🔒 keys from the settings", LOCK, async (b) => {
-  const { $, p } = b, what = "🔒 keys from the settings", stays = async () => await $("#e2e-body .e2e-number span").first().waitFor().then(() => true, () => false) && await $("#e2e-sheet").isVisible() && await $("#settings-sheet").isVisible() && await $("#new-sheet").isHidden();
+  const { $, p } = b, what = "🔒 keys from the settings", back = ({ page, $ }) => until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#new-sheet").isHidden() && await page.evaluate(() => document.activeElement.closest("#me-e2e") !== null), 5000);
   lockable(p); await enter(b); await drawn(b); await openSettings(b); await $("#me-e2e button").click();
   const code = await makeKeys(b);
-  check(`${what}: done, it stays with the keys, over the settings`, await stays());
+  check(`${what}: done, it is the settings again, on the row it started from`, await back(b), await backTo(b));
+  await $("#me-e2e button").click(); await $("#e2e-body summary").first().waitFor();
+  const number = $("#e2e-body .e2e-number"), says = await $("#e2e-body").innerText();
+  check(`${what}: their page is short: the number and what 🔒 protects are put away`, await number.isHidden() && await $("#e2e-body .e2e-list").first().isHidden() && says.startsWith("這台裝置可以讀 🔒 頻道，不用再做什麼。"), says);
+  await fits(b, "the page of the keys", "#e2e-sheet", "summary", ".small-btn", ".e2e-last .link-btn");
+  await $("#e2e-body summary").first().click(); await number.waitFor();
+  check(`${what}: the number is there when it is asked for`, /^\d{5}( \d{5}){5}$/.test((await number.textContent()).trim()), await number.textContent());
+  await $("#e2e-body summary").nth(1).click(); await fits(b, "the page of the keys, all of it open", "#e2e-sheet", "summary");
+  await $("#e2e-sheet .sheet-close").click();
   check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
 
   // Another browser of the same person, where only the code opens the keys.
@@ -1490,15 +1498,53 @@ await part("🔒 keys from the settings", LOCK, async (b) => {
   });
   await there(async (other) => {
     await openSettings(other); await other.$("#me-e2e button").click(); await typeCode(other, code);
-    check("🔒 a recovery code from the settings: opened, it stays with the keys, over the settings", await other.$("#e2e-body .e2e-number span").first().waitFor().then(() => true, () => false) && await other.$("#settings-sheet").isVisible() && await other.$("#new-sheet").isHidden());
+    check("🔒 a recovery code from the settings: opened, it is the settings again", await back(other), await backTo(other));
     await other.close("🔒 a recovery code from the settings");
   });
+});
+// A new phone, and a 🔒 channel that is open: what is left to do comes by itself, and isn't behind a window.
+await part("🔒 a channel on a new device", LOCK, async (b) => {
+  const { $, p } = b, what = "🔒 a channel on a new device", on = ({ $ }) => $("#channel-title").innerText();
+  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("only-me"); await $("#new-kind-keys").click();
+  const code = await makeKeys(b); await chosen(b, "only-me"); await makesIt(b, "only-me", what);
+  const there = async (walk, change = () => {}) => {
+    const other = await open(LOCK); lockable(other.p);
+    for (const t of Object.keys(p.tables)) if (t.startsWith("e2e_") || ["channels", "channel_members"].includes(t)) other.p.tables[t] = structuredClone(p.tables[t]);
+    change(other.p.tables);
+    await enter(other); await drawn(other); await walk(other); await other.close(what);
+  };
+  const goTo = async ({ $ }, name) => { await $("#menu").click(); await $("#channels button", { hasText: name }).first().click(); await until(async () => (await $("#channel-title").innerText()).includes(name)); };
+  await there(async (other) => {
+    const { $ } = other;
+    await goTo(other, "only-me");
+    const bar = await $("#e2e-note").innerText();
+    check(`${what}: over the message box, that it was set up elsewhere`, bar.includes("你在別台裝置設定過了") && bar.includes("輸入救援碼"), bar);
+    await $("#e2e-note button").click(); await typeCode(other, code);
+    const asks = await $("#e2e-title", { hasText: "only-me" }).waitFor({ timeout: 5000 }).then(() => true, () => false), text = await $("#e2e-body").innerText();
+    check(`${what}: opened, the check of that channel comes by itself`, asks && text.includes("只有你一個人") && (await $("#toast").innerText()).includes("打開了，這台裝置可以讀 🔒 頻道"), text);
+    check(`${what}: the code is kept nowhere`, !(await traces(other, code)).length, await traces(other, code));
+    await fits(other, "the check of a channel with nobody else", "#e2e-sheet", "summary", ".primary");
+    await $("#e2e-body summary").click(); await $("#e2e-body .e2e-code code").waitFor(); await fits(other, "the same with the code to compare", "#e2e-sheet", "summary", ".primary");
+    await $("#e2e-body .primary").click();
+    check(`${what}: confirmed, it is the channel, with nothing left to do`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#e2e-note").isHidden() && (await on(other)).includes("only-me"), 5000));
+  });
+  await there(async (other) => { // from the settings that channel waits
+    const { $ } = other;
+    await goTo(other, "only-me"); await openSettings(other); await $("#me-e2e button").click(); await typeCode(other, code);
+    check(`${what}: from the settings it is the settings again, and the channel still asks`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#e2e-note").evaluate((n) => !n.hidden && n.innerText.includes("先核對")), 5000));
+  });
+  // Nothing to check: another channel's keys, here one that this person was let into and has no code for.
+  await there(async (other) => {
+    const { $ } = other;
+    await goTo(other, "only-me"); await $("#e2e-note button").click(); await typeCode(other, code);
+    check(`${what}: with nothing to check it is the channel again`, await until(async () => await $("#e2e-sheet").isHidden() && (await on(other)).includes("only-me") && await $("#e2e-note").isVisible(), 5000), await $("#e2e-body").innerText());
+  }, (T) => { T.e2e_states = []; });
 });
 // The bots that can't come into a 🔒 channel, and why.
 const lockedChannel = async (b) => { // a person with keys, in the settings of their 🔒 channel, where members are added
   const { $ } = b;
   await enter(b); await drawn(b); await openSettings(b); await $("#me-e2e button").click(); await makeKeys(b);
-  await $("#e2e-body .e2e-number span").first().waitFor(); await $("#e2e-sheet .sheet-close").click();
+  await $("#e2e-sheet").waitFor({ state: "hidden" });
   if (await $("#set-back").isVisible()) await $("#set-back").click();
   await $("#settings-sheet .sheet-close:visible").click();
   await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").check(); await $("#new-channel-submit").click();

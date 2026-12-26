@@ -5969,7 +5969,7 @@ async function loadSecret(session) {
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
-      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
+      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }

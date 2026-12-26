@@ -25,19 +25,21 @@ export const roomPages = {
     this.openSheet("e2e-sheet"); this.show(`room_${page}`);
   },
 
+  // What stands for the state in the texts: keys that wait elsewhere are not the same as none.
+  barOf(state) { return state === "nokeys" && ["locked", "replaced"].includes(this.vault.state) ? this.vault.state : state; },
   // Over the message box, while this person can't write there. null: they can.
   banner(id) {
-    const { el } = this, { state } = this.status(id);
+    const { el } = this, { state } = this.status(id), bar = this.barOf(state);
     if (state === "ready") return null;
-    return [el("span", {}, t(`e2e.bar.${state}`)), state === "removed" ? null
-      : el("button", { type: "button", class: "link-btn", onclick: () => this.openRoom(id) }, t(`e2e.bar.${state}.go`))].filter(Boolean);
+    return [el("span", {}, t(`e2e.bar.${bar}`)), state === "removed" ? null
+      : el("button", { type: "button", class: "link-btn", onclick: () => this.openRoom(id) }, t(`e2e.bar.${bar}.go`))].filter(Boolean);
   },
 
   // ---- in the channel's settings ----
   panel(id) {
     const { el, rooms } = this;
     const { state } = this.status(id), ready = state === "ready";
-    if (!rooms?.epoch(id)) return [el("h3", {}, t("e2e.in")), el("p", { class: "muted small" }, t(`e2e.bar.${state}`))];
+    if (!rooms?.epoch(id)) return [el("h3", {}, t("e2e.in")), el("p", { class: "muted small" }, t(`e2e.bar.${this.barOf(state)}`))];
     const manages = rooms.manages(id), here = rooms.roster(id), outdated = this.outdated?.id === id ? this.outdated.rows : [];
     this.lookOutdated(id, manages);
     return [
@@ -157,10 +159,14 @@ export const roomPages = {
   },
   page_room_code() { return [line(this.el, "e2e.join.lead"), this.codeEntry(this.room, "e2e.join.why")]; },
   page_room_confirm() {
-    const { el, rooms } = this, id = this.room;
-    return [line(el, "e2e.confirm.lead"), this.codeBox(id), el("ul", { class: "e2e-list" }, rooms.roster(id).map((m) => el("li", {}, this.nameOf(m)))),
-      el("button", { type: "button", class: "primary wide", onclick: () => { rooms.confirm(id); this.closeSheet("e2e-sheet"); this.changed(); } }, t("e2e.confirm.yes")),
-      el("p", { class: "help" }, t("e2e.confirm.no"))];
+    const { el, rooms } = this, id = this.room, here = rooms.roster(id), alone = here.length === 1 && here[0].id === this.user;
+    const list = el("ul", { class: "e2e-list" }, here.map((m) => el("li", {}, this.nameOf(m))));
+    // This page can come up under the finger that opened the keys: the second click of two confirms nothing.
+    const go = el("button", { type: "button", class: "primary wide", onclick: (e) => { if (e.detail > 1) return; rooms.confirm(id); this.closeSheet("e2e-sheet"); this.changed(); } }, t(alone ? "e2e.confirm.alone.yes" : "e2e.confirm.yes"));
+    // Nobody to compare with: the list itself is what to check, and the code only with a device of their own.
+    if (alone) return [line(el, "e2e.confirm.alone"), list, line(el, "e2e.confirm.alone.no"), go,
+      this.fold(t("e2e.confirm.sure"), null, line(el, "e2e.confirm.sure.how"), this.codeBox(id))];
+    return [line(el, "e2e.confirm.lead"), this.codeBox(id), list, go, el("p", { class: "help" }, t("e2e.confirm.no"))];
   },
   // Writing has stopped: what happened, and the two ways on.
   page_room_stopped() {
