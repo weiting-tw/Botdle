@@ -214,6 +214,12 @@ may execute the function, and lets roles do it that should not. When that has ha
 revoke execute on function public.password_sign_in(jsonb) from public, anon, authenticated;
 ```
 
+Before the hook is added again, give Auth its right back, or nobody can sign in until it has it:
+
+```sql
+grant execute on function public.password_sign_in(jsonb) to supabase_auth_admin;
+```
+
 An error inside the function locks nobody out: the token is given out as without the hook,
 with a warning in the Postgres log.
 

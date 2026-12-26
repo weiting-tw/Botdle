@@ -168,6 +168,11 @@ def main():
             began_at = time.time()
             go_on("the tables are locked")
             check("the tables are locked: nobody waits for long", time.time() - began_at < 5, time.time() - began_at)
+            # Who came with a password does wait, but only as long as the function allows: without that it is the 2 s of Auth.
+            began_at = time.time()
+            st, r = by_password()
+            took = time.time() - began_at
+            check("the tables are locked: a password waits half a second, not the 2 s that Auth gives", st == 200 and took < 1.5, (st, took))
             # With a longer wait allowed, up to the 2 s that Auth gives a hook, it shows who waits at all.
             sql("alter function public.password_sign_in(jsonb) set lock_timeout = '10s'")
             try:
