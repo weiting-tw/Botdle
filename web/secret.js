@@ -40,10 +40,11 @@ class Secret {
     this.heading = el("h2", { id: "e2e-title" });
     this.sheet = el("dialog", { id: "e2e-sheet", class: "sheet", "aria-labelledby": "e2e-title" },
       el("div", { class: "sheet-head" }, this.heading,
-        el("button", { type: "button", class: "icon-btn sheet-close", "data-i18n-label": "close", "aria-label": t("close"), onclick: () => this.closeSheet("e2e-sheet") }, el("span", { class: "i i-x" }))),
+        el("button", { type: "button", class: "icon-btn sheet-close", "data-i18n-label": "close", "aria-label": t("close"), onclick: () => this.shut() }, el("span", { class: "i i-x" }))),
       this.body);
-    // Closed half way: the code on it is gone, and so are the keys made for it.
-    this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); this.page = this.sharing = null; });
+    // Closed half way: the code on it is gone, and so are the keys made for it. Keys that are being
+    // saved right now still come, so whoever waits for them is told then.
+    this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); this.page = this.sharing = null; if (!this.busy) this.then = null; });
     document.getElementById("me-account").after(this.row);
     document.body.append(this.sheet);
     await this.reload();
@@ -66,7 +67,11 @@ class Secret {
         el("small", {}, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${state}`))),
       el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${state}`)));
   }
-  open() { this.openSheet("e2e-sheet"); this.show(this.vault.state); }
+  // `then`: where to go once the keys are here, for a window that opened this one over itself.
+  open(then = null) { this.then = then; this.openSheet("e2e-sheet"); this.show(this.vault.state); }
+
+  // The browser tells of the closing only later, and a code must not stay on the page until then.
+  shut() { this.body.replaceChildren(); this.closeSheet("e2e-sheet"); }
 
   // ---- the pages of the window ----
   show(page, ...more) {
@@ -86,7 +91,10 @@ class Secret {
       e.preventDefault();
       go.disabled = this.busy = true; say(msg, () => "");
       try { await then(box.value); box.value = ""; if (!this.over) after?.(); }
-      catch (err) { const key = RECOVERY[err.code]; if (!this.over) say(msg, () => key ? t(key) : t("save.failed", { why: this.friendly(err) })); }
+      catch (err) {
+        const key = RECOVERY[err.code], why = () => key ? t(key) : t("save.failed", { why: this.friendly(err) });
+        if (!this.over) { if (msg.isConnected) say(msg, why); else this.toast(why()); } // gone back meanwhile: said over the page they are on
+      }
       go.disabled = this.busy = false;
     } }, el("label", { class: "field" }, label, box), other?.note ?? this.never(), msg, go);
   }
@@ -98,28 +106,39 @@ class Secret {
   }
   start_(yes) { return this.el("button", { type: "button", class: "primary wide", onclick: async (e) => {
     e.target.disabled = true;
-    try { this.show("code", await this.vault.begin()); } catch (err) { this.toast(t("save.failed", { why: this.friendly(err) })); e.target.disabled = false; }
+    const from = this.page;
+    try {
+      const code = await this.vault.begin();
+      // Gone from here meanwhile: the code must not be drawn. On "code" this one is newer, and its keys are the ones kept.
+      if (this.over || !this.sheet.open || ![from, "code"].includes(this.page)) this.vault.drop(); else this.show("code", code);
+    } catch (err) { this.toast(t("save.failed", { why: this.friendly(err) })); e.target.disabled = false; }
   } }, yes); }
-  done(said) { this.drawRow(); this.changed(); this.toast(said); this.show(this.vault.state); }
+  // `then` hears whether the person was still here, or had gone back while the keys were being saved.
+  done(said) {
+    const then = this.vault.state === "ready" ? this.then : null, here = this.sheet.open;
+    if (then) { this.then = null; this.shut(); }
+    this.drawRow(); this.changed(); this.toast(said);
+    if (then) then(here); else this.show(this.vault.state);
+  }
 
   page_new() {
-    return [this.el("p", {}, t("e2e.new.lead")), this.protects(), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
+    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.protects(), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
   }
   page_code(code) {
     const { el } = this;
-    return [el("p", {}, parts("e2e.code.lead")),
+    return [this.leaveBack(), el("p", {}, parts("e2e.code.lead")),
       el("div", { class: "e2e-code", translate: "no" }, el("code", {}, code.split("-").map((four, i, all) => el("span", {}, i < all.length - 1 ? `${four}-` : four))), this.copyChip(code, "code")),
       el("p", { class: "help" }, parts("e2e.code.lost")),
       this.codeForm(t("e2e.code.again"), t("e2e.code.done"), (typed) => this.vault.finish(typed), () => this.done(t("e2e.made")))];
   }
   page_locked() {
     const { el } = this;
-    return [el("p", {}, t("e2e.locked.lead")),
+    return [this.leaveBack(), el("p", {}, t("e2e.locked.lead")),
       this.codeForm(t("e2e.code.enter"), t("e2e.locked.go"), (typed) => this.vault.restore(typed), () => this.done(t("e2e.opened"))),
       el("button", { type: "button", class: "link-btn", onclick: () => this.show("renew") }, t("e2e.lost.go"))];
   }
   page_replaced() {
-    return [this.el("p", { class: "warn-box" }, parts("e2e.replaced.lead")), ...this.page_locked().slice(1)];
+    return [this.leaveBack(), this.el("p", { class: "warn-box" }, parts("e2e.replaced.lead")), ...this.page_locked().slice(2)];
   }
   page_ready() {
     const { el } = this, number = el("code", { class: "e2e-number", translate: "no" });
@@ -142,7 +161,9 @@ class Secret {
       this.el("ul", { class: "e2e-list" }, ["e2e.renew.check", "e2e.renew.alone", "e2e.renew.old"].map((k) => this.el("li", {}, parts(k)))),
       this.start_(t("e2e.renew.yes"))];
   }
-  back(to = this.vault.state) { return this.el("button", { type: "button", class: "link-btn", onclick: () => this.show(to) }, t("e2e.back")); }
+  back(to = this.vault.state) { return this.backBtn(() => this.show(to)); }
+  leaveBack() { return this.then && this.backBtn(() => this.shut()); } // to the window underneath, if one waits
+  backBtn(onclick) { return this.el("button", { type: "button", class: "link-btn", onclick }, t("e2e.back")); }
 
   // ---- signing out ----
   // False when the person stays. The keys go first: that needs no network, see docs/e2e-encryption.md.

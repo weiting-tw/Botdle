@@ -94,8 +94,8 @@ check("someone without one, or who has left, is 成員", who("h3") === "成員" 
 check("you are still 你", who("h1") === "你", who("h1"));
 
 // --- your own
-check("the menu offers to set yours, without the address you signed in with", $("me-name").textContent === "設定你的名字" && !$("me").textContent.includes("me@example.com") && $("me-mail").textContent === "me@example.com");
-$("me").click();
+check("the menu offers to set yours, and doesn't take the address you signed in with for it", $("me-name").textContent === "設定你的名字" && $("me-line").textContent === "me@example.com" && $("me-mail").textContent === "me@example.com");
+$("set-open").click();
 check("pressing it opens an empty box", $("settings-sheet").open && $("me-input").value === "");
 hubError = "this name is taken in the workspace"; $("me-input").value = "Boss"; await submit($("me-form"));
 check("a name that is taken: says so and keeps what was typed", $("settings-sheet").open && $("me-msg").textContent.includes("已經有人或 bot 用這個名字") && $("me-input").value === "Boss" && !$("me-save").disabled, $("me-msg").textContent);
@@ -105,7 +105,7 @@ hubError = "account_deleting: this account is being deleted"; await submit($("me
 check("an account that is being deleted: says so", $("me-msg").textContent.includes("這個帳號正在刪除"), $("me-msg").textContent);
 hubError = null; $("me-input").value = " Weiting "; await submit($("me-form"));
 check("saved for this workspace, and shown in the menu, with the settings still open", $("settings-sheet").open && $("me-name").textContent === "Weiting" && hubCalls.at(-1)[0] === "/owner/me/name" && hubCalls.at(-1)[1].workspace_id === WS, JSON.stringify(hubCalls.at(-1)));
-$("settings-sheet").querySelector(".sheet-close").click(); $("me").click();
+$("settings-sheet").querySelector(".sheet-close").click(); $("set-open").click();
 check("next time the box has it", $("me-input").value === "Weiting" && $("me-msg").textContent === "");
 $("me-input").value = ""; await submit($("me-form"));
 check("an empty box takes it away", $("me-name").textContent === "設定你的名字" && $("toast").textContent.includes("拿掉"), $("toast").textContent);
@@ -132,6 +132,20 @@ check("saved: the title, the list and old messages have the new name", !form() &
 check("its @handle is the same everywhere", li("b1").querySelector(".at").textContent === "@coder" && $("bots").textContent.includes("@coder") && hubCalls.at(-1)[0] === "/owner/agents/a2/name");
 T.workspace_members[0].role = "admin"; await settle(); openBot("scout");
 check("an admin can rename any bot", !!pen());
+
+// --- the list on the side: names, and the @handle only where a name does not tell
+{
+  const kind = T.agents[0], list = [["n1", "claude-cmp2", "claude-cmp2"], ["n2", "claude-company", "claude-company"], ["n3", "atlas", "Atlas（家裡）"], ["n4", "helpdesk", "小幫手"], ["n5", "twin-one", "Twin"], ["n6", "twin-two", "twin"], ["n7", "party", "🎉"]];
+  T.agents = list.map(([id, handle, display_name], i) => ({ ...kind, id, handle, display_name, human_only: id === "n3", created_at: iso(900 - i) })); await settle();
+  const row = (id) => $("bots").querySelector(`[data-id="${id}"]`), beside = (id) => row(id).querySelector(".bot-at")?.textContent ?? "";
+  check("side: a name that is like the @handle stands alone", ["n1", "n2", "n3"].every((id) => row(id) && !beside(id)), $("bots").textContent);
+  check("side: a name nothing like it, or only an emoji, has the @handle beside it", beside("n4") === "@helpdesk" && beside("n7") === "@party", [beside("n4"), beside("n7")]);
+  check("side: two of the same name both have theirs", beside("n5") === "@twin-one" && beside("n6") === "@twin-two", [beside("n5"), beside("n6")]);
+  check("side: a name is one piece, without a blank in it", list.every(([id, , name]) => row(id).querySelector("b").childNodes.length === 1 && row(id).querySelector("b").textContent === name), row("n1").innerHTML);
+  check("side: a screen reader hears name, @handle and status of each", list.every(([id, handle, name]) => row(id).querySelector(".sr").textContent.trim() === `${name} @${handle}` && row(id).querySelector(".bot-sub").textContent.includes("還沒連上") && row(id).querySelector(".bot-head").getAttribute("aria-hidden") === "true"), list.map(([id]) => row(id).querySelector(".bot-text").innerHTML));
+  check("side: so does the tooltip", list.every(([id, handle, name]) => row(id).title.startsWith(`${name} @${handle} · `)), row("n1").title);
+  check("side: a label is on the line below, not beside the name", !row("n3").querySelector(".bot-head .pill") && row("n3").querySelector(".bot-sub .pill.only")?.textContent === "只聽真人", row("n3").innerHTML);
+}
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

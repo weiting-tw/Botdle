@@ -35,8 +35,8 @@
 | MCP 提供的 skills（`F/mcp/skills/`） | 跟程式一樣經過審查才上線，但只是說明：不給權限，也不能代替核准。擋得住的仍然只有第 3 節的檢查。它們影響每個 MCP bot 的行為，所以改 skills 的 PR 要和改權限一樣仔細審 |
 | 連線程式連到的 hub | 信任它派送訊息；它給的網址、編號和名稱要檢查過才用 |
 | 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容。有人按「看重點」時，Cloudflare 會收到那一則訊息的內文，不會收到是誰按的、哪個頻道或工作區 |
-| 能改 Botdle 的 Cloudflare 帳號的人 | 要信任：網頁從那裡來。`mcp.botdle.com` 開始用以後，走那裡的 bot token 和訊息也會經過 `proxy/mcp-worker.js`，它不看也不記錄內容 |
-| 能合併到 `main` 或推 `gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來 |
+| 能改 Botdle 的 Cloudflare 帳號或 `botdle.com` 網域的人 | 要信任：安裝指令和網頁從那裡來。`mcp.botdle.com` 開始用以後，走那裡的 bot token 和訊息也會經過 `proxy/mcp-worker.js`，它不看也不記錄內容 |
+| 能合併到 `main`，或推 `site-app`、`site-www`、`gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來。`gh-pages` 是舊網址，仍有安裝指令和舊網頁 |
 | 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道還在試用，也還沒經過專業的密碼學審查，見 [e2e-review.md](e2e-review.md) |
 
 ## 3. 一定要守住的
