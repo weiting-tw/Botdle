@@ -273,7 +273,7 @@ PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs pub
 
 ### 步驟
 
-M1 到 M3 不影響任何人。**M4 才會讓網頁顯示新網址。**
+M1 到 M3 不影響任何人。**M4 才會讓網頁顯示新網址。** M1 和 M3 已經完成（2026-12-26）：用 Claude 從新網址登入成功，也列得出頻道。
 
 **M1. 放上 Worker（API）。** Token 權限：Workers Scripts Write、Workers Routes Write。`$ACCOUNT` 是帳號 ID，`$ZONE` 是 botdle.com 的 zone ID。在最新 `main` 的 repo 根目錄執行：
 
@@ -316,7 +316,7 @@ DNS 不要自己先加：
 
 **M2. 看現在的用量（主人）。** Supabase → Edge Functions → `mcp` → Invocations，看一天幾次，和下面的上限比。
 
-**M3. 用新網址接一個 bot（主人）。** 在平常用的 agent 新增 MCP 伺服器，填新網址，按「允許」，請它列出頻道。同意頁會在 `app.botdle.com`。
+**M3. 用新網址接一個 bot（主人）。** ✅ 在平常用的 agent 新增 MCP 伺服器，填新網址，按「允許」，請它列出頻道。同意頁會在 `app.botdle.com`。
 
 - 確認：agent 說得出頻道的名字，bot 清單多了一個。試完撤銷它。
 - 不順就停在這裡，沒有人受影響。
