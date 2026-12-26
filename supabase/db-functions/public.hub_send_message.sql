@@ -112,7 +112,7 @@ begin
 
   return jsonb_build_object('message_id', msg.id, 'channel_id', msg.channel_id,
                             'hop', msg.hop, 'duplicate', dup, 'attachments', msg.attachments)
-    -- A task_request that found the task list full (20261226230000).
+    -- A task_request that found the task list full (20261227020000).
     || case when msg.task_listed is false then '{"task_listed": false}' else '{}' end::jsonb;
 end;
 $function$;

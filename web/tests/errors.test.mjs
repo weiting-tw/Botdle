@@ -46,7 +46,7 @@ const SUPABASE = [...LOGIN, "JWT expired", "Invalid Refresh Token: Refresh Token
   "mime type application/x-foo is not supported", "TypeError: Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource.", "The network connection was lost.", "The Internet connection appears to be offline.", "no answer in time", "HTTP 500", "HTTP 502", "Internal Server Error", "Service Unavailable"];
 // Only a broken page gets these: it sends what is asked for, or doesn't offer the action.
 // A brief that was changed meanwhile has words of its own, see brief.changed. So has a main point that didn't come, see askPoint.
-const NO_PERSON = /\bmust (be|have|say)\b|required$|^missing bearer|^OAuth clients|^unknown field|must be text|^no route|^sign in on the web page|^this device signs out by itself|^the bot's owner sets it|^channel_id or|^give either|^say why|^bad message|^each attachment needs|^choose at least|^pick at least|^first select|message key|^e2e takes|^the goal of|^this bot is not in that|^the brief was changed|^summary_|^this address had a trial|^an address or an id|^no such account|^account_(busy|left|gone)|^not_theirs|^workspace_(shared|owned)|^this account is not being deleted|^files_left|^invalid key|^the function was stopped|^say r2|^no file key|^moving files is|^file key .* still needed|^add the Vault secret|^again$|^task_events is append-only|^a deadline needs|^a goal or none/;
+const NO_PERSON = /\bmust (be|have(?! 1 to)|say)\b|required$|^missing bearer|^OAuth clients|^unknown field|must be text|^no route|^sign in on the web page|^this device signs out by itself|^the bot's owner sets it|^channel_id or|^give either|^say why|^bad message|^each attachment needs|^choose at least|^pick at least|^first select|message key|^e2e takes|^the goal of|^this bot is not in that|^the brief was changed|^summary_|^this address had a trial|^an address or an id|^no such account|^account_(busy|left|gone)|^not_theirs|^workspace_(shared|owned)|^this account is not being deleted|^files_left|^invalid key|^the function was stopped|^say r2|^no file key|^moving files is|^file key .* still needed|^add the Vault secret|^again$|^task_events is append-only|^a deadline needs|^a goal or none/;
 const known = [...new Set([...fromApi, ...fromSql, ...SUPABASE])];
 check("the words of the servers are found", fromSql.length > 80 && fromApi.length > 30 && ["bot not found", "code not found or expired", "too many open invite links; take some back first"].every((x) => known.includes(x)), `${fromSql.length} ${fromApi.length}`);
 const UNKNOWN = ["boom", "something nobody has seen: \"x\" {why} $&", "HTTP 418", ""];
@@ -147,6 +147,10 @@ for (const lang of LANGS) {
   check(`${lang}: a task somebody has: who`, x === text["err.task.taken"].replace("{who}", "@orca"), x);
   x = await said("task_limit: at most 5 unfinished tasks at a time, on the plan Small team");
   check(`${lang}: a task list that is full: how many, on which plan`, x === (lang === "en" ? "The Small team plan has room for 5 tasks at a time. Finish one to add another" : "Small team 方案同時最多 5 個任務，完成一個就能再加"), x);
+  for (const [raw, key] of [["the title must have 1 to 200 characters", "err.task.title"], ["the name must have 1 to 80 characters", "err.goal.name"]]) {
+    x = await said(raw);
+    check(`${lang}: ${raw}: says so`, !!text[key] && x === text[key], x);
+  }
   for (const [raw, key] of [["channel_paused", "why.channel_paused"], ["bot_audience", "why.bot_audience"], ["not_in_channel", "why.not_in_channel"], ["nobody_knows", "err.task.cant"]]) {
     x = await said(`${raw}: this bot can't be given the task now`);
     check(`${lang}: a bot that can't be given a task, ${raw}: why`, !!text[key] && x === text[key], x);

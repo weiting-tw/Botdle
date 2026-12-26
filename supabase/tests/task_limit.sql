@@ -1,4 +1,4 @@
--- How many unfinished tasks an account may have by its plan (20261226230000_task_limit). Run as
+-- How many unfinished tasks an account may have by its plan (20261227020000_task_limit). Run as
 -- the database owner on a scratch database that has every migration applied; everything is rolled
 -- back. Runs every check, then raises if any failed. Two at the same moment: task_limit_race.py.
 begin;
@@ -154,6 +154,28 @@ begin
   perform pg_temp.ok('ended', r = 'done' and pg_temp.used(u) = 6, r);
   r := pg_temp.hub('select public.hub_task_decide(%L, %L, ''return'')->>''state''', u::text, t::text);
   perform pg_temp.ok('a done one sent back, though it makes one more', r = 'doing' and pg_temp.used(u) = 7, r);
+
+  -- A task_request on the list: handed on, run out, answered late.
+  t := had[4];
+  m := (select source_message_id from public.tasks where id = t);
+  r := pg_temp.hub('select public.hub_reassign_task(%L, %L, %L, null)', u::text, (pg_temp.a(m, one)).id::text, two::text);
+  perform pg_temp.ok('handed on with the message it came from', (pg_temp.of(m)).agent_id = two and (pg_temp.of(m)).state = 'doing'
+    and (pg_temp.a(m, two)).task_id = t and pg_temp.used(u) = 7, r);
+  update public.tasks set claimed_until = now() - interval '1 second' where id = t;
+  update public.task_assignments set due_at = now() - interval '1 second' where message_id = m and agent_id = two;
+  perform public.hub_task_sweep();
+  perform pg_temp.ok('run out: anyone''s again', (pg_temp.of(m)).state = 'open' and pg_temp.used(u) = 7, (pg_temp.of(m)).state);
+  r := pg_temp.hub('select public.hub_send_message(%L, null, ''late, but here'', null, %L, ''text'')', k2, (pg_temp.ev(m, two)).id::text);
+  perform pg_temp.ok('a late answer hands it in', (pg_temp.of(m)).state = 'review' and (pg_temp.of(m)).agent_id = two and pg_temp.used(u) = 7, r);
+  t := had[2];
+  perform pg_temp.hub('select public.hub_task_claim(%L, %L)', k2, t::text);
+  update public.channel_members set permission = 'read' where channel_id = gen and agent_id = two;
+  set constraints all immediate;
+  set constraints all deferred;
+  r := pg_temp.hub('select public.hub_task_report(%L, %L, ''progress'', ''more'')', k2, t::text);
+  perform pg_temp.ok('a bot that may only read now says nothing on one, and it is anyone''s again', r like 'ERROR%' and r not like '%task_limit%'
+    and (select state from public.tasks where id = t) = 'open' and pg_temp.used(u) = 7, r);
+  update public.channel_members set permission = 'post' where channel_id = gen and agent_id = two;
 
   -- 5. Every state but done takes a place, in every channel and workspace of the owner -------------
   perform pg_temp.end_all(u);

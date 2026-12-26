@@ -25,21 +25,21 @@
 -- any other of the message.
 --
 -- Locks: 'botdle.tasks.' and the owner's id, one at a time per owner. Its place in the
--- order at the top of 20261226180000 is after the delivery events and before the task and
+-- order at the top of 20261226180000 and in supabase/README.md is after the delivery events and before the task and
 -- the bot: private.task_give goes on to those with it. So a message takes it before it wakes
 -- anyone, not when its task is made. Of the other locks of a message it comes after the
 -- channel's budget (only bots take that) and before the sender's rate, which task_give's
 -- message takes after it. Not taken for an account without a limit.
--- With it one thing would wait the wrong way round: the message that uses up an account's
--- month ends what waits for all its bots, so it wants events last. It leaves those someone
--- is using, and private.plan_sweep, every minute, ends them.
+-- The message that uses up an account's month ends what waits for all its bots, so it wants
+-- events after this lock: private.plan_close_waiting leaves those someone is using.
 --
 -- Changes no data. Apply it before the functions and the page that use it. As 20261226180000
--- it gives up when it has to wait 3 seconds for a lock: then nothing has changed.
+-- it gives up when it has to wait 0.8 seconds for a lock: then nothing has changed, and it is
+-- run again.
 --
 -- How to take it back is at the end of this file.
 
-set lock_timeout = '3s';
+set lock_timeout = '800ms';
 
 alter table private.plans add column tasks_at_once integer check (tasks_at_once >= 0);
 update private.plans set tasks_at_once = 2 where id = 'free';
@@ -189,41 +189,6 @@ from public, anon, authenticated, service_role;
 grant execute on function private.tasks_used(uuid, integer) to service_role;
 grant execute on function public.task_quota(uuid) to authenticated;
 
--- As in 20261224150752, but events that someone is using are left for the next minute.
-create or replace function private.plan_close_waiting(p_agent_id uuid, p_reason text)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  r record;
-begin
-  for r in
-    update public.delivery_events e
-       set state = 'failed', last_error_code = 'plan_paused', last_error = 'the bot is paused by its plan: ' || p_reason,
-           leased_until = null, next_attempt_at = null
-     where e.id in (
-       select x.id from public.delivery_events x
-        where x.agent_id = p_agent_id and x.state = 'dispatched'
-          and (x.leased_until is null or x.leased_until < now())
-        order by x.id for update skip locked)
-    returning e.*
-  loop
-    perform private.hub_log(r.workspace_id, r.channel_id, r.message_id, r.id, r.connector_id,
-      'failed', 'hub', r.attempt, 'plan_paused', jsonb_build_object('agent_id', p_agent_id, 'plan', p_reason));
-  end loop;
-  for r in
-    update public.task_assignments t set state = 'plan_paused'
-     where t.agent_id = p_agent_id and t.state = 'open'
-    returning t.*
-  loop
-    perform private.hub_log(r.workspace_id, r.channel_id, r.message_id, null, null,
-      'failed', 'hub', null, 'plan_paused', jsonb_build_object('agent_id', p_agent_id, 'plan', p_reason));
-  end loop;
-end;
-$$;
-
 -- From supabase/db-functions/public.hub_bot_read.sql
 do $guard$
 begin
@@ -317,7 +282,7 @@ begin
       from private.plans p cross join lateral (select private.intro_ends(p, p_user_id) as ends) e),
     'bot_messages', jsonb_build_object('used', private.bot_messages_used(p_user_id), 'limit', plan.bot_messages_per_month,
       'resets_at', (private.usage_month(now()) + interval '1 month') at time zone 'UTC'),
-    -- On the list and not done, in all the workspaces they own (20261226230000). No limit: null.
+    -- On the list and not done, in all the workspaces they own (20261227020000). No limit: null.
     'tasks', jsonb_build_object('used', private.tasks_used(p_user_id), 'limit', plan.tasks_at_once),
     'connection_units', jsonb_build_object('limit', private.unit_limit(p_user_id),
       'used', (select coalesce(sum(l.units), 0) from private.live_seats(p_user_id) l),
@@ -580,11 +545,10 @@ begin
 
   return jsonb_build_object('message_id', msg.id, 'channel_id', msg.channel_id,
                             'hop', msg.hop, 'duplicate', dup, 'attachments', msg.attachments)
-    -- A task_request that found the task list full (20261226230000).
+    -- A task_request that found the task list full (20261227020000).
     || case when msg.task_listed is false then '{"task_listed": false}' else '{}' end::jsonb;
 end;
 $function$;
-
 
 reset lock_timeout;
 
@@ -592,9 +556,8 @@ reset lock_timeout;
 -- (tasks stay as they are, and what was left out is only no longer marked):
 --   drop trigger messages_b_task_limit on public.messages;
 --   drop trigger tasks_b_limit on public.tasks;
---   put back private.plan_close_waiting (20261224150752), and public.hub_plan_status,
---     hub_send_message, hub_poll and hub_bot_read: their files in supabase/db-functions as
---     they were before this migration
+--   put back public.hub_plan_status, hub_send_message, hub_poll and hub_bot_read: their
+--     files in supabase/db-functions as they were before this migration
 --   drop function public.task_quota(uuid), private.messages_task_limit(), private.tasks_limit(),
 --     private.tasks_full(uuid, integer), private.tasks_used(uuid, integer), private.task_limit(uuid);
 --   alter table public.messages drop column task_listed;
