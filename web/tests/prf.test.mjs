@@ -170,7 +170,7 @@ check("nothing new is on the window, where any other script could take it", !nam
 const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (v != null && v !== false) n.setAttribute(k, v === true ? "" : v); n.append(...kids.flat().filter((k) => k != null && k !== false)); return n; };
 localStorage.clear(); sb = client(); await sb.auth.setSession(session()); await wait(20); seen.length = 0;
 $("settings-sheet").open = true; $("set-me").hidden = false;
-const part = openPasskeys({ sb, el, ago: () => "", friendly, toast: (x) => put("toast", x), ask: async () => true, openSheet() {}, closeSheet() {}, linkToken: () => "", email: () => "me@example.test", me: () => "u1", stillIn() {} });
+const part = openPasskeys({ sb, el, ago: () => "", friendly, toast: (x) => put("toast", x), ask: async () => true, openSheet() {}, closeSheet() {}, linkToken: () => "", email: () => "me@example.test", me: () => "u1", stillIn() {}, added() {} });
 await part.load();
 for (const domain of ["localhost", "app.example.test"]) {
   rpId = domain; const bytes = secret(32, 20 + domain.length), had = made.length; give(bytes); asked = []; sent = [];

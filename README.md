@@ -813,7 +813,7 @@ node names.test.mjs                                            # 32 checks: your
 node account.test.mjs                                          # 56 checks: the account in the settings: name, address, and what is only in the account menu
 node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
-node passkeys.test.mjs                                         # 96 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
+node passkeys.test.mjs                                         # 102 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node prf.test.mjs                                             # 97 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
 node e2e-passkey.test.mjs                                     # 112 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it

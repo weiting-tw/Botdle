@@ -8,9 +8,16 @@ declare
 begin
   -- A bot stopped by its plan did not run out of time.
   perform private.plan_sweep();
+  perform private.tasks_sweep();
   with t as (
     update public.task_assignments a set state = 'timeout'
-     where a.state = 'open' and a.due_at <= now()
+     where a.id in (select y.id from public.task_assignments y where y.state = 'open' and y.due_at <= now()
+                     order by y.id for no key update skip locked) -- in use: next time
+       -- No time passes for a task that is blocked, or in a channel that stands still.
+       and not exists (select 1 from public.tasks x join public.channels c on c.id = x.channel_id
+                        where x.assignment_id = a.id
+                          and (x.state = 'blocked'
+                               or (x.state = 'doing' and (c.paused_at is not null or c.archived_at is not null))))
     returning a.*
   ), l as (
     insert into public.message_state_log
