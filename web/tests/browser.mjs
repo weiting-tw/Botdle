@@ -305,7 +305,7 @@ await part("sign-in", { signedIn: false }, async (b) => {
   await shot(b, "signin");
   await $("#login-about").click();
   await page.waitForURL("**/about/");
-  check("sign-in: the about page opens with its example, the bot's face drawn", await until(() => $(".ab-demo .face.drawn").isVisible()));
+  check("sign-in: the about page opens with its example, the face of both bots drawn", await until(async () => await $(".ab-demo .face.drawn").count() === 2) && await $(".ab-demo .msg").last().isVisible());
   await page.goto("about:blank");
   await page.goto(`${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`);
   await $("#messages .msg").first().waitFor();
@@ -959,6 +959,23 @@ await part("looks", {}, async (b) => {
 // How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
+
+// Programs are refused as they are picked: only those, and nothing that was typed or picked with them is lost.
+for (const [what, options, no] of [["wide", {}, (n) => `不能傳執行檔（${n}）`], ["phone", PHONE, (n) => `不能傳執行檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
+  const { page, $ } = b, name = `programs, ${what}`, program = (n) => ({ name: n, mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
+  const long = `${"a_very_long_name_".repeat(8)}.pdf.EXE`;
+  await enter(b); await $("#body").fill("打到一半");
+  for (const bad of ["setup.exe", long]) {
+    await $("#attach-input").setInputFiles([...pick("photo.png"), program(bad), ...pick("notes.txt")]);
+    check(`${name}: the toast says which one`, await until(async () => (await $("#toast").innerText()) === no(bad)), await $("#toast").innerText());
+    const at = await $("#toast").evaluate((n) => { const r = n.getBoundingClientRect(); return { left: r.left, right: innerWidth - r.right, cut: n.scrollWidth - n.clientWidth, page: document.documentElement.scrollWidth - innerWidth }; });
+    check(`${name}: all of it is in sight`, at.left >= 0 && at.right >= 0 && at.cut <= 0 && at.page <= 0, at);
+    if (bad !== long) await shot(b, name.replace(/\W+/g, "-"));
+    const tiles = await $("#attach-list .tile").evaluateAll((all) => all.map((n) => n.title).join());
+    check(`${name}: the others are attached, and the text is still there`, tiles === "photo.png,notes.txt" && await $("#body").inputValue() === "打到一半", tiles);
+    while (await $("#attach-list .x").count()) await $("#attach-list .x").first().click();
+  }
+});
 
 // Notifications. The browser's push service is not asked (it is on the internet), so what it would give is made up
 // here; what arrives is handed to sw.js by the browser itself, as if it came from there.
@@ -3221,7 +3238,7 @@ say("of bots with one name, also in other capitals or with a hyphen, each has it
       line.style.cssText = "position: absolute; width: max-content; max-width: none; overflow: visible; white-space: nowrap";
       const span = (cls, ...in_) => { const x = document.createElement("span"); x.className = cls; x.append(...in_); return x; };
       line.append(...pieces.map(([x, pill], i) => span(pill ? "pill" : "", !pill && pieces[i + 1]?.[1] === false ? `${x} ·` : x)), ...(left ? [span(`more${marked ? " wrong" : ""}`, ...(marked ? [span("i i-alert")] : []), `+${left}`)] : [])); n.after(line);
-      const wide = line.getBoundingClientRect().width; line.remove(); return wide > room - 2;
+      const wide = line.getBoundingClientRect().width; line.remove(); return wide > room - 6;
     }, [want.slice(0, there + 1).map((x) => [x, x === plan || x === only]), more - 1, want.slice(there + 1).some((x) => wrong.includes(x))]);
     say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, from the first on, whole, and how many more`, !cut && !wide && (want.length ? there >= 1 && full && at.slice(0, there).every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && (more ? sub.endsWith(` +${more}`) : !sub.includes("+")) && want.every((x) => title.includes(x)), rows[id]);
     // Something wrong among those that are only counted: a mark says so, not only a colour.
@@ -3623,6 +3640,66 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     for (let i = site.missing.length; i--;) if (site.missing[i].includes("/v80/pdf-view.html")) site.missing.splice(i, 1);
   });
 }
+// ---- the side bar of a phone fills the screen, whatever happened before ----
+// Only its lists scroll. Something in them that hangs out of them, even unseen, would let the whole bar be pushed up.
+await part("side bar, whole", { ...PHONE, viewport: { width: 360, height: 740 }, colorScheme: "dark" }, async (b) => {
+  const { page, $, p } = b, say = (what, ok, detail) => check(`side bar, whole: ${what}`, ok, detail);
+  const [bot] = p.tables.agents, [conn] = p.tables.connectors;
+  p.tables.agents = Array.from({ length: 14 }, (_, i) => ({ ...bot, id: `w-${i}`, handle: `worker-${i}`, display_name: `Worker ${i}`, created_at: iso(9000 - i) }));
+  p.tables.connectors = p.tables.agents.map((a) => ({ ...conn, id: `k-${a.id}`, agent_id: a.id }));
+  p.tables.channels = Array.from({ length: 12 }, (_, i) => ({ ...p.tables.channels[0], id: i ? `c-${i}` : CH, name: i ? `room-${i}` : "general" }));
+  await enter(b);
+  const open = async () => { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); };
+  const place = () => page.evaluate(() => {
+    const get = (id) => document.getElementById(id), rect = (id) => get(id).getBoundingClientRect(), bar = get("sidebar");
+    return { head: rect("side-head").top, foot: rect("side-foot").bottom, high: innerHeight, pushed: [bar.scrollTop, get("side-scroll").scrollTop, get("app").scrollTop, document.body.scrollTop, scrollY], more: bar.scrollHeight - bar.clientHeight };
+  });
+  const whole = async (when) => {
+    let at; const ok = await until(async () => { at = await place(); return Math.abs(at.head) < 1 && Math.abs(at.foot - at.high) < 1 && at.pushed.every((x) => !x) && at.more <= 0; }, 2000);
+    say(`${when}: from the top to the bottom`, ok, at);
+  };
+  // As a finger does it: on a title, the account, and a list that is at its end already.
+  const push = async () => {
+    if (engine === "chromium") {
+      const cdp = await page.context().newCDPSession(page), touch = (type, ...touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+      await page.evaluate(() => { for (const n of document.querySelectorAll(".side-rows")) n.scrollTop = 9999; });
+      for (const id of ["bots-fold", "bots-rows", "me"]) {
+        let y = await page.evaluate((id) => { const r = document.getElementById(id).getBoundingClientRect(); return Math.max(20, Math.min(innerHeight - 10, r.top + r.height / 2)); }, id);
+        await touch("touchStart", { x: 110, y });
+        for (let i = 0; i < 10; i++) { y -= 25; await touch("touchMove", { x: 110, y }); await page.waitForTimeout(16); }
+        await touch("touchEnd");
+      }
+      await cdp.detach(); await page.waitForTimeout(300); // it goes on for a moment
+      const { pushed, more } = await place(); say(`a finger pushes up, ${page.viewportSize().height} high: the bar stays`, !pushed[0], { pushed, more });
+    }
+    await page.evaluate(() => { document.getElementById("sidebar").scrollBy(0, 900); document.querySelector("#bots li:last-child button").scrollIntoView({ block: "center" }); document.querySelector("#bots li:last-child button").focus(); });
+  };
+  await open(); await whole("opened"); await push(); await whole("pushed up"); await shot(b, "side-whole-pushed");
+  await page.keyboard.press("Escape");
+  // The keyboard is there as the bar opens (interactive-widget=resizes-content: the page gets smaller), and then goes.
+  await $("#body").tap(); await page.setViewportSize({ width: 360, height: 440 }); await open(); await whole("opened over the keyboard"); await push(); await whole("pushed up over the keyboard");
+  await page.setViewportSize({ width: 360, height: 740 }); await whole("the keyboard went"); await shot(b, "side-whole-keyboard");
+  // Turned and turned back, while it is open.
+  await push(); await page.setViewportSize({ width: 740, height: 360 }); await push(); await page.setViewportSize({ width: 360, height: 740 }); await page.waitForTimeout(100);
+  if (!(await $("#sidebar").isVisible())) await open();
+  await whole("turned and turned back");
+  // To another app and back: the page is hidden, and read anew.
+  await push(); await page.evaluate(() => { for (const s of ["hidden", "visible"]) { Object.defineProperty(document, "visibilityState", { configurable: true, value: s }); document.dispatchEvent(new Event("visibilitychange")); } }); await page.waitForLoadState("networkidle");
+  await whole("back from another app");
+  // Another channel is opened with a finger, and the bar again.
+  await $("#channels-rows").evaluate((n) => { n.scrollTop = 0; }); await $("#channels li").nth(1).locator("button").first().tap(); await until(() => $("#sidebar").evaluate((n) => getComputedStyle(n).visibility === "hidden")); await open(); await whole("opened again after a change of channel");
+  // One list put away: the other has all the room, and still ends with a whole row. So it does with larger letters.
+  const part = () => page.evaluate(() => { const out = {}; for (const id of ["channels", "bots"]) { const box = document.getElementById(`${id}-rows`); box.scrollTop = 0; const r = box.getBoundingClientRect(), end = Math.min(r.bottom, document.getElementById("side-foot").getBoundingClientRect().top);
+    out[id] = [...box.querySelectorAll("li")].map((li) => li.getBoundingClientRect()).filter((x) => x.top < end - 1 && x.bottom > end + 1).map((x) => [Math.round(end - x.top), x.height]); } return out; });
+  const cut = async (when) => { let at; say(`${when}: no row in part`, await until(async () => { at = await part(); return !at.channels.length && !at.bots.length; }, 2000), at); };
+  for (const id of ["bots", "channels"]) for (const now of ["put away", "there again"]) { await $(`#${id}-fold`).click(); await cut(`the ${id} ${now}`); await whole(`the ${id} ${now}`); }
+  await page.evaluate(() => { document.body.style.fontSize = "30px"; }); await cut("letters of 30px"); await page.evaluate(() => { document.body.style.fontSize = ""; });
+  // On a computer it has no place of its own, and the whole page would go up.
+  await page.setViewportSize({ width: 1280, height: 720 }); await until(() => $("body").evaluate((n) => !n.classList.contains("side-drawer")));
+  await page.evaluate(() => { document.scrollingElement.scrollTop = 9999; document.body.scrollTop = 9999; });
+  await whole("on a computer");
+});
+
 // ---- a laptop with a mouse and a screen that is touched ----
 // Playwright has only the one or the other, so this is a browser told what there is: 4 is a mouse, 2 a finger.
 if (engine === "chromium" && (!ONLY || "side bar, rows of channels".includes(ONLY))) {
