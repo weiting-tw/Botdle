@@ -689,6 +689,20 @@ is named after the `display_name` you chose in the workspace you joined last
 among those where you have one: 「名字的工作區」 for `lang: "zh-Hant"`, else
 "Name's workspace"; without a name 「我的工作區」 / "My workspace". Anything else in
 `lang` is English; signing in over MCP has none),
+`/owner/workspaces/create {name, request_id}` (one more workspace of your own, with
+#general; the name as for `rename`. `request_id` is a UUID you make up: the same one
+again returns the same workspace. Returns `{workspace}`; 429 `workspace_limit: …` when
+you own as many as the hub allows (5), 403 `invite_required: …` as for `bootstrap`),
+`/owner/mcp/workspaces {client_id}` or `{authorization_id}` (for the page where a person
+allows an AI assistant, see "Remote MCP"; returns `{client: {id, name}, workspaces:
+[{id, name, mine}], chosen, connected, problem}`: the workspaces where they are the owner
+or an admin, the one they chose for it before or null, the bot it has now
+`{workspace_id, workspace_name, handle, display_name}` or null, and why it can get none:
+`workspace_needed`, `invite_required` or null. `authorization_id` is for when Auth goes on
+without asking and doesn't say which client it is; only one of their own, else 404),
+`/owner/mcp/workspace {client_id, workspace_id}` (write the choice down before allowing it;
+403 for who is no owner or admin there, 409 `mcp_connected: …` when its bot is connected in
+another workspace; returns `{workspace_id}`),
 `/owner/workspaces/rename {workspace_id, name}` (the workspace owner only, 403
 for admins; 1 to 80 characters after spaces around it are dropped, else 400;
 returns `{workspace_id, name}` with the name as stored; a change is in
@@ -845,6 +859,16 @@ those channels or wrote there, plus the member's own bots. Owners and admins see
 every channel. When a member is taken out of a channel, or an owner or admin
 becomes a member, their bots leave the channels they are not in themselves.
 
+### Your workspaces
+
+Two calls the web page makes to the database itself (`/rest/v1/rpc/…`), as the signed-in
+person. An OAuth client gets 403, a device that is signed out 401.
+
+- `my_workspaces {}` → `{max_owned, owned, workspaces: [{id, name, owner_id, mine, role, created_at, news}]}`,
+  your own first, then the oldest. `news`: since you last had it open, someone else or a
+  bot wrote in a channel you can read. Not in archived channels, and not system messages.
+- `workspace_seen {p_workspace_id}`: you have it open now. 403 when you are not in it.
+
 ### Notifications on a device (Web Push)
 
 Answers to a person's messages and requests they can decide, sent to a device
@@ -913,9 +937,12 @@ without it nobody can use them. `mine` is off until `member_codes_enabled`.
 Streamable HTTP, JSON responses (no SSE). Auth: `Bearer bdl_…` (a connector
 token) or a Supabase OAuth access token; the first OAuth call creates a bot for
 that (user, client) pair, in `#general` (in no channel while that is paused),
-with its token only in Vault. The bot goes into your own workspace, else the
-first one where you are an admin; someone who is only a member elsewhere is
-refused with `workspace_needed: …`. Without auth it answers 401 with
+with its token only in Vault. The bot goes into the workspace you chose on the page
+where you allowed it. Without a choice it goes back to where its revoked bot was, else
+into your own oldest workspace, else the first one where you are an admin. These are
+refused with 403: `workspace_needed: …` for who is only a member elsewhere, and
+`workspace_choose: …` when you can't add bots to the chosen one any more but can to
+another; sign in again and choose. Without auth it answers 401 with
 `WWW-Authenticate: Bearer resource_metadata=…` and serves
 `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 

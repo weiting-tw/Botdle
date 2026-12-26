@@ -9,6 +9,11 @@ import { fileURLToPath } from "url";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const results = [];
 const check = (n, ok, info = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info}`}`); };
+// Every open() is a page of its own, but they all share these globals: a timer of the one before must not reach into the
+// next (its countdown would lock that one's button again).
+const timer = globalThis.setTimeout;
+let pages = 0;
+globalThis.setTimeout = (f, ms, ...more) => { const page = pages; return timer(() => { if (page === pages) f(...more); }, ms); };
 const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 // --- the manifest, with its addresses read the way a browser reads them
@@ -59,7 +64,7 @@ async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = 
   w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
   for (const [k, v] of Object.entries({ "botdle.lang": "zh-Hant", ...kept })) w.localStorage.setItem(k, v);
   for (const k of ["document", "location", "history", "sessionStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-  globalThis.window = w; reloads = 0; asks = 0;
+  pages++; globalThis.window = w; reloads = 0; asks = 0;
   if (moved) w.sessionStorage.setItem("botdle.moved", moved);
   if (blocked) globalThis.sessionStorage = new Proxy({}, { get() { throw new Error("storage is blocked"); } });
   const l = w.location; // its reload() can't be replaced, so the page gets one in front of it

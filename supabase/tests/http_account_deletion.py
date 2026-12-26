@@ -202,6 +202,28 @@ def main():
     code, out = run(email, "--delete", "--shared-workspace", shared)
     check("unless that is said", code == 0 and not there(dan_id) and there(eve_id), out)
 
+    # Three workspaces of one's own.
+    email, joy, joy_id = person("joy")
+    gone.append(email)
+    three = [workspace(joy)[0]]
+    for name in ("Tea house", "Book club"):
+        st, r = call("POST", API + "/owner/workspaces/create", {"name": name, "request_id": str(uuid.uuid4())}, joy)
+        assert st == 200, (st, r)
+        three.append(r["workspace"]["id"])
+    for w in three:
+        g = sql(f"select id from public.channels where workspace_id = '{w}' and name = 'general'")
+        send_file(bot(joy, w, g, "mine"), g, "a.png")
+    named = [a for w in three for a in ("--workspace", w)]
+    code, out = run(email)
+    lines = [line for line in out.splitlines() if line.startswith("owns ")]
+    check("each of three workspaces is shown by its name", code == 0 and len(lines) == 3 and all(w in line and f"  {n}: 0 other people" in line and "1 files" in line
+          for w, n, line in zip(three, ("My workspace", "Tea house", "Book club"), lines)), out)
+    code, out = run(email, "--delete", *named[:4])
+    check("one that is not named stops it, by its name", code == 1 and "workspace_owned" in out and f"{three[2]} (Book club)" in out and all(files(w) == 1 for w in three), out)
+    code, out = run(email, "--delete", *named)
+    check("named, all three go, with their files", code == 0 and "deleted 3 workspaces" in out and "deleted 3 files" in out and "Done." in out and not there(joy_id)
+          and not any(files(w) for w in three) and sql(f"select count(*) from public.workspaces where owner_id = '{joy_id}'") == "0", out)
+
     # Cancelled while the deletion still runs somewhere else.
     ida_email, ida, ida_id = person("ida")
     own, own_gen = workspace(ida)
@@ -325,7 +347,7 @@ def main():
             where c.relkind in ('r', 'm') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema') s where found > 0 order by t""").split()
     check("the search finds an address", {"auth.users", "auth.audit_log_entries"} <= set(tables_with(eve_email)), tables_with(eve_email))
     left = {a: tables_with(a) for a in gone}
-    check("no table has the addresses of the deleted", len(gone) == 6 and not any(left.values()), left)
+    check("no table has the addresses of the deleted", len(gone) == 7 and not any(left.values()), left)
 
     failed = [n for n, ok in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} passed")

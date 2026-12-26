@@ -156,7 +156,7 @@ const icon = (name) => el("span", { class: `i i-${name}`, "aria-hidden": "true" 
 function openSheet(id) {
   const d = $(id);
   if (d.open) return;
-  closeAccountMenu(true); // before the dialog notes where the focus goes back to
+  closeAccountMenu(true); closeWsMenu(true); // before the dialog notes where the focus goes back to
   if (d.showModal) d.showModal(); else d.open = true;
 }
 function closeSheet(id) {
@@ -166,10 +166,10 @@ function closeSheet(id) {
 }
 // Asks before something that can't be undone, or that stops a bot. False
 // when closed any other way than with the button that says what happens.
-// text: one paragraph, or a list of them.
-function ask(title, text, yes, danger = true) {
+// text: one paragraph, or a list of them. no: what the other button says, if not "Cancel".
+function ask(title, text, yes, danger = true, no = t("cancel")) {
   $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => el("p", {}, x)));
-  $("ask-yes").textContent = yes; $("ask-yes").classList.toggle("danger", danger);
+  $("ask-no").textContent = no; $("ask-yes").textContent = yes; $("ask-yes").classList.toggle("danger", danger);
   ask.answer?.(false); // one question at a time
   openSheet("ask");
   return new Promise((done) => {
@@ -196,6 +196,7 @@ const ERRORS = [
   [/^e2e_/, "e2e.why.other"],
   [/^default_channel/, "err.channel.default"],
   [/^last_channel/, "err.channel.last"],
+  [/^workspace_limit/, "err.wslimit"],
   [/^name_mismatch/, "err.channel.name"],
   [/^channel_archived/, "err.channel.archived"],
   [/^channel_paused/, "err.channel.paused"],
@@ -912,7 +913,7 @@ async function deleteChannel(e) {
 const channelMenu = { id: null, drawn: "" };
 const moreButton = (id) => [...$("channels").children].find((li) => li.dataset.id === id)?.querySelector(".channel-more");
 function openChannelMenu(id) {
-  closeChannelMenu();
+  closeChannelMenu(); closeWsMenu();
   channelMenu.id = id;
   drawChannelMenu();
   $("channel-menu").firstChild.focus({ preventScroll: true });
@@ -959,19 +960,145 @@ function closeChannelMenu(back = false) {
   button?.setAttribute("aria-expanded", "false");
   if (back) button?.focus({ preventScroll: true });
 }
-function channelMenuKey(e) {
-  const all = [...$("channel-menu").children], at = all.indexOf(document.activeElement);
+const channelMenuKey = (e) => menuKey(e, closeChannelMenu);
+function menuKey(e, close) {
+  const all = [...e.currentTarget.querySelectorAll('[role^="menuitem"]')], at = all.indexOf(document.activeElement);
   const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
   if (to !== undefined) { e.preventDefault(); all.at(to % all.length).focus(); }
-  else if (e.key === "Escape") { e.preventDefault(); closeChannelMenu(true); }
-  else if (e.key === "Tab") closeChannelMenu(true); // and on from its button
+  else if (e.key === "Escape") { e.preventDefault(); close(true); }
+  else if (e.key === "Tab") close(true); // and on from its button
+}
+// ---- the menu of the workspaces ----
+// Under the name at the top of the left side. It opens with what is known by then, and is drawn again when the hub has said it.
+// known: the last answer. news, max_owned and owned are missing when only the table could be read.
+const wsMenu = { open: false, known: null, failed: false, drawn: "", run: 0 };
+const wsFull = () => wsMenu.known?.owned >= wsMenu.known?.max_owned;
+function openWsMenu() {
+  closeChannelMenu(); closeAccountMenu();
+  wsMenu.open = true;
+  drawWsMenu(); $("ws-menu").scrollTop = 0;
+  $("ws-menu").querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+  readWorkspaces();
+}
+async function readWorkspaces() {
+  const run = ++wsMenu.run, me = S.session.user.id, gone = () => run !== wsMenu.run || S.session?.user.id !== me;
+  let known = null;
+  try { known = must(await sb.rpc("my_workspaces")); } catch { /* a database that doesn't know it yet: from the table */ }
+  if (gone()) return;
+  if (!Array.isArray(known?.workspaces)) {
+    try { known = { workspaces: must(await sb.from("workspaces").select("id,name,owner_id").order("created_at")).map((w) => ({ ...w, mine: w.owner_id === me })) }; } catch { known = null; }
+    if (gone()) return;
+  }
+  wsMenu.failed = !known; wsMenu.known = known ?? wsMenu.known;
+  if (wsMenu.open) drawWsMenu();
+}
+function drawWsMenu() {
+  const { id, name, owner_id } = S.workspace, box = $("ws-menu"), owner = isOwner(), known = wsMenu.known?.workspaces ?? [], full = wsFull();
+  const all = known.some((w) => w.id === id) ? known : [{ id, mine: owner_id === S.session.user.id }, ...known];
+  const says = JSON.stringify([lang, id, name, owner, all, full, wsMenu.failed]);
+  if (says !== wsMenu.drawn || box.hidden) {
+    wsMenu.drawn = says;
+    const at = box.contains(document.activeElement) && document.activeElement.dataset.key;
+    const item = (key, mark, run, ...kids) => el("button", { type: "button", role: "menuitem", tabindex: "-1", "data-key": key, onclick: run && (() => { closeWsMenu(true); run(); }) }, icon(mark), el("span", {}, kids));
+    const row = (w) => {
+      const here = w.id === id, n = item(w.id, "check", here ? () => {} : () => goToWorkspace(w.id), el("b", {}, here ? name : w.name),
+        el("small", {}, t(w.mine ? "ws.mine" : "ws.others"), !here && w.news && el("span", { class: "news" }, t("ws.news"))));
+      n.setAttribute("role", "menuitemradio"); n.setAttribute("aria-checked", String(here));
+      return n;
+    };
+    const add = item("add", "plus", full ? null : openNewWs, el("b", {}, t("ws.new")), full && el("small", {}, t("ws.full", { n: wsMenu.known.max_owned })));
+    if (full) add.setAttribute("aria-disabled", "true");
+    box.replaceChildren(el("div", { role: "group", "aria-label": t("ws.yours") }, all.map(row)),
+      ...(wsMenu.failed && !known.length ? [el("p", { class: "help", role: "status" }, t("ws.unread"))] : []),
+      item("settings", "gear", renameHere, el("b", {}, t(owner ? "ws.rename" : "ws.settings"))), add);
+    box.hidden = false;
+    if (at) (box.querySelector(`[data-key="${at}"]`) ?? box.querySelector("button")).focus({ preventScroll: true });
+  }
+  placeWsMenu();
+}
+function placeWsMenu() { if (wsMenu.open) placeMenu($("ws-menu"), $("ws-name")); }
+function closeWsMenu(back = false) {
+  if (!wsMenu.open) return;
+  const box = $("ws-menu"), had = document.activeElement;
+  back &&= had === document.body || box.contains(had);
+  wsMenu.open = false; box.hidden = true;
+  $("ws-name").setAttribute("aria-expanded", "false");
+  if (back) $("ws-name").focus({ preventScroll: true });
+}
+// Tells the hub that this workspace was looked at up to now, so that what came before is no news elsewhere. gap: not again within so many ms.
+async function sawWorkspace(gap = 0) {
+  if (!S.session || !S.workspace || (gap && Date.now() - (sawWorkspace.at ?? 0) < gap)) return;
+  sawWorkspace.at = Date.now();
+  try { await sb.rpc("workspace_seen", { p_workspace_id: S.workspace.id }); } catch { /* said again later */ }
+}
+// The same as the page is left. supabase-js first waits for the session, and by then there is no page: this one goes out at once.
+// A page that goes away can still cut it off, so goToWorkspace waits for it.
+async function leftWorkspace() {
+  if (!S.session || !S.workspace) return;
+  sawWorkspace.at = Date.now();
+  await fetch(`${SUPABASE_URL}/rest/v1/rpc/workspace_seen`, { method: "POST", keepalive: true, body: JSON.stringify({ p_workspace_id: S.workspace.id }),
+    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${S.session.access_token}`, "Content-Type": "application/json" } }).catch(() => {});
+}
+// ---- another workspace of one's own ----
+// asked: the request for each name that was sent, the same for every try, so that an answer that got lost doesn't make two.
+// unclear: no answer said whether it was made. Then the form opens again as it was.
+const freshWs = () => ({ asked: new Map(), busy: false, unclear: false });
+let newWs = freshWs();
+function openNewWs() {
+  if (!newWs.busy && !newWs.unclear) {
+    newWs = freshWs();
+    $("ws-new").reset(); $("ws-new-msg").textContent = "";
+  }
+  showNewWs();
+}
+function showNewWs() {
+  $("ws-new-plan").hidden = !planNow();
+  openSheet("ws-new-sheet"); $("ws-new-name").focus();
+}
+async function createWs(e) {
+  e.preventDefault();
+  const now = newWs, msg = $("ws-new-msg"), btn = $("ws-new-go"), name = $("ws-new-name").value.trim();
+  if (now.busy) return;
+  if (!name) { msg.textContent = t("ws.name.blank"); $("ws-new-name").focus(); return; }
+  if (!now.asked.has(name)) now.asked.set(name, crypto.randomUUID()); // the hub would answer another name with the one it made before
+  const make = async () => {
+    try {
+      const { workspace } = await hub("/owner/workspaces/create", { name, request_id: now.asked.get(name) });
+      now.unclear = false;
+      return workspace;
+    } catch (err) { now.unclear ||= !(err.status < 500); throw err; }
+  };
+  const free = () => { now.busy = btn.disabled = false; say(btn, () => t("ws.new.go")); };
+  now.busy = btn.disabled = true; msg.textContent = ""; say(btn, () => t("ws.new.busy"));
+  try {
+    const made = await make();
+    if (now !== newWs) return; // signed out meanwhile
+    free(); closeSheet("ws-new-sheet"); closeSheet("settings-sheet");
+    const done = t("ws.new.done", { name: made.name });
+    const stay = () => { toast(done, 6000); readWorkspaces(); };
+    goToWorkspace(made.id, done).then((went) => { if (went === false) stay(); });
+  } catch (err) {
+    if (now !== newWs) return;
+    free();
+    if (/^invite_required/.test(err.message)) {
+      closeSheet("ws-new-sheet"); closeSheet("settings-sheet"); $("app").hidden = true;
+      askInvite(async () => {
+        const made = await make(), done = t("ws.new.done", { name: made.name });
+        if (await leavesLocked()) openAgain(made.id, done); else { backToApp(); toast(done, 6000); readWorkspaces(); }
+      }, () => { backToApp(); showNewWs(); });
+      return;
+    }
+    const max = /^workspace_limit/.test(err.message) && wsMenu.known?.max_owned, why = max ? t("ws.full", { n: max }) : t(now.unclear ? "ws.new.unclear" : "ws.own.failed", { why: friendly(err) });
+    msg.textContent = why;
+    if (!$("ws-new-sheet").open) toast(why, 6000);
+  }
 }
 // ---- the account's menu ----
 // Above one's own row at the foot of the left side. Opened, the menu itself has the focus: on a phone
 // a focused select may open its list by itself.
 const accountOpen = () => !$("account-menu").hidden;
 function openAccountMenu() {
-  closeChannelMenu();
+  closeChannelMenu(); closeWsMenu();
   $("account-menu").hidden = false; $("account-menu").scrollTop = 0; // a browser remembers how far it was scrolled
   placeAccountMenu();
   $("account-menu").focus({ preventScroll: true });
@@ -2469,18 +2596,18 @@ const shifted = (people, by) => people.map((p) => ({ ...p, at: p.at + by }));
 // As it goes to the hub.
 const withIds = (text, people = []) => [...people].sort((a, b) => b.at - a.at).reduce((all, p) => `${all.slice(0, p.at)}<@${p.id}>${all.slice(p.at + p.len)}`, text);
 // Whoever can't read its channel any more, which need not be the open one, is a name in the text and no more. That wakes
-// no bot of the same name either.
+// no bot of the same name either; whose workspace isn't open any more, has bots this page doesn't know.
 async function onlyReaders(out) {
   const ids = [...new Set((out.people ?? []).map((p) => p.id))];
   if (!ids.length) return;
   const [people, inside] = await within(10000, Promise.all([
-    sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).in("user_id", ids).then(must),
+    sb.from("workspace_members").select("user_id,role").eq("workspace_id", out.workspace_id).in("user_id", ids).then(must),
     sb.from("channel_members").select("user_id").eq("channel_id", out.channel_id).eq("kind", "human").in("user_id", ids).then(must)]));
   const reads = new Set(people.filter((p) => ["owner", "admin"].includes(p.role) || inside.some((m) => m.user_id === p.user_id)).map((p) => p.user_id));
   for (const p of out.people) {
     if (reads.has(p.id)) continue;
     const says = out.body.slice(p.at, p.at + p.len);
-    if (["all", ...S.agents.map((a) => a.handle)].some((h) => names(says, h))) out.body = `${out.body.slice(0, p.at)}\uFF20${out.body.slice(p.at + 1)}`;
+    if (out.workspace_id !== S.workspace.id || ["all", ...S.agents.map((a) => a.handle)].some((h) => names(says, h))) out.body = `${out.body.slice(0, p.at)}\uFF20${out.body.slice(p.at + 1)}`;
   }
   out.people = out.people.filter((p) => reads.has(p.id));
 }
@@ -2749,7 +2876,7 @@ function closeEmoji() {
 }
 // The message this one answers. A bot always answers something: only say what
 // when it is not the message right above.
-const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id) ?? m.out?.replyTo?.m;
+const answered = (m) => S.messages.find((x) => x.id === m.reply_to_id) ?? S.quoted.get(m.reply_to_id) ?? (m.out?.again ? undefined : m.out?.replyTo?.m);
 function quoteView(m, above) {
   if (!m.reply_to_id || m.type === "task_result" || (m.sender_kind === "agent" && above?.id === m.reply_to_id)) return null;
   const q = answered(m), key = quoteKey(m), open = S.quotesOpen.has(key);
@@ -4705,6 +4832,7 @@ const isPlain = (id) => news.coming.has(id) || S.messages.find((m) => m.id === i
 const applySoon = () => { news.timer ??= setTimeout(applyNews, 50); };
 function messageChanged(change) {
   const { eventType, new: m } = change;
+  if (eventType === "INSERT" && !document.hidden) sawWorkspace(60000);
   if (!applies(change) || eventType !== "INSERT" || m.type !== "text" || m.sender_kind === "system" || m.meta?.event
     || (S.messages.some((x) => x.id === m.reply_to_id) && !isPlain(m.reply_to_id))) { refreshSoon(); return; }
   news.ids.add(m.id); news.coming.add(m.id); applySoon();
@@ -4799,6 +4927,7 @@ function tick() {
   if (document.hidden && S.session && S.downSince) { renewNow(); sb.realtime.connect(); } // as the person, not with the key of the page
   if (!S.session || !S.workspace || document.hidden) return;
   stillSignedIn(300000);
+  sawWorkspace(60000); // what comes in the other channels doesn't say so here
   if (Date.now() - S.planAt >= 300000) loadPlan(); else { renderPlan(); renderPlanSheet(); } // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
@@ -4834,6 +4963,8 @@ async function openChannel(id, at = null) {
   redraw();
   subscribe();
   ensureUrls();
+  if (!document.hidden) sawWorkspace(60000);
+  if (!wsMenu.known) readWorkspaces(); // so that the menu has them all when it opens
 }
 const TURN = 200; // ms, for a change of channel. What moves is there from the start and can be read
 function comeIn() {
@@ -5109,7 +5240,7 @@ function searchShortcut(e) {
 // ---------------------------------------------------------------------------
 const tooMany = () => t("file.over", { n: S.files.length, over: S.files.length - 10 });
 // The box belongs to the channel that is open: what is in it must not go out in the
-// next one. Kept in memory only, so that signing out leaves nothing behind.
+// next one. In memory while the page is open; leaveTexts() keeps the words when it goes.
 const joined = (...texts) => texts.filter((x) => x.trim()).join("\n");
 // The same for a draft before another text, with the people both call.
 const joinedWith = ({ body, people = [] }, text, more) => [joined(body, text), [...(body.trim() ? people : []), ...(text.trim() ? shifted(more, body.trim() ? body.length + 1 : 0) : [])]];
@@ -5143,7 +5274,7 @@ function send(e) {
   if (locked && files.length) { toast(t("err.e2e.notyet")); return; }
   guide.sent = cutPlaces(body, people);
   const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, people, files, replyTo, locked, at: new Date().toISOString(),
-    uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
+    workspace_id: S.workspace.id, uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
   S.outbox.push(out);
   fillBox(""); S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   if (S.at) { S.at = null; refreshSoon(); } // the new message is among the latest
@@ -5156,7 +5287,9 @@ function send(e) {
 // It is shown at once, as the last message. state: "sending", "sent" (until a read brings
 // the real one) or "failed". The key is made once and goes along every time it is sent, so
 // the database takes it only once, and a read tells by it that the real one is there.
-// tried: it may have arrived although no answer came.
+// tried: it may have arrived although no answer came. workspace_id: where it was written, whichever is open by now.
+// again: from the page before this one (leaveTexts), so its files are only what the hub has of them.
+// "sending" with a why: takeBack() is only asking whether it arrived.
 const outId = (out) => `out-${out.key}`;
 const outMessage = (out) => ({ id: outId(out), sender_kind: "human", sender_user_id: out.me, type: "text", body: out.body, mentioned_people: signPlaces(out), created_at: out.at, hop: 0, reply_to_id: out.replyTo?.m.id ?? null, out });
 // As the hub will note them.
@@ -5165,7 +5298,8 @@ const signPlaces = ({ body, people = [] }) => [...people].sort((a, b) => a.at - 
 const outNow = (out) => out.state !== "sending" ? null : out.doing ? t("send.uploading", out.doing) : t("out.sending");
 const outFiles = (out) => out.files.length ? el("div", { class: "attachments" }, out.files.map((f) => kindOf(storedType(f), f.name) === "image"
   ? el("span", { class: "photo" }, el("img", { src: thumbUrl(f), alt: f.name }))
-  : el("span", { class: "file-chip", title: f.name }, f.name))) : null;
+  : el("span", { class: "file-chip", title: f.name }, f.name)))
+  : out.again && out.uploaded.length ? el("div", { class: "attachments" }, out.uploaded.map(({ name }) => el("span", { class: "file-chip", title: name }, name))) : null;
 const outFailed = (out) => el("div", { class: "out-failed" }, el("p", {}, t("send.failed", { why: friendly(out.why) })),
   !isArchived(out.channel_id) && el("div", { class: "row" }, el("button", { type: "button", onclick: () => { deliver(out); renderMessages(); if (!touch) $("body").focus(); } }, t("out.again")),
     el("button", { type: "button", class: "link-btn", onclick: () => takeBack(out) }, t("out.back"))));
@@ -5174,10 +5308,16 @@ const within = (ms, request) => Promise.race([request, new Promise((_, no) => { 
 const waits = (out) => S.session?.user.id === out.me && S.outbox.includes(out); // not signed out meanwhile, nor shown by a read
 // A file gets a minute, and longer the bigger it is: 100 KB a second is a slow phone.
 const uploadTime = (f) => 60000 + f.size / 100;
+// Safari ends what is on its way as soon as the page is to be loaded again, and says "pagehide" only later. That is no failure:
+// the next page sends it on. Listened for only while something is being sent.
+let goneAt = 0;
+const goingAway = () => { goneAt = Date.now(); };
 const queues = new Map(); // by channel: one after the other, so they arrive in the order they were sent
 function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
-  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
+  window.addEventListener("beforeunload", goingAway);
+  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error)
+    .then(() => { if (!S.outbox.some((o) => o.state === "sending")) window.removeEventListener("beforeunload", goingAway); }));
 }
 // A slot without a token is for the hub, which encrypts the file.
 async function uploadToHub(slot, f) {
@@ -5190,7 +5330,7 @@ async function carry(out) {
   try {
     // Same flow as a bot: ask the hub for an upload slot, upload, then name
     // the files in the message (the database checks them again).
-    const n = out.files.length;
+    const n = Math.max(out.files.length, out.uploaded.length);
     while (out.uploaded.length < n) {
       const f = out.files[out.uploaded.length];
       out.doing = { i: out.uploaded.length + 1, n }; renderMessages();
@@ -5211,16 +5351,18 @@ async function carry(out) {
       const text = locked ? await sealed(out) : { body: withIds(out.body, out.people), ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
       if (!waits(out)) return {};
       out.tried = true;
-      return within(30000, sb.from("messages").insert({ workspace_id: S.workspace.id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
+      return within(30000, sb.from("messages").insert({ workspace_id: out.workspace_id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
     };
     let { error } = await insert();
     if (/^e2e_stale_epoch/.test(error?.message)) ({ error } = await insert()); // the key changed on the way: sealed again, with the same id
     if (error && error.code !== "23505") throw error; // 23505: it had arrived the time before
   } catch (err) {
+    const stay = goneAt + 5000 - Date.now(); // still here after that: it didn't go
+    if (!err.code && stay > 0) await new Promise((go) => { setTimeout(go, stay); });
     const there = out.tried && waits(out) ? await arrived(out).catch(() => null) : false; // null: could not find out
     if (!waits(out)) return;
     if (!there) {
-      if (there === false && err.code) Object.assign(out, { tried: false, uploaded: [] }); // refused, maybe for its files
+      if (there === false && err.code) Object.assign(out, { tried: false, uploaded: out.again ? out.uploaded : [] }); // refused, maybe for its files
       Object.assign(out, { state: "failed", doing: null, why: err });
       guide.sent = ""; renderGuide(); renderMessages();
       const here = S.channelId === out.channel_id;
@@ -5263,8 +5405,9 @@ async function takeBack(out) {
     if (there !== false || S.channelId !== out.channel_id) return;
   }
   S.outbox = S.outbox.filter((o) => o !== out);
-  S.drafts.set(out.channel_id, out);
+  S.drafts.set(out.channel_id, out.again ? { ...out, replyTo: null } : out);
   bringBack(); renderMessages(); $("body").focus();
+  if (out.again && out.uploaded.length) toast(t("out.files.again"), 6000);
 }
 function openNewChannel() {
   $("new-channel").reset(); $("new-channel-msg").textContent = "";
@@ -5405,8 +5548,9 @@ function showAdd(view) {
   for (const v of Object.keys(ADD_TITLE)) $(`add-${v}`).hidden = v !== view;
   say($("add-title"), () => t(ADD_TITLE[view]));
   $("add-back").hidden = view === "pick" || !!S.connect; // a code that was made stays in view until it is connected
-  if (view === "code") { renderConnectPreview(); renderConnectStatus(); }
+  if (view === "code") { say($("add-place"), addPlace); renderConnectPreview(); renderConnectStatus(); }
 }
+const addPlace = () => parts("add.place", { name: S.workspace?.name ?? "" });
 // Closing while it waits keeps the code: "add a bot" comes back to it.
 function openAdd() { showAdd(S.connect ? "code" : "pick"); openSheet("add-sheet"); lookWakes(); }
 function renderConnectPreview() {
@@ -5938,11 +6082,16 @@ function connectFor(a) {
 // One workspace is open at a time, and going to another loads the page again: so
 // nothing of this one can stay behind. The text of drafts comes along; they are
 // kept by channel, so each is found where it was written.
-const HERE = "botdle.workspace."; // + the person's id: the one they were in last, on this device
+const HERE = "botdle.workspace."; // + the person's id: the one this tab is in, and on this device the one opened last, for a new tab
 const DRAFTS = "botdle.drafts", SAID = "botdle.said"; // for the page that opens next in this tab
-function rememberWorkspace(id) {
+const KEEPERS = [() => sessionStorage, () => localStorage]; // each may be blocked: then the other, or their own opens
+function rememberWorkspace(id, where = KEEPERS) {
   const key = HERE + S.session.user.id;
-  try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* storage may be blocked: their own opens */ }
+  for (const at of where) try { if (id) at().setItem(key, id); else at().removeItem(key); } catch { /* blocked */ }
+}
+function lastWorkspace() { // as early.js asks for it
+  for (const at of KEEPERS) try { const id = at().getItem(HERE + S.session.user.id); if (id) return id; } catch { /* blocked */ }
+  return null;
 }
 // With what loadWorkspace() starts with, in the same answer: asked for one after the other, a phone waits twice.
 // early.js asks in the same words.
@@ -5956,7 +6105,7 @@ function unpack(row, manages) {
 }
 async function pickWorkspace(id) {
   const manages = readManages();
-  try { id ??= localStorage.getItem(HERE + S.session.user.id); } catch { /* storage may be blocked */ }
+  id ??= lastWorkspace();
   if (id) {
     const r = await inOrder(sb.from("workspaces").select(WHOLE).eq("id", id));
     const [ws] = must(r.error ? await sb.from("workspaces").select("*").eq("id", id) : r);
@@ -5966,16 +6115,49 @@ async function pickWorkspace(id) {
   let mine = [];
   try { mine = must(await inOrder(sb.from("workspace_members").select(`role,workspace:workspaces(${WHOLE})`).eq("user_id", S.session.user.id), "workspace.")).filter((m) => m.workspace); } catch { /* then the function says */ }
   mine.sort((a, b) => (b.role === "owner") - (a.role === "owner") || new Date(a.workspace.created_at) - new Date(b.workspace.created_at));
-  return unpack(mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace, manages); // someone new gets one there
+  const usual = mine[0]?.workspace ?? (await hub("/owner/bootstrap", { lang })).workspace; // someone new gets one there
+  rememberWorkspace(usual.id, KEEPERS.slice(0, 1)); // in this tab, or another one could take it along
+  return unpack(usual, manages);
 }
+// What this page leaves for the one that opens next in this tab: the words of drafts, and messages that are still on their
+// way, with their key, so that the database takes each once. all: to go to another workspace; otherwise the page was loaded
+// again or left. Nothing of a 🔒 channel is written down, ever. Files can't be kept, only what the hub has of them.
+// (The box has autocomplete="off": else, on Back, the browser puts its text there too, in whatever channel is open.)
+let leftMark = null, allLeft = false, resuming = ""; // the mark on it; all is left already; what botdle:reload kept of the box
+function leaveTexts(all) {
+  followPeople();
+  const box = $("body").value, locked = (ch, x) => !!x.locked || isLocked(ch), may = ([ch, x]) => !locked(ch, x);
+  const out = S.outbox.filter((o) => (all ? o.state === "sending" : o.state !== "sent") && !locked(o.channel_id, o) && o.uploaded.length >= o.files.length);
+  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
+  const drafts = [...S.drafts, ...back, ...(box === resuming ? [] : [[S.channelId, { body: box, people: inBox.people, replyTo: S.replyTo }]])].filter(may);
+  const texts = drafts.map(([ch, x]) => { const body = withoutAt(x); return [ch, body, shifted(x.people ?? [], body.length - x.body.length)]; }).filter(([, body]) => body.trim());
+  leftMark = null;
+  try {
+    if (!all && back.length) sessionStorage.setItem(SAID, t("out.files.lost"));
+    if (!texts.length && !out.length && !back.length) return;
+    const page = crypto.randomUUID();
+    sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, page, at: Date.now(), texts,
+      out: out.map((o) => ({ ...o, state: o.why ? "failed" : o.state, files: [], again: true, doing: null, replyTo: o.replyTo && { m: { id: o.replyTo.m.id } }, why: o.why && { message: o.why.message, code: o.why.code } })) }));
+    leftMark = page;
+  } catch { /* storage may be blocked */ }
+}
+window.addEventListener("pagehide", () => { if (S.session && !allLeft) leaveTexts(); });
+// The browser had kept this page whole, and Back brought it: what it left is still in it. Unless another page of this tab
+// took that meanwhile: then that one had the last word.
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted || !S.session) return;
+  let now = null;
+  try { now = JSON.parse(sessionStorage.getItem(DRAFTS))?.page ?? null; } catch { /* storage may be blocked */ }
+  if (now !== leftMark) { allLeft = true; location.reload(); return; }
+  if (leftMark) for (const k of [DRAFTS, SAID]) sessionStorage.removeItem(k);
+  leftMark = null;
+  if (S.workspace) rememberWorkspace(S.workspace.id);
+});
 // Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one).
 function openAgain(id, said, channel = null) {
   keepDraft(); forgetRemoved();
-  const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => { const body = withoutAt(x); return [ch, body, shifted(x.people ?? [], body.length - x.body.length)]; }).filter(([, body]) => body.trim());
-  try {
-    sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, texts }));
-    if (said) sessionStorage.setItem(SAID, said);
-  } catch { /* storage may be blocked */ }
+  leaveTexts(true); allLeft = true;
+  try { if (said) sessionStorage.setItem(SAID, said); } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
   if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
   setAddress(channel); // the one that is open now is of the workspace they leave
@@ -5983,17 +6165,33 @@ function openAgain(id, said, channel = null) {
   $("app").hidden = true; showLoading(t("load.channels"));
   location.reload();
 }
+const carried = []; // messages the page before was still sending
 function takeAlong() {
   let kept = null, said = null;
   try {
     kept = JSON.parse(sessionStorage.getItem(DRAFTS)); said = sessionStorage.getItem(SAID);
     sessionStorage.removeItem(DRAFTS); sessionStorage.removeItem(SAID);
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith(HERE) && k !== HERE + S.session.user.id) sessionStorage.removeItem(k); // somebody else's
   } catch { /* storage may be blocked */ }
-  if (kept?.user === S.session.user.id) for (const [ch, text, called = []] of kept.texts) {
-    const [body, people] = joinedWith(S.drafts.get(ch) ?? { body: "" }, text, called);
-    S.drafts.set(ch, { body, people, files: [], replyTo: null });
+  if (kept?.user === S.session.user.id) {
+    for (const [ch, text, called = []] of kept.texts) {
+      const [body, people] = joinedWith(S.drafts.get(ch) ?? { body: "" }, text, called);
+      S.drafts.set(ch, { body, people, files: [], replyTo: null });
+    }
+    for (const o of kept.out ?? []) {
+      // Not by itself when the tab is opened again much later.
+      if (o.state === "sending" && Date.now() - kept.at > 300000) Object.assign(o, { state: "failed", why: { message: "no answer in time" } });
+      S.outbox.push(o);
+      if (o.state === "sending") carried.push(o);
+    }
   }
   if (said) toast(said, 8000);
+}
+// What isn't sent in a 🔒 channel goes with the page (leaveTexts), so that is said first. False: they stay.
+async function leavesLocked() {
+  const unsent = [[S.channelId, { body: $("body").value, replyTo: S.replyTo }], ...S.drafts, ...S.outbox.filter((o) => o.state !== "sent").map((o) => [o.channel_id, o])];
+  const channels = new Set(unsent.filter(([ch, x]) => (x.locked || isLocked(ch)) && withoutAt(x).trim()).map(([ch]) => `#${channelName(ch)}`));
+  return !channels.size || ask(t("ws.unsent", { channels: [...channels].join(t("ws.unsent.and")) }), t("ws.unsent.text"), t("ws.go"), true, t("ws.stay"));
 }
 let going = 0;
 async function goToWorkspace(id, said, channel) {
@@ -6003,17 +6201,22 @@ async function goToWorkspace(id, said, channel) {
     while (S.outbox.some((o) => o.state === "sending")) await new Promise((go) => { setTimeout(go, 200); });
     if (run !== going || !S.session) return; // they chose another one meanwhile
   }
-  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length);
-  if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said, channel);
+  // Before the questions: what is typed while this waits is asked about too.
+  await Promise.race([leftWorkspace(), new Promise((go) => { setTimeout(go, 1000); })]);
+  if (run !== going || !S.session) return;
+  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length || x.uploaded?.length);
+  if (files && !await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) return false; // they stay
+  if (!await leavesLocked()) return false;
+  openAgain(id, said, channel);
 }
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
 const isOwner = () => S.workspace.owner_id === S.session.user.id || person(S.session.user.id)?.role === "owner";
-// The name at the top of the side bar. Only the owner is told it can be changed.
+// The name at the top of the side bar.
 function renderWsName() {
-  const owner = isOwner(), put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-  put("ws-name", S.workspace.name);
-  $("ws-name").title = t(owner ? "ws.rename" : "set.ws");
+  const { name } = S.workspace;
+  if ($("ws-name").textContent !== name) $("ws-name").textContent = name;
+  if (wsMenu.open) drawWsMenu();
 }
 // Its name, wherever the page shows it. Someone else's rename must not cost what is being typed, or move the focus:
 // so the open sheet is changed in place, not drawn again.
@@ -6027,6 +6230,7 @@ function setWsName(name) {
   if (line) { line.querySelector("b").textContent = name; line.querySelector(".person").textContent = first(name); }
   if (inp) { if (inp.value === was) inp.value = name; inp.defaultValue = name; } // one that was typed in keeps its text
   if (!$("pair-review").hidden && S.pairSays) say($("pair-info"), S.pairSays);
+  say($("add-place"), addPlace);
   renderWsName();
 }
 let toRename = false; // the sheet was opened to change the name: the field gets the focus when it is there
@@ -6070,7 +6274,7 @@ function renderWs() {
   const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
   const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
     : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
-  if (!S.ws.mine.some((w) => w.owner_id === me)) mine.push(el("button", { type: "button", class: "link-btn", onclick: ownWorkspace }, t("ws.own")));
+  mine.push(el("button", { type: "button", class: "link-btn", id: "ws-add", disabled: wsFull(), onclick: openNewWs }, t("ws.new")), ...(wsFull() ? [el("p", { class: "help" }, t("ws.full", { n: wsMenu.known.max_owned }))] : []));
   const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
   const said = document.activeElement?.id;
   const old = $("ws-rename"), typed = old && old.value !== old.defaultValue ? old.value : null, at = old && [old.selectionStart, old.selectionEnd];
@@ -6151,9 +6355,10 @@ async function leaveWs() {
   if (!await ask(t("people.leave.ask", { name }), t("people.leave.text"), t("people.leave"))) return;
   try { await hub(`/owner/members/${S.session.user.id}/remove`, { workspace_id: id }); openAgain(null, t("ws.left", { name })); } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
+const backToApp = () => { showLoading(null); $("app").hidden = false; syncLayout(); }; // from the page that asks for an invite code
 async function ownWorkspace() {
   try { goToWorkspace((await hub("/owner/workspaces/own", { lang })).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("settings-sheet"); $("app").hidden = true; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
+    if (/^invite_required/.test(err.message)) { closeSheet("settings-sheet"); $("app").hidden = true; askInvite(async () => { const { workspace } = await hub("/owner/workspaces/own", { lang }); if (await leavesLocked()) openAgain(workspace.id); else backToApp(); }, backToApp); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }
@@ -6364,16 +6569,17 @@ function askInvite(then = () => { if (S.session) signedIn(S.session); }, back = 
 // itself it also leaves alone someone who is typing, reading older messages,
 // playing something or has a window open. The channel, and on their own press the
 // text in the box, are kept for that one load, for the same person only.
+// Nothing typed in a 🔒 channel is: they send it or take it out first.
 const RESUME = "botdle.resume";
 let picking = false; // the phone's file picker is over the page
 const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.value.trim());
 document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
-  let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
+  let no = !!body && isLocked(S.channelId) || S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
     || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || $("password-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits, #password-email, #password");
   if (!asked) no ||= picking || removed.length > 0 || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
-    try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body, people: inBox.people })); } catch { no = !!body; }
+    try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body, people: inBox.people })); resuming = body; } catch { no = !!body; }
   }
   if (!no) return;
   e.preventDefault();
@@ -6418,7 +6624,7 @@ async function signedIn(session) {
   S.session = session;
   leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
-  resume(); useLink();
+  resume(); takeAlong(); useLink(); // at once: when the page goes again meanwhile, it leaves all of it
   showHome(false); passkeyLogin?.stop();
   setMailed(null); clearTimeout(waiting);
   dropByPassword();
@@ -6430,7 +6636,6 @@ async function signedIn(session) {
   let guided;
   try {
     const id = await answerInvite();
-    takeAlong(); // first: there may be no workspace to say it in
     if (id) { linked = null; setAddress(null); } // the invite they just answered counts more than a link
     let { workspace, had } = await pickWorkspace(id);
     const link = linked;
@@ -6446,6 +6651,7 @@ async function signedIn(session) {
     await loadWorkspace(had);
     if (linked === link) linked = null;
     guided = startGuide(); restoreConnect();
+    for (const o of carried.splice(0)) deliver(o);
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
     S.secretReady = loadSecret(session);
@@ -6505,7 +6711,7 @@ async function loadPush(session) {
     if (gone()) return;
     const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
       around: () => ({ channel: S.channelId, token: S.session?.access_token, guide: !$("guide").hidden || !$("passkey-tip").hidden }),
-      go: goToChannel, changed: () => renderChannelPanel(channelById()) });
+      go: goToChannel, has: (id) => !!channelById(id), changed: () => renderChannelPanel(channelById()) });
     if (gone()) return made.stop();
     S.push = made; renderSetNav(); renderChannelPanel(channelById());
   } catch (e) { console.warn("push", e?.code ?? e?.name); } // the rest of the page works without it
@@ -6536,7 +6742,7 @@ async function offerLeftKeys() {
 function signedOut() {
   pushRun++; S.push?.stop(); S.push = null; $("push-open").hidden = true;
   secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
-  S.session = null; dropCode(); renderGuide();
+  S.session = null; dropCode(); dropLeft(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
   Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null }); // sig: the next person's bots are not news
@@ -6544,7 +6750,8 @@ function signedOut() {
   renderPlan(); renderPlanSheet();
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
-  closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
+  closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu(); closeWsMenu();
+  wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
@@ -6565,6 +6772,9 @@ function signedOut() {
 // again, which also covers whatever is added to it later. The tab remembers who was
 // here last, because some browsers put typed text back when a page is loaded again.
 const LAST = "botdle.user";
+function dropLeft() {
+  try { for (const k of Object.keys(sessionStorage)) if (k === DRAFTS || k === SAID || k.startsWith(HERE)) sessionStorage.removeItem(k); } catch { /* storage may be blocked */ }
+}
 function lastUser(id) {
   try {
     if (id === undefined) return sessionStorage.getItem(LAST);
@@ -6586,7 +6796,8 @@ function startOver() {
   if (linked && was) linked.user ??= was; // their sign-in had ended before the page was opened again: only they go back there
   lastUser(null);
   dropCode();
-  try { for (const k of ["botdle.pair", DRAFTS, SAID]) sessionStorage.removeItem(k); } catch { /* storage may be blocked */ }
+  dropLeft();
+  try { sessionStorage.removeItem("botdle.pair"); } catch { /* storage may be blocked */ }
   clearTyped();
   return false;
 }
@@ -6889,7 +7100,7 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); placeAccountMenu(); renderAtBtn(); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); placeAccountMenu(); placeWsMenu(); renderAtBtn(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
 $("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
@@ -6924,7 +7135,9 @@ for (const id of SETS) $(`${id}-open`).addEventListener("click", () => openSet(i
 $("set-back").addEventListener("click", backToSets);
 // On a phone Esc and the back button go one step, as the arrow does.
 $("settings-sheet").addEventListener("cancel", (e) => { if (e.target === e.currentTarget && narrow.matches && e.currentTarget.classList.contains("in")) { e.preventDefault(); backToSets(); } });
-$("ws-name").addEventListener("click", renameHere); // only the owner has a field there to focus
+$("ws-name").addEventListener("click", () => { if (wsMenu.open) closeWsMenu(true); else openWsMenu(); });
+$("ws-menu").addEventListener("keydown", (e) => menuKey(e, closeWsMenu));
+$("ws-new").addEventListener("submit", createWs);
 $("settings-sheet").addEventListener("close", () => { S.ws = S.newLink = S.planKeep = null; $("plan-body").replaceChildren(); toRename = false; $("ws-body").replaceChildren(); $("people-body").replaceChildren(); }); // a link that was made is shown once
 for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventListener("change", () => { countAuditFilters(); loadAudit(); });
 // Before the box opens or closes: only a press is the person's own choice.
@@ -6940,14 +7153,15 @@ $("account-menu").addEventListener("keydown", accountMenuKey);
 $("settings-sheet").addEventListener("click", (e) => { if (e.target.closest(".to-account")) toAccountMenu(); });
 $("account-set-name").addEventListener("click", () => { closeAccountMenu(true); openSet("me"); $("me-input").focus(); });
 // The press that closes it goes on to take the focus away, unless it is on something that takes it. A press that turns into a scroll has no "mouseup".
-let pressedOutside = false;
+let pressedOutside = null; // the button of the menu that was open
 document.addEventListener("pointerdown", (e) => {
-  pressedOutside = accountOpen() && !e.target.closest?.("#account-menu, #me, #scrim");
-  if (pressedOutside) closeAccountMenu(true);
+  const out = (nodes) => !e.target.closest?.(`${nodes}, #scrim`);
+  pressedOutside = accountOpen() && out("#account-menu, #me") ? "me" : wsMenu.open && out("#ws-menu, #ws-name") ? "ws-name" : null;
+  if (pressedOutside) { closeAccountMenu(true); closeWsMenu(true); }
 });
 document.addEventListener("mouseup", () => {
-  if (pressedOutside && document.activeElement === document.body) $("me").focus({ preventScroll: true });
-  pressedOutside = false;
+  if (pressedOutside && document.activeElement === document.body) $(pressedOutside).focus({ preventScroll: true });
+  pressedOutside = null;
 });
 $("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
@@ -7054,7 +7268,7 @@ const isDrawer = () => narrow.matches || (isBeside() && !roomy.matches);
 function syncLayout() {
   const drawer = isDrawer();
   if (!drawer) layout.drawer = false;
-  if (drawer ? !layout.drawer : !layout.side) closeAccountMenu(); // its button is out of sight
+  if (drawer ? !layout.drawer : !layout.side) { closeAccountMenu(); closeWsMenu(); } // their button is out of sight
   document.body.classList.toggle("side-drawer", drawer);
   document.body.classList.toggle("menu-open", layout.drawer);
   document.body.classList.toggle("side-off", !drawer && !layout.side);
@@ -7123,12 +7337,13 @@ function placeViewer() {
 function escapeKey(e) {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || document.querySelector(MODAL)) return;
   if (accountOpen()) { if (!listOpen(e.target)) { e.preventDefault(); closeAccountMenu(true); } }
+  else if (wsMenu.open) { e.preventDefault(); closeWsMenu(true); }
   else if (layout.drawer) setMenu(false);
   else if (isBeside() && !$("channel").contains(document.activeElement)) shutViewer();
 }
 $("menu").addEventListener("click", () => setMenu(true));
 $("menu-close").addEventListener("click", () => setMenu(false));
-$("scrim").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else setMenu(false); }); // one thing at a time
+$("scrim").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else if (wsMenu.open) closeWsMenu(true); else setMenu(false); }); // one thing at a time
 document.addEventListener("keydown", escapeKey);
 for (const m of [narrow, beside, roomy]) m.addEventListener?.("change", () => { if ($("viewer").open) placeViewer(); syncLayout(); });
 
@@ -7145,7 +7360,7 @@ function catchUp(reconnect) {
   if (reconnect && S.channelId) subscribe();
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { hiddenSince = Date.now(); return; }
+  if (document.hidden) { hiddenSince = Date.now(); leftWorkspace(); return; } // also as the page is left
   greetNew(); renderGuide(); // a bot may have connected or answered meanwhile
   catchUp(Date.now() - hiddenSince > 5000);
 });

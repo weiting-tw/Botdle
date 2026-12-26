@@ -43,7 +43,7 @@ python3 scripts/delete-account.py someone@example.com
 python3 scripts/delete-account.py someone@example.com --delete --workspace <工作區編號>
 ```
 
-裡面還有別人的工作區，改用 `--shared-workspace <編號>`。指令會請你再輸入一次 email。
+有兩個以上就每個寫一次 `--workspace`；漏了哪個，指令會停下來，寫出它的編號和名稱。裡面還有別人的工作區，改用 `--shared-workspace <編號>`。指令會請你再輸入一次 email。
 
 ### 中途停下來
 

@@ -46,7 +46,7 @@ const SUPABASE = [...LOGIN, "JWT expired", "Invalid Refresh Token: Refresh Token
   "mime type application/x-foo is not supported", "TypeError: Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource.", "The network connection was lost.", "The Internet connection appears to be offline.", "no answer in time", "HTTP 500", "HTTP 502", "Internal Server Error", "Service Unavailable"];
 // Only a broken page gets these: it sends what is asked for, or doesn't offer the action.
 // A brief that was changed meanwhile has words of its own, see brief.changed. So has a main point that didn't come, see askPoint.
-const NO_PERSON = /\bmust (be|have(?! 1 to)|say)\b|required$|^missing bearer|^OAuth clients|^unknown field|must be text|^no route|^sign in on the web page|^this device signs out by itself|^the bot's owner sets it|^channel_id or|^give either|^say why|^bad message|^each attachment needs|^choose at least|^pick at least|^first select|message key|^e2e takes|^the goal of|^this bot is not in that|^the brief was changed|^summary_|^this address had a trial|^an address or an id|^no such account|^account_(busy|left|gone)|^not_theirs|^workspace_(shared|owned)|^this account is not being deleted|^files_left|^invalid key|^the function was stopped|^say r2|^no file key|^moving files is|^file key .* still needed|^add the Vault secret|^again$|^task_events is append-only|^a deadline needs|^a goal or none/;
+const NO_PERSON = /\bmust (be|have(?! 1 to)|say)\b|required$|^missing bearer|^OAuth clients|^unknown field|must be text|^no route|^no such workspace|^sign in on the web page|^this device signs out by itself|^the bot's owner sets it|^channel_id or|^give either|^say why|^bad message|^each attachment needs|^choose at least|^pick at least|^first select|message key|^e2e takes|^the goal of|^this bot is not in that|^the brief was changed|^summary_|^this address had a trial|^an address or an id|^no such account|^account_(busy|left|gone)|^not_theirs|^workspace_(shared|owned)|^this account is not being deleted|^files_left|^invalid key|^the function was stopped|^say r2|^no file key|^moving files is|^file key .* still needed|^add the Vault secret|^again$|^task_events is append-only|^a deadline needs|^a goal or none/;
 const known = [...new Set([...fromApi, ...fromSql, ...SUPABASE])];
 check("the words of the servers are found", fromSql.length > 80 && fromApi.length > 30 && ["bot not found", "code not found or expired", "too many open invite links; take some back first"].every((x) => known.includes(x)), `${fromSql.length} ${fromApi.length}`);
 const UNKNOWN = ["boom", "something nobody has seen: \"x\" {why} $&", "HTTP 418", ""];
@@ -216,7 +216,8 @@ async function consent(first, then, getSession = async () => ({ data: { session 
   for (const k of GLOBALS) globalThis[k] = page[k];
   globalThis.window = page;
   globalThis.__mock = { createClient: () => ({ auth: { getSession } }) };
-  globalThis.fetch = async (url, o) => answered(o.method === "POST" ? then : first);
+  globalThis.fetch = async (url, o) => url.includes("/owner/mcp/") ? { ok: true, status: 200, json: async () => ({ client: { id: "c1", name: "Sample" }, workspaces: [{ id: "w1", name: "Home", mine: true }], chosen: null, connected: null, problem: null }) }
+    : answered(o.method === "POST" ? then : first);
   // i18n.js takes the page as it is when it is loaded, so each gets its own.
   const name = `i18n${++run}.js`, own = path.join(tmp, "consent");
   fs.copyFileSync(path.join(own, "i18n.js"), path.join(own, name));

@@ -79,6 +79,8 @@ project's migration history.
 | `20261227040000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel`, `messages_dispatch`, `hub_request_approval`, `holds_work_of_others`, `revoke_connector`, `hub_remove_member`, `push_on_message` and the functions for message keys, which now take the texts of tasks along; and, for the order of locks, `hub_sweep`, `hub_delete_account`, `plan_close_waiting` and what changes a bot (name, face, duty, audience, permissions, people only, resuming, deleting). Stops after 0.8 seconds without its locks, so that nobody waits behind it for longer: run it again. That holds only inside a transaction (`set local`): apply the whole file in one, as `supabase db push` does. To go back, take `20261227041000` back first. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
 | `20261227041000_waiting_on_me` | `waiting_on_me`, for the signed-in person: approvals they may decide, and messages in which they asked a bot by @ that failed or timed out in the last 2 days. Read only; leaves out what is a task. Needs `20261227040000_tasks`; apply it before publishing the web page that calls it |
 | `20261227043000_connector_lock_order` | A bot's answer that asks other bots locks the connectors in the order of the bots' ids, its own in its place, as every other message does (`private.messages_dispatch`). Changes no data. Needs `20261227040000_tasks` |
+| `20261227060000_many_workspaces` | Several workspaces of one's own: `hub_create_workspace` makes one more (the same `request_id` again gives the same one), a trigger on `workspaces` stops at `private.workspace_settings.max_owned` (5), also for a row inserted directly; who has more keeps them. `my_workspaces` tells the page which workspaces the person is in and whether there is something new, `workspace_seen` that they have one open; both answer for the person of the token only. `hub_own_workspace` answers as before. Everything from before counts as seen. Apply it before deploying the `api` function, and that before publishing the web page. The number: "Plans and invite codes" |
+| `20261227061000_mcp_workspace_choice` | The person picks the workspace an AI assistant's bot goes into, on the page where they allow it: `private.mcp_workspace_choices`, written by `hub_mcp_choose_workspace` (owner or admin there), read with the rest the page shows by `hub_mcp_workspaces`. `private.mcp_token_for` makes the bot there; without a choice, where the assistant's revoked bot was, else as before. A choice that is no longer good is refused with `workspace_choose` while there is any other, also a single one. A connected bot stays where it is. Changes no data. Apply it before deploying `api` and `mcp`, and those before publishing the web page |
 
 ## Signing out at once
 
@@ -354,7 +356,8 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 What only the server needs is in the `private` schema, which the Data API doesn't
 serve: hosted and test bots, MCP sign-ins, webhook subscriptions and deliveries,
 routine wake-ups, workspace invite links (the token's hash, channels, uses,
-attempts, who left when), who started each bot message, and the list of message
+attempts, who left when), how many workspaces a person can have, which request
+made one and when each person last had it open, who started each bot message, and the list of message
 keys (the keys themselves are in Vault).
 
 ## Access model
@@ -771,6 +774,10 @@ update private.plan_settings set downgrade_grace_days = 7;
 -- for the month and for each bot's hour.
 update private.plan_settings set enforce = true;
 
+-- workspaces of their own a person can have; who has more keeps them. Plans go by person,
+-- so more workspaces give nobody more units or messages
+update private.workspace_settings set max_owned = 5;
+
 -- who manages codes (one person; a role in a workspace gives nobody this), then codes needed from now on
 update private.invite_settings set admin_user_id = '<user uuid>';
 update private.invite_settings set required_from = now();   -- null = off
@@ -930,8 +937,10 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/a
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_reactions.sql           # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_access.sql              # rolled back; what a member sees
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_workspace_choice.sql        # rolled back; which workspace an AI assistant's bot goes into, and when it is refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_rename.sql            # rolled back; only the owner, only through the hub, always logged
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_default_name.sql      # rolled back; what a new workspace is called, in which language
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/many_workspaces.sql             # rolled back; how many, one more, what is new and for whom, and that a plan holds the same with four
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/wake_block.sql                  # rolled back; every combination of the rules that keep a message from a bot, for a new message and a reassigned task
 python3 supabase/tests/wake_block_race.py          # a bot or the budget changes while a message is on its way; set PSQL to change the connection
@@ -966,6 +975,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_workspace_rename.py    # the rename route, and eight renames at once
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_workspace_default_name.py  # lang through the owner routes, and calls without it
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_many_workspaces.py    # making one more, many at once at the limit and with one request_id; changes the limit and the invite setting for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -1003,6 +1014,8 @@ deno test --no-lock --allow-env supabase/functions/mcp/tools_test.ts   # every t
 node scripts/mcp-skills.mjs --check                    # skills_data.ts is made from the skills as they are now
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_skills.py          # the same through the served function, and a revoked bot
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_mcp_workspace_choice.py  # an assistant signs in with OAuth and its bot goes where the person chose; needs Docker
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

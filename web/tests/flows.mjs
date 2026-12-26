@@ -2,7 +2,7 @@
 // Storage, the edge functions and the connector as it is in this repository. flows.sh starts the stack and runs it.
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
-// must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
+// must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, tabs, menu, switch,
 // phone, bots, rename, password, devices, passkeys (Chromium) or update. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -21,6 +21,9 @@ const BREAKS = {
   "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
   "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", ";"],
+  "tab-forgets": ["tabs", "app.js", "const KEEPERS = [() => sessionStorage, () => localStorage];", "const KEEPERS = [() => localStorage];"],
+  "new-key-after-reload": ["tabs", "app.js", "      S.outbox.push(o);", "      o.key = crypto.randomUUID(); S.outbox.push(o);"],
+  "sent-to-open-workspace": ["tabs", "app.js", "insert({ workspace_id: out.workspace_id,", "insert({ workspace_id: S.workspace.id,"],
   "draft-follows": ["drafts", "app.js", 'fillBox(""); S.replyTo = null; S.files = [];', ""],
   "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", '{ S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
   // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
@@ -78,7 +81,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices", "passkeys", "update"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password, devices, passkeys or update)`);
+if (only && !["mail", "channel", "drafts", "tabs", "menu", "switch", "phone", "bots", "rename", "password", "devices", "passkeys", "update"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, tabs, menu, switch, phone, bots, rename, password, devices, passkeys or update)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -177,7 +180,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text))) log.push(text); };
+  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !(b.twice && /status of 409/.test(text))) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
@@ -393,7 +396,7 @@ const mail = (locale) => async (b) => {
   await reader.close();
 };
 
-// ---- drafts: what is typed in one channel stays there, and only in memory ----
+// ---- drafts: what is typed in one channel stays there, and in no storage while the page is open ----
 // What this page's storages hold, as one text each. Throws where they can't be read.
 const stored = (page) => page.evaluate(async () => {
   const text = async (v) => {
@@ -490,7 +493,7 @@ async function drafts(b) {
   await go("general");
   check("drafts: the box stays empty, going back and forth", empty(elsewhere) && empty(await box()), [elsewhere, await box()]);
 
-  // Kept in memory only (#134): nothing readable is left behind.
+  // Kept in memory (#134). The page that goes hands it to the next one in this tab, which takes it out of the storage.
   await control(page);
   const both = async (mark) => { // a draft kept for general, and one in the open box of lab
     const words = [word(`${mark}kept`), word(`${mark}open`)];
@@ -504,12 +507,12 @@ async function drafts(b) {
   await here("lab");
   check("drafts: after a reload the channel that was open is open again", page.url() === at && inChannel(at), page.url());
   let open = await box();
-  check("drafts: and its box is empty", empty(open), open);
+  check("drafts: with its draft", is(open, words[1]), open);
   await go("general"); open = await box();
-  check("drafts: and so is the other channel's", empty(open), open);
-  check("drafts: and the storages do not have them", !(await holding(page, words)).length, await holding(page, words));
+  check("drafts: and the other channel has its own", is(open, words[0]), open);
+  check("drafts: and the storages do not have them any more", !(await holding(page, words)).length, await holding(page, words));
 
-  words = await both("two");
+  words = [...words, ...await both("two")];
   await page.evaluate(() => { window.beforeSignOut = true; });
   b.leaving = b.signingOut = true;
   await $("#me").click(); // devices() gets to the menu from the settings
@@ -527,6 +530,109 @@ async function drafts(b) {
   await here("general");
   open = await box(); await go("lab");
   check("drafts: signed in again, both boxes are empty", empty(open) && empty(await box()), [open, await box()]);
+}
+
+// ---- tabs: one person, two workspaces, a tab for each ----
+async function tabs(b) {
+  const { page, $, context } = b, f = await ready(b, `flows-tabs-${run}@example.test`), name = word("Club ");
+  // As one of their own: RLS lets them make it.
+  const clubId = crypto.randomUUID();
+  await fetch(`${stack}/rest/v1/workspaces`, { method: "POST", headers: { apikey: KEY, Authorization: `Bearer ${f.token}`, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ id: clubId, name, owner_id: f.uid }) }).then(async (r) => { if (!r.ok) throw new Error(`no second workspace: ${r.status} ${await r.text()}`); });
+  const [club] = await api(f.token, "POST", "/rest/v1/channels", { workspace_id: clubId, name: "club", created_by: f.uid });
+  const all = async (text) => (await api(f.token, "GET", "/rest/v1/messages?select=workspace_id,channel_id,body:body_text")).filter((m) => m.body === text);
+  const other = await context.newPage(), o = (s) => other.locator(s), first = await $("#ws-name").innerText();
+  const at = (where, channel) => until(async () => (await where("#app").isVisible()) && await where("#channel-title").innerText() === `# ${channel}`, 15000);
+  const box = (where, text) => until(async () => await where("#body").inputValue() === text);
+  const bare = (p) => p.evaluate(() => history.replaceState(null, "", location.pathname)); // then only the tab itself knows where it was
+  const again = async (p) => { b.leaving = true; await p.reload(); await p.locator("#app").waitFor(); b.leaving = false; };
+  await loadAgain(b);
+  await other.goto(`${home}#c=${club.id}`);
+  check("tabs: the second one opens the other workspace, the first stays in its own", await at(o, "club") && await o("#ws-name").innerText() === name && await $("#ws-name").innerText() === first && first !== name, [first, await o("#ws-name").innerText()]);
+
+  const mine = word("general"), lab = word("lab"), theirs = word("theirs");
+  await $("#body").fill(mine); await $("#channels button", { hasText: "lab" }).first().click(); await at($, "lab"); await $("#body").fill(lab); await o("#body").fill(theirs);
+  for (const p of [page, other]) await bare(p);
+  await again(page); await again(other);
+  check("tabs: both loaded again: each is in its workspace", await until(async () => await $("#ws-name").innerText() === first && await o("#ws-name").innerText() === name), [await $("#ws-name").innerText(), await o("#ws-name").innerText()]);
+  check("tabs: and has its own draft", await at(o, "club") && await box(o, theirs), await o("#body").inputValue());
+  for (const [channel, text] of [["lab", lab], ["general", mine]]) {
+    await $("#channels button", { hasText: channel }).first().click(); await at($, channel);
+    check(`tabs: the first has the one of #${channel}`, await box($, text), await $("#body").inputValue());
+  }
+  check("tabs: nothing of it is in a storage", !(await holding(page, [mine, lab, theirs])).length && !(await holding(other, [mine, lab, theirs])).length, await stored(page));
+
+  // A message is on its way while the page goes: once the database has it already, once it never got there.
+  b.twice = true; // the second time the database says 409, and the browser notes that
+  for (const [how, reaches] of [["the database has it, the page never heard", true], ["it never got there", false]]) {
+    const text = word(reaches ? "heard " : "unheard "), keys = [];
+    let gone; const left = new Promise((ok) => { gone = ok; });
+    await context.route(`${stack}/rest/v1/messages*`, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      keys.push(route.request().postDataJSON().idempotency_key);
+      if (keys.length > 1) return route.continue();
+      if (reaches) await route.fetch();
+      gone(); // no answer
+    });
+    await $("#channels button", { hasText: "lab" }).first().click(); await at($, "lab");
+    await $("#body").fill(text); await $("#send-btn").click(); await left;
+    // The second time the page opens in the other workspace.
+    if (!reaches) await page.evaluate((id) => history.replaceState(null, "", `#c=${id}`), club.id);
+    await again(page); await at($, reaches ? "lab" : "club");
+    const there = await until(async () => { const got = await all(text); return keys.length > 1 && got.length ? got : null; }, 15000);
+    await until(async () => !await $("#messages .msg", { hasText: "傳送中" }).count());
+    check(`tabs: loaded again while a message is sent (${how}): it is there once, in its own channel`, there?.length === 1 && there[0].channel_id === f.lab && there[0].workspace_id === f.ws && (await all(text)).length === 1, there);
+    check("tabs: ... with the same key", keys.length === 2 && keys[0] === keys[1], keys);
+    check(`tabs: ... and ${reaches ? "shows once" : "does not show in the other workspace"}`, await until(async () => await $("#messages .msg").filter({ hasText: text }).count() === (reaches ? 1 : 0)), await $("#messages").innerText());
+    await context.unroute(`${stack}/rest/v1/messages*`);
+  }
+  check("tabs: nothing was sent by itself but those", (await f.messages()).filter((m) => [mine, lab].includes(m.body)).length === 0);
+
+  // Links. The first tab is in the club now.
+  b.leaving = true;
+  await page.evaluate((id) => { location.hash = `c=${id}`; }, f.general);
+  check("tabs: a link to a channel of the other workspace opens it there, with its draft", await until(async () => await $("#ws-name").innerText().catch(() => "") === first, 15000) && await at($, "general") && await box($, mine), [page.url(), await $("#body").inputValue()]);
+  await page.evaluate((id) => { location.hash = `c=${id}`; }, club.id);
+  await until(async () => await $("#ws-name").innerText().catch(() => "") === name, 15000); await at($, "club");
+  await page.goBack();
+  check("tabs: Back goes to the workspace before", await until(async () => await $("#ws-name").innerText().catch(() => "") === first, 15000) && await at($, "general"), page.url());
+  b.leaving = false;
+  await bare(other); await again(other);
+  check("tabs: the other tab is where it was all the time", await at(o, "club") && await o("#ws-name").innerText() === name && await box(o, theirs), [other.url(), await o("#body").inputValue()]);
+  const none = "00000000-0000-4000-8000-000000000000";
+  await page.evaluate((id) => { location.hash = `c=${id}`; }, none);
+  check("tabs: a channel they may not open: they stay", await until(async () => page.url().endsWith(f.general)) && await $("#ws-name").innerText() === first, page.url());
+  await other.close();
+}
+
+// ---- menu: another workspace made and gone to from the name at the top of the sidebar, and what is new in it ----
+async function menu(b) {
+  const { page, $, press } = b, f = await ready(b, `flows-menu-${run}@example.test`);
+  await loadAgain(b);
+  const names = async () => { await press($("#menu")); await press($("#ws-name")); }; // on a phone the sidebar comes first
+  const opens = async (step, wanted) => check(`menu: ${step}`, await until(async () => await $("#app").isVisible() && await name() === wanted, 15000), await name());
+  b.leaving = true; // going to a workspace loads the page again
+  const name = () => $("#ws-name").textContent(), first = await name(), mw = () => api(f.token, "POST", "/rest/v1/rpc/my_workspaces", {});
+  await names(); await press($('#ws-menu [data-key="add"]')); await page.keyboard.type("Second one"); await press($("#ws-new-go"));
+  check("menu: made, opened, with #general", await until(async () => await $("#app").isVisible() && await name() === "Second one", 15000) && await until(async () => /general/.test(await $("#channels").textContent()), 5000), await name());
+  const all = await mw(), two = all.workspaces.find((w) => w.name === "Second one");
+  check("menu: the hub has the two, no news", all.owned === 2 && all.workspaces.length === 2 && !all.workspaces.some((w) => w.news), all);
+  const m = await open({ width: b.width, height: b.height });
+  try {
+    const g = await ready(m, `flows-menu-guest-${run}@example.test`);
+    const { token: link } = await api(f.token, "POST", "/functions/v1/api/owner/workspace-invites/create", { workspace_id: f.ws, role: "member", channel_ids: [f.general], max_uses: 1, valid_days: 1 });
+    await api(g.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token: link });
+    const post = () => api(g.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id: f.general, sender_kind: "human", sender_user_id: g.uid, type: "text", body: "hello there" });
+    await post();
+    await names();
+    check("menu: news of the other one shows in the menu", await until(async () => /有新訊息|New messages/.test(await $(`#ws-menu [data-key="${f.ws}"]`).innerText()), 5000), await $("#ws-menu").innerText());
+    await press($(`#ws-menu [data-key="${f.ws}"]`)); await opens("pressed, the first one opens", first);
+    check("menu: open, it counts as looked at", await until(async () => !(await mw()).workspaces.find((w) => w.id === f.ws).news, 5000), await mw());
+    await post(); await until(async () => /hello there[^]*hello there/.test(await $("#messages").innerText()), 8000);
+    check("menu: a second message in the same minute is news for the hub until the page is left", (await mw()).workspaces.find((w) => w.id === f.ws).news === true);
+    await names(); await press($(`#ws-menu [data-key="${two.id}"]`)); await opens("pressed, the other one opens", "Second one");
+    check("menu: left, it was looked at", await until(async () => !(await mw()).workspaces.find((w) => w.id === f.ws).news, 4000), await mw());
+    await names(); await press($(`#ws-menu [data-key="${f.ws}"]`)); await opens("and back", first);
+  } finally { await m.context.close(); }
 }
 
 // Nothing wider than the screen, and what is tapped next is on it.
@@ -1019,7 +1125,7 @@ async function rename(b) {
     const { token: link } = await api(f.token, "POST", "/functions/v1/api/owner/workspace-invites/create", { workspace_id: f.ws, role: "member", channel_ids: [f.general], max_uses: 1, valid_days: 1 });
     await api(m.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token: link });
     await member.page.evaluate(([uid, ws]) => {
-      localStorage.setItem(`botdle.workspace.${uid}`, ws);
+      for (const kept of [sessionStorage, localStorage]) kept.setItem(`botdle.workspace.${uid}`, ws); // this tab is in their own
       history.replaceState(null, "", location.pathname); // the address is of a channel in their own workspace, and counts more
     }, [m.uid, f.ws]);
     await loadAgain(member);
@@ -1039,9 +1145,9 @@ async function rename(b) {
     const before = await member.$("#ws-name").innerText();
 
     const name = word("Renamed ");
-    await press($("#ws-name"));
+    await press($("#ws-name")); await press($('#ws-menu [data-key="settings"]'));
     const focused = await until(() => page.evaluate(() => { const n = document.activeElement; return n?.id === "ws-rename" && n.selectionStart === 0 && n.selectionEnd === n.value.length; }), 8000);
-    check("rename: the name in the side bar opens the form, focused, with the name selected", focused);
+    check("rename: the menu under the name in the side bar leads to the form, focused, with the name selected", focused);
     await picture(b, "rename-owner-form");
     await page.keyboard.type(name);
     const sent = Date.now();
@@ -1433,6 +1539,8 @@ async function password(b) {
 for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, noTick: true, locale }, mail(locale));
 if (!only || only === "channel") await part("channel", { width: 1440, height: 900, noTick: true }, channel);
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
+if (!only || only === "tabs") await part("tabs", { width: 1440, height: 900 }, tabs);
+if (!only || only === "menu") await part("menu", { width: 390, height: 844, touch: true }, menu);
 for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
   if (!only || only === "switch") await part(`switch ${width}`, { width, height, touch, motion: "no-preference" }, switching);
 }

@@ -95,7 +95,10 @@ function project() {
 }
 const PLAN = { enforced: true, plan: "pro", source: "manual", expires_at: null, choice: { plan: "pro", units: 10, bots: [] }, bot_messages: { used: 0, limit: 1 }, light_per_bot: 4,
   plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, bots: 10, bot_messages_per_month: 30000, own_icon: true }] };
+// What the consent page asks about the agent "Sample Agent": whose bot it may be, and where. more: what is different.
+const places = (names, more) => () => ({ client: { id: "client1", name: "Sample Agent" }, workspaces: names.map((name, i) => ({ id: `w${i + 1}`, name, mine: i < 2 })), chosen: null, connected: null, problem: null, ...more });
 const HUB = {
+  "/owner/mcp/workspaces": places(["小安的工作區"]), "/owner/mcp/workspace": (b) => ({ workspace_id: b.workspace_id }),
   "/owner/workspace-invites/list": () => ({ invites: [] }),
   "/owner/bootstrap": () => ({ workspace: { id: WS, name: "我的工作區", owner_id: U } }), "/owner/plan": () => PLAN,
   "/owner/attachments/urls": (b, p) => ({ expires_in: 3600, urls: Object.fromEntries(p.tables.messages.filter((m) => b.message_ids.includes(m.id)).flatMap((m) => m.attachments).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path}?token=sample`])) }),
@@ -117,7 +120,7 @@ function answer(p, req) { // -> [status, body, headers]
   if (path === "/auth/v1/passkeys/authentication/options" && p.passkeys) return [200, { challenge_id: "ch1", options: { challenge: "Y2hhbGxlbmdl", rpId: "127.0.0.1", timeout: 300000, userVerification: "preferred" }, expires_at: expires_at }];
   if (path === "/auth/v1/user") return [200, user];
   if (path === "/auth/v1/verify" || path === "/auth/v1/token") return [200, session];
-  if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
+  if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { id: "client1", name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
   if (path.startsWith("/storage/v1/object/upload/sign/")) return [200, { Key: "attachments/x" }];
   if (path.startsWith("/storage/v1/object/sign/attachments/")) return file(path.split("/").pop(), url.searchParams.has("download") && { "Content-Disposition": `attachment; filename="${url.searchParams.get("download")}"` });
   if (path === "/storage/v1/object/bot-icons/ws1/a1/bot.png") return file("bot.png");
@@ -585,6 +588,78 @@ for (const [button, action] of [["#approve", "approve"], ["#deny", "deny"]]) {
     check(`consent, ${action}: the right request`, sent.length === 3 && sent.every((r) => r.postData() === JSON.stringify({ action })) && h.apikey === SUPABASE_PUBLISHABLE_KEY && h.authorization === `Bearer ${token}`, h);
   });
 }
+// Where the agent's bot goes. `answers`: "auto" as Auth answers when the agent was allowed before.
+const LONG_PLACE = "一個名字特別長的工作區，專門用來確認超過一行的時候畫面不會被撐開也不會被切掉，後面還有字 workspace-with-a-very-long-name";
+const BACK = "https://agent.example/cb?code=c1&state=s1", auto = (p, req) => /authorizations\/auth1$/.test(req.url()) ? [200, { redirect_url: BACK }] : answer(p, req);
+const YES = "/auth/v1/oauth/authorizations/auth1/consent", CHOOSE = "/functions/v1/api/owner/mcp/workspace", ASK = `${CHOOSE}s`;
+const allowed = (p, req) => req.url().endsWith("/consent") ? [200, { redirect_url: "https://agent.example/cb?did=approve" }] : answer(p, req);
+const at = (b, hub) => { Object.assign(b.p.hub, hub); return b.page.goto(consent); };
+await part("consent, one workspace", { answers: allowed }, async (b) => {
+  const { page, $, p, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["<b>小安</b>"]) }); await $("#details").waitFor();
+  check("consent, one: its name is there, as text", (await $("#info dd").last().innerText()) === "<b>小安</b>" && await $("#info b").count() === 0 && await $("#place").isHidden(), await $("#info").innerHTML());
+  check("consent, one: asked for this agent, by the id Auth gave", call("POST", ASK)[0].postData() === JSON.stringify({ client_id: "client1" }), call("POST", ASK)[0].postData());
+  await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  const order = p.calls.map((r) => new URL(r.url()).pathname).filter((x) => [CHOOSE, YES].includes(x));
+  check("consent, one: written down first, then allowed", order.join() === [CHOOSE, YES].join() && call("POST", CHOOSE)[0].postData() === JSON.stringify({ client_id: "client1", workspace_id: "w1" }), order);
+});
+await part("consent, several workspaces", { answers: allowed, fine: /Failed to load resource/ }, async (b) => {
+  const { page, $, p, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE, "Studio"]) }); await $("#details").waitFor();
+  check("consent, several: all are there and none is picked", (await $("#places b").allInnerTexts()).join() === ["Home", LONG_PLACE, "Studio"].join() && await $("#places input:checked").count() === 0);
+  check("consent, several: the group has a name, and says which one is someone else's", await page.getByRole("group", { name: "要加到哪個工作區？" }).count() === 1 && (await $("#places .help").allInnerTexts()).join() === "別人邀請你加入的" && await $("#places .kind").nth(2).locator(".help").count() === 1);
+  await $("#approve").click();
+  check("consent, several: Allow without one says what is missing, and allows nothing", (await $("#place-msg").innerText()).includes("先選一個工作區") && !call("POST", YES).length && !call("POST", CHOOSE).length && await $("#places input").first().evaluate((n) => n === document.activeElement));
+  await $("#places .kind").nth(1).click();
+  check("consent, several: the reason goes when one is picked", await $("#place-msg").innerText() === "");
+  p.hub["/owner/mcp/workspace"] = () => [500, { error: "internal_error", message: "internal error" }];
+  await $("#approve").click(); await $("#msg:not(:empty)").waitFor();
+  check("consent, several: when it can't be written down nothing is allowed", !call("POST", YES).length && await $("#approve").isEnabled() && page.url() === consent, call("POST", YES).length);
+  p.hub["/owner/mcp/workspace"] = () => [403, { error: "forbidden", message: "workspace owner or admin required" }];
+  p.hub["/owner/mcp/workspaces"] = places(["Home", "Other"]);
+  await $("#approve").click(); await until(async () => await $("#places b").count() === 2);
+  check("consent, several: no admin there any more: shown anew, with nothing picked", (await $("#places b").allInnerTexts()).join() === "Home,Other" && await $("#places input:checked").count() === 0 && (await $("#msg").innerText()).includes("變了") && !call("POST", YES).length);
+  p.hub["/owner/mcp/workspace"] = (x) => ({ workspace_id: x.workspace_id });
+  await $("#places input").nth(1).check(); await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, several: the one that was picked", call("POST", CHOOSE).at(-1).postData() === JSON.stringify({ client_id: "client1", workspace_id: "w2" }) && call("POST", YES).length === 1);
+});
+await part("consent, chosen before", { answers: allowed }, async (b) => {
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w2" }) }); await b.$("#details").waitFor();
+  check("consent, chosen before: that one is picked", await b.$("#places input:checked").inputValue() === "w2");
+});
+await part("consent, connected", { answers: allowed }, async (b) => {
+  const { page, $, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await $("#details").waitFor();
+  check("consent, connected: says where it is and how to change that, and offers no choice", await $("#info dd").last().innerText() === "Studio" && /@sample.*撤銷/.test(await $("#place-note").innerText()) && await $("#places input").count() === 0, await $("#details").innerText());
+  await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, connected: nothing is written down", !call("POST", CHOOSE).length);
+});
+await part("consent, nowhere to go", { answers: allowed }, async (b) => {
+  const { $ } = b;
+  await at(b, { "/owner/mcp/workspaces": places([], { problem: "workspace_needed" }) }); await $("#details").waitFor();
+  check("consent, only a member: says so before anything is allowed", (await $("#place-note").innerText()).includes("只是一般成員") && await $("#approve").isDisabled() && await $("#deny").isEnabled());
+  await at(b, { "/owner/mcp/workspaces": places([], { problem: "invite_required" }) }); await $("#details").waitFor();
+  check("consent, no invite code yet: says that", (await $("#place-note").innerText()).includes("邀請碼") && await $("#approve").isDisabled());
+  await at(b, { "/owner/mcp/workspaces": places([]) }); await $("#details").waitFor();
+  check("consent, no workspace yet: says that one will be made", (await $("#info dd").last().innerText()).includes("會幫你建一個") && await $("#approve").isEnabled());
+});
+await part("consent, allowed before", { answers: auto }, async (b) => {
+  const { page, $, p, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: a connected bot goes on at once", call("POST", ASK).at(-1).postData() === JSON.stringify({ authorization_id: "auth1" }));
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1" }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: so does one whose only place is the one they chose", true);
+  await at(b, { "/owner/mcp/workspaces": places(["Home"]) }); await $("#details").waitFor();
+  check("consent, allowed before, the chosen one is gone and one is left: says which, and does not go on by itself", (await $("#info dd").last().innerText()) === "Home" && page.url() === consent, page.url());
+  await $("#approve").click(); await page.waitForURL(BACK);
+  check("consent, allowed before, one is left: written down when they allow it", call("POST", CHOOSE).at(-1).postData() === JSON.stringify({ client_id: "client1", workspace_id: "w1" }));
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w1" }) }); await $("#details").waitFor();
+  check("consent, allowed before, with several: it asks, for the agent and address it knows", (await $("#title").innerText()).includes("Sample Agent") && (await $("#info").innerText()).includes("https://agent.example/cb") && !(await $("#info").innerText()).includes("code="), await $("#info").innerText());
+  await $("#places input").nth(1).check(); await $("#approve").click(); await page.waitForURL(BACK);
+  check("consent, allowed before: written down, then on with Auth's answer", call("POST", CHOOSE).at(-1).postData() === JSON.stringify({ client_id: "client1", workspace_id: "w2" }) && !call("POST", YES).length);
+  await page.goto(consent); await $("#details").waitFor(); await $("#deny").click(); await page.waitForURL(/error=/);
+  check("consent, allowed before: a no takes the code away", page.url() === "https://agent.example/cb?state=s1&error=access_denied", page.url());
+});
 
 await part("messages", {}, async (b) => {
   const { page, $, p } = b;
@@ -1026,6 +1101,16 @@ if (engine === "chromium") {
     await page.evaluate(() => { window.same = true; });
     await worker.evaluate(async (tag) => { const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
     check("notifications: pressing it goes to the channel in the open page, out of the settings", await until(async () => !await $("#settings-sheet").isVisible() && (await $("#channel-title").innerText()).includes("trip")) && await page.evaluate(() => window.same) && !(await shown()).some(([tag]) => tag === reply), await shown());
+    // Another tab in front, in another workspace.
+    p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "ws2", name: "讀書會", owner_id: U }];
+    const CLUB = "33333333-3333-4333-8333-333333333333", other = await context.newPage(); p.tables.channels.push({ ...p.tables.channels[0], id: CLUB, workspace_id: "ws2", name: "club" });
+    await other.goto(`${home}#c=${CLUB}`); await until(async () => (await other.locator("#channel-title").innerText()).includes("club"));
+    await $(`#channels [data-id="${CH}"] button`).first().click(); await other.bringToFront(); await until(() => other.evaluate(() => Notification.permission === "granted" && document.hasFocus()));
+    await worker.evaluate(async (tag) => { self.told = []; const { matchAll } = self.clients; self.clients.matchAll = async (o) => { const all = await matchAll.call(self.clients, o); return all.toSorted((x, y) => y.url.endsWith("333") - x.url.endsWith("333")); };
+      await self.registration.showNotification("Botdle", { tag, data: { url: `${self.registration.scope}#c=22222222-2222-4222-8222-222222222222` } });
+      const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
+    check("notifications: of two tabs, the one with the channel's workspace open shows it, and the other stays where it is", await until(async () => (await $("#channel-title").innerText()).includes("trip")) && other.url() === `${home}#c=${CLUB}` && await other.locator("#ws-name").innerText() === "讀書會", [page.url(), other.url()]);
+    await other.close();
   });
   rmSync(profile, { recursive: true, force: true });
 }
@@ -1165,6 +1250,27 @@ await part("several workspaces", {}, async (b) => {
   await b.page.reload(); await $("#messages .msg").first().waitFor();
   check("several workspaces: what is in it comes with it, and is not waited for again", asked().includes("messages") && !asked().slice(0, asked().indexOf("messages")).some((x) => ["channels", "agents", "connectors"].includes(x)) && await looks() === before && before.length > 5, [asked(), before, await looks()]);
 });
+await part("two tabs, each in a workspace of its own", {}, async (b) => {
+  const { p, $, page, context } = b, CLUB = "33333333-3333-4333-8333-333333333333", other = await context.newPage(), o = (s) => other.locator(s);
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "ws2", name: "讀書會", owner_id: U }];
+  p.tables.channels.push({ ...p.tables.channels[0], id: CLUB, workspace_id: "ws2", name: "club" });
+  p.tables.workspace_members.push({ user_id: U, workspace_id: "ws2", role: "owner", display_name: "小安" });
+  await enter(b);
+  await other.goto(`${home}#c=${CLUB}`); await until(async () => (await o("#channel-title").innerText()).includes("club"));
+  const names = async () => [await $("#ws-name").innerText(), await o("#ws-name").innerText()].join();
+  check("two tabs: each shows its own", await names() === "我的工作區,讀書會", await names());
+  await $("#body").fill("寫到一半"); await o("#body").fill("另一邊的");
+  // Without the channel in the address: only the tab itself knows.
+  for (const x of [page, other]) await x.evaluate(() => history.replaceState(null, "", location.pathname));
+  await Promise.all([page.reload(), other.reload()]);
+  await $("#messages .msg").first().waitFor(); await until(async () => (await o("#channel-title").innerText()).includes("club"));
+  check("two tabs: both loaded again, each is where it was, with what was typed there", await names() === "我的工作區,讀書會" && await until(async () => await $("#body").inputValue() === "寫到一半" && await o("#body").inputValue() === "另一邊的"), [await names(), await $("#body").inputValue(), await o("#body").inputValue()]);
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  check("two tabs: and it is out of the storage again", !/寫到一半|另一邊的/.test(kept), kept);
+  await page.goto(`${home}about/`); await page.goBack(); await $("#messages .msg").first().waitFor();
+  check("two tabs: to another page and Back: the same", await until(async () => await $("#body").inputValue() === "寫到一半") && await names() === "我的工作區,讀書會", [await names(), await $("#body").inputValue()]);
+  await other.close();
+});
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why
   [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
@@ -1199,6 +1305,8 @@ async function fits({ page }, where, within, ...must) {
   touched.push(...all.map((x) => ({ where, ...x })));
   check(`touch: ${where}, each of ${all.length} is 44 by 44 or more`, all.length && !small.length && !none.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...none.map((s) => `\n  not there: ${s}`)].join(""));
 }
+// my_workspaces() for someone in five, two of them their own. max: how many of those they may have.
+const fiveOf = (max) => ({ max_owned: max, owned: 2, workspaces: [[WS, "我的工作區", true, true], ["ws2", "旅行計畫", true, true], ["ws3", "山貓讀書會", false, true], ["ws4", "週末樂團", false], ["ws5", "實驗室", false]].map(([id, name, mine, news = false]) => ({ id, name, mine, news, owner_id: mine ? U : "u2", role: mine ? "owner" : "member", created_at: iso(9000) })) });
 const LONG = Array.from({ length: 9 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下，所以會先摺起來。`).join("\n\n");
 const LONGER = Array.from({ length: 14 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下。`).join("\n\n");
 const SHORT = "行程排好了，**星期五**前要決定訂哪一家。";
@@ -2043,6 +2151,9 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   await $("#menu").click();
   await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#ws-name", "#menu-close", "#me", "#set-open");
   await $("#me").click(); await fits(b, "the account menu", "#account-menu", "[data-lang]", "#signout"); await page.keyboard.press("Escape");
+  p.rpc.my_workspaces = fiveOf(5);
+  await $("#ws-name").click(); await $("#ws-menu .news").first().waitFor(); await fits(b, "the workspaces", "#ws-menu", "[aria-checked=true]", "[aria-checked=false]", "[data-key=settings]", "[data-key=add]");
+  await $("#ws-menu [data-key=add]").click(); await $("#ws-new-sheet").waitFor(); await fits(b, "a new workspace", "#ws-new-sheet", "#ws-new-name", "#ws-new-go", ".sheet-close"); await page.keyboard.press("Escape");
   // The settings: the kinds first, each a page of its own, and back.
   const into = async (kind) => { await $(`#${kind}-open`).click(); await $(`#set-${kind}`).waitFor(); };
   await $("#set-open").click();
@@ -2113,6 +2224,13 @@ await part("🔒 keys from a new channel", LOCK, async (b) => {
   check(`${what}: done, it is the new channel again with 🔒 chosen, the name kept and the focus on 🔒`, back, await backTo(b));
   check(`${what}: the code is kept nowhere, and was sent nowhere`, code.length === 39 && !(await traces(b, code)).length, await traces(b, code));
   await makesIt(b, "secret-trip", what);
+  // What isn't sent there is not kept for later: that is said before they go to another workspace.
+  p.rpc.my_workspaces = fiveOf(5); await $("#body").fill("half a secret");
+  const other = async () => { await $("#menu").click(); await $("#ws-name").click(); await $('#ws-menu [data-key="ws2"]').click(); await $("#ask").waitFor(); };
+  await other(); await shot(b, "ws-unsent");
+  check(`${what}: another workspace: it says what will be gone, and "stay" has the focus`, await $("#ask-title").innerText() === "#secret-trip 還有沒送出的字" && await $("#ask-text").innerText() === "切換後會消失。" && (await $("#ask .row button").allInnerTexts()).join() === "留在這裡,切換" && await $("#ask-no").evaluate((n) => n === document.activeElement));
+  await $("#ask-no").click();
+  check(`${what}: they stay, the text too, and it is stored nowhere`, await $("#ask").isHidden() && await $("#body").inputValue() === "half a secret" && !(await traces(b, "half a secret")).length, await traces(b, "half a secret"));
 });
 await part("🔒 keys, back half way", LOCK, async (b) => {
   const { page, $, p } = b, what = "🔒 keys, back half way", kept = (how, code) => `${what}: ${how} leads to the new channel, the name kept${code ? " and the code gone" : ""}`;
@@ -2349,6 +2467,8 @@ part("the about page", { signedIn: false, reducedMotion: "reduce" }, async ({ pa
 part("touch, consent", PHONE, async (b) => {
   await b.page.goto(consent); await b.$("#details").waitFor();
   await fits(b, "letting an app in", "main", "#approve", "#deny", "#home", "[data-lang]");
+  await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE, "Studio"]) }); await b.$("#places input").first().waitFor();
+  await fits(b, "choosing a workspace for it", "main", "#places .kind", "#approve", "#deny");
 }),
 part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone who never put them away, whose own bot never came
   const { page, $, p, call } = b, messages = p.tables.messages.splice(0);
@@ -2441,8 +2561,11 @@ await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { sig
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, JSON.stringify(session)]);
   await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await look("the main page", true);
   await shot(b, `lang-${device}-main`);
-  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-name", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
+  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspaces", "#ws-name", "#ws-menu", "#ws-name"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
     await $(press).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(close).click();
+  }
+  for (const [name, line, there] of [["the workspace", "settings", "#settings-sheet"], ["a new workspace", "add", "#ws-new-sheet"]]) {
+    await $("#ws-name").click(); await $(`#ws-menu [data-key="${line}"]`).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(`${there} .sheet-close:visible`).click();
   }
 })));
 // What was picked by hand comes before the device, and the about page and the main page keep one choice.
@@ -2701,6 +2824,8 @@ async function tour({ page, $, p }, sweep) {
   await drawer();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me", "#me-line", "#set-open"], ".face .dot", "button");
   await $("#me").click(); await sweep("the account menu", "#account-menu", ["#account-name", "#account-mail", "[data-lang]", "#signout"], undefined, "button"); await page.keyboard.press("Escape");
+  p.rpc.my_workspaces = fiveOf(2);
+  await $("#ws-name").focus(); await page.keyboard.press("Enter"); await $("#ws-menu .news").first().waitFor(); await sweep("the workspaces", "#ws-menu", ["[aria-checked=true]", "b", "small", ".news", "[aria-disabled=true]"], undefined, "button"); await page.keyboard.press("Escape");
   await $("#set-open").click(); if (await $("#set-main").isHidden()) await sweep("the kinds of settings", "#settings-sheet", ["#set-nav button", "#people-count"]);
   const kind = async (id) => { if (await $("#set-back").isVisible()) await $("#set-back").click(); await $(`#${id}-open`).click(); };
   await kind("me"); await $("#devices-others").waitFor(); await sweep("the account", "#settings-sheet", ["#me-input", ".to-account", "#devices .pill", "small", "#devices li button", "#devices-others", "#devices .help", "#assistants-all summary"]);
@@ -3555,6 +3680,54 @@ const accountMenu = (size, options) => part(`account menu, ${size}`, { ...option
   say("without a name: a line of the menu says so too, high enough", lies(s) && s.items.length === 3 && s.items[0].id === "account-set-name" && s.items.every((x) => x.seen && x.height >= least) && !await $("#account-name").isVisible(), s);
   await $("#account-set-name").click(); await $("#me-input").waitFor();
   say("and leads to the field for it", await isShut(b) && await until(async () => (await inMenu(b)).at === "me-input", 2000), await inMenu(b));
+});
+// The menu under the workspace's name: where it lies, what tells the workspaces apart, and a press beside it.
+const ALIKE = "二〇二六年秋季台灣東部自行車環島與山屋住宿規劃小組第";
+for (const [size, options] of [["desktop", { viewport: { width: 1280, height: 720 } }], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`workspace menu, ${size}`, options, async (b) => {
+  const { page, $, p } = b, phone = size === "phone", say = (what, ok, detail) => check(`workspace menu, ${size}: ${what}`, ok, detail), open = () => $("#ws-menu").isVisible();
+  const five = fiveOf(5); p.rpc.my_workspaces = five;
+  await enter(b); await sideOpen(b);
+  const seen = () => page.evaluate(() => {
+    const box = document.getElementById("ws-menu"), r = box.getBoundingClientRect(), name = document.getElementById("ws-name").getBoundingClientRect();
+    return { box: [r.left, r.top, r.right, r.bottom].map(Math.round), inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, under: r.top >= name.bottom, sideways: box.scrollWidth > box.clientWidth || document.documentElement.scrollWidth > innerWidth, scrolls: box.scrollHeight > box.clientHeight, top: box.scrollTop,
+      rows: [...box.querySelectorAll("button")].map((n) => ({ key: n.dataset.key, high: n.offsetHeight, name: n.querySelector("b").textContent, cut: [...n.querySelectorAll("b, small")].some((x) => { const at = x.getBoundingClientRect(), own = n.getBoundingClientRect(); return at.left < own.left || at.right > own.right || at.bottom > own.bottom || getComputedStyle(x).textOverflow === "ellipsis" || x.scrollWidth > x.clientWidth; }), check: getComputedStyle(n.querySelector(".i")).visibility })), at: document.activeElement.dataset.key || document.activeElement.id || document.activeElement.outerHTML.slice(0, 80) };
+  });
+  const lies = (s) => s.inside && s.under && !s.sideways && s.rows.every((x) => x.high >= 44 && !x.cut);
+  await $("#ws-name").click();
+  let s = await seen();
+  say("under the name, inside the screen, each line 44 high or more, the new one last", lies(s) && s.rows.map((x) => x.key).join() === `${WS},ws2,ws3,ws4,ws5,settings,add`, s);
+  say("only the open one has a mark that shows, and the focus", s.rows.slice(0, 5).map((x) => x.check).join() === "visible,hidden,hidden,hidden,hidden" && s.at === WS, s);
+  await shot(b, `workspaces-${size}`);
+  // Beside it: only the menu goes. On a phone that is the shade over the page, and the drawer stays.
+  if (phone) await page.mouse.click(380, 600); else await page.mouse.click(700, 30);
+  say("a press beside it closes it, with the focus on the name", await until(async () => !await open(), 2000) && (await seen()).at === "ws-name" && (!phone || await drawerOpen(b)), await seen());
+  // Names of 80 that are alike but for the end, one without a space, and more of them than fit.
+  five.workspaces = [{ ...five.workspaces[0], name: `${ALIKE}一梯次` }, ...["二", "三"].map((n, i) => ({ ...five.workspaces[1], id: `l${i}`, name: `${ALIKE.repeat(3).slice(0, 76)}${n}梯次` })), { ...five.workspaces[1], id: "l2", name: "W".repeat(80) }, ...Array.from({ length: 12 }, (_, i) => ({ ...five.workspaces[3], id: `m${i}`, name: `第 ${i + 1} 個` }))];
+  await $("#ws-name").click(); await $("#ws-menu [data-key=l1]").waitFor(); s = await seen();
+  say("long names are written out, so those that end differently can be told apart, and many scroll", lies(s) && s.scrolls && new Set(s.rows.map((x) => x.name)).size === s.rows.length, s);
+  await shot(b, `workspaces-long-${size}`);
+  await page.keyboard.press("End"); s = await seen();
+  say("... down to the last one, with the focus in sight", s.at === "add" && s.top > 0 && await $("#ws-menu [data-key=add]").evaluate((n) => n.getBoundingClientRect().bottom <= n.parentElement.getBoundingClientRect().bottom), s);
+  for (const [width, height] of phone ? [[320, 568], [667, 375]] : [[1280, 400]]) {
+    await page.setViewportSize({ width, height }); await page.waitForTimeout(300); s = await seen();
+    say(`${width} by ${height}: it stays inside the screen`, lies(s) && await open(), s);
+  }
+  await page.setViewportSize(options.viewport); await page.keyboard.press("Escape");
+  say("Esc closes it, and only it", !await open() && (await seen()).at === "ws-name" && (!phone || await drawerOpen(b)), await seen());
+  // The keyboard alone: open it, go to the last line, make one.
+  await page.keyboard.press("Enter"); await until(open, 2000); await page.keyboard.press("ArrowUp"); s = await seen(); await page.keyboard.press("Enter"); await $("#ws-new-sheet").waitFor();
+  const font = await $("#ws-new-name").evaluate((n) => ({ size: parseFloat(getComputedStyle(n).fontSize), at: document.activeElement === n, wide: document.documentElement.scrollWidth <= innerWidth }));
+  say("the arrow up goes to the last line, which opens the form with the name focused, in letters of 16 or more", s.at === "add" && font.at && font.size >= 16 && font.wide, [s.at, font]);
+  await page.keyboard.press("Escape");
+  say("Esc closes the form, with the focus back on the name", await until(async () => (await seen()).at === "ws-name", 2000) && !await $("#ws-new-sheet").isVisible(), await seen());
+  // Left for another one: the hub is told what was looked at. The page is on its way out by then, and context.route doesn't see
+  // that request, so the page notes it: it has to go out at once, and to outlive the page.
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "l1", name: "旅行計畫", owner_id: U }];
+  await page.evaluate(() => { const real = window.fetch; window.fetch = (to, how) => { if (document.hidden && how?.keepalive && String(to).endsWith("/rpc/workspace_seen")) localStorage.setItem("test.left", how.body); return real(to, how); }; });
+  await $("#ws-name").click(); await $("#ws-menu [data-key=l1]").click();
+  say("another one pressed: it opens", await until(async () => await $("#app").isVisible() && await $("#ws-name").textContent() === "旅行計畫", 8000), await $("#ws-name").textContent());
+  const left = await page.evaluate(() => localStorage.getItem("test.left"));
+  say("... and the one that was left counts as looked at up to then", left === JSON.stringify({ p_workspace_id: WS }), left);
 });
 // Only the keyboard, also in the drawer.
 const accountKeys = (size, options) => part(`account menu, the keyboard, ${size}`, options, async (b) => {
