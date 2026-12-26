@@ -1409,6 +1409,18 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`wait
   say("a slow one shows the outline after a moment, not for an instant only, and never says that it is empty", seen.map(([x]) => x).join() === "empty,blank,waiting,messages" && ms.blank < 1000 && patient(seen), seen);
   say("what was said about it is gone", await $("#arrived").textContent() === "");
   await page.waitForLoadState("networkidle");
+  // Back to one that was open before, while the outline still stays: what was read for the other does not take its place.
+  p.tables.channels.push({ ...p.tables.channels[0], id: "c-left", name: "left" }); p.tables.messages.push({ ...p.tables.messages[0], id: "left1", channel_id: "c-left", body: "said in the channel that was left" });
+  await page.reload(); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle");
+  read.hold(); await goInto(b, "left");
+  await page.evaluate(() => new Promise((ok) => { const look = () => document.querySelector("#messages > .wait:not(.soon)") ? ok() : requestAnimationFrame(look); look(); })); // at once: it stays .3 seconds
+  const answered = page.waitForResponse((r) => MESSAGES.test(r.url()) && r.url().includes("c-left")); read.go(); await answered; await page.waitForTimeout(60);
+  read.hold(); from = (await talkSeen(b)).length - 1;
+  await page.evaluate(() => [...document.querySelectorAll("#channels li")].find((li) => li.textContent.includes("general")).querySelector("button").click()); await page.waitForTimeout(700);
+  seen = await talkSeen(b, from);
+  say("left for one that was open before while its outline stayed, it does not come in its place", seen.map(([x]) => x).join() === "waiting,messages" && await $("#messages .msg").count() > 3 && !(await $("#messages").innerText()).includes("said in the channel"), seen);
+  read.go(); await page.waitForLoadState("networkidle");
+  await goInto(b, "trip"); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle");
   // One that was open before is there at once, however long it takes to read it again.
   read.hold();
   from = (await talkSeen(b)).length - 1; await goInto(b, "general"); await page.waitForTimeout(700);
@@ -1421,6 +1433,8 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`wait
   const failed = await page.evaluate(() => ({ wait: !!document.querySelector("#messages > .wait"), says: document.getElementById("messages").innerText }));
   await shot(b, `waiting-failed-${size}`);
   say("one that can't be read says so instead", !failed.wait && failed.says.includes("讀不到") && !failed.says.includes("載入中"), failed);
+  await $("#messages .empty button").focus(); await page.keyboard.press("Enter"); await $("#messages .wait").waitFor().catch(() => {}); await $("#messages .empty button").waitFor();
+  say("tried again with the keyboard and failed again: it is on the button still", await until(() => $("#messages .empty button").evaluate((n) => n === document.activeElement), 3000), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   read.hold(); read.down = false; await $("#messages .empty button").click(); read.go(); // held: the page also tries by itself
   await until(() => $("#messages .empty b").filter({ hasNotText: "讀不到" }).isVisible());
   say("and is read when it is tried again", await until(() => $("#messages .empty b").filter({ hasNotText: "讀不到" }).isVisible()), await $("#messages").innerText());
@@ -3037,7 +3051,8 @@ say("of bots with one name, also in other capitals or with a hyphen, each has it
   await until(async () => (await sideRows(page)).n4.sub.includes(words["bot.new"]));
   rows = await sideRows(page);
   const only = words["bot.humanonly"], plan = words["task.plan_paused"], off = words["health.offline"], twelve = words["bot.waiting"].replace("{n}", 12), fresh = words["bot.new"];
-  const says = { n0: [], n1: [plan, off, only], n2: [off, twelve, fresh, only], n3: [plan, off, twelve, fresh, only], n4: [words["health.auth"], fresh, only] };
+  const says = { n0: [], n1: [plan, off, only], n2: [off, only, twelve, fresh], n3: [plan, off, only, twelve, fresh], n4: [words["health.auth"], only, fresh] };
+  const wrong = [plan, off, only, words["health.auth"]];
   for (const [id, want] of Object.entries(says)) {
     const { sub, cut, wide, title } = rows[id], at = want.map((x) => sub.indexOf(x));
     const there = at.filter((x) => x >= 0).length, more = want.length - there;
@@ -3049,6 +3064,8 @@ say("of bots with one name, also in other capitals or with a hyphen, each has it
       const wide = line.getBoundingClientRect().width; line.remove(); return wide > room - 6;
     }, [want.slice(0, there + 1), more - 1]);
     say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, from the first on, whole, and how many more`, !cut && !wide && (want.length ? there >= 1 && full && at.slice(0, there).every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && (more ? sub.endsWith(` +${more}`) : !sub.includes("+")) && want.every((x) => title.includes(x)), rows[id]);
+    // Something wrong among those that are only counted: a mark says so, not only a colour.
+    if (more) say(`under ${ill[id.slice(1)].display_name}: the number ${want.slice(there).some((x) => wrong.includes(x)) ? "has" : "has no"} mark`, await $(`#bots [data-id="${id}"] .more .i-alert`).count() === (want.slice(there).some((x) => wrong.includes(x)) ? 1 : 0), rows[id]);
   }
   await shot(b, `side-states-${where.replace(" ", "-")}`);
 
@@ -3091,7 +3108,7 @@ async function sideRoom(b, where) {
   const { page, $, p } = b, phone = where === "phone", [bot, conn] = [p.tables.agents[1], p.tables.connectors[1]];
   const say = (what, ok, detail) => check(`side bar, rows, ${where}: ${what}`, ok, detail);
   const old = { last_heartbeat_at: iso(90000), last_poll_at: iso(90000), status: "offline" }, was = { version: "botdle-py/0.11.0" };
-  const kinds = { ready: {}, asleep: old, failing: { self_status: "model_auth_failed", ...was }, busy: { self_status: "busy" }, people: {}, update: was, none: null, unstarted: { last_heartbeat_at: null, last_poll_at: null }, "twin-one": {}, "twin-two": old,
+  const kinds = { "a-ready": {}, asleep: old, failing: { self_status: "model_auth_failed", ...was }, busy: { self_status: "busy" }, people: {}, update: was, none: null, unstarted: { last_heartbeat_at: null, last_poll_at: null }, "twin-one": {}, "twin-two": old,
     mcp: { version: "mcp", capabilities: ["mcp"], last_heartbeat_at: iso(900), last_poll_at: iso(900) }, everything: { ...old, ...was }, "revoked-workstation-in-the-office-far-away": { status: "revoked" } };
   const all = Object.keys(kinds);
   p.tables.agents = all.map((handle, i) => ({ ...bot, id: handle, handle, display_name: handle.startsWith("twin") ? "Twin" : handle, created_at: iso(9000 - i), human_only: ["people", "failing", "everything"].includes(handle), plan_pause: handle === "everything" ? "rate" : null }));
@@ -3109,6 +3126,7 @@ async function sideRoom(b, where) {
     };
     return { channels: list("channels"), bots: list("bots"), itself: bar.scrollHeight - bar.clientHeight, blank: rect(get("channels-fold")).top - rect([...get("side-scroll").parentNode.children].at([...bar.children].indexOf(get("side-scroll")) - 1)).bottom + rect(get("side-foot")).top - rect(get("bots-rows")).bottom };
   });
+  const botsNow = () => page.evaluate(() => { const v = document.getElementById("bots-rows").getBoundingClientRect(), seen = [...document.querySelectorAll("#bots > li")].map((li) => { const r = li.getBoundingClientRect(); return [r.height, Math.min(r.bottom, v.bottom, innerHeight) - Math.max(r.top, v.top)]; }); return { whole: seen.filter(([h, x]) => x >= h - 1).length, part: seen.filter(([h, x]) => x > 1 && x < h - 1).length, rows: seen, channels: document.getElementById("channels-rows").offsetHeight }; });
   const good = (s, least) => !s.channels.part && !s.bots.part && s.channels.whole >= least && s.bots.whole >= least && s.bots.high[1] - s.bots.high[0] < 1 && s.blank >= -1 && s.blank <= s.channels.whole + s.bots.whole && s.itself <= 1;
   const sizes = phone ? [[360, 640, 4], [390, 844, 6]] : [[1280, 600, 4], [1280, 700, 5], [1280, 720, 5], [1366, 768, 6], [1280, 800, 6], [1440, 900, 7]];
   for (const [width, height, least] of sizes) {
@@ -3134,6 +3152,18 @@ async function sideRoom(b, where) {
   say("the bots folded: all the channels are there, with nothing set on them", await until(async () => (s = await now()).channels.whole === 10, 2000), s);
   await $("#bots-fold").click();
 
+  // Larger letters: each row as high as the highest needs to be, and whole.
+  for (const size of [22, 30]) {
+    const off = [];
+    await page.evaluate((size) => { document.body.style.fontSize = `${size}px`; }, size);
+    for (const height of [860, 880, 900, 920, 940]) { // what is left over makes rows higher, and could hide it at one height
+      await page.setViewportSize({ width: sizes[0][0], height });
+      if (!await until(async () => { s = await now(); return !s.channels.part && !s.bots.part && s.bots.high[1] - s.bots.high[0] < 1 && s.channels.high[1] - s.channels.high[0] < 1 && s.bots.whole > 2; }, 1500)) off.push([height, s]);
+    }
+    say(`letters of ${size}px: rows of one height, none in part`, !off.length, off);
+  }
+  await page.evaluate(() => { document.body.style.fontSize = ""; });
+
   // One line under a name at most: the first thing there is to say is whole, the others are counted.
   const lines = await sideRows(page), words = (phone ? zhHant : en).text;
   say("nothing in a row is cut off", Object.values(lines).every((r) => !r.cut && !r.wide), lines);
@@ -3142,17 +3172,22 @@ async function sideRoom(b, where) {
 
   // The dot says how a bot is, by its shape as well, and no z's lie on it.
   const dots = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#bots li")].map((li) => { const d = li.querySelector(".dot"), c = getComputedStyle(d); return [li.dataset.id, { there: d.checkVisibility() && d.offsetWidth > 9, shape: d.childElementCount ? "pill" : c.backgroundImage === "none" ? "full" : c.backgroundImage.includes("closest-side") ? "ring" : "moon", z: !!li.querySelector(".zzz")?.checkVisibility() }]; })));
-  const want = { ready: "full", asleep: "moon", failing: "full", busy: "pill", people: "full", update: "full", none: "ring", unstarted: "ring", "twin-one": "full", "twin-two": "moon", mcp: "full", everything: "moon", "revoked-workstation-in-the-office-far-away": "ring" };
+  const want = { "a-ready": "full", asleep: "moon", failing: "full", busy: "pill", people: "full", update: "full", none: "ring", unstarted: "ring", "twin-one": "full", "twin-two": "moon", mcp: "full", everything: "moon", "revoked-workstation-in-the-office-far-away": "ring" };
   say("each bot has a dot, whose shape tells asleep from not connected and from there, and no z's", Object.entries(want).every(([id, shape]) => dots[id].there && dots[id].shape === shape && !dots[id].z), dots);
   await page.emulateMedia({ forcedColors: "active" });
   const forced = await page.evaluate(() => {
     if (!matchMedia("(forced-colors: active)").matches) return null; // not in this browser
     const of = (id) => getComputedStyle(document.querySelector(`#bots [data-id="${id}"] .dot`));
-    return { page: getComputedStyle(document.body).backgroundColor, full: of("ready").backgroundColor, moon: of("asleep").backgroundImage, ring: of("none").backgroundImage, own: of("asleep").forcedColorAdjust };
+    return { page: getComputedStyle(document.body).backgroundColor, full: of("a-ready").backgroundColor, moon: of("asleep").backgroundImage, ring: of("none").backgroundImage, own: of("asleep").forcedColorAdjust };
   });
   say("with the system's own few colours the dots keep their shapes", !forced || ![forced.page, "rgba(0, 0, 0, 0)"].includes(forced.full) && forced.moon !== "none" && forced.ring !== "none" && [undefined /* Safari has neither */, "none"].includes(forced.own), forced);
   await page.emulateMedia({ forcedColors: "none" });
   say("elsewhere a bot asleep still has its z's", await $("#channel-faces .face.asleep .zzz").count() === 0 || await $("#channel-faces .face.asleep .zzz").first().evaluate((n) => n.checkVisibility()));
+  // No channel in use: the bots have the room, in whole rows.
+  p.tables.channels = p.tables.channels.map((c) => ({ ...c, archived_at: iso(10) }));
+  await page.setViewportSize({ width: sizes[0][0], height: 720 }); await page.reload(); await $("#bots li.bot").nth(all.length - 1).waitFor({ state: "attached" });
+  if (phone) await $("#menu").click();
+  say("no channel in use: no bot in part", await until(async () => { s = await botsNow(); return !s.part && s.whole > 5; }, 3000), s);
 }
 await Promise.all([part("side bar, rows, desktop", { locale: "en-US" }, (b) => sideRoom(b, "desktop")), part("side bar, rows, phone", PHONE, (b) => sideRoom(b, "phone"))]);
 

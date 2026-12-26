@@ -55,3 +55,21 @@ jobs:
         env:
           EXPECT_FAIL: ${{ inputs.expect_fail }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install firefox
+        working-directory: web/tests
+      - uses: ./.github/actions/playwright-deps
+        with:
+          engine: firefox
+      - run: |
+          for i in 1 2; do ONLY="account menu" node web/tests/probe.mjs firefox || true; ONLY="side bar, phone" node web/tests/probe.mjs firefox || true; done
+          echo "== main"; git fetch -q --depth 1 origin main && mkdir /tmp/main && git archive FETCH_HEAD | tar -x -C /tmp/main
+          cp web/tests/probe.mjs /tmp/main/web/tests/; ln -s "$PWD/web/tests/node_modules" /tmp/main/web/tests/node_modules; cd /tmp/main
+          for i in 1 2; do ONLY="account menu" node web/tests/probe.mjs firefox || true; ONLY="side bar, phone" node web/tests/probe.mjs firefox || true; done

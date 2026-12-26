@@ -727,12 +727,18 @@ function renderChannels() {
 // The two lists share the height of the side bar, each of them in whole rows: a short one takes what it needs, two long ones
 // about half each. What is left over goes to the rows (--grow in style.css). When all fits, nothing is set.
 function fitRows() {
-  const box = $("side-scroll"), was = parseFloat(box.style.getPropertyValue("--grow")) || 0;
+  const box = $("side-scroll");
   if (!box.clientHeight) return; // the side bar is put away
   const lists = ["channels", "bots"].map((id) => {
-    const rows = [...$(id).children], whole = rows.find((li) => !li.classList.contains("arriving"));
-    return { id, box: $(`${id}-rows`), count: rows.length, high: whole ? whole.offsetHeight - was : 44 };
+    const ul = $(id), rows = [...ul.children], box = $(`${id}-rows`), note = ul.querySelector(".side-note"), top = box.scrollTop;
+    if (note) note.style.minHeight = "0";
+    // As high as the highest needs to be. With large letters that is more than the least, and not the same for each.
+    const needs = rows.map((li) => (note ?? li.querySelector(".bot-text, .cname") ?? li).getBoundingClientRect().height);
+    if (note) note.style.minHeight = "";
+    const high = Math.ceil(Math.max(parseFloat(getComputedStyle(ul).getPropertyValue("--row")) || 0, ...needs));
+    return { id, box, count: rows.length, high, top };
   });
+  for (const x of lists) $(x.id).style.setProperty("--high", `${x.high}px`);
   const [c, b] = lists, all = (x) => x.count * x.high, room = [...box.children].reduce((left, n) => n.matches(".side-rows") ? left : left - n.offsetHeight, box.clientHeight);
   const fit = (x, high) => Math.min(x.count, Math.max(1, Math.floor(high / x.high)));
   const long = all(c) + all(b) > room;
@@ -745,15 +751,16 @@ function fitRows() {
     grow = Math.floor(rest / (c.shown + b.shown));
     rest -= grow * (c.shown + b.shown);
   }
-  const tops = lists.map((x) => x.box.scrollTop);
   box.style.setProperty("--grow", `${grow}px`);
   box.style.paddingTop = `${rest}px`; // the last few pixels are above, where nothing ends
-  lists.forEach((x, i) => {
+  lists.forEach((x) => {
     x.box.style.maxHeight = long ? `${x.shown * (x.high + grow)}px` : "";
-    if (grow === was || !tops[i]) return;
-    x.box.scrollTop = tops[i] / (x.high + was) * (x.high + grow); // at the same row
-    if (x === c && showRow.top === tops[i]) showRow.top = x.box.scrollTop;
+    const was = fitRows.high?.[x.id] ?? x.high + grow;
+    if (!x.top || was === x.high + grow) return;
+    x.box.scrollTop = x.top / was * (x.high + grow); // at the same row
+    if (x === c && showRow.top === x.top) showRow.top = x.box.scrollTop;
   });
+  fitRows.high = Object.fromEntries(lists.map((x) => [x.id, x.high + grow]));
 }
 // Its own box, not the room in it, which fitRows() changes; and the width first, as the browser then still tells the lists in it.
 if (window.ResizeObserver) new ResizeObserver(() => { if (S.session && !newWidth()) fitRows(); }).observe($("side-scroll"), { box: "border-box" });
@@ -1063,15 +1070,17 @@ function headOf(a) {
   return [cutName(a.display_name, names.filter((x) => x !== a.display_name), side.name, wide - widthOf(at, side.small)).text, at];
 }
 // The second line: what there is room for, whole, from the start, and how many more there are. The first one is always there.
-// pieces: words, or a label.
+// pieces: [words or a label, whether something is wrong]. When that is among what has no room, the number has a mark.
 function fitLine(pieces) {
-  const write = (n) => pieces.slice(0, n).map((x, i) => typeof x === "string" && typeof pieces[i + 1] === "string" && i < n - 1 ? `${x} ·` : x);
-  const wide = (n) => [...write(n), ...n < pieces.length ? [`+${pieces.length - n}`] : []].reduce((sum, x) => sum + 4 + (typeof x === "string" ? widthOf(x, side.small) : widthOf(x.textContent, side.pill) + 16), -4);
-  let n = pieces.length;
+  const all = pieces.map(([x]) => x), hidden = (n) => pieces.slice(n).some(([, wrong]) => wrong);
+  const write = (n) => all.slice(0, n).map((x, i) => typeof x === "string" && typeof all[i + 1] === "string" && i < n - 1 ? `${x} ·` : x);
+  const wide = (n) => write(n).reduce((sum, x) => sum + 4 + (typeof x === "string" ? widthOf(x, side.small) : widthOf(x.textContent, side.pill) + 16), -4)
+    + (n < all.length ? 4 + widthOf(`+${all.length - n}`, side.small) + (hidden(n) ? 18 : 0) : 0);
+  let n = all.length;
   if (side) while (n > 1 && wide(n) > side.wide - 1) n--;
-  const more = pieces.slice(n).map((x) => x.textContent ?? x);
+  const more = all.slice(n).map((x) => x.textContent ?? x);
   return [...write(n).map((x) => typeof x === "string" ? el("span", {}, x) : x),
-    more.length ? el("span", { class: "more" }, el("span", { "aria-hidden": "true" }, `+${more.length}`), el("span", { class: "sr" }, more.join(" "))) : null].filter(Boolean);
+    more.length ? el("span", { class: hidden(n) ? "more wrong" : "more" }, hidden(n) ? icon("alert") : null, el("span", { "aria-hidden": "true" }, `+${more.length}`), el("span", { class: "sr" }, more.join(" "))) : null].filter(Boolean);
 }
 function renderBots() {
   const ul = $("bots"), rows = [], had = ul.contains(document.activeElement) && document.activeElement.closest("li").dataset.id;
@@ -1087,9 +1096,10 @@ function renderBots() {
     // A second line only when there is something to know: here and up to date needs none.
     const fine = h.cls === "ok", says = [fine ? null : h.label, pending ? t("bot.waiting", { n: pending }) : null, update ? t("bot.new") : null].filter(Boolean);
     const handle = `@${a.handle}`, [name, at] = headOf(a);
-    // What is wrong comes first.
+    // What is wrong comes first, and what only is so (busy, waiting, an update) after it.
     const pause = planPill(a), only = a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null;
-    const under = fitLine([pause, ...says, only].filter(Boolean));
+    const wrong = !fine && !h.busy && (!h.online || !!h.cls), label = [fine ? null : h.label, wrong];
+    const under = fitLine([[pause, true], wrong ? label : [], [only, true], wrong ? [] : label, ...says.slice(fine ? 0 : 1).map((x) => [x, false])].filter(([x]) => x));
     const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, title: [`${a.display_name} ${handle}`, pause?.textContent, fine ? h.label : null, ...says, only?.textContent].filter(Boolean).join(" · "), onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
@@ -3023,7 +3033,11 @@ function waitView() {
   return waitRow;
 }
 function unreadView() {
-  const again = () => { const at = S.at; S.stale = false; startWait(0); redraw(); openChannel(S.channelId, at).catch((e) => toast(t("load.failed", { why: friendly(e) }))); };
+  const again = async () => {
+    const at = S.at; S.stale = false; startWait(0); redraw();
+    await openChannel(S.channelId, at).catch((e) => toast(t("load.failed", { why: friendly(e) })));
+    if (document.activeElement === document.body) $("messages").querySelector(".empty button")?.focus({ preventScroll: true }); // it failed again
+  };
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("unread.title")), el("p", {}, t("unread.help")), el("button", { type: "button", class: "primary", onclick: again }, t("retry")));
 }
 // Its face breathes. In a channel just made it also comes in, once.
