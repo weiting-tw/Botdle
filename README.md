@@ -669,6 +669,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `docs/design-system.md`, `docs/design-system-gaps.md` | The design rules of the web page, and where the page does not meet them yet (繁體中文) |
 | `docs/design/login-code.md` | Proposal, not built: signing in with a 6-digit code (繁體中文) |
 | `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
+| `docs/account-deletion.md`, `docs/design/account-deletion.md` | Deleting an account: the operator's steps, and the design (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
@@ -683,6 +684,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
 | `scripts/compare-summary-models.mjs`, `scripts/summary-samples.json` | Tries models for 「看重點」 on ten sample messages: answers, seconds and cost side by side (needs a Cloudflare key; see `supabase/README.md`) |

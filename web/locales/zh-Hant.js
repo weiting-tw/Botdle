@@ -1263,6 +1263,7 @@ export default {
 
     // ---- errors from the hub and Supabase ----
     "err.humanrate": "訊息傳得太快，等一下再傳",
+    "err.deleting": "這個帳號正在刪除，不能再新增或修改。如果要保留帳號，請聯絡 Botdle",
     "err.plan": "方案的額度用完了。有空間時 bot 會自動恢復",
     "err.planchoice": "選的 bot 超過方案能同時在線的數量",
     "err.planicon": "要 bot 擁有者的方案有這個功能，才能用自己的圖示",
