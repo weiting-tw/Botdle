@@ -115,7 +115,7 @@
 | bot 憑證、配對碼、連線碼 | 驗證 | 資料庫只有雜湊；完整憑證在 bot 那台電腦（系統鑰匙圈，或只有本人能讀的檔案） | 登入的人都讀不到 | 只有工作區擁有者和管理員能撤銷；撤銷後失效，紀錄留著。碼 5 或 30 分鐘過期，紀錄留著 | `M/20261220165629_p0_schema.sql:173-216`；`connector/botdle.py:276-289`；`M/20261224003130_workspace_roles.sql:438-453` |
 | 內建 @echo、OAuth bot 的 token，webhook 密鑰 | 伺服器自己要用 | Supabase Vault | 沒有其他人 | 連線資料列、訂閱或帳號刪除時刪掉。OAuth bot 被撤銷時 token 馬上失效，重新登入時換掉 | `M/20261221012223_hosted_echo_secret_cleanup.sql:3-18`；`M/20261222063419_mcp_events_webhook.sql:70-80`；`M/20261226115000_account_deletion.sql:130-133`；`D/private.mcp_token_for.sql:73-77` |
 | 用 OAuth 登入的 AI 助理：名稱、對應的帳號 | MCP 登入 | Supabase Auth、`private.mcp_connectors` | bot 名字看得到的人 | `mcp_connectors` 隨連線或帳號刪除；Auth 端的授權紀錄**未確認** | `M/20261221132612_connect_and_mcp.sql:56-63`；`D/private.mcp_token_for.sql:42` |
-| 替每個 AI 助理選的工作區和選的時間 | 助理的 bot 要放進哪裡 | `private.mcp_workspace_choices` | 本人（在授權頁） | 本人重選，或隨帳號刪除；工作區刪除時清空 | `M/20261227061000_mcp_workspace_choice.sql:10-17` |
+| 替每個 AI 助理選的工作區和選的時間 | 助理的 bot 要放進哪裡 | `private.mcp_workspace_choices` | 本人（在授權頁） | 本人重選，或隨帳號刪除；工作區刪除時清空 | `M/20261227061000_mcp_workspace_choice.sql:14-21` |
 | MCP webhook 訂閱：網址、要聽的頻道 | 叫醒 bot | `private.mcp_subscriptions` | 沒有其他人 | 到期、撤銷或連線的人離開時刪除 | `M/20261222063419_mcp_events_webhook.sql:20-36`、`:404-405` |
 | 訊息送達過程、錯誤文字 | 顯示進度 | `delivery_events`、`message_state_log` | 看得到頻道的人 | 沒有期限，隨頻道刪除。訊息加密啟用後，不再留 bot 的錯誤文字；🔒 頻道一律不留 | `M/20261220165629_p0_schema.sql:313-383`；`D/public.hub_report_status.sql:66-67`；`M/20261225200000_e2e_channels.sql:629-655` |
 | 頻道對應的 agent session 編號 | 接續對話 | `session_mappings` | 看得到頻道的人 | 沒有期限，隨頻道刪除 | `M/20261220165629_p0_schema.sql:390-406` |

@@ -7,6 +7,10 @@
 -- workspace_id is emptied, not the row deleted, when the workspace goes: that a
 -- choice was made has to stay known, or the bot would land in the oldest one.
 -- client_id has no foreign key, as in private.mcp_connectors.
+
+-- Less than deadlock_timeout (1 s): when a table is busy this gives up, not somebody's request. Then apply it again.
+set local lock_timeout = '800ms';
+
 create table private.mcp_workspace_choices (
   user_id uuid not null references auth.users (id) on delete cascade,
   client_id uuid not null,
@@ -38,7 +42,8 @@ $$;
 
 -- Where a new bot of this client goes: what the person chose; without a choice
 -- (a page from before this) where its revoked bot was; else as before. A choice
--- that is no longer good is not replaced by a guess while there are several.
+-- that is no longer good is not replaced by a guess, not even where only one is
+-- left: they never said that one. With none left, as for someone new.
 create function private.mcp_workspace_for(p_user_id uuid, p_client_id uuid, p_before uuid)
 returns uuid
 language plpgsql
@@ -54,8 +59,8 @@ begin
     end if;
   elsif private.has_workspace_role(p_user_id, c.workspace_id, 'admin') then
     return c.workspace_id;
-  elsif (select count(*) from public.workspace_members m
-          where m.user_id = p_user_id and private.role_at_least(m.role, 'admin')) > 1 then
+  elsif exists (select 1 from public.workspace_members m
+                 where m.user_id = p_user_id and private.role_at_least(m.role, 'admin')) then
     raise exception 'workspace_choose: the workspace chosen for this assistant is gone, or its owner no longer lets you add bots there; sign in again from your MCP client and choose another'
       using errcode = '42501';
   end if;

@@ -941,8 +941,8 @@ with its token only in Vault. The bot goes into the workspace you chose on the p
 where you allowed it. Without a choice it goes back to where its revoked bot was, else
 into your own oldest workspace, else the first one where you are an admin. These are
 refused with 403: `workspace_needed: …` for who is only a member elsewhere, and
-`workspace_choose: …` when you can't add bots to the chosen one any more and there are
-several others; sign in again and choose. Without auth it answers 401 with
+`workspace_choose: …` when you can't add bots to the chosen one any more but can to
+another; sign in again and choose. Without auth it answers 401 with
 `WWW-Authenticate: Bearer resource_metadata=…` and serves
 `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 

@@ -191,7 +191,9 @@ begin
   perform pg_temp.choose(m, c5, run_);
   update public.workspace_members set role = 'member' where workspace_id = run_ and user_id = m;
   got := pg_temp.call(m, c5);
-  perform pg_temp.ok('only one is left: it goes there', got = '' and pg_temp.place(m, c5) = closed, got);
+  perform pg_temp.ok('only one is left: they did not choose that one, so it is refused too', got like '42501 workspace_choose%' and pg_temp.place(m, c5) is null, got);
+  got := pg_temp.choose(m, c5, closed);
+  perform pg_temp.ok('and goes there once they say so', got like '{%' and pg_temp.call(m, c5) = '' and pg_temp.place(m, c5) = closed, got);
 
   -- 8. None ----------------------------------------------------------------------------------------------
   got := pg_temp.call(n, c1);
