@@ -104,6 +104,7 @@
       <button type="button" id="ws-name" class="i-next" aria-haspopup="dialog"></button>
       <button id="menu-close" type="button" class="icon-btn" data-i18n-label="menu.close" data-i18n-title="menu.close"><span class="i i-side"></span></button>
     </div>
+    <button id="work-open" type="button"><span class="i i-work" aria-hidden="true"></span><span data-i18n="work.title"></span> <span id="work-count" hidden></span></button>
     <nav id="side-scroll">
       <div class="side-list">
         <h2><button id="channels-fold" type="button" class="fold" aria-expanded="true" aria-controls="channels"><span data-i18n="side.channels"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
@@ -132,7 +133,7 @@
 
   <section id="channel">
     <div id="channel-head">
-      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" data-i18n-title="menu.open" hidden><span class="i i-menu"></span></button>
+      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" data-i18n-title="menu.open" aria-describedby="menu-waits" hidden><span class="i i-menu"></span></button><span id="menu-waits" hidden></span>
       <div id="channel-name">
         <h1 id="channel-title"></h1>
         <span id="channel-sub"></span>
@@ -148,6 +149,8 @@
       <button id="update-now" type="button" class="small-btn" data-i18n="update.now"></button>
       <button id="update-later" type="button" class="small-btn" data-i18n="update.later"></button>
     </div>
+    <div id="under">
+    <div id="talk">
     <div id="old-note" role="status" hidden><span data-i18n="old.note"></span><button id="old-latest" type="button" class="link-btn" data-i18n="latest"></button></div>
     <div id="e2e-note" role="status" hidden></div>
     <div id="push-note" role="status" hidden></div>
@@ -180,6 +183,14 @@
       </div>
     </form>
     <div id="archived-note" role="status" hidden></div>
+    </div>
+    <!-- The list of work: over the conversation, which stays as it is under it (app.js) -->
+    <section id="work" aria-labelledby="channel-title" tabindex="-1" hidden>
+      <div id="work-groups"></div>
+      <div id="work-most"></div>
+      <div id="work-none" role="status" hidden></div>
+    </section>
+    </div>
     <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
   </section>
 
@@ -485,6 +496,44 @@
 
 <!-- 一個頻道的選單，從左邊那一列打開（app.js 決定位置） -->
 <div id="channel-menu" role="menu" hidden></div>
+<!-- 一則訊息的選單，從它的 ⋯ 打開 -->
+<div id="msg-menu" role="menu" hidden></div>
+
+<!-- 把一則訊息加入任務 -->
+<dialog id="task-add-sheet" class="sheet" aria-labelledby="task-add-heading">
+  <div class="sheet-head"><h2 id="task-add-heading" data-i18n="work.add"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+  <form id="task-add-form" class="sheet-body" novalidate>
+    <label class="field"><span data-i18n="work.name"></span><input id="task-add-title" maxlength="200" autocomplete="off" enterkeyhint="done" aria-describedby="task-add-msg"></label>
+    <label class="field"><span data-i18n="work.goal"></span><select id="task-add-goal"></select></label>
+    <label id="task-add-new" class="field" hidden><span data-i18n="work.goal.name"></span><input id="task-add-goal-name" maxlength="80" autocomplete="off" enterkeyhint="done" aria-describedby="task-add-msg"></label>
+    <label class="field"><span data-i18n="work.give"></span><select id="task-add-bot" aria-describedby="task-add-help"></select></label>
+    <p id="task-add-help" class="help" data-i18n="work.bot.any.help"></p>
+    <p id="task-add-msg" class="error" role="alert"></p>
+    <button class="primary wide" id="task-add-go" data-i18n="work.add.go"></button>
+  </form>
+</dialog>
+
+<!-- 一個任務：現在怎樣、能做什麼、改標題和目標、變動紀錄 -->
+<dialog id="task-sheet" class="sheet" aria-labelledby="task-title">
+  <div class="sheet-head"><h2 id="task-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+  <div id="task-body" class="sheet-body">
+    <div id="task-now" role="status"></div>
+    <label id="task-note-row" class="field"><span data-i18n="work.note"></span><textarea id="task-note" rows="2" maxlength="2000"></textarea></label>
+    <div id="task-acts" class="row"></div>
+    <form id="task-give" novalidate><label class="field"><span id="task-give-label"></span><select id="task-bot"></select></label><button id="task-give-go" data-i18n="work.give.go"></button></form>
+    <p id="task-only" class="help"></p>
+    <div id="task-also"></div>
+    <form id="task-edit" novalidate>
+      <label class="field"><span data-i18n="work.name"></span><input id="task-name" maxlength="200" autocomplete="off" enterkeyhint="done" aria-describedby="task-msg"></label>
+      <label class="field"><span data-i18n="work.goal"></span><select id="task-goal"></select></label>
+      <label id="task-new" class="field" hidden><span data-i18n="work.goal.name"></span><input id="task-goal-name" maxlength="80" autocomplete="off" enterkeyhint="done" aria-describedby="task-msg"></label>
+      <p id="task-msg" class="error" role="alert"></p>
+      <button id="task-save" data-i18n="brief.save"></button>
+    </form>
+    <h3 data-i18n="work.log"></h3>
+    <ol id="task-log"></ol>
+  </div>
+</dialog>
 
 <!-- 帳號選單，從左下角自己那一列打開。裡面有語言的 select，所以是 dialog，不是 menu -->
 <div id="account-menu" role="dialog" tabindex="-1" data-i18n-label="me.menu" hidden>
