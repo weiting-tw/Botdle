@@ -40,6 +40,7 @@ const S = {
   mayLock: false, // the server lets this account use 🔒 channels
   unfolded: new Set(), // the long messages that were opened
   quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
+  points: null, // the main points of long messages, see NO_POINTS
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   ws: null, // what the open workspace sheet shows: the person's workspaces, names, links
   newLink: null, // the invite link that was just made: its address is shown this once
@@ -258,7 +259,7 @@ async function hub(path, body = {}) {
   const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
   const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status });
   return data;
 }
 const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -2444,6 +2445,68 @@ function textView(m) {
     !cut || open ? rich(said, everyone) : cut.flatMap((part) => part === null ? el("div", { class: "gap" }, t("fold.gap")) : rich(part, everyone)),
     cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id) }, t(open ? "fold.less" : "fold.more")) : null);
 }
+// ---- the main point of a long message ----
+// Made by an AI service when someone presses for it, never before. on: has this hub got it (null: not known),
+// again: not to ask that before then; of: by message and language, { body: the text it was asked for, state, text, until }.
+const NO_POINTS = () => ({ on: null, again: 0, of: new Map() });
+S.points = NO_POINTS();
+// The same count as private.is_long_text in the database, which decides.
+const isLong = (text) => text.length >= 300 && (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length * 5 + [...text.replace(/[\u3400-\u9fff\uf900-\ufaff \t\r\n]/g, "")].length >= 1500;
+// Nothing for a text that changed since, nor once a new day has begun for one that was refused.
+function pointOf(m) {
+  const key = `${m.id}|${lang}`, got = S.points.of.get(key);
+  if (got && (got.body !== m.body || got.until <= Date.now())) S.points.of.delete(key);
+  return S.points.of.get(key);
+}
+function pointView(m) {
+  if (!m.body || m.out || m.closed || !isLong(m.body) || isLocked(m.channel_id)) return null;
+  if (!S.points.on) { lookForPoints(); return null; }
+  const got = pointOf(m), press = (words) => el("button", { type: "button", class: "small-btn", onclick: () => askPoint(m.id) }, words);
+  if (!got) return el("div", { class: "point" }, press(t("point.do")));
+  return el("div", { class: `point ${got.state}`, tabindex: "-1" },
+    got.state === "done" ? [el("b", {}, t("point.by")), el("p", {}, got.text)] : el("p", {}, pointSays(got)),
+    got.state === "failed" ? press(t("retry")) : null);
+}
+const pointSays = ({ state, text, until }) => state === "busy" ? t("point.busy") : state === "failed" ? t("point.failed")
+  : state === "used" ? t("point.used", { time: dayTime(until) }) : t("arrived.one", { who: t("point.by"), text });
+async function lookForPoints() {
+  const mine = S.points;
+  if (mine.on !== null || Date.now() < mine.again) return;
+  mine.again = Infinity;
+  try { mine.on = (await hub("/owner/summary")).enabled === true; }
+  catch (e) { if (e.status === 404) mine.on = false; else mine.again = Date.now() + 300000; } // 404: an older hub
+  if (mine.on && S.points === mine) drawPoints();
+}
+// By id: a row that says the same stays when its message is read again, and so does its button.
+async function askPoint(id) {
+  const m = S.messages.find((x) => x.id === id), mine = S.points, key = `${id}|${lang}`, body = m?.body;
+  if (!m || ["busy", "done"].includes(pointOf(m)?.state)) return;
+  const put = (got) => { mine.of.set(key, got); drawPoints(id); if (key === `${id}|${lang}` && S.messages.some((x) => x.id === id && x.body === body)) $("arrived").textContent = pointSays(got); };
+  const asked = { body, state: "busy" };
+  put(asked);
+  let got;
+  try {
+    const { summary } = await within(45000, hub(`/owner/messages/${id}/summary`, { lang }));
+    if (typeof summary !== "string" || !summary.trim()) throw new Error("no summary");
+    got = { body, state: "done", text: summary };
+  } catch (e) {
+    got = /^summary_(person_limit|workspace_limit|used_up)/.test(e?.message) ? { body, state: "used", until: new Date().setUTCHours(24, 0, 0, 0) } : { body, state: "failed" };
+  }
+  if (S.points === mine && mine.of.get(key) === asked) put(got); // not signed out, and the text is still the same
+}
+// Something comes or goes above the text of messages, and what is being read stays where it is: the text when its
+// start is out of sight, else the row. id: the one that was pressed; in sight, it stays put at the very bottom too.
+function drawPoints(id) {
+  const ol = $("messages"), { top, bottom } = ol.getBoundingClientRect(), row = (x) => [...ol.children].find((li) => li.dataset.id === x);
+  const text = (li) => li && [...li.children].find((n) => n.matches(".text, .card")), at = (n) => n?.getBoundingClientRect().top;
+  const point = at(row(id)?.querySelector(".point")), first = rowsInView(ol)[0]?.[0], inside = at(text(row(first))) < top;
+  if (atEnd && !(point >= top && point < bottom)) return renderMessages();
+  const held = () => inside ? text(row(first)) : row(first), before = at(held());
+  renderMessages();
+  if (!held() || before === undefined) return;
+  ol.scrollTop += at(held()) - before;
+  stick = nearBottom(); atEnd = false;
+}
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
 // page doesn't know shows the text the database wrote.
@@ -2721,15 +2784,15 @@ function renderMessages() {
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
+    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above), point = pointView(m);
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
-      quote,
+      quote, point,
       CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
       m.closed ? el("div", { class: "closed" }, icon("lock"), closedText(m)) : null,
       m.marks?.length ? m.marks.map((k) => el("div", { class: "closed warn" }, t(`e2e.mark.${k}`))) : null,
@@ -2749,12 +2812,18 @@ function renderMessages() {
   // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
   const typing = document.activeElement?.dataset.why ? document.activeElement : null;
   const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
+  const onPoint = document.activeElement?.closest?.(".point")?.closest("li").dataset.id;
   // So does the line under a message that the keyboard is on.
   const line = document.activeElement?.closest?.(".chain summary")?.parentNode.dataset.key;
   putRows(ol, rows);
   if (line && !document.activeElement?.closest?.(".chain summary")) {
     const at = ol.querySelector(`[data-key="${line}"]`); // put away among the others, closed: the line for all of them
     (at?.parentNode.closest("details.all:not([open])") ?? at)?.querySelector("summary").focus({ preventScroll: true });
+  }
+  // The button gives way to what came of it, and the keyboard goes on from there.
+  if (onPoint && !document.activeElement?.closest?.(".point")) {
+    const point = [...ol.children].find((li) => li.dataset.id === onPoint)?.querySelector(".point");
+    (point?.querySelector("button") ?? point)?.focus({ preventScroll: true });
   }
   if (typing && document.activeElement !== typing) {
     const box = ol.querySelector(`[data-why="${typing.dataset.why}"]`);
@@ -5382,7 +5451,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu();
   $("messages").replaceChildren(); $("e2e-note").hidden = true;
-  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
+  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person

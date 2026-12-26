@@ -683,6 +683,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
 | `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
+| `scripts/compare-summary-models.mjs`, `scripts/summary-samples.json` | Tries models for 「看重點」 on ten sample messages: answers, seconds and cost side by side (needs a Cloudflare key; see `supabase/README.md`) |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
 ### Languages
@@ -764,6 +765,8 @@ node signout.test.mjs                                     # 27 checks, offline (
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
+node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
+node summary-models.test.mjs                              # 21 checks, offline (the script that compares models, against a stand-in; needs Node 22.18, nothing installed)
 node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
 ```
 
