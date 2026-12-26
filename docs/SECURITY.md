@@ -100,8 +100,8 @@
 
 | # | 規則 | 程式 | 測試 |
 |---|---|---|---|
-| E1 | 附件的 bucket 是私有的，誰都不能直接讀寫；下載網址只由 hub 檢查後簽，1 小時有效。期限內拿到網址的人都能開，所以網址不能多給別的人或服務 | `M/20261222030859_attachments.sql`；`F/api/index.ts`、`F/mcp/index.ts` | `T/attachments_smoke.sql`「bucket missing or public」「bot attachment from a channel it is not in」（期限沒有測試） |
-| E2 | 訊息只能掛同一頻道上傳的檔；型別和大小以 Storage 的紀錄為準 | `attachments_check`（`M/20261222054639_general_files.sql`） | `T/attachments_smoke.sql`「path from another channel」「declared size differs」 |
+| E1 | 附件的 bucket 是私有的，誰都不能直接讀寫；下載網址只由 hub 檢查後簽，1 小時有效。期限內拿到網址的人都能開，所以網址不能多給別的人或服務 | `M/20261222030859_attachments.sql`；`F/api/index.ts`、`F/mcp/index.ts` | `T/attachments_smoke.sql`「bucket missing or public」「bot attachment from a channel it is not in」；期限和簽名：`T/http_files_r2.py`「a link that has ended gives nothing and takes nothing」（只測 R2 的網址） |
+| E2 | 訊息只能掛同一頻道上傳的檔；型別和大小以收到檔案時的紀錄為準 | `attachments_check`、`file_stored`（`M/20261226120000_files_r2.sql`） | `T/attachments_smoke.sql`「path from another channel」「declared size differs」 |
 | E3 | 會在瀏覽器執行的型別不用原型別存，程式和安裝檔不收 | `attachment_type`（`M/20261222060745_media_types.sql`）；`attachment_blocked`（同 E2） | `T/attachments_smoke.sql`「bucket takes a type that runs in a browser」「file renamed to .exe in the message」 |
 | E4 | bot 圖示要讀位元組確認，只留圖片本身；只有 bot 擁有者、工作區擁有者和管理員能換，只有同工作區的人能讀 | `readIcon`（`F/api/icon.ts`）；`M/20261224150936_bot_icons.sql` | `F/api/icon_test.ts`「anything else is refused, whatever it is called」；`T/bot_icons.sql`「another member may not touch it」「and cannot read the file」 |
 | E5 | 訊息和名字在網頁上只當文字，不當 HTML；連結只認 http(s) | `web/app.js` | `W/render.test.mjs`「nothing in them is read as HTML, and other links stay text」 |
@@ -115,6 +115,7 @@
 | E13 | log 和錯誤訊息不能有 token、連線碼或解密後的內容，附在錯誤裡的原始錯誤（`cause`）也算 | `web/e2e/e2e.js`、`connector/botdle_e2e.py`；`drop_error_text`（`M/20261223180000_message_encryption.sql`） | `tests/e2e/test_e2e.py`「def test_refusals_show_no_secret」；`T/routine_wake.sql`「the token must not be in the call log」；`T/message_encryption.sql`「failure text kept」（只測這幾處） |
 | E14 | 🔒 頻道不收明文、檔案、任務、說明和表情；伺服器只把信封原樣存下來 | `messages_e2e`、`not_in_e2e`、`e2e_log_detail`（`M/20261225200000_e2e_channels.sql`） | `T/e2e_channels.sql`「no plain text」「no brief, session or file」「of a failure only the code is kept」 |
 | E15 | 🔒 頻道的訊息只交給安裝在自己電腦、鑰匙在最新名單裡的連線程式；MCP、webhook、內建和舊版的都不行。進過 🔒 頻道的 bot 不能再進一般頻道 | `e2e_computers`、`hub_e2e_key`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「an older connector is not woken」「not MCP」「its bot joins no normal channel」 |
+| E19 | 檔案金鑰啟用後，新檔案加密後才離開伺服器，金鑰不和檔案放在同一個服務；金鑰或設定不見時拒收，不改存明文。伺服器仍解得開，不能說成「只有你看得到」 | `F/_shared/seal.ts`、`F/_shared/files.ts`；`M/20261226120000_files_r2.sql`（說明見 [files-r2.md](files-r2.md)） | `T/http_files_r2.py`「no part of the file is in it」「another workspace's key does not」「no key at all: refused too」；`T/files_r2.sql`「one stored in the clear since then can''t」 |
 | E16 | 🔒 頻道的成員只跟著簽過的名單變，每一期只收一份；工作區管理員能移除人，不能把自己或別人加進去 | `e2e_store_grant`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「nobody joins beside the roster」「one roster per epoch」「an admin of the workspace can''t take it over」 |
 | E17 | 試用期間，只有 `private.e2e_people` 裡的帳號能用 🔒 頻道，由資料庫擋 | `e2e_set_identity`、`e2e_create_channel`（同上） | `T/e2e_channels.sql`「nobody else in the workspace」「only who has the trial」 |
 | E18 | 「看重點」只給讀得到那則訊息的人，已經做好的也一樣；🔒 頻道一律拒絕。存下來的重點和訊息用同一把金鑰加密，訊息的內文改了或刪了就一起刪。訊息是資料，模型的回答只當文字，多出來的連結不收。金鑰和內文不進 log。每人和每個工作區每天有上限，不能拿掉 | `hub_summary_open`、`hub_summary_save`、`message_summaries_drop`（`M/20261226110000_message_summaries.sql`）；`request`、`clean`（`F/api/summary.ts`） | `T/message_summaries.sql`「a kept one is given to someone who can''t read the message」「a 🔒 channel」「it outlives an edit」「not encrypted」；`F/api/summary_test.ts`「a link that is not in the message」；`T/http_message_summaries.py`「the service heard of none of these」「summary_person_limit」 |
@@ -155,7 +156,7 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 | 會叫醒 bot 或把工作交給 bot 的新路徑 | D5 到 D8、D11 |
 | bucket 或檔案來源 | 訊息附件：E1 到 E3；bot 圖示：E4；其他用途先問擁有者 |
 | 伺服器會連出去的網址 | E9 |
-| 把內容送到新的地方（通知、紀錄、匯出） | 收得到的人不能比原本讀得到的人多（A1）；加密啟用時不多留明文（E10） |
+| 把內容送到新的地方（通知、紀錄、匯出） | 收得到的人不能比原本讀得到的人多（A1）；加密啟用時不多留明文（E10、E19） |
 
 **不用擋**，在 PR 留言或另外處理就好：
 

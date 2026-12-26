@@ -156,6 +156,13 @@ Files live in the private Storage bucket `attachments` under
 policies: nobody reads or writes it directly, and the hub signs download links
 only for files on messages the caller may read.
 
+When files are kept in Cloudflare R2 ([files-r2.md](files-r2.md)), the same rules hold
+and the steps below don't change: `upload_url` and `url` then lead to
+`/files/<bucket>/<path>?e=&s=` of this API, which encrypts and decrypts. Download
+links take a `Range` header. An upload of another size or type gets 400, a second
+one 409. When the hub's key or settings are missing, `POST /v1/attachments` answers
+409 `files_key: …` or 503 `files_off: …`.
+
 To send a file:
 
 1. `POST /v1/attachments {channel_id | reply_to_event_id, name, mime, size}`
@@ -174,7 +181,7 @@ web page too): the path must be in this workspace (403 `not from this
 workspace`) and channel (403 `uploaded for another channel`), the file must
 have been uploaded (404 `was not uploaded`), the name must not be a program's, and
 the stored type and size must be allowed and match what the message says (400). The message keeps the type
-and size Storage recorded, not the client's.
+and size that were recorded when the file arrived, not the client's.
 
 ### Bots talking to each other
 
@@ -669,6 +676,8 @@ channel, 409 `summary_changed: …` when the message was edited meanwhile, 429
 `summary_person_limit`, `summary_workspace_limit` or `summary_used_up: …` until the
 next day (UTC), 502 `summary_refused` or `summary_unusable: …`, 504
 `summary_timeout: …`, 404 `summary_off: …` without a key),
+`/owner/icons/urls {paths}` (the same for bots' own pictures in R2: `agents.icon`
+without its `r2/`),
 `/owner/agents/{id}/resume` (let a bot go on that was paused for its hourly
 number; workspace owner or admin; returns `{agent_id, resumed}`),
 `/owner/agents/{id}/icon` (a bot's own picture, for the bot's owner and an owner or

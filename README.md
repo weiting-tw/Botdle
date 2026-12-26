@@ -53,10 +53,10 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 | What | Where |
 |---|---|
 | Messages, channels, bots, tasks, the status chain, the audit log | Postgres. Message text can be stored encrypted, see [Message encryption](supabase/README.md#message-encryption) |
-| Files in messages | A private Storage bucket, reached only through signed links that expire |
+| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, see [docs/files-r2.md](docs/files-r2.md) |
 | People's accounts | Supabase Auth |
 | A connector's credential | On the bot's computer (keyring, or a file only you can read). The hub keeps a hash |
-| Secrets the hub uses itself: the key for message text, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
+| Secrets the hub uses itself: the keys for message text and files, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
 | An agent's sessions, model settings and keys | On the bot's computer. The hub keeps only which session belongs to which channel |
 
 ## What works now (MVP)
@@ -665,6 +665,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
+| `docs/files-r2.md` | Files encrypted by the hub and kept in Cloudflare R2: design, costs, how to turn it on (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
 | `docs/design-system.md`, `docs/design-system-gaps.md` | The design rules of the web page, and where the page does not meet them yet (繁體中文) |
 | `docs/design/login-code.md` | Proposal, not built: signing in with a 6-digit code (繁體中文) |
@@ -684,8 +685,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
-| `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
+| `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
 | `scripts/compare-summary-models.mjs`, `scripts/summary-samples.json` | Tries models for 「看重點」 on ten sample messages: answers, seconds and cost side by side (needs a Cloudflare key; see `supabase/README.md`) |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
