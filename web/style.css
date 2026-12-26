@@ -650,6 +650,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg.me .chain .all > summary { justify-content: flex-end; }
 .chain .icon { flex: none; width: 1.1em; text-align: center; }
 .chain .ok .icon { color: var(--ok); font-weight: 700; }
+.chain .seen .icon, .chain .eyes > summary .icon { width: 1.4em; } .chain .eyes .target .icon { display: none; }
 .chain .now .icon { width: 8px; height: 8px; margin: 0 4px; border-radius: 9px; background: var(--busy); animation: pulse 1.4s ease-in-out infinite; }
 .chain .steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; }
 .chain .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }

@@ -342,6 +342,42 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
 const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
+// 👀 is the page's own sign that a bot has the message. A bot puts one there itself to say
+// "on it, I answer later" (mark_read): that is said in the same line, not a second time as an emoji.
+const EYES = "👀", SEEN = ["work", "asks", "later", "done", "rejected", "expired"];
+const isEyes = (emoji) => !!emoji?.startsWith(EYES);
+const saidLater = (m, agentId) => S.log.some((l) => l.message_id === m.id && l.state === "replied" && isEyes(l.detail?.reaction)
+  && (l.detail.agent_id ?? S.connectors.find((c) => c.id === l.connector_id)?.agent_id) === agentId);
+// What came of a message that a bot ended without words, which the log has no line for: its first answer in
+// words, and its request for approval if no words came after that. Once a person has decided, it answers the decision.
+function cameBack(msg, agentId, since) {
+  const about = new Set([msg.id]);
+  let answer = null, ask = null;
+  for (const m of S.messages) {
+    if (!about.has(m.reply_to_id)) continue;
+    if (m.meta?.event === "approval_decided") about.add(m.id);
+    else if (m.sender_agent_id !== agentId) continue;
+    else if (m.type === "approval_request") { about.add(m.id); ask = m; }
+    else if (m.created_at > since) { answer ??= m; ask = null; }
+  }
+  return { answer, asked: ask && approvalStatus(S.approvals.find((a) => a.request_message_id === ask.id)) };
+}
+// Why no answer comes now from a bot that has the message, and what to do; null while one still can.
+function leftOff(conn, agent) {
+  const because = (code, fix) => ({ says: t("chain.left.why", { why: t(`why.${code}`) }), hint: fix ?? t("chain.fix", { fix: t(`why.${code}.fix`) }) });
+  const c = conn?.status === "revoked" ? liveConnector(conn.agent_id) : conn; // it may have connected anew
+  if (conn && !c) return because("revoked");
+  if (!agent) return null;
+  if (!S.members.some((m) => m.agent_id === agent.id)) return because("not_in_channel", addItHint(agent));
+  if (agent.plan_pause) return because("plan_paused");
+  const fix = c && fixFor(c, agent.handle);
+  return fix ? { says: health(c).authFailed ? t(fix.wait) : t("chain.left"), hint: stuckHint(fix) } : null;
+}
+const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
+// How a bot gets into this channel, for whoever may add it; undefined in an archived one.
+const addItHint = (agent) => isArchived() ? undefined : !managesChannel() ? t("chain.addit.ask")
+  : el("span", {}, t("chain.addit"), el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
+
 // One line per @mentioned bot: where the message is now, and if it is stuck or has
 // failed, why. Tapping the line shows what to do about it, and every step with its time.
 function chainFor(msg) {
@@ -374,7 +410,10 @@ function chainFor(msg) {
     }
     let current = null;
     for (const s of STEPS) if (reached.has(s)) current = s;
-    let cls, icon, summary, hint = "";
+    const ended = reached.get("replied"), after = ended?.detail?.no_reply ? cameBack(msg, g.agentId, ended.at) : null;
+    const asks = after?.asked === "pending";
+    if (after?.answer && !asks) reached.set("replied", { state: "replied", at: after.answer.created_at });
+    let cls, icon, summary, hint = "", seen = null; // seen: one of SEEN, for a bot that has the message and has not answered it in words
     if (terminal) {
       const sealed = terminal.detail?.e2e;
       const code = sealed && terminal.reason_code === "other" ? (Object.hasOwn(SEALED, sealed) ? SEALED[sealed] : "e2e_check")
@@ -383,37 +422,43 @@ function chainFor(msg) {
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
-      } else if (terminal.reason_code === "not_in_channel" && agent && !isArchived() && !managesChannel()) {
-        hint = t("chain.addit.ask");
-      } else if (terminal.reason_code === "not_in_channel" && agent && !isArchived()) {
-        hint = el("span", {}, t("chain.addit"),
-          el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
-      }
+      } else if (terminal.reason_code === "not_in_channel" && agent) hint = addItHint(agent) ?? hint;
     } else if (current === "replied") {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
-      cls = "ok"; icon = "✓"; const how = reached.get("replied").detail; summary = how?.reaction ? t("chain.reacted", { emoji: how.reaction }) : how?.no_reply ? t("chain.read") : secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied");
-    } else {
+      const how = reached.get("replied").detail;
+      if (how?.no_reply) {
+        // Among old messages its answer may be further on, and of a bot that can't be read nothing is known: only that it has read this.
+        const sure = !S.at && agent;
+        seen = asks ? "asks" : ["rejected", "expired"].includes(after.asked) ? after.asked : isEyes(how.reaction) && sure ? "later" : "done";
+        if (how.reaction && seen === "done" && !isEyes(how.reaction)) hint = t("chain.reacted", { emoji: how.reaction });
+      } else { cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied"); }
+    } else if (TAKEN.includes(current)) seen = "work";
+    else {
       cls = "now"; icon = ""; summary = t(`now.${current ?? "published"}`);
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
         if (fix) {
           cls = "now stuck"; summary = t(fix.wait);
-          hint = el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
+          hint = stuckHint(fix);
         } else if (conn && isMcp(conn)) { summary = t("chain.wait.mcp"); hint = t("chain.mcp", { ago: lastSeen(conn) }); }
         else if (conn && isVisitor(conn)) { summary = t("chain.wait.visits"); hint = every ? t("chain.visits.gap", { ago: lastSeen(conn), every: howLong(every) }) : t("chain.visits", { ago: lastSeen(conn) }); }
         else if (every) summary = t("chain.polls.every", { every: everyText(every) });
       }
     }
+    // It has the message and still owes an answer, and none comes while it is away: that is no 👀.
+    const left = ["work", "asks", "later"].includes(seen) && !(asks && S.at) ? leftOff(conn, agent) : null;
+    if (left) { cls = "now stuck"; icon = ""; summary = asks ? `${t("seen.asks")} · ${left.says}` : left.says; hint = left.hint ?? ""; }
+    else if (seen) { cls = "seen"; icon = EYES; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
-    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t("step.read") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
-      const alone = `${key}|alone`; // open on a line of its own
+      const alone = `${key}|alone`; // open and in sight
       if (!e.target.open) { S.openSteps.delete(key); S.openSteps.delete(alone); return; }
-      S.openSteps.add(key); if (!e.target.closest(".all")) S.openSteps.add(alone);
+      S.openSteps.add(key); if (e.target.closest(".all")?.open !== false) S.openSteps.add(alone);
     } },
       el("summary", { class: "line", title: t("steps.show") }, el("span", { class: "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)),
       el("div", { class: "body" }, hint ? el("div", { class: "hint" }, hint) : null, steps));
@@ -421,23 +466,36 @@ function chainFor(msg) {
     const stuck = cls === "fail" || cls === "now stuck";
     const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
       : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
-    bots.push({ key, stuck, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
+    bots.push({ key, who, stuck, seen: left ? null : seen, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
-  // Several bots that are fine: one line for them, which opens theirs. One that failed or is
-  // stuck keeps a line of its own, which says why: it is never put away among them.
-  const quiet = bots.filter((b) => !b.stuck);
-  if (quiet.length < 2) return el("div", { class: "chain" }, bots.map((b) => b.line));
-  const counts = new Map();
-  for (const b of quiet) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
-  const key = `${msg.id}|all`;
-  // One that was open by itself is still in sight when it comes to be among them.
-  for (const b of quiet) if (S.openSteps.delete(`${b.key}|alone`)) S.openSteps.add(key);
-  const all = el("details", { class: "all", "data-key": key, ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
-    el("summary", {}, el("span", {}, t("chain.bots", { n: quiet.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }))),
-    el("div", { class: "chain" }, quiet.map((b) => b.line)));
-  if (S.openSteps.has(key)) all.open = true;
-  return el("div", { class: "chain" }, all, bots.filter((b) => b.stuck).map((b) => b.line));
+  // Several that have the message are one line, and so are several others that are fine; either opens
+  // theirs. One that failed or is stuck keeps a line of its own, which says why: it is never put away.
+  const group = (name, some, head) => {
+    if (some.length < 2) return some.map((b) => b.line);
+    const key = `${msg.id}|${name}`;
+    // One that was open is still in sight when it comes to be among them.
+    if (some.some((b) => S.openSteps.has(`${b.key}|alone`))) S.openSteps.add(key);
+    const all = el("details", { class: `all ${name}`, "data-key": key, ontoggle: (e) => {
+      if (e.target.open) return S.openSteps.add(key);
+      S.openSteps.delete(key); for (const b of some) S.openSteps.delete(`${b.key}|alone`);
+    } }, el("summary", { title: t("steps.show") }, head()), el("div", { class: "chain" }, some.map((b) => b.line)));
+    if (S.openSteps.has(key)) all.open = true;
+    return all;
+  };
+  const quiet = bots.filter((b) => !b.stuck && !b.seen);
+  return el("div", { class: "chain" },
+    group("eyes", bots.filter((b) => b.seen), () => [el("span", { class: "icon", "aria-hidden": "true" }, EYES),
+      el("span", {}, SEEN.map((x) => bots.filter((b) => b.seen === x).map((b) => b.who)).flatMap((who, i) => who.length ? [[el("b", {}, namesOf(who)), " ", t(`seen.${SEEN[i]}`)]] : [])
+        .flatMap((x, i) => i ? [" · ", ...x] : x))]),
+    group("rest", quiet, () => {
+      const counts = new Map();
+      for (const b of quiet) counts.set(b.state, (counts.get(b.state) ?? 0) + 1);
+      return el("span", {}, t("chain.bots", { n: quiet.length, counts: [...counts].map(([state, n]) => `${n} ${state}`).join(" · ") }));
+    }),
+    bots.filter((b) => b.stuck).map((b) => b.line));
 }
+// The first five, when there are more than six: the line opens the rest.
+const namesOf = (who) => who.length > 6 ? `${who.slice(0, 5).join(" ")} ${t("seen.more", { n: who.length - 5 })}` : who.join(" ");
 
 // The bots at work on an answer right now, the first to start first. Only what
 // the page has already read counts: a bot took a message and has not ended it.
@@ -2182,6 +2240,8 @@ const CARDS = ["task_request", "task_result", "approval_request"];
 // stalled: the bot stopped answering, but the task's deadline has not passed.
 const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
+// Nothing marks an approval expired when its time passes, so check the time too.
+const approvalStatus = (a) => a?.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a?.status;
 const taskPill = (status) => [t(`task.${status}`), TASK_CLASS[status]];
 const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
 const person = (userId) => S.people.find((p) => p.user_id === userId);
@@ -2234,7 +2294,7 @@ const isMine = (r, m, emoji) => r.message_id === m.id && r.emoji === emoji && r.
 // or takes it back.
 function reactionChips(m) {
   const all = new Map();
-  for (const r of S.reactions ?? []) if (r.message_id === m.id) all.set(r.emoji, [...all.get(r.emoji) ?? [], r]);
+  for (const r of S.reactions ?? []) if (r.message_id === m.id && !(r.agent_id && isEyes(r.emoji) && saidLater(m, r.agent_id))) all.set(r.emoji, [...all.get(r.emoji) ?? [], r]);
   return [...all].map(([emoji, by]) => {
     const mine = by.some((r) => isMine(r, m, emoji));
     const who = by.map((r) => r.user_id ? personName(r.user_id) : botName(r.agent_id)).join(t("list.comma"));
@@ -2362,8 +2422,7 @@ function cardView(m) {
   }
   const a = S.approvals.find((x) => x.request_message_id === m.id);
   if (!a) return card(S.filling ? null : pill([t("approval.unknown"), ""]), t("approval.to"), text);
-  // Nothing marks an approval expired when its time passes, so check the time too.
-  const status = a.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a.status;
+  const status = approvalStatus(a);
   if (status !== "pending") { S.reasons.delete(a.id); S.deciding.delete(a.id); } // it has its answer
   const when = (at) => date(at, { dateStyle: "short", timeStyle: "short" });
   const mine = a.approver_ids?.includes(S.session.user.id), named = a.approver_ids?.length;
@@ -3067,7 +3126,8 @@ function renderMessages() {
   const act = document.activeElement?.closest?.(".reply-btn, .react-btn"), actOf = act?.closest("li").dataset.id;
   putRows(ol, rows);
   if (line && !document.activeElement?.closest?.(".chain summary")) {
-    const at = ol.querySelector(`[data-key="${line}"]`); // put away among the others, closed: the line for all of them
+    // The line for several is gone once one is left, or all have answered: then the first one under that message.
+    const at = ol.querySelector(`[data-key="${line}"]`) ?? ol.querySelector(`.chain [data-key^="${line.split("|")[0]}|"]`); // put away among the others, closed: the line for all of them
     (at?.parentNode.closest("details.all:not([open])") ?? at)?.querySelector("summary").focus({ preventScroll: true });
   }
   if (act && !act.isConnected) [...ol.children].find((li) => li.dataset.id === actOf)?.querySelector(`.${act.className}`)?.focus({ preventScroll: true });
