@@ -589,7 +589,7 @@ for (const [button, action] of [["#approve", "approve"], ["#deny", "deny"]]) {
   });
 }
 // Where the agent's bot goes. `answers`: "auto" as Auth answers when the agent was allowed before.
-const LONGEST = "一個名字特別長的工作區，專門用來確認超過一行的時候畫面不會被撐開也不會被切掉，後面還有字 workspace-with-a-very-long-name";
+const LONG_PLACE = "一個名字特別長的工作區，專門用來確認超過一行的時候畫面不會被撐開也不會被切掉，後面還有字 workspace-with-a-very-long-name";
 const BACK = "https://agent.example/cb?code=c1&state=s1", auto = (p, req) => /authorizations\/auth1$/.test(req.url()) ? [200, { redirect_url: BACK }] : answer(p, req);
 const YES = "/auth/v1/oauth/authorizations/auth1/consent", CHOOSE = "/functions/v1/api/owner/mcp/workspace", ASK = `${CHOOSE}s`;
 const allowed = (p, req) => req.url().endsWith("/consent") ? [200, { redirect_url: "https://agent.example/cb?did=approve" }] : answer(p, req);
@@ -605,8 +605,8 @@ await part("consent, one workspace", { answers: allowed }, async (b) => {
 });
 await part("consent, several workspaces", { answers: allowed, fine: /Failed to load resource/ }, async (b) => {
   const { page, $, p, call } = b;
-  await at(b, { "/owner/mcp/workspaces": places(["Home", LONGEST, "Studio"]) }); await $("#details").waitFor();
-  check("consent, several: all are there and none is picked", (await $("#places b").allInnerTexts()).join() === ["Home", LONGEST, "Studio"].join() && await $("#places input:checked").count() === 0);
+  await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE, "Studio"]) }); await $("#details").waitFor();
+  check("consent, several: all are there and none is picked", (await $("#places b").allInnerTexts()).join() === ["Home", LONG_PLACE, "Studio"].join() && await $("#places input:checked").count() === 0);
   check("consent, several: the group has a name, and says which one is someone else's", await page.getByRole("group", { name: "要加到哪個工作區？" }).count() === 1 && (await $("#places .help").allInnerTexts()).join() === "別人邀請你加入的" && await $("#places .kind").nth(2).locator(".help").count() === 1);
   await $("#approve").click();
   check("consent, several: Allow without one says what is missing, and allows nothing", (await $("#place-msg").innerText()).includes("先選一個工作區") && !call("POST", YES).length && !call("POST", CHOOSE).length && await $("#places input").first().evaluate((n) => n === document.activeElement));
@@ -2467,7 +2467,7 @@ part("the about page", { signedIn: false, reducedMotion: "reduce" }, async ({ pa
 part("touch, consent", PHONE, async (b) => {
   await b.page.goto(consent); await b.$("#details").waitFor();
   await fits(b, "letting an app in", "main", "#approve", "#deny", "#home", "[data-lang]");
-  await at(b, { "/owner/mcp/workspaces": places(["Home", LONGEST, "Studio"]) }); await b.$("#places input").first().waitFor();
+  await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE, "Studio"]) }); await b.$("#places input").first().waitFor();
   await fits(b, "choosing a workspace for it", "main", "#places .kind", "#approve", "#deny");
 }),
 part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone who never put them away, whose own bot never came
