@@ -1910,7 +1910,7 @@ function renderChannelBots(ch) {
       no.length > 0 && el("span", { class: "pill warn" }, t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }))].filter(Boolean);
     const more = [m && memberMore(a, m), guard && el("div", { class: "row-guard" }, el("h4", {}, t("guard.channel.title")), guardToggles(a, "workspace", ch.id, isAdmin())),
       manages && el("button", { type: "button", class: "small-btn remove-bot", "data-seat": m?.id, "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove"))].filter(Boolean);
-    return foldRow(a.id, who(a, (h) => el("span", { class: "row-sub" }, el("span", { class: h.cls === "bad" ? "bad" : "" }, h.label), " · ", duty || t("botcard.none")), () => flags.length > 0 && el("span", { class: "flags" }, flags)),
+    return foldRow(a.id, who(a, (h) => el("span", { class: "row-sub" }, el("span", { class: h.cls === "bad" ? "bad" : "" }, h.label), " · ", duty || t("duty.none")), () => flags.length > 0 && el("span", { class: "flags" }, flags)),
       more.length ? more : el("p", { class: "muted small" }, aboutWhy ? t("about.failed", { why: friendly(aboutWhy) }) : t("loading")));
   };
   const add = (a) => el("div", { class: "member" }, who(a, (h) => el("span", { class: "row-sub" }, h.label)),

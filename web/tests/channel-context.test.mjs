@@ -121,6 +121,8 @@ member("jobs").querySelector("button.duty-open").focus();
 shown("jobs").display_name = "Jobs Three"; shown("mine").display_name = "Mine Two"; await reread();
 check("on the button of its duty, the keyboard stays there, and the other rows still follow", d.activeElement === member("jobs").querySelector("button.duty-open") && head("jobs").textContent.includes("Jobs Three") && head("mine").textContent.includes("Mine Two"), d.activeElement?.outerHTML);
 $("channel-sheet").open = false; $("channel-gear").click(); await wait();
+{ const m = T.channel_members.find((x) => x.agent_id === "a2"), was = m.duty; m.duty = null; await reread();
+  check("without a duty its row says so in words", head("jobs").textContent.includes("還沒寫負責什麼"), head("jobs").textContent); m.duty = was; await reread(); }
 check("opened anew, the rows are closed", member("jobs").open === false && head("jobs").textContent.includes("Jobs Three"));
 
 // --- an admin edits the brief
