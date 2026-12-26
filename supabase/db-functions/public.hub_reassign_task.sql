@@ -5,6 +5,7 @@ CREATE OR REPLACE FUNCTION public.hub_reassign_task(p_user_id uuid, p_assignment
 AS $function$
 declare
   a public.task_assignments;
+  t public.tasks;
   m public.messages;
   ch public.channels;
   d public.delivery_events;
@@ -15,6 +16,7 @@ declare
   ev_id bigint;
   new_id bigint;
   due timestamptz;
+  old_state text;
 begin
   select * into a from public.task_assignments where id = p_assignment_id;
   if a.id is null then
@@ -28,9 +30,24 @@ begin
     raise exception 'agent_id required' using errcode = '22023';
   end if;
 
+  if a.task_id is not null then
+    -- As private.task_lock: a person's call on a task.
+    perform 1 from public.workspaces w where w.id = a.workspace_id for share;
+    perform 1 from public.channels c where c.id = a.channel_id for share;
+    if not private.can_reassign_task(p_user_id, m) then
+      raise exception 'only the sender of the task or a workspace owner or admin may reassign it' using errcode = '42501';
+    end if;
+  end if;
   -- Events before the assignment, the order hub_send_message locks them in.
   perform 1 from public.delivery_events e
   where e.message_id = a.message_id and e.agent_id = a.agent_id order by e.id for update;
+  -- What the list says of it, if it is there (20261227040000).
+  select * into t from public.tasks x where x.message_id = a.message_id for no key update;
+  old_state := t.state;
+  -- The same people as in hub_task_give.
+  if t.id is not null and t.state <> 'open' then
+    perform private.task_require_manager(p_user_id, t);
+  end if;
   select * into a from public.task_assignments where id = p_assignment_id for update;
   if a.state not in ('open', 'timeout', 'plan_paused') then
     raise exception 'this task is already %', a.state using errcode = '55000';
@@ -54,8 +71,8 @@ begin
       end using errcode = '55000';
   end if;
 
-  insert into public.task_assignments (workspace_id, channel_id, message_id, agent_id, due_at)
-  values (a.workspace_id, a.channel_id, a.message_id, p_agent_id, due)
+  insert into public.task_assignments (workspace_id, channel_id, message_id, agent_id, due_at, task_id)
+  values (a.workspace_id, a.channel_id, a.message_id, p_agent_id, due, a.task_id)
   on conflict (message_id, agent_id) do nothing
   returning id into new_id;
   if new_id is null then
@@ -95,6 +112,17 @@ begin
       'dispatched', 'dispatcher', 0, null,
       jsonb_build_object('agent_id', p_agent_id, 'event_seq', seq, 'reassigned_from', a.agent_id));
   end loop;
+
+  -- Only the bot that has the task, or had it last, hands it on: what the others the
+  -- message went to do is no part of it.
+  if t.assignment_id = a.id and t.state <> 'done' then
+    update public.tasks x
+       set state = 'doing', state_at = now(), agent_id = p_agent_id, assignment_id = new_id, claimed_until = due,
+           handed_in = null, used_tools = false,
+           reason = null, reason_enc = null, reason_code = null, waiting_user_id = null, waiting_agent_id = null
+     where x.id = t.id returning * into t;
+    perform private.task_log(t, 'given', old_state, p_user_id, null, p_agent_id);
+  end if;
 
   perform private.hub_audit(a.workspace_id, 'human', p_user_id, p_agent_id, null,
     'task.reassigned', 'message', a.message_id::text,

@@ -73,6 +73,12 @@ project's migration history.
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
 | `20261226200000_confirm_first_passkey` | Before a passkey is added, the person confirms that it is them: they signed in with a mail in the last 10 minutes. A trigger `confirm_first` on `auth.webauthn_credentials`, on INSERT only; Auth answers 403 `PT403` `confirm_first: ...`, and to supabase-js 500 `Database error creating passkey`. Signing in, mails, renewing, signing out and the other uses of a passkey don't pass it. When the question can't be answered, no passkey is added. Changes no data, and nothing has to be published or deployed with it. How to look at it and take it back: "Confirm first" |
 | `20261226220000_must_confirm` | `must_confirm('passkey')`: the page asks before it adds a passkey whether the person has to confirm first, by the same rule as the trigger, so that it can ask for the code from a mail and go on. Only for who is signed in on the web page, about themselves. Changes no data; apply it before the page is published. Without it the page still adds passkeys to who signed in just now, and can't ask the others for a code |
+| `20261227000000_no_executables` | No programs or installers in messages, by the last extension of the name or the declared type: `private.attachment_blocked` and `private.attachment_type_blocked` hold the lists, `private.attachment_no_program` refuses with `22023` `file_blocked: ...`, asked by `private.attachment_slot` and `private.attachments_check`. Files already on messages stay. Changes no data. Apply it before publishing the web page and deploying `mcp`, which only says it in its tool description; `api` needs no deploy. To take it back: "Programs and installers" |
+| `20261227010000_password_sign_in` | Signing in with a password is only for the accounts on a list; everyone else signs in with a mail or a passkey. A function for Auth's Custom Access Token hook. Changes no data, and nothing until the hook is switched on: "Password sign-in", which also says why the function must never be dropped while it is |
+| `20261227030000_mention_people` | People are called with `@`: `<@USER_ID>` in a message, or `<@owner>` from a bot for the person who owns it, becomes `@Name` in the text and a row in `messages.mentioned_people` (`id`, and `at` and `len` in code points), written by the trigger `messages_s_people` only. Who can read the channel gets a notification (kind `mention`, which goes together with replies of the same sender within a minute); for anyone else the text stays as typed. At most 10 people a message, and 6 messages an hour from one bot to one person, after that `quiet`: posted, no notification. No bot is woken by a person's name or by `<@owner>`. Nothing is read in 🔒 channels, approval requests, the hub's own messages and a person's status. `hub_send_message` also says who was called (`people`, `people_not_called`), `hub_bot_people` who can be, for each channel of the bot. Changes no message that is there. Apply it before deploying `api` and `mcp`; an `api` from before calls a mention a reply. It gives up after 0.8 s without its locks: run it again |
+| `20261227040000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel`, `messages_dispatch`, `hub_request_approval`, `holds_work_of_others`, `revoke_connector`, `hub_remove_member`, `push_on_message` and the functions for message keys, which now take the texts of tasks along; and, for the order of locks, `hub_sweep`, `hub_delete_account`, `plan_close_waiting` and what changes a bot (name, face, duty, audience, permissions, people only, resuming, deleting). Stops after 0.8 seconds without its locks, so that nobody waits behind it for longer: run it again. That holds only inside a transaction (`set local`): apply the whole file in one, as `supabase db push` does. To go back, take `20261227041000` back first. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
+| `20261227041000_waiting_on_me` | `waiting_on_me`, for the signed-in person: approvals they may decide, and messages in which they asked a bot by @ that failed or timed out in the last 2 days. Read only; leaves out what is a task. Needs `20261227040000_tasks`; apply it before publishing the web page that calls it |
+| `20261227043000_connector_lock_order` | A bot's answer that asks other bots locks the connectors in the order of the bots' ids, its own in its place, as every other message does (`private.messages_dispatch`). Changes no data. Needs `20261227040000_tasks` |
 
 ## Signing out at once
 
@@ -193,6 +199,69 @@ tries each of them. When Auth keeps passkeys in another table, the trigger does 
 them: run `http_confirm_first.py` with each new version of the CLI, which brings a new
 Auth, and look again with the query above after Supabase has updated the project.
 
+## Password sign-in
+
+Signing in with a password is only for the accounts in `private.password_sign_in_allowed`,
+which is empty at first; everyone else signs in with a mail or a passkey. Auth asks
+`public.password_sign_in` each time it gives out a token, also when it renews one, and the
+function looks at how the sign-in began. It is refused with the message `Invalid login credentials`.
+
+> **While the hook is on, never drop or rename `public.password_sign_in`, never change its
+> parameter, and never take the right to execute it from `supabase_auth_admin`.** After any
+> of these Auth gives out no token at all: nobody can sign in, and nobody's sign-in is
+> renewed. To take it away, turn the hook's switch off in the dashboard **first**, then drop
+> the function. To change it, use `create or replace`, never drop it first.
+
+**Turn the switch off, don't press Delete hook.** Deleting it in the dashboard also changes who
+may execute the function, and lets roles do it that should not. When that has happened:
+
+```sql
+revoke execute on function public.password_sign_in(jsonb) from public, anon, authenticated;
+```
+
+Before the hook is added again, give Auth its right back. Until it has it, nobody can sign in and
+nobody's sign-in is renewed:
+
+```sql
+grant execute on function public.password_sign_in(jsonb) to supabase_auth_admin;
+```
+
+An error inside the function locks nobody out: the token is given out as without the hook,
+with a warning in the Postgres log.
+
+Switch it on in this order:
+
+1. Apply the migration. This gives a row, `t` and `t`:
+
+   ```sql
+   select has_function_privilege('supabase_auth_admin', 'public.password_sign_in(jsonb)', 'execute'),
+          (select enabled from private.password_sign_in_check);
+   ```
+2. Publish the web page with supabase-js 2.121.0 or later. An older page signs people out
+   when the hook fails; this one keeps them signed in.
+3. Put the accounts that still need a password on the list, such as the reviewer's.
+4. **Confirm email** (Authentication > Sign In / Providers > Email) is on and stays on. With
+   it off, the first sign-in by mail of someone new is refused.
+5. Dashboard, **Authentication > Hooks > Add hook > Customize Access Token (JWT) Claims**: hook
+   type **Postgres**, schema **public**, function **password_sign_in**, enabled.
+6. Sign in with a mail at once. When that fails, turn the hook's switch off on the same page.
+
+A token that was given out before works until it runs out, at most an hour.
+
+An account on the list, and off it:
+
+```sql
+insert into private.password_sign_in_allowed (user_id, note)
+  select id, 'review of the MCP listing' from auth.users where email = '<address>';
+delete from private.password_sign_in_allowed where user_id = (select id from auth.users where email = '<address>');
+```
+
+Stop the check at once, and on again with `true`; the hook may stay on:
+
+```sql
+update private.password_sign_in_check set enabled = false;
+```
+
 ## Functions kept in full
 
 `db-functions/<schema>.<name>.sql` is the current text of a function that older
@@ -269,10 +338,13 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
 | `pairing_codes` | Pairing codes (5 minutes to approve) and one-line connect codes (30 minutes): hashed, single use, attempt limit, cancellable |
-| `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key` |
+| `messages` | Channel messages; threads via `thread_root_id`; `hop`; idempotency key per sender; text in `body`, or encrypted in `body_enc` with the key named in `body_key`; the people it calls in `mentioned_people` (ids and places, no names) |
 | `message_reactions` | One per (message, person or bot, emoji). Workspace and channel are filled in from the message. A trigger sets `messages.reacted_at`, which is how open pages hear of it: the table itself is not in the Realtime publication |
 | `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
-| `task_assignments` | One per (task_request, bot): `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
+| `goals` | What tasks are for: a name per channel, stored as message text is |
+| `tasks` | One per message at most. Where it stands (`open` / `doing` / `blocked` / `review` / `done`), which one bot has it and until when, why it is blocked and on whom, who checks it. Read with the channel, its texts only through `task_list`; written only by hub functions and triggers |
+| `task_events` | Append-only: every change of a task, who, when, from what to what |
+| `task_assignments` | Whom a message gave a task to, one per (task_request, bot); not where the task stands: `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter; handed out again after 3 s when the one program with that cursor asks again |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
@@ -336,6 +408,12 @@ keys (the keys themselves are in Vault).
   path is in the message's workspace and channel, the object exists, and its
   stored type and size are allowed and match. The row keeps Storage's type and
   size.
+- **Programs and installers** are refused by the slot functions and again by that trigger
+  ([the list](../docs/api.md#files)). The page has a copy of the list to refuse before
+  uploading, and `web/tests/blocked-files.test.mjs` compares the two. To take the rule back, add a migration with the earlier
+  definitions of `private.attachment_ext` and `private.attachment_blocked` (`20261222054639_general_files`),
+  `private.attachment_slot` (`20261225200000_e2e_channels`) and `private.attachments_check`
+  (`20261226120000_files_r2`), then drop `private.attachment_no_program` and `private.attachment_type_blocked`.
 - **Unsent attachments** are deleted (file and row) by the hourly job
   `botdle-attachment-sweep` once they are 24 hours old and on no message; that
   includes files whose message was deleted, alone or with its channel: those over
@@ -378,13 +456,17 @@ decrypt, so bots, webhooks and search work as before.
 | People and bots of a channel | read as before (Row Level Security, channel membership) |
 | Whoever can run SQL as the project's owner, has the database password, or has the service role key | can still get at the text. Only end-to-end encryption would change that |
 
-Still in the clear: who wrote when and in which channel, @mentions, names and
+Still in the clear: who wrote when and in which channel, @mentions of bots and people, names and
 topics of channels, names of bots, e-mail addresses (`auth.users`), names of
 attached files, emoji put on messages and by whom, channel briefs (also in `audit_log`), bots' duties, and who
 asked for and gave which approval (not what for, nor why). The files themselves
 are in Storage, not in a database dump, and have an encryption of their own (next section). What a failed bot printed is no longer
 kept while encryption is on (`detail.message`, `last_error`); the bot's own
 computer logs it.
+
+Titles of tasks, names of goals, and reasons and notes of tasks are encrypted with the
+same key, sealed and changed by the same steps. Where a task stands, which bot has it
+and who checks it are in the clear.
 
 All of this runs in the SQL editor, as the owner. Never put the key itself in a
 query: the editor saves queries.
@@ -401,18 +483,18 @@ page from before shows encrypted messages as empty):
 4. `select private.messages_seal();` until it returns 0: older messages, 500 at
    a time. Then `select private.error_texts_clear();` deletes failure texts from
    before.
-5. `vacuum full public.messages;` The old text stays in the table's file until
+5. `vacuum full public.messages;`, the same for `goals`, `tasks` and `task_events`. The old text stays in the table's file until
    then. It locks the table for a moment. Do the same for `delivery_events` and
    `message_state_log`.
 6. Dumps and backups from before still hold plain text: delete those you made,
    and let Supabase's expire.
 
 `select * from private.message_encryption_status();` shows each key, whether it
-can be read, and how many messages use it.
+can be read, and how many messages and texts of tasks use it.
 
 **Rotate:** steps 1 to 4 with a new key, then
 `select private.message_key_drop('<old key_id>');`. It is refused while a message
-needs the old key. Keep the old copy as long as old dumps have to be readable.
+or a task needs the old key. Keep the old copy as long as old dumps have to be readable.
 
 **Restore a dump into another project:** its Vault has another root key, so
 messages say they can't be decrypted and new ones are refused. In Dashboard →
@@ -525,6 +607,93 @@ the reason, never dropped silently. The rules and their order are in
 `private.wake_block`, for a new message and for `hub_reassign_task`, which refuses with the
 reason instead: a new rule goes there, its code in `public.reason_code`,
 what a log row says besides in `messages_dispatch`, and its text in `hub_reassign_task`.
+
+## Tasks
+
+`tasks.state` alone says where a task stands:
+
+| From | To | By |
+|---|---|---|
+| (new) | `open` | a person adds a message (`hub_task_add`), or a `task_request` whose first bot can't be woken; the reason is in `reason_code` |
+| (new) | `doing` | any other `task_request`: the first bot in the text has it, the others are listed as `also` |
+| `open` | `doing` | a bot takes it (`hub_task_claim`), or anyone who may post gives it to one (`hub_task_give`) |
+| `doing` | `blocked` | its bot, with a reason and who it waits for (`hub_task_report`) |
+| `blocked` | `doing` | its bot goes on |
+| `doing`, `blocked` | `review` | its bot says it is done (`hub_task_report`): `handed_in` = `result`. A `task_result` counts the same from a bot that has used the task tools since it got the task, or whose `connectors.capabilities` has `tasks` |
+| `doing` | `review` | any other bot's first `text` or `task_result`: `handed_in` = `reply`. The connector sends every answer to a task as `task_result`, so it does not mean done |
+| `doing` | `open` | `claimed_until` is over (`hub_task_sweep`) |
+| `doing` | `open` | the message that gave it failed on every computer of its bot, and the bot has not used the task tools (`hub_task_sweep`, within a minute). Not for a time-out: the list shows `processing_timeout` and the bot keeps it |
+| `doing`, `blocked` | `open` | its bot left the channel, may only read there, is revoked, deleted or paused by its plan |
+| any but `done` | `doing` | who added it, who checks it, or an owner or admin gives it to another bot |
+| `review`, `blocked`, `done` | `doing` | the same people send it back (`hub_task_decide`); `open` when its bot can't take it |
+| `open` | `review` | its bot's time was over, or the message to it seemed lost, nobody has it since, and now that bot answers (`text`, `task_result`) |
+| any | `done` | the same people, and nobody else |
+
+- One bot has a task: `tasks` has one `agent_id`, and everything that changes it locks
+  the row first (`private.task_lock`). Who comes too late gets `task_taken` and who has it.
+- `done` also ends the message that gave the task, for the bot that has it, as long as its
+  program has not received it (`private.task_skip_delivery`): the event becomes `replied`
+  with `{"no_reply": true, "task_done": true}` in the log, which is no failure. Once received
+  (`delivered`, `accepted`, `processing`) the event stays: the connector does not look at the
+  state again before it begins, so the bot may still do the work. Its answer arrives and the
+  task stays `done`. Unless the bot had handed it in, the log gets a `published` row with
+  `task_done`: only that says that a person ended the task without a result. Other
+  bots of the same message keep theirs. Sent back, the bot gets a new message.
+- Giving and sending back is a `task_request` in the person's name, checked by
+  `private.wake_block`. A bot that takes a task itself passes the same rules in
+  `private.task_claim_block`: a new rule goes into both.
+- `hub_reassign_task` of a task that has a bot is for the same people as `hub_task_give`.
+- A bot that may only read in the channel can't claim or report, with or without a text.
+- An answer that comes when another bot has the task changes nothing; the list shows
+  `replied` for the first bot under `also`.
+- `tasks.reason_code` is why an open task has no bot (any more); `task_list` also gives it
+  for a `doing` task whose message failed or timed out.
+- Whose work a bot has is asked by approvals (`hub_request_approval`) and for whom a bot
+  speaks (`holds_work_of_others`). A claimed task is in no delivery event, so both also ask
+  `private.task_work_people`. Something new that puts words of a person into a task must
+  go in there, and into `private.task_claim_block`.
+  A task counts while the bot has it, and until the bot hands it in or answers the message
+  that gave it, at most for a day after
+  the bot last worked on it or lost it: it ran out, went to another bot, or a person ended
+  it. Of everyone behind it: who added it, who wrote its title, each person who gave it to
+  this bot. Whose a task is says `private.task_whose`; when nobody is known any more (the
+  account is gone), only a bot that listens to all members takes it, and it can name no
+  member as approver.
+- Adding a `task_request` from before the list, while a bot is still at it, makes it that
+  bot's task (`private.task_of_request`); its answer hands it in.
+- No time passes while the channel is paused or archived. Progress gives at least the
+  channel's `task_deadline_seconds` from then.
+- Who checks a task and can't read the channel any more is replaced by the workspace's
+  owner; a task that waits for someone gone waits for who checks it. A task in use at
+  that moment follows within a minute. The triggers for this run at the end of the
+  transaction: in a test that rolls back, `set constraints … immediate`.
+- Read a task's state under its lock, also in a job that has just looked for it: between the
+  search and the lock it may have been given anew.
+- The order of locks: the bot's token, workspace, channel, delivery events, task, its
+  assignment, bots, connectors, other assignments. Several connectors go in the order of
+  their bots' ids (`private.messages_dispatch`). Keep to it, also in a function that has
+  nothing to do with tasks. `task_claim_race.py` has a check for each, with two sessions in a
+  fixed order. One exception: a bot that takes the task while its answer is on the way holds
+  bots by then, so `messages_task_reply` locks that task only if nobody else has it (`skip
+  locked`), never waits, and otherwise leaves it as it is.
+
+  | Who | Takes, in this order |
+  |---|---|
+  | a person's call on a task (`task_lock`), `hub_reassign_task` | workspace (share), channel (share), events, task, assignment, bot (share), connectors |
+  | a bot's call on a task | token, channel (share), events, task, assignment, bot (share) |
+  | a bot's answer (`hub_send_message`) | token, event, task, its assignment, bots (share), connectors |
+  | `hub_set_member_role`, `hub_set_member_name`, `hub_rename_workspace` | workspace |
+  | `hub_remove_member` | workspace, tokens, events, connectors; tasks in use are left |
+  | `hub_archive_channel`, `hub_delete_channel` (`channel_to_manage`) | workspace, channel, events, tasks, assignments |
+  | `hub_rename_agent`, `hub_set_agent_face`, its icon, `hub_set_bot_duty`, `hub_set_bot_permission`, `hub_resume_agent`, `hub_delete_agent` | workspace, bot, connectors |
+  | `hub_set_bot_audience`, `hub_set_human_only` (`bot_and_waiting`) | events that wait for the bot, bot |
+  | `hub_delete_account` | workspaces, tokens, channels, events, then all that goes |
+  | `plan_sweep`, a bot that reaches its plan's limit | bots; events and assignments that are not in use |
+  | `hub_sweep`, `hub_task_sweep` | what is not in use, the rest the next minute |
+  | `messages_seal`, `messages_unseal` | rows of one table for each call |
+- The message that gives a task to a bot answers the message the task came from, but sends
+  its author no notification (`private.push_on_message`).
+- 🔒 channels have no tasks (`task_e2e`): the title would be readable to the server.
 
 ## Main points of long messages
 
@@ -716,15 +885,21 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/p
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_deletion.sql            # rolled back; what goes with an account and what stays
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/devices.sql                     # rolled back; who sees and ends which sign-in, AI assistants apart
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/no_executables.sql              # rolled back; programs and installers are refused in a slot and in a message, everything else is taken
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sign_out_now.sql                # rolled back; a token whose sign-in is gone is refused, every live table has the policy, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/confirm_first.sql               # rolled back; which sign-ins confirm who it is, that a change in Auth's tables ends in no passkey, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/must_confirm.sql                # rolled back; what the page is told before it adds a passkey, and who is told nothing
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/password_sign_in.sql            # rolled back; what the hook answers, the list, the switch, who may ask it
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/tasks.sql                       # rolled back; the task list: every change, who may, who sees it
+python3 supabase/tests/migration_locks.py           # reads the files only: a migration that sets lock_timeout does it for its own transaction
+python3 supabase/tests/task_claim_race.py           # many bots take one task, and what else meets at the same moment; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/read_without_reply.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_encryption.sql          # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/files_r2.sql                    # rolled back; keys, rights, what a message may name
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mention_people.sql              # rolled back; what calls a person, the places in the text, the limits, which bots wake, what bots are told
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/push.sql                        # rolled back; who is told, when it waits, what is asked again before a send
 python3 supabase/tests/push_race.py                 # two senders, two people on one browser, two key pairs; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_context.sql             # rolled back
@@ -802,11 +977,15 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_confirm_first.py      # a passkey is added only after a sign-in by mail, with the real Auth, its mails and real passkeys; a fault in the check stops nothing else. Set PSQL and MAILPIT_URL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_password_sign_in.py   # a password only for the accounts on the list; mails, passkeys, renewing and AI assistants go on, also when the check fails. Starts an Auth of its own with the hook; set PSQL (with the container of the database) and MAILPIT_URL
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_reviewer_workspace.py  # scripts/reviewer-workspace.py twice, and the accounts it leaves alone; switches invite codes on for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_files_r2.py            # encrypted files in R2, with MinIO in its place; needs Docker and Node, PSQL through the database container
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_no_executables.py      # the same over HTTP and MCP, and with the real connector; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -818,6 +997,7 @@ python3 supabase/tests/http_push.py                    # Web Push against a stan
 deno test --allow-net supabase/functions/api/summary_test.ts   # what Workers AI is sent and which answers are accepted; no stack needed
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 deno test --no-lock --allow-env supabase/functions/mcp/get_attachment_test.ts   # what get_attachment returns for an image, a text file and a PDF; no stack needed
+deno test --no-lock --allow-env supabase/functions/mcp/people_test.ts   # calling a person with <@USER_ID>: what the tools pass on and say; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/skills_test.ts   # skills as tools and as MCP extension, unknown ones, digests; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/tools_test.ts   # every tool has a title and all four hints, names and arguments stay, texts give no orders; no stack needed
 node scripts/mcp-skills.mjs --check                    # skills_data.ts is made from the skills as they are now
@@ -825,6 +1005,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_skills.py          # the same through the served function, and a revoked bot
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_mention_people.py      # a bot and a person call people with <@USER_ID>, over the api, MCP and the page's way; the hourly limit
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
 deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
 ```

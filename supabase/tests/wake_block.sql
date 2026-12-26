@@ -225,7 +225,7 @@ begin
   select jsonb_agg(x.r order by x.r::text collate "C") into r from (
     select jsonb_build_object('in', t) || pg_temp.plain(j - '{id,created_at,updated_at,detail,handed_twice}'::text[])
            || case when j ? 'detail' then jsonb_build_object('detail', pg_temp.plain(j->'detail')) else '{}' end as r
-      from (select 'task' as t, to_jsonb(a) as j from public.task_assignments a where a.message_id = p_msg
+      from (select 'task' as t, to_jsonb(a) - 'task_id' as j from public.task_assignments a where a.message_id = p_msg
             union all select 'event', to_jsonb(e) || jsonb_build_object('nth', rank() over (partition by e.agent_id order by e.id)) from public.delivery_events e where e.message_id = p_msg
             union all select 'connector', jsonb_build_object('workspace_id', w, 'agent_id', agent_id, 'connector_id', id, 'last_event_seq', last_event_seq)
                         from public.connectors where workspace_id = w and last_event_seq % 10 <> 0

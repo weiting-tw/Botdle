@@ -12,10 +12,10 @@ begin
        set state = 'timeout', last_error_code = 'processing_timeout',
            last_error = 'no reply within the channel processing timeout',
            leased_until = null, next_attempt_at = null
-      from public.channels c
-     where c.id = d.channel_id
-       and d.state in ('delivered', 'accepted', 'processing')
-       and d.updated_at < now() - make_interval(secs => c.processing_timeout_seconds)
+     where d.id in (select x.id from public.delivery_events x join public.channels c on c.id = x.channel_id
+                     where x.state in ('delivered', 'accepted', 'processing')
+                       and x.updated_at < now() - make_interval(secs => c.processing_timeout_seconds)
+                     order by x.id for update of x skip locked) -- in use: next time
     returning d.*
   ), l as (
     insert into public.message_state_log
@@ -33,9 +33,9 @@ begin
        set state = 'failed', last_error_code = 'retry_exhausted',
            last_error = 'lease expired on every attempt without an ACK',
            leased_until = null, next_attempt_at = null, dead_lettered_at = now()
-     where d.state = 'dispatched'
-       and d.attempt >= 6
-       and d.leased_until < now()
+     where d.id in (select x.id from public.delivery_events x
+                     where x.state = 'dispatched' and x.attempt >= 6 and x.leased_until < now()
+                     order by x.id for update skip locked)
     returning d.*
   ), l as (
     insert into public.message_state_log

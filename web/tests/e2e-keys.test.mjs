@@ -81,7 +81,7 @@ const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSI
 
 // The question before a device is signed out has a line about new keys, where the account has some.
 const asksKeys = async () => {
-  $("set-open").click(); const b = await until(() => $("devices").querySelector("li button")); b?.click(); await wait();
+  $("set-open").click(); const b = await until(() => $("devices").querySelector("li button[aria-label]")); b?.click(); await wait();
   const line = $("ask-text").querySelector("button"); if (!line) $("ask-no").click();
   await wait(); return !b ? "no list" : line;
 };
@@ -147,14 +147,14 @@ $("signout").click(); await wait();
 check("signing out asks, with what is needed next time", $("ask").open && $("ask-text").textContent.includes("救援碼"));
 $("ask-no").click(); await wait();
 check("no: still signed in, keys still here", !signOuts && kept.keys.size === 1 && !$("app").hidden);
-$("me").click(); $("account-out")?.click(); await wait();
+$("me").click(); $("signout").click(); await wait();
 check("signing out from the account menu asks the same, with the menu closed", $("ask").open && $("ask-text").textContent.includes("救援碼") && $("account-menu")?.hidden, $("ask-text").textContent);
 $("ask-no").click(); await wait();
-check("and no there: still signed in, keys still here", !signOuts && kept.keys.size === 1 && !$("app").hidden && !$("account-out")?.disabled);
+check("and no there: still signed in, keys still here", !signOuts && kept.keys.size === 1 && !$("app").hidden && !$("signout").disabled);
 kept.fails = true; $("signout").click(); await wait(); $("ask-yes").click(); await wait(150);
 check("when the keys can't be deleted it says so, and doesn't sign out", !signOuts && $("toast").textContent.includes("還沒登出"), $("toast").textContent);
 kept.fails = false; let go; leaving = new Promise((r) => { go = r; });
-$("me").click(); $("account-out").click(); await wait(); $("ask-yes").click(); await until(() => signOuts);
+$("me").click(); $("signout").click(); await wait(); $("ask-yes").click(); await until(() => signOuts);
 check("from the account menu, which made room for the question: it still says that it is signing out", !$("toast").hidden && $("toast").textContent === "登出中…", $("toast").textContent);
 go(); await until(() => $("app").hidden);
 check("and no longer once it has", $("toast").hidden, $("toast").textContent);

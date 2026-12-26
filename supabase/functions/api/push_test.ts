@@ -90,22 +90,32 @@ Deno.test("what a notification says, in both languages", () => {
   equal(body({ count: 3 }), "@codex 在 #general 回覆了你 3 則");
   equal(body({ count: 3, lang: "en" }), "@codex replied to you 3 times in #general");
   equal(body({ kind: "approval" }), "#general 有一則核准請求等你決定");
+  const ann = { kind: "mention", who: "Ann" } as const;
+  equal(read(payload({ ...reply, ...ann })).notification, {
+    title: "Botdle", body: "Ann 在 #general 提到你", navigate: `${site}/#c=${channel_id}`, lang: "zh-Hant", tag: `botdle:mention:${channel_id}`,
+  });
+  equal(body({ ...ann, lang: "en" }), "Ann mentioned you in #general");
+  equal(body({ ...ann, count: 3 }), "Ann 在 #general 提到你 3 次");
+  equal(body({ ...ann, count: 3, lang: "en" }), "Ann mentioned you 3 times in #general");
+  equal(body({ ...ann, kind: "mixed", count: 3 }), "Ann 在 #general 有 3 則訊息找你");
+  equal(body({ ...ann, kind: "mixed", count: 3, lang: "en" }), "Ann has 3 messages for you in #general");
+  equal(read(payload({ ...reply, kind: "mixed", count: 2 })).notification.tag, `botdle:mention:${channel_id}`, "takes the place of the mention before it");
   equal(body({ kind: "test" }), "通知可以用了。");
 });
 
 Deno.test("without names: neither who nor which channel, also when they are given", () => {
-  for (const kind of ["reply", "approval"] as const) {
+  for (const kind of ["reply", "mention", "mixed", "approval"] as const) {
     for (const [lang, says] of [["zh-Hant", "有新訊息"], ["en", "You have a new message"]] as const) {
       const text = new TextDecoder().decode(payload({ ...reply, kind, lang, plain: true, count: 3 }));
       equal(JSON.parse(text).notification.body, says);
       if (/codex|general/.test(text)) throw new Error("a name in it");
     }
   }
-  equal(read(payload({ ...reply, who: null })).notification.body, "有新訊息", "a reply of nobody known");
+  for (const kind of ["reply", "mention", "mixed"] as const) equal(read(payload({ ...reply, kind, who: null })).notification.body, "有新訊息", `a ${kind} of nobody known`);
 });
 
 Deno.test("🔒: no name, no words, not even the kind, and not the form a browser shows by itself", () => {
-  for (const kind of ["reply", "approval"] as const) {
+  for (const kind of ["reply", "mention", "mixed", "approval"] as const) {
     equal(read(payload({ ...reply, kind, locked: true })), { botdle: { v: 1, kind: "new", channel: channel_id, lang: "zh-Hant" } });
   }
 });
@@ -113,6 +123,15 @@ Deno.test("🔒: no name, no words, not even the kind, and not the form a browse
 Deno.test("always the same length, in any script", () => {
   const items: Item[] = [reply, { ...reply, locked: true }, { ...reply, plain: true }, { kind: "test", site, lang: "en" }];
   for (const letter of ["a", "字", "👩", '"', "\\", "\u0001"]) items.push({ ...reply, who: "@" + letter.repeat(40), channel: letter.repeat(40), count: 99 });
+  for (const kind of ["mention", "mixed"] as const) {
+    for (const lang of ["zh-Hant", "en"] as const) {
+      for (const letter of ["a", "字", "👩", '"', "\\", "\u0001"]) {
+        const long: Item = { ...reply, kind, lang, who: letter.repeat(40), channel: letter.repeat(40), count: 99 };
+        items.push(long);
+        equal(read(payload(long)).notification.body.split(letter.repeat(40)).length, 3, `${kind}, ${lang}: both names are whole`);
+      }
+    }
+  }
   for (const i of items) {
     const b = payload(i);
     equal(b.length, SIZE);

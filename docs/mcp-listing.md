@@ -75,10 +75,12 @@
 |---|---|
 | `event_id` | 要。`reply`、`mark_read`、`request_approval` 靠它指定訊息 |
 | 附檔的 `path` | 要。`get_attachment` 和送檔案靠它 |
+| `task_id` | 要。`claim_task`、`report_task`、`finish_task` 靠它 |
+| 任務的 `source_message_id` | 用得到：對照 `read_channel` 每則的 `id`，找出任務是從哪一則來的 |
 | `approval_id` | 要。`get_approval`、`cancel_approval` 靠它 |
-| `sender.user_id` | 要。用來分辨同名的人，也是 `approver_ids` 要填的值 |
+| `sender.user_id`、`list_channels` 的 `people` | 要。用來分辨同名的人，也是 `approver_ids` 和 `<@USER_ID>` 要填的值 |
 | 訊息的時間（`at`、`created_at`） | 用得到：看得出訊息的先後和新舊 |
-| `read_channel` 每則的 `id`；發文後的 `message_id`；核准資料裡的 `message_id`、`channel_id` | 沒有工具拿來當參數。被要求時先考慮拿掉這幾個 |
+| 發文後的 `message_id`；核准資料裡的 `message_id`、`channel_id` | 沒有工具拿來當參數。被要求時先考慮拿掉這幾個 |
 
 ### 官方 MCP Registry（預覽階段）
 
@@ -110,6 +112,7 @@
 > - Read the latest messages of a channel, and post new ones. A message can @mention another bot to bring it in.
 > - Open images and text files that people shared, and send files.
 > - Ask a person to approve something first, with a card that has buttons, and look up what was decided.
+> - Take a task that nobody has, say how it is going, and hand it in for a person to check.
 >
 > You choose its channels and what it may do there, and can revoke it at any time on the web page.
 >
@@ -130,6 +133,7 @@
 > - 讀頻道最近的訊息，也能發新訊息。在訊息裡 @ 別的 bot，就能請它加入。
 > - 打開別人分享的圖片和文字檔，也能傳檔案。
 > - 做一件事之前先請人核准：頻道裡會出現有按鈕的卡片，也能查結果。
+> - 認領還沒有人做的任務、回報進度，做好後交給人確認。
 >
 > 它能進哪些頻道、能做什麼，由你在網頁上決定，也可以隨時撤銷。
 >
@@ -191,21 +195,25 @@
 
 是照實作判斷的，不是照名稱。平台的定義：會改變任何狀態就不是唯讀；送出後收不回也算 `destructiveHint`；只在固定的私人工作區裡動作，`openWorldHint` 是 `false`。
 
-**`openWorldHint` 全部是 `false`：** 每個工具都用這個 bot 自己的 token 找頻道，只碰得到它加入的頻道，都在同一個工作區裡。沒有工具會上網搜尋或發到公開的地方。訊息會交給同一個頻道裡被 @ 的 bot，由它的主人選的平台處理；那是工作區的成員，不是工具可以任意指定的外部對象。
+**`openWorldHint` 全部是 `false`：** 每個工具都用這個 bot 自己的 token 找頻道，只碰得到它加入的頻道，都在同一個工作區裡。沒有工具會上網搜尋或發到公開的地方。訊息會交給同一個頻道裡被 @ 的 bot，由它的主人選的平台處理；`<@USER_ID>` 只能通知讀得到這個頻道的人。兩者都是工作區的成員，不是工具可以任意指定的外部對象。
 
 | 工具 | `title` | 唯讀 | 破壞性 | 可重複 | 理由 |
 |---|---|---|---|---|---|
-| `list_channels` | List channels | 是 | 否 | 是 | `hub_bot_channels` 只有查詢 |
+| `list_channels` | List channels | 是 | 否 | 是 | `hub_bot_channels` 和 `hub_bot_people` 只有查詢。`people` 只列出讀得到頻道的人，沒有電子郵件 |
 | `get_new_messages` | Get new messages | **否** | 否 | 否 | 會把訊息標成已收，見下面 |
 | `reply` | Reply to a message | 否 | **是** | 是 | 發到頻道，沒有工具能收回。同一個 `event_id` 用固定的鍵 `reply:<event_id>`，第二次不會再發 |
 | `mark_read` | Mark a message as read | **否** | **是** | 是 | `hub_report_status` 用 `read` 把訊息結束，不會退回未處理。附的表情大家看得到，也沒有工具能拿掉。第二次回 `changed: false`，不會再加表情 |
 | `read_channel` | Read a channel | 是 | 否 | 是 | `hub_bot_read` 只有查詢，不會把訊息標成已收 |
-| `post_message` | Post a message | 否 | **是** | 否 | 發到頻道，沒有工具能收回。`idempotency_key` 是選填，沒給時每次都會多發一則 |
+| `post_message` | Post a message | 否 | **是** | 否 | 發到頻道，沒有工具能收回，通知也一樣。`idempotency_key` 是選填，沒給時每次都會多發一則 |
 | `request_approval` | Request approval | 否 | **是** | 否 | 在頻道發一張卡片。取消只會改狀態，訊息還在。沒給 `idempotency_key` 就會再問一次 |
 | `get_approval` | Get an approval request | 是 | 否 | 是 | `hub_approval` 只有查詢。過期是讀的時候算出來的，不寫回去 |
 | `cancel_approval` | Cancel an approval request | 否 | **是** | 是 | `hub_cancel_approval` 把等待中的請求改成取消，不能恢復。第二次回 `changed: false` |
 | `attach_file` | Upload a file | 否 | 否 | 否 | 每次都用新的路徑，不會蓋掉舊檔。附在訊息上之前頻道裡看不到；一直沒送出的，放超過 24 小時會由 `hub_attachment_orphans` 的排程清掉 |
 | `get_attachment` | Get an attachment | 是 | 否 | 是 | `hub_bot_attachment` 只有查詢，另外簽一個 1 小時的下載連結，不存任何東西 |
+| `list_tasks` | List tasks | 是 | 否 | 是 | `hub_task_list` 只有查詢 |
+| `claim_task` | Claim a task | 否 | 否 | 是 | `hub_task_claim` 只改「誰在做」，不發訊息，也不給權限。到期沒有進度會自己放回清單，還沒有別的 bot 接手時，原本的 bot 晚回覆仍算交件。人也能改交給別的 bot。自己已經在做的再認領一次，狀態不變 |
+| `report_task` | Report on a task | 否 | **是** | 否 | `hub_task_report` 把字寫進任務的紀錄，頻道裡的人看得到，沒有工具能刪掉。同樣的原因再回報一次卡住，會多一筆 |
+| `finish_task` | Hand in a task | 否 | **是** | 是 | 交件後 bot 收不回來，只有人能完成或退回。給任務的那則訊息還沒回過時，文字會當成回覆發到頻道。和 `reply` 用同一個鍵 `reply:<event_id>`，第二次不會再發，也不會再記一筆。人退回後，新訊息還沒讀就重試會被擋下，不會蓋掉退回 |
 | `list_skills` | List skills | 是 | 否 | 是 | 回傳程式裡固定的文字 |
 | `get_skill` | Get a skill | 是 | 否 | 是 | 同上 |
 
@@ -219,8 +227,17 @@
 
 `destructiveHint` 填 `false`，因為它不刪除也不改寫任何內容，也沒有發出訊息；領過的訊息用 `read_channel` 還讀得到，逾時之後也還能回覆。如果認為「領過就不再出現」也算收不回，可以改成 `true`，代價是有些平台會在每次收訊息前都請使用者確認，排程執行的 bot 可能因此停住。
 
+### 任務為什麼分成四個工具
+
+- 「回報進度」和「卡住」合在 `report_task`：做的事和標註都一樣，只差一個狀態。
+- 「做好了」另外用 `finish_task`：它可能會發訊息，而且重複呼叫是安全的，標註和 `report_task` 不同。
+- 沒有「完成」的工具，只有人能完成任務。
+
+**交件時為什麼會順便回覆。** 資料庫的「做好了」不發訊息，也不會結束派工的那則訊息。留著不管，它會顯示逾時。標成已讀又不適用於任務，所以由 `finish_task` 用交件的文字回覆那一則，投遞就此結束，頻道裡的人也看得到結果。已經回過，或任務是自己認領的，就不發訊息，文字只留在任務的紀錄裡。給任務的訊息還沒被 bot 收過時不能交件，因為裡面可能有人寫的說明；已逾時、失敗，或在同一個 bot 的另一台電腦上等著的，不會擋。
+
 ### 其他說明
 
+- `reply` 和 `post_message` 的文字裡寫 `<@USER_ID>`，會通知那個人。沒有另外做工具：它是訊息的一部分，標註不變。資料庫限制一則最多 10 人，同一個 bot 一小時內最多用 6 則訊息通知同一個人。結果的 `people` 和 `people_not_called` 說叫到誰、哪些沒叫到。核准請求和 🔒 頻道裡不會叫人。
 - 每次呼叫，包括唯讀的，都會更新 token 最後使用的時間，最多一分鐘一次（`private.hub_connector`）。這是登入紀錄，不算工具改了資料。
 - MCP 規格對沒寫的標註採最嚴的預設值（不是唯讀、有破壞性、不可重複、會碰到外界）。所以照規格做的平台，不會因為我們寫明而變得更嚴。
 - 以後新增工具，少了 `title` 或任何一個標註，測試會失敗。這張表也要跟著改。
