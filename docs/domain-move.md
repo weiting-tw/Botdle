@@ -48,6 +48,7 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | `web/app.js` 的 `SITE`（安裝和更新指令、給 agent 的那段話） | 舊網址 | 發佈到新網址時自動換成 `https://botdle.com/`，原始碼不用改 |
 | `web/about/` 的 `og:url`、`og:image`、登入按鈕 | 舊網址、相對路徑 | 自動換。舊的介紹頁轉到 `botdle.com`，分享預覽還在 |
 | 政策和支援頁（`/privacy/`、`/terms/`、`/acceptable-use/`、`/support/`） | `docs/policies/` 填完才有。舊網址、相對路徑 | 自動換，和介紹頁一起放 `botdle.com`。`app.botdle.com` 和舊站的同名網址會轉過去 |
+| 第三方授權頁（`/licenses/`）和軟體元件清單（`/licenses/sbom.json`） | 發佈時產生，不用等政策。舊網址、相對路徑 | 和政策頁一樣。`app.botdle.com` 的兩個網址各自轉到 `botdle.com` 的同一個；舊站的頁面會轉過去，清單檔留著 |
 | `web/llms.txt`、`web/install.sh` | 舊網址 | 新站的自動換。**舊站的原封不動** |
 | `web/index.html`、同意頁的 CSP | `'self'` 加 Supabase | 不用改，沒有寫到網址 |
 | `web/icons/site.webmanifest` 的 `id` | `/Botdle/` | 新站是 `/`。瀏覽器當成另一個 app |
@@ -112,7 +113,7 @@ order by has_keys desc, u.email;
 
 | | 舊網址 | `old.html` | `app.botdle.com` |
 |---|---|---|---|
-| 推播 | 沒有入口、沒有 `sw.js`，瀏覽器裡也沒有註冊 | 一樣沒有，名單上的人也看不到 | 有，照試用名單開放 |
+| 推播 | 沒有入口、沒有 `sw.js`，瀏覽器裡也沒有註冊 | 一樣沒有，誰都看不到 | 有，每個人都能用 |
 | 登入中的裝置 | 直接轉走，看不到 | 可以用 | 可以用 |
 
 - **舊網址不會有留下來收通知的 service worker。** `gh-pages` 從頭到尾沒有發佈過 `sw.js`，發佈程式也只放進新網址那一份。退回時，在新網址開的通知照常收，點了開新網址。

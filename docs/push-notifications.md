@@ -2,7 +2,7 @@
 
 分析寫於 2026-12-24，2026-12-26 對照 `main` 的 38eb3ad 更新。外部文件和費用是 2026-12-24 查的。
 
-**現況：** 程式分三個 PR 做，都已合併，見[分幾個 PR](#分幾個-pr)。主人執行[開啟指令](#6-要-weiting-親手做的事)之前，完全不會送出任何通知；執行後，直接開放給所有人。
+**現況：** 程式都已合併，見[分幾個 PR](#分幾個-pr)。2026-12-26 已在正式環境開啟，每個人都能用。自己架設的，執行[開啟指令](#6-要-weiting-親手做的事)之前不會送出任何通知。
 
 假設的用途：網頁關著時，bot 回覆了你、有核准請求等你決定，或有人 @ 你，手機或電腦會跳通知。
 
@@ -263,9 +263,9 @@ flowchart LR
 **開放給誰**由 `private.push_setup` 的 `open_to_all` 決定，預設是 `true`，也就是所有人（`supabase/migrations/20261226170000_push_for_all.sql`）。帳號名單 `private.push_people` 留著，平常沒有作用；把 `open_to_all` 改成 `false`，就只剩名單上的帳號能用。
 
 - **權限**：收回 `anon` 和 `authenticated` 的權限，`service_role` 也一樣，開啟 RLS 但不給 policy。只有函式讀得到：`api` 用 `hub_push_*`，登入的網頁用 `push_state` 和 `push_seen`。
-- **登記訂閱**：`session_id` 從登入 token 取，不收網頁傳來的值，並確認那次登入還在 `auth.sessions`。登出後，舊 token 在到期前仍可能被接受。
+- **登記訂閱**：`session_id` 從登入 token 取，不收網頁傳來的值，並確認那次登入還在 `auth.sessions`。已經登出的裝置，資料庫在每個請求前就會拒絕（`20261226150000_sign_out_now.sql`）；但那道檢查出錯時會放行，所以這裡還是要自己查。
   - 經過 `api` 的請求多一層保護：`ownerId()` 會問 Supabase Auth，[那次登入不在了就會拒絕](https://supabase.com/docs/guides/auth/debugging/error-codes)。資料庫函式還是要自己再查一次。
-- **記錄「正在看」**：人和登入編號一律從 token 取（`auth.uid()` 和 `auth.jwt()`），不能當參數傳入，否則可以冒充別人，讓他收不到通知。這個函式不經過 `api`，沒有上面那層保護，所以一定要自己查登入還在不在，也要查這個人讀不讀得到那個頻道。
+- **記錄「正在看」**：人和登入編號一律從 token 取（`auth.uid()` 和 `auth.jwt()`），不能當參數傳入，否則可以冒充別人，讓他收不到通知。這個函式不經過 `api`，少了 Supabase Auth 那層保護，所以一定要自己查登入還在不在，也要查這個人讀不讀得到那個頻道。
 - **訂閱連到 `auth.sessions`（`on delete cascade`）。** 在這台登出、從別台登出或刪除帳號，訂閱和還沒送的通知會馬上跟著刪。
 - **每人最多 20 筆訂閱**，超過就刪掉最久沒成功送出的那筆。
 - **觸發**：在 `public.messages` 和 `public.approvals` 各新增一個獨立的 AFTER INSERT trigger。出錯只發 warning，不能擋住訊息或請求。

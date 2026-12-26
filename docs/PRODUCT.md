@@ -23,7 +23,7 @@
 - **不代替人判斷該不該核准。**（[SECURITY.md](SECURITY.md)，主人 2026-12-25 決定）
 - **不收程式和安裝檔。**（README「What works now」）
 
-還沒做，不要寫得像已經有：bot 輪流接力和信任名單（[只有設計](design/bot-delegation.md)）、實際收費（[supabase/README.md](../supabase/README.md)：只存價格，不會扣款）。推播通知的程式都合併了，要等主人開啟才能用；開啟後每個人都能用，不用名單（[push-notifications.md](push-notifications.md)）。🔒 頻道只有名單上的帳號能試用（[e2e-encryption.md](e2e-encryption.md) 第 13 節）。
+還沒做，不要寫得像已經有：bot 輪流接力和信任名單（[只有設計](design/bot-delegation.md)）、實際收費（[supabase/README.md](../supabase/README.md)：只存價格，不會扣款）。🔒 頻道只有名單上的帳號能試用（[e2e-encryption.md](e2e-encryption.md) 第 13 節）。
 
 ## 已確認的方向
 

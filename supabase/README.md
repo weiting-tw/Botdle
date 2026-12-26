@@ -69,7 +69,70 @@ project's migration history.
 | `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 | `20261226130000_devices` | A person sees where their account is signed in and signs other devices out: `my_sign_ins`, `sign_out_device`, `sign_out_other_devices`, called by the signed-in page directly. They answer for the person of the token only, refuse OAuth clients and a device that is itself signed out, and give no IP address; `auth.sessions` stays closed. AI assistants are listed apart and are not among "the others"; one whose bot is connected is stopped with `hub_revoke_connector`, as before. `private.end_sign_ins` is the one place that ends sign-ins, `private.signed_in_now` says which sign-in is asking. Changes no data. Apply it before publishing the web page; no function needs a deploy |
 | `20261226140000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();` (see "Notifications"). Apply it before deploying `api` |
+| `20261226150000_sign_out_now` | Signing a device out counts from its next request: a token whose sign-in is gone from `auth.sessions` is refused with 401 `signed_out`. PostgREST asks before every request (`pgrst.db_pre_request` = `public.check_sign_in`); Realtime and Storage ask through the policy `sign_in_not_ended`, on every table of the Realtime publication and on `storage.objects`. Requests without a sign-in, `service_role` and sign-ins that are still there, AI assistants' too, are not affected. When the check itself fails, the request is let through with a warning in the log. Off at once: `update private.sign_in_check set enabled = false;`. Changes no data. The web page may be published before or after; no function needs a deploy. How to verify it and take it back: "Signing out at once" |
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
+
+## Signing out at once
+
+`private.sign_in_ended()` asks whether the sign-in named in the token is still in
+`auth.sessions`. PostgREST calls it before every request; Realtime asks again for each
+change and each listener, so a page that is already connected gets nothing from the next
+change on. What stays: a file link that was already signed works until it ends (1 hour, an
+upload link 2 hours), and the notice of a deleted row, which holds only its id, passes no
+policy.
+
+A table that joins the Realtime publication later needs the policy too;
+`supabase/tests/sign_out_now.sql` fails without it. Not `not (select ...)`: Postgres would
+then expect half of the rows and choose slow plans.
+
+```sql
+create policy sign_in_not_ended on public.<table> as restrictive for all to authenticated
+  using ((select nullif(private.sign_in_ended(), true)) is not null) with check ((select nullif(private.sign_in_ended(), true)) is not null);
+```
+
+To verify after applying it (reads only). The first shows `public.check_sign_in`, the second
+`t`, the third no rows:
+
+```sql
+select c from pg_db_role_setting s, unnest(s.setconfig) c where c like 'pgrst.db\_pre\_request=%';
+select enabled from private.sign_in_check;
+select schemaname, tablename from pg_publication_tables where pubname = 'supabase_realtime'
+union all select 'storage', 'objects'
+except select schemaname, tablename from pg_policies where policyname = 'sign_in_not_ended';
+```
+
+Then sign in with two browsers and sign one out from the other: it goes to the sign-in page,
+within about a minute even if nobody touches it. The other one keeps working. In the
+database's log there should be no `sign_in_ended:` or `check_sign_in:` warnings.
+
+To switch the check off, and on again with `true`; both count from the next request:
+
+```sql
+update private.sign_in_check set enabled = false;
+```
+
+To take it back altogether, in a new migration. The first line comes first: PostgREST refuses
+every request while the setting names a function that is gone. So run it, see that the page
+still loads, and only then the rest:
+
+```sql
+alter role authenticator reset pgrst.db_pre_request; notify pgrst, 'reload config';
+```
+
+```sql
+do $$
+declare
+  r record;
+begin
+  for r in select schemaname, tablename from pg_policies where policyname = 'sign_in_not_ended' loop
+    execute format('drop policy sign_in_not_ended on %I.%I', r.schemaname, r.tablename);
+  end loop;
+end;
+$$;
+drop function public.check_sign_in();
+drop function private.sign_in_ended();
+drop table private.sign_in_check;
+```
 
 ## Functions kept in full
 
@@ -594,6 +657,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/p
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_deletion.sql            # rolled back; what goes with an account and what stays
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/devices.sql                     # rolled back; who sees and ends which sign-in, AI assistants apart
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sign_out_now.sql                # rolled back; a token whose sign-in is gone is refused, every live table has the policy, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -671,7 +735,9 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_account_deletion.py    # scripts/delete-account.py with Auth and Storage, what the person can do meanwhile, cancelling; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
-  python3 supabase/tests/http_devices.py            # signing out another device: what stops at once, what its token still opens, two at the same time; set PSQL to change the connection
+  python3 supabase/tests/http_devices.py            # signing out another device: what stops at once, two at the same time; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_sign_out_now.py       # a signed-out device over HTTP, Realtime and Storage, while other devices and AI assistants go on; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_reviewer_workspace.py  # scripts/reviewer-workspace.py twice, and the accounts it leaves alone; switches invite codes on for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

@@ -1,7 +1,7 @@
 // "登入中的裝置" in the account settings: where this person is signed in, and which AI assistants use their account.
 // app.js loads it when the account page opens, and draws nothing of it itself. The database answers only for the person
 // who asks and takes only their own sign-ins away (supabase/migrations/20261226130000_devices.sql).
-import { t, parts, date } from "./i18n.js";
+import { t, date } from "./i18n.js";
 
 const first = (ua, all) => all.find(([re]) => re.test(ua))?.[1] ?? "";
 const SYSTEMS = [[/iPhone|iPod/, "iPhone"], [/iPad|Macintosh.*(CriOS|FxiOS|EdgiOS)/, "iPad"], [/Android/, "Android"], [/CrOS/, "Chromebook"], [/Windows/, "Windows"], [/Macintosh/, "Mac"], [/Linux/, "Linux"]];
@@ -14,11 +14,12 @@ export function deviceName(ua) {
   return [system === "Mac" && browser === "Safari" ? t("devices.mac") : system, browser].filter(Boolean).join(" · "); // an iPad says that it is a Mac
 }
 
-// what: { sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn, lifetime(), locks() }
+// what: { sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn, lifetime(), renewKeys() }: renewKeys() gives what opens the page for
+// making new 🔒 keys, or null for an account without any.
 export function openDevices(what) {
   const { sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn } = what;
   const box = document.getElementById("devices"), here = document.getElementById("me-this");
-  let got = null, why = null, run = 0;
+  let got = null, why = null, run = 0, lost = null;
 
   async function call(name, args) {
     const { data, error } = await sb.rpc(name, args);
@@ -55,7 +56,7 @@ export function openDevices(what) {
     box.replaceChildren(
       ...(others.length ? [
         el("ul", { class: "set-list" }, others.map((x) => row(deviceName(x.user_agent), times(x), button(t("side.signout"), deviceName(x.user_agent), () => signOut(x))))),
-        el("p", { class: "help" }, t("devices.help", { time: life() })),
+        el("p", { class: "help" }, t("devices.help", { time: howLong(what.lifetime()) })),
         el("div", { class: "set-row" }, el("span", {}, t("devices.others"), el("small", {}, t("devices.others.help"))),
           el("button", { type: "button", id: "devices-others", class: "danger", onclick: (e) => press(e.currentTarget, () => signOutOthers(others.length)) }, t("devices.others.go")))]
         : [el("p", { class: "help" }, t("devices.only"))]),
@@ -73,20 +74,25 @@ export function openDevices(what) {
     b.disabled = false;
     if (done) await load();
     // Closing the question gave the focus back to a button that was off, or the pressed one is gone. Not to "sign out": one more Enter would do it.
-    if (document.activeElement === document.body && !box.closest("[hidden]")) (b.isConnected ? b : document.getElementById("set-heading")).focus();
+    // Right after an answer the browser still names the button in the question that was pressed.
+    const at = document.activeElement;
+    if ((at === document.body || at.closest("#ask")) && !box.closest("[hidden]")) (b.isConnected ? b : document.getElementById("set-heading")).focus();
+    lost?.(); lost = null; // last: closing that window gives the focus back to the button
   }
-  // What is true of every device that is signed out from here; docs/push-notifications.md has the hour.
-  const life = () => howLong(what.lifetime());
-  const after = () => [t("devices.ask.page"), t("devices.ask.token", { time: life() }), t("devices.ask.drafts"), ...(what.locks() ? [el("span", {}, parts("devices.ask.keys"))] : [])];
+  // Its keys stay on a device that is signed out, so whoever lost one may want new ones: that answers the question with no.
+  function keys() {
+    const renew = what.renewKeys();
+    return renew ? [el("button", { type: "button", class: "link-btn", onclick: () => { lost = renew; ask.answer(false); } }, t("devices.ask.keys"))] : [];
+  }
   async function signOut(x) {
     const name = deviceName(x.user_agent);
-    if (!await ask(t("devices.ask", { name }), after(), t("side.signout"))) return false;
+    if (!await ask(t("devices.ask", { name }), [t("devices.ask.text"), ...keys()], t("side.signout"))) return false;
     const { signed_out: n } = await call("sign_out_device", { p_session_id: x.id });
     toast(t(n ? "devices.done" : "devices.already", { name }));
     return true;
   }
   async function signOutOthers(n) {
-    if (!await ask(t("devices.others.ask"), [t("devices.others.text", { n }), ...after()], t("devices.others.go"))) return false;
+    if (!await ask(t("devices.others.ask"), [t("devices.others.text", { n }), ...keys()], t("devices.others.go"))) return false;
     toast(t("devices.others.done", { n: (await call("sign_out_other_devices")).signed_out }));
     return true;
   }

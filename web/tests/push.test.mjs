@@ -167,7 +167,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
     hubbed: (p) => P.calls.filter(([x]) => x === `/owner/push/${p}`), seen: () => P.rpcs.filter(([fn]) => fn === "push_seen").map(([, a]) => a.p_channel_id),
     gone: () => P.calls.filter(([x]) => x.endsWith("/rest/v1/rpc/push_seen")),
     keep: () => { D.stored = Object.fromEntries(Object.entries(w.localStorage).filter(([k]) => k !== "sb-x-auth-token")); },
-    settings: () => { P.$("me").click(); P.$("push-open").click(); return P.$("set-push"); },
+    settings: () => { P.$("set-open").click(); P.$("push-open").click(); return P.$("set-push"); },
     turn: async (yes) => { P.$("push-on").checked = yes; P.$("push-on").dispatchEvent(new w.Event("change")); await wait(80); },
     says: () => P.$("push-state")?.textContent ?? "", see: (hidden) => { P.hidden = hidden; d.dispatchEvent(new w.Event("visibilitychange")); },
     live: () => { subbed.say("SUBSCRIBED"); return wait(60); },
@@ -182,7 +182,7 @@ const switchedOn = async (x = {}, o = {}) => { const D = device({ permission: "g
 // ---- where nothing may be seen of it ----
 for (const [what, o] of [["not offered to this person", { state: { offered: false } }], ["a hub that doesn't have it yet", { state: new Error("none") }], ["the old address", { origin: "https://weiting-tw.github.io" }], ["another address than the server says", { state: { site: "https://botdle.com" } }]]) {
   const D = device(), P = await open(D, o);
-  P.$("me").click();
+  P.$("set-open").click();
   P.$("channel-gear").click(); await wait();
   const all = JSON.stringify(P.calls) + P.rpcs.map(([fn]) => fn).join();
   check(`${what}: no page in the settings, nothing in the channel, nothing registered or told`, P.$("push-open").hidden && !P.$("set-push").children.length && !P.$("channel-push").children.length && !D.registered && !D.asked && !/owner\/push|push_seen/.test(all) && P.$("push-note").hidden, all);
@@ -232,6 +232,7 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
 
   D.log.length = 0; await P.turn(false);
   check("off: the server drops it and so does the browser", D.log.sort().join() === "unsubscribe,unsubscribe" && P.hubbed("unsubscribe").length === 1 && !D.sub && !P.$("push-on").checked && !P.w.localStorage.getItem("botdle.push"), D.log);
+  check("and it doesn't say that the browser will ask: it was answered", hints(P) === "false,true", hints(P));
   const before = P.hubbed("subscribe").length; await P.turn(true);
   check("and on again", P.$("push-on").checked && P.hubbed("subscribe").length === before + 1);
   P.hub["/owner/push/test"] = fails("push_gone", 404); P.$("push-test").click(); await wait(150);

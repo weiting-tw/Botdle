@@ -44,19 +44,20 @@ for (const [name, dir] of [["app", app], ["www", www]]) {
   check(`${name}: nothing names the old address`, !left.length, left.join(" "));
 }
 const code = unlike(plain, app).filter((f) => f.startsWith("v81/"));
-check("app: of the program only these differ", code.join() === ["app.js", "icons/site.webmanifest", "install.sh", "llms.txt"].map((f) => `v81/${f}`).join(), code.join(" "));
+check("app: of the program only these differ", code.join() === ["app.js", "icons/site.webmanifest", "install.sh", "licenses/sbom.json", "llms.txt"].map((f) => `v81/${f}`).join(), code.join(" "));
 check("app: the lines to copy name the new home of install.sh and llms.txt", bytes(app, "v81/app.js") === bytes(plain, "v81/app.js").replace(`const SITE = "${OLD}"`, `const SITE = "${WWW}"`));
 const llms = bytes(app, "llms.txt");
 check("llms.txt names the app, and the host that serves install.sh", llms.includes(`The web page is ${APP} `) && llms.includes(`curl -fsSL ${WWW}install.sh`) && llms.includes("reach `botdle.com`"));
 check("app: the installed app is one of the new address", JSON.parse(bytes(app, "icons/site.webmanifest")).id === "/");
-check("app: the page about Botdle is on the other host", bytes(app, "about/index.html") === null && bytes(app, "_redirects") === `/about ${WWW} 302\n/about/* ${WWW} 302\n`, bytes(app, "_redirects"));
+check("app: the page about Botdle and the one of licenses are on the other host", bytes(app, "about/index.html") === null && bytes(app, "licenses/index.html") === null && bytes(app, "v81/licenses/sbom.json") === null
+  && bytes(app, "_redirects") === `/about ${WWW} 302\n/about/* ${WWW} 302\n/licenses/sbom.json ${WWW}licenses/sbom.json 302\n/licenses ${WWW}licenses/ 302\n/licenses/* ${WWW}licenses/ 302\n`, bytes(app, "_redirects"));
 const from = bytes(app, "_redirects").trim().split("\n").map((l) => l.split(" ")[0]), away = (f) => from.some((p) => p.endsWith("/*") ? `/${f}`.startsWith(p.slice(0, -1)) : p === `/${f}`);
-check("app: no file is where people are sent away, which Cloudflare would never show", from.length === 2 && !files(app).some(away), files(app).filter(away).join(" "));
+check("app: no file is where people are sent away, which Cloudflare would never show", from.length === 5 && !files(app).some(away), files(app).filter(away).join(" "));
 check("www: has no sign-in, so that nobody's keys end up there", bytes(www, "oauth/consent/index.html") === null && !/app\.js/.test(bytes(www, "index.html")));
 
 // Every address in the page about Botdle, now one folder up: there, or another site.
 const page = bytes(www, "index.html");
-const refs = [...page.matchAll(/(?:\s(?:src|href)\s*=\s*|\b(?:from|import)\s*\(?\s*)["'`]([^"'`]+)["'`]/g)].map((m) => m[1]).filter((r) => !/^(#|https:)/.test(r));
+const refs = [...page.matchAll(/(?:\s(?:src|href)\s*=\s*|\b(?:from|import)\s*\(?\s*)["'`]([^"'`]+)["'`]/g)].map((m) => m[1]).filter((r) => !/^(#|https:)/.test(r)).map((r) => r.replace(/\/$/, "/index.html"));
 const gone = refs.filter((r) => bytes(www, path.posix.normalize(r)) === null);
 check("www: every file its page asks for is there", refs.length > 7 && !gone.length && !page.includes("../"), gone.join(" "));
 check("www: and its picture, in both languages", (page.match(/file = `about\/shots\/\$\{name\}-\$\{lang\}\.webp`/g) ?? []).length === 1 && ["zh-Hant", "en"].every((l) => bytes(www, `about/shots/add-${l}.webp`)));
@@ -79,10 +80,10 @@ check("without www in sites.json everything is at one address", bytes(one, "abou
 
 // --- the old address after the move
 const changed = unlike(old, moved);
-check("after the move only the pages differ, and what they need is added", changed.join() === ["about/index.html", "index.html", "oauth/consent/index.html", "old.html", "v81/moved.css", "v81/moved.js"].join(), changed.join(" "));
+check("after the move only the pages differ, and what they need is added", changed.join() === ["about/index.html", "index.html", "licenses/index.html", "oauth/consent/index.html", "old.html", "v81/moved.css", "v81/moved.js"].join(), changed.join(" "));
 check("install.sh, llms.txt and every version folder stay", ["install.sh", "llms.txt", "v81/app.js"].every((f) => bytes(moved, f) === bytes(plain, f)));
 check("the app stays at old.html", bytes(moved, "old.html") === bytes(plain, "index.html"));
-for (const [file, to, up] of [["index.html", APP, ""], ["about/index.html", WWW, "../"], ["oauth/consent/index.html", `${APP}oauth/consent/`, "../../"]]) {
+for (const [file, to, up] of [["index.html", APP, ""], ["about/index.html", WWW, "../"], ["licenses/index.html", `${WWW}licenses/`, "../"], ["oauth/consent/index.html", `${APP}oauth/consent/`, "../../"]]) {
   const text = bytes(moved, file), local = [...text.matchAll(/\s(?:src|href)="([^"]*)"/g)].map((m) => m[1]).filter((r) => r && !/^https:/.test(r));
   const lost = local.filter((r) => !r.startsWith(up) || bytes(moved, path.posix.join(path.posix.dirname(file), r)) === null);
   check(`${file} sends people to ${to}, also without scripts`, text.includes(`<a id="go" href="${to}">`) && text.includes(`rel="canonical" href="${to}"`) && !text.includes("{{") && !lost.length, `${lost.join(" ")} ${text.slice(0, 400)}`);
@@ -140,7 +141,7 @@ const here = (moved) => JSON.stringify({ moved, ...Object.fromEntries(Object.ent
 const put = (file, body) => { fs.mkdirSync(path.dirname(path.join(clone, file)), { recursive: true }); fs.writeFileSync(path.join(clone, file), body); };
 const commit = () => { git(clone, "add", "-A"); git(clone, "commit", "-qm", "x"); git(clone, "push", "-q", "origin", "HEAD:refs/heads/main"); };
 git(tmp, "init", "-q", "--bare", bare); git(tmp, "init", "-q", clone); git(clone, "remote", "add", "origin", bare);
-fs.cpSync(path.join(root, "scripts"), path.join(clone, "scripts"), { recursive: true });
+fs.cpSync(path.join(root, "scripts"), path.join(clone, "scripts"), { recursive: true, filter: (f) => f !== path.join(root, "scripts/components") }); // without the page of licenses: licenses.test.mjs
 // A small web/ with every page and file that the addresses are about.
 const small = { "index.html": `<head></head><script type="module" src="app.js"></script>`, "about/index.html": `<link rel="stylesheet" href="about.css"><a data-signin href="../"></a>`, "oauth/consent/index.html": "consent",
   "app.js": `const SITE = "${OLD}";`, "about/about.css": "", "oauth/consent/consent.css": "", "style.css": "", "theme.js": "", "install.sh": `${OLD}install.sh`, "llms.txt": OLD, "icons/site.webmanifest": `{ "id": "/Botdle/" }` };

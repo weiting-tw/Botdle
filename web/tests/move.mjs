@@ -193,7 +193,7 @@ async function pushOffered(who) {
   return until(() => who.page.evaluate(() => !document.getElementById("push-open").hidden), 1500);
 }
 const workers = ({ page }) => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => r.scope));
-const settings = async ({ $ }) => { await $("#me").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); };
+const settings = async ({ $ }) => { await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); };
 let asks = 0;
 // Asks a bot on the page, and waits for its answer there.
 async function answers({ $ }, handle, pc) {

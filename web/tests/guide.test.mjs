@@ -305,7 +305,7 @@ joinAs(); T.channel_members = []; await load();
 check("member: no bot in this channel: says so, without a button", shown() && text().includes("這個頻道還沒有 bot") && !go() && !listed().length, text());
 joinAs(); T.channels[0].e2e = true; await load();
 check("member: a 🔒 channel: says so, without a button", shown() && text().includes("🔒") && !go(), text());
-for (const [state, says] of [["ready", "你已經可以在這裡說話"], ["setup", "要先完成這裡的設定"]]) {
+for (const [state, says] of [["ready", "你已經可以在這裡說話"], ["setup", "完成這裡的設定後就能說話"]]) {
   joinAs(); T.channels[0].e2e = true; sealed = state; await load(); await wait(300);
   check(`member: a 🔒 channel says whether it is set up here (${state})`, shown() && text().includes(says) && !go(), text());
   sealed = null;

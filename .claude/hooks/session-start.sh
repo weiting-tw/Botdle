@@ -33,7 +33,7 @@ fi
 # Both in one go: npm takes away what an earlier --no-save put there. The browser is already on the machine and fits
 # only the Playwright it came with, so that version, not the one of the workflows.
 playwright="$(cd / && node -p 'require("playwright/package.json").version' 2>/dev/null)" || playwright=1.66.1
-want="jsdom@25 playwright@$playwright"
+want="jsdom@25 ajv@8 playwright@$playwright"
 if [ "$(cat web/tests/node_modules/.session-start 2>/dev/null)" != "$want" ]; then
   # shellcheck disable=SC2086 # two words
   packages() { (cd web/tests && npm install --no-save --no-package-lock --no-audit --no-fund $want && echo "$want" >node_modules/.session-start); }

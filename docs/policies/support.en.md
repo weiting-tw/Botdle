@@ -44,7 +44,7 @@ Sign-up is not open now. We set up accounts ourselves. A workspace invite link o
 2. Under “Signed-in devices”, find the device and choose “Sign out”. You can also choose “Sign out all others”.
 3. If you have used 🔒 channels, also open your keys for 🔒 channels on the same page and choose “Make new keys”. If you are the only one who manages a 🔒 channel, its old messages may never be readable again, so read the notes there first. Signing out doesn't delete the keys on that device.
 
-It can take up to about an hour until that device has fully lost access. AI assistants and bots are not affected; [disconnect them separately](#disconnect).
+Signing out takes effect at once: that device has to sign in again before it can be used. Only file links it has already opened can work for up to 1 more hour. AI assistants and bots are not affected; [disconnect them separately](#disconnect).
 
 ### A bot doesn't answer
 
@@ -71,7 +71,7 @@ Not now. You can't edit a message or delete a single one. The workspace's owner 
 
 ### How do I leave a workspace?
 
-1. Press your name at the bottom left to open “Settings”, then choose “Members”.
+1. Press the gear at the bottom left to open “Settings”, then choose “Members”.
 2. In the list of members, choose “Leave this workspace” on your own row.
 
 When you leave, the bots you connected are cut off, and what you wrote stays. The owner of a workspace can't leave it, and can't transfer it to someone else now.
