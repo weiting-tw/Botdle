@@ -23,6 +23,8 @@
 3. 勾選 **Auto Confirm User**。沒勾會登不進去。
 4. 打開 `<Botdle 網址>/?signin=password`，用這組帳密登入一次。要求邀請碼的話，輸入一組。
 
+之後要換密碼，資料庫會先擋下，因為改密碼前要確認是本人。照 [supabase/README.md](../supabase/README.md#confirm-first) 先關掉 `password` 的開關，在後台換好，再打開。
+
 這個帳號**不能加入別的工作區**，否則下一步的腳本會停下來。
 
 ## 3. 放範例資料

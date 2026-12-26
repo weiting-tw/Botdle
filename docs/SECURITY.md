@@ -82,6 +82,7 @@
 | B13 | 只看得到、只能登出自己的登入。別人的、不存在的、已經結束的編號，答案都一樣。AI 助理的 token 和已經登出的裝置都不能用這些功能。畫面拿不到 IP | `my_sign_ins`、`sign_out_device`、`sign_out_other_devices`、`signed_in_now`（`M/20261226130000_devices.sql`） | `T/devices.sql`「someone else's: nothing」「who was signed out can't sign out the others」；`T/http_devices.py`「at once: the phone gets no new token」 |
 | B14 | 登出的裝置，下一次讀寫資料庫就被拒絕（401 `signed_out`）。已經連著的即時更新，從下一則異動起什麼都收不到；新的檔案連結、上傳和圖示下載也馬上被拒絕。沒登入的請求、service role、還登入著的裝置和 AI 助理不受影響。檢查本身出錯時放行，並在 log 留警告，不會把所有人鎖在外面 | `private.sign_in_ended`、`check_sign_in`（PostgREST 每個請求先問）、policy `sign_in_not_ended`（即時更新的每張表和 `storage.objects`）（`M/20261226150000_sign_out_now.sql`） | `T/sign_out_now.sql`；`T/http_sign_out_now.py` |
 | B15 | 加 passkey 前要先確認是本人：10 分鐘內用信登入過（連結或驗證碼）。用密碼、passkey 或 AI 助理登入不算，更新 token 也不算。檢查本身出錯時不能加，但登入、寄信、更新 token、登出和 passkey 的其他用法不受影響 | trigger `confirm_first`（`auth.webauthn_credentials`，只有 INSERT）、`private.confirmed_lately`（`M/20261226200000_confirm_first_passkey.sql`） | `T/confirm_first.sql`；`T/http_confirm_first.py` |
+| B16 | 設定或更改密碼前要先確認是本人，規則和 B15 一樣。忘記密碼、第一次用信登入、接受邀請後都能直接設。檢查出錯時不能改密碼，但不影響登入，用密碼登入也一樣 | trigger `confirm_first`（`auth.users`，只有寫 `encrypted_password` 時）（`M/20261226210000_confirm_first_password.sql`） | `T/confirm_first_password.sql`；`T/http_confirm_first.py` |
 
 ### 人的決定、bot 的上限
 
