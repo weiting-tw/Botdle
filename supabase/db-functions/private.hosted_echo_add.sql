@@ -37,8 +37,8 @@ begin
      and exists (select 1 from public.connectors c join private.hosted_connectors h on h.connector_id = c.id
                   where c.agent_id = a.id)
      and not exists (select 1 from public.connectors c where c.agent_id = a.id and c.status <> 'revoked');
-  ps := public.hub_pair_start('Echo Bot（內建）', 'polling', '["echo", "hosted"]', 'hosted-echo/1');
-  perform public.hub_pair_approve(p_user_id, ps->>'user_code', p_workspace_id, 'echo', 'Echo Bot（內建）',
+  ps := public.hub_pair_start('Echo Bot', 'polling', '["echo", "hosted"]', 'hosted-echo/1');
+  perform public.hub_pair_approve(p_user_id, ps->>'user_code', p_workspace_id, 'echo', 'Echo Bot',
                                   coalesce(p_channel_ids, '{}'));
   tk := public.hub_pair_token(ps->>'device_code');
   sid := vault.create_secret(tk->>'token', 'botdle_hosted_' || (tk->>'connector_id'),

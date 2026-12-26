@@ -20,7 +20,8 @@ from database import HERE, POST, ROW, PSQL, fields, message_id, refused, same, s
 ROOT = HERE.parent.parent
 TMP = pathlib.Path(tempfile.mkdtemp())
 ENV = {**os.environ, "BOTDLE_CONFIG_DIR": str(TMP / "cfg"), "BOTDLE_STATE_DIR": str(TMP / "state"),
-       "BOTDLE_E2E_HOME": os.environ.get("BOTDLE_E2E_HOME", str(TMP / "e2e")), "PYTHON_KEYRING_BACKEND": "keyring.backends.fail.Keyring"}
+       "BOTDLE_E2E_HOME": os.environ.get("BOTDLE_E2E_HOME", str(TMP / "e2e")), "PYTHON_KEYRING_BACKEND": "keyring.backends.fail.Keyring",
+       "LC_ALL": "zh_TW.UTF-8"}      # the checks below read the Chinese texts
 WORDS = "鑰匙在花盆底下"
 
 

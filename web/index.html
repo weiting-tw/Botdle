@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -8,7 +8,7 @@
      config.js, and the newest connector (loadLatestVersion in app.js). Nothing
      from another site runs here. GitHub Pages can't send headers, and a <meta>
      can't say frame-ancestors (who may show this page in a frame). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Botdle</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -32,6 +32,8 @@
 <link rel="modulepreload" href="vendor/supabase-js-2.49.4/supabase.js">
 <link rel="modulepreload" href="app.js">
 <script src="theme.js"></script>
+<!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
+     are in sight; the rest of the page is hidden. None is written on <html>. -->
 <script src="early.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -153,6 +155,7 @@
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
+    <div id="paused-note" role="status" hidden></div>
     <form id="composer">
       <div id="composer-top">
         <div id="mention-chips"></div>

@@ -40,6 +40,7 @@ const S = {
   mayLock: false, // the server lets this account use 🔒 channels
   unfolded: new Set(), // the long messages that were opened
   quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
+  points: null, // the main points of long messages, see NO_POINTS
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   ws: null, // what the open workspace sheet shows: the person's workspaces, names, links
   newLink: null, // the invite link that was just made: its address is shown this once
@@ -97,7 +98,7 @@ const TEXT_EXT = new Set(("txt md markdown csv tsv log json jsonl xml yaml yml t
 const BLOCKED_EXT = new Set(("exe msi msp msix appx com scr pif cpl hta lnk vbs vbe jse wsf wsh apk apks xapk aab ipa "
   + "dmg pkg deb rpm appimage jar").split(" "));
 const TEXT_PREVIEW = 512 * 1024; // bytes of a text file shown
-const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`;
+const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`, HUB_FILES = `${HUB_API}/files/`;
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -151,23 +152,33 @@ const ERRORS = [
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
   [/^e2e_member/, "err.e2e.member"],
   [/^e2e_(not_yet|required)/, "err.e2e.notyet"],
+  [/^e2e_off/, "err.e2e.off"],
+  [/^e2e_limit/, "err.e2e.limit"],
+  [/^e2e_identity_changed/, "err.e2e.keys"],
+  [/^e2e_too_large/, "e2e.why.long"],
+  [/^e2e_sender/, "e2e.why.notin"],
+  [/^only who manages this channel/i, "e2e.why.notmanager"],
+  [/^e2e_/, "e2e.why.other"],
   [/^default_channel/, "err.channel.default"],
   [/^last_channel/, "err.channel.last"],
   [/^name_mismatch/, "err.channel.name"],
   [/^channel_archived/, "err.channel.archived"],
-  [/^channel not found/i, "err.channel.gone"],
+  [/^channel_paused/, "err.channel.paused"],
+  [/^channel not (found|in workspace)/i, "err.channel.gone"],
   [/or an admin of the channel, can do this/i, "err.channel.manage"],
   [/^human_rate/, "err.humanrate"],
   [/^plan_limit/, "err.plan"],
   [/^plan_choice/, "err.planchoice"],
   [/^plan_icon/, "err.planicon"],
   [/^icon_/, "err.icon"],
+  [/^files_(key|off)/, "err.files"],
   [/^invite_required/, "invite.needed"],
   [/^invite_rate_limited/, "err.invite.wait"],
   [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
   [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
   [/^invite_no_email/, "err.invite.email"],
   [/^invite_/, "err.invite.unknown"],
+  [/^account_deleting/, "err.deleting"],
   [/^join_invalid/, "err.join.invalid"],
   [/^join_revoked/, "err.join.revoked"],
   [/^join_expired/, "err.join.expired"],
@@ -183,25 +194,42 @@ const ERRORS = [
   [/a name takes/i, "err.namelength"],
   [/programs and installers/i, "err.program"],
   [/file type .* is not allowed|which is not allowed|mime type/i, "err.filetype"],
-  [/was not uploaded|upload did not finish/i, "err.upload"],
+  [/^size .* is required/i, "err.emptyfile"],
   [/at most 10 attachments/i, "err.toomany"],
+  [/was not uploaded|upload did not finish|^attachment /i, "err.upload"],
   [/cannot post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
   [/^no answer in time$/, "err.timeout"],
-  [/failed to fetch|networkerror|load failed|network request failed|(signal|operation) timed out|fetch is aborted|aborted a request|operation was aborted|^\{\}$/i, "err.network"],
-  [/sign in again|jwt|unauthorized|invalid claim/i, "err.session"],
+  [/failed to fetch|networkerror|load failed|network request failed|network connection|internet connection|(signal|operation) timed out|fetch is aborted|aborted a request|operation was aborted|^\{\}$/i, "err.network"],
+  [/sign in again|jwt|unauthorized|invalid claim|refresh token|auth session/i, "err.session"],
   [/too many attempts on this code/i, "err.codeused"],
+  [/too many wrong codes/i, "pair.blocked"],
+  [/^code not found or expired/i, "pair.gone"],
+  [/request rate limit|too many requests/i, "err.invite.wait"],
   [/security purposes/i, "err.toosoon"], [/rate limit/i, "err.rate"], // sign-in e-mails
   [/duplicate key|already exists/i, "err.taken"],
   [/not in (that|this) channel/i, "err.notinchannel"],
   [/default duty/i, "err.duty"],
+  [/only the owner of the bot/i, "err.botowner"],
+  [/^(bot|connector) not found/i, "err.botgone"],
+  [/^(approval request|invite link|member) not found|violates foreign key/i, "err.gone"],
+  [/(not a member of|not in|no longer in) this workspace/i, "err.left"],
+  [/workspace owner required|only an owner can/i, "err.owner"],
+  [/at least one owner/i, "err.lastowner"],
+  [/owner or admin sees every channel/i, "err.seesall"],
+  [/too many reactions/i, "err.reactions"],
+  [/character limit|message too long|value too long|"messages_body_check"/i, "err.toolong"],
   [/request is already/i, "err.decided"],
   [/may decide it/i, "err.decide"],
   [/owner or admin required/i, "err.admin"],
   [/is reserved/i, "err.reserved"],
   [/handle/i, "err.handle"],
   [/invalid.*email|email.*invalid/i, "err.email"],
+  [/^no right to change this channel$/, "hops.denied"],
+  [/row-level security|permission denied/i, "err.denied"],
+  [/^internal (server )?error$|^could not (prepare|store) the|^HTTP 5\d\d$|statement timeout|^error sending|^database error|service unavailable|bad gateway|gateway time-?out|schema cache|^\{\}$/i, "err.server"],
 ];
+const noWords = new WeakSet(); // errors that are in the console by now: one can be drawn many times
 function friendly(err) {
   const e2e = S.secret?.why(err);
   if (e2e) return e2e;
@@ -209,7 +237,11 @@ function friendly(err) {
   const limit = raw.match(/over the (\d+) MB limit/i);
   if (limit) return t("err.toobig", { n: limit[1] });
   const known = ERRORS.find(([re]) => re.test(raw));
-  return known ? t(known[1]) : raw || t("err.unknown");
+  if (known) return t(known[1]);
+  // Never shown as it came, in any language: what it says is for whoever helps.
+  const e = Object(err);
+  if (!noWords.has(e)) { noWords.add(e); console.error("no words for this error:", e.code ?? "", raw); }
+  return t("err.unknown");
 }
 const hhmm = (iso) => iso ? time(iso) : "";
 const fmtTime = (iso) => iso ? time(iso, true) : "";
@@ -229,7 +261,7 @@ async function hub(path, body = {}) {
   const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
   const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status });
   return data;
 }
 const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -480,13 +512,20 @@ function ownIcon(handle) {
   if (!((S.icons.get(path)?.until ?? 0) > Date.now())) loadIcon(path);
   return S.icons.get(path).url ?? null;
 }
+// "r2/" before the path: the hub gives the link, if this person may see the picture.
+async function linkedIcon(path) {
+  const url = signedUrl({ url: (await hub("/owner/icons/urls", { paths: [path] })).urls[path] });
+  const r = url && await fetch(url);
+  if (!r?.ok) throw new Error(`no picture: ${r?.status ?? "no link"}`);
+  return r.blob();
+}
 async function loadIcon(path) {
   S.icons.set(path, { until: Infinity }); // on its way; the built-in face stands in
   const key = `/bot-icons/${path}`;
   let store, blob;
   try { store = await globalThis.caches?.open(ICON_STORE); blob = await (await store?.match(key))?.blob(); } catch { /* storage may be blocked */ }
   if (!blob) {
-    try { blob = must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
+    try { blob = path.startsWith("r2/") ? await linkedIcon(path.slice(3)) : must(await sb.storage.from("bot-icons").download(path)); } catch (e) { console.error(e); }
     if (blob) store?.put(key, new Response(blob, { headers: { "Content-Type": blob.type } })).catch(() => { /* it is full: downloaded again next time */ });
   }
   S.icons.set(path, blob ? { url: URL.createObjectURL(blob), until: Infinity } : { until: Date.now() + 300000 });
@@ -514,6 +553,9 @@ function toggleFold(id) {
 // everything that leads somewhere; one that is archived can still be open.
 const channelById = (id = S.channelId) => S.channels.find((c) => c.id === id) ?? S.archived.find((c) => c.id === id);
 const isArchived = (id = S.channelId) => !!channelById(id)?.archived_at;
+// Paused: its bots get nothing and no new one comes in, while people go on writing. Archived says more.
+const isPaused = (c = channelById()) => !!c?.paused_at && !c.archived_at;
+const pausedPill = (c) => isPaused(c) ? [" ", el("span", { class: "pill paused" }, t("limits.paused"))] : [];
 function setChannels(all) {
   S.channels = all.filter((c) => !c.archived_at);
   S.archived = all.filter((c) => c.archived_at).sort((a, b) => new Date(b.archived_at) - new Date(a.archived_at));
@@ -588,7 +630,7 @@ function renderChannels() {
     const on = c.id === S.channelId;
     if (folded && !on) continue; // where you are stays in sight
     const li = el("li", { class: on ? "active" : "", "data-id": c.id, onclick: () => { closeMenu(); openChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }); } },
-      el("button", { type: "button", "aria-current": on && "true" }, channelMark(c.id), " ", el("span", { class: "cname" }, c.name)),
+      el("button", { type: "button", "aria-current": on && "true" }, channelMark(c.id), " ", el("span", { class: "cname" }, c.name), pausedPill(c)),
       el("button", { type: "button", class: "channel-more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("channel.more", { channel: c.name }), title: t("channel.more", { channel: c.name }),
         onclick: (e) => { e.stopPropagation(); if (channelMenu.id === c.id) closeChannelMenu(true); else openChannelMenu(c.id); } }, icon("more")));
     rows.push(li);
@@ -783,6 +825,17 @@ function renderReadOnly(ch) {
   if (says === renderReadOnly.says) return;
   renderReadOnly.says = says;
   box.replaceChildren(...(off ? [el("span", {}, t("archived.note")), mayArchive(ch) ? el("button", { type: "button", onclick: () => restoreChannel(channelById(ch.id) ?? ch) }, t("option.restore")) : ""] : []));
+}
+// Over the message box for as long as the channel is paused, to everyone; who may, resumes it here.
+function renderPaused(ch) {
+  const on = isPaused(ch), box = $("paused-note"), may = on && runsWorkspace();
+  const says = on ? JSON.stringify([lang, ch.id, may]) : "";
+  if (says === renderPaused.says) return;
+  renderPaused.says = says;
+  const had = box.contains(document.activeElement);
+  box.hidden = !on;
+  box.replaceChildren(...(on ? [el("span", {}, t("paused.note")), may ? el("button", { type: "button", id: "paused-resume", onclick: () => savePause(channelById(ch.id) ?? ch, false) }, t("option.resume")) : el("span", {}, t("paused.ask"))] : []));
+  if (had && !on && !touch) $("body").focus(); // the button is gone
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "command"));
 function copyChip(text, what) {
@@ -1218,7 +1271,7 @@ async function openBotCard(id) {
   S.cardId = id; cardWhy = null;
   $("bot-card-body").replaceChildren();
   renderBotCard(); openSheet("bot-card"); fromTop("bot-card-body"); sayHi("bot-card-body");
-  try { await loadAbout(); } catch (err) { cardWhy = friendly(err); }
+  try { await loadAbout(); } catch (err) { cardWhy = err; }
   if (S.cardId === id) renderBotCard();
 }
 // The description is the duty: the one written for this channel, else the
@@ -1236,13 +1289,13 @@ function renderBotCard() {
     el("div", { class: "bot-hero" }, face(a.handle, h), el("div", {},
       el("div", {}, el("span", { class: `pill ${h.cls}` }, h.label), a.human_only ? el("span", { class: "pill only" }, t("bot.humanonly")) : null),
       el("div", {}, el("b", {}, `@${a.handle}`)))),
-    el("div", { class: "section duty-here" }, el("h3", {}, m ? t("botcard.here", { channel: ch.name }) : t("botcard.anywhere")),
+    el("div", { class: "section duty-here" }, el("h3", {}, m ? [t("botcard.here", { channel: ch.name }), ...pausedPill(ch)] : t("botcard.anywhere")),
       el("p", { class: duty ? "duty" : "muted" }, duty || t("botcard.none")),
       duty ? el("p", { class: "help" }, t(m?.duty ? "botcard.by.channel" : "botcard.by.owner")) : m && about && !canWrite && !ch.archived_at ? el("p", { class: "help" }, t("botcard.none.who")) : null,
       canWrite ? el("button", { type: "button", class: "small-btn", onclick: () => writeDuty(a, m, ch) }, t(duty ? "botcard.edit" : "botcard.write")) : null),
     ...(m ? [el("div", { class: "section" }, el("h3", {}, t("botcard.now")),
       r && !cardWhy ? el("ul", { class: "facts" }, facts.map((x) => el("li", {}, x)))
-        : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: cardWhy }) : t("loading")))]
+        : el("p", { class: "muted small" }, cardWhy ? t("botcard.failed", { why: friendly(cardWhy) }) : t("loading")))]
       : [el("p", { class: "help" }, t("botcard.away", { channel: ch.name }))]),
     el("div", { class: "row" }, el("button", { type: "button", onclick: () => { closeSheet("bot-card"); openBot(a.id); } }, t("botcard.manage")),
       m && !ch.archived_at ? el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-card"); mention(a.handle); } }, t("search.mention")) : null));
@@ -1308,7 +1361,7 @@ async function loadGuard() {
       sb.from("bot_permission_blocks").select("agent_id,channel_id,layer,action").eq("workspace_id", S.workspace.id).then(must),
       sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
     S.guard = { blocks, people };
-  } catch (err) { S.guard = { failed: friendly(err) }; } // said where the settings would be
+  } catch (err) { S.guard = { failed: err }; } // said where the settings would be
   const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
   renderBotSheet(); renderChannelGuard();
   if (at) document.querySelector(`dialog[open] [data-guard="${at}"]`)?.focus();
@@ -1343,15 +1396,15 @@ function guardToggles(a, layer, channel, mayChange) {
 }
 const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
   el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
-const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: S.guard.failed }));
+const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: friendly(S.guard.failed) }));
 function guardSection(a) {
   if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
   const mine = ownerOf(a) === S.session.user.id, admin = isAdmin();
-  const here = S.channels.map((c) => [c.name, blocksOf(a).filter((b) => b.channel_id === c.id).map((b) => t(`guard.${b.action}`))]).filter(([, x]) => x.length);
+  const here = S.channels.map((c) => [c, blocksOf(a).filter((b) => b.channel_id === c.id).map((b) => t(`guard.${b.action}`))]).filter(([, x]) => x.length);
   return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")),
     el("h4", {}, t("guard.bot_owner")), guardToggles(a, "bot_owner", null, mine),
     el("h4", {}, t("guard.workspace")), guardToggles(a, "workspace", null, admin),
-    here.map(([channel, what]) => el("p", { class: "help" }, t("guard.channels", { channel, what: what.join(t("list.comma")) }))),
+    here.map(([c, what]) => el("p", { class: "help" }, t("guard.channels", { channel: c.name, what: what.join(t("list.comma")) }), pausedPill(c))),
     el("p", { class: "help" }, t("guard.both")), guardNote());
 }
 // The same for the channel whose settings are open, one line per bot.
@@ -1577,7 +1630,10 @@ function updateBox(a, c, u, may) {
 function renderHostedButton() {
   const live = S.connectors.find((c) => isHosted(c) && c.status !== "revoked");
   const inChannel = live && S.members.some((m) => m.kind === "agent" && m.agent_id === live.agent_id);
-  $("add-hosted-echo").hidden = !!inChannel || !S.channelId || isArchived();
+  const button = $("add-hosted-echo"), help = button.querySelector("small"), key = isPaused() ? "add.echo.paused" : "add.echo.help";
+  button.hidden = !!inChannel || !S.channelId || isArchived();
+  button.disabled = isPaused(); // it goes into this channel
+  help.setAttribute("data-i18n", key); help.textContent = t(key);
 }
 function renderChannelHead() {
   const ch = channelById();
@@ -1590,7 +1646,7 @@ function renderChannelHead() {
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-gear").hidden = !ch;
-  renderReadOnly(ch);
+  renderReadOnly(ch); renderPaused(ch);
   renderChannelGuard();
   // Don't rebuild the settings under someone's finger (typing a hop limit).
   const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
@@ -1686,8 +1742,8 @@ function renderChannelPanel(ch, inIds, inBots) {
       const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
       return line(a, manages && el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
     }),
-    ...(others.length ? [el("h3", {}, t("members.others")), ...others.map((a) =>
-      line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), onclick: () => addBot(a.id) }, t("members.add"))))] : []));
+    ...(others.length ? [el("h3", {}, t("members.others")), isPaused(ch) && el("p", { class: "help", id: "others-paused" }, t("paused.nobots")), ...others.map((a) =>
+      line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), disabled: isPaused(ch), "aria-describedby": isPaused(ch) && "others-paused", onclick: () => addBot(a.id) }, t("members.add"))))].filter(Boolean) : []));
   if (ch.archived_at) { $("channel-settings").replaceChildren(); return; }
   const inp = el("input", { type: "number", min: "1", max: "20", inputmode: "numeric", value: String(ch.hop_limit ?? 10), class: "hop-limit", "aria-label": t("hops.label") });
   inp.addEventListener("change", () => saveHopLimit(ch, inp));
@@ -1728,7 +1784,7 @@ function renderLimits(ch) {
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"), rows = [];
   const all = inBots.filter((a) => !a.human_only).length;
-  if (all > 1) rows.push(el("button", { type: "button", class: "all-chip", "data-id": "all", title: t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
+  if (all > 1) rows.push(el("button", { type: "button", class: "all-chip", "data-id": "all", title: isPaused() ? t("paused.who", { who: "@all" }) : t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
   for (const a of inBots) {
     const h = botHealth(a);
     rows.push(sameRow(chips, el("button", { type: "button", "data-id": a.id, title: h.label, onclick: () => mention(a.handle) },
@@ -1744,9 +1800,12 @@ function renderMentionChips(inBots) {
 const names = (text, handle) => new RegExp(`(?:^|[^A-Za-z0-9_.])@${handle}(?![A-Za-z0-9_-])`, "i").test(text);
 const botsHere = () => S.agents.filter((a) => S.members.some((m) => m.kind === "agent" && m.agent_id === a.id));
 function renderAllNote() {
-  const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only);
-  note.hidden = !names(halfWidthAt($("body").value), "all");
+  const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only), text = halfWidthAt($("body").value), all = names(text, "all");
+  const deaf = !isPaused() ? [] : all ? ["@all"] : here.filter((a) => names(text, literal(a.handle))).map((a) => `@${a.handle}`);
+  note.classList.toggle("warn", deaf.length > 0);
+  note.hidden = !all && !deaf.length;
   if (note.hidden) return;
+  if (deaf.length) { note.textContent = t("paused.who", { who: deaf.join(t("list.comma")) }); return; }
   const n = here.length - only.length;
   note.textContent = t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
 }
@@ -1831,14 +1890,14 @@ function renderPicker() {
   const was = same ? picker.found[picker.on]?.handle : null;
   Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => c.handle === was)) });
   // Drawn again only when something changed, so that a refresh can't take away the row being tapped.
-  const drawn = JSON.stringify([lang, found]);
+  const drawn = JSON.stringify([lang, found, isPaused()]);
   if (drawn !== picker.drawn) {
     picker.drawn = drawn;
     $("mention-list").replaceChildren(...found.map((c, i) => el("div", { role: "option", id: `mention-${i}`, "data-handle": c.handle, onclick: () => insertMention(c.handle, picker.half) },
       c.h ? face(c.handle, c.h) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
       el("span", { class: "who" }, el("b", {}, c.name ?? "@all"), c.h ? el("span", { class: "muted" }, `@${c.handle}`) : null),
       c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
-      el("span", { class: "muted" }, c.h ? c.h.label : t("mention.all", { n: c.wakes })))));
+      el("span", { class: "muted" }, c.h ? c.h.label : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes })))));
   }
   $("mention-list").hidden = false;
   pickRow(picker.on);
@@ -1869,7 +1928,7 @@ async function saveHopLimit(ch, inp) {
   }
   try {
     const [row] = must(await sb.from("channels").update({ hop_limit: n }).eq("id", ch.id).select("id, hop_limit"));
-    if (!row) throw new Error(t("hops.denied"));
+    if (!row) throw new Error("no right to change this channel");
     ch.hop_limit = row.hop_limit;
     toast(t("hops.saved", { channel: ch.name, n: row.hop_limit }));
   } catch (e) {
@@ -1881,13 +1940,14 @@ async function saveLimits(ch, change, said) {
   const had = document.activeElement?.id;
   try {
     const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
-    if (!row) throw new Error(t("hops.denied"));
+    if (!row) throw new Error("no right to change this channel");
     ch = channelById(ch.id) ?? ch; // read again since, maybe
     Object.assign(ch, row);
     toast(said);
   } catch (e) { toast(t("save.failed", { why: friendly(e) })); }
+  renderAll(); // the list on the left and where a bot is added say it too
   if (ch.id !== S.channelId) return;
-  renderChannelHead(); renderLimits(ch); // also with the keyboard still in the box
+  renderLimits(ch); // also with the keyboard still in the box
   if (["channel-pause", "channel-budget"].includes(had)) $(had)?.focus();
   refreshSoon(true);
 }
@@ -2069,7 +2129,7 @@ function cardView(m) {
 
   if (m.type === "task_request") {
     const spec = ["goal", "done_when"].filter((k) => m.task?.[k]);
-    const body = [spec.length ? el("dl", { class: "brief" }, spec.flatMap((k) => [el("dt", {}, t(`task.${k}`)), el("dd", {}, m.task[k])])) : null, text];
+    const body = [spec.length ? el("dl", { class: "brief" }, spec.flatMap((k) => [el("dt", {}, t(`task.${k}`)), el("dd", {}, m.task[k] === UNREADABLE ? t("message.unreadable") : m.task[k])])) : null, text];
     // Bots that were @mentioned, plus any the channel woke without a mention.
     const ids = [...new Set([...(m.mentioned_agent_ids ?? []),
       ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
@@ -2079,7 +2139,7 @@ function cardView(m) {
   }
   if (m.type === "task_result") {
     const task = m.reply_to_id ? S.messages.find((x) => x.id === m.reply_to_id) : null;
-    const about = task ? t("task.about", { text: task.body.length > 80 ? task.body.slice(0, 80) + "…" : task.body })
+    const about = task ? t("task.about", { text: saidOf(task).length > 80 ? saidOf(task).slice(0, 80) + "…" : saidOf(task) })
       : m.reply_to_id ? t("task.about.earlier") : null;
     return card(pill(notUsed(m) ? notUsedPill() : taskPill("result")), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
   }
@@ -2381,8 +2441,10 @@ function toggleText(btn, key, opened = S.unfolded) {
   stick = nearBottom(); atEnd = false;
 }
 // @all means something only when a person writes it.
-// A decision is told in this page's language; the note is under the hub's first line.
-const saidOf = (m) => m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
+// A decision is told in this page's language; the note is under the hub's first line. So is what the hub
+// has in place of a text it can't read.
+const UNREADABLE = "（這則訊息無法解密）", DECIDED = /^已(核准|拒絕)(\n|$)/;
+const saidOf = (m) => m.body === UNREADABLE ? t("message.unreadable") : m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
 function textView(m) {
   const said = saidOf(m);
   const everyone = m.sender_kind === "human";
@@ -2391,6 +2453,68 @@ function textView(m) {
   return el("div", { class: "text" },
     !cut || open ? rich(said, everyone) : cut.flatMap((part) => part === null ? el("div", { class: "gap" }, t("fold.gap")) : rich(part, everyone)),
     cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id) }, t(open ? "fold.less" : "fold.more")) : null);
+}
+// ---- the main point of a long message ----
+// Made by an AI service when someone presses for it, never before. on: has this hub got it (null: not known),
+// again: not to ask that before then; of: by message and language, { body: the text it was asked for, state, text, until }.
+const NO_POINTS = () => ({ on: null, again: 0, of: new Map() });
+S.points = NO_POINTS();
+// The same count as private.is_long_text in the database, which decides.
+const isLong = (text) => text.length >= 300 && (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length * 5 + [...text.replace(/[\u3400-\u9fff\uf900-\ufaff \t\r\n]/g, "")].length >= 1500;
+// Nothing for a text that changed since, nor once a new day has begun for one that was refused.
+function pointOf(m) {
+  const key = `${m.id}|${lang}`, got = S.points.of.get(key);
+  if (got && (got.body !== m.body || got.until <= Date.now())) S.points.of.delete(key);
+  return S.points.of.get(key);
+}
+function pointView(m) {
+  if (!m.body || m.out || m.closed || !isLong(m.body) || isLocked(m.channel_id)) return null;
+  if (!S.points.on) { lookForPoints(); return null; }
+  const got = pointOf(m), press = (words) => el("button", { type: "button", class: "small-btn", onclick: () => askPoint(m.id) }, words);
+  if (!got) return el("div", { class: "point" }, press(t("point.do")));
+  return el("div", { class: `point ${got.state}`, tabindex: "-1" },
+    got.state === "done" ? [el("b", {}, t("point.by")), el("p", {}, got.text)] : el("p", {}, pointSays(got)),
+    got.state === "failed" ? press(t("retry")) : null);
+}
+const pointSays = ({ state, text, until }) => state === "busy" ? t("point.busy") : state === "failed" ? t("point.failed")
+  : state === "used" ? t("point.used", { time: dayTime(until) }) : t("arrived.one", { who: t("point.by"), text });
+async function lookForPoints() {
+  const mine = S.points;
+  if (mine.on !== null || Date.now() < mine.again) return;
+  mine.again = Infinity;
+  try { mine.on = (await hub("/owner/summary")).enabled === true; }
+  catch (e) { if (e.status === 404) mine.on = false; else mine.again = Date.now() + 300000; } // 404: an older hub
+  if (mine.on && S.points === mine) drawPoints();
+}
+// By id: a row that says the same stays when its message is read again, and so does its button.
+async function askPoint(id) {
+  const m = S.messages.find((x) => x.id === id), mine = S.points, key = `${id}|${lang}`, body = m?.body;
+  if (!m || ["busy", "done"].includes(pointOf(m)?.state)) return;
+  const put = (got) => { mine.of.set(key, got); drawPoints(id); if (key === `${id}|${lang}` && S.messages.some((x) => x.id === id && x.body === body)) $("arrived").textContent = pointSays(got); };
+  const asked = { body, state: "busy" };
+  put(asked);
+  let got;
+  try {
+    const { summary } = await within(45000, hub(`/owner/messages/${id}/summary`, { lang }));
+    if (typeof summary !== "string" || !summary.trim()) throw new Error("no summary");
+    got = { body, state: "done", text: summary };
+  } catch (e) {
+    got = /^summary_(person_limit|workspace_limit|used_up)/.test(e?.message) ? { body, state: "used", until: new Date().setUTCHours(24, 0, 0, 0) } : { body, state: "failed" };
+  }
+  if (S.points === mine && mine.of.get(key) === asked) put(got); // not signed out, and the text is still the same
+}
+// Something comes or goes above the text of messages, and what is being read stays where it is: the text when its
+// start is out of sight, else the row. id: the one that was pressed; in sight, it stays put at the very bottom too.
+function drawPoints(id) {
+  const ol = $("messages"), { top, bottom } = ol.getBoundingClientRect(), row = (x) => [...ol.children].find((li) => li.dataset.id === x);
+  const text = (li) => li && [...li.children].find((n) => n.matches(".text, .card")), at = (n) => n?.getBoundingClientRect().top;
+  const point = at(row(id)?.querySelector(".point")), first = rowsInView(ol)[0]?.[0], inside = at(text(row(first))) < top;
+  if (atEnd && !(point >= top && point < bottom)) return renderMessages();
+  const held = () => inside ? text(row(first)) : row(first), before = at(held());
+  renderMessages();
+  if (!held() || before === undefined) return;
+  ol.scrollTop += at(held()) - before;
+  stick = nearBottom(); atEnd = false;
 }
 // "Orca joined the channel" and the like, written by the database. The text is
 // built here from meta, so a renamed bot shows its current name; an event this
@@ -2669,15 +2793,15 @@ function renderMessages() {
     const cont = last && last.sender_kind === m.sender_kind && last.sender_user_id === m.sender_user_id && last.sender_agent_id === m.sender_agent_id
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
-    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above);
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
+    const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above), point = pointView(m);
+    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === S.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
-      quote,
+      quote, point,
       CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
       m.closed ? el("div", { class: "closed" }, icon("lock"), closedText(m)) : null,
       m.marks?.length ? m.marks.map((k) => el("div", { class: "closed warn" }, t(`e2e.mark.${k}`))) : null,
@@ -2697,12 +2821,18 @@ function renderMessages() {
   // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
   const typing = document.activeElement?.dataset.why ? document.activeElement : null;
   const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
+  const onPoint = document.activeElement?.closest?.(".point")?.closest("li").dataset.id;
   // So does the line under a message that the keyboard is on.
   const line = document.activeElement?.closest?.(".chain summary")?.parentNode.dataset.key;
   putRows(ol, rows);
   if (line && !document.activeElement?.closest?.(".chain summary")) {
     const at = ol.querySelector(`[data-key="${line}"]`); // put away among the others, closed: the line for all of them
     (at?.parentNode.closest("details.all:not([open])") ?? at)?.querySelector("summary").focus({ preventScroll: true });
+  }
+  // The button gives way to what came of it, and the keyboard goes on from there.
+  if (onPoint && !document.activeElement?.closest?.(".point")) {
+    const point = [...ol.children].find((li) => li.dataset.id === onPoint)?.querySelector(".point");
+    (point?.querySelector("button") ?? point)?.focus({ preventScroll: true });
   }
   if (typing && document.activeElement !== typing) {
     const box = ol.querySelector(`[data-why="${typing.dataset.why}"]`);
@@ -2752,10 +2882,10 @@ globalThis.ImageDecoder?.isTypeSupported?.("image/heic").then((ok) => { noHeic =
 // A video whose picture can't be decoded still "plays", as sound on black.
 const noPicture = (v) => v.videoWidth === 0;
 const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
-// Storage answers this address with Content-Disposition: attachment, so the
+// Storage and the hub answer this address with Content-Disposition: attachment, so the
 // browser saves the file instead of opening it.
 const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
-const signedUrl = (u) => u?.url?.startsWith(SIGNED_PREFIX) ? u.url : null;
+const signedUrl = (u) => [SIGNED_PREFIX, HUB_FILES].some((x) => u?.url?.startsWith(x)) ? u.url : null;
 
 // One attachment: an image (opens in the viewer), a video or audio player, a card
 // with preview and download, or a name chip while its link is on the way. A picture or
@@ -3236,19 +3366,22 @@ document.addEventListener("dragend", () => { ownDrag = false; dragGone(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") dragGone(); });
 // None come during a drag, so one of these says it is over.
 document.addEventListener("pointermove", () => { ownDrag = false; if (document.body.classList.contains("file-drag")) dragGone(); });
-function renderConnectChannels() {
-  const box = $("connect-channels");
-  const had = box.children.length > 0;
+// Where a new bot goes: the channel that is open, until someone picks. A paused one is there and says so, but can't be picked.
+function renderBotChannels(box) {
+  const had = box.children.length > 0, says = JSON.stringify([lang, S.channels.map((c) => [c.id, c.name, isPaused(c), isLocked(c.id)])]);
+  if (had && box.says === says) return; // the keyboard stays on the box it is at
+  box.says = says;
   const keep = new Set([...box.querySelectorAll("input:checked")].map((i) => i.value));
   box.replaceChildren();
   for (const c of S.channels.filter((x) => !isLocked(x.id))) { // a bot gets into those by its key
-    const checked = had ? keep.has(c.id) : c.id === S.channelId;
-    box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked }), ` #${c.name}`));
+    const paused = isPaused(c), checked = !paused && (had ? keep.has(c.id) : c.id === S.channelId);
+    box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked, disabled: paused, "aria-describedby": paused && `${box.id}-paused` }), ` #${c.name}`, pausedPill(c)));
   }
+  if (S.channels.some((c) => isPaused(c) && !isLocked(c.id))) box.append(el("p", { class: "help", id: `${box.id}-paused` }, t("paused.nobots")));
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderConnectChannels(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); $("audit-open").hidden = !runsWorkspace(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if ($("archived-sheet").open) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3912,6 +4045,9 @@ async function findMessages() {
   try {
     // Never the words to the server when only a 🔒 channel is meant: it has nothing to look in.
     const rows = search.here && isLocked(S.channelId) ? [] : must(await sb.rpc("search_messages", { p_workspace_id: S.workspace.id, p_words: words, p_channel_id: search.here ? S.channelId : null, p_limit: MAX_HITS + 1 }));
+    // Whether a person wrote these words or the hub did, about a decision: saidOf needs to know.
+    const decided = rows.filter((m) => m.sender_kind === "human" && DECIDED.test(m.body)).map((m) => m.id);
+    if (decided.length) for (const { id, meta } of must(await sb.from("messages").select("id,meta").in("id", decided))) rows.find((m) => m.id === id).meta = meta;
     if (id !== searching) return; // something else was typed meanwhile
     // The server can't look into 🔒 channels; what was opened here can be found here.
     const own = [...unsealed.values()].filter((m) => hasAll(m.body, words) && (!search.here || m.channel_id === S.channelId));
@@ -3990,7 +4126,7 @@ function renderJumps() {
   $("search-jumps").replaceChildren(...(search.here ? [] : [
     ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => openChannel(c.id),
       el("span", { class: "hit-icon", "aria-hidden": "true" }, channelMark(c.id)), el("span", { class: "hit-name" }, marked(c.name, S.words.map((w) => w.replace(/^#/, "")))),
-      c.id === S.channelId ? el("span", { class: "pill" }, t("search.current")) : null))),
+      ...pausedPill(c), c.id === S.channelId ? el("span", { class: "pill" }, t("search.current")) : null))),
     // The button for a bot's page is an option too: a list may hold nothing else.
     ...group("b", t("side.bots"), foundBots().map(({ a, h }) => {
       const view = () => openBot(a.id), id = `hit-b-${a.id}`, inHere = here.has(a.id) && !isArchived();
@@ -4036,7 +4172,7 @@ function renderHits() {
     el("span", { class: "hit-body" },
       el("span", { class: "hit-head" }, el("b", {}, hitSender(m)), el("span", { class: "pill" }, channelMark(m.channel_id), channelName(m.channel_id)), isArchived(m.channel_id) ? el("span", { class: "pill off" }, t("archived.pill")) : null,
         el("span", { class: "when", title: date(m.created_at, { dateStyle: "short", timeStyle: "short" }) }, shortWhen(m.created_at))),
-      el("span", { class: "hit-text" }, excerpt(m.body))))), note));
+      el("span", { class: "hit-text" }, excerpt(saidOf(m)))))), note));
 
   const nothing = state === "done" && !search.rows.size, ask = here && !state;
   $("search-none").hidden = !nothing && !ask;
@@ -4168,6 +4304,12 @@ function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
   queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
 }
+// A slot without a token is for the hub, which encrypts the file.
+async function uploadToHub(slot, f) {
+  const r = await fetch(slot.upload_url, { method: slot.method, headers: slot.headers, body: f });
+  if (r.ok) return {};
+  throw new Error((await r.json().catch(() => null))?.message ?? `upload did not finish: ${r.status}`);
+}
 async function carry(out) {
   if (!waits(out)) return;
   try {
@@ -4181,7 +4323,8 @@ async function carry(out) {
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
       const { mime } = slot.attachment;
-      const { error } = await within(uploadTime(f), sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }));
+      const { error } = await within(uploadTime(f), slot.token
+        ? sb.storage.from("attachments").uploadToSignedUrl(slot.path, slot.token, f.slice(0, f.size, mime), { contentType: mime }) : uploadToHub(slot, f));
       if (error) throw error;
       if (!waits(out)) return;
       out.uploaded.push(slot.attachment);
@@ -4416,12 +4559,14 @@ function restoreConnect() {
     if (user === S.session.user.id && Date.now() < new Date(c.expiresAt).getTime()) { S.connect = c; showCode(); } else dropCode();
   } catch { dropCode(); }
 }
-async function createConnect(e) {
+// A bot that is here already stays in its channels: it may be in none but paused ones, which can't be picked.
+const staysPut = (handle) => S.agents.some((a) => a.handle === handle) && S.channels.some((c) => isPaused(c));
+async function createConnect(e, again = null) {
   e?.preventDefault();
   const handle = $("connect-handle").value.trim() || slug($("connect-name").value);
-  const channel_ids = [...document.querySelectorAll("#connect-channels input:checked")].map((i) => i.value);
+  const channel_ids = again ?? [...document.querySelectorAll("#connect-channels input:checked")].map((i) => i.value);
   say($("connect-msg"), () => "");
-  if (!channel_ids.length) { say($("connect-msg"), () => t("add.nochannel")); return; }
+  if (!channel_ids.length && !staysPut(handle)) { say($("connect-msg"), () => t("add.nochannel")); return; }
   const btn = $("connect-submit");
   btn.disabled = true; say(btn, () => t("add.busy"));
   try {
@@ -4441,7 +4586,7 @@ async function createConnect(e) {
 async function connectAgain() {
   const c = S.connect; if (!c) return;
   $("connect-handle").value = c.handle; $("connect-name").value = c.display_name || c.handle;
-  await createConnect();
+  await createConnect(null, c.channel_ids); // it is in these, also when one is paused by now
 }
 function forgetConnect() {
   S.connect = null; dropCode();
@@ -4563,14 +4708,15 @@ async function pairLookup(e) {
       .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
     $("pair-handle").value = slug(info.requested_name);
     $("pair-display").value = info.requested_name || "";
-    const box = $("pair-channels"); box.replaceChildren();
-    for (const c of S.channels) box.append(el("label", {}, el("input", { type: "checkbox", value: c.id, checked: c.id === S.channelId }), ` #${c.name}`));
+    $("pair-channels").replaceChildren(); renderBotChannels($("pair-channels"));
     $("pair-review").hidden = false;
   } catch (err) { say($("pair-msg"), () => pairWhy(err, "pair.notfound")); }
 }
 async function pairApprove() {
   const p = S.pending; if (!p || !$("pair-handle").reportValidity()) return;
   const channel_ids = [...document.querySelectorAll("#pair-channels input:checked")].map((i) => i.value);
+  if (!channel_ids.length && !staysPut($("pair-handle").value.trim())) { say($("pair-msg"), () => t("add.nochannel")); return; }
+  say($("pair-msg"), () => "");
   try {
     const r = await hub("/owner/pair/approve", {
       user_code: p.code, workspace_id: S.workspace.id, handle: $("pair-handle").value.trim(),
@@ -4980,7 +5126,7 @@ const pickable = (c) => !isLocked(c.id);
 const channelPicks = (who, channels, on, change) => el("div", { class: "picks" }, channels.map((c) => {
   const inp = el("input", { type: "checkbox", id: `see-${who}-${c.id}`, value: c.id, checked: on(c) }); // the id: the keyboard stays on it
   if (change) inp.addEventListener("change", () => change(inp));
-  return el("label", {}, inp, el("span", {}, `# ${c.name}${c.archived_at ? ` · ${t("archived.pill")}` : ""}`));
+  return el("label", {}, inp, el("span", {}, `# ${c.name}${c.archived_at ? ` · ${t("archived.pill")}` : ""}`), el("span", { class: "pill paused", "data-paused": c.id, hidden: !isPaused(c) }, t("limits.paused")));
 }));
 const first = (text) => [...text][0]?.toUpperCase() ?? "";
 const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
@@ -5294,7 +5440,7 @@ async function loadSecret(session) {
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
-      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people }) });
+      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }
@@ -5321,7 +5467,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu();
   $("messages").replaceChildren(); $("e2e-note").hidden = true;
-  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear();
+  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
@@ -5844,7 +5990,7 @@ sb.auth.onAuthStateChange((event, session) => {
   if (session) lastUser(session.user.id);
   if (session && (!booted || event === "SIGNED_IN") && S.session?.user?.id !== session.user.id) {
     booted = true;
-    signedIn(session).catch((e) => toast(t("load.failed", { why: e.message }), 8000));
+    signedIn(session).catch((e) => toast(t("load.failed", { why: friendly(e) }), 8000));
   } else if (session) {
     S.session = session; // token refresh
   } else {

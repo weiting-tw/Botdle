@@ -75,7 +75,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-loading-"));
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 fs.cpSync(path.join(web, "i18n.js"), path.join(tmp, "i18n.js")); fs.cpSync(path.join(web, "locales"), path.join(tmp, "locales"), { recursive: true });
 let n = 0;
-for (const how of [{ device: ["zh-CN"] }, { device: ["ja-JP", "zh-TW"] }, { device: ["fr"] }, { device: ["en-GB", "zh-TW"] }, { device: [] }, { device: ["zh-TW"], kept: { "botdle.lang": "en" } },
+for (const how of [{ device: ["zh-CN"] }, { device: ["ja-JP", "zh-TW"] }, { device: ["fr"] }, { device: ["en-GB", "zh-TW"] }, { device: [] }, { device: ["yue-Hant-HK", "en-HK"] }, { device: ["cmn-Hans-CN"] }, { device: ["zh-TW"], kept: { "botdle.lang": "en" } },
   { device: ["en"], kept: { "botdle.lang": "toString" } }, { device: ["en"], search: "?lang=zh-Hant" }, { device: ["zh-TW"], search: "?lang=en" }, { device: ["zh-TW"], search: "?lang=xx" }, { device: ["en"], blocked: true }]) {
   const { w, says } = open(how);
   for (const k of ["document", "location", "history", "navigator"]) Object.defineProperty(globalThis, k, { value: w[k], configurable: true });

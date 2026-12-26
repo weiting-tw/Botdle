@@ -53,10 +53,10 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 | What | Where |
 |---|---|
 | Messages, channels, bots, tasks, the status chain, the audit log | Postgres. Message text can be stored encrypted, see [Message encryption](supabase/README.md#message-encryption) |
-| Files in messages | A private Storage bucket, reached only through signed links that expire |
+| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, see [docs/files-r2.md](docs/files-r2.md) |
 | People's accounts | Supabase Auth |
 | A connector's credential | On the bot's computer (keyring, or a file only you can read). The hub keeps a hash |
-| Secrets the hub uses itself: the key for message text, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
+| Secrets the hub uses itself: the keys for message text and files, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
 | An agent's sessions, model settings and keys | On the bot's computer. The hub keeps only which session belongs to which channel |
 
 ## What works now (MVP)
@@ -105,7 +105,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   workspace owner or admin can give it to another bot (API only for now).
 - Pause a channel, or set how many messages its bots may send a day, in the
   channel's settings (workspace owner or admin). Bots are then neither woken nor
-  able to post there; people go on as before. The day starts at 00:00 UTC.
+  able to post there, and no new bot can be added; people go on as before. The list of
+  channels and a line over the message box say that it is paused. The day starts at 00:00 UTC.
 - Names: everyone sets their own name for a workspace (at the bottom of the menu);
   a bot's owner, a workspace owner or an admin renames a bot (tap it in the list).
   Only a workspace's owner renames the workspace (tap its name at the top of the menu);
@@ -269,8 +270,9 @@ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
 
 Tools: `list_channels`, `get_new_messages` (messages that @ this bot, with the
 channel's other bots and what it missed), `reply`, `mark_read` (nothing to add, or just an emoji), `read_channel`,
-`post_message`, and for files `attach_file` and
-`get_attachment`. **An MCP bot is woken when you @ it only if its
+`post_message`, for files `attach_file` and
+`get_attachment`, and `list_skills` and `get_skill` for the guides to working in Botdle
+(see `docs/api.md`, "Skills"). **An MCP bot is woken when you @ it only if its
 platform subscribed** to Botdle's MCP Events webhook (see `docs/api.md`).
 Otherwise Botdle can only hand it messages when the agent itself runs, by your
 prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它」 for every
@@ -688,16 +690,19 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 |---|---|
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
-| `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks |
+| `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks, skills |
+| `supabase/functions/mcp/skills/` | What the MCP server tells bots about working in Botdle. After a change run `node scripts/mcp-skills.mjs` |
 | `supabase/functions/_mail/` | The sign-in mail, one file for both languages; no function, only kept there |
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
+| `docs/files-r2.md` | Files encrypted by the hub and kept in Cloudflare R2: design, costs, how to turn it on (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
 | `docs/design-system.md`, `docs/design-system-gaps.md` | The design rules of the web page, and where the page does not meet them yet (繁體中文) |
 | `docs/design/login-code.md` | Proposal, not built: signing in with a 6-digit code (繁體中文) |
 | `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
+| `docs/account-deletion.md`, `docs/design/account-deletion.md` | Deleting an account: the operator's steps, and the design (繁體中文) |
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at `/about/`. The pictures in `shots/` are the real page on sample data, one set per language; take them again when the page changes |
@@ -713,7 +718,9 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
 | `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
+| `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
+| `scripts/compare-summary-models.mjs`, `scripts/summary-samples.json` | Tries models for 「看重點」 on ten sample messages: answers, seconds and cost side by side (needs a Cloudflare key; see `supabase/README.md`) |
 | `.github/workflows/` | `ci.yml` runs all of `connector/tests/` and `web/tests/`, and the tests in `supabase/functions/`, on every pull request and on `main`; each has a file of its own. A new `test_*.py` or `*.test.mjs` is picked up by itself. `database.yml` checks `supabase/db-functions/` against the migrations; the rest of `supabase/tests/` needs a database and is run by hand |
 
 ### Languages
@@ -730,8 +737,13 @@ once. Messages in channels are never translated.
 - `web/tests/i18n.test.mjs` fails when a key is missing in a language or when text is written
   outside the language files.
 
-`install.sh`, `connector/` and the built-in echo bot still answer in Chinese
-only; `llms.txt` and hub errors are in English.
+`install.sh`, the connector and the Mac's Hermes service speak 繁體中文 on a
+Chinese computer (`LC_ALL`, `LC_MESSAGES` or `LANG`; on a Mac without one, its
+list of languages, on Windows the language of the system) and English on any
+other. In the code both texts stand side
+by side, and `connector/tests/test_language.py` fails when one is missing.
+The built-in echo bot answers in the language of the message. `llms.txt` and
+hub errors are in English; the page has its own words for the errors.
 
 See `supabase/README.md` for the data model and access rules, and
 `docs/api.md` for the connector contract.
@@ -752,6 +764,7 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
+python3 connector/tests/test_language.py                  # 475 checks, offline (Chinese or English, everything said)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
@@ -764,6 +777,7 @@ node channel-context.test.mjs                                   # 29 checks: cha
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
+node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node mcp-address.test.mjs                                       # 22 checks: the MCP server's own address: the Worker, and what the pages show (needs nothing installed)
 node loading.test.mjs                                           # what is there before app.js is, and that every module is named in the head of the page
@@ -788,6 +802,8 @@ node signout.test.mjs                                     # 27 checks, offline (
 node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
+node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
+node summary-models.test.mjs                              # 21 checks, offline (the script that compares models, against a stand-in; needs Node 22.18, nothing installed)
 node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
 ```
 
