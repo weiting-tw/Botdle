@@ -1241,7 +1241,7 @@ function busy(p) {
   p.hub = { ...POINTS, "/owner/connect": (b) => ({ agent: { handle: b.handle, display_name: b.display_name }, connect_code: "bdc_sample", expires_at: iso(-1800) }),
     "/owner/pair/lookup": () => ({ requested_name: "Helper", requested_mode: "polling", capabilities: [], connector_version: "botdle-py/0.12.0", expires_at: iso(-600) }) };
 }
-const onPhone = async (b) => { busy(b.p); await enter(b); await b.$("#mention-chips button").first().waitFor(); };
+const onPhone = async (b) => { busy(b.p); await enter(b); await b.$("#channel-faces .face").first().waitFor(); };
 const CHAT = { ...PHONE, fine: /^error: (Failed to load resource: .* status of 50[02]|no words for this error: +down$)/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
 
 // ---- the main point of a long message ----
@@ -1268,6 +1268,103 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`main
   give(); await $('[data-id="m15"] .point.done').waitFor(); await page.waitForTimeout(100);
   check(`main point, ${size}: what is being read below it stays in place`, Math.abs(await top('[data-id="m15"] .text') - read) <= 1, [read, await top('[data-id="m15"] .text')]);
   await shot(b, `point-${size}`);
+});
+
+// ---- the list of bots to mention: only once an @ is typed ----
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`mentions, ${size}`, options, async (b) => {
+  const { page, $, p } = b, phone = size === "phone", list = $("#mention-list"), rect = (s) => $(s).evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, wide: r.width, high: r.height }; });
+  for (let i = 1; i <= 8; i++) { // more than fit
+    p.tables.agents.push({ ...p.tables.agents[1], id: `h${i}`, handle: `helper-${i}`, display_name: `Helper ${i}` });
+    p.tables.channel_members.push({ ...p.tables.channel_members[1], id: `g-h${i}`, agent_id: `h${i}` });
+  }
+  await onPhone(b);
+  await $("#body").click(); await page.waitForTimeout(100);
+  const rest = await rect("#composer"), row = await rect("#composer-row");
+  check(`mentions, ${size}: a tap into the text box brings up no list, and nothing stands over the box`, await list.isHidden() && row.top - rest.top <= 9, [rest.top, row.top]);
+  check(`mentions, ${size}: ${phone ? "a button for it, and the hint is one line" : "with a keyboard there is no button for it"}`, await $("#at-btn").isVisible() === phone && row.high < 60, row.high);
+  if (phone) await $("#at-btn").tap(); else await page.keyboard.type("@");
+  await list.waitFor();
+  check(`mentions, ${size}: @ lists them all, the box in focus and in its place`, await list.locator("[role=option]").count() === 13 && await $("#body").inputValue() === "@" && await page.evaluate(() => document.activeElement.id === "body") && (await rect("#composer")).top === rest.top, await list.innerText());
+  // Cut in half, the last one in sight says that there are more; also with the keyboard of a phone open.
+  const cut = () => list.evaluate((n) => { const r = n.getBoundingClientRect(), end = r.bottom - n.clientTop; const part = [...n.children].map((x) => { const y = x.getBoundingClientRect(); return (end - y.top) / y.height; }).filter((x) => x > 0 && x < 1); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, part, scrolls: n.scrollHeight > n.clientHeight }; });
+  for (const height of phone ? [740, 568, 400, 320] : [900, 600]) {
+    const { width } = page.viewportSize();
+    await page.setViewportSize({ width, height }); await page.waitForTimeout(100);
+    const got = await cut(), head = await rect("#channel-head"), box = await rect("#composer-row");
+    check(`mentions, ${size}, ${height} high: under the title, over the box, and half a row shows that there are more`, got.scrolls && got.top >= head.bottom && got.bottom <= box.top && got.left >= 0 && got.right <= width && got.part.length === 1 && got.part[0] > .3 && got.part[0] < .8, { got, head, box });
+    if (height < 600) await shot(b, `mentions-${size}-${height}`);
+  }
+  await page.setViewportSize(phone ? PHONE.viewport : { width: 1440, height: 900 }); await page.waitForTimeout(100);
+  await shot(b, `mentions-${size}`);
+  await page.keyboard.press("ArrowUp");
+  check(`mentions, ${size}: the arrows bring the last one into sight`, await list.evaluate((n) => n.lastElementChild.getAttribute("aria-selected") === "true" && n.lastElementChild.getBoundingClientRect().bottom <= n.getBoundingClientRect().bottom));
+  const all = list.locator("[data-id=all]");
+  if (phone) await all.tap(); else await all.click();
+  check(`mentions, ${size}: a pick goes into the box, which keeps the focus, and before sending it says how many it wakes`, await $("#body").inputValue() === "@all " && await list.isHidden() && await page.evaluate(() => document.activeElement.id === "body") && (await $("#all-note").innerText()).startsWith("@all 會叫醒這個頻道的 12 個 bot"), [await $("#body").inputValue(), await $("#all-note").innerText()]);
+  await shot(b, `mentions-${size}-all`);
+  if (!phone) return;
+  await $("#body").fill("");
+  for (const width of [390, 360, 320]) { // where it would leave less than eight letters a line, the button gives way
+    await page.setViewportSize({ width, height: 700 }); await page.waitForTimeout(100);
+    const text = await rect("#body"), found = await $("#at-btn").isVisible();
+    check(`mentions, ${width} wide: the box keeps room to write`, text.wide >= 136 && found === width >= 360 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), [text.wide, found]);
+  }
+});
+
+// Names that start alike, on the narrowest phone: what is in sight tells them apart, and each row is as high as ever.
+await part("mentions, names alike", { ...PHONE, viewport: { width: 320, height: 568 } }, async (b) => {
+  const { page, $, p } = b, list = $("#mention-list");
+  const alike = [["claude-workstation-taipei-01", "Claude Workstation Taipei 01"], ["claude-workstation-taipei-02", "Claude Workstation Taipei 02"],
+    ["claude-workstation-01-taipei-main-office", "Claude Workstation 01 Taipei Main Office"], ["claude-workstation-02-taipei-main-office", "Claude Workstation 02 Taipei Main Office"],
+    ["studio-1", "台北辦公室的共用工作站第一號機"], ["studio-2", "台北辦公室的共用工作站第二號機"]];
+  for (const [i, [handle, display_name]] of alike.entries()) {
+    p.tables.agents.push({ ...p.tables.agents[1], id: `n${i}`, handle, display_name, human_only: i === 1 });
+    p.tables.channel_members.push({ ...p.tables.channel_members[1], id: `g-n${i}`, agent_id: `n${i}` });
+  }
+  await onPhone(b);
+  await $("#body").fill("@"); await list.waitFor();
+  // The letters that are in sight, by their own places: what CSS cuts off is still in the text.
+  const seen = () => list.evaluate((n) => [...n.children].map((row) => {
+    const lines = [...row.querySelectorAll(".who > *")].map((part) => {
+      const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT); let text = "";
+      for (let t; (t = walk.nextNode());) {
+        const box = t.parentElement, edge = box.getBoundingClientRect(), cut = box.scrollWidth > box.clientWidth, end = Math.min(edge.right, row.querySelector(".who").getBoundingClientRect().right) - (cut ? parseFloat(getComputedStyle(box).fontSize) : 0);
+        for (let i = 0; i < t.length; i++) { const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const at = r.getBoundingClientRect(); if (at.right <= end + 1) text += t.data[i]; }
+        if (cut) text += "…";
+      }
+      return text;
+    });
+    const r = row.getBoundingClientRect(), inside = [...row.querySelectorAll("*")].every((x) => { const y = x.getBoundingClientRect(); return !y.height || x.closest(".face") || y.top >= r.top && y.bottom <= r.bottom && y.right <= r.right; });
+    return { lines, high: r.height, inside };
+  }));
+  for (const [lang, name] of [["zh", "Chinese"], ["en", "English"]]) {
+    if (lang === "en") { await page.evaluate(() => localStorage.setItem("botdle.lang", "en")); await page.reload(); await $("#channel-faces .face").first().waitFor(); await $("#body").fill("@"); await list.waitFor(); }
+    const rows = await seen(), of = (k) => rows.map((r) => r.lines[k]).filter(Boolean);
+    check(`mentions, names alike, ${name}: no two bots have the same name in sight, nor the same handle`, rows.length === 11 && [0, 1].every((k) => new Set(of(k)).size === of(k).length), rows.map((r) => r.lines));
+    check(`mentions, names alike, ${name}: every row is 44 high, with all of it inside`, rows.every((r) => Math.abs(r.high - 44) < .1 && r.inside), rows);
+    await shot(b, `mentions-alike-${lang}`);
+  }
+});
+
+// In Safari the browser's own file button is as large as ever, whatever the size of the input: it lay over the buttons beside it.
+await part("mentions, the buttons of a phone", PHONE, async (b) => {
+  const { page, $ } = b, asked = [];
+  await onPhone(b);
+  page.on("filechooser", () => asked.push(at));
+  await page.evaluate(() => { // pasting would ask the browser for what was copied: only where the tap lands counts here
+    document.querySelector("#paste-btn").hidden = false;
+    addEventListener("click", (e) => { if (e.target.closest("#paste-btn")) { e.stopPropagation(); e.preventDefault(); } }, true);
+  });
+  let at;
+  for (const id of ["at-btn", "paste-btn"]) for (const [x, y] of [[0, 0], [-15, 0], [0, 15], [-15, 15]]) {
+    at = `${id} ${x},${y}`;
+    const r = await $(`#${id}`).boundingBox();
+    await page.touchscreen.tap(r.x + r.width / 2 + x, r.y + r.height / 2 + y);
+  }
+  at = "attach-btn";
+  const chosen = page.waitForEvent("filechooser"); await $("#attach-btn").tap(); await chosen; // the last one: any before it are here by now
+  check("mentions, the buttons of a phone: only the paperclip asks for a file", asked.join() === "attach-btn", asked);
+  check("mentions, the buttons of a phone: what is in the paperclip is cut to nothing", await $("#attach-input").evaluate((n) => getComputedStyle(n).clipPath) === "inset(50%)");
 });
 
 // ---- times, half an hour after midnight ----
@@ -1567,7 +1664,7 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
   await $("#toast").evaluate((n) => { n.hidden = true; }); // it goes by itself, and lies over what is measured here
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#mention-chips .all-chip", "#paste-btn");
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#paste-btn", "#at-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
   // What holds a bot up is one line, until a tap or the keyboard opens it.
   const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
@@ -1594,17 +1691,15 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
   await $('[data-id="m16"] .point button').click(); await $(".point.failed").waitFor();
   await open($(".chain details")); await open($(".card details"));
+  await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight; }); await $("#to-latest").waitFor({ state: "hidden" }); // it lies over the last ones until the page hears that it is at the end
   await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]", ".point.failed button");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
-  await fits(b, "the way down", "#composer-top", "#to-latest");
+  await fits(b, "the way down", "#way-down", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
   for (const [note, ...buttons] of [["#update-note", "#update-now", "#update-later"], ["#old-note", "#old-latest"]]) {
     await $(note).evaluate((n) => { n.hidden = false; }); // right before: the page puts it away when it draws itself anew
     await fits(b, `${note} above it`, note, ...buttons);
   }
-  // Room for a finger, but the row above the text box stays as low as it was.
-  const { row, faces } = await page.evaluate(() => { const c = document.getElementById("mention-chips"); return { row: c.offsetHeight, faces: c.scrollWidth > c.clientWidth }; });
-  check("touch: the row of @ buttons is no higher than 50", row <= 50 && faces, { row, faces });
   await page.setViewportSize({ width: 820, height: 1100 });
   await fits(b, "the conversation on a tablet", "#channel", ".reply-btn", ".reaction", ".face-btn", "#search-open");
   await page.setViewportSize(PHONE.viewport);
@@ -1680,7 +1775,7 @@ part("touch, bots and channels", PHONE, async (b) => {
   await fits(b, "adding a bot, what to tell it", "#add-sheet", "[role=tab]", "#connect-prompt", "#connect-other", "#connect-cancel");
   await $("#way-cmd-tab").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-cmd", "#connect-copy");
   await page.keyboard.press("Escape");
-  p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor(); await $("#body").fill("@scout");
+  p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor(); await $("#body").fill("@scout "); // the space: the list to pick from is closed again
   await fits(b, "a paused channel", "#paused-note", "#paused-resume");
   check("phone: over the message box of a paused channel: that it is, and who won't get this", (await $("#paused-note").innerText()).includes("已暫停") && (await $("#all-note").innerText()).includes("@scout"), await $("#all-note").innerText());
   await menu(); check("phone: the list says that it is paused", (await $("#channels .active").innerText()).includes("已暫停"));
@@ -2136,24 +2231,30 @@ const iconButtons = (size, options) => part(`icon buttons, ${size}`, options, as
   const { page, $ } = b, phone = size === "phone", shut = (id) => $(`#${id} .sheet-close:visible`).click(), side = async () => { if (phone && !await $("body.menu-open").count()) await $("#menu").click(); };
   await onPhone(b);
   await pictureButton(b, size, "#messages", ".react-btn");
-  if (phone) await pictureButton(b, size, "#messages", ".reply-btn");
+  if (phone) { await pictureButton(b, size, "#messages", ".reply-btn"); await pictureButton(b, size, "#composer-row", "#at-btn"); }
   check(`icons, ${size}: “Reply” ${phone ? "is only a picture" : "has its word"}`, await $("#messages .reply-btn .word").evaluateAll((all, phone) => all.length && all.every((n) => n.checkVisibility() !== phone), phone));
 
-  // The way down has its words, on one line, and the row above the text box stays as low as it was.
+  // The way down has its words, on one line, and nothing moves for it: it lies over the end of the messages.
+  const laid = () => page.evaluate(() => ["messages", "composer"].flatMap((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; }).join());
+  await $("#to-latest").waitFor({ state: "hidden" }); const without = await laid();
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
+  check(`icons, ${size}: the way down moves neither the messages nor the text box`, await laid() === without, [without, await laid()]);
   for (const [code, words] of [["zh-Hant", "回到最新訊息"], ["en", "Jump to latest"]]) {
     await speak(page, code);
     const got = await $("#to-latest").evaluate((n) => {
-      const text = n.querySelector("[data-i18n]"), chips = document.getElementById("mention-chips"), range = document.createRange(), r = n.getBoundingClientRect();
+      const text = n.querySelector("[data-i18n]"), range = document.createRange(), r = n.getBoundingClientRect(), list = document.getElementById("messages").getBoundingClientRect();
       range.selectNodeContents(text);
-      chips.scrollLeft = 1e4; const moved = chips.scrollLeft; chips.scrollLeft = 0;
-      return { says: n.innerText.trim(), title: n.title, wide: text.getBoundingClientRect().width, lines: range.getClientRects().length, arrow: n.querySelector(".i-down").checkVisibility(), high: r.height, row: n.parentElement.offsetHeight,
-        beside: chips.getBoundingClientRect().right <= r.left, inside: r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, more: chips.scrollWidth > chips.clientWidth, moved };
+      return { says: n.innerText.trim(), title: n.title, wide: text.getBoundingClientRect().width, lines: range.getClientRects().length, arrow: n.querySelector(".i-down").checkVisibility(), high: r.height,
+        over: r.top > list.top && r.bottom <= list.bottom && r.left >= list.left && r.right <= list.right, onTop: n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), inside: document.documentElement.scrollWidth <= innerWidth };
     });
-    check(`icons, ${size}: the way down says “${words}” beside its arrow, on one line, the row no higher than 50 and the page no wider`,
-      got.says === words && got.title === words && got.wide > 40 && got.lines === 1 && got.arrow && got.high >= 44 && got.row <= 50 && got.beside && got.inside && (!phone || (got.more && got.moved > 0)), got);
+    check(`icons, ${size}: the way down says “${words}” beside its arrow, on one line, over the messages and the page no wider`,
+      got.says === words && got.title === words && got.wide > 40 && got.lines === 1 && got.arrow && got.high >= 44 && got.over && got.onTop && got.inside, got);
     await shot(b, `latest-${size}-${code}`);
   }
+  // Among older messages it stays, also at their end: there it covers none of the last one.
+  const clear = await page.evaluate(() => { const [old, list, btn] = ["old-note", "messages", "to-latest"].map((id) => document.getElementById(id)); old.hidden = btn.hidden = false; list.scrollTop = list.scrollHeight;
+    const got = [list.querySelector(".msg:last-of-type").getBoundingClientRect().bottom, btn.getBoundingClientRect().top]; old.hidden = true; list.scrollTop = 0; return got; });
+  check(`icons, ${size}: among older messages it stands below the last one`, clear[0] <= clear[1], clear);
   await speak(page, "zh-Hant");
   await $("#to-latest").click();
 
@@ -2275,14 +2376,14 @@ async function tour({ page, $, p }, sweep) {
   p.tables.connectors.push({ ...coder, id: "k6", agent_id: "a6", capabilities: ["mcp"], last_heartbeat_at: iso(900), last_poll_at: iso(900) }); // Newcomer comes by now and then
   coder.self_status = "busy"; ada.self_status = "model_auth_failed"; Object.assign(planner, { last_heartbeat_at: iso(150), last_poll_at: iso(150) });
   p.tables.channel_briefs = []; p.tables.channels = deletable(p.tables.channels);
-  await enter({ page, $ }); await $("#mention-chips button").first().waitFor();
+  await enter({ page, $ }); await $("#channel-faces .face").first().waitFor();
   for (const [id, state] of [["m14", "done"], ["m16", "failed"]]) { await $(`[data-id="${id}"] .point button`).click(); await $(`.point.${state}`).waitFor(); }
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
   p.down = false;
   await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .msg:has(.reply-btn)").last().hover(); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
   await unfold("#messages");
-  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".chain .eyes > summary", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-chips button"]);
+  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".chain .eyes > summary", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]"]);
   await $("#body").fill(""); await drawer();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me", "#me-line", "#set-open"], ".face .dot", "button");
   await $("#me").click(); await sweep("the account menu", "#account-menu", ["#account-name", "#account-mail", "[data-lang]", "#signout"], undefined, "button"); await page.keyboard.press("Escape");
@@ -2480,9 +2581,9 @@ await part("pressed while drawn, a bot to mention", {}, async (b) => {
   let renamed = 0;
   const rename = () => { const name = `Scout ${++renamed}`; scout.display_name = name; return $("#bots li").filter({ hasText: name }); };
   for (const who of [coder.handle, "all"]) {
-    const chip = $("#mention-chips button").filter({ hasText: `@${who}` });
-    await $("#body").fill("");
-    check(`pressed: the page is drawn anew under @${who}`, await pressThroughRead(b, chip, rename));
+    const row = $(`#mention-list [data-id="${who}"]`);
+    await $("#body").fill("@"); await row.waitFor();
+    check(`pressed: the page is drawn anew under @${who}`, await pressThroughRead(b, row, rename));
     check(`pressed: and @${who} is in the message`, await until(async () => await $("#body").inputValue() === `@${who} `, 3000), await $("#body").inputValue());
   }
 });

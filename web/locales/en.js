@@ -24,7 +24,6 @@ export default {
     "what.prompt": "Message",
     "what.url": "Address",
     "list.comma": ", ",
-    "aside": " ({text})",
     "retry": "Try again",
 
     // ---- sign in ----
@@ -434,6 +433,7 @@ export default {
     "drop.note": "Drop to attach to #{channel}",
     "body.label": "Message",
     "body.placeholder": "Message, or @ a bot",
+    "body.placeholder.short": "Message",
     "send": "Send",
     "send.uploading": "Uploading {i}/{n}…",
     "send.failed": "Not sent: {why}",

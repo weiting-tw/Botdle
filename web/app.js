@@ -2092,7 +2092,7 @@ function renderChannelHead() {
   renderReadOnly(ch); renderPaused(ch);
   renderChannelGuard();
   renderChannelPanel(ch);
-  renderMentionChips(inBots);
+  renderAtBtn(); renderAllNote(); renderPicker();
   renderLocked();
 }
 // What the hub answered about this channel's brief and roster, or null.
@@ -2274,19 +2274,12 @@ function limitRow(ch) {
     about?.usage?.starts_over_at && el("p", { class: "help" }, t("limits.zone", { at: time(about.usage.starts_over_at) })),
     about && !about.admin && el("p", { class: "help" }, t("limits.admins")));
 }
-function renderMentionChips(inBots) {
-  const chips = $("mention-chips"), rows = [];
-  const all = inBots.filter((a) => !a.human_only).length;
-  if (all > 1) rows.push(el("button", { type: "button", class: "all-chip", "data-id": "all", title: isPaused() ? t("paused.who", { who: "@all" }) : t("all.wakes", { n: all }), onclick: () => mention("all") }, "@all"));
-  for (const a of inBots) {
-    const h = botHealth(a);
-    rows.push(sameRow(chips, el("button", { type: "button", "data-id": a.id, title: h.label, onclick: () => mention(a.handle) },
-      face(a.handle, h), `@${a.handle}`, el("span", { class: "sr" }, t("aside", { text: h.label })))));
-  }
-  putRows(chips, rows);
-  chipsEdge();
-  renderAllNote();
-  renderPicker();
+// Typing @ on a phone takes a second keyboard, so there is a button for it, where the box keeps room to write.
+function renderAtBtn() {
+  if (S.channelId && S.shown !== S.channelId) return; // its bots aren't read yet: as it was, so that the box doesn't jump
+  const btn = $("at-btn"), box = $("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere().length > 0, says = on ? "body.placeholder.short" : "body.placeholder";
+  btn.hidden = !on;
+  box.setAttribute("data-i18n-placeholder", says); box.placeholder = t(says); // the words about @ have no room beside it
 }
 // "@all" as the hub reads it. It wakes every bot here but the human-only ones;
 // say so before the message goes out.
@@ -2298,25 +2291,11 @@ function renderAllNote() {
   note.classList.toggle("warn", deaf.length > 0);
   note.hidden = !all && !deaf.length;
   if (note.hidden) return;
-  if (deaf.length) { note.textContent = t("paused.who", { who: deaf.join(t("list.comma")) }); return; }
   const n = here.length - only.length;
-  note.textContent = t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
+  const says = deaf.length ? t("paused.who", { who: deaf.join(t("list.comma")) })
+    : t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
+  if (note.textContent !== says) note.textContent = says; // role=status: written again at every key, it would be read out again
 }
-// Fade the edges while there are more bots to swipe to.
-function chipsEdge() {
-  const c = $("mention-chips");
-  c.classList.toggle("before", c.scrollLeft > 8);
-  c.classList.toggle("more", c.scrollWidth - c.scrollLeft - c.clientWidth > 8);
-}
-// A mouse wheel that only goes up and down moves the row too.
-function chipsWheel(e) {
-  if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-  const c = $("mention-chips"), was = c.scrollLeft;
-  c.scrollLeft += e.deltaY * (e.deltaMode ? 40 : 1); // some count lines
-  if (c.scrollLeft !== was) e.preventDefault();
-}
-// Only for the keyboard: a press must not move the chip from under the pointer.
-function chipSeen(e) { if (e.target.matches(":focus-visible")) e.target.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 // The box grows with its text; browsers without field-sizing need a hand.
 const growsAlone = !!globalThis.CSS?.supports?.("field-sizing", "content");
 function fitBody() {
@@ -2330,19 +2309,28 @@ function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(
 function renderSend() {
   $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
 }
-// The buttons above the box: finish a half-typed name, or put one at the caret.
+// From a bot's window or the search: finish a half-typed name, or put one at the caret.
 function mention(handle) {
   const box = $("body"), at = box.selectionStart, half = halfName(box);
   if (half) insertMention(handle, half);
-  else if (!names(box.value, handle)) insertMention(handle, { start: at, end: at }, /\S$/.test(box.value.slice(0, at)) ? " " : "");
+  else if (!names(box.value, handle)) insertMention(handle, { start: at, end: at }, gapBefore(box, at));
   box.focus();
-  called(handle);
 }
-// Being called: its face over the message box looks up and hops.
-function called(handle) {
-  const f = [...$("mention-chips").querySelectorAll(".face")].find((x) => x.dataset.bot === handle);
-  if (f && !f.classList.contains("asleep")) smile(handle, 1100);
-  hop(f, 1.2);
+const gapBefore = (box, at) => /\S$/.test(box.value.slice(0, at)) ? " " : "";
+// The @ button: opens the list as typing @ does. Pressed again it closes it, and takes back what it put in itself, if
+// nothing was typed since. What someone typed stays.
+function pressAt() {
+  const box = $("body"), at = box.selectionEnd, half = halfName(box), put = picker.put;
+  box.focus();
+  if (picker.half) {
+    if (put?.now !== box.value || put.end !== at) return shutPicker();
+    box.setRangeText("", put.start, put.end, "end");
+  } else if (half && (!half.text || candidates(half.text).length)) picker.closed = null; // closed before: open it again
+  else {
+    box.setRangeText(`${gapBefore(box, at)}@`, at, at, "end");
+    picker.put = { start: at, end: box.selectionEnd, now: box.value };
+  }
+  bodyChanged();
 }
 // ---- the list that opens on typing @ ----
 // The @ being typed at the caret, where the hub would read one. A Chinese
@@ -2362,6 +2350,7 @@ function insertMention(handle, { start, end }, before = "") {
   const at = start + before.length + handle.length + 2;
   box.setSelectionRange(at, at);
   bodyChanged();
+  smile(handle, 1100); // it is being called
 }
 // Who can be picked: all, then the bots of this channel, those that answer now first.
 function candidates(text) {
@@ -2372,8 +2361,21 @@ function candidates(text) {
     .filter((c) => starts(c) || (c.name && (c.handle.toLowerCase().includes(text) || c.name.toLowerCase().includes(text))))
     .sort((a, b) => starts(b) - starts(a));
 }
-const picker = { half: null, found: [], on: 0, closed: null, drawn: "" };
-function closePicker() { picker.half = null; picker.drawn = ""; $("mention-list").hidden = true; $("body").removeAttribute("aria-activedescendant"); }
+const picker = { half: null, found: [], on: 0, closed: null, put: null }; // put: the @ that came from the button
+// Where names start alike, their ends tell them apart: the shortest end no other has, from the start of a word if it can be.
+// Without room for the whole name, style.css cuts what comes before it ("Claude Work…01").
+function ownEnd(text, others) {
+  const all = signsOf(text), like = others.filter((x) => x !== text && x.startsWith(all.slice(0, 6).join("")));
+  if (!like.length) return "";
+  let at = all.length - 1;
+  while (at > 0 && like.some((x) => x.endsWith(all.slice(at).join("")))) at--;
+  let word = at;
+  while (word > 0 && /[\p{L}\p{N}]/u.test(all[word - 1])) word--;
+  return all.slice(word >= 6 ? word : at).join("");
+}
+const cuttable = (text, others) => { const end = ownEnd(text, others); return [el("span", {}, text.slice(0, text.length - end.length)), end ? el("span", {}, end) : null]; };
+function closePicker() { picker.half = picker.put = null; $("mention-list").hidden = true; $("at-btn").setAttribute("aria-expanded", "false"); $("body").removeAttribute("aria-activedescendant"); }
+const shutPicker = () => { picker.closed = picker.half.start; closePicker(); }; // for this @
 function renderPicker() {
   const box = $("body"), half = document.activeElement === box ? halfName(box) : null;
   if (half?.start !== picker.closed) picker.closed = null; // Esc closes it for one @ only
@@ -2382,25 +2384,22 @@ function renderPicker() {
   const same = picker.half?.start === half.start && picker.half.text === half.text;
   const was = same ? picker.found[picker.on]?.handle : null;
   Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => c.handle === was)) });
-  // Drawn again only when something changed, so that a refresh can't take away the row being tapped.
-  const drawn = JSON.stringify([lang, found, isPaused()]);
-  if (drawn !== picker.drawn) {
-    picker.drawn = drawn;
-    $("mention-list").replaceChildren(...found.map((c, i) => el("div", { role: "option", id: `mention-${i}`, "data-handle": c.handle, onclick: () => insertMention(c.handle, picker.half) },
-      c.h ? face(c.handle, c.h) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
-      el("span", { class: "who" }, el("b", {}, c.name ?? "@all"), c.h ? el("span", { class: "muted" }, `@${c.handle}`) : null),
-      c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
-      el("span", { class: "muted" }, c.h ? c.h.label : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes })))));
-  }
-  $("mention-list").hidden = false;
-  pickRow(picker.on);
+  // A row stays the same element while it says the same, so that a refresh can't take it away as it is being tapped.
+  const list = $("mention-list"), here = botsHere(), named = here.map((a) => a.display_name), handles = here.map((a) => `@${a.handle}`);
+  putRows(list, found.map((c, i) => sameRow(list, el("div", { role: "option", id: `mention-row-${c.handle}`, "data-id": c.handle, "aria-selected": String(i === picker.on), onclick: () => insertMention(c.handle, picker.half) },
+    c.h ? face(c.handle, c.h) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
+    el("span", { class: "who" }, el("b", {}, cuttable(c.name ?? "@all", named)), c.h ? el("span", { class: "muted" }, cuttable(`@${c.handle}`, handles)) : null),
+    el("span", { class: "how" }, c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
+      el("span", { class: "muted" }, c.h ? c.h.label : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes })))))));
+  list.hidden = false; $("at-btn").setAttribute("aria-expanded", "true");
+  pickRow(picker.on, !same); // someone may have scrolled it since
 }
-function pickRow(i) {
+function pickRow(i, show = true) {
   picker.on = (i + picker.found.length) % picker.found.length;
   for (const [n, row] of [...$("mention-list").children].entries()) row.setAttribute("aria-selected", String(n === picker.on));
   const row = $("mention-list").children[picker.on];
   $("body").setAttribute("aria-activedescendant", row.id);
-  row.scrollIntoView({ block: "nearest" });
+  if (show) row.scrollIntoView({ block: "nearest" });
 }
 // Keys while the list is open. true: the key was for the list.
 function pickerKey(e) {
@@ -2408,7 +2407,7 @@ function pickerKey(e) {
   if (e.key === "ArrowDown") pickRow(picker.on + 1);
   else if (e.key === "ArrowUp") pickRow(picker.on - 1);
   else if (e.key === "Enter" || e.key === "Tab") insertMention(picker.found[picker.on].handle, picker.half);
-  else if (e.key === "Escape") { picker.closed = picker.half.start; closePicker(); }
+  else if (e.key === "Escape") shutPicker();
   else return false;
   return true;
 }
@@ -6575,7 +6574,8 @@ $("body").addEventListener("compositionend", bodyChanged);
 $("body").addEventListener("click", renderPicker);
 $("body").addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) renderPicker(); });
 $("body").addEventListener("blur", closePicker);
-$("mention-list").addEventListener("mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
+$("at-btn").addEventListener("click", pressAt);
+for (const id of ["mention-list", "at-btn"]) $(id).addEventListener("mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
 document.addEventListener("pointerdown", (e) => { if (emojiFor && !e.target.closest?.("#emoji-pick, .react-btn")) closeEmoji(); });
 $("emoji-pick").addEventListener("keydown", (e) => {
   const all = [...$("emoji-pick").children], by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
@@ -6590,7 +6590,7 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); placeAccountMenu(); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeChannelMenu(); placeAccountMenu(); renderAtBtn(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
 $("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
@@ -6691,20 +6691,11 @@ let stick = true, size = null;
 // Whether someone is right at the newest message. A picture that gets its height once it
 // is here moves the end away; only going up leaves it.
 let atEnd = true, endTop = 0;
-// The button that leads down takes room beside the bots to mention. When the size of something is what brings or takes it, that
-// waits for the next frame: the browser has told the sizes around it already.
-function sized(run) {
-  const button = $("to-latest"), was = button.hidden;
-  run();
-  if (button.hidden === was) return;
-  button.hidden = was;
-  requestAnimationFrame(() => { button.hidden = !S.at && fromEnd() < 400; });
-}
-const grown = globalThis.ResizeObserver && new ResizeObserver(() => sized(() => {
+const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
   const li = held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
   if (li) toMiddle(li);
   else if (atEnd) toBottom();
-}));
+});
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled() {
   const box = $("messages");
@@ -6724,15 +6715,11 @@ $("messages").addEventListener("click", (e) => {
 });
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
-$("mention-chips").addEventListener("scroll", chipsEdge);
-$("mention-chips").addEventListener("wheel", chipsWheel, { passive: false });
-$("mention-chips").addEventListener("focusin", chipSeen);
 // Another window or a turned phone: once it stays as it is, not at every step on the way.
 let still = 0;
 window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd && !held) toBottom(true); }, 250); });
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => sized(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); })).observe($("messages"), { box: "border-box" });
-  new ResizeObserver(() => requestAnimationFrame(chipsEdge)).observe($("mention-chips"));
+  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));

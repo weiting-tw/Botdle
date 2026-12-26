@@ -34,7 +34,6 @@ Object.defineProperties(ol, {
 Object.defineProperty(ol, "offsetHeight", { get: () => VIEW - (d.getElementById("old-note").hidden ? 0 : 40) });
 const sized = [], watched = []; // who is told of the list's size, and of another box's
 globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe(box) { if (box === ol) sized.push(this.fn); else watched.push([box, this.fn]); } };
-globalThis.requestAnimationFrame ??= (fn) => setTimeout(fn);
 w.HTMLElement.prototype.scrollIntoView = function () { if (this.parentNode === ol) { ol.scrollTop += at(this.dataset.id) - BOX - 100; ol.dispatchEvent(new w.Event("scroll")); } };
 const rect = (y, height) => ({ x: 0, y, top: y, bottom: y + height, height, left: 0, right: 0, width: 0 });
 w.HTMLElement.prototype.getBoundingClientRect = function () {
