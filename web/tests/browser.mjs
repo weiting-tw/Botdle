@@ -5,6 +5,7 @@
 // address is refused and fails the test, and what gets past that ends at a proxy that lets nothing through.
 // Set SHOTS to a directory to keep pictures of the page.
 // The site served is a copy as published (scripts/publish-web.mjs): the pages at the top, everything else under v81/.
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -68,7 +69,7 @@ const FILES = Object.fromEntries([
 const pick = (...names) => names.map((name) => ({ name, mimeType: FILES[name].mime, buffer: FILES[name].body }));
 
 // ---- the project of config.js, played here ----
-const U = "u1", WS = "ws1", CH = "c-general", iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
+const U = "11111111-1111-4111-8111-111111111111", WS = "ws1", CH = "c-general", iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const user = { id: U, aud: "authenticated", role: "authenticated", email: "demo@example.com", app_metadata: {}, user_metadata: {}, identities: [], created_at: iso(90000) };
 const b64 = (x) => Buffer.from(JSON.stringify(x)).toString("base64url"), expires_at = Math.floor(Date.now() / 1000) + 3600;
 const token = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: U, role: "authenticated", exp: expires_at })}.c2FtcGxl`;
@@ -117,10 +118,10 @@ function answer(p, req) { // -> [status, body, headers]
   if (path.startsWith("/storage/v1/object/upload/sign/")) return [200, { Key: "attachments/x" }];
   if (path.startsWith("/storage/v1/object/sign/attachments/")) return file(path.split("/").pop(), url.searchParams.has("download") && { "Content-Disposition": `attachment; filename="${url.searchParams.get("download")}"` });
   if (path === "/storage/v1/object/bot-icons/ws1/a1/bot.png") return file("bot.png");
-  if (path.startsWith("/rest/v1/rpc/")) return [200, p.rpc[path.slice(13)] ?? []];
+  if (path.startsWith("/rest/v1/rpc/")) { const got = p.rpc[path.slice(13)] ?? []; return typeof got === "function" ? got(req.postDataJSON() ?? {}) : [200, got]; }
   const table = /^\/rest\/v1\/(\w+)$/.exec(path)?.[1];
   if (!table) return [404, { message: `nothing here for ${method} ${path}` }];
-  const kept = (r) => [...url.searchParams].every(([k, v]) => !(k in r) || !/^(eq|in)\./.test(v) || (v.startsWith("eq.") ? v === `eq.${r[k]}` : v.slice(4, -1).split(",").includes(String(r[k]))));
+  const kept = (r) => [...url.searchParams].every(([k, v]) => v === "is.null" ? (r[k] ?? null) === null : k === "epoch" && /^[gl]te\./.test(v) ? (v[0] === "g" ? r[k] >= v.slice(4) : r[k] <= v.slice(4)) : !(k in r) || !/^(eq|in)\./.test(v) || (v.startsWith("eq.") ? v === `eq.${r[k]}` : v.slice(4, -1).split(",").includes(String(r[k]))));
   if (table === "message_reactions" && method !== "GET") { // a trigger touches the message, and that is what the live connection tells
     const row = method === "POST" ? { agent_id: null, channel_id: CH, created_at: iso(), ...req.postDataJSON() } : p.tables[table].find(kept);
     p.tables[table] = method === "POST" ? [...p.tables[table], row] : p.tables[table].filter((r) => !kept(r));
@@ -132,6 +133,34 @@ function answer(p, req) { // -> [status, body, headers]
   const keys = (url.searchParams.get("order") ?? "").split(",").filter(Boolean).map((k) => k.split("."));
   if (keys.length) rows = rows.toSorted((a, b) => { for (const [by, way] of keys) if (a[by] !== b[by]) return (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1); return 0; });
   return [200, rows];
+}
+// The server's side of 🔒 channels, for an account that may use them: it stores the keys and the lists of members it is sent.
+function lockable(p) {
+  const T = Object.assign(p.tables, { e2e_identities: [], e2e_backups: [], e2e_bot_keys: [], e2e_states: [], e2e_channels: [], e2e_grants: [], e2e_roster: [], e2e_history: [] });
+  for (const c of T.channels) c.e2e = false;
+  Object.assign(p.rpc, {
+    e2e_enabled: true,
+    e2e_set_identity: ({ p_enc: enc, p_sig: sig, p_backup: backup, p_replaces }) => {
+      const now = T.e2e_identities.find((i) => !i.retired_at), id = `i${T.e2e_identities.length + 1}`;
+      if ((now?.id ?? null) !== p_replaces) return [400, { code: "55000", message: "e2e_identity_changed: other keys" }];
+      if (now) now.retired_at = iso();
+      T.e2e_identities.push({ id, user_id: U, enc, sig, created_at: iso(), retired_at: null });
+      T.e2e_backups.push({ identity_id: id, backup, created_at: iso() });
+      return [200, JSON.stringify(id)];
+    },
+    e2e_create_channel: ({ p_workspace_id: workspace_id, p_channel_id: channel_id, p_name: name, p_upload: { h, s, wraps } }) => {
+      const { epoch, issuer, roster } = JSON.parse(Buffer.from(h, "base64url")), hash = createHash("sha256").update(Buffer.from(h, "base64url")).digest("base64url");
+      T.channels.push({ ...T.channels[0], id: channel_id, workspace_id, name, e2e: true });
+      T.e2e_channels.push({ channel_id, epoch, grant_hash: hash });
+      T.e2e_grants.push({ channel_id, epoch, h, s, hash, issuer });
+      for (const m of roster) {
+        T.e2e_roster.push({ channel_id, epoch, ref: m.id, w: wraps[m.id] }); // only the person who makes it is in the first list
+        T.channel_members.push({ id: `g-${channel_id}-${m.id}`, kind: "human", user_id: m.id, agent_id: null, channel_id, workspace_id, permission: "admin" });
+      }
+      return [200, { epoch, grant: hash, duplicate: false }];
+    },
+    e2e_save_state: ({ p_version: version, p_state: state }) => { T.e2e_states.push({ version, state }); return [200, null]; },
+  });
 }
 // A new or changed row in messages: the live connection says so, as Supabase does.
 function arrive(p, row) { p.tables.messages.push(row); tell(p, "INSERT", row.id); }
@@ -165,7 +194,7 @@ const VERSIONS = {
 async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", picked, profile, ...options } = {}) {
   const p = project(), log = [], strays = [];
   const localStorage = [
-    ...(guide ? [{ name: "botdle.guide.u1", value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])];
+    ...(guide ? [{ name: `botdle.guide.${U}`, value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])];
   const usual = { locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options };
   // profile: a folder of its own, as an ordinary window has. Chromium shows no notifications in a private one, which newContext() is.
   // That browser also calls Google for itself, so its proxy is a port where nobody answers. What the page asks for is still seen by context.route.
@@ -233,6 +262,22 @@ const shot = async ({ page, log }, name) => {
 const loaded = (img) => img.evaluate((n) => n.decode().then(() => n.naturalWidth, () => 0));
 const plays = (media) => media.evaluate(async (n) => { n.muted = true; await n.play().catch(() => {}); for (let i = 0; i < 100 && !n.currentTime; i++) await new Promise((r) => setTimeout(r, 50)); return n.duration > 0 && n.currentTime > 0; });
 const enter = async ({ page, $ }) => { await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); }; // idle: what is drawn stays while it is pressed
+// ---- 🔒 channels, with the real encryption ----
+const drawn = ({ $ }) => $("#me-e2e").waitFor({ state: "attached" }); // the keys are read, after the messages are there
+const typeCode = async ({ $ }, code) => { await $("#e2e-body form input").fill(code); await $("#e2e-body form .primary").click(); };
+// From the page that says what 🔒 protects to the end: the code is shown, and typed again from where it was kept.
+const makeKeys = async (b) => {
+  await b.$("#e2e-body .primary").click();
+  const code = await b.$("#e2e-body .e2e-code code").textContent();
+  await typeCode(b, code);
+  return code;
+};
+async function openSettings({ page, $ }) { // the row of the keys, in "me"
+  if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+  await $("#me").click(); await $("#me-open").click(); await $("#me-e2e").waitFor();
+}
+async function openNew({ $ }) { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); await $("#new-open").click(); await $("#new-sheet").waitFor(); }
+
 // ---- walk ----
 const started = Date.now();
 
@@ -732,7 +777,7 @@ await part("reactions", {}, async (b) => {
   check("reactions: and is still there when it is read again", await chips() === "👌 @scout,🎉 你*", await chips());
   await row.locator(".reaction", { hasText: "🎉" }).click();
   const gone = await until(() => sent("DELETE")[0]), asked = gone && new URL(gone.url()).searchParams;
-  check("reactions: pressing it again takes it back", await shows("👌 @scout") && ["message_id", "user_id", "emoji"].map((k) => asked?.get(k)).join() === "eq.m4,eq.u1,eq.🎉" && p.tables.message_reactions.length === 1, [await chips(), gone?.url()]);
+  check("reactions: pressing it again takes it back", await shows("👌 @scout") && ["message_id", "user_id", "emoji"].map((k) => asked?.get(k)).join() === `eq.m4,eq.${U},eq.🎉` && p.tables.message_reactions.length === 1, [await chips(), gone?.url()]);
   await page.waitForTimeout(800);
   p.tables.message_reactions.push(given("👀", "a2"));
   await page.waitForTimeout(500);
@@ -1074,7 +1119,7 @@ await part("several workspaces", {}, async (b) => {
   for (const m of workspace_members) Object.assign(m.workspace, inside);
   const looks = () => b.page.evaluate(() => ["channels", "bots"].map((id) => document.getElementById(id).innerText).join("|")), before = await looks();
   const from = p.calls.length, asked = () => p.calls.slice(from).map((r) => /\/rest\/v1\/(\w+)/.exec(r.url())?.[1]).filter(Boolean);
-  await b.page.evaluate(() => localStorage.removeItem("botdle.workspace.u1"));
+  await b.page.evaluate((user) => localStorage.removeItem(`botdle.workspace.${user}`), U);
   await b.page.reload(); await $("#messages .msg").first().waitFor();
   check("several workspaces: what is in it comes with it, and is not waited for again", asked().includes("messages") && !asked().slice(0, asked().indexOf("messages")).some((x) => ["channels", "agents", "connectors"].includes(x)) && await looks() === before && before.length > 5, [asked(), before, await looks()]);
 });
@@ -1355,6 +1400,118 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   p.rpc.search_messages = []; await $("#search-here").click(); await $("#search-text").fill("沒有這個"); await $("#search-none button").waitFor();
   await fits(b, "searching, with none", "#search-sheet", "#search-none button");
 })]);
+// Someone who wants a 🔒 channel and has no keys here: they get them, and are back where they were.
+const LOCK = { ...PHONE, viewport: { width: 390, height: 844 } };
+const backTo = async ({ page, $ }) => ({ keys: await $("#e2e-sheet").isVisible(), sheet: await $("#new-sheet").isVisible(), name: await $("#new-channel-name").inputValue(),
+  may: await $("#new-kind-locked").isEnabled(), locked: await $("#new-kind-locked").isChecked(), focus: await page.evaluate(() => document.activeElement.id) });
+const chosen = (b, name) => until(async () => { const at = await backTo(b); return !at.keys && at.sheet && at.name === name && at.may && at.locked && at.focus === "new-kind-locked"; }, 5000);
+const halfWay = (b, name) => until(async () => { const at = await backTo(b); return !at.keys && at.sheet && at.name === name && !at.may && !at.locked; }, 5000);
+const goBack = ({ $ }) => $("#e2e-sheet").getByRole("button", { name: zhHant.text["e2e.back"], exact: true });
+// Where a recovery code could be left behind: any four of its groups in a row, with or without the lines between them.
+const traces = async ({ page, p }, code) => {
+  const places = await page.evaluate(() => ({ page: document.documentElement.outerHTML + document.documentElement.textContent, boxes: [...document.querySelectorAll("input, textarea")].map((n) => n.value).join("|"), address: location.href, history: JSON.stringify(history.state) ?? "",
+    title: document.title, local: JSON.stringify({ ...localStorage }), session: JSON.stringify({ ...sessionStorage }), name: window.name }));
+  places.sent = p.calls.map((r) => `${r.url()} ${r.postData() ?? ""}`).join("|");
+  const four = code.split("-").map((x, i, all) => all.slice(i, i + 4).join("")).filter((x) => x.length === 16);
+  return Object.entries(places).filter(([, text]) => { const bare = text.replace(/[^A-Za-z0-9]/g, "").toUpperCase(); return four.some((x) => bare.includes(x)); }).map(([place]) => place);
+};
+const makesIt = async (b, name, what) => {
+  const { page, $, p } = b;
+  await $("#new-channel-submit").click();
+  const opened = await until(async () => await $("#new-sheet").isHidden() && (await $("#channel-title").innerText()).includes(name));
+  const row = p.tables.channels.find((c) => c.name === name);
+  check(`${what}: and then the 🔒 channel is made and open`, opened && row?.e2e && p.tables.e2e_channels.some((c) => c.channel_id === row.id) && p.tables.e2e_roster.some((m) => m.channel_id === row.id && m.w) && await $("#body").isVisible(), [await $("#channel-title").innerText(), row, await page.evaluate(() => document.getElementById("new-channel-msg").textContent)]);
+};
+await part("🔒 keys from a new channel", LOCK, async (b) => {
+  const { $, p } = b, what = "🔒 keys from a new channel";
+  lockable(p); await enter(b); await drawn(b); await openNew(b);
+  await $("#new-channel-name").fill("secret-trip");
+  check(`${what}: without keys 🔒 can't be chosen, and it says where to get them`, await $("#new-kind-locked").isDisabled() && await $("#new-kind-keys").isVisible());
+  await $("#new-kind-keys").click();
+  const code = await makeKeys(b), back = await chosen(b, "secret-trip");
+  check(`${what}: done, it is the new channel again with 🔒 chosen, the name kept and the focus on 🔒`, back, await backTo(b));
+  check(`${what}: the code is kept nowhere, and was sent nowhere`, code.length === 39 && !(await traces(b, code)).length, await traces(b, code));
+  await makesIt(b, "secret-trip", what);
+});
+await part("🔒 keys, back half way", LOCK, async (b) => {
+  const { page, $, p } = b, what = "🔒 keys, back half way", kept = (how, code) => `${what}: ${how} leads to the new channel, the name kept${code ? " and the code gone" : ""}`;
+  lockable(p); await enter(b); await drawn(b); await openNew(b);
+  await $("#new-channel-name").fill("secret-trip");
+  const codes = [];
+  const toCode = async () => { await $("#new-kind-keys").click(); await $("#e2e-body .primary").click(); codes.push(await $("#e2e-body .e2e-code code").textContent()); };
+  for (const [how, leave] of [["Esc", () => page.keyboard.press("Escape")], ["the x", () => $("#e2e-sheet .sheet-close").click()], ["the button", () => goBack(b).click()]]) {
+    await $("#new-kind-keys").click(); await $("#e2e-body .primary").waitFor();
+    if (how === "the button") await fits(b, "getting keys from a new channel", "#e2e-sheet", "button");
+    await leave();
+    check(kept(how), await halfWay(b, "secret-trip"), await backTo(b));
+    await toCode();
+    if (how === "Esc") check(`${what}: while the code is shown it is on the page, and nowhere else`, String(await traces(b, codes[0])) === "page", await traces(b, codes[0]));
+    if (how === "the button") await fits(b, "the code, from a new channel", "#e2e-sheet", "button");
+    await leave();
+    check(kept(`${how}, with the code on the page,`, true), await halfWay(b, "secret-trip") && await until(async () => !(await traces(b, codes.at(-1))).length, 5000), [await backTo(b), await traces(b, codes.at(-1))]);
+  }
+  for (const [how, press] of [["the x", ".sheet-close"], ["the button", "#e2e-body > .link-btn"]]) {
+    await toCode(); // the browser tells of the closing only later: the code must not wait for that
+    check(`${what}: ${how} takes the code off the page at once`, await $("#e2e-sheet").evaluate((n, press) => { n.querySelector(press).click(); return !n.open && !document.getElementById("e2e-body").childElementCount; }, press));
+    await halfWay(b, "secret-trip");
+  }
+  check(`${what}: each time it was another code, and nothing was sent`, new Set(codes).size === 5 && !p.tables.e2e_identities.length);
+  await $("#new-kind-keys").click(); await makeKeys(b);
+  check(`${what}: done after all, 🔒 is chosen`, await chosen(b, "secret-trip"), await backTo(b));
+});
+await part("🔒 keys from the settings", LOCK, async (b) => {
+  const { $, p } = b, what = "🔒 keys from the settings", stays = async () => await $("#e2e-body .e2e-number span").first().waitFor().then(() => true, () => false) && await $("#e2e-sheet").isVisible() && await $("#settings-sheet").isVisible() && await $("#new-sheet").isHidden();
+  lockable(p); await enter(b); await drawn(b); await openSettings(b); await $("#me-e2e button").click();
+  const code = await makeKeys(b);
+  check(`${what}: done, it stays with the keys, over the settings`, await stays());
+  check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
+
+  // Another browser of the same person, where only the code opens the keys.
+  const there = async (walk) => { const other = await open(LOCK); lockable(other.p); Object.assign(other.p.tables, { e2e_identities: p.tables.e2e_identities, e2e_backups: p.tables.e2e_backups }); await enter(other); await drawn(other); await walk(other); };
+  await there(async (other) => {
+    await openNew(other); await other.$("#new-channel-name").fill("second-place"); await other.$("#new-kind-keys").click();
+    await fits(other, "the code of keys from elsewhere, from a new channel", "#e2e-sheet", "form input", "form .primary");
+    await other.page.keyboard.press("Escape");
+    check("🔒 a recovery code from a new channel: Esc leads back to it, the name kept", await halfWay(other, "second-place"), await backTo(other));
+    await other.$("#new-kind-keys").click(); if (await goBack(other).count()) await goBack(other).click();
+    check("🔒 a recovery code from a new channel: so does the button", await halfWay(other, "second-place"), await backTo(other));
+    if (await other.$("#e2e-sheet").isHidden()) await other.$("#new-kind-keys").click();
+    await typeCode(other, code);
+    check("🔒 a recovery code from a new channel: opened, it is the new channel again with 🔒 chosen", await chosen(other, "second-place"), await backTo(other));
+    check("🔒 a recovery code from a new channel: the code is kept nowhere, and was sent nowhere", !(await traces(other, code)).length, await traces(other, code));
+    await makesIt(other, "second-place", "🔒 a recovery code from a new channel");
+    await other.close("🔒 a recovery code from a new channel");
+  });
+  await there(async (other) => {
+    await openSettings(other); await other.$("#me-e2e button").click(); await typeCode(other, code);
+    check("🔒 a recovery code from the settings: opened, it stays with the keys, over the settings", await other.$("#e2e-body .e2e-number span").first().waitFor().then(() => true, () => false) && await other.$("#settings-sheet").isVisible() && await other.$("#new-sheet").isHidden());
+    await other.close("🔒 a recovery code from the settings");
+  });
+});
+// The bots that can't come into a 🔒 channel, and why.
+const lockedChannel = async (b) => { // a person with keys, in the settings of their 🔒 channel, where members are added
+  const { $ } = b;
+  await enter(b); await drawn(b); await openSettings(b); await $("#me-e2e button").click(); await makeKeys(b);
+  await $("#e2e-body .e2e-number span").first().waitFor(); await $("#e2e-sheet .sheet-close").click();
+  if (await $("#set-back").isVisible()) await $("#set-back").click();
+  await $("#settings-sheet .sheet-close:visible").click();
+  await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").check(); await $("#new-channel-submit").click();
+  await $("#new-sheet").waitFor({ state: "hidden" }); await $("#channel-gear").click();
+};
+const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick .member").first().waitFor(); return await b.$(".e2e-pick").innerText(); };
+await part("🔒 adding bots", LOCK, async (b) => {
+  const { page, $, p } = b, old = "現在用的連線程式版本還不支援 🔒 頻道", times = (text, part) => text.split(part).length - 1;
+  lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.0";
+  await lockedChannel(b);
+  let text = await whoCan(b);
+  check("🔒 adding bots: two of an old connector, and the reason is said once, above both", times(text, old) === 1 && text.indexOf(old) < Math.min(text.indexOf("@scout"), text.indexOf("@coder")), text);
+  check("🔒 adding bots: nothing sounds as if an update helped now", !/更新/.test(text), text);
+  p.tables.connectors[1].capabilities = ["mcp"];
+  await page.reload(); await $("#channel-gear").click();
+  text = await whoCan(b);
+  const rows = await $(".e2e-pick .member").allInnerTexts();
+  check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
+});
 // The sign-in page is one column: the form, what is written under it and the language picker.
 const column = async ({ page }, what, step, field, texts) => {
   const got = await page.evaluate(([step, field, under]) => {
@@ -1467,7 +1624,7 @@ part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone 
 }),
 part("touch, first step of a member", { ...PHONE, guide: null }, async (b) => {
   const { page, $, p, call } = b, messages = p.tables.messages.splice(0);
-  p.hub["/owner/bootstrap"] = () => ({ workspace: { id: WS, name: "小安的工作區", owner_id: "u2" } }); for (const m of p.tables.workspace_members) if (m.user_id === "u1") m.role = "member";
+  p.hub["/owner/bootstrap"] = () => ({ workspace: { id: WS, name: "小安的工作區", owner_id: "u2" } }); for (const m of p.tables.workspace_members) if (m.user_id === U) m.role = "member";
   await page.goto(home); await $("#channel.welcome #guide .guide-bots li").first().waitFor();
   await fits(b, "the one step, a whole page", "#guide", "button");
   p.tables.messages.push(...messages.filter((m) => m.sender_kind === "agent").map((m) => ({ ...m, sender_user_id: null }))); // they have said nothing themselves
