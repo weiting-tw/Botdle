@@ -112,6 +112,9 @@ function answer(p, req) { // -> [status, body, headers]
   };
   if (path.startsWith("/functions/v1/api/")) { const got = { ...HUB, ...p.hub }[path.slice(17)]?.(req.postDataJSON() ?? {}, p) ?? {}; return Array.isArray(got) ? got : [200, got]; }
   if (path === "/auth/v1/otp") return [200, {}];
+  if (path === "/auth/v1/settings") return [200, { passkeys_enabled: !!p.passkeys }]; // p.passkeys: the list of them, where they are on
+  if (path === "/auth/v1/passkeys" && p.passkeys) return [200, p.passkeys];
+  if (path === "/auth/v1/passkeys/authentication/options" && p.passkeys) return [200, { challenge_id: "ch1", options: { challenge: "Y2hhbGxlbmdl", rpId: "127.0.0.1", timeout: 300000, userVerification: "preferred" }, expires_at: expires_at }];
   if (path === "/auth/v1/user") return [200, user];
   if (path === "/auth/v1/verify" || path === "/auth/v1/token") return [200, session];
   if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
@@ -2284,6 +2287,63 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   check(`signing out a device, ${size}: all others, as short`, await lines() === `另外 2 個登入會結束，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。|${LOST}`, await lines());
 });
 
+// Passkeys, where the browser and the server have them, and nothing of them where one doesn't. How they work is in flows.mjs.
+const PASSKEYS = [["k1", "Windows · Chrome", 4000, null], ["k2", "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer", 90000, 3000], ["k3", "iCloud Keychain", 9000000, 86400]]
+  .map(([id, friendly_name, ago, used]) => ({ id, friendly_name, created_at: iso(ago), ...(used !== null && { last_used_at: iso(used) }) }));
+// WebKit on Linux knows none. Whether this one suggests any for the address is not what is looked at here: it doesn't.
+const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
+await part("passkeys, where there are none", { signedIn: false }, async (b) => {
+  const { page, $, call, p, context } = b, about = () => p.calls.filter((r) => /passkeys|\/settings$/.test(new URL(r.url()).pathname)).map((r) => new URL(r.url()).pathname);
+  await context.addInitScript(knowsPasskeys, [true]);
+  await page.goto(home); await $("#login").waitFor(); await until(() => about().length);
+  await page.waitForTimeout(200);
+  check("passkeys: switched off at the server: one question, and nothing of them at the sign-in page", about().join() === "/auth/v1/settings" && await $("#login-passkey").isHidden() && !await $("#login-msg").innerText(), about());
+  await context.addInitScript(knowsPasskeys, [false]); p.passkeys = PASSKEYS; p.calls.length = 0;
+  await page.goto("about:blank"); await page.goto(home); await $("#login").waitFor(); await page.waitForTimeout(200);
+  check("passkeys: a browser that knows none: not even that question", !about().length && await $("#login-passkey").isHidden(), about());
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();
+  await $("#set-open").click(); await $("#devices-others").waitFor(); await page.waitForTimeout(200);
+  check("passkeys: nor anything in the settings", !about().length && await $("#passkeys").isHidden(), about());
+  await $("#devices li button").first().click(); await $("#ask").waitFor();
+  check("passkeys: nor in the question before signing out", !/passkey/i.test(await $("#ask").innerText()), await $("#ask").innerText());
+});
+for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
+  const what = `passkeys, ${size}, ${locale}`;
+  await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
+    const { page, $, p, context } = b, sweep = sweeper(b, what, ["light", "dark"]);
+    const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `passkeys-${name}-${size}-${locale}-${colorScheme}`); } };
+    const see = (id) => page.evaluate((id) => document.getElementById(id).scrollIntoView({ block: "end" }), id);
+    await context.addInitScript(knowsPasskeys, [true]); p.passkeys = [];
+    await page.goto(home); await $("#login-passkey").waitFor(); await pictures("login");
+    if (options.hasTouch) await fits(b, `${what}: the sign-in page`, "#login", "#email", "#login-send", "#login-passkey");
+    await sweep("the sign-in page with passkeys", "#login-card", ["#login-send", "#login-passkey"], undefined, "button");
+    await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").waitFor();
+    check(`${what}: not beside the code, when the mail is on its way`, await $("#login-passkey").isHidden());
+    await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();
+    if (options.hasTouch) await $("#menu").click();
+    await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click();
+    const open = async (list) => { p.passkeys = list; await $("#look-open").evaluate((n) => n.click()); await $("#me-open").evaluate((n) => n.click()); await $("#devices-others").waitFor(); await until(async () => await $("#passkeys li").count() === list.length && await $("#passkeys-add").count()); await see("passkeys"); };
+    for (const [name, list] of [["none", []], ["one", PASSKEYS.slice(0, 1)], ["many", PASSKEYS]]) { await open(list); await pictures(name); }
+    if (options.hasTouch) await fits(b, `${what}: the list`, "#settings-sheet", "#passkeys li button", "#passkeys-add");
+    check(`${what}: nothing is cut off or sticks out`, await page.evaluate(() => { const box = document.getElementById("set-body"); return box.scrollWidth <= box.clientWidth && [...document.querySelectorAll("#passkeys *")].every((n) => n.getBoundingClientRect().right <= box.getBoundingClientRect().right); }));
+    await sweep("the list of passkeys", "#passkeys", [".rename", ".danger", "#passkeys-add"], undefined, "button");
+    await $("#passkeys .rename").nth(1).click(); await pictures("rename");
+    if (options.hasTouch) await fits(b, `${what}: renaming`, "#settings-sheet", "#passkeys form button", "#passkeys form input");
+    await page.keyboard.press("Escape");
+    check(`${what}: Esc ends the renaming, not the settings`, !await $("#passkeys form").count() && await $("#settings-sheet").isVisible());
+    await $("#devices-others").click(); await $("#ask").waitFor(); await pictures("others");
+    check(`${what}: before signing out the others it says that passkeys stay`, /passkey/i.test(await $("#ask-text").innerText()), await $("#ask-text").innerText());
+    await $("#ask-no").click();
+    p.rpc.must_confirm = () => [200, true];
+    await see("passkeys"); await $("#passkeys-add").click(); await $("#confirm-sheet").waitFor(); await pictures("confirm");
+    await $("#confirm-go").click(); await $("#confirm-digits").waitFor(); await pictures("confirm-code");
+    if (options.hasTouch) await fits(b, `${what}: the code`, "#confirm-sheet", "#confirm-digits", "#confirm-no", "#confirm-go", "#confirm-again");
+    await sweep("the code before a passkey", "#confirm-sheet", ["#confirm-go", "#confirm-no"], undefined, "button");
+    await page.keyboard.press("Escape");
+    check(`${what}: Esc closes only the question`, await until(async () => await $("#confirm-sheet").isHidden() && await $("#passkeys-add").isEnabled()) && await $("#settings-sheet").isVisible());
+  });
+}
+
 // Signing out loads the page again. A read that ends before the new page is there must not draw the old one.
 // How long that takes is not the test's to say, so here the test is what loads the page again.
 for (const table of ["channels", "messages", "message_state_log"]) {
@@ -2799,6 +2859,8 @@ async function sideNames(b, where) {
   p.tables.agents.find((a) => a.id === "fresh").display_name = "workstation taipei 02";
   p.tables.agents.push({ ...bot, id: "more", handle: "more", display_name: "more" }); change("INSERT", "more");
   const anew = await until(async () => await $("#bots li.bot").count() === 5 && (await sideRows(page)).n0.head[0] !== cut);
+  // A browser that draws a frame before it says "close" has let go of the keyboard by then.
+  await page.evaluate(() => document.addEventListener("close", () => document.activeElement.blur(), { capture: true, once: true }));
   await page.keyboard.press("Escape"); await $("#bot-sheet").waitFor({ state: "hidden" });
   say("drawn anew under the open window of the bot: closed, the keyboard is on its row again", anew && await until(() => row("n0").evaluate((n) => document.activeElement === n), 2000), { anew, at: await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)) });
 }

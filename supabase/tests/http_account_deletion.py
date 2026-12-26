@@ -25,6 +25,9 @@ import urllib.error
 import urllib.request
 import uuid
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "support"))
+from http_confirm_first import add, enter, mail_sign_in  # noqa: E402
+from passkey import Device  # noqa: E402
 from http_connect_and_revoke import API, BASE, KEY, MCP, call, check, exchange, join, results
 
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
@@ -136,6 +139,12 @@ def main():
     gone = [email]
     own, own_gen = workspace(ann)
     join(owner, ws, ann, ann_id, "admin")
+    phone = Device()
+    st, r = add(mail_sign_in(email)[1]["access_token"], phone)
+
+    def passkeys(uid):
+        return int(sql(f"select count(*) from auth.webauthn_credentials where user_id = '{uid}'"))
+    check("a person with a passkey, which signs in", st == 200 and passkeys(ann_id) == 1 and enter(phone)[0] == 200, (st, r))
     own_bot, ws_bot = bot(ann, own, own_gen, "mine"), bot(ann, ws, gen, "guest")
     for i in range(3):
         send_file(own_bot, own_gen, f"{i}.png")
@@ -152,6 +161,7 @@ def main():
     check("an owned workspace has to be named", code == 1 and "workspace_owned" in out and there(ann_id) and files(own) == 3, out)
     code, out = run(email, "--delete", "--workspace", own)
     check("deleted", code == 0 and "Done." in out and not there(ann_id), out)
+    check("and with the account its passkey: it signs in nowhere", passkeys(ann_id) == 0 and enter(phone)[0] == 400, (passkeys(ann_id), enter(phone)))
     check("the key is not printed", SERVICE not in out)
     check("the files of the workspace are gone, the others stay", files(own) == 0 and files(ws) == 1)
     st, r = call("POST", API + "/v1/heartbeat", {}, ws_bot)
