@@ -36,18 +36,26 @@ jobs:
   browser:
     if: ${{ !inputs.expect_fail || inputs.expect_fail == 'web/tests/browser.mjs' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [webkit]
+        ref: [98c4c1cac2e3d1db89f71be259abc6fd456f4d64, c535ba05a087d3cc68b2f55e193fe114c2d2fbac]
+        n: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install chromium
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install ${{ matrix.engine }}
         working-directory: web/tests
       - uses: ./.github/actions/playwright-deps
         with:
-          engine: chromium
-      - run: .github/run-tests.sh node web/tests/browser.mjs
+          engine: ${{ matrix.engine }}
+      - run: node web/tests/browser.mjs ${{ matrix.engine }}
         env:
           EXPECT_FAIL: ${{ inputs.expect_fail }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
