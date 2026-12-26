@@ -1,6 +1,6 @@
 # Botdle 政策草稿
 
-2026-12-26 依 `main`（`38eb3ad`）整理。**全部是草稿，還沒生效，也不是法律意見。** 發佈前要填完 [values.json](values.json)，並請律師確認。
+2026-12-26 依 `main`（`38eb3ad`）整理；檔案存放、「看重點」和信件的現況由經營者在 2026-12-27 提供。**全部是草稿，還沒生效，也不是法律意見。** 發佈前要填完 [values.json](values.json)，並請律師確認。
 
 | 文件 | 繁體中文 | English | 網頁 |
 |---|---|---|---|
@@ -18,7 +18,7 @@
 ## 發佈前最重要的三件事
 
 1. **提前 30 天用 email 通知，現在沒有群發功能。** 要先有做得到的人工步驟：怎麼取得名單、用什麼寄、怎麼留紀錄（T17）。
-2. **信件的收發還沒設定完。** 政策寫的是上線後的樣子：SMTP2GO 寄登入信和支援回信。沒設好，外部使用者可能收不到登入信（T4）。
+2. **信件還有幾項要核對。** 登入信已改由 SMTP2GO 寄出，支援信箱收得到信（經營者提供，2026-12-27）。支援回信是不是也由它寄出、追蹤和保存的設定還沒確認（T4）。
 3. **刪除帳號要由經營者人工處理。** 工具和[操作步驟](../account-deletion.md)都有了，但要有人看信箱、守住 30 天的期限。用過 🔒 頻道的帳號還不能刪（T1）。
 
 ## 怎麼做成網頁
@@ -82,16 +82,16 @@ node scripts/policies.mjs
 
 ## 要在正式環境查的
 
-2026-12-26 查過一次。4、11、13 還沒查，所以 `production` 還是 `false`。查完要核對隱私權政策和[資料清單](data-inventory.md)的寫法。之後打開表裡任何一項功能前，也要先改政策。
+2026-12-26 查過一次，4、5、6 的結果由經營者在 2026-12-27 更新。4 和 6 還沒查完，11、13 還沒查，所以 `production` 還是 `false`。查完要核對隱私權政策和[資料清單](data-inventory.md)的寫法。之後打開表裡任何一項功能前，也要先改政策。
 
 | # | 項目 | 結果（2026-12-26） | 還沒查 | 去哪裡查 |
 |---|---|---|---|---|
 | 1 | 備份和紀錄 | Supabase Pro，[每天備份、保留 7 天](https://supabase.com/docs/guides/platform/backups)。沒有開 PITR 的紀錄可查，照 7 天寫。檔案不在備份裡 | 各種紀錄保留幾天，裡面有沒有 email | Supabase 的 Logs |
 | 2 | 伺服器端訊息加密 | 已開啟 | 開啟前的舊訊息有沒有補跑加密 | [supabase/README.md](../../supabase/README.md#message-encryption) |
 | 3 | 額度和註冊邀請碼 | 額度沒有啟用，沒有開始收費的日期。新帳號建立工作區時需要註冊邀請碼，成員不能發碼 | | [supabase/README.md](../../supabase/README.md#plans-and-invite-codes) |
-| 4 | **信件的收發，上線前要核對** | | 登入信和支援回信都由 SMTP2GO 寄出；支援信箱收得到信；SMTP2GO 後台頁尾寫的資料地點；開信和點擊追蹤、信件封存都關閉；方案的紀錄保留幾天；要不要申請關閉千分之一的留存（L4） | Supabase 的 Authentication → Emails；SMTP2GO 和 Cloudflare 後台 |
-| 5 | 「看重點」 | 沒有設金鑰，從沒用過，沒有內容交給 Cloudflare Workers AI | | [supabase/README.md](../../supabase/README.md#main-points-of-long-messages) |
-| 6 | 檔案放 Cloudflare R2 | 沒有改放，檔案都在 Supabase Storage | | [files-r2.md](../files-r2.md) |
+| 4 | **信件的收發** | 登入信由 SMTP2GO 寄出，支援信箱收得到信（經營者提供，2026-12-27） | 支援回信是不是也由 SMTP2GO 寄出；SMTP2GO 後台頁尾寫的資料地點；開信和點擊追蹤、信件封存都關閉；方案的紀錄保留幾天；要不要申請關閉千分之一的留存（L4） | Supabase 的 Authentication → Emails；SMTP2GO 和 Cloudflare 後台 |
+| 5 | 「看重點」 | 已開啟。按了才會把那則長訊息的文字交給 Cloudflare Workers AI（經營者提供，2026-12-27） | | [supabase/README.md](../../supabase/README.md#main-points-of-long-messages) |
+| 6 | 檔案放 Cloudflare R2 | 已改放。新檔案由後端加密後存到 R2，舊檔案也已經加密搬過去。鑰匙在 Supabase Vault，Cloudflare 沒有。搬移前的原檔還暫時留在 Supabase Storage（經營者提供，2026-12-27） | bucket 在哪個地區、有沒有關閉公開存取；舊的 bot 圖示有沒有搬完；原檔什麼時候刪，刪完要改隱私權政策和介紹頁 | [files-r2.md](../files-r2.md) |
 | 7 | MCP 的 Cloudflare Worker | 已部署，`https://mcp.botdle.com/mcp` 有回應 | | [domain-move.md](../domain-move.md) |
 | 8 | 註冊 | 關閉（Auth 公開設定 `disable_signup: true`） | 登入和註冊的頻率限制（T7） | Supabase 的 Authentication |
 | 9 | 登入的 IP 和瀏覽器資訊 | `auth.sessions` 在登入期間保留，登入結束就刪掉那一列。資料庫裡的 Auth 稽核紀錄是空的 | Supabase 自己的紀錄保留幾天 | Supabase 的 Auth 設定和 Logs |
@@ -100,7 +100,7 @@ node scripts/policies.mjs
 | 12 | 測試 bot 的自動喚醒 | 有一個測試 bot 開著。會通知 Anthropic，不含訊息內容。隱私權政策的服務商清單寫了 | | [supabase/README.md](../../supabase/README.md#waking-a-test-bots-routine) |
 | 13 | 網址什麼時候切到 botdle.com | | 切換日。影響提供網頁的是 GitHub 還是 Cloudflare，和送件要填的網址 | [domain-move.md](../domain-move.md) |
 
-介紹頁寫「訊息和檔案存放時都會加密」。訊息由 Botdle 加密；檔案靠 Supabase，[它的說明](https://supabase.com/security)是所有客戶資料存放時都有加密，但沒有特別提到檔案。隱私權政策把兩層分開寫。
+介紹頁寫「訊息和檔案存放時都會加密」。訊息和 R2 裡的檔案由 Botdle 加密；還留在 Supabase Storage 的原檔靠 Supabase，[它的說明](https://supabase.com/security)是所有客戶資料存放時都有加密，但沒有特別提到檔案。隱私權政策把兩層分開寫。
 
 ## 需律師確認
 

@@ -35,9 +35,16 @@ check("one title and at most four points, each a short title with one text", sec
 
 for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
   const said = [...(section?.querySelectorAll("[data-i18n]") ?? [])].map((n) => text[n.dataset.i18n]).join("\n"), kept = text["about.faq.data.text"];
-  // Botdle encrypts the text of messages, and the storage service encrypts the files. Both can be opened by whoever runs Botdle.
+  // Botdle encrypts the text of messages, and files before they go to Cloudflare R2; the originals left in Supabase have only
+  // the storage service's own encryption. All of it can be opened by whoever runs Botdle (docs/policies/data-inventory.md).
   check(`${name}: messages and files are said to be encrypted on the way and in storage`, /訊息和檔案在傳送和存放時都會加密/.test(said) || /Messages and files are encrypted on the way and where they are stored/.test(said), said);
-  check(`${name}: the answer about where messages are says that whoever runs Botdle can still read both`, /不是端對端加密，所以經營 Botdle 的人技術上讀得到/.test(kept) || /not end-to-end encryption, so whoever runs Botdle can technically read them/.test(kept), kept);
+  const zhName = name === "zh-Hant", facts = (what, ...words) => check(`${name}: the answer about where things are kept: ${what}`, words.every((w) => kept.includes(w)), kept);
+  check(`${name}: its question asks about files too, and who can read them`, (zhName ? ["訊息和檔案", "誰讀得到"] : ["messages and files", "who can read them"]).every((w) => text["about.faq.data"].includes(w)), text["about.faq.data"]);
+  facts("messages in Supabase", zhName ? "訊息存在 Supabase。" : "Messages are kept in Supabase.");
+  facts("files in Cloudflare R2, encrypted by Botdle first, and Cloudflare has no key", ...(zhName ? ["檔案由 Botdle 加密後存在 Cloudflare R2", "Cloudflare 沒有鑰匙"] : ["Botdle encrypts files and keeps them in Cloudflare R2", "Cloudflare doesn't have the key"]));
+  // Until the originals are deleted (docs/files-r2.md, section 9, step 11).
+  facts("the originals of older files are still in Supabase", zhName ? "較早的檔案，原檔還暫時留在 Supabase" : "For older files, the originals are still in Supabase for now");
+  facts("it is not end-to-end, and whoever runs Botdle can still read messages and files", zhName ? "不是端對端加密，所以經營 Botdle 的人技術上讀得到訊息和檔案" : "not end-to-end encryption, so whoever runs Botdle can technically read both messages and files");
   check(`${name}: nothing about 🔒 channels, which not everyone can use`, said && !/🔒|端對端|end-to-end/i.test(said), said);
   // The built-in @echo has no AI behind it, and a program someone wrote need not have one.
   check(`${name}: a bot may pass what it reads to an AI service, not that it always does`, /也可能交給它背後的 AI 服務/.test(said) || /may pass it to the AI service/.test(said), said);
