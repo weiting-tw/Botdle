@@ -14,6 +14,7 @@ declare
   conn_id uuid;
   seq bigint;
   ev_id bigint;
+  sender_too boolean := new.sender_connector_id is not null and new.reply_to_id is not null;
 begin
   select * into ch from public.channels where id = new.channel_id;
 
@@ -36,7 +37,7 @@ begin
       where cm.channel_id = new.channel_id and cm.kind = 'agent' and not a.human_only);
   end if;
   -- Unique, and an agent never wakes itself.
-  select coalesce(array_agg(distinct t), '{}') into targets
+  select coalesce(array_agg(distinct t order by t), '{}') into targets
   from unnest(targets) as t
   where t is distinct from new.sender_agent_id;
 
@@ -47,6 +48,12 @@ begin
   -- Counted once, or a message could wake one bot and find the budget used up for the next.
   over_budget := private.channel_budget_used_up(ch);
   foreach target in array targets loop
+    -- Connectors are locked in the order of their bots. After an answer hub_send_message
+    -- changes the sender's too, so that one is locked here, in its place.
+    if sender_too and target > new.sender_agent_id then
+      perform 1 from public.connectors c where c.id = new.sender_connector_id for no key update;
+      sender_too := false;
+    end if;
     select w.blocked, w.connector_ids into blocked, connector_ids
     from private.wake_block(new, ch, over_budget, target, null) as w;
     if blocked is not null then

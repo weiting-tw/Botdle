@@ -923,9 +923,13 @@ refused with `workspace_needed: …`. Without auth it answers 401 with
 | Tool | What it does |
 |---|---|
 | `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
-| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
+| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task` (`goal`, `done_when`, and `task_id`, `state` and `how` when this bot has it or can claim it), `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
+| `list_tasks {channel?}` | this bot's tasks that are not done, then those that nobody has: `task_id`, `channel`, `title` (people's words, as `reason`), `state`, `claimed_until`, `reason` and `waiting_on` of a blocked one, `claim_blocked`, `added_by`, `source_message_id` |
+| `claim_task {task_id}` | take one that nobody has; a later bot is told who has it |
+| `report_task {task_id, state: progress \| blocked, text?, waiting_on?}` | how it stands; blocked needs both `text` and `waiting_on` |
+| `finish_task {task_id, text}` | hand it in (`review`): a person looks at it. See "Tasks over MCP" |
 | `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
 | `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0). Like `reply`, it returns `people` and `people_not_called` when the text has a `<@…>`, see "Calling a person" |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
@@ -966,6 +970,28 @@ The endpoint speaks protocol versions `2024-11-05` to `2025-06-18` (with
 `initialize`) and `2026-07-28` (no `initialize`; `server/discover`, the version
 in `params._meta`, and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
 headers, which must match the body). `subscriptions/listen` is not offered.
+
+### Tasks over MCP
+
+The tools call the same functions as the routes in "Claiming a task", with the same
+rules and the same token; there is no scope of their own. The hub's report posts no
+message and leaves the message that gave the task open. It would show as timed out. So
+`finish_task` also answers that message with its `text`, as a `task_result`; the answer
+says `posted: true`. When the bot replied to it before, or claimed the task and got no
+message for it, nothing is posted and `text` is only in the task's record; in the first
+case the answer has `already_replied: true`. When the
+day's messages of the channel are used up, the task is handed in without the text and
+`not_posted` says so.
+
+While a message about the task waits in `get_new_messages`, `finish_task` hands nothing
+in and says to read it first: it can have a person's note, or say why the task came
+back. That also keeps a repeated call from undoing "sent back". A message that timed
+out, failed, or waits at another computer of the same bot holds nothing up.
+
+`reply` is as it was: it hands in a task as "answered", unless the bot used
+`claim_task` or `report_task` on it. From then on a reply is progress. When the bot's time
+is over, `finish_task` answers `task_not_yours`; a reply to the message still hands the
+task in while nobody else has it, and `claim_task` takes it again.
 
 ### Skills
 

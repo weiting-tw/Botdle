@@ -688,6 +688,7 @@ const pausedPill = (c) => isPaused(c) ? [" ", el("span", { class: "pill paused" 
 function setChannels(all) {
   S.channels = all.filter((c) => !c.archived_at);
   S.archived = all.filter((c) => c.archived_at).sort((a, b) => new Date(b.archived_at) - new Date(a.archived_at));
+  if (removed.length) { removed = removed.filter((x) => S.channels.some((c) => c.id === x.channel)); offerUndo(); } // nowhere to put it back
 }
 const homeChannel = () => S.channels.find((c) => c.is_default) ?? S.channels.find((c) => c.name === "general") ?? S.channels[0];
 // The channel just made here: its row slides in, and its empty conversation
@@ -3910,8 +3911,60 @@ function renderFiles() {
       kind === "file" ? el("div", { class: "open" }, inside)
         : el("button", { type: "button", class: "open", "aria-label": t("file.preview.label", { name: f.name }), onclick: () => openViewer({ name: f.name, size: f.size, kind, file: f, set: kind === "image" ? picked() : [] }) }, inside),
       el("button", { type: "button", class: "x", title: t("file.remove", { name: f.name }), "aria-label": t("file.remove", { name: f.name }),
-        onclick: () => { S.files = S.files.filter((x) => x !== f); renderFiles(); } }, "×"));
+        onclick: (e) => takeOut(f, !e.detail) }, "×")); // no detail: pressed with a key
   }));
+}
+// What × took out, for as long as it can come back: each with its channel and what stood before and after it.
+// It is offered in a box of its own, so that no other toast takes its place. Its time stands still
+// while the mouse or the focus is on it (resting); left is what remains of it.
+let removed = [], left = 0, since = 0;
+const resting = new Set();
+function countDown() {
+  clearTimeout(takeOut.t);
+  if (removed.length && !resting.size) { since = Date.now(); takeOut.t = setTimeout(forgetRemoved, left); }
+}
+function rest(what, on) {
+  if (!removed.length || resting.has(what) === on) return;
+  if (!resting.size) left = Math.max(0, left - (Date.now() - since));
+  if (on) resting.add(what); else resting.delete(what);
+  countDown();
+}
+function takeOut(f, byKey) {
+  const i = S.files.indexOf(f);
+  removed.push({ f, channel: S.channelId, before: S.files.slice(0, i), after: S.files.slice(i + 1) });
+  S.files = S.files.filter((x) => x !== f); renderFiles();
+  left = 5000; countDown();
+  offerUndo();
+  if (byKey) $("undo-btn").focus();
+}
+const forgetRemoved = () => { removed = []; offerUndo(); };
+function offerUndo() {
+  const box = $("undo"), n = removed.length, name = removed[0]?.f.name;
+  if (!n) {
+    const had = box.contains(document.activeElement);
+    clearTimeout(takeOut.t); resting.clear(); box.hidden = true; say($("undo-said"), () => "");
+    if (had) $("body").focus();
+    return;
+  }
+  if (box.hidden) {
+    box.hidden = false;
+    try { box.hidePopover?.(); box.showPopover?.(); } catch { /* shown as a plain box */ }
+  }
+  say($("undo-said"), () => n === 1 ? t("file.removed", { name }) : t("file.removed.many", { n }));
+}
+function putBack() {
+  const back = [];
+  let over = 0;
+  for (const { f, channel, before, after } of [...removed].reverse()) { // the last one first: then its neighbours are there
+    const here = channel === S.channelId, draft = S.drafts.get(channel), files = here ? S.files : draft?.files ?? [];
+    if (files.length >= 10) { over++; continue; }
+    const next = files.findIndex((x) => after.includes(x)), at = next < 0 ? Math.max(-1, ...before.map((x) => files.indexOf(x))) + 1 : next;
+    const all = [...files.slice(0, at), f, ...files.slice(at)];
+    if (here) { S.files = all; back.unshift(f.name); } else S.drafts.set(channel, { body: "", replyTo: null, ...draft, files: all });
+  }
+  forgetRemoved(); renderFiles();
+  if (back.length) { const n = S.files.length; say($("attach-said"), () => t("attach.said", { names: back.join(t("list.comma")), n })); }
+  if (over) toast(t("file.undo.toomany", { n: over }));
 }
 // `why`: refusals there already are; one toast says them all, a line each.
 function addFiles(list, refocus = true, why = []) {
@@ -5806,7 +5859,7 @@ async function pickWorkspace(id) {
 }
 // Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one).
 function openAgain(id, said, channel = null) {
-  keepDraft();
+  keepDraft(); forgetRemoved();
   const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
   try {
     sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, texts }));
@@ -6204,7 +6257,7 @@ document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
   let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
     || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || $("password-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits, #password-email, #password");
-  if (!asked) no ||= picking || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
+  if (!asked) no ||= picking || removed.length > 0 || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
     try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
   }
@@ -6398,7 +6451,7 @@ function signedOut() {
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
   $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
-  S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
+  S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
@@ -6687,6 +6740,12 @@ async function signOut() {
 }
 $("signout").addEventListener("click", signOut);
 $("composer").addEventListener("submit", send);
+$("undo-btn").addEventListener("click", putBack);
+for (const [type, on] of [["pointerenter", true], ["pointerleave", false]]) $("undo").addEventListener(type, (e) => { if (e.pointerType === "mouse") rest("mouse", on); });
+for (const [type, on] of [["focusin", true], ["focusout", false]]) $("undo").addEventListener(type, () => rest("focus", on));
+// Enter held down a moment too long on × goes on here, and from here in the text box: it may neither undo nor send.
+$("undo-btn").addEventListener("keydown", (e) => { if (e.repeat) e.preventDefault(); });
+$("undo-btn").addEventListener("mousedown", (e) => e.preventDefault()); // a mouse or a finger leaves the focus where it is
 $("attach-input").addEventListener("click", () => { picking = true; });
 $("attach-input").addEventListener("cancel", () => { picking = false; });
 $("attach-input").addEventListener("change", (e) => { picking = false; addFiles([...e.target.files], !touch); e.target.value = ""; });
@@ -6712,7 +6771,7 @@ $("body").addEventListener("input", bodyChanged);
 $("body").addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
   if (pickerKey(e)) e.preventDefault();
-  else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); }
+  else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) $("composer").requestSubmit(); }
 });
 $("body").addEventListener("compositionend", bodyChanged);
 $("body").addEventListener("click", renderPicker);
