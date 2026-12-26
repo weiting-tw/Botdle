@@ -2974,11 +2974,11 @@ site.change = (path, body) => body;
 
 // ---- the list of work ----
 // What task_list() and waiting_on_me() give: every state, every kind of row, names as long as they get, and more than fit.
-const FAR = "a-handle-that-is-as-long-as-it-can-be", WIDE = "a-channel-name-that-is-much-longer-than-its-place-in-the-list";
+const FAR = "a-handle-that-is-as-long-as-it-can-be", LONG_CHANNEL = "a-channel-name-that-is-much-longer-than-its-place-in-the-list";
 function works(p, most = 24) {
   busy(p);
   const { channels, agents, connectors, channel_members } = p.tables;
-  channels.push({ ...channels[0], id: "c-wide", name: WIDE, paused_at: iso(500) }, { ...channels[0], id: "c-locked", name: "locked", e2e: true });
+  channels.push({ ...channels[0], id: "c-wide", name: LONG_CHANNEL, paused_at: iso(500) }, { ...channels[0], id: "c-locked", name: "locked", e2e: true });
   agents.push({ ...agents[1], id: "a9", handle: FAR, display_name: FAR }); connectors.push({ ...connectors[1], id: "k9", agent_id: "a9" }); channel_members.push({ ...channel_members[1], id: "g-a9", agent_id: "a9" });
   p.tables.messages.push({ ...p.tables.messages[0], id: "trip1", channel_id: "c-trip", body: "@coder 排行程", sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0, created_at: iso(500) });
   const bot = (i, state, x) => ({ agent_id: `a${i}`, connector_id: `k${i}`, state, reason: null, sealed: null, reaction: null, no_reply: false, at: iso(300), ...x });
