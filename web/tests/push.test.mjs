@@ -147,7 +147,8 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
     P.calls.push([at, body, init]);
     const answer = P.hub[at] ?? {};
     if (at.startsWith("/owner/push/")) { D.log.push(at.slice(12)); await P.slow; }
-    if (answer instanceof Error) { if (!answer.status) throw answer; return { ok: false, status: answer.status, json: async () => ({ error: answer.code, message: answer.message }) }; }
+    // As the api says it: the reason is the start of the message.
+    if (answer instanceof Error) { if (!answer.status) throw answer; return { ok: false, status: answer.status, json: async () => ({ error: "refused", message: answer.message }) }; }
     return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME }, ...answer }) };
   };
   w.addEventListener("botdle:message", () => { P.sounds++; });
@@ -173,7 +174,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   return P;
 }
 const shows = (n) => { for (; n; n = n.parentElement) if (n.hidden) return false; return true; };
-const fails = (code, status, message = code) => Object.assign(new Error(message), { code, status });
+const fails = (code, status, message = `${code}: said for a programmer`) => Object.assign(new Error(message), { code, status });
 const switchedOn = async (x = {}, o = {}) => { const D = device({ permission: "granted", registered: 1, ...x }); D.stored = { ...D.stored, "botdle.push": ME }; D.sub = subscription(D, o.oldKey ?? KEY); D.log.length = 0; return D; };
 
 // ---- where nothing may be seen of it ----
@@ -208,9 +209,15 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
 
   P.$("push-test").click(); await wait(60);
   check("the test goes to this device, and it says that it did", P.hubbed("test")[0][1].endpoint === D.sub.endpoint && s.textContent.includes("Sent. It should appear"), s.textContent);
-  for (const [code, status, words] of [["push_refused", 502, "didn't go out"], ["rate_limited", 429, "Too many tries"], ["internal_error", 500, "Not sent"]]) {
+  for (const [code, status, words] of [["push_refused", 502, "didn't go out"], ["push_rate", 429, "Too many tries"], ["push_session", 401, "Sign in again"], ["internal_error", 500, "Not sent"]]) {
     P.hub["/owner/push/test"] = fails(code, status); P.$("push-test").click(); await wait(60);
     check(`the test fails with ${code}: said in words, and it stays on`, s.textContent.includes(words) && !s.textContent.includes(code) && P.$("push-on").checked, s.textContent);
+  }
+  {
+    P.hub["/owner/push/test"] = fails("push_key", 409); P.state.public_key = KEY2; const n = P.hubbed("subscribe").length;
+    P.$("push-test").click(); await until(() => P.hubbed("test").length === 6); await wait(60);
+    check("the server has a new key: subscribed again with it, and the test sent once more", P.hubbed("subscribe").length === n + 1 && P.hubbed("test").at(-1)[1].endpoint === D.sub.endpoint && Buffer.from(D.sub.options.applicationServerKey).toString("base64url") === KEY2, [P.hubbed("test").length, P.hubbed("subscribe").length]);
+    P.hub["/owner/push/test"] = {};
   }
   P.hub["/owner/push/settings"] = { hide_names: true };
   P.$("push-hide").checked = true; P.$("push-hide").dispatchEvent(new P.w.Event("change")); await wait(60);
@@ -221,9 +228,9 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
 
   D.log.length = 0; await P.turn(false);
   check("off: the server drops it and so does the browser", D.log.sort().join() === "unsubscribe,unsubscribe" && P.hubbed("unsubscribe").length === 1 && !D.sub && !P.$("push-on").checked && !P.w.localStorage.getItem("botdle.push"), D.log);
-  await P.turn(true);
-  check("and on again", P.$("push-on").checked && P.hubbed("subscribe").length === 2);
-  P.hub["/owner/push/test"] = fails("push_gone", 410); P.$("push-test").click(); await wait(150);
+  const before = P.hubbed("subscribe").length; await P.turn(true);
+  check("and on again", P.$("push-on").checked && P.hubbed("subscribe").length === before + 1);
+  P.hub["/owner/push/test"] = fails("push_gone", 404); P.$("push-test").click(); await wait(150);
   check("the browser's service doesn't know this device any more: it is off, says so and offers to try again", !P.$("push-on").checked && !D.sub && /turn them on again/.test(P.says()) && P.$("push-state").querySelector("button"), P.says());
 }
 for (const [what, x, says, asked] of [["not answered", { answers: "default" }, /Not on yet/, 1], ["refused", { answers: "denied" }, /blocks notifications/, 1], ["blocked before", { permission: "denied" }, /blocks notifications/, 0], ["blocked, as an app", { permission: "denied", inApp: true }, /system settings/, 0]]) {
@@ -231,11 +238,15 @@ for (const [what, x, says, asked] of [["not answered", { answers: "default" }, /
   if (asked) await P.turn(true);
   check(`${what}: off, and it says what to do`, !P.$("push-on").checked && says.test(P.says()) && D.asked === asked && !D.registered && !P.hubbed("subscribe").length, P.says());
 }
-for (const [what, x, hub] of [["the browser's service", { refuses: new Error("push service error") }, {}], ["the server", {}, { "/owner/push/subscribe": fails("push_host", 400) }], ["the connection", {}, { "/owner/push/subscribe": new TypeError("fetch failed") }]]) {
+for (const [what, x, hub] of [["the browser's service", { refuses: new Error("push service error") }, {}], ["the server", {}, { "/owner/push/subscribe": fails("push_malformed", 400) }], ["the connection", {}, { "/owner/push/subscribe": new TypeError("fetch failed") }]]) {
   const D = device(x), P = await open(D, { hub }); P.settings(); await P.turn(true); await wait(60);
   check(`${what} refuses: off, friendly, nothing left behind`, !P.$("push-on").checked && P.says().startsWith("That didn't work") && !D.sub && !P.w.localStorage.getItem("botdle.push"), P.says());
   D.refuses = null; P.hub = {}; P.$("push-state").querySelector("button").click(); await wait(100);
   check(`${what}: trying again works`, P.$("push-on").checked && P.says() === "" && D.sub, P.says());
+}
+for (const [reason, status, says] of [["push_off", 403, "check back later"], ["push_host", 400, "Use Chrome"], ["push_site", 400, "at this address"], ["push_session", 401, "Sign in again"]]) {
+  const D = device(), P = await open(D, { hub: { "/owner/push/subscribe": fails(reason, status) } }); P.settings(); await P.turn(true); await wait(60);
+  check(`${reason}: off, with a sentence of its own, and no button that wouldn't help`, !P.$("push-on").checked && !D.sub && P.says().includes(says) && !P.says().includes("programmer") && !P.$("push-state").querySelector("button"), P.says());
 }
 {
   const D = device(), P = await open(D); P.settings();
@@ -252,7 +263,7 @@ for (const [what, x, hub] of [["the browser's service", { refuses: new Error("pu
   check("iPhone in Safari: first the Home Screen, with the steps one press away, and no switch that does nothing", /Home Screen/.test(P.says()) && !shows(P.$("push-on")), P.says());
   P.$("push-state").querySelector("button").click();
   check("the button opens the steps", P.$("install-sheet").open);
-  check("what to know speaks of the iPhone first", P.$("push-know").textContent.includes("iPhone and iPad") && !P.$("push-know").textContent.includes("quit the whole"), P.$("push-know").textContent);
+  check("that stands first, and the other devices are folded away", P.$("push-state").nextElementSibling.compareDocumentPosition(P.$("push-know")) & 4 && !P.$("push-know").textContent.includes("quit the whole") && P.$("set-push").querySelector("details").textContent.includes("Android"), P.$("push-know").textContent);
   P = await open(device({ ua: UA.iphone, inApp: true })); P.settings();
   check("from the Home Screen: the switch", shows(P.$("push-on")) && P.says() === "");
   P = await open(device({ ua: UA.iphone, inApp: true, can: false })); P.settings();

@@ -961,7 +961,7 @@ label.duty-line { display: grid; gap: 6px; }
 #push-state:empty { display: none; } #push-state { margin: 4px 0 16px; } #push-state.status-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; } #push-state p { flex: 1 1 220px; margin: 0; } #push-state button { flex: none; }
 #set-push ul { margin: 0; padding: 0 0 0 1.2em; } #set-push li { margin: 6px 0; line-height: 1.5; } #push-know { margin-bottom: 16px; }
 #set-push details { border-top: 1px solid var(--line); } #set-push summary { min-height: 44px; padding: 10px 0; line-height: 24px; font-weight: 600; cursor: pointer; }
-#channel-push .toggle { flex: none; }
+#channel-push .limit { flex-wrap: nowrap; justify-content: space-between; cursor: pointer; } #channel-push .toggle { flex: none; }
 #push-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--mist); font-size: 14px; }
 #push-note p { flex: 1 1 20em; min-width: 0; margin: 0; line-height: 1.5; }
 @media (max-width: 760px) { #push-note { padding: 8px 16px; } #push-note p { flex-basis: 100%; } }

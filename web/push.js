@@ -45,6 +45,11 @@ const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/"
 const text = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const sure = (work, ms) => new Promise((ok, no) => { work.then(ok, no); setTimeout(no, ms, new Error("no answer in time")); });
 
+// Why the server said no: the word its message starts with (docs/api.md), and what a person reads for it.
+const code = (e) => /^push_\w+/.exec(e?.message ?? "")?.[0] ?? "";
+const WHY = { push_session: "push.err.session", push_off: "push.err.off", push_keys: "push.err.off", push_host: "push.err.host", push_site: "push.err.site", push_channel: "push.err.channel", push_rate: "push.test.often", push_refused: "push.test.refused" };
+const log = (e) => console.warn("push", code(e) || (e?.name ?? e)); // no addresses in it
+
 // This browser's subscription with the server's key of now, and the server told. Asks for nothing: that comes before.
 async function subscribe(state, hub) {
   const reg = await sure(navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }), 15000);
@@ -58,12 +63,17 @@ async function subscribe(state, hub) {
   return sub;
 }
 
+// Does it, and once more with a new subscription where the server has another key since this page was opened.
+const withKey = (work, renew) => work().catch(async (e) => { if (code(e) !== "push_key") throw e; await renew(); return work(); });
+
 // ---- for the person who is signed in ----
 // state: the answer of push_state(). around(): { channel, token, guide } of now. go(channel): opens it.
 export async function openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings, around, go, changed }) {
   let on = kept() === user && can() && Notification.permission === "granted", busy = null, trouble = null, alive = true, asked = Date.now();
   const muted = new Set(state.muted ?? []), ends = new AbortController(), { signal } = ends;
   const listen = (to, names, f, more) => { for (const name of names) to.addEventListener(name, f, { signal, passive: true, ...more }); };
+
+  const unsaved = (e) => toast(WHY[code(e)] ? t(WHY[code(e)]) : t("save.failed", { why: friendly(e) }));
 
   // ---- this device ----
   const place = () => ios && !inApp ? "home" : !can() ? "none" : Notification.permission === "denied" ? "blocked" : "ok";
@@ -77,17 +87,13 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     if (answer !== "granted") { busy = null; trouble = answer === "denied" ? null : "push.notyet"; return draw(); }
     busy = "working"; draw();
     try {
-      await subscribe(state, hub).catch(async (e) => {
-        if (e.code !== "push_key") throw e;
-        await refresh(); // the server has another key since this page was opened
-        return subscribe(state, hub);
-      });
+      await withKey(() => subscribe(state, hub), refresh);
       if (!alive) { await leavePush(); return; }
       keep(user); on = true; state.devices = Math.max(1, (state.devices ?? 0) + 1);
       $("push-note").hidden = true; seen();
     } catch (e) {
-      console.warn("push", e?.code ?? e?.name);
-      trouble = "push.failed";
+      log(e);
+      trouble = WHY[code(e)] ?? "push.failed";
       await leavePush();
     }
     busy = null; draw();
@@ -110,10 +116,10 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     if (Notification.permission !== "granted") return void await leavePush(hub);
     on = true;
     try {
-      await subscribe(state, hub).catch(async (e) => { if (e.code !== "push_key") throw e; await refresh(); return subscribe(state, hub); });
+      await withKey(() => subscribe(state, hub), refresh);
       state.devices = Math.max(1, state.devices ?? 0);
     } catch (e) { // no connection, say: what is in the browser still works
-      console.warn("push", e?.code ?? e?.name);
+      log(e);
       on = !!await within(async () => (await registration())?.pushManager.getSubscription());
     }
   }
@@ -139,7 +145,7 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   const testRow = el("div", { class: "set-row" }, el("span", {}, words("push.test"), tested), testing);
   const hideRow = el("label", { class: "set-row" }, el("span", {}, words("push.hide"), words("push.hide.help", {}, "small")), hide);
   const KNOW = { ios: "push.know.ios", android: "push.know.android", mac: "push.know.mac", desktop: "push.know.desktop" };
-  const know = el("div", { id: "push-know" }, words("push.know", {}, "h3"), list("push.know.what", "push.know.text", KNOW[DEVICE], ...(ios ? [] : ["push.know.private"]), "push.know.sound"));
+  const know = el("div", { id: "push-know" }, words("push.know", {}, "h3"), list("push.know.what", "push.know.text", ...(ios ? [] : [KNOW[DEVICE], "push.know.private"]), "push.know.sound")); // an iPhone is told by #push-state
   const others = el("details", {}, words("push.others", {}, "summary"), list(...Object.keys(KNOW).filter((k) => k !== DEVICE).map((k) => KNOW[k])));
   section.replaceChildren(words("push.lead", {}, "p"), ownRow, box, testRow, hideRow, know, others);
 
@@ -148,15 +154,16 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     const at = place();
     ownRow.hidden = at === "home" || at === "none";
     sw.checked = on || busy === "asking" || (busy === "working" && !on);
-    // Before it is switched on, what to know stands above the switch.
-    if (on === (know.nextElementSibling === ownRow)) { const back = document.activeElement; if (on) hideRow.after(know); else ownRow.before(know); if (back?.isConnected) back.focus({ preventScroll: true }); }
+    // Before it is switched on, what to know stands above the switch. Where there is no switch yet, first comes what to do.
+    const above = !on && !ownRow.hidden ? ownRow : others;
+    if (know.nextElementSibling !== above) above.before(know);
     testRow.hidden = !on; hideRow.hidden = !on && !state.devices && !state.hide_names;
     hide.checked = !!state.hide_names;
     const what = at === "home" ? ["push.home", "push.home.go", () => openSheet("install-sheet")]
       : at === "none" ? [ios ? "push.none.ios" : "push.none"]
       : busy === "asking" ? ["push.asking"] : busy ? [on ? "push.ending" : "push.starting"]
       : at === "blocked" ? [inApp ? "push.blocked.app" : "push.blocked"]
-      : trouble ? [trouble, "retry", turnOn] : null;
+      : trouble ? [trouble, ...(/^push\.err\./.test(trouble) ? [] : ["retry", turnOn])] : null; // trying again helps only with some
     const key = what?.[0] ?? "";
     if (box.dataset.says === key) return;
     box.dataset.says = key;
@@ -170,12 +177,14 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     testing.setAttribute("aria-disabled", "true"); say(tested, () => t("push.test.busy"));
     let said = "push.test.done";
     try {
-      const sub = await within(async () => (await registration())?.pushManager.getSubscription());
-      if (!sub) throw Object.assign(new Error("no subscription"), { code: "push_gone" });
-      await hub("/owner/push/test", { endpoint: sub.endpoint });
+      await withKey(async () => {
+        const sub = await within(async () => (await registration())?.pushManager.getSubscription());
+        if (!sub) throw new Error("push_gone: not in this browser");
+        await hub("/owner/push/test", { endpoint: sub.endpoint });
+      }, async () => { await refresh(); await subscribe(state, hub); });
     } catch (e) {
-      console.warn("push", e?.code ?? e?.name);
-      said = e.code === "push_gone" ? null : e.status === 429 ? "push.test.often" : e.code === "push_refused" ? "push.test.refused" : "push.test.failed";
+      log(e);
+      said = code(e) === "push_gone" ? null : WHY[code(e)] ?? "push.test.failed";
     }
     testing.removeAttribute("aria-disabled");
     say(tested, () => t(said ?? "push.test.help"));
@@ -184,7 +193,7 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   hide.addEventListener("change", async () => {
     const want = state.hide_names = hide.checked;
     try { await hub("/owner/push/settings", { hide_names: want }); }
-    catch (e) { if (state.hide_names === want) state.hide_names = !want; toast(t("save.failed", { why: friendly(e) })); }
+    catch (e) { if (state.hide_names === want) state.hide_names = !want; unsaved(e); }
     draw();
   });
 
@@ -195,7 +204,7 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
       const want = box.checked, set = (yes) => { if (yes) muted.add(ch.id); else muted.delete(ch.id); };
       set(want);
       try { await hub("/owner/push/mute", { channel_id: ch.id, muted: want }); }
-      catch (e) { set(!want); toast(t("save.failed", { why: friendly(e) })); }
+      catch (e) { set(!want); unsaved(e); }
       changed();
     });
     return [el("h3", {}, t("push.title")), el("div", { class: "rows", "data-row": "rows" }, el("label", { class: "limit", "data-row": "mute" },

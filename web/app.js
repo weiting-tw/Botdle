@@ -262,7 +262,7 @@ async function hub(path, body = {}) {
   const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
   const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status, code: data.error });
+  if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status });
   return data;
 }
 const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -5824,7 +5824,7 @@ $("login-link-no").addEventListener("click", () => {
 $("signout").addEventListener("click", async () => {
   if (S.secret && !await S.secret.leave()) return;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
-  const hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
+  const hadPush = (S.push || pushKept()) && await dropPush(hub); // first: afterwards nobody may tell the server. Without notifications nothing is waited for
   try {
     // Only here: without a scope every device of this person is signed out.
     const { error } = await sb.auth.signOut({ scope: "local" });
