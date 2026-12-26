@@ -647,8 +647,12 @@ await part("consent, allowed before", { answers: auto }, async (b) => {
   const { page, $, p, call } = b;
   await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await page.waitForURL(BACK);
   check("consent, allowed before: a connected bot goes on at once", call("POST", ASK).at(-1).postData() === JSON.stringify({ authorization_id: "auth1" }));
-  await at(b, { "/owner/mcp/workspaces": places(["Home"]) }); await page.waitForURL(BACK);
-  check("consent, allowed before: so does one that has only one place to go", true);
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1" }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: so does one whose only place is the one they chose", true);
+  await at(b, { "/owner/mcp/workspaces": places(["Home"]) }); await $("#details").waitFor();
+  check("consent, allowed before, the chosen one is gone and one is left: says which, and does not go on by itself", (await $("#info dd").last().innerText()) === "Home" && page.url() === consent, page.url());
+  await $("#approve").click(); await page.waitForURL(BACK);
+  check("consent, allowed before, one is left: written down when they allow it", call("POST", CHOOSE).at(-1).postData() === JSON.stringify({ client_id: "client1", workspace_id: "w1" }));
   await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w1" }) }); await $("#details").waitFor();
   check("consent, allowed before, with several: it asks, for the agent and address it knows", (await $("#title").innerText()).includes("Sample Agent") && (await $("#info").innerText()).includes("https://agent.example/cb") && !(await $("#info").innerText()).includes("code="), await $("#info").innerText());
   await $("#places input").nth(1).check(); await $("#approve").click(); await page.waitForURL(BACK);

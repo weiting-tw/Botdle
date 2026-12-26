@@ -78,13 +78,13 @@ async function main() {
   if (error) return refused(error);
   if (!data) return fail("oauth.invalid");
   // Allowed before: Auth has gone on already, and says neither whom nor where to. That is enough for a bot that is
-  // connected; a new one needs a place, and until then the answer stays here.
+  // connected, and where the only place is the one they chose; else a new bot needs a place, and until then the answer stays here.
   const back = "authorization_id" in data ? "" : data.redirect_url;
   const where = (now) => ask(`${HUB_API}/owner/mcp/workspaces`, now, back ? { authorization_id: id } : { client_id: data.client?.id });
   const first = await where(session);
   if (first.error) return refused(first.error);
   place = first.data;
-  if (back && !place.problem && !several()) { location.href = back; return; }
+  if (back && !place.problem && !several() && (place.connected || place.chosen)) { location.href = back; return; }
   const name = data.client?.name || data.client?.client_name || place.client?.name || "";
   say($("title"), () => t("oauth.ask", { name: name || t("oauth.someone") }));
   const show = () => showPlace([["oauth.agent", name || t("oauth.someone")], ["oauth.account", session.user.email || ""], ["oauth.return", data.redirect_uri || back.split("?")[0]]]);
