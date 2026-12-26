@@ -154,6 +154,7 @@ const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while 
 // person can do about them, in their language.
 const ERRORS = [
   [/^signed_out/, "err.signedout"],
+  [/^confirm_first/, "err.confirmfirst"],
   [/^e2e_stopped/, "err.e2e.stopped"],
   [/^e2e_dedicated/, "err.e2e.dedicated"],
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
