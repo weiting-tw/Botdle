@@ -54,6 +54,11 @@
 //     POST /api/owner/agents/:id/resume  let a bot go on that was paused for sending too much
 //     POST /api/owner/agents/:id/icon    {} what the plan allows; {image: base64 of a 256 x 256 webp or png} a picture
 //                                        of their own for the bot; {image: null} back to the built-in face
+//     POST /api/owner/push/subscribe     {endpoint, p256dh, auth, vapid_key, origin, lang}  notifications on this device
+//     POST /api/owner/push/unsubscribe   {endpoint}
+//     POST /api/owner/push/settings      {hide_names}           notifications say only that there is a message
+//     POST /api/owner/push/mute          {channel_id, muted}    none from this channel
+//     POST /api/owner/push/test          {endpoint}             one notification, now
 //     POST /api/owner/plan               plan, bot messages and connection units used ({enforced: false} while limits are off)
 //     POST /api/owner/plan/choose        {agent_ids: [bot ids to keep] | null}  null takes the choice back
 //     POST /api/owner/plan/leave         {leave}                back to the default plan when the introductory price ends, or stay
@@ -84,9 +89,11 @@
 //     POST /api/owner/workspace-invites/look    {token}  what a link invites to
 //     POST /api/owner/workspace-invites/accept  {token}  join
 //
-//   Internal (Authorization: Bearer <key in Vault>, called by pg_cron every hour)
+//   Internal (Authorization: Bearer <key in Vault>, called by the database)
 //     POST /api/internal/attachments/sweep   delete files over 24 h old that are on no message
 //     POST /api/internal/files/move          {to: r2|supabase}  copy files to the other place, see private.files_move()
+//     POST /api/internal/push/send           send the notifications that are due, see push.ts
+//     POST /api/internal/push/keys           make the hub's key pair for them, once
 //   Links to files Botdle encrypts, made here and by the mcp function (the signature is the permission)
 //     GET, PUT /api/files/<bucket>/<path>?e=&s=
 //
@@ -105,6 +112,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { hubFiles, NoFiles, ready } from "../_shared/files.ts";
 import { move } from "../_shared/move.ts";
 import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
+import { makeKeys, owner as ownerPush, PushError, sendDue } from "./push.ts";
 import { isLang, NoSummary, PERSON_LIMIT, settings, summarize, WORKSPACE_LIMIT } from "./summary.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -197,6 +205,15 @@ async function rpc(fn: string, args: Record<string, unknown>, session?: string |
   const { data, error } = await call;
   if (error) throw sqlError(fn, error);
   return data;
+}
+// The same for push.ts. Of an error without a name only its code is logged: Postgres quotes the row in it, and with it
+// a device's push address and keys.
+async function pushRpc(fn: string, args: Record<string, unknown>) {
+  const { data, error } = await admin.rpc(fn, args);
+  if (!error) return data;
+  if (SQLSTATE_TO_HTTP[error.code ?? ""]) throw sqlError(fn, error);
+  console.error(fn, error.code);
+  throw new HttpError(500, "internal_error", "internal error");
 }
 const files = hubFiles(rpc, API, serviceKey());
 
@@ -659,6 +676,8 @@ async function route(req: Request): Promise<Response> {
   if (m === "POST" && path === "/internal/files/move") {
     return json(await move(admin, rpc, bearer(req), (await body(req)).to));
   }
+  if (m === "POST" && path === "/internal/push/send") return json(await sendDue(pushRpc, bearer(req)));
+  if (m === "POST" && path === "/internal/push/keys") return json(await makeKeys(pushRpc, bearer(req)));
 
   // ---- owner routes ----
   if (m === "POST" && path.startsWith("/owner/")) {
@@ -754,6 +773,8 @@ async function route(req: Request): Promise<Response> {
     if (rs) {
       return json(await rpc("hub_resume_agent", { p_user_id: uid, p_agent_id: rs[1] }));
     }
+    const pu = path.match(/^\/owner\/push\/([a-z]+)$/);
+    if (pu) return json(await ownerPush(pushRpc, pu[1], uid, jwtPayload(bearer(req)).session_id, b));
     if (path === "/owner/plan") {
       return json(await rpc("hub_plan_status", { p_user_id: uid }));
     }
@@ -950,7 +971,7 @@ Deno.serve(async (req) => {
   try {
     return await route(req);
   } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.code, message: e.message }, e.status);
+    if (e instanceof HttpError || e instanceof PushError) return json({ error: e.code, message: e.message }, e.status);
     console.error(e);
     if (e instanceof NoFiles) return json({ error: "files_off", message: e.message }, 503);
     return json({ error: "internal_error", message: "internal error" }, 500);

@@ -176,6 +176,14 @@ for (const [way, go] of [
   T.gone = false; const again = T.pages; T.w.location.hash = ""; T.auth("SIGNED_OUT", null); await wait();
   check("said once, and still there when supabase-js says it twice", T.pages === again && why.test(says(T)) && !T.w.sessionStorage.getItem("botdle.out"), says(T));
 
+  const Q = await busyAlice();
+  Q.w.localStorage.removeItem(KEY); Q.auth("SIGNED_OUT", null); Q.auth("SIGNED_OUT", null); await wait(150);
+  check("told twice while the page is being loaded again, as when two requests were refused: the new page still says why", Q.pages === 2 && !Q.$("login").hidden && why.test(says(Q)), `${Q.pages} ${says(Q)}`);
+  check("and nothing they had typed is left", !left(Q), left(Q));
+  const B = await busyAlice();
+  B.auth("SIGNED_OUT", null); B.auth("SIGNED_IN", BOB); await wait(200);
+  check("someone signs in while it is being loaded again: they get in, and find their own page", isBobs(B) && !left(B), `${B.pages} ${left(B)}`);
+
   const drop = (t) => t.w.localStorage.removeItem(KEY);
   const D = tab({ local: { [KEY]: "{}" }, set: { atStart: () => drop(D) } }); await wait();
   check("opened later, when it was over already: why, as well", !D.$("login").hidden && why.test(says(D)), says(D));
