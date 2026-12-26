@@ -42,24 +42,73 @@
         <a class="ab-cta" data-signin href="../" data-i18n="about.cta"></a>
         <p class="ab-note" data-i18n="about.hero.note"></p>
       </div>
-      <!-- Drawn as the channel draws it: one bot hands over to another, and the line below says how far that one is. -->
+      <!-- Drawn as the channel draws it: one bot hands over to another, and the line below each says how far that one is.
+           As written here it is the whole conversation. The script below plays it, step by step, where that can be seen. -->
       <figure class="ab-demo">
         <figcaption data-i18n="about.demo"></figcaption>
+        <button type="button" class="ab-play" hidden><span class="ab-on"><span class="i ab-i-pause" aria-hidden="true"></span><span data-i18n="about.demo.pause"></span></span><span class="ab-off"><span class="i ab-i-play" aria-hidden="true"></span><span data-i18n="about.demo.play"></span></span></button>
         <ul>
-          <li class="msg me"><div class="text"><span class="at-bot">@scout</span> <span data-i18n="about.demo.ask"></span></div></li>
+          <li class="msg me">
+            <div class="text"><span class="at-bot">@scout</span> <span data-i18n="about.demo.ask"></span></div>
+            <div class="chain"><p class="target ok"><span class="icon" aria-hidden="true">✓</span><span><b>@scout</b> <span data-i18n="chain.replied"></span></span></p><p class="target seen" aria-hidden="true"><span class="icon">👀</span><span><b>@scout</b> <span data-i18n="seen.work"></span></span></p></div>
+          </li>
           <li class="msg talk">
             <div class="avatar"><span class="face f0" data-look="5 lean loop 12 grin none" aria-hidden="true"></span></div>
             <div class="msg-head"><span class="who">Scout</span><span class="at">@scout</span></div>
             <div class="text"><span data-i18n="about.demo.found"></span><br><span class="at-bot">@writer</span> <span data-i18n="about.demo.pass"></span></div>
-            <div class="chain"><p class="target ok"><span class="icon" aria-hidden="true">✓</span><b>@writer</b> <span data-i18n="chain.replied"></span></p></div>
+            <div class="chain"><p class="target ok"><span class="icon" aria-hidden="true">✓</span><span><b>@writer</b> <span data-i18n="chain.replied"></span></span></p><p class="target seen" aria-hidden="true"><span class="icon">👀</span><span><b>@writer</b> <span data-i18n="seen.work"></span></span></p></div>
           </li>
           <li class="msg talk">
             <div class="avatar"><span class="face f1" data-look="0 two knob 8 smile screen" aria-hidden="true"></span></div>
             <div class="msg-head"><span class="who">Writer</span><span class="at">@writer</span></div>
-            <div class="text" data-i18n="about.demo.plan"></div>
+            <div class="text"><span data-i18n="about.demo.plan"></span><!-- The plan: as tableView() in app.js draws a table.
+              --><div class="ab-plan"><div class="table"><table>
+                <thead><tr><th class="short" scope="col" data-i18n="about.demo.time"></th><th class="short" scope="col" data-i18n="about.demo.place"></th></tr></thead>
+                <tbody>
+                  <tr><td class="short">10:00</td><td class="short"><span aria-hidden="true">🦕</span> <span data-i18n="about.demo.science"></span></td></tr>
+                  <tr><td class="short">14:00</td><td class="short"><span aria-hidden="true">🖼️</span> <span data-i18n="about.demo.art"></span></td></tr>
+                  <tr><td class="short">16:00</td><td class="short"><span aria-hidden="true">🎭</span> <span data-i18n="about.demo.opera"></span></td></tr>
+                </tbody>
+              </table></div></div><!-- The plan ends here. --></div>
           </li>
         </ul>
       </figure>
+      <!-- Here and no module, so that the first picture of the page is already the first step. -->
+      <script>
+      (() => {
+        // data-step on the example is how far it is; about.css says what is not there yet. Without it all of it is.
+        // Asked; Scout at work; it answered; Writer at work; it answered; its plan. Then from the start.
+        const AT = [0, 400, 1600, 2600, 4000, 4200, 9800], ENOUGH = .4;
+        const demo = document.querySelector(".ab-demo"), button = demo.querySelector(".ab-play"), less = matchMedia("(prefers-reduced-motion: reduce)");
+        let step = 0, left = AT[1], since = 0, timer = 0, seen = false, paused = false;
+        const wait = () => { since = performance.now(); timer = setTimeout(next, left); };
+        function next() {
+          step = (step + 1) % (AT.length - 1); left = AT[step + 1] - AT[step];
+          demo.dataset.step = step; wait();
+        }
+        // It runs only while it is seen, and goes on from where it was held.
+        function update() {
+          const runs = seen && !paused && !document.hidden && !less.matches;
+          if (runs !== !!timer) {
+            if (runs) wait(); else { clearTimeout(timer); timer = 0; left = Math.max(0, left - (performance.now() - since)); }
+            for (const a of demo.getAnimations({ subtree: true })) if (runs) a.play(); else a.pause();
+          }
+          if (less.matches) { step = 0; left = AT[1]; delete demo.dataset.step; } else demo.dataset.step = step;
+          button.hidden = less.matches;
+          demo.toggleAttribute("data-paused", paused);
+        }
+        button.addEventListener("click", () => { paused = !paused; update(); });
+        document.addEventListener("visibilitychange", update);
+        less.addEventListener("change", update);
+        // Of a card higher than the window, enough is that much of the window.
+        new IntersectionObserver((all) => {
+          const { isIntersecting, intersectionRect, boundingClientRect, rootBounds } = all.at(-1);
+          seen = isIntersecting && (seen || intersectionRect.height >= ENOUGH * Math.min(boundingClientRect.height, rootBounds?.height ?? innerHeight));
+          update();
+        }, { threshold: Array.from({ length: 21 }, (_, i) => i / 20) }).observe(demo);
+        update();
+      })();
+      </script>
     </div>
   </section>
 

@@ -501,6 +501,126 @@ await part("consent, signed out", { signedIn: false }, async ({ page, $ }) => {
   check("consent: says to sign in, with a way there", await $("#msg a").evaluate((a) => a.href) === home && await $("#details").isHidden());
 });
 
+// ---- the example on the about page, which plays by itself ----
+// Its clock is run by hand, and stands still in between. What is seen of it, step by step: the messages, the plan, and the line below each.
+const EXAMPLE = [[0, "1"], [400, "1 👀@scout"], [1600, "1✓@scout 2"], [2600, "1✓@scout 2 👀@writer"], [4000, "1✓@scout 2✓@writer 3"], [4200, "1✓@scout 2✓@writer 3 plan"]], ROUND = 9800, WHOLE = EXAMPLE.at(-1)[1];
+const seenOf = () => {
+  const there = (n) => { let o = 1; for (let x = n; x && !x.matches(".ab-demo"); x = x.parentElement) o *= getComputedStyle(x).opacity; return o === 1 ? true : o === 0 ? false : null; }; // null: on its way
+  const all = [...document.querySelectorAll(".ab-demo .msg")].map((m, i) => {
+    const plan = m.querySelector(".ab-plan");
+    return [[m, i + 1], ...[...m.querySelectorAll(".target")].map((n) => [n, `${n.matches(".ok") ? "✓" : " 👀"}${n.querySelector("b").textContent}`]), ...(plan ? [[plan, " plan"]] : [])].map(([n, says]) => [there(n), says]);
+  });
+  return all.flat(2).includes(null) ? "between" : all.map((m) => m.filter(([on]) => on).map(([, says]) => says).join("")).filter(Boolean).join(" ");
+};
+const example = async (b, { lang = "zh-Hant", still = false } = {}) => {
+  const { page, $ } = b, demo = $(".ab-demo"), button = $(".ab-play");
+  if (!still) { await page.clock.install({ time: 0 }); await page.clock.pauseAt(1000); }
+  await page.goto(`${home}about/?lang=${lang}`); await $("#stuck code").waitFor({ state: "attached" });
+  const is = async (want) => { let got; return { ok: await until(async () => (got = await page.evaluate(seenOf)) === want, 3000), get got() { return got; } }; };
+  const later = async (ms) => { await page.clock.runFor(ms); return page.evaluate(seenOf); };
+  // Where it lies, and what is below it; whether it runs shows in whether the clock moves it.
+  const lies = () => page.evaluate(() => JSON.stringify([document.querySelector(".ab-demo").offsetHeight, ...[...document.querySelectorAll(".ab-demo li, .ab-demo .ab-plan, .ab-use, .ab-foot")].map((n) => { let y = 0; for (let x = n; x; x = x.offsetParent) y += x.offsetTop; return [y, n.offsetHeight]; })]));
+  return { demo, button, is, later, lies };
+};
+// The browser tells of what is in sight a moment after it is so, and by no clock of the page.
+const told = (page) => page.evaluate(() => new Promise((ok) => { const see = new IntersectionObserver(() => { see.disconnect(); ok(); }); see.observe(document.querySelector(".ab-demo")); }));
+// The phone is low, so that its first screen does not have enough of the card yet.
+for (const [size, options] of [["wide", {}], ["phone", { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }), viewport: { width: 390, height: 560 } }]]) await part(`example, ${size}`, { ...options, signedIn: false }, async (b) => {
+  const { page, $ } = b, say = (what, ok, more) => check(`example, ${size}: ${what}`, ok, more);
+  const { demo, button, is, later, lies } = await example(b);
+  if (size === "phone") {
+    // Three tenths of it are not enough.
+    await page.evaluate((by) => scrollBy({ top: by, behavior: "instant" }), await demo.evaluate((n) => n.getBoundingClientRect().top - innerHeight + n.offsetHeight * .3)); await told(page);
+    await later(3 * ROUND + 1300); // had it begun, it would be further on
+    const now = await is("1"); say("before enough of it is in sight it waits at the first message", now.ok, now.got);
+    await page.evaluate((by) => scrollBy({ top: by, behavior: "instant" }), await demo.evaluate((n) => n.offsetHeight * .15)); await told(page);
+  } else await told(page);
+  const first = await lies(), moved = [], wrong = [];
+  for (let round = 0; round < 2; round++) for (const [i, [, want]] of EXAMPLE.entries()) {
+    const now = await is(want); if (!now.ok) wrong.push([round, i, want, now.got]);
+    if (await lies() !== first) moved.push([round, i]);
+    const long = (EXAMPLE[i + 1]?.[0] ?? ROUND) - EXAMPLE[i][0];
+    await later(long - 1); // not a moment sooner
+    const early = await is(want); if (!early.ok) wrong.push([round, i, "too soon", early.got]);
+    await later(1);
+  }
+  say("each step in its order and at its time, and once more from the start", !wrong.length, wrong);
+  say("nothing in it or below it moves", !moved.length, moved);
+  await later(400); say("at work, the second time", (await is(EXAMPLE[1][1])).ok);
+
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })); await told(page);
+  await later(3 * ROUND + 1300); say("out of sight it stands still", (await is(EXAMPLE[1][1])).ok);
+  await demo.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); await told(page);
+  await later(1200); say("in sight again it goes on", (await is(EXAMPLE[2][1])).ok);
+  const hide = (hidden) => page.evaluate((v) => { Object.defineProperty(document, "hidden", { configurable: true, get: () => v }); document.dispatchEvent(new Event("visibilitychange")); }, hidden);
+  await hide(true); await later(3 * ROUND + 1300); say("so it does behind another tab", (await is(EXAMPLE[2][1])).ok);
+  await hide(false); await later(1000); say("and goes on after that", (await is(EXAMPLE[3][1])).ok);
+
+  // With the keyboard: Enter stops it, Space lets it go on.
+  say("the button says that it can be stopped", await button.innerText() === "暫停" && await button.evaluate((n) => n.offsetHeight >= 44 && n.offsetWidth >= 44));
+  await $("[data-signin]").last().evaluate((n) => n.blur()); await $(".ab-hero .ab-cta").focus(); await page.keyboard.press("Tab");
+  say("Tab leads to it, and that shows", await button.evaluate((n) => { const s = getComputedStyle(n); return document.activeElement === n && s.outlineStyle === "solid" && parseFloat(s.outlineWidth) >= 2 && s.outlineColor !== getComputedStyle(document.querySelector(".ab-demo")).backgroundColor; }));
+  await later(500); await page.keyboard.press("Enter");
+  say("stopped, it says that it can be played", await button.innerText() === "播放");
+  await later(3 * ROUND + 1000); say("stopped, it stands still", (await is(EXAMPLE[3][1])).ok);
+  const paper = async (when) => { await page.emulateMedia({ media: "print" }); const now = await is(WHOLE); say(`on paper it is whole, ${when}`, now.ok && await demo.evaluate((n) => +n.dataset.step < 5), now.got); await page.emulateMedia({ media: "screen" }); };
+  await paper("printed half way");
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })); await told(page);
+  await demo.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); await told(page);
+  await hide(true); await hide(false); await later(ROUND + 1000);
+  say("also after it was out of sight and behind another tab", (await is(EXAMPLE[3][1])).ok);
+  await button.focus(); await page.keyboard.press("Space"); await later(900);
+  say("played again, it goes on from there", (await is(EXAMPLE[4][1])).ok && await button.innerText() === "暫停");
+  // Stopped half way through a movement, it stops there.
+  await later(200); await is(WHOLE); await later(5600);
+  const held = await page.evaluate(() => {
+    const demo = document.querySelector(".ab-demo"), plan = demo.querySelector(".ab-plan"), going = demo.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition);
+    demo.querySelector(".ab-play").click();
+    return { going: going.length, plays: demo.getAnimations({ subtree: true }).filter((a) => a.playState !== "paused").length, plan: getComputedStyle(plan).opacity };
+  });
+  say("stopped half way through a movement, that stops too", held.going > 0 && held.plays === 0, held);
+
+  await paper("also in the middle of a movement");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const now = await is(WHOLE); say("no movement wanted, asked for while it is open: whole, with no button", now.ok && await until(() => button.isHidden()), now.got);
+  say("and all of it is where it was", await lies() === first);
+  await later(ROUND + 500); say("and stays so", (await is(WHOLE)).ok);
+});
+await part("example, a window lower than the card", { signedIn: false, viewport: { width: 390, height: 300 } }, async (b) => {
+  const { demo, is, later } = await example(b);
+  const share = await demo.evaluate((n) => { const top = n.getBoundingClientRect().top - 60; scrollBy({ top, behavior: "instant" }); return (innerHeight - 60) / n.offsetHeight; }); await told(b.page);
+  await later(400); const now = await is(EXAMPLE[1][1]);
+  check("example, a window lower than the card: it plays though the window never has four tenths of it", now.ok && share < .55, [share, now.got]);
+});
+await part("example, no movement wanted", { signedIn: false, reducedMotion: "reduce" }, async (b) => {
+  const { button, is, demo } = await example(b, { still: true }), now = await is(WHOLE);
+  check("example, no movement wanted: whole from the start, at no step, with no button", now.ok && await demo.getAttribute("data-step") === null && await button.isHidden(), now.got);
+});
+await part("example, without scripts", { signedIn: false, javaScriptEnabled: false }, async (b) => {
+  const { page, $ } = b;
+  await page.goto(`${home}about/`); await $(".ab-demo").waitFor();
+  const now = await page.evaluate(seenOf);
+  check("example, without scripts: all three messages and the plan, with no button", now === WHOLE && await $(".ab-plan").isVisible() && await $(".ab-play").isHidden(), now);
+});
+for (const lang of ["zh-Hant", "en"]) for (const width of [360, 390]) await part(`example, ${lang}, ${width} wide`, { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }), signedIn: false, viewport: { width, height: 740 } }, async (b) => {
+  const { page, $ } = b, say = (what, ok, more) => check(`example, ${lang}, ${width} wide: ${what}`, ok, more);
+  const { demo, is } = await example(b, { lang });
+  await demo.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); await told(page);
+  const at = await page.evaluate(() => {
+    const box = (s) => document.querySelector(`.ab-demo ${s}`).getBoundingClientRect(), card = document.querySelector(".ab-demo").getBoundingClientRect(), second = ".msg:nth-child(2)", first = ".msg:nth-child(1)";
+    return { page: document.documentElement.scrollWidth - innerWidth, over: [...document.querySelectorAll(".ab-demo *")].filter((n) => n.checkVisibility()).filter((n) => { const r = n.getBoundingClientRect(); return r.right > card.right + .5 || r.left < card.left - .5 || n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== "visible"; }).map((n) => n.className || n.localName),
+      left: ["ok", "seen"].map((s) => box(`${second} .${s} .icon`).left - box(`${second} .text`).left), right: ["ok", "seen"].map((s) => box(`${first} .${s} > :last-child`).right - box(`${first} .text`).right), face: box(`${second} .face`).width, handle: document.querySelector(".ab-demo .at").checkVisibility() };
+  });
+  say("nothing goes sideways, not the page and nothing in the card", at.page <= 0 && !at.over.length, at);
+  say("the line below a message is in line with it", [...at.left, ...at.right].every((x) => Math.abs(x) <= 1), at);
+  say("a small face, and no handle beside the name", at.face === 28 && !at.handle, at);
+  await $(".ab-play").click(); // in the other language as well, and stopped all the while
+  const words = lang === "en" ? ["Play", "播放"] : ["播放", "Play"];
+  say("the button is in the language", await $(".ab-play").innerText() === words[0]);
+  await $("[data-lang]").selectOption(lang === "en" ? "zh-Hant" : "en");
+  say("and in the other one, once that is picked", await until(async () => await $(".ab-play").innerText() === words[1]) && (await is("1")).ok && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
 // ---- signing in with a password: only for an address that asks for it, docs/reviewer-account.md ----
 const BY_PASSWORD = "signin=password", SECRET = "sample-pass-1", RIGHT = "demo@example.com";
 // As Auth answers: the same for a wrong password and for an address without an account.
