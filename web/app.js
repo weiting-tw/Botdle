@@ -2332,7 +2332,7 @@ async function saveBudget(ch, inp) {
 const CARDS = ["task_request", "task_result", "approval_request"];
 // The pill class of each status; the words are "task.<status>" and "approval.<status>".
 // stalled: the bot stopped answering, but the task's deadline has not passed.
-const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
+const TASK_CLASS = { result: "ok", over: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 // Nothing marks an approval expired when its time passes, so check the time too.
 const approvalStatus = (a) => a?.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a?.status;
@@ -2470,7 +2470,12 @@ const notUsedPill = () => [t("task.unused"), "bad"];
 // the delivery log. Tasks from before assignments have only the log and results.
 function taskStatus(m, agentId) {
   const a = assignment(m.id, agentId);
-  if (a?.state === "done") return taskPill("result");
+  if (a?.state === "done") {
+    // A person may end a task that the bot has not answered: then no result is in.
+    const steps = S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id === agentId);
+    const answered = steps.some((l) => l.state === "replied" && !l.detail.task_done) || S.messages.some((r) => r.reply_to_id === m.id && r.sender_agent_id === agentId && ["text", "task_result"].includes(r.type));
+    return taskPill(steps.length && !answered ? "over" : "result");
+  }
   if (a?.state === "timeout" || a?.state === "plan_paused") return taskPill(a.state);
   if (a?.state === "reassigned") {
     const to = S.assignments.find((x) => x.id === a.reassigned_to);
