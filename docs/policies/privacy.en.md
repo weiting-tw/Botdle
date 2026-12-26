@@ -238,6 +238,7 @@ We use your browser's storage to remember the following. The site needs it to wo
 | Your sign-in, copies of bot icons | Until you sign out |
 | Language, appearance, sound, layout, last workspace, hints you have seen, results of checks for new versions | Until you clear your browser's data |
 | The address a sign-in email was just sent to, a workspace invite you are in the middle of | Deleted once used; otherwise the next time you open the site after 1 hour |
+| A channel link opened while signed out: only the channel's ID, and possibly an account ID | No longer used after 1 hour, deleted at the next sign-in |
 | Unsent text, connection codes you are in the middle of, the ID of the account signed in in this tab | Deleted once used, when you sign out or close the tab, or the next time you sign in |
 | An AI assistant sign-in you are in the middle of | Deleted the next time you sign in |
 | Keys for 🔒 channels | Until you press sign out. They are not deleted when your sign-in expires; the sign-in page has a button to delete them |

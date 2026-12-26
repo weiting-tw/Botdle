@@ -124,6 +124,7 @@
 | 剛寄過登入信的 **email** | localStorage | 登入後或滿 1 小時，下次打開登入頁時刪除 | `web/app.js:5659-5669` |
 | 語言、主題、音效、清單收合、側欄、手機提示、上次的工作區、新手引導、更新檢查結果 | localStorage | 到使用者清除 | `web/i18n.js:91`；`web/theme.js:28`；`web/sound.js:74`；`web/phone.js:30`；`web/app.js:538-549`、`:5099-5103`、`:4853-4861`、`:1576`、`:5963-5965` |
 | 工作區邀請 token | localStorage | 最多 1 小時，回應後刪除 | `web/app.js:5349-5367` |
+| 還沒登入時打開的頻道連結：頻道編號、期限，可能有帳號編號 | localStorage（`botdle.link`） | 1 小時後失效，下次登入時刪除 | `web/app.js` 的 `keepLink`、`useLink` |
 | AI 助理登入的請求編號 | localStorage | 登入後讀回就刪 | `web/oauth/consent/consent.js:38`；`web/app.js:5512-5513` |
 | 還沒送出的草稿、連線碼、配對碼、使用者編號 | sessionStorage | 讀回、登出或關閉分頁時刪除 | `web/app.js:5130-5151`、`:4631-4665`、`:5456-5479`、`:5575-5597`、`:5606` |
 | bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5554` |
