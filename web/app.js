@@ -947,8 +947,46 @@ function sameRow(list, row) {
   const was = list.querySelector(`[data-id="${row.dataset.id}"]`);
   return was && unstyled(was).isEqualNode(unstyled(row)) ? was : row;
 }
+// The list shows a bot's name, which has the row to itself. Its @handle comes beside it only
+// when the name does not say which bot it is: another has the same one, or it is nothing like the handle.
+const letters = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+function needsHandle(a) {
+  const name = letters(a.display_name), handle = letters(a.handle);
+  return !name || !(name.includes(handle) || handle.includes(name)) || S.agents.some((b) => b !== a && letters(b.display_name) === name);
+}
+// A name too long for its row is cut here and not by CSS, so that the page knows what is left to see. The end is
+// cut off ("claude-comp…"), or, where another bot would then look the same, the middle ("claude-wo…taipei-01"):
+// as much of the end as tells them apart. -> what to write, and whether another can still look like it.
+const signs = globalThis.Intl?.Segmenter && new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const signsOf = (text) => signs ? [...signs.segment(text)].map((x) => x.segment) : [...text]; // an emoji of several characters is one
+let side = null; // the room for a name in the list, in pixels, and a pen with its font; null until a row is laid out
+function sideRoom() {
+  const b = $("bots").querySelector(".bot-head b"), wide = b?.closest(".bot-text").clientWidth;
+  if (!wide) return null;
+  const pen = side?.pen ?? document.createElement("canvas").getContext("2d"), font = getComputedStyle(b);
+  pen.font = `650 ${font.fontSize} ${font.fontFamily}`; // asleep it is lighter; the cut stays where it is
+  return { wide, pen };
+}
+function cutName(name, others) {
+  const text = name.normalize(), rest = others.map((x) => x.normalize());
+  const fits = (s) => side.pen.measureText(s).width <= side.wide - 1;
+  if (!side || fits(text)) return { text, alike: rest.includes(text) };
+  const all = signsOf(text), letter = (x) => /[\p{L}\p{N}]/u.test(x);
+  // As much of the start as there is room for beside this end.
+  const cut = (at) => {
+    const end = all.slice(at).join("");
+    let few = 0, many = at;
+    while (few < many) { const n = Math.ceil((few + many) / 2); if (fits(`${all.slice(0, n).join("").trimEnd()}…${end}`)) few = n; else many = n - 1; }
+    const start = all.slice(0, few).join("").trimEnd();
+    return few < 4 && end ? null : { text: `${start}…${end}`, alike: rest.some((x) => x.startsWith(start) && x.endsWith(end)) };
+  };
+  const ends = all.map((_, i) => i).reverse(), words = ends.filter((i) => i && letter(all[i]) && !letter(all[i - 1])), plain = cut(all.length);
+  if (!plain.alike) return plain;
+  for (const at of [...words, ...ends]) { const c = cut(at); if (c && !c.alike) return c; }
+  return plain;
+}
 function renderBots() {
-  const ul = $("bots"), rows = [];
+  const ul = $("bots"), rows = [], at = ul.contains(document.activeElement) && document.activeElement.closest("li").dataset.id;
   // A bot that stopped working is still noticed, also one that hasn't come by for
   // long. A revoked one was stopped on purpose.
   const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.offline || h.overdue); };
@@ -960,20 +998,24 @@ function renderBots() {
     const pending = main ? waitingFor(main) : 0;
     // A second line only when there is something to know: here and up to date needs none.
     const fine = h.cls === "ok", says = [fine ? null : h.label, pending ? t("bot.waiting", { n: pending }) : null, update ? t("bot.new") : null].filter(Boolean);
-    const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, onclick: () => openBot(a.id) },
+    const handle = `@${a.handle}`, name = cutName(a.display_name, S.agents.filter((b) => b !== a).map((b) => b.display_name));
+    // What is wrong comes first. Each piece stays whole when there is more than one line of them.
+    const pause = planPill(a), only = a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null;
+    const under = [pause, ...says.map((x, i) => el("span", {}, i < says.length - 1 ? `${x} ·` : x)), only].filter(Boolean);
+    const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, title: [`${a.display_name} ${handle}`, pause?.textContent, fine ? h.label : null, ...says, only?.textContent].filter(Boolean).join(" · "), onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
-          el("span", { class: "bot-head" }, el("b", { title: a.display_name }, a.display_name), " ",
-            el("span", { class: "bot-at" }, `@${a.handle}`), " ",
-            a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null,
-            planPill(a)),
-          fine ? el("span", { class: "sr" }, ` ${h.label} `) : null,
-          says.length ? el("span", { class: `bot-sub ${h.cls}` }, says.join(" · ")) : null)));
+          el("span", { class: "sr" }, `${a.display_name} ${handle} ${fine ? h.label : ""}`),
+          el("span", { class: "bot-head", "aria-hidden": "true" }, el("b", {}, name.text), needsHandle(a) || name.alike ? el("span", { class: "bot-at" }, handle) : null),
+          under.length ? el("span", { class: `bot-sub ${h.cls}` }, under.flatMap((x, i) => i ? [" ", x] : [x])) : null)));
     rows.push(sameRow(ul, li));
   }
   putRows(ul, rows);
+  if (at && !ul.contains(document.activeElement)) [...ul.children].find((li) => li.dataset.id === at)?.querySelector("button").focus({ preventScroll: true });
+  if (!side && (side = sideRoom())) return renderBots(); // the first rows there are: now the names can be cut
   renderBotSheet();
 }
+if (window.ResizeObserver) new ResizeObserver(() => { const now = S.session && sideRoom(); if (now && now.wide !== side?.wide) { side = now; renderBots(); } }).observe($("bots"));
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
 const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
@@ -6360,6 +6402,8 @@ for (const d of document.querySelectorAll("dialog.sheet")) {
 $("bot-sheet").addEventListener("close", () => {
   // The channel's settings may have been drawn anew under it.
   if (botFrom.settings && $("channel-sheet").open) $("channel-bots").querySelector(`[data-duty="${S.botId}"]`)?.focus();
+  // So may its row in the list, which the browser then no longer finds to go back to.
+  else if ($("bot-sheet").contains(document.activeElement)) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
   S.botId = null;
 });
 for (const x of BOT_TABS) $(`bot-tab-${x}`).addEventListener("click", () => showBotTab(x));
