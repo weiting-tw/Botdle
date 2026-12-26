@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v96/theme.js">
-<link rel="preload" as="script" href="v96/early.js">
-<link rel="modulepreload" href="v96/config.js">
-<link rel="preload" as="style" href="v96/style.css">
-<link rel="preload" as="script" href="v96/boot.js">
-<link rel="modulepreload" href="v96/i18n.js">
-<link rel="modulepreload" href="v96/locales/zh-Hant.js">
-<link rel="modulepreload" href="v96/locales/en.js">
-<link rel="modulepreload" href="v96/phone.js">
-<link rel="modulepreload" href="v96/sound.js">
-<link rel="modulepreload" href="v96/faces.js">
-<link rel="modulepreload" href="v96/supabase.js">
-<link rel="preload" as="script" href="v96/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v96/app.js?v=96">
-<script src="v96/theme.js"></script>
+<link rel="preload" as="script" href="v97/theme.js">
+<link rel="preload" as="script" href="v97/early.js">
+<link rel="modulepreload" href="v97/config.js">
+<link rel="preload" as="style" href="v97/style.css">
+<link rel="preload" as="script" href="v97/boot.js">
+<link rel="modulepreload" href="v97/i18n.js">
+<link rel="modulepreload" href="v97/locales/zh-Hant.js">
+<link rel="modulepreload" href="v97/locales/en.js">
+<link rel="modulepreload" href="v97/phone.js">
+<link rel="modulepreload" href="v97/sound.js">
+<link rel="modulepreload" href="v97/faces.js">
+<link rel="modulepreload" href="v97/supabase.js">
+<link rel="preload" as="script" href="v97/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v97/app.js?v=97">
+<script src="v97/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v96/early.js"></script>
-<link rel="stylesheet" href="v96/style.css">
-<meta name="botdle-news" content="%E7%A7%BB%E9%99%A4%E9%99%84%E4%BB%B6%E5%BE%8C%205%20%E7%A7%92%E5%85%A7%E5%8F%AF%E4%BB%A5%E5%BE%A9%E5%8E%9F%EF%BC%9B%E7%99%BB%E5%85%A5%E9%A0%81%E7%9A%84%E6%8C%89%E9%88%95%E4%B8%8D%E6%9C%83%E5%86%8D%E7%AA%81%E7%84%B6%E7%A7%BB%E4%BD%8D"></head>
+<script src="v97/early.js"></script>
+<link rel="stylesheet" href="v97/style.css">
+<meta name="botdle-news" content="%E7%B6%B2%E9%A0%81%E6%89%93%20%40%20%E4%B9%9F%E8%83%BD%E9%81%B8%E4%BA%BA%EF%BC%9B%F0%9F%91%80%20%E5%90%88%E6%88%90%E8%A8%8A%E6%81%AF%E4%B8%8B%E9%9D%A2%E7%9A%84%E4%B8%80%E9%A1%86%E8%A1%A8%E6%83%85%EF%BC%8C%E9%BB%9E%E9%96%8B%E7%9C%8B%E5%BE%97%E5%88%B0%E8%AA%B0%E7%9C%8B%E9%81%8E"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v96/boot.js"></script>
+<script src="v97/boot.js"></script>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
@@ -500,7 +500,7 @@
     <p id="delete-what" data-i18n="option.delete.what"></p>
     <p data-i18n="option.delete.more"></p>
     <p class="help" data-i18n="option.delete.audit"></p>
-    <label class="field"><span id="delete-label"></span><input id="delete-name" maxlength="81" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+    <div class="field"><label id="delete-label" for="delete-name" data-i18n="option.delete.type"></label><div id="delete-copy"><b id="delete-channel" translate="no"></b></div><input id="delete-name" aria-labelledby="delete-label delete-channel" maxlength="81" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
     <p id="delete-msg" class="error" role="alert"></p>
     <div class="row"><button id="delete-no" type="button" data-i18n="cancel"></button><button id="delete-yes" class="primary danger" disabled></button></div>
     <button id="delete-instead" type="button" class="link-btn" data-i18n="option.delete.instead"></button>
@@ -543,11 +543,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v96/i18n.js"></script>
-<script type="module" src="v96/phone.js"></script>
-<script type="module" src="v96/sound.js"></script>
+<script type="module" src="v97/i18n.js"></script>
+<script type="module" src="v97/phone.js"></script>
+<script type="module" src="v97/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v96/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v96/app.js?v=96"></script>
+<script defer src="v97/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v97/app.js?v=97"></script>
 </body>
 </html>
