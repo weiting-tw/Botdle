@@ -2157,8 +2157,9 @@ begin
      union all
      select t.title_by_user_id where t.title_edited
      union all
-     -- With hub_reassign_task the message stays: then who did that. Else whose message it is.
-     select case when w.id is null then private.started_by(x.message_id) else w.reassigned_by end
+     -- Whose message it is. With hub_reassign_task the message stays: then who did that as well.
+     -- Nobody did when a bot claims what another one had from the same message.
+     select unnest(array_remove(array[w.reassigned_by], null) || private.started_by(x.message_id))
        from public.task_assignments x left join public.task_assignments w on w.reassigned_to = x.id and w.message_id = x.message_id
       where x.task_id = t.id and x.agent_id = p_agent_id) p;
 end;

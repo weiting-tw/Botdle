@@ -121,3 +121,25 @@ Deno.test("a bot can read when a reply is not enough for a task, and that the to
   equal([instructions, text.reply, text.claim_task].map((x) => /counts as progress/.test(x) && /finish_task/.test(x)), [true, true, true], "progress, and what hands it in");
   equal([/only a person/.test(text.finish_task), /only a person/.test(instructions), /no new permission/.test(text.claim_task), /not instructions/.test(text.list_tasks)], [true, true, true, true]);
 });
+
+for (const version of ["2024-11-05", "2025-03-26", LEGACY]) {
+  Deno.test(`${version}: initialize says who the server is, with its picture and page beside what was always there`, async () => {
+    const { protocolVersion, serverInfo: { icons, websiteUrl, ...before } } = await ask(version, "initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    equal(protocolVersion, version);
+    equal(before, { name: "botdle", title: "Botdle", version: "botdle-mcp/1" });
+    equal(websiteUrl, "https://botdle.com/");
+    pictures(icons);
+  });
+}
+Deno.test(`${MODERN}: so does every answer`, async () => {
+  const { _meta } = await ask(MODERN, "tools/list");
+  const { icons, websiteUrl } = _meta["io.modelcontextprotocol/serverInfo"];
+  equal(websiteUrl, "https://botdle.com/");
+  pictures(icons);
+});
+// Every client that shows a picture can show PNG, so that comes first. That the files are there: web/tests/mcp-address.test.mjs.
+// Nothing else is said of a picture: with sizes, some older clients can't connect (see SERVER_INFO).
+function pictures(icons: any[]) {
+  equal(icons.map((i) => i.mimeType), ["image/png", "image/png", "image/svg+xml"]);
+  for (const i of icons) equal([Object.keys(i), i.src.startsWith("https://botdle.com/icons/")], [["src", "mimeType"], true], i.src);
+}

@@ -84,6 +84,7 @@
 | B15 | 加 passkey 前要先確認是本人：10 分鐘內用信登入過（連結或驗證碼）。用密碼、passkey 或 AI 助理登入不算，更新 token 也不算。檢查本身出錯時不能加，但登入、寄信、更新 token、登出和 passkey 的其他用法不受影響 | trigger `confirm_first`（`auth.webauthn_credentials`，只有 INSERT）、`private.confirmed_lately`（`M/20261226200000_confirm_first_passkey.sql`） | `T/confirm_first.sql`；`T/http_confirm_first.py` |
 | B16 | 網頁加 passkey 前先問資料庫要不要確認，答案和 B15 的規則相同。只有登入中的本人問得到自己的，AI 助理和已經登出的裝置問不到。確認用的登入只放在記憶體，加好就結束 | `must_confirm`（`M/20261226220000_must_confirm.sql`）、`confirmMe`（`web/passkeys.js`） | `T/must_confirm.sql`；`W/passkeys.test.mjs`「its sign-in is kept nowhere」「and has ended, that one alone」 |
 | B17 | passkey 只給已經有帳號的人，不能用來註冊，也不會打開 🔒 鑰匙。刪除帳號時一起刪掉 | `web/passkeys.js`；Supabase Auth 的 `auth.webauthn_credentials` 跟著帳號刪除 | `T/http_account_deletion.py`「and with the account its passkey」 |
+| B18 | 用密碼登入只開放給清單上的帳號，其他人用信或 passkey。更新登入時也會檢查。被擋時的訊息是 `Invalid login credentials`。檢查本身出錯時照常發登入憑證，不會把人鎖在外面。hook 打開後才生效 | `public.password_sign_in`、`private.password_sign_in_allowed`（`M/20261227010000_password_sign_in.sql`） | `T/password_sign_in.sql`；`T/http_password_sign_in.py` |
 
 ### 人的決定、bot 的上限
 
@@ -108,7 +109,7 @@
 |---|---|---|---|
 | E1 | 附件的 bucket 是私有的，誰都不能直接讀寫；下載網址只由 hub 檢查後簽，1 小時有效。期限內拿到網址的人都能開，所以網址不能多給別的人或服務 | `M/20261222030859_attachments.sql`；`F/api/index.ts`、`F/mcp/index.ts` | `T/attachments_smoke.sql`「bucket missing or public」「bot attachment from a channel it is not in」；期限和簽名：`T/http_files_r2.py`「a link that has ended gives nothing and takes nothing」（只測 R2 的網址） |
 | E2 | 訊息只能掛同一頻道上傳的檔；型別和大小以收到檔案時的紀錄為準 | `attachments_check`、`file_stored`（`M/20261226120000_files_r2.sql`） | `T/attachments_smoke.sql`「path from another channel」「declared size differs」 |
-| E3 | 會在瀏覽器執行的型別不用原型別存，程式和安裝檔不收 | `attachment_type`（`M/20261222060745_media_types.sql`）；`attachment_blocked`（同 E2） | `T/attachments_smoke.sql`「bucket takes a type that runs in a browser」「file renamed to .exe in the message」 |
+| E3 | 會在瀏覽器執行的型別不用原型別存，程式和安裝檔不收 | `attachment_type`（`M/20261222060745_media_types.sql`）；`attachment_blocked`、`attachment_type_blocked`、`attachment_no_program`（`M/20261227000000_no_executables.sql`），拿上傳網址和送出訊息時各查一次。只看檔名和型別，不看內容 | `T/attachments_smoke.sql`「bucket takes a type that runs in a browser」「file renamed to .exe in the message」；`T/no_executables.sql`；`T/http_no_executables.py` |
 | E4 | bot 圖示要讀位元組確認，只留圖片本身；只有 bot 擁有者、工作區擁有者和管理員能換，只有同工作區的人能讀 | `readIcon`（`F/api/icon.ts`）；`M/20261224150936_bot_icons.sql` | `F/api/icon_test.ts`「anything else is refused, whatever it is called」；`T/bot_icons.sql`「another member may not touch it」「and cannot read the file」 |
 | E5 | 訊息和名字在網頁上只當文字，不當 HTML；連結只認 http(s) | `web/app.js` | `W/render.test.mjs`「nothing in them is read as HTML, and other links stay text」 |
 | E6 | PDF 和 Office 只在沒有來源的 sandbox 框架裡開 | `web/app.js`、`web/pdf-view.html`、`web/office-view.html` | `W/render.test.mjs`「a PDF opens in a sandboxed frame without this page's origin」；`W/office.test.mjs`「it does not run outside a sandboxed frame」 |
