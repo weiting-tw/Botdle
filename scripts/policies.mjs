@@ -44,7 +44,7 @@ export function pending(text) {
 // The same with something made up for all that is missing, for the tests and for a look at the pages.
 export function sample(text) {
   const all = parse(text);
-  const made = { operatorName: { "zh-Hant": "範例工作室", en: "Example Studio" }, operatorAddress: { "zh-Hant": "範例市範例路 1 號", en: "1 Example Road, Example City" }, contactEmail: "support@example.com", effectiveDate: "2027-01-31" };
+  const made = { operatorName: { "zh-Hant": "範例工作室", en: "Example Studio" }, contactEmail: "support@example.com", effectiveDate: "2027-01-31" };
   for (const [k, v] of Object.entries(all.values)) {
     delete v.pending;
     if (!isFilled(v.value)) v.value = made[k] ?? (/Days$|Age$/.test(k) ? 7 : { "zh-Hant": `範例 ${k}`, en: `sample ${k}` });

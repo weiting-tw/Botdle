@@ -1,5 +1,5 @@
 // How the page looks: light or dark, as the device has it or as picked, and one of a few sets of
-// colours. Both are picked under More, Appearance, and kept on this device.
+// colours. Both are picked in the settings and kept on this device.
 // style.css goes by <html data-mode data-theme>. This is no module and stands before style.css in
 // every page, so that both are set before anything is drawn: the page never flashes in another look.
 (() => {

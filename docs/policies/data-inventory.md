@@ -1,6 +1,6 @@
 # 資料清單
 
-依據 2026-12-26 的 `main`（`40b50c1`）。行號以那個版本為準。這份只記程式現在怎麼做，是[隱私權政策草稿](privacy.zh-Hant.md)的依據。
+依據 2026-12-26 的 `main`（`38eb3ad`）。行號以那個版本為準。這份只記程式現在怎麼做，是[隱私權政策草稿](privacy.zh-Hant.md)的依據。
 
 - `M/` 是 `supabase/migrations/`，`D/` 是 `supabase/db-functions/`，`F/` 是 `supabase/functions/`。
 - **未確認**：repo 裡看不出來，要到 Supabase、Cloudflare 等後台查，或由擁有者回答。
@@ -24,9 +24,9 @@
 
 | 資料 | 為什麼需要 | 存在哪裡 | 誰看得到 | 留多久、怎麼刪 | 程式位置 |
 |---|---|---|---|---|---|
-| Email | 寄登入信、辨認帳號 | Supabase Auth（`auth.users`） | 本人。沒設名字時，@ 前面那段會給：拿到他邀請連結的人；工作區擁有者和管理員（在稽核紀錄，限他在那裡發過言或做過事） | 沒有期限，刪除帳號時刪掉 | `web/app.js:5598`；`M/20261225010100_workspace_invites.sql:253`；`M/20261224091657_audit_people.sql:46-50` |
+| Email | 寄登入信、辨認帳號 | Supabase Auth（`auth.users`） | 本人。沒設名字時，@ 前面那段會給：拿到他邀請連結的人；工作區擁有者和管理員（在稽核紀錄，限他在那裡發過言或做過事） | 沒有期限，刪除帳號時刪掉 | `web/app.js:5688`；`M/20261225010100_workspace_invites.sql:253`；`M/20261224091657_audit_people.sql:46-50` |
 | 登入時間、登入階段、IP、瀏覽器資訊 | 登入和安全 | Supabase Auth（`auth.sessions` 和 Auth 紀錄） | 沒有其他人 | 平常留多久：**未確認**（看 Supabase 的設定和方案）。刪除帳號時，資料庫裡的 Auth 紀錄一起清，見第 6 節 | 依 [Supabase 文件](https://supabase.com/docs/guides/auth/audit-logs)；清除 `M/20261226120000_files_r2.sql:876-887` |
-| 新手引導是否略過 | 不重複顯示 | Supabase Auth 的使用者資料（`guide`、`guide_member`） | 本人 | 跟著帳號 | `web/app.js:4768-4774` |
+| 新手引導是否略過 | 不重複顯示 | Supabase Auth 的使用者資料（`guide`、`guide_member`） | 本人 | 跟著帳號 | `web/app.js:4854-4860` |
 | 在工作區的名字 | 讓別人知道是誰 | `workspace_members.display_name` | 同工作區的人；同頻道的 bot（連同角色） | 離開工作區時刪除；改名前後的名字留在稽核紀錄，刪除帳號時清掉 | `M/20261224051900_names.sql:77-78`、`:105-108`、`:157-180`；`M/20261226115000_account_deletion.sql:351-353` |
 | 工作區角色、加入時間 | 權限 | `workspace_members` | 同工作區的人 | 離開時刪除 | `M/20261220165629_p0_schema.sql:77-83` |
 | 工作區名稱 | 顯示 | `workspaces.name`。新工作區預設用建立者在別的工作區取的名字，沒有就叫「我的工作區」，不會用 email | 同工作區的人；拿到邀請連結的人 | 跟著工作區；改名前後的名稱留在稽核紀錄 | `M/20261225210000_workspace_default_name.sql:31-36`；`M/20261225205000_workspace_rename.sql:25-28` |
@@ -84,7 +84,7 @@
 - 本機連線程式還沒有接上 🔒 頻道，`F/api/index.ts` 也沒有登記 bot 鑰匙的路徑，所以現在的頻道裡只有人。
 - 搜尋：🔒 訊息在自己的裝置上找。但搜尋全部頻道時，打的字會送到伺服器（`docs/e2e-encryption.md:275`）。
 - 擋不住：能換掉網頁程式的人，和頻道成員自己把內容轉出去（`docs/e2e-encryption.md:328-348`）。
-- 畫面上寫明是試用、加密方式還沒請外部專家審查、請只放測試內容（`web/locales/zh-Hant.js:1361`）。
+- 畫面上寫明是試用、加密方式還沒請外部專家審查、請只放測試內容（`web/locales/zh-Hant.js:1367`）。
 
 ### bot 和連線
 
@@ -119,21 +119,21 @@
 
 | 資料 | 位置 | 留多久 | 程式位置 |
 |---|---|---|---|
-| 登入憑證 | localStorage（supabase-js 預設） | 到登出 | `web/app.js:18`、`:5688`；`web/boot.js:12` |
-| 剛寄過登入信的 **email** | localStorage | 登入後或滿 1 小時，下次打開登入頁時刪除 | `web/app.js:5569-5579` |
-| 語言、主題、音效、清單收合、側欄、手機提示、上次的工作區、新手引導、更新檢查結果 | localStorage | 到使用者清除 | `web/i18n.js:91`；`web/theme.js:28`；`web/sound.js:80`；`web/phone.js:30`；`web/app.js:538-549`、`:566-575`、`:5013-5017`、`:4767-4775`、`:1554`、`:5866-5868` |
-| 工作區邀請 token | localStorage | 最多 1 小時，回應後刪除 | `web/app.js:5259-5277` |
-| AI 助理登入的請求編號 | localStorage | 登入後讀回就刪 | `web/oauth/consent/consent.js:38`；`web/app.js:5422-5423` |
-| 還沒送出的草稿、連線碼、配對碼、使用者編號 | sessionStorage | 讀回、登出或關閉分頁時刪除 | `web/app.js:5044-5065`、`:4545-4579`、`:5366-5389`、`:5485-5507`、`:5516` |
-| bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5464` |
-| 🔒 個人私鑰、頻道鑰匙 | IndexedDB（`botdle-e2e`）。私鑰設成不能匯出 | 到使用者按登出。**登入過期時不會自動刪**，登入頁有刪除按鈕 | `web/e2e/store.js:1-9`、`:105-131`；`web/secret.js:144-151`、`:13-24`；`web/app.js:5447-5457` |
+| 登入憑證 | localStorage（supabase-js 預設） | 到登出 | `web/app.js:18`、`:5778`；`web/boot.js:12` |
+| 剛寄過登入信的 **email** | localStorage | 登入後或滿 1 小時，下次打開登入頁時刪除 | `web/app.js:5659-5669` |
+| 語言、主題、音效、清單收合、側欄、手機提示、上次的工作區、新手引導、更新檢查結果 | localStorage | 到使用者清除 | `web/i18n.js:91`；`web/theme.js:28`；`web/sound.js:74`；`web/phone.js:30`；`web/app.js:538-549`、`:5099-5103`、`:4853-4861`、`:1576`、`:5963-5965` |
+| 工作區邀請 token | localStorage | 最多 1 小時，回應後刪除 | `web/app.js:5349-5367` |
+| AI 助理登入的請求編號 | localStorage | 登入後讀回就刪 | `web/oauth/consent/consent.js:38`；`web/app.js:5512-5513` |
+| 還沒送出的草稿、連線碼、配對碼、使用者編號 | sessionStorage | 讀回、登出或關閉分頁時刪除 | `web/app.js:5130-5151`、`:4631-4665`、`:5456-5479`、`:5575-5597`、`:5606` |
+| bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5554` |
+| 🔒 個人私鑰、頻道鑰匙 | IndexedDB（`botdle-e2e`）。私鑰設成不能匯出 | 到使用者按登出。**登入過期時不會自動刪**，登入頁有刪除按鈕 | `web/e2e/store.js:1-9`、`:105-131`；`web/secret.js:144-151`、`:13-24`；`web/app.js:5537-5547` |
 | 🔒 哪些頻道是端對端、是否停用 | localStorage 和 IndexedDB。只有編號和狀態，沒有名稱、鑰匙或訊息 | **登出後仍留著**，避免下次被騙送出明文；到使用者清除瀏覽器資料 | `web/e2e/rooms.js:18-29`、`:47`；`docs/e2e-encryption.md:183-191` |
 
 ## 3. 稽核紀錄記什麼
 
 工作區建立、改名；成員加入、離開或被移除、改名、改角色、改看得到的頻道；邀請連結建立和收回；註冊邀請碼建立和收回；bot 的配對、連線、斷線、撤銷、刪除、改名、外觀、職務、權限、聽誰的；頻道說明、暫停、每日上限、封存、還原、刪除；任務改派；核准請求和決定；方案造成的 bot 暫停和恢復；🔒 頻道建立、成員變動、個人和 bot 換鑰匙。
 
-不記訊息內容，也不記誰看了什麼，也不記誰按了「看重點」。**但會記改名前後的名字，和頻道說明每一版的全文。** 經營者直接查資料庫時，稽核紀錄不會留下紀錄。清單來源：各 migration 的 `private.hub_audit(...)`；畫面文字在 `web/locales/zh-Hant.js:200-237`、`:1522-1525`。
+不記訊息內容，也不記誰看了什麼，也不記誰按了「看重點」。**但會記改名前後的名字，和頻道說明每一版的全文。** 經營者直接查資料庫時，稽核紀錄不會留下紀錄。清單來源：各 migration 的 `private.hub_audit(...)`；畫面文字在 `web/locales/zh-Hant.js:191-228`、`:1528-1531`。
 
 ## 4. 會經手資料的外部服務
 
@@ -141,9 +141,9 @@
 |---|---|---|---|---|
 | Supabase | 上面所有伺服器資料，包括資料庫、檔案、登入、即時更新和後端程式 | 經營者 | 專案在 `ap-northeast-1`（東京）。後端程式、紀錄和備份在哪裡處理：**未確認** | `README.md:6`；`supabase/README.md:3-5` |
 | GitHub Pages | 提供網頁和安裝程式；GitHub 會收到訪客的 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | `README.md:613-619` |
-| GitHub（`raw.githubusercontent.com`） | 網頁和連線程式檢查新版時，收到 IP；連線程式還會帶版本。不含訊息 | 經營者 | **未確認** | `web/app.js:1426-1431`；`connector/botdle.py:1856`、`:1978` |
-| Cloudflare Workers（網站） | 新網址 `app.botdle.com`、`botdle.com` 的訪客 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | 兩個站已經放上去，**但還沒切換**，正式網站仍在 GitHub Pages：`scripts/sites.json:2-5`；`docs/domain-move.md:3`、`:121-123` |
-| Cloudflare Worker（MCP 的新網址） | 走 `mcp.botdle.com` 的 MCP 請求和回應全部經過，包括登入憑證和訊息。程式原樣轉送，不讀內容，也不把來源 IP 往後傳 | 經營者 | 有沒有部署：**未確認**。網頁還沒有顯示這個網址 | `proxy/mcp-worker.js:61-73`；`scripts/sites.json:6`；`docs/domain-move.md:239-243` |
+| GitHub（`raw.githubusercontent.com`） | 網頁和連線程式檢查新版時，收到 IP；連線程式還會帶版本。不含訊息 | 經營者 | **未確認** | `web/app.js:1448-1453`；`connector/botdle.py:1856`、`:1978` |
+| Cloudflare Workers（網站） | 新網址 `app.botdle.com`、`botdle.com` 的訪客 IP 和瀏覽器資訊。訊息不經過這裡 | 經營者 | **未確認** | 兩個站已經放上去，**但還沒切換**，正式網站仍在 GitHub Pages：`scripts/sites.json:2-5`；`docs/domain-move.md:3`、`:122-124` |
+| Cloudflare Worker（MCP 的新網址） | 走 `mcp.botdle.com` 的 MCP 請求和回應全部經過，包括登入憑證和訊息。程式原樣轉送，不讀內容，也不把來源 IP 往後傳 | 經營者 | 有沒有部署：**未確認**。網頁還沒有顯示這個網址 | `proxy/mcp-worker.js:61-73`；`scripts/sites.json:6`；`docs/domain-move.md:240-244` |
 | Cloudflare Workers AI（看重點） | 有人按「看重點」時，那則訊息的全文和要用的語言。**不含**誰按的、哪個頻道、哪個工作區。結果會存起來，同一則同一語言不再送 | 經營者 | 有沒有啟用、在哪裡處理：**未確認**。沒設金鑰時按鈕不出現 | `F/api/summary.ts:18-41`、`:59-85`、`:114-123`；`F/api/index.ts:273-290`、`:888` |
 | Cloudflare R2（檔案） | 加密後的檔案，見第 2 節 | 經營者 | 有沒有啟用、放在哪裡：**未確認** | `M/20261226120000_files_r2.sql:3-15`；`docs/files-r2.md` |
 | SMTP2GO（公司在紐西蘭） | 代寄登入信和支援回信：收件人 email、主旨、內容，包括登入連結和驗證碼 | 經營者 | 資料中心在美國、荷蘭或澳洲，由帳號註冊地決定；我們的帳號在哪一個：**未確認**。[來源](https://www.smtp2go.com/blog/smtp2go-questions-answered/) | 不在 repo，經營者決定（2026-12-26），上線前要核對。保存期限見表下 |

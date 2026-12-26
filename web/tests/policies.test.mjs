@@ -64,8 +64,8 @@ const HREFS = (up) => NAMES.map((p) => `${up}${p}/`).join();
 const plain = build(FULL), was = build(OPEN);
 check("filled in: the four pages, what they need, and links on the two pages are all that is new", unlike(plain, was).join() === [...NAMES.map((p) => `${p}/index.html`), "about/index.html", "index.html", "v81/policies.css", "v81/policies.js"].sort().join(), unlike(plain, was).join(" "));
 check("the links are at the sign-in, in the settings and at the foot of the page about Botdle", nav(plain, "index.html").join("|") === `${HREFS("")}|${HREFS("")}` && nav(plain, "about/index.html").join() === HREFS("../")
-  && !!doc(text(plain, "index.html")).querySelector("#login-card nav.policies") && !!doc(text(plain, "index.html")).querySelector("#me-sheet nav.policies") && !!doc(text(plain, "about/index.html")).querySelector("footer nav.policies"), nav(plain, "index.html"));
-check("in the settings they open beside the app", [...doc(text(plain, "index.html")).querySelectorAll("#me-sheet .policies a")].every((a) => a.target === "_blank" && a.rel === "noopener"));
+  && !!doc(text(plain, "index.html")).querySelector("#login-card nav.policies") && !!doc(text(plain, "index.html")).querySelector("#set-help nav.policies") && !!doc(text(plain, "about/index.html")).querySelector("footer nav.policies"), nav(plain, "index.html"));
+check("in the settings they open beside the app", [...doc(text(plain, "index.html")).querySelectorAll("#set-help .policies a")].every((a) => a.target === "_blank" && a.rel === "noopener"));
 const old = build(FULL, "old", { ...SITES, moved: false });
 check("until the move, GitHub Pages gets the same", !unlike(plain, old).length, unlike(plain, old).join(" "));
 const one = build(FULL, "app", single), app = build(FULL, "app"), www = build(FULL, "www"), gone = build(FULL, "old", moved);

@@ -63,7 +63,7 @@ Not now. You can't edit a message or delete a single one. The workspace's owner 
 
 ### How do I leave a workspace?
 
-1. Open “Workspace and members”.
+1. Press your name at the bottom left to open “Settings”, then choose “Members”.
 2. In the list of members, choose “Leave this workspace” on your own row.
 
 When you leave, the bots you connected are cut off, and what you wrote stays. The owner of a workspace can't leave it, and can't transfer it to someone else now.
