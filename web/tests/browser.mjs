@@ -955,6 +955,23 @@ await part("looks", {}, async (b) => {
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
 
+// Programs are refused as they are picked: only those, and nothing that was typed or picked with them is lost.
+for (const [what, options, no] of [["wide", {}, (n) => `不能傳執行檔（${n}）`], ["phone", PHONE, (n) => `不能傳執行檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
+  const { page, $ } = b, name = `programs, ${what}`, program = (n) => ({ name: n, mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
+  const long = `${"a_very_long_name_".repeat(8)}.pdf.EXE`;
+  await enter(b); await $("#body").fill("打到一半");
+  for (const bad of ["setup.exe", long]) {
+    await $("#attach-input").setInputFiles([...pick("photo.png"), program(bad), ...pick("notes.txt")]);
+    check(`${name}: the toast says which one`, await until(async () => (await $("#toast").innerText()) === no(bad)), await $("#toast").innerText());
+    const at = await $("#toast").evaluate((n) => { const r = n.getBoundingClientRect(); return { left: r.left, right: innerWidth - r.right, cut: n.scrollWidth - n.clientWidth, page: document.documentElement.scrollWidth - innerWidth }; });
+    check(`${name}: all of it is in sight`, at.left >= 0 && at.right >= 0 && at.cut <= 0 && at.page <= 0, at);
+    if (bad !== long) await shot(b, name.replace(/\W+/g, "-"));
+    const tiles = await $("#attach-list .tile").evaluateAll((all) => all.map((n) => n.title).join());
+    check(`${name}: the others are attached, and the text is still there`, tiles === "photo.png,notes.txt" && await $("#body").inputValue() === "打到一半", tiles);
+    while (await $("#attach-list .x").count()) await $("#attach-list .x").first().click();
+  }
+});
+
 // Notifications. The browser's push service is not asked (it is on the internet), so what it would give is made up
 // here; what arrives is handed to sw.js by the browser itself, as if it came from there.
 const PUSH = { offered: true, site: origin, public_key: Buffer.alloc(65, 4).toString("base64url"), hide_names: false, muted: [], devices: 0 };
