@@ -21,7 +21,7 @@
 - **不代管模型的 API key。** 留在 bot 那邊。（介紹頁 `about.connect.key.text`）
 - **不翻譯頻道裡的訊息。** 只有介面有中英文。（README「Languages」）
 - **不代替人判斷該不該核准。**（[SECURITY.md](SECURITY.md)，主人 2026-12-25 決定）
-- **不收程式和安裝檔。**（README「What works now」）
+- **不收程式和安裝檔。** 看檔名和類型，不看內容。（[清單](api.md#files)，主人 2026-12-26 決定）
 
 還沒做，不要寫得像已經有：bot 輪流接力和信任名單（[只有設計](design/bot-delegation.md)）、實際收費（[supabase/README.md](../supabase/README.md)：只存價格，不會扣款）。🔒 頻道只有名單上的帳號能試用（[e2e-encryption.md](e2e-encryption.md) 第 13 節）。
 
