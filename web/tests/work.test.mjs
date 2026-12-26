@@ -47,8 +47,9 @@ const asked = { task_list: [], waiting_on_me: [], task_history: [] }, hub = [];
 let hubSays = () => ({});
 const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function from(t) {
-  const test = [], keys = []; let most = Infinity;
+  const test = [], keys = []; let most = Infinity, one = false;
   const q = { then: async (ok, no) => {
+    if (t === "messages" && one) await slow;
     const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r)));
     rows.sort((a, b) => keys.reduce((so, [k, way]) => so || way * less(a[k], b[k]), 0));
     return Promise.resolve({ data: rows.slice(0, most), error: null }).then(ok, no);
@@ -56,10 +57,11 @@ function from(t) {
   q.select = () => q; q.limit = (n) => { most = n; return q; };
   for (const [m, ok] of [["gte", (x) => x >= 0], ["gt", (x) => x > 0], ["lte", (x) => x <= 0]]) q[m] = (k, v) => { test.push((r) => !(k in r) || ok(less(r[k], v))); return q; };
   q.order = (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; };
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
+  q.eq = (k, v) => { one ||= k === "id"; test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => v.includes(r[k])); return q; };
   return q;
 }
+let slow = null; // while it is there, one message that is asked for by its id waits for it
 let authCb; const subs = [], gone = [], timers = [];
 globalThis.__mock = { every: (f, ms) => timers.push(ms), createClient: () => ({
   from, rpc: async (fn, args) => { if (!says[fn]) return { data: [], error: null }; asked[fn].push(args); return says[fn](); }, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
@@ -97,7 +99,8 @@ const listed = () => $("work") && !$("work").hidden;
 const click = (name) => [...w.document.querySelectorAll("#channels li > :first-child")].find((b) => b.textContent.includes(name)).click();
 const live = () => subs.findLast((c) => c.heard.tasks), main = () => subs.findLast((c) => c.heard.messages);
 const heard = () => live().heard.tasks({ eventType: "UPDATE", new: {}, old: {}, errors: null });
-const show = async (tasks, waits = []) => { TASKS = tasks; WAITS = waits; const was = asked.task_list.length; heard(); await until(() => asked.task_list.length > was); await wait(40); };
+const again = () => { if (listed()) heard(); else { S.refreshedAt = 0; tick(); } }; // closed, a sign alone may take ten seconds
+const show = async (tasks, waits = []) => { TASKS = tasks; WAITS = waits; const was = asked.task_list.length; again(); await until(() => asked.task_list.length > was); await wait(40); };
 const quietly = async (f) => { const { warn, error } = console; console.warn = console.error = () => {}; try { await f(); } finally { Object.assign(console, { warn, error }); } };
 const toastSays = () => tidy(w.document.querySelector("#toast"));
 const count = () => $("work-count")?.hidden ? "" : $("work-count")?.querySelector("[aria-hidden]")?.textContent;
@@ -217,6 +220,46 @@ $("work-open").click(); press("t-gone", "go"); await wait(60);
 check("a message that is gone: said, and the list stays", listed() && toastSays().length > 3, toastSays());
 click("general"); await until(() => $("messages").querySelector('[data-id="plain"]'));
 
+// The message is still being looked up when the person goes somewhere else: they are not taken away from there.
+await show([task("t-slow", "doing", { channel_id: "ch2", source_message_id: "old1" }), task("t-gone", "doing", { source_message_id: "nowhere" })]);
+const meanwhile = async (id, what, away) => {
+  let on; if (!listed()) $("work-open").click();
+  slow = new Promise((ok) => { on = ok; }); $("toast").textContent = "";
+  press(id, what); await wait(30); if (what === "more") { $("task-now").querySelector('[data-do="go"]').click(); await wait(30); }
+  await away(); on(); slow = null; await wait(150);
+};
+$("work-open").click();
+await meanwhile("t-slow", "go", () => click("general"));
+check("pressed, and then a channel: the late answer does not lead away from it", S.channelId === "ch1" && !S.found && !listed(), S.channelId);
+await meanwhile("t-slow", "go", async () => { click("general"); await wait(30); $("work-open").click(); });
+check("left and opened again: it stays open", listed() && S.channelId === "ch1", S.channelId);
+await meanwhile("t-gone", "go", () => click("general"));
+check("nor is there a word of a message that is gone", !toastSays(), toastSays());
+await meanwhile("t-slow", "more", () => $("task-sheet").close());
+check("asked for in the task's window, which was closed: the list stays", listed() && S.channelId === "ch1", S.channelId);
+await meanwhile("t-slow", "go", () => {});
+check("nobody went anywhere: it leads there", !listed() && S.channelId === "ch2" && S.found === "old1", S.channelId);
+click("general"); await until(() => $("messages").querySelector('[data-id="plain"]'));
+
+// --- a change while the list is being read: what was read before it does not undo it
+const during = async (tasks, f) => { // f makes the change while a read that began before is on its way; then that one answers
+  if (!listed()) $("work-open").click();
+  await show(tasks);
+  let on; const old = structuredClone(tasks); says.task_list = () => new Promise((ok) => { on = () => ok({ data: old, error: null }); });
+  const was = asked.task_list.length; heard(); await until(() => asked.task_list.length > was);
+  says.task_list = real; await f(); on(); await wait(60);
+  return asked.task_list.length - was;
+};
+const answers = (now, x = {}) => { hubSays = () => { TASKS = [now]; return { ...now, ...x }; }; };
+answers(task("race", "done")); let reread = await during([task("race", "review")], async () => { press("race", "done"); await wait(60); });
+check("done: it does not come back, nor the number, and the list is read again at once", count() === "" && doneIds(0) === "race" && acts("race") === "" && reread === 2, { n: count(), reread });
+answers(task("race", "doing", { agent_id: "a2", agent_handle: "muse" })); reread = await during([task("race", "doing", { reason_code: "processing_timeout", also: [{ agent_id: "a2", agent_handle: "muse", state: "done", replied: true }] })], async () => { press("race", "give"); await wait(60); });
+check("given to another: it stays with that one", reads("race").includes("@muse") && count() === "" && reread === 2, { reads: reads("race"), reread });
+answers(task("race", "open", { source_message_id: "plain" }), { duplicate: false }); reread = await during([], async () => { click("general"); menuOf("plain").click(); item().click(); submit("task-add-form"); await until(() => !sheet("task-add-sheet")); });
+menuOf("plain").click();
+check("added: its message still has it", tidy(item()) === "打開任務" && reread === 2, { menu: tidy(item()), reread });
+key(item(), "Escape");
+
 // --- making a message a task
 TASKS = []; await show([]);
 check("every message has the menu, named after who wrote it", $("messages").querySelectorAll(".more-btn").length === $("messages").querySelectorAll(".msg:not(.system)").length && /你|小安/.test(menuOf("plain").getAttribute("aria-label")) && menuOf("plain").getAttribute("aria-haspopup") === "menu", menuOf("plain")?.outerHTML);
@@ -294,6 +337,36 @@ check("not mine: no buttons but why, and the title can only be read", $("task-ac
 says.task_history = () => ({ data: null, error: { message: "task not found" } }); await quietly(async () => { heard(); await until(() => !sheet("task-sheet")); });
 check("it can't be seen any more: the window closes and says so", !sheet("task-sheet") && toastSays() === "這個任務看不到了", toastSays());
 
+await show([task("asksme", "blocked", { reason: "缺帳號", waiting_user_id: U, confirm_user_id: "u2", added_by_user_id: "u2" })]);
+check("it waits for me, but I can't send it back: the row says where to answer, and pressing it leads there", count() === "1" && acts("asksme") === "" && reads("asksme").includes("請到原訊息回覆"), reads("asksme"));
+says.task_history = () => ({ data: [], error: null }); press("asksme", "more"); await wait(60);
+check("so does its window, and who can do the rest", /^請到原訊息回覆.*只有加入任務的人/.test(tidy($("task-only"))) && $("task-note-row").hidden, tidy($("task-only"))); $("task-sheet").close();
+await show([task("stuck", "blocked", { reason: "缺帳號", waiting_user_id: U })]);
+check("who can answer it here is not sent there", acts("stuck") === "回答" && !reads("stuck").includes("請到原訊息"), reads("stuck"));
+
+// --- how often it is read: open as things happen, else only for the number
+await (async () => {
+  await wait(1300); // what was asked for before is read
+  const set = globalThis.setTimeout, clear = globalThis.clearTimeout, now = Date.now, clocks = new Map(); let n = 0;
+  const soon = () => [...clocks.values()].map(([, ms]) => ms), run = async () => { const all = [...clocks.values()]; clocks.clear(); for (const [f] of all) f(); await wait(60); };
+  // Only the clocks of the list: those of the time limits are longer, all others shorter.
+  globalThis.setTimeout = (f, ms, ...rest) => { if (!(ms >= 900 && ms <= 10000)) return set(f, ms, ...rest); clocks.set(`c${++n}`, [f, ms]); return `c${n}`; };
+  globalThis.clearTimeout = (id) => clocks.delete(id) || clear(id);
+  try {
+    heard(); check("open: within a second", soon().join() === "1000", soon()); await run();
+    click("general"); clocks.clear(); const was = asked.task_list.length;
+    for (let i = 0; i < 20; i++) heard();
+    check("closed and just read: one read, up to ten seconds after the last", soon().length === 1 && soon()[0] > 9000 && soon()[0] <= 10000 && asked.task_list.length === was, soon());
+    TASKS = [task("new", "review")]; $("work-open").click(); await wait(60);
+    check("opened meanwhile: read at once, not when that time is over", asked.task_list.length === was + 1 && !soon().length && !!li("new"), { more: asked.task_list.length - was, soon: soon() });
+    click("general"); heard();
+    check("closed again: the long one", soon().length === 1 && soon()[0] > 9000, soon());
+    const later = now() + 60000; clocks.clear(); $("work-open").click(); await wait(60); click("general"); Date.now = () => later; heard();
+    check("closed, and long not read: the number does not wait", soon().join() === "1000", soon());
+    $("work-open").click(); await wait(60); // reads what is still waiting
+  } finally { Date.now = now; globalThis.setTimeout = set; globalThis.clearTimeout = clear; }
+})();
+
 // --- live, failures
 check("a sign that comes while the tab is hidden reads nothing", await (async () => { const was = asked.task_list.length; hidden = true; heard(); await wait(1200); hidden = false; return asked.task_list.length === was; })());
 check("many signs are one read", await (async () => { const was = asked.task_list.length; for (let i = 0; i < 20; i++) heard(); await until(() => asked.task_list.length > was); await wait(1200); return asked.task_list.length === was + 1; })());
@@ -320,7 +393,7 @@ click("general"); await until(() => menuOf("plain"));
 says.waiting_on_me = () => ({ data: null, error: { code: "PGRST202", message: "no function" } }); await show([task("only", "review")]);
 check("only the second function is missing: the tasks are there all the same", count() === "1", count());
 says.task_list = () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function public.task_list" } });
-await quietly(async () => { heard(); await until(() => $("work-open").hidden); });
+await quietly(async () => { again(); await until(() => $("work-open").hidden); });
 check("a database without it: no way to it, no number, no menu at a message, and the rest as it was", $("work-open").hidden && count() === "" && !$("menu").classList.contains("waits") && !$("messages").querySelector(".more-btn") && !!$("messages").querySelector(".reply-btn") && $("messages").textContent.includes("修好登入"));
 const last = asked.task_list.length; S.refreshedAt = 0; tick(); await wait(300);
 check("and it is not asked for again", asked.task_list.length === last);

@@ -309,6 +309,7 @@ export default {
     "work.do.done": "完成",
     "work.do.return": "退回",
     "work.do.answer": "回答",
+    "work.reply": "請到原訊息回覆",
     "work.do.answered": "回答並退回",
     "work.do.give": "改交給 {who}",
     "work.do.pick": "改交給別的 bot",

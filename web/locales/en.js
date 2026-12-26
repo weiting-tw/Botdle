@@ -309,6 +309,7 @@ export default {
     "work.do.done": "Mark done",
     "work.do.return": "Send back",
     "work.do.answer": "Answer",
+    "work.reply": "Please reply at the original message",
     "work.do.answered": "Answer and send back",
     "work.do.give": "Give to {who}",
     "work.do.pick": "Give to another bot",

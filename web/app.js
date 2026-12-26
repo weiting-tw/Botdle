@@ -2565,7 +2565,7 @@ function decideView(a, what) {
         await hub(`/owner/approvals/${a.id}/decide`, { decision, note: note.value });
         S.reasons.delete(a.id);
         toast(t(`approval.done.${decision}`));
-        workSoon();
+        readWorkAgain();
       } catch (err) {
         if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
         S.deciding.delete(a.id);
@@ -4410,10 +4410,10 @@ function slideTo(was) {
 // memory only, as the messages are. It lies over the conversation, which stays laid out under it, unseen: where someone was
 // reading, the draft and the files are the same when they come back.
 // off: the database has no such functions yet, and nothing of this shows. again: something changed while it was read.
-// run: which reads still count. sub: its own live connection. going: ids of tasks with a change on its way.
+// run: which reads still count. due: when the timer ends. readAt: when the last read began. sub: its own live connection. going: ids of tasks with a change on its way.
 // goals: made here, maybe without a task yet: the database names a goal only with a task.
 const WAITS_MOST = 100, OPEN_MOST = 500, DONE_MOST = 200; // as many as those two give
-const work = { open: false, off: false, failed: null, busy: false, again: false, timer: null, run: 0, sub: null, going: new Set(), goals: [] };
+const work = { open: false, off: false, failed: null, busy: false, again: false, timer: null, due: 0, readAt: 0, run: 0, sub: null, going: new Set(), goals: [] };
 const NO_FUNCTION = ["PGRST202", "42883"];
 function openWork() {
   closeMenu();
@@ -4424,38 +4424,48 @@ function openWork() {
   showWork();
   $("work").scrollTop = 0;
   if (lost) $("work").focus({ preventScroll: true });
-  if (!S.work) readWork();
+  if (!S.work || work.timer) readWork();
 }
 // True when it was open. Whatever leads to a channel comes through here.
 function leaveWork() {
   if (!work.open) return false;
   work.open = false;
+  goToWork.turn = (goToWork.turn ?? 0) + 1; // a message that is still being looked up doesn't lead anywhere anymore
   showWork();
   return true;
 }
 function putWork() { $("talk").inert = work.open; $("channel").classList.toggle("working", work.open); $("work").hidden = !work.open; }
-function showWork() { putWork(); renderNotes(); renderChannels(); renderChannelHead(); renderWork(); }
+function showWork() { putWork(); renderNotes(); renderChannels(); renderChannelHead(); renderWork(); S.push?.looks(); }
 function clearWork() {
   clearTimeout(work.timer);
   if (work.sub) sb.removeChannel(work.sub);
-  Object.assign(work, { open: false, off: false, failed: null, busy: false, again: false, timer: null, run: work.run + 1, sub: null, going: new Set(), goals: [] });
+  Object.assign(work, { open: false, off: false, failed: null, busy: false, again: false, timer: null, due: 0, readAt: 0, run: work.run + 1, sub: null, going: new Set(), goals: [] });
   S.work = null;
   putWork();
   $("work-groups").replaceChildren(); $("work-none").replaceChildren(); drawNoWork.says = "";
   countWork(0);
   for (const id of ["task-sheet", "task-add-sheet"]) closeSheet(id);
 }
-// Changes that come together become one read. Hidden, it waits: catchUp() reads everything.
-function workSoon() { if (!work.off && !document.hidden) work.timer ??= setTimeout(readWork, 1000); }
+// Changes that come together become one read. While neither the list nor a task is open only the number shows, and where bots
+// report all the time it is read at most every ten seconds. Hidden, it waits: catchUp() reads everything.
+function workSoon() {
+  if (work.off || document.hidden) return;
+  const now = Date.now(), due = work.open || $("task-sheet").open ? now + 1000 : Math.max(now + 1000, Math.min(work.readAt, now) + 10000);
+  if (work.timer && work.due <= due) return;
+  clearTimeout(work.timer);
+  Object.assign(work, { timer: setTimeout(readWork, due - now), due });
+}
+// After a change of one's own. What is still on its way was read before it, and would undo it here.
+function readWorkAgain() { work.run++; work.busy = false; readWork(); }
 async function readWork() {
   clearTimeout(work.timer); work.timer = null;
   if (work.off || !S.session || !S.workspace) return;
   if (work.busy) { work.again = true; return; }
   const run = work.run, args = { p_workspace_id: S.workspace.id };
-  Object.assign(work, { busy: true, again: false });
+  Object.assign(work, { busy: true, again: false, readAt: Date.now() });
   const ask = async (name) => { try { return { rows: must(await within(20000, sb.rpc(name, args))) ?? [] }; } catch (failed) { return { failed }; } };
   const [tasks, waits] = await Promise.all([ask("task_list"), ask("waiting_on_me")]);
-  if (run !== work.run) return; // for someone who has left
+  if (run !== work.run) return; // for someone who has left, or from before a change made here
   work.busy = false;
   if (NO_FUNCTION.includes(tasks.failed?.code)) { work.off = true; S.work = null; leaveWork(); renderAll(); return; } // a database from before it
   if (NO_FUNCTION.includes(waits.failed?.code)) { delete waits.failed; waits.rows = []; }
@@ -4474,7 +4484,7 @@ function hearWork() {
   if (work.sub) return;
   const ws = S.workspace.id, sub = work.sub = sb.channel(`botdle-work-${ws}-${crypto.randomUUID()}`);
   const down = (why) => { if (work.sub !== sub) return; work.sub = null; console.warn("realtime, work:", why); sb.removeChannel(sub); };
-  sub.on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `workspace_id=eq.${ws}` }, workSoon)
+  sub.on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `workspace_id=eq.${ws}` }, () => workSoon())
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "message_state_log", filter: "state=in.(failed,timeout)" }, ({ new: row }) => { if (!row?.workspace_id || row.workspace_id === ws) workSoon(); })
     // Only now changes are told: what happened since the list was read is in the next one.
     .on("system", {}, ({ extension, status, message }) => { if (extension === "postgres_changes" && work.sub === sub) { if (status === "error") down(message); else workSoon(); } });
@@ -4489,6 +4499,8 @@ const taskFailed = (x) => ["open", "doing"].includes(x.state) && !!x.reason_code
 const waitsForMe = (x) => x.state === "review" || taskFailed(x) ? isMe(x.confirm_user_id) : x.state === "blocked" && isMe(x.waiting_user_id);
 // As private.task_require_manager. Of a task that nobody has, anyone who may post can do more.
 const runsTask = (x) => isMe(x.added_by_user_id) || isMe(x.confirm_user_id) || runsWorkspace();
+// It waits for this person, who can't send it back: they answer where it was said.
+const answersThere = (x) => x.state === "blocked" && waitsForMe(x) && !runsTask(x);
 const mayGive = (x) => x.state !== "done" && (x.state === "open" || runsTask(x));
 const taskOf = (messageId) => S.work?.tasks.find((x) => x.source_message_id === messageId || x.message_id === messageId);
 const newest = (a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
@@ -4570,6 +4582,7 @@ function workRow(item, was) {
   const c = channelById(x.channel_id), away = kind === "task" && botAway(x), why = kind === "task" && taskWhy(x), bots = kind === "task" ? [taskBot(x)] : kind === "approval" ? x.bots.map((b) => botName(b.agent_id)) : [];
   const now = el("span", {}, el("span", { class: "work-what" }, workTitle(item)), " ",
     kind === "message" ? failedBots(x.bots) : null, why ? [el("span", { class: `work-why ${why.cls}` }, why.say), " "] : null,
+    kind === "task" && answersThere(x) ? [el("span", { class: "work-why" }, t("work.reply")), " "] : null,
     el("span", { class: "work-how" }, kind === "message" ? null : [kind === "task" ? taskPillOf(x) : pill([t("approval.pending"), "warn"]), " "],
       bots.filter(Boolean).map((b) => [el("b", {}, b), " "]), away ? [el("span", { class: "stuck" }, away), " "] : null,
       el("span", { class: "work-channel" }, hashName(c)), pausedPill(c), " ", el("time", { datetime: at }, ago(at))));
@@ -4594,9 +4607,11 @@ async function workPressed(e) {
 // To the message it came from. When that was written is not in the list, and says where to read.
 async function goToWork({ kind, x }) {
   const id = kind === "task" ? x.source_message_id : x.message_id, turn = goToWork.turn = (goToWork.turn ?? 0) + 1;
+  const place = () => [openChannel.turn, work.open, $("task-sheet").open && task.x?.task_id].join(), from = place();
+  const moved = () => turn !== goToWork.turn || !S.session || place() !== from; // another row was pressed, or they went somewhere else
   let m = kind === "task" ? S.messages.find((m) => m.id === id) : { id, channel_id: x.channel_id, created_at: x.created_at };
-  try { m ??= must(await sb.from("messages").select("id,channel_id,created_at").eq("id", id))[0]; } catch (err) { toast(t("load.failed", { why: friendly(err) })); return; }
-  if (turn !== goToWork.turn || !S.session) return; // another row was pressed meanwhile
+  try { m ??= must(await sb.from("messages").select("id,channel_id,created_at").eq("id", id))[0]; } catch (err) { if (!moved()) toast(t("load.failed", { why: friendly(err) })); return; }
+  if (moved()) return;
   if (!m) { toast(t("reply.gone")); return; }
   closeSheet("task-sheet"); closeMenu();
   await goTo(m, true);
@@ -4617,7 +4632,7 @@ async function changeTask(x, what, body) {
     if (S.session?.user.id !== me) return null;
     toast(t("work.failed", { why: friendly(err) }));
   } finally { work.going.delete(id); }
-  renderWork(); drawTask(); readWork();
+  renderWork(); drawTask(); readWorkAgain();
   return now;
 }
 function putTask(x) {
@@ -4758,7 +4773,7 @@ async function addTask(e) {
     const goal_id = await pickedGoal("task-add", m.channel_id);
     const x = await hub("/owner/tasks", { message_id: m.id, title, goal_id, agent_id });
     putTask(x);
-    renderWork(); readWork();
+    renderWork(); readWorkAgain();
     if (adding.m !== m) return; // closed meanwhile
     closeSheet("task-add-sheet");
     if (x.duplicate) openTask(x);
@@ -4778,6 +4793,7 @@ function openTask(x, focus = null) {
   drawTask();
   openSheet("task-sheet"); $("task-body").scrollTop = 0;
   if (focus && !$(focus).closest("[hidden]")) $(focus).focus(); else $("task-sheet").querySelector(".sheet-close").focus();
+  if (work.timer) readWork(); // closed, the list may be waiting to be read
   refreshTask();
   botsIn(x.channel_id).then((bots) => { if (task.x?.task_id !== x.task_id) return; task.bots = bots; drawTask(); if (focus === "task-bot") $("task-bot").focus(); }).catch(console.error);
 }
@@ -4823,7 +4839,7 @@ function drawTask() {
   $("task-note-row").hidden = !(mine && back) && !gives;
   const act = (what, words, cls = "") => el("button", { type: "button", class: cls, "data-do": what, "aria-disabled": going && "true" }, words);
   putIn("task-acts", mine ? [x.state !== "done" ? act("done", t("work.do.done"), x.state === "review" ? "primary" : "") : null, back ? act("return", t(x.state === "blocked" ? "work.do.answered" : "work.do.return")) : null].filter(Boolean) : null);
-  putIn("task-only", mine ? null : t("err.task.notyours"));
+  putIn("task-only", mine ? null : [answersThere(x) ? [t("work.reply"), el("br")] : null, t("err.task.notyours")]);
   const others = task.bots.filter((a) => a.id !== x.agent_id), says = JSON.stringify([lang, others.map((a) => [a.id, botHealth(a).label])]);
   $("task-give").hidden = !gives;
   if ($("task-bot").dataset.says !== says) { $("task-bot").dataset.says = says; fillBots($("task-bot"), t(others.length ? "work.give.pick" : "work.give.none"), others); }
@@ -6523,7 +6539,7 @@ async function loadPush(session) {
     const { openPush } = await import("./push.js");
     if (gone()) return;
     const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
-      around: () => ({ channel: S.channelId, token: S.session?.access_token, guide: !$("guide").hidden }),
+      around: () => ({ channel: work.open ? null : S.channelId, token: S.session?.access_token, guide: !$("guide").hidden }),
       go: goToChannel, changed: () => renderChannelPanel(channelById()) });
     if (gone()) return made.stop();
     S.push = made; renderSetNav(); renderChannelPanel(channelById());
@@ -6533,7 +6549,7 @@ async function loadPush(session) {
 function goToChannel(id) {
   if (id !== S.channelId) { linked = { id }; openLink(); return; }
   for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
-  closeMenu(); toLatest().catch(console.error);
+  leaveWork(); closeMenu(); toLatest().catch(console.error);
 }
 // This device gets no more notifications: before signing out, and when nobody is signed in. True when they were on.
 async function dropPush(asWhom = null) {

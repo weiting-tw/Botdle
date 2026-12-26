@@ -99,7 +99,7 @@ function subscription(D, key) {
   return s;
 }
 // opts: state, the answer of push_state (an Error: the hub has none). hub: { path: answer or Error }.
-async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = "app", signOut, messages = [], approvals = [] } = {}) {
+async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = "app", signOut, messages = [], approvals = [], work = null } = {}) {
   const w = new JSDOM(html, { url: `${origin}/`, pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window, d = w.document, P = { w, d, D, calls: [], rpcs: [], sounds: 0, hidden: false, focus: true, session: user && person(user), $: (id) => d.getElementById(id) };
   for (const [k, v] of Object.entries(D.stored)) w.localStorage.setItem(k, v);
   if (user) w.localStorage.setItem("sb-x-auth-token", "{}");
@@ -138,12 +138,12 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   globalThis.__mock = { createClient: () => ({ from, removeChannel() {},
     rpc: async (fn, args) => {
       P.rpcs.push([fn, args]);
-      if (fn === "task_list") return { data: null, error: { code: "PGRST202" } };
+      if (fn === "task_list") return work ? { data: work, error: null } : { data: null, error: { code: "PGRST202" } };
       if (fn === "push_state") return P.state instanceof Error ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: structuredClone(P.state), error: null };
       return { data: fn === "e2e_enabled" ? false : [], error: null };
     },
     auth: { onAuthStateChange: (f) => { tell = f; }, initialize: async () => ({ error: null }), signOut: async () => { D.log.push("signOut"); if (signOut) return signOut(P); w.localStorage.removeItem("sb-x-auth-token"); tell("SIGNED_OUT", null); return { error: null }; } },
-    channel: () => (subbed = { h: [], on(_, f, fn) { this.h.push([f, fn]); return this; }, subscribe(cb) { this.say = cb; return this; } }) }) };
+    channel: () => ({ h: [], on(_, f, fn) { this.h.push([f, fn]); if (f.table === "messages") subbed = this; return this; }, subscribe(cb) { this.say = cb; return this; } }) }) };
   globalThis.fetch = async (url, init = {}) => {
     const at = String(url).split("/functions/v1/api")[1] ?? String(url), body = init.body ? JSON.parse(init.body) : null;
     P.calls.push([at, body, init]);
@@ -375,6 +375,27 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   check("a window beside another one, not in front, doesn't count", P.seen().length === n + 1);
   P.w.dispatchEvent(new P.w.Event("pagehide")); await wait();
   check("closing it takes it away too", P.gone().length === 2);
+}
+
+// ---- the list of work lies over the channel: nobody sees that one ----
+{
+  const D = await switchedOn(), P = await open(D, { state: { devices: 1 }, work: [] }); await P.live(); await wait(400);
+  const told = () => P.seen().length, before = told(), real = Date.now;
+  check("the channel is told while it is seen", P.seen().at(-1) === CH, P.seen());
+  P.$("work-open").click(); await wait(500);
+  check("the list opens: the server hears, once, that no channel is looked at, so that it sends what comes there", P.gone().length === 1 && P.gone()[0][1].p_channel_id === null && told() === before, { gone: P.gone().map((x) => x[1]), seen: P.seen() });
+  await P.arrive(P.said("under", 0, { reply_to_id: "mine" }));
+  check("an answer comes there: it does not count as seen, and the notification alone makes the sound", told() === before && P.sounds === 0, { seen: P.seen(), sounds: P.sounds });
+  Date.now = () => real() + 61000; P.w.dispatchEvent(new P.w.Event("click")); await wait(500);
+  check("a minute later it is still not told, nor again that there is none", told() === before && P.gone().length === 1, { seen: P.seen(), gone: P.gone().length });
+  [...P.d.querySelectorAll("#channels button")].find((b) => b.textContent.includes("general")).click(); await wait(500);
+  check("back in the channel: told again", P.$("work").hidden && told() === before + 1 && P.seen().at(-1) === CH, P.seen());
+  await P.arrive(P.said("seen", 0, { reply_to_id: "mine" }));
+  check("and an answer there counts as seen, and sounds as always", told() === before + 2 && P.sounds === 1, { seen: P.seen(), sounds: P.sounds });
+  P.$("work-open").click(); await wait(500);
+  const e = new P.w.Event("message"); Object.assign(e, { data: { botdle: "open", channel: CH }, ports: [{ postMessage() {} }] }); P.sw.dispatchEvent(e); await wait(500);
+  check("its notification is pressed: the channel is there, not the list", P.$("work").hidden && P.seen().at(-1) === CH && told() === before + 3, { hidden: P.$("work").hidden, seen: P.seen() });
+  Date.now = real;
 }
 
 // ---- no second sound ----
