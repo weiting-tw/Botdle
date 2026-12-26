@@ -3,7 +3,7 @@
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
-// phone, bots, rename, password, devices, passkeys (Chromium) or update. Leaves its throwaway users in the scratch database.
+// phone, bots, rename, password, devices, passkeys (Chromium), update or limit. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -78,7 +78,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices", "passkeys", "update"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password, devices, passkeys or update)`);
+if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices", "passkeys", "update", "limit"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password, devices, passkeys, update or limit)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -177,7 +177,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text))) log.push(text); };
+  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !(b.full && /status of 409/.test(text))) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
@@ -576,6 +576,37 @@ async function channel(b) {
   const inDatabase = async () => (await f.messages()).filter((m) => m.channel_id === made.id && m.body?.includes("echo（收到")).map((m) => m.body);
   check("channel: the bot's reply shows, without a reload", await until(() => reply.filter({ hasText: asked }).filter({ visible: true }).count(), 30000), { "replies in the database": await inDatabase(), live: [...b.live], bot: bot.said });
   check("channel: it answered once, and only what was said to it", await reply.count() === 1 && !(await reply.allInnerTexts()).join().includes(plain), await reply.allInnerTexts());
+
+  // The first message becomes a task for the bot. Its answer brings it to what waits, and a person says that it is done.
+  const mine = $("#messages .msg.human").filter({ hasText: plain }).first(), /* what gives it to the bot quotes it */ task = $("#work li").filter({ hasText: plain }), waiting = () => $("#work-count [aria-hidden]").allTextContents().then((x) => x.join());
+  check("work: nothing waits yet, and no number says so", await $("#work-open").isVisible() && await $("#work-count").isHidden());
+  await mine.hover(); await mine.locator(".more-btn").click(); await $("#msg-menu button").click();
+  await until(() => $("#task-add-bot option", { hasText: "flowbot" }).count());
+  check("work: the title is filled in", await $("#task-add-title").inputValue() === `good morning ${plain}`, await $("#task-add-title").inputValue());
+  await $("#task-add-goal").selectOption("new"); await $("#task-add-goal-name").fill("Spring trip");
+  await $("#task-add-bot").selectOption({ label: "@flowbot" }); await $("#task-add-go").click();
+  await $("#task-add-sheet").waitFor({ state: "hidden" });
+  const inTable = async () => api(f.token, "POST", "/rest/v1/rpc/task_list", { p_workspace_id: f.ws });
+  check("work: the bot replies, and by itself the side says that one waits", await until(async () => await waiting() === "1", 30000), { task: await inTable(), bot: bot.said });
+  await mine.hover(); await mine.locator(".more-btn").click();
+  check("work: the message knows its task", await $("#msg-menu").innerText() === "打開任務", await $("#msg-menu").innerText()); await page.keyboard.press("Escape");
+  await $("#work-open").click(); await task.waitFor();
+  const row = await task.innerText();
+  check("work: it waits for me, by reply, with its bot and its channel", ["回覆了，請看是不是做完", "待你確認", "@flowbot", "launch"].every((x) => row.includes(x)) && await $('#work [data-group="you"] li').count() === 1, row);
+  await picture(b, "work");
+  await task.locator(".work-more").click(); await until(() => $("#task-log li").count().then((n) => n > 2));
+  const log = await $("#task-log").innerText();
+  check("work: its record says who did what", ["你 加入任務", "@flowbot 交回來"].every((x) => log.includes(x)), log); await page.keyboard.press("Escape");
+  await task.locator("[data-do=return]").click();
+  check("work: sent back, the bot gets it again and answers again", await until(async () => (await inTable())[0]?.state === "review" && (await api(f.token, "POST", "/rest/v1/rpc/task_history", { p_task_id: (await inTable())[0].task_id })).filter((x) => x.kind === "handed_in").length === 2 && await waiting() === "1", 30000), await inTable());
+  await task.locator("[data-do=done]").click();
+  check("work: done, nothing waits, and it is under its goal", await until(async () => await $("#work-count").isHidden() && await $("#work h2").allInnerTexts().then((x) => x.join()) === "Spring trip") && (await inTable())[0].state === "done", await inTable());
+  await $("#work summary:visible").click(); await task.locator(".work-row").click();
+  check("work: pressed, it leads to its message, marked", await until(() => $("#messages .msg.found").filter({ hasText: plain }).count()) && await $("#channel-title").innerText() === "# launch");
+  // Failing somewhere this page does not look: only the connection of the work brings it.
+  await $("#channels button", { hasText: "general" }).first().click(); await until(async () => await $("#channel-title").innerText() === "# general");
+  const [again] = await inTable(); await api(f.token, "POST", `/functions/v1/api/owner/tasks/${again.task_id}/decide`, { decision: "return", note: "once more" });
+  check("work: sent back elsewhere, the number comes here too", await until(async () => await waiting() === "1", 30000), await inTable());
 }
 
 // ---- a phone ----
@@ -998,8 +1029,8 @@ const listen = (page, token) => page.evaluate(async ([url, key, token]) => {
     .subscribe((status) => { if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") no(status); }));
 }, [stack, KEY, token]);
 const heard = (page) => page.evaluate(() => window.heard.map(({ id, name }) => ({ id, name })));
-// In the middle of a walk. WebKit refuses the style that Playwright puts in the page to take a picture, under the
-// page's CSP; what is said about that while taking it is not the page's fault.
+// For every picture in the middle of a walk. WebKit refuses the style that Playwright puts in the page to take it,
+// under the page's CSP; what is said about that while taking it is not the page's fault.
 async function picture(b, name) {
   if (!SHOTS) return;
   const from = b.log.length;
@@ -1387,6 +1418,43 @@ async function update(b) {
   check("update: and nothing of it is kept", !await kept());
 }
 
+// ---- a plan with room for two tasks: limits are on for the whole database meanwhile, and off again after it ----
+async function limit(b) {
+  const sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim();
+  const { page, $ } = b, f = await ready(b, `flows-limit-${run}@example.test`), FULL = "Free 方案同時最多 2 個任務，完成一個就能再加";
+  await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "flowbot", channel_ids: [f.general], capabilities: ["echo"] });
+  const post = async (channel_id, body, more) => (await api(f.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id, sender_kind: "human", sender_user_id: f.uid, body, ...more }))[0];
+  const one = word("one"), two = word("two"), three = word("three"), off = word("off");
+  for (const [channel, body] of [[f.general, one], [f.lab, two]]) await api(f.token, "POST", "/functions/v1/api/owner/tasks", { message_id: (await post(channel, body)).id });
+  await post(f.general, three);
+  const quota = () => $("#work-quota [aria-hidden]").innerText(), row = (text) => $("#work li").filter({ hasText: text }), said = (text) => $("#messages .msg").filter({ hasText: text });
+  const work = async () => { await loadAgain(b); await $("#work-open").click(); await row(one).waitFor(); };
+  await work();
+  check("limit: limits are off: both tasks, and nothing of a limit", await row(two).count() === 1 && await $("#work-quota").isHidden() && await $("#work-full").isHidden());
+  try {
+    sql("update private.plan_settings set enforce = true");
+    await work(); await $("#work-quota").waitFor();
+    check("limit: on: how many of how many, on which plan, all of them listed", await quota() === "未完成的任務 2 / 2" && await $("#work-full").innerText() === FULL && await $("#work-unlisted").isHidden(), await $("#work").innerText());
+    await picture(b, "limit-full");
+    await $("#channels button", { hasText: "general" }).first().click();
+    await said(three).hover(); await said(three).locator(".more-btn").click(); await $("#msg-menu button").click();
+    b.full = true; await $("#task-add-go").click(); // the hub answers 409, and the browser notes that
+    check("limit: a third is refused, in the same words, and the window stays", await until(async () => await $("#task-add-msg").textContent() === FULL) && await $("#task-add-title").inputValue() === three, await $("#task-add-msg").textContent());
+    await page.keyboard.press("Escape");
+    await post(f.general, `@flowbot ${off}, then tell <@${f.uid}>`, { type: "task_request" });
+    const card = said(off).locator(".card").first(), text = async () => await card.count() ? card.innerText() : "";
+    check("limit: a hand-off comes all the same: its card says that it is not in the list, and whom it calls", await until(async () => (await text()).includes("沒有進任務清單"), 15000) && /then tell @\S/.test(await text()), await text());
+    await api(f.token, "POST", `/functions/v1/api/owner/channels/${f.lab}/archive`, { archived: true });
+    await work(); await $("#work-quota").waitFor();
+    check("limit: what is in an archived channel counts, and that is said", await quota() === "未完成的任務 2 / 2" && await row(two).count() === 0 && (await $("#work-unlisted").innerText()).includes("封存頻道"), await $("#work").innerText());
+    await row(one).locator(".work-more").click(); await $('#task-acts [data-do="done"]').click(); await page.keyboard.press("Escape");
+    check("limit: one is done: there is room again", await until(async () => await quota() === "未完成的任務 1 / 2") && await $("#work-full").isHidden(), await $("#work").innerText());
+    await $("#channels button", { hasText: "general" }).first().click();
+    await said(off).first().hover(); await said(off).first().locator(".more-btn").click(); await $("#msg-menu button").click(); await $("#task-add-go").click();
+    check("limit: the hand-off is added after all, and its card says no more of it", await until(async () => await $("#task-add-sheet").isHidden() && !(await text()).includes("沒有進任務清單"), 15000), [await text(), await $("#task-add-msg").textContent()]);
+  } finally { sql("update private.plan_settings set enforce = false"); }
+}
+
 // ---- a reviewer: an account with a password, an agent that asks for access, and Auth's own answers ----
 async function password(b) {
   const { page, $, press } = b, email = `flows-password-${run}@example.test`, secret = word("pass-");
@@ -1441,6 +1509,7 @@ if (!only || only === "rename") await part("rename", { width: 1280, height: 800 
 if (!only || only === "devices") await part("devices", { width: 1280, height: 800 }, devices);
 if (engine === "chromium" && (!only || only === "passkeys")) await part("passkeys", { width: 1280, height: 800 }, passkeys);
 if (!only || only === "update") await part("update", { width: 1280, height: 800 }, update);
+if (!only || only === "limit") await part("limit", { width: 1280, height: 800 }, limit);
 for (const [width, height] of [[360, 740], [390, 844]]) {
   if (only && (only !== "phone" || width !== 390)) continue;
   await part(`phone ${width}`, { width, height, touch: true, noTick: true }, phone);

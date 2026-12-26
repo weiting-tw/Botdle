@@ -119,6 +119,47 @@ def main():
     st, r = owner_call("plan/leave", {"leave": True}, owner)
     check("on Free there is no plan to leave (409)", st == 409, (st, r))
 
+    # --- the task list
+    sql("update private.plans set connection_units = 100 where id = 'free'")
+
+    def message(body, **more):
+        return rest("POST", "messages", {"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": owner_id,
+                                         "body": body, **more}, owner)[1][0]
+
+    def quota(user):
+        return rest("POST", "rpc/task_quota", {"p_workspace_id": ws}, user)[1]
+    tasks = [owner_call("tasks", {"message_id": message(f"work {i}")["id"]}, owner) for i in range(3)]
+    st, r = tasks[2]
+    check("two tasks, and why not a third (409): how many, on which plan", [st for st, _ in tasks] == [200, 200, 409]
+          and r["message"].startswith("task_limit: ") and (r.get("limit"), r.get("plan")) == (2, "Free"), tasks)
+    check("the page can show how many", quota(owner) == {"used": 2, "limit": 2, "plan": "Free"} and quota(person("nobody")[0]) is None, quota(owner))
+    r = owner_call("plan", {}, owner)[1]
+    check("so can the plan", r["tasks"] == {"used": 2, "limit": 2} and {p["id"]: p["tasks"] for p in r["plans"]} == {"free": 2, "pro": None}, r)
+    m = message("@b do it", type="task_request")
+    check("a person's task_request is sent, and says that it is not on the list", m.get("task_listed") is False
+          and rest("GET", f"messages?id=eq.{m['id']}&select=task_listed", None, owner)[1] == [{"task_listed": False}], m)
+    st, r = post(b, "@a do it", type="task_request", goal="done")
+    check("so is a bot's", st == 200 and r.get("task_listed") is False and "task_due_at" in r, (st, r))
+    st, r = call("POST", MCP, in_mcp, b)
+    got = [x for x in r["result"]["structuredContent"]["messages"] if x["text"].endswith("do it")] if not r["result"].get("isError") else r
+    check("over MCP the bot that gets it is told in words", len(got) == 1 and got[0]["task_listed"] is False and "not on the task list" in got[0]["task_note"], got)
+    st, r = call("POST", MCP, {**in_mcp, "params": {"name": "read_channel", "arguments": {"channel": "general"}}}, b)
+    got = r["result"]["structuredContent"]["messages"]
+    check("and who reads the channel", [x["text"] for x in got if x.get("task_note")] == ["@b do it", "@a do it"], got)
+    owner_call(f"tasks/{tasks[0][1]['task_id']}/decide", {"decision": "done"}, owner)
+    st, r = owner_call("tasks", {"message_id": m["id"]}, owner)
+    check("one is done: it can be added, and its bot goes on with it", st == 200 and r["state"] == "doing" and r["agent_id"] == b_id
+          and rest("GET", f"messages?id=eq.{m['id']}&select=task_listed", None, owner)[1] == [{"task_listed": True}], (st, r))
+    owner_call(f"tasks/{tasks[1][1]['task_id']}/decide", {"decision": "done"}, owner)
+    st, r = rest("POST", "messages", [{"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": owner_id,
+                                       "body": f"@b part {i}", "type": "task_request"} for i in range(4)], owner)
+    ids = ",".join(x["id"] for x in r)
+    marks = [x["task_listed"] for x in rest("GET", f"messages?id=in.({ids})&select=task_listed", None, owner)[1]]
+    check("four in one request with one place: all are sent and wake the bot, one is on the list, the others say that they are not",
+          st == 201 and quota(owner)["used"] == 2 and sorted(marks, key=str) == [False] * 3 + [None]
+          and sql(f"select count(*) from public.delivery_events where message_id = any (string_to_array('{ids}', ',')::uuid[])") == "4", (st, marks, quota(owner)))
+    sql("update private.plans set connection_units = 3 where id = 'free'")
+
     # --- invite codes
     st, r = owner_call("invites/create", {"kind": "trial"}, owner)
     check("nobody makes codes until it is set up (403)", st == 403, (st, r))

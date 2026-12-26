@@ -168,7 +168,7 @@ function lockable(p) {
 // A new or changed row in messages: the live connection says so, as Supabase does.
 function arrive(p, row) { p.tables.messages.push(row); tell(p, "INSERT", row.id); }
 function tell(p, type, id) {
-  for (const s of p.sockets) for (const { topic, ids } of s.joined) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.messages], data: { type, schema: "public", table: "messages", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id }, ...(type === "UPDATE" && { old_record: { id } }), errors: null } } });
+  for (const s of p.sockets) for (const { topic, ids } of s.joined) if (ids.messages) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.messages], data: { type, schema: "public", table: "messages", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id }, ...(type === "UPDATE" && { old_record: { id } }), errors: null } } });
 }
 // The live connection, in version 2.0.0 of its protocol: [join_ref, ref, topic, event, payload].
 function socket(p, ws) {
@@ -886,7 +886,7 @@ await part("approvals", {}, async (b) => {
 await part("plans", {}, async (b) => {
   const { $, p, call } = b, [scout, coder] = p.tables.agents;
   const mine = (a) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: true });
-  const free = { ...PLAN, plan: "free", source: "default", bot_messages: { used: 12 }, plans: [{ ...PLAN.plans[0], bots: 1 }, { ...PLAN.plans[1], intro_price_month: 3, intro_until: null }], choice: { plan: "free", units: 1, from: null, made: false, bots: [mine(scout), mine(coder)] } };
+  const free = { ...PLAN, plan: "free", source: "default", bot_messages: { used: 12 }, tasks: { used: 2, limit: 2 }, plans: [{ ...PLAN.plans[0], bots: 1, tasks: 2 }, { ...PLAN.plans[1], tasks: null, intro_price_month: 3, intro_until: null }], choice: { plan: "free", units: 1, from: null, made: false, bots: [mine(scout), mine(coder)] } };
   let now = free;
   scout.plan_pause = "rate";
   p.hub = {
@@ -904,6 +904,7 @@ await part("plans", {}, async (b) => {
   check("plans: more bots than fit: the page asks", await says("#plan-note", "最多 1 個 bot"));
   await $("#plan-note button").click();
   check("plans: the sheet shows each with what it gives", await body.locator(".plan").count() === 2 && await says("#plan-body", "發了 12 則，最多 3000 則", "最多 1 個 bot 同時在線，每月 3000 則", "最多 10 個 bot 同時在線，每月 30000 則", "自己的 bot 圖示"), await body.innerText());
+  check("plans: how many tasks are unfinished, and what each plan has room for", await says("#plan-body", "未完成的任務 2 個，同時最多 2 個", "同時最多 2 個未完成的任務", "任務數量不限"), await $("#plan-body").innerText());
   await shot(b, "plans");
   const keep = body.getByRole("button", { name: "就留這些" }), full = await keep.isDisabled();
   await body.getByRole("checkbox", { name: /Coder/ }).uncheck();
@@ -2001,7 +2002,9 @@ part("touch, bots and channels", PHONE, async (b) => {
   await fits(b, "adding a bot, what to tell it", "#add-sheet", "[role=tab]", "#connect-prompt", "#connect-other", "#connect-cancel");
   await $("#way-cmd-tab").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-cmd", "#connect-copy");
   await page.keyboard.press("Escape");
-  p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor(); await $("#body").fill("@scout "); // the space: the list to pick from is closed again
+  p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor();
+  await $("#at-btn").waitFor(); // who is in the channel is read after the channel itself
+  await $("#body").fill("@scout "); // the space: the list to pick from is closed again
   await fits(b, "a paused channel", "#paused-note", "#paused-resume");
   check("phone: over the message box of a paused channel: that it is, and who won't get this", (await $("#paused-note").innerText()).includes("已暫停") && (await $("#all-note").innerText()).includes("@scout"), await $("#all-note").innerText());
   await menu(); check("phone: the list says that it is paused", (await $("#channels .active").innerText()).includes("已暫停"));
@@ -3266,6 +3269,229 @@ await part("sign-out before a read that waits", { answers: (p, req) => req.url()
 });
 site.change = (path, body) => body;
 
+// ---- the list of work ----
+// What task_list() and waiting_on_me() give: every state, every kind of row, names as long as they get, and more than fit.
+const FAR = "a-handle-that-is-as-long-as-it-can-be", LONG_CHANNEL = "a-channel-name-that-is-much-longer-than-its-place-in-the-list";
+function works(p, most = 24) {
+  busy(p);
+  const { channels, agents, connectors, channel_members } = p.tables;
+  channels.push({ ...channels[0], id: "c-wide", name: LONG_CHANNEL, paused_at: iso(500) }, { ...channels[0], id: "c-locked", name: "locked", e2e: true });
+  agents.push({ ...agents[1], id: "a9", handle: FAR, display_name: FAR }); connectors.push({ ...connectors[1], id: "k9", agent_id: "a9" }); channel_members.push({ ...channel_members[1], id: "g-a9", agent_id: "a9" });
+  p.tables.messages.push({ ...p.tables.messages[0], id: "trip1", channel_id: "c-trip", body: "@coder 排行程", sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0, created_at: iso(500) });
+  const bot = (i, state, x) => ({ agent_id: `a${i}`, connector_id: `k${i}`, state, reason: null, sealed: null, reaction: null, no_reply: false, at: iso(300), ...x });
+  const handles = { a1: "scout", a2: "coder", a3: "writer", a4: "ada", a5: "planner", a9: FAR };
+  const task = (id, state, title, agent, goal, x = {}) => ({ task_id: id, channel_id: CH, source_message_id: "m13", message_id: null, title, goal_id: goal && `g-${goal}`, goal_name: goal, state, agent_id: agent, agent_handle: agent && handles[agent], claimed_until: state === "doing" ? iso(-7200) : null, handed_in: state === "review" ? "result" : null,
+    reason: null, reason_code: null, waiting_user_id: null, waiting_agent_id: null, confirm_user_id: U, added_by_user_id: U, added_by_agent_id: null, created_at: iso(9000), state_at: iso(600), also: [], ...x });
+  const row = (message_id, body, bots, x) => ({ kind: "message", message_id, channel_id: CH, created_at: iso(720), at: iso(600), body, files: [], bots, ...x });
+  const TRIP = "春季出遊", SITE = "新網站上線";
+  p.rpc.waiting_on_me = [
+    row("m12", "要訂票", [{ agent_id: "a2" }], { kind: "approval", created_at: iso(40), at: iso(40) }),
+    row("m7", "@coder @scout 比較三家旅館的價錢，列成表", [bot(2, "timeout", { reason: "processing_timeout" }), bot(1, "replied")], { created_at: iso(70) }),
+    row("w-locked", null, [bot(2, "failed", { reason: "human_only" })], { channel_id: "c-locked" }),
+  ];
+  p.rpc.task_history = [["added", null, "open", U, null, null], ["claimed", "open", "doing", null, "a1", "a1"], ["progress", "doing", "doing", null, "a1", "a1", "找到兩家了，還差一家"], ["handed_in", "doing", "review", null, "a1", "a1"], ["returned", "review", "doing", U, null, "a1", "少了交通時間，請補上"], ["handed_in", "doing", "review", null, "a1", "a1"]]
+    .map(([kind, from_state, to_state, by_user_id, by_agent_id, agent_id, note = null], i) => ({ at: iso(9000 - i * 1500), kind, from_state, to_state, by_user_id, by_agent_id, agent_id, reason_code: null, note }));
+  return p.rpc.task_list = [
+    task("t-review", "review", "把三天兩夜的行程排出來", "a1", TRIP, { source_message_id: "m1", also: [{ agent_id: "a2", agent_handle: "coder", state: "done", replied: true }, { agent_id: "a3", agent_handle: "writer", state: "timeout", replied: false }] }),
+    task("t-reply", "review", "整理訂房網站的評價", "a2", TRIP, { handed_in: "reply", state_at: iso(900) }),
+    task("t-blocked", "blocked", "訂高鐵票", "a1", TRIP, { reason: "不知道要坐哪一班，早上八點或十點都有位子", waiting_user_id: U, state_at: iso(1200) }),
+    task("t-failed", "doing", "把首頁的圖換成新的", "a3", SITE, { reason_code: "processing_timeout", also: [{ agent_id: "a2", agent_handle: "coder", state: "open", replied: false }] }),
+    task("t-long", "blocked", `${"這個標題寫得很長，放不下的地方要截掉，".repeat(8)}`, "a9", `${"一個名稱很長的目標".repeat(7)}`, { channel_id: "c-wide", reason: "缺資料".repeat(30), waiting_agent_id: "a9", state_at: iso(7300) }),
+    task("t-doing", "doing", "寫關於我們的頁面", "a2", SITE, { state_at: iso(200) }), task("t-away", "doing", "校對全部的文字", "a3", SITE),
+    task("t-open", "open", "檢查手機上的樣子", null, SITE, { state_at: iso(4000) }), task("t-late", "open", "整理照片", null, TRIP, { reason_code: "task_overdue", confirm_user_id: "u2" }),
+    task("t-theirs", "review", "估交通費", "a4", TRIP, { confirm_user_id: "u2" }), task("trip1", "done", "找科博館的開放時間", "a2", TRIP, { source_message_id: "trip1", channel_id: "c-trip" }),
+    ...Array.from({ length: most }, (_, i) => task(`t-${i}`, i % 5 ? "open" : "done", `第 ${i + 1} 件還沒分到目標的事`, i % 5 ? null : "a1", null, { state_at: iso(20000 + i * 3600) })),
+  ];
+}
+// A task changed, as the live connection tells it.
+const taskTold = (p) => { for (const s of p.sockets) for (const { topic, ids } of s.joined) if (ids.tasks) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.tasks], data: { type: "UPDATE", schema: "public", table: "tasks", commit_timestamp: iso(), columns: [], record: {}, old_record: {}, errors: null } } }); };
+async function workList(b, size) {
+  const { page, $, p, call } = b, phone = size === "phone", say = (what, ok, detail) => check(`work, ${size}: ${what}`, ok, detail);
+  const rows = works(p), drawer = async () => { if (phone) { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); } };
+  const open = async () => { await drawer(); await $("#work-open").click(); await $("#work").waitFor(); };
+  const held = () => $("#messages").evaluate((n) => [n.scrollTop, n.clientHeight, n.scrollHeight]);
+  // Another language can move the conversation by a pixel: a line of the message at its top edge gets another height. That
+  // is for the pictures only, and so not counted: the place is compared before them, and taken anew after them.
+  let place = null; const places = [], samePlace = async () => { if (place) places.push([place, await held()].map((x) => x.join())); };
+  const both = async (name, again = () => {}) => { await samePlace(); for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); for (const code of ["zh-Hant", "en"]) { await speak(page, code); await again(); await page.evaluate(() => { for (const id of ["work", "task-body"]) document.getElementById(id).scrollTop = 0; }); await shot(b, `${name}-${size}-${mode}-${code}`); } await speak(page, "zh-Hant"); } await page.emulateMedia({ colorScheme: "light" }); if (place) place = await held(); };
+  const answers = (path, f) => { p.hub = { ...p.hub, [path]: f }; };
+  await enter(b); await $("#work-count").waitFor({ state: "attached" });
+  // Somewhere in the middle, with a word begun and a file.
+  await $("#body").fill("打到一半"); await $("#attach-input").setInputFiles(pick("photo.png")); await $("#attach-list > *").first().waitFor();
+  // Once the pictures are in and the list has fitted its end to them, or it would still change under the place taken here.
+  await settled($);
+  await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await page.waitForTimeout(150);
+  place = await held();
+  if (phone) { say("the menu's button has a dot and says how many wait", /^7 件等你處理$/.test(await $("#menu").evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent)) && await $("#menu").evaluate((n) => getComputedStyle(n, "::after").width === "10px")); await shot(b, "work-phone-dot"); }
+  await drawer();
+  const entry = await $("#work-open").evaluate((n) => { const r = n.getBoundingClientRect(), c = document.getElementById("work-count").getBoundingClientRect(); return { high: r.height, over: r.bottom <= document.getElementById("side-scroll").getBoundingClientRect().top + .5, inside: c.right <= r.right && c.left > r.left + r.width / 2 }; });
+  say("the way to it is above both lists, 44 high, with the number at its end", entry.high >= 43.5 && entry.over && entry.inside, entry);
+  const spoken = await $("#work-open").ariaSnapshot();
+  say("what is heard there: its name and how many wait", /button "工作 7 件等你處理"/.test(spoken), spoken);
+  if (phone) { await shot(b, "work-phone-side"); await page.keyboard.press("Escape"); await until(() => $("body.menu-open").count().then((n) => !n)); }
+  await open();
+  if (phone) say("the side closes", await until(async () => !await $("body.menu-open").count()));
+  const look = () => page.evaluate(() => {
+    const box = document.getElementById("work"), r = box.getBoundingClientRect(), all = [...box.querySelectorAll("li")].filter((n) => n.checkVisibility());
+    const cut = all.flatMap((n) => [...n.querySelectorAll(".pill, time, .work-how, .work-acts button, .work-more, .work-how b")].filter((x) => { const a = x.getBoundingClientRect(), o = n.getBoundingClientRect(); return a.width && (a.right > o.right + .5 || a.bottom > o.bottom + .5 || x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== "inline"); }).map((x) => x.textContent.slice(0, 40)));
+    return { wide: box.scrollWidth > box.clientWidth || document.documentElement.scrollWidth > innerWidth, cut, low: all.filter((n) => n.querySelector(".work-row").offsetHeight < 44).length, count: all.length,
+      tall: all.filter((n) => n.querySelector(".work-what").offsetHeight > 52).length, columns: new Set(all.map((n) => Math.round(n.getBoundingClientRect().left))).size,
+      head: r.top >= document.getElementById("channel-head").getBoundingClientRect().bottom - .5, end: r.bottom <= innerHeight + .5, under: document.elementFromPoint(r.left + r.width / 2, r.bottom - 5)?.closest("#work") === box };
+  });
+  const most = rows.filter((x) => x.state !== "done").length + 3, fine = (l) => l.count === most && !l.wide && !l.cut.length && !l.low && !l.tall && l.columns === 1 && l.head && l.end && l.under;
+  let l = await look();
+  say("one column, rows at least 44 high, titles on two lines at most, nothing cut off, no scrolling sideways, all of it over the conversation", fine(l), l);
+  const over = await overlaps(page, "#work", ".work-row, .work-more, .work-acts button"); say("no two buttons lie over each other", !over.length, over);
+  if (phone) await fits(b, "the list of work", "#channel", ".work-row", ".work-more", ".work-acts button", "summary", "#menu", "#search-open");
+  await both("work");
+  await speak(page, "en"); l = await look(); say("the same in English", fine(l), l); await speak(page, "zh-Hant");
+  await $("#work .work-group").nth(1).evaluate((n) => n.scrollIntoView()); await shot(b, `work-${size}-goals`);
+  await $("#work").evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await shot(b, `work-${size}-further`); await $("#work").evaluate((n) => { n.scrollTop = 0; });
+  await $("#work summary:visible").first().click(); await $("#work summary:visible").last().click();
+  await sweeper(b, size, ["light", "dark"])("the list of work", "#channel", [".work-what", ".work-why.fail", ".work-why:not(.fail)", ".stuck", ".work-group h2", ".pill.you", ".pill.bad", ".pill.warn", ".pill.ok", ".pill.paused", ".work-acts .primary", "summary", "time"], null, ".work-row");
+  await $("#work summary:visible").last().scrollIntoViewIfNeeded(); await shot(b, `work-${size}-done`);
+  await $("#work summary:visible").first().click(); await $("#work summary:visible").last().click(); await $("#work").evaluate((n) => { n.scrollTop = 0; });
+  await drawer(); await page.evaluate(() => document.activeElement.blur()); // pressed with the mouse it shows no ring
+  await sweeper(b, size, ["light", "dark"])("the way to it, open", "#sidebar", ["#work-open[aria-current]"], null, "#work-open");
+  if (phone) await page.keyboard.press("Escape");
+  await page.emulateMedia({ colorScheme: "light" });
+  // ---- what is heard, and the keyboard ----
+  const tree = await $("#channel").ariaSnapshot();
+  say("what is heard: the name, the groups as headings, each row as one button with its state", /heading "工作" \[level=\d\]/.test(tree) && ["等你處理", "新網站上線", "春季出遊", "沒有目標"].every((x) => tree.includes(`heading "${x}" [level=2]`) && tree.includes(`region "${x}"`)) && /button "把三天兩夜的行程排出來 待你確認 @scout .*general .*"/.test(tree) && tree.includes('button "「把三天兩夜的行程排出來」的任務細節"'), tree.slice(0, 3000));
+  say("nothing of the conversation under it is", !tree.includes("textbox") && !tree.includes("我看可以"));
+  await $("#work").focus();
+  const walk = []; for (let i = 0; i < 9; i++) { await page.keyboard.press("Tab"); walk.push(await page.evaluate(() => { const n = document.activeElement, r = n.getBoundingClientRect(), s = getComputedStyle(n); return [`${n.closest("li")?.dataset.id}:${n.dataset.do}`, r.top >= document.getElementById("work").getBoundingClientRect().top - 1 && r.bottom <= innerHeight + 1, s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2]; })); }
+  say("Tab goes through a row and its buttons, then to the next, each in sight and with a ring", walk.map(([id]) => id).join() === "t-review:go,t-review:more,t-review:done,t-review:return,t-reply:go,t-reply:more,t-reply:done,t-reply:return,t-blocked:go" && walk.every(([, seen, ring]) => seen && ring), walk);
+  // ---- one task ----
+  await $('#work [data-id="t-review"] .work-more').focus(); await page.keyboard.press("Enter"); await $("#task-log li + li").first().waitFor(); await until(() => $("#task-bot option").count().then((n) => n > 2));
+  const inside = () => page.evaluate(() => { const box = document.querySelector("dialog[open] .sheet-body"), r = box.getBoundingClientRect(); return { wide: box.scrollWidth > box.clientWidth, on: r.left >= 0 && r.right <= innerWidth + .5 && r.bottom <= innerHeight + .5, out: [...box.querySelectorAll("*")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().right > r.right + .5).map((n) => n.id || n.className) }; });
+  let i = await inside(); say("its window fits", !i.wide && i.on && !i.out.length, i);
+  const laid = await overlaps(page, "#task-sheet", "button"); say("no two buttons in it lie over each other", !laid.length, laid);
+  await both("task");
+  if (phone) { await fits(b, "a task", "#task-sheet", "[data-do=go]", "[data-do=done]", "[data-do=return]", "#task-bot"); }
+  await sweeper(b, size, ["light", "dark"])("a task", "#task-sheet", [".pill.you", "#task-title", "#task-log p", "#task-also li", "dt"]); await page.emulateMedia({ colorScheme: "light" });
+  await $("#task-body").evaluate((n) => { n.scrollTop = n.scrollHeight; }); await shot(b, `task-${size}-log`);
+  if (phone) await fits(b, "a task, further down", "#task-sheet", "#task-name", "#task-goal");
+  const heard = await $("#task-sheet").ariaSnapshot();
+  say("what is heard in it: a window named after the task, fields with names, the record as a list", /dialog "把三天兩夜的行程排出來"/.test(heard) && ["附一句話給 bot", "標題", "目標"].every((x) => heard.includes(x)) && /list/.test(heard), heard);
+  await page.keyboard.press("Escape");
+  say("Escape closes it, and the keyboard is back on its button", await until(() => page.evaluate(() => !document.getElementById("task-sheet").open && document.activeElement.closest("li")?.dataset.id === "t-review" && document.activeElement.dataset.do === "more")), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
+  await $('#work [data-id="t-long"] .work-more').click(); await $("#task-log li + li").first().waitFor(); i = await inside(); say("with names as long as they get it fits too", !i.wide && i.on && !i.out.length, i); await shot(b, `task-${size}-long`); await page.keyboard.press("Escape");
+  // ---- a change ----
+  answers("/owner/tasks/t-review/decide", () => { const x = rows.find((r) => r.task_id === "t-review"); Object.assign(x, { state: "done", state_at: iso(0) }); taskTold(p); return x; });
+  await $('#work [data-id="t-review"] [data-do=done]').press("Enter");
+  say("done with the keyboard: it is gone from what waits, the number is one less, and the keyboard is on the next", await until(() => $("#work-count .sr").textContent().then((x) => x === "6 件等你處理")) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "t-reply", await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
+  Object.assign(rows.find((r) => r.task_id === "t-doing"), { state: "review" }); await $('#work [data-id="t-doing"] .work-row').focus(); taskTold(p);
+  say("a bot hands in: the row comes to what waits by itself, and the keyboard with it", await until(() => $('#work [data-group=you] [data-id="t-doing"]').count()) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "t-doing");
+  // ---- back ----
+  const back = async () => { await drawer(); await $("#channels .c-row, #channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden()); };
+  await back(); await samePlace(); place = null;
+  say("back in the channel: where it was scrolled to, the word and the file are as they were", places.length === 3 && places.every(([was, now]) => was === now) && await $("#body").inputValue() === "打到一半" && await $("#attach-list > *").count() > 0, places);
+  // ---- to a message ----
+  const at = (id) => page.evaluate((id) => { const n = document.querySelector(`#messages [data-id="${id}"]`), r = n?.getBoundingClientRect(), v = document.getElementById("messages").getBoundingClientRect(); return { found: !!n?.classList.contains("found"), seen: !!r && r.top < v.bottom - 20 && r.bottom > v.top + 20 && (r.height > v.height || (r.top >= v.top - 1 && r.bottom <= v.bottom + 1)), on: document.activeElement === n }; }, id);
+  for (const [id, to, where] of [["t-blocked", "m13", "general"], ["trip1", "trip1", "trip"], ["m7", "m7", "general"]]) {
+    await open(); if (id === "trip1") await $("[data-group=g-春季出遊] summary").click();
+    const target = $(`#work [data-id="${id}"] .work-row`); if (phone) await target.tap(); else await target.click();
+    await until(async () => (await at(to)).found); await page.waitForTimeout(100);
+    const got = await at(to);
+    say(`a row of #${where} leads to its message: in sight, marked, and the keyboard there`, got.found && got.seen && got.on && (await $("#channel-title").textContent()).includes(where), got);
+    if (id === "t-blocked") await shot(b, `work-${size}-found`);
+  }
+  // ---- a message becomes a task ----
+  const more = (id) => $(`#messages [data-id="${id}"] .more-btn`);
+  await $('[data-id="m5"]').scrollIntoViewIfNeeded(); if (!phone) await $('[data-id="m5"]').hover();
+  await more("m5").click(); await $("#msg-menu button").waitFor();
+  const box = await $("#msg-menu").boundingBox(), page_ = page.viewportSize();
+  say("the menu of a message: on the page, with the keyboard in it", box.x >= 0 && box.y >= 0 && box.x + box.width <= page_.width && box.y + box.height <= page_.height && await page.evaluate(() => document.activeElement.role === "menuitem" || document.activeElement.getAttribute("role") === "menuitem"), box);
+  await shot(b, `task-menu-${size}`);
+  if (phone) await fits(b, "the menu of a message", "#msg-menu", "button");
+  await sweeper(b, size, ["light", "dark"])("the menu of a message", "#msg-menu", ["b"]); await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Enter"); await $("#task-add-sheet").waitFor(); await until(() => $("#task-add-bot option").count().then((n) => n > 2));
+  say("the title is there to be changed, without the name", await $("#task-add-title").inputValue() === "我看可以，@scout 你覺得呢？", await $("#task-add-title").inputValue());
+  i = await inside(); say("the small window fits", !i.wide && i.on && !i.out.length, i);
+  const reopen = async () => { await page.keyboard.press("Escape"); await $("#task-add-sheet").waitFor({ state: "hidden" }); await more("m5").click(); await $("#msg-menu button").click(); await until(() => $("#task-add-bot option").count().then((n) => n > 2)); };
+  await both("task-add", reopen); await reopen();
+  await $("#task-add-goal").selectOption("new"); await $("#task-add-goal-name").fill("春季出遊"); await shot(b, `task-add-${size}-goal`);
+  if (phone) { await fits(b, "making a task", "#task-add-sheet", "#task-add-title", "#task-add-goal", "#task-add-goal-name", "#task-add-bot", "#task-add-go"); say("nothing zooms in when it is typed in", await page.evaluate(() => [...document.querySelectorAll("#task-add-sheet :is(input, select), #task-sheet :is(input, select, textarea)")].every((n) => parseFloat(getComputedStyle(n).fontSize) >= 16))); }
+  await sweeper(b, size, ["light", "dark"])("making a task", "#task-add-sheet", ["#task-add-heading", "#task-add-help", "#task-add-go"]); await page.emulateMedia({ colorScheme: "light" });
+  answers("/owner/tasks", (x) => { const made = { ...rows[0], task_id: "t-new", state: "open", agent_id: null, agent_handle: null, title: x.title, source_message_id: x.message_id, goal_id: x.goal_id, goal_name: "春季出遊", state_at: iso(0), also: [] }; if (!rows.some((r) => r.task_id === "t-new")) rows.push(made); return { ...made, duplicate: false }; });
+  await $("#task-add-title").press("Enter"); await $("#task-add-sheet").waitFor({ state: "hidden" });
+  say("added with Enter, to the goal of that name that is there", call("POST", "/functions/v1/api/owner/tasks").at(-1).postDataJSON().goal_id === "g-春季出遊" && !call("POST", "/functions/v1/api/owner/goals").length);
+  await more("m5").click(); say("now the menu opens it", await $("#msg-menu").textContent() === "打開任務"); await page.keyboard.press("Enter"); await $("#task-sheet").waitFor(); await page.keyboard.press("Escape");
+  // ---- nothing ----
+  p.rpc.task_list = []; p.rpc.waiting_on_me = []; taskTold(p);
+  await open(); await $("#work-none button").waitFor();
+  const none = await page.evaluate(() => { const n = document.getElementById("work-none"), r = n.getBoundingClientRect(), w = document.getElementById("work"); return { inside: r.left >= 0 && r.right <= innerWidth, wide: w.scrollWidth > w.clientWidth, down: w.scrollHeight > w.clientHeight, high: n.querySelector("button").offsetHeight, count: document.getElementById("work-count").hidden }; });
+  say("nothing at all: a sentence and a button, no number, nothing to scroll", none.inside && !none.wide && !none.down && none.high >= (phone ? 43.5 : 24) && none.count, none);
+  await $("#toast").waitFor({ state: "hidden" }); await both("work-none");
+  await sweeper(b, size, ["light", "dark"])("the list of work, empty", "#work", ["#work-none p", "#work-none button"], null, "#work-none button");
+}
+const SHARP = process.env.SHOTS ? { deviceScaleFactor: 2 } : {};
+await Promise.all([part("work, desktop", { ...LOOK, ...SHARP }, (b) => workList(b, "desktop")), part("work, phone", { ...PHONE, ...LOOK, ...SHARP }, (b) => workList(b, "phone")),
+  // In a 🔒 channel the way to it is there and says why it does nothing.
+  ...[["desktop", {}], ["phone", PHONE]].map(([size, options]) => part(`work in a 🔒 channel, ${size}`, { ...options, ...LOOK, ...SHARP }, async (b) => {
+    const { page, $, p, call } = b; busy(p);
+    p.tables.channels[0].e2e = true;
+    await enter(b); const button = $('#messages [data-id="m5"] .more-btn');
+    await $('[data-id="m5"]').scrollIntoViewIfNeeded(); if (size === "desktop") await $('[data-id="m5"]').hover();
+    await button.click(); const said = await $("#msg-menu").ariaSnapshot();
+    check(`work, 🔒, ${size}: the menu says that it can't and why`, /menuitem "加入任務" \[disabled\]/.test(said) && await $("#msg-menu small").textContent() === "🔒 頻道還不能加任務，因為標題會存成沒有加密的文字", said);
+    for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); await shot(b, `task-locked-${size}-${mode}`); }
+    // What can't be pressed is passed over there, and this has to be read.
+    await $("#msg-menu button").evaluate((n) => n.removeAttribute("aria-disabled"));
+    await sweeper(b, size, ["light", "dark"])("why not in a 🔒 channel", "#msg-menu", ["b", "small"]);
+    await $("#msg-menu button").evaluate((n) => n.setAttribute("aria-disabled", "true"));
+    await page.keyboard.press("Enter"); await page.waitForTimeout(100);
+    check(`work, 🔒, ${size}: and nothing happens`, await $("#task-add-sheet").isHidden() && !call("POST", "/functions/v1/api/owner/tasks").length);
+    await page.keyboard.press("Escape");
+  }))]);
+// A plan that has room for two tasks, and both places are taken.
+await Promise.all([["desktop", {}], ["phone", PHONE]].map(([size, options]) => part(`work, full, ${size}`, { ...options, ...LOOK, ...SHARP, fine: /409/ }, async (b) => {
+  const { page, $, p, call } = b, phone = size === "phone", say = (what, ok, detail) => check(`work, full, ${size}: ${what}`, ok, detail);
+  const FULL = "Free 方案同時最多 2 個任務，少於 2 個就能再加", rows = works(p, 0), pick = (id, x = {}) => Object.assign(rows.find((r) => r.task_id === id), x);
+  p.rpc.task_list = [pick("t-review"), pick("t-blocked", { waiting_user_id: U, confirm_user_id: "u2", added_by_user_id: "u2" }), pick("trip1")];
+  for (const m of p.tables.workspace_members) if (m.user_id === U) m.role = "member"; p.rpc.waiting_on_me = p.rpc.waiting_on_me.filter((x) => x.message_id === "m7"); p.rpc.task_quota = { used: 2, limit: 2, plan: "Free" };
+  p.tables.messages.push({ ...p.tables.messages.find((m) => m.id === "m13"), id: "off1", body: "@coder 訂民宿，訂好跟 @阿明 說", mentioned_people: [{ id: "u2", at: 15, len: 3 }], mentioned_agent_ids: ["a2"], created_at: iso(20), type: "task_request", task_listed: false });
+  p.hub = { ...p.hub, "/owner/plan": () => ({ ...PLAN, tasks: { used: 0, limit: null } }), "/owner/bootstrap": () => ({ workspace: { id: WS, name: "我的工作區", owner_id: "u2" } }), "/owner/tasks": () => [409, { error: "conflict", message: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" }] };
+  await enter(b); const open = async () => { if (phone) await $("#menu").click(); await $("#work-open").click(); await $("#work-full").waitFor(); };
+  await open();
+  const top = () => page.evaluate(() => { const at = (id) => document.getElementById(id).getBoundingClientRect(), q = at("work-quota"), f = at("work-full"), g = at("work-groups"), w = document.getElementById("work"); return { order: q.top < f.top && q.bottom <= f.top + .5 && f.bottom <= g.top + .5, in: q.top >= at("channel-head").bottom && f.right <= innerWidth, wide: w.scrollWidth > w.clientWidth }; });
+  let at = await top(), heard = await $("#work").ariaSnapshot();
+  say("on top how many of how many, then why no more fit; all of it in sight", at.order && at.in && !at.wide && /2 \/ 2/.test(await $("#work-quota").innerText()) && await $("#work-full").textContent() === FULL, at);
+  say("heard: what is counted, not two bare numbers", heard.includes("未完成的任務 2 個，最多 2 個") && !heard.includes("2 / 2") && heard.includes(FULL), heard);
+  await shot(b, `work-full-${size}`);
+  await sweeper(b, size, ["light", "dark"])("how much of the plan is taken", "#work", ["#work-quota span", "#work-quota b", "#work-full", ".work-why:not(.fail)"]); await page.emulateMedia({ colorScheme: "light" });
+  const there = $('#work [data-id="t-blocked"]');
+  say("one that waits for them, though they can't send it back: where to answer, and no button for it", (await there.innerText()).includes("請到原訊息回覆") && !await there.locator(".work-acts").count(), await there.innerText());
+  await $('#work [data-id="m7"] [data-do=add]').click(); await $("#task-add-full").waitFor();
+  await $("#task-add-title").fill("我打的標題"); await $("#task-add-title").press("Enter"); await until(() => $("#task-add-msg").textContent());
+  say("added all the same: refused in the same words, and what was typed is still there", await $("#task-add-msg").textContent() === FULL && await $("#task-add-full").isHidden() && await $("#task-add-title").inputValue() === "我打的標題" && call("POST", "/functions/v1/api/owner/tasks").length === 1, await $("#task-add-msg").textContent());
+  const box = await $("#task-add-msg").boundingBox(), go = await $("#task-add-go").boundingBox(), wide = page.viewportSize();
+  say("that is in sight", box.x >= 0 && box.x + box.width <= wide.width && box.y + box.height <= go.y + .5 && go.y + go.height <= wide.height, [box, go]);
+  await shot(b, `task-add-full-${size}`);
+  await page.keyboard.press("Escape"); await speak(page, "en"); at = await top();
+  const kept = p.rpc.task_list, waits = p.rpc.waiting_on_me; p.rpc.task_list = []; p.rpc.waiting_on_me = []; taskTold(p); await $("#work-none button").waitFor();
+  const none = await page.evaluate(() => { const box = (id) => document.getElementById(id).getBoundingClientRect(), w = document.getElementById("work"); return { over: box("work-unlisted").bottom <= box("work-none").top + .5 && box("work-full").bottom <= box("work-unlisted").top + .5, scrolls: w.scrollHeight > w.clientHeight || w.scrollWidth > w.clientWidth }; });
+  say("nothing listed, and full: how much, why, that others count, and the way back, with nothing to scroll; no word of adding one", await $("#work-none p").innerText() === "No tasks here" && none.over && !none.scrolls && /archived channels/.test(await $("#work-unlisted").innerText()), none);
+  await sweeper(b, size, ["light", "dark"])("that others count", "#work", ["#work-unlisted"]); await page.emulateMedia({ colorScheme: "light" });
+  await speak(page, "zh-Hant"); await shot(b, `work-full-none-${size}`); await speak(page, "en");
+  p.rpc.task_list = kept; p.rpc.waiting_on_me = waits; taskTold(p); await $('#work [data-id="t-review"]').waitFor();
+  say("the same in English", at.order && at.in && !at.wide && await $("#work-full").textContent() === "The Free plan has room for 2 tasks at a time. Once there are fewer than 2, you can add another", at); await speak(page, "zh-Hant");
+  if (phone) await $("#menu").click(); await $("#channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden());
+  const card = $('#messages [data-id="off1"] .card'); await card.scrollIntoViewIfNeeded();
+  const shown = await card.innerText();
+  say("a hand-off that found no room says so on its card, not as a failure, beside whom it calls", ["送出時任務已滿，沒有進任務清單。派工照常。", "訂好跟 @阿明 說"].every((x) => shown.includes(x)) && await card.locator(".at-person").innerText() === "@阿明", shown);
+  await shot(b, `task-notlisted-${size}`);
+})));
+// A database from before it: nothing of it shows, and the rest is there.
+await part("work, not there yet", { fine: /404/ }, async (b) => {
+  const { $, p, call } = b, not = () => [404, { code: "PGRST202", message: "Could not find the function", details: null, hint: null }];
+  Object.assign(p.rpc, { task_list: not, waiting_on_me: not });
+  await enter(b); const hidden = await until(() => $("#work-open").isHidden());
+  check("work, not there yet: no way to it and no menu at the messages, which are there", hidden && !await $(".more-btn").count() && await $(".reply-btn").count() > 0 && call("POST", "/rest/v1/rpc/task_list").length === 1);
+  check("work, not there yet: what else such a database refuses is not asked for", !call("POST", "/rest/v1/rpc/task_quota").length && !p.calls.some((x) => x.url().includes("task_listed")));
+});
+
 // The side bar: two small +, and the channels and the bots each scrolling by themselves under headings that stay.
 const HEADS = ["channels-fold", "new-open", "bots-fold", "add-open"];
 // What is where in the side bar; null for what is not there.
@@ -3397,6 +3623,7 @@ async function sideBar(b, where) {
     const at = `${phone ? "a finger" : "the wheel"}, ${high} high`;
     await page.setViewportSize({ width, height: high });
     await rest();
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))); // the rows are fitted in the frame after it
     const size = await page.evaluate(() => { const n = document.getElementById("sidebar"); return { low: n.scrollHeight > n.clientHeight + 1, side: document.getElementById("side-scroll").scrollHeight - document.getElementById("side-scroll").clientHeight }; });
     say(`${at}: it moves the channels`, await moves("channels-rows", "channels-rows"), await tops());
     if (size.low) {

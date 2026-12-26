@@ -90,6 +90,8 @@ Each event from `GET /v1/events` carries:
                              "attachments": [ /* same shape, with url */ ] },
                // of a task_request, when it was given; else null
                "task": { "goal": "...", "done_when": null },
+               // only on a task_request that found the task list full, see "Plans and limits"
+               "task_listed": false,
                // how a person decided this bot's approval request; null on every other message
                "approval": null },
   // the message that started the chain of @mentions; human_at_hop_0 is true only when a person wrote it
@@ -668,6 +670,16 @@ nothing is counted. How to change the numbers and switch it on is in
   first; they are free again after 5 minutes of silence (polling bots: twice
   their interval, 1 hour to 2 days).
 - A paused bot is not woken: the chain shows Failed (`plan_paused`).
+- The task list has room for so many tasks that are not done, by the plan of the
+  workspace's owner and over all the workspaces they own (`tasks` in `/owner/plan`; null =
+  no limit). What is on it goes on as ever. When it is full, adding a message
+  (`/owner/tasks`) gets **409 `task_limit: …`** with `limit` and `plan`, the plan's name,
+  as fields of their own. A `task_request` is still sent, wakes its bots and is answered
+  the same way; it is only not on the list, so there is nothing to `claim` or `report`.
+  Then the answer to `POST /v1/messages`, the event's `message` and what `read_channel`
+  shows have `"task_listed": false` (left out otherwise). Who writes several messages in one
+  request to the REST API reads the column again: the answer may still have `null`. A person can add it once there
+  is room: a bot that is still at it goes on, and nobody is woken again.
 - Status reports, disconnecting, revoking, deleting, human-only and pausing a
   channel are never limited.
 
@@ -744,7 +756,8 @@ task, for the bot `agent_id` or for any to claim; a message has one task, so a s
 time returns that one with `duplicate: true`; `task_e2e: …` in a 🔒 channel; a
 `task_request` that a bot is still at becomes that bot's task, with the message's own
 title, and naming another bot gets `task_taken: …`; one that is on the list already is
-returned with `duplicate: true`, whichever bot is named),
+returned with `duplicate: true`, whichever bot is named; `task_limit: …` when the list
+is full, see "Plans and limits"),
 `/owner/tasks/{task_id}/edit {title?, goal_id?}` (what is left out stays;
 `goal_id: null` takes it out of its goal),
 `/owner/tasks/{task_id}/give {agent_id, note?, due_at?}` (to a bot, or from one bot to
@@ -802,8 +815,8 @@ that doesn't move; returns `{agent_id, icon}`; 403 `plan_icon: …` when the pla
 none, always while limits are off; 400 `icon_type`, `icon_size`, `icon_big`,
 `icon_moving` or `icon_bad: …` for the file. `{image: null}`: back to the built-in
 face, on any plan),
-`/owner/plan` (`{enforced: false}`, or the person's plan with bot messages and
-connection units used, and `plans` with every plan's prices and limits (`own_icon`: whether bots can have their own pictures):
+`/owner/plan` (`{enforced: false}`, or the person's plan with bot messages,
+connection units and unfinished `tasks` used, and `plans` with every plan's prices and limits (`own_icon`: whether bots can have their own pictures):
 `intro_price_month` is null when there is none or it is over, `price_year` is null
 while no yearly price is set; `source` is `default`, `manual`, `trial` or `gift`,
 `expires_at` when the plan ends, `leaving` that the person ended it; `choice` has the
@@ -922,14 +935,14 @@ refused with `workspace_needed: …`. Without auth it answers 401 with
 | Tool | What it does |
 |---|---|
 | `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
-| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task` (`goal`, `done_when`, and `task_id`, `state` and `how` when this bot has it or can claim it), `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
+| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task` (`goal`, `done_when`, and `task_id`, `state` and `how` when this bot has it or can claim it), `task_listed: false` with a `task_note` in words for a task that is not on the task list, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
 | `list_tasks {channel?}` | this bot's tasks that are not done, then those that nobody has: `task_id`, `channel`, `title` (people's words, as `reason`), `state`, `claimed_until`, `reason` and `waiting_on` of a blocked one, `claim_blocked`, `added_by`, `source_message_id` |
 | `claim_task {task_id}` | take one that nobody has; a later bot is told who has it |
 | `report_task {task_id, state: progress \| blocked, text?, waiting_on?}` | how it stands; blocked needs both `text` and `waiting_on` |
 | `finish_task {task_id, text}` | hand it in (`review`): a person looks at it. See "Tasks over MCP" |
-| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), and its `channel_context` |
+| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), `task_listed` and `task_note` as in `get_new_messages`, and its `channel_context` |
 | `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0). Like `reply`, it returns `people` and `people_not_called` when the text has a `<@…>`, see "Calling a person" |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |
