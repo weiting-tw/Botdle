@@ -23,6 +23,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { db: { retry: f
   if (signOut.told && String(args[0]).includes("/auth/v1/logout")) return new Response(null, { status: 204 }); // the server knows already
   // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
   if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
+  if (/\/auth\/v1\/passkeys\/authentication\/verify$/.test(args[0])) passkeyLogin?.picked();
   const r = await askedEarly(...args) ?? await fetch(...args);
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
@@ -1615,7 +1616,7 @@ async function offerPasskey() {
 async function readPasskeys() {
   const m = await passkeysPart();
   if (!m || !S.session) return;
-  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, stillIn: stillSignedIn });
+  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn });
   await passkeys.load();
 }
 // Where this person is signed in, and the AI assistants that use their account: devices.js.
@@ -4831,7 +4832,7 @@ function openNewChannel() {
   openSheet("new-sheet");
 }
 function mayPickLocked() {
-  const secret = S.secret, may = secret?.vault.state === "ready" && S.channels.some((c) => "e2e" in c);
+  const secret = S.secret, may = !!secret?.vault.rooms && S.channels.some((c) => "e2e" in c);
   $("new-channel-kind").hidden = !secret;
   $("new-kind-locked").disabled = !may;
   $("new-kind-keys").hidden = may;
@@ -5995,7 +5996,7 @@ async function loadSecret(session) {
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
-      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
+      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }

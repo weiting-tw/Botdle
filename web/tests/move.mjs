@@ -240,7 +240,7 @@ await step("before the move", async () => {
   code = (await ann.$(".e2e-code code").innerText()).replace(/\s/g, "");
   await ann.$(".e2e-code-box").fill(code);
   await ann.$("#e2e-body form button.primary").click();
-  await ann.$(".e2e-number").waitFor();
+  await ann.$("#e2e-sheet").waitFor({ state: "hidden" });
   await ann.page.evaluate(() => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); });
   pc = await addBot(ann, "early", home, "old");
   check("before: the bot answers", await answers(ann, "early", pc) === true);
@@ -317,7 +317,7 @@ await step("a browser with keys", async () => {
   await ann.$("#me-e2e button").click();
   await ann.$(".e2e-code-box").fill(code);
   await ann.$("#e2e-body form button.primary").click();
-  check("the recovery code opens the keys at the new address", await ann.$(".e2e-number").waitFor().then(() => true));
+  check("the recovery code opens the keys at the new address", await ann.$("#e2e-sheet").waitFor({ state: "hidden" }).then(() => true, () => false) && (await ann.$("#me-e2e").innerText()).includes("可以讀"));
   await ann.page.evaluate(() => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); });
   check("notifications are offered at the new address", await pushOffered(ann));
   check("and what shows them runs there", (await ann.page.evaluate(async () => { await navigator.serviceWorker.register("sw.js"); return (await navigator.serviceWorker.ready).scope; })) === NEW, await workers(ann));
@@ -330,7 +330,7 @@ await step("a browser with keys", async () => {
   check("no notifications there either: not offered, nothing registered, and no file for it", !await pushOffered(old) && !(await workers(old)).length && (await fetch(`${home}sw.js`)).status === 404, await workers(old));
   await settings(old);
   await old.$("#me-e2e button").click();
-  await old.$(".e2e-number").waitFor();
+  await old.$("#e2e-body .e2e-fold").first().waitFor();
   await old.page.evaluate(() => document.getElementById("e2e-sheet").close());
   await old.$("#devices .to-account").click(); await old.$("#signout").click();
   await old.$("dialog[open] button.primary, dialog[open] button.danger").last().click();
@@ -348,7 +348,7 @@ await step("a browser with keys", async () => {
   await old.$("#me-e2e button").click();
   await old.$(".e2e-code-box").fill(code);
   await old.$("#e2e-body form button.primary").click();
-  await old.$(".e2e-number").waitFor();
+  await old.$("#e2e-sheet").waitFor({ state: "hidden" });
   // In the list of devices the old address is one more. Ended from the new one, its keys stay until she takes them away.
   await ann.page.reload();
   await inside(ann);

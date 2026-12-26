@@ -36,25 +36,27 @@ const why = (error, at, friendly) => { const key = whyKey(error, at); return key
 export function openLogin({ sb, friendly, tell }) {
   const btn = $("login-passkey"), field = $("email");
   const STALE = 240000; // what the server gave for it works for 5 minutes
-  let offer = null, asked = 0;
+  let offer = null, asked = 0, used = null, lost = false; // used: the offer whose passkey went to the server
   const here = () => !$("login").hidden && !document.hidden;
   const failed = (error) => { const text = why(error, "login", friendly); if (text) tell(() => why(error, "login", friendly), true); };
 
   // The passkeys among what the browser suggests for the address. It waits, unseen, until one is picked.
   async function suggest() {
+    if (offer && offer === used) return; // one is on its way: its answer is still to come
     offer?.abort();
     const mine = offer = new AbortController();
-    asked = Date.now();
+    asked = Date.now(); lost = false;
     if (!await globalThis.PublicKeyCredential?.isConditionalMediationAvailable?.().catch(() => false) || mine.signal.aborted) return;
     const { error } = await sb.auth.signInWithPasskey({ options: { mediation: "conditional", signal: mine.signal } }).catch((e) => ({ error: e }));
     if (mine !== offer) return;
     offer = null;
-    if (!error || !here()) return;
+    if (!error || $("login").hidden) return;
     // Picked, and it did not work: say why. Not when it could not even wait there: nobody asked for anything.
-    if (/^webauthn_/.test(error.code ?? "")) { failed(error); suggest(); }
+    if (used === mine) { failed(error); suggest(); } else lost = !error.code; // no answer at all, as without a network
   }
   // Only for someone who comes back to the page, not once every few minutes on one that is left open.
-  const renew = () => { if (offer && here() && Date.now() - asked > STALE) suggest(); };
+  const renew = () => { if (here() && (lost || offer && Date.now() - asked > STALE)) suggest(); };
+  globalThis.addEventListener?.("online", renew);
   document.addEventListener("visibilitychange", renew);
   field.addEventListener("focus", renew);
 
@@ -69,7 +71,8 @@ export function openLogin({ sb, friendly, tell }) {
   });
   return {
     show() { btn.hidden = false; suggest(); },
-    stop() { offer?.abort(); offer = null; },
+    stop() { offer?.abort(); offer = null; lost = false; },
+    picked() { used = offer; }, // app.js: a passkey is on its way to the server
   };
 }
 
@@ -81,14 +84,26 @@ async function endProof() {
   const was = proof; proof = null;
   if (!was) return;
   clearTimeout(was.timer);
-  await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, { method: "POST", keepalive: true, headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${was.token}` } }).catch(() => { /* it ends by itself */ });
+  await end(was.token);
+}
+async function end(token) {
+  await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, { method: "POST", keepalive: true, headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` } }).catch(() => { /* it ends by itself */ });
 }
 globalThis.addEventListener?.("pagehide", () => { endProof(); });
 
 const AGAIN = 60; // seconds, Supabase: Minimum interval per user
-function confirmMe({ sb, friendly, linkToken, openSheet, closeSheet, email }) {
+// The last mail with a code, also when the window was closed meanwhile: opened again, it goes on with that code.
+let mailed = null, mailing = null;
+const mail = (sb, email) => mailing ??= (async () => {
+  // The mail reads its language at the end of the address.
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } }).catch((e) => ({ error: e }));
+  if (!error) mailed = { email, at: Date.now() };
+  return error;
+})().finally(() => { mailing = null; });
+function confirmMe({ sb, friendly, linkToken, openSheet, closeSheet, email, me }) {
   const form = $("confirm-form"), digits = $("confirm-digits"), go = $("confirm-go"), again = $("confirm-again"), msg = $("confirm-msg");
-  let sent = 0, waiting = 0, busy = false;
+  const over = new AbortController(), { signal } = over; // closed: what still comes is not drawn, another one may be open
+  let sent = mailed?.email === email && Date.now() - mailed.at < 600000 ? mailed.at : 0, waiting = 0, busy = false;
   const beside = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "botdle-confirm" } });
   function draw() {
     clearTimeout(waiting);
@@ -102,8 +117,8 @@ function confirmMe({ sb, friendly, linkToken, openSheet, closeSheet, email }) {
   }
   async function send() {
     say(msg, () => ""); busy = true; draw();
-    // The mail reads its language at the end of the address.
-    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } });
+    const error = await mail(sb, email);
+    if (signal.aborted) return;
     busy = false;
     if (error) say(msg, () => t("login.failed", { why: friendly(error) })); else { sent = Date.now(); digits.value = ""; }
     draw();
@@ -115,29 +130,38 @@ function confirmMe({ sb, friendly, linkToken, openSheet, closeSheet, email }) {
     if (!token_hash && !/^\d{6}$/.test(token)) { say(msg, () => t("login.code.short")); digits.focus(); return false; }
     say(msg, () => ""); busy = true; draw();
     const { data, error } = await beside.auth.verifyOtp({ ...(token_hash ? { token_hash } : { email, token }), type: "email" }).catch((e) => ({ error: e }));
+    const got = data?.session, other = got && got.user.id !== me();
+    if (got && !other) mailed = null; // the code is used up
+    if (got && (other || signal.aborted)) end(got.access_token);
+    if (signal.aborted) return false;
     busy = false; draw();
+    if (other) { say(msg, () => t("confirm.other", { email })); digits.focus(); return false; }
     // The button in the mail was pressed instead, and used the code up: that counts just as well.
-    if (error && await needed(sb) !== false) {
+    const still = error && await needed(sb);
+    if (signal.aborted) return false;
+    if (error && still !== false) {
       const said = `${error.code} ${error.message}`;
       say(msg, () => /over_request|rate limit/i.test(said) ? t("login.many") : /expired/i.test(said) ? t("login.code.wrong") : t("confirm.failed", { why: friendly(error) }));
       digits.focus();
       return false;
     }
-    if (data?.session) proof = { token: data.session.access_token, timer: setTimeout(endProof, 600000) };
+    mailed = null;
+    if (got) proof = { token: got.access_token, timer: setTimeout(endProof, 600000) };
     return true;
   }
   return new Promise((done) => {
-    const sheet = $("confirm-sheet"), over = new AbortController(), { signal } = over;
+    const sheet = $("confirm-sheet");
     let ok = false;
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (busy) return;
-      if (!sent) await send(); else if (await check()) { ok = true; if (sheet.open) closeSheet("confirm-sheet"); else endProof(); }
+      if (!sent) await send(); else if (await check()) { ok = true; closeSheet("confirm-sheet"); }
     }, { signal });
     again.addEventListener("click", send, { signal });
     $("confirm-no").addEventListener("click", () => closeSheet("confirm-sheet"), { signal });
     sheet.addEventListener("close", () => { over.abort(); clearTimeout(waiting); digits.value = ""; done(ok); }, { signal });
-    say(msg, () => ""); draw(); openSheet("confirm-sheet"); go.focus();
+    say(msg, () => ""); draw(); openSheet("confirm-sheet"); (sent ? digits : go).focus();
+    if (mailing) send(); // closed while it was being sent: waits for that one
   });
 }
 // Whether the database wants a sign-in by mail first. Null when it could not be asked: then it is tried, and the
@@ -148,7 +172,7 @@ async function needed(sb) {
 }
 
 // ---- the list in the account settings ----
-// what: { sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email(), stillIn }
+// what: { sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email(), me(), stillIn }
 export function openPasskeys(what) {
   const { sb, el, ask, ago, friendly, toast, stillIn } = what, box = $("passkeys");
   let got = null, bad = null, run = 0, renaming = null, busy = false;
@@ -162,7 +186,7 @@ export function openPasskeys(what) {
     const { data, error } = await sb.auth.passkey.list().catch((e) => ({ error: e }));
     if (mine !== run) return;
     if (error?.code === "session_not_found") stillIn();
-    if (error || !Array.isArray(data)) { got = null; bad = error ?? new Error("no answer"); } else { got = data.toSorted(by); bad = null; }
+    if (error || !Array.isArray(data)) { got = null; bad = error ?? new Error("no answer"); } else { got = [...data].sort(by); bad = null; }
     draw();
   }
   // With the time of day while it is new: enough to know whether it was them.
