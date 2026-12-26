@@ -333,8 +333,10 @@ await step("a browser with keys", async () => {
   await old.$("#e2e-body .e2e-fold").first().waitFor();
   await old.page.evaluate(() => document.getElementById("e2e-sheet").close());
   await old.$("#devices .to-account").click(); await old.$("#signout").click();
+  await old.page.evaluate(() => { window.beforeSignOut = true; });
   await old.$("dialog[open] button.primary, dialog[open] button.danger").last().click();
-  await old.$("#login").waitFor();
+  // The way in shows at once, and then the page loads itself again: only after that can it be sent elsewhere.
+  await old.page.waitForFunction(() => !window.beforeSignOut && document.getElementById("login")?.hidden === false);
   await old.page.goto(home);
   await old.page.waitForURL((u) => u.href.startsWith(NEW));
   check("once she signed out there, the old address goes straight to the new one", await inside(old), old.page.url());
