@@ -225,6 +225,7 @@ async function nextMail(email, said = () => "") {
   if (link.split(/[?#]/)[0] !== home) throw new Error(`the link goes to ${link.split(/[?#]/)[0]}, not ${home}: the stack's auth settings (site_url, additional_redirect_urls) must allow that address`);
   return { ID: mail.ID, Subject: mail.Subject, HTML, link, code };
 }
+const inChannel = (url, page = home) => url.startsWith(`${page}#c=`) && /^[0-9a-f-]{36}$/.test(url.slice(page.length + 3)); // signed in, the address is that of the open channel
 async function signedIn({ $ }) {
   await $("#app").waitFor();
   await until(async () => (await $("#channel-title").innerText()).startsWith("#"), 15000);
@@ -303,7 +304,7 @@ const mail = (locale) => async (b) => {
   await fetch(first.link); // a mail program that opens links to check them
   await enter(b, first.code);
   await signedIn(b);
-  check(`mail ${locale}: the right code signs a new person in, also after a wrong one and after the link was checked`, page.url() === home, page.url().split("#")[0]);
+  check(`mail ${locale}: the right code signs a new person in, also after a wrong one and after the link was checked`, inChannel(page.url()), page.url().split("#")[0]);
   // The code was used: the button says that it is over.
   await leave();
   await page.goto(first.link);
@@ -357,11 +358,11 @@ const mail = (locale) => async (b) => {
   const direct = (m) => `${stack}/auth/v1/verify?token=${m.link.split("token_hash=")[1]}&type=magiclink&redirect_to=${encodeURIComponent(home)}`;
   await enter(b, direct(await askMail(b, email)));
   await signedIn(b);
-  check(`mail ${locale}: a mail without a code: its link, pasted where the code goes, signs in`, page.url() === home);
+  check(`mail ${locale}: a mail without a code: its link, pasted where the code goes, signs in`, inChannel(page.url()));
   await leave();
   await page.goto(direct(await askMail(b, email)));
   await signedIn(b);
-  check(`mail ${locale}: and opened, too`, page.url() === home, page.url().split("#")[0]);
+  check(`mail ${locale}: and opened, too`, inChannel(page.url()), page.url().split("#")[0]);
   await reader.close();
 };
 
@@ -471,12 +472,14 @@ async function drafts(b) {
   };
   let words = await both("one");
   check("drafts: unsent drafts are in no storage", !(await holding(page, words)).length, await holding(page, words));
+  const at = page.url();
   await loadAgain(b);
-  await here("general");
+  await here("lab");
+  check("drafts: after a reload the channel that was open is open again", page.url() === at && inChannel(at), page.url());
   let open = await box();
-  check("drafts: after a reload the open box is empty", empty(open), open);
-  await go("lab"); open = await box(); await go("general");
-  check("drafts: and so is the other channel's", empty(open) && empty(await box()), [open, await box()]);
+  check("drafts: and its box is empty", empty(open), open);
+  await go("general"); open = await box();
+  check("drafts: and so is the other channel's", empty(open), open);
   check("drafts: and the storages do not have them", !(await holding(page, words)).length, await holding(page, words));
 
   words = await both("two");
@@ -985,7 +988,10 @@ async function rename(b) {
     const m = await ready(member, `flows-member-${run}@example.test`);
     const { token: link } = await api(f.token, "POST", "/functions/v1/api/owner/workspace-invites/create", { workspace_id: f.ws, role: "member", channel_ids: [f.general], max_uses: 1, valid_days: 1 });
     await api(m.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token: link });
-    await member.page.evaluate(([uid, ws]) => localStorage.setItem(`botdle.workspace.${uid}`, ws), [m.uid, f.ws]);
+    await member.page.evaluate(([uid, ws]) => {
+      localStorage.setItem(`botdle.workspace.${uid}`, ws);
+      history.replaceState(null, "", location.pathname); // the address is of a channel in their own workspace, and counts more
+    }, [m.uid, f.ws]);
     await loadAgain(member);
     // What only a real server shows: that someone invited, who said nothing here, is welcomed, and that the account keeps it.
     const welcome = await until(async () => (await member.$("#guide").isVisible()) && member.$("#guide").innerText(), 10000);

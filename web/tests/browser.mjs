@@ -487,6 +487,28 @@ await part("messages", {}, async (b) => {
   check("messages: the old way's text field has the text and its styles", text === await $("#mcp-url").innerText() && style.join() === "fixed,0", [text, ...style]);
 });
 
+// An open file has a step of its own in the history, which knows the channel it was opened in.
+await part("channel address", {}, async (b) => {
+  const { p, page, $ } = b, [X, Y] = [1, 2].map((n) => `00000000-0000-4000-8000-00000000000${n}`), at = (id) => `${home}#c=${id}`, usual = p.tables.channels[0];
+  p.tables.channels = [{ ...usual, id: X }, { ...usual, id: Y, name: "plans" }];
+  p.tables.messages = p.tables.messages.filter((m) => m.id === "m4").flatMap((m) => [{ ...m, channel_id: X, body: "in general" }, { ...m, id: "y1", channel_id: Y, body: "in plans", attachments: [] }]);
+  const shows = (text, id) => until(async () => (await $("#messages").innerText()).includes(text) && page.url() === at(id)), steps = () => page.evaluate(() => history.length);
+  await page.goto(at(Y));
+  check("channel address: a link opens its channel", await shows("in plans", Y), page.url());
+  const n = await steps();
+  await $("#channels button").filter({ hasText: "general" }).first().click();
+  check("channel address: it follows the open one, without a step", await shows("in general", X) && await steps() === n, [page.url(), await steps(), n]);
+  await $("#messages .photo").first().click(); await $("#viewer .stage img").waitFor();
+  await page.evaluate((id) => document.querySelector(`#channels [data-id="${id}"] button`).click(), Y);
+  await until(() => page.evaluate(() => !history.state?.viewer)); await page.waitForTimeout(300); // what comes after the step back
+  check("channel address: another channel puts an open file away, and stays", await shows("in plans", Y) && !await $("#viewer").isVisible(), page.url());
+  await page.evaluate((id) => { location.hash = `c=${id}`; }, X);
+  check("channel address: a link in the open page", await shows("in general", X), page.url());
+  await page.goBack();
+  check("channel address: Back from it", await shows("in plans", Y), page.url());
+  await page.reload();
+  check("channel address: the page loaded again", await shows("in plans", Y), page.url());
+});
 await part("files", { acceptDownloads: true }, async (b) => {
   const { page, $, context } = b;
   await enter(b);

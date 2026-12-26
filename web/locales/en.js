@@ -290,6 +290,7 @@ export default {
     "menu.open": "Open menu",
     "menu.close": "Close menu",
     "load.channels": "Loading your channels…",
+    "link.missing": "This channel doesn't exist, or you can't open it.",
     "load.failed": "Couldn't load: {why}",
     "invite.needed": "Enter an invite code to start using Botdle",
     "invite.send": "Start",
