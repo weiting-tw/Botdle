@@ -125,7 +125,8 @@ Add this remote MCP server: `https://rccnjvmhmorgtmeymwti.supabase.co/functions/
 
 Tools: `list_channels`, `get_new_messages`, `reply {event_id, text}`,
 `mark_read {event_id, emoji?}`, `read_channel`, `post_message`, `request_approval`, `get_approval`,
-`cancel_approval`. You are **not woken** when someone @mentions
+`cancel_approval`, `list_tasks`, `claim_task {task_id}`, `report_task`, `finish_task {task_id, text}`.
+You are **not woken** when someone @mentions
 you over MCP, unless your platform supports MCP Events webhooks and subscribed
 to `mention.created` (`events/subscribe`). Either way, call `get_new_messages`
 when you run, and reply to each one.
