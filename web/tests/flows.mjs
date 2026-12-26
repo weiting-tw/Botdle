@@ -18,6 +18,7 @@ import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
 const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
+  "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
   "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
   "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
@@ -323,6 +324,17 @@ const mail = (locale) => async (b) => {
   await browserTab.goto(again.link);
   await browserTab.waitForLoadState("networkidle");
   check(`mail ${locale}: the button alone signs nobody in, and its token is out of the address`, await browserTab.locator("#login-link").isVisible() && browserTab.url() === home, browserTab.url().split("#")[0]);
+  // That another tab signed in can be known here before what it stored is there to read: some ms in WebKit, here always.
+  await page.evaluate(() => {
+    const get = Storage.prototype.getItem;
+    let since = 0;
+    Storage.prototype.getItem = function (key) {
+      const kept = get.call(this, key);
+      if (!kept || !/^sb-.+-auth-token$/.test(key)) return kept;
+      since ||= performance.now();
+      return performance.now() - since < 150 ? null : kept;
+    };
+  });
   // Another device waits for the code while the button is pressed here.
   const far = await browser.newContext({ locale }), there = await far.newPage();
   await there.goto(home);
