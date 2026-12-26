@@ -4567,6 +4567,7 @@ function tick() {
     if (pendingRead.wanted) refreshSoon(); // it was held by a read that hangs
     redraw();
   }
+  lookWakes();
 }
 // `at`: open it at the messages from around then.
 // One that was open before is there at once, at its newest message, also when it was
@@ -5161,7 +5162,7 @@ function showAdd(view) {
   if (view === "code") { renderConnectPreview(); renderConnectStatus(); }
 }
 // Closing while it waits keeps the code: "add a bot" comes back to it.
-function openAdd() { showAdd(S.connect ? "code" : "pick"); openSheet("add-sheet"); }
+function openAdd() { showAdd(S.connect ? "code" : "pick"); openSheet("add-sheet"); lookWakes(); }
 function renderConnectPreview() {
   const name = $("connect-name").value.trim(), handle = $("connect-handle").value.trim();
   $("connect-preview").replaceChildren(face(handle || "bot"), el("span", {}, el("b", {}, name || t("add.preview.name")), el("span", {}, `@${handle || t("add.preview.handle")}`)));
@@ -5235,12 +5236,50 @@ function forgetConnect() {
   $("connect-form").reset(); delete $("connect-handle").dataset.touched;
   showWay("prompt"); showAdd("pick");
 }
+// ---- a bot on MCP: does a mention wake it? ----
+// Not unless it subscribed to mentions, which only the roster tells. S.connect.wakes is what is known of the bot that
+// is connected: yes is undefined until the first answer, and false when that didn't come. An answer goes to the object
+// it was asked for, so one about another bot, workspace or person changes nothing here.
+const schedulePrompt = (handle) => t("schedule.prompt", { you: handle ? t("schedule.you", { handle }) : "" });
+const WAKES_AGAIN = 15000;
+async function lookWakes() {
+  const c = S.connect, w = c?.wakes;
+  if (!w || w.busy || !$("add-sheet").open || document.hidden || Date.now() - w.at < WAKES_AGAIN) return;
+  Object.assign(w, { busy: true, at: Date.now() });
+  try {
+    const late = new Promise((_, no) => { setTimeout(() => no(new Error("no answer in time")), 10000); }); // a phone can leave a request hanging
+    const roster = await Promise.race([sb.rpc("channel_roster", { p_channel_id: c.channel_ids[0] }).then(must), late]);
+    w.yes = roster.find((b) => b.agent_id === w.agent)?.connection?.kind === "mcp_webhook";
+  } catch (err) { console.error(err); w.yes ??= false; }
+  w.busy = false;
+  if (S.session && S.connect?.wakes === w) renderConnectStatus();
+}
+// The line under its name and what to paste to it, put in place: the face may be waking up, and the button may say "copied".
+function renderWakes(c, agent) {
+  const box = $("connect-status"), help = $("connect-help"), part = $("connect-schedule"), pre = $("connect-schedule-text");
+  if (!agent) c.wakes = null;
+  else if (c.wakes?.agent !== agent.id) c.wakes = { agent: agent.id, yes: undefined, at: 0, busy: false };
+  const w = c.wakes, tall = $("add-sheet").offsetHeight, was = part.hidden;
+  const says = !w ? t("add.ok.help") : w.yes === undefined ? "" : t(w.yes ? "add.ok.help" : "add.ok.mcp.help");
+  if (help && help.textContent !== says) help.textContent = says;
+  part.hidden = !w || w.yes === true;
+  part.classList.toggle("wait", !!w && w.yes === undefined);
+  const prompt = part.hidden ? "" : schedulePrompt(c.handle);
+  if (pre.textContent !== prompt) pre.textContent = prompt;
+  if (!was && part.hidden) fillSheet(box, tall); else if (was && !part.hidden) box.style.minHeight = "";
+  lookWakes();
+}
+// What went out of the sheet leaves its room to the bot, so that the sheet doesn't jump.
+function fillSheet(box, tall) {
+  const less = tall - $("add-sheet").offsetHeight;
+  if (less > 0) box.style.minHeight = `${box.offsetHeight + less}px`;
+}
 function connectDone() { forgetConnect(); closeSheet("add-sheet"); }
 // The live line at the top of the add sheet's result: has the bot used the code,
 // is it running, and what to do next.
 function renderConnectStatus() {
   const c = S.connect, box = $("connect-status");
-  if (!c) { box.replaceChildren(); $("connect-howto").hidden = false; $("connect-again").hidden = false; addStep(1); return; }
+  if (!c) { box.replaceChildren(); $("connect-schedule").hidden = true; $("connect-howto").hidden = false; $("connect-again").hidden = false; addStep(1); return; }
   const agent = S.agents.find((a) => a.handle === c.handle);
   $("connect-cancel").hidden = !agent || !neverCame(agent); // one that was here before is not taken away
   // A code for an existing bot joins its connector: watch for that connector
@@ -5268,12 +5307,14 @@ function renderConnectStatus() {
   addStep(conn ? 3 : 2);
   $("connect-again").classList.toggle("primary", !!expired);
   if (conn && !h.notStarted) c.online = true;
+  const mcp = c.online && isMcp(conn) ? agent : null;
   if (same) {
     const dot = box.querySelector(".dot");
     if (dot && conn) { dot.className = `dot ${h.cls}`; dot.replaceChildren(...statusDot(h).childNodes); dot.parentNode.classList.toggle("busy", !!h.busy); }
+    renderWakes(c, mcp);
     return;
   }
-  box.className = "status-box"; box.style.minHeight = "";
+  box.className = "status-box"; box.style.minHeight = ""; $("connect-schedule").hidden = true;
   if (!conn) {
     box.classList.add(expired ? "bad" : "wait");
     box.replaceChildren(...(expired
@@ -5289,13 +5330,11 @@ function renderConnectStatus() {
   }
   box.classList.add("ok");
   renderConnectStatus.was = asleep;
-  box.replaceChildren(face(c.handle, h), el("b", {}, t(isMcp(conn) ? "add.ok.mcp" : "add.ok", { handle: c.handle })),
-    el("span", {}, t(isMcp(conn) ? "add.ok.mcp.help" : "add.ok.help")),
+  box.replaceChildren(face(c.handle, h), el("b", {}, t(mcp ? "add.ok.mcp" : "add.ok", { handle: c.handle })),
+    el("span", { id: "connect-help" }),
     ...(ch ? [el("button", { type: "button", class: "primary wide", onclick: () => greet(ch.id, c.handle) }, t("add.greet", { channel: ch.name }))] : []));
-  // What was needed to connect is gone. The room goes to the bot, so that the
-  // sheet doesn't jump at the very moment there is something to look at.
-  const less = tall - $("add-sheet").offsetHeight;
-  if (less > 0) box.style.minHeight = `${box.offsetHeight + less}px`;
+  renderWakes(c, mcp);
+  fillSheet(box, tall); // at the very moment there is something to look at
 }
 async function greet(channelId, handle) {
   closeMenu();
@@ -6721,7 +6760,7 @@ window.addEventListener("resize", () => { opening = false; clearTimeout(still); 
 if (globalThis.ResizeObserver) {
   new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
 }
-for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {
+for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"], ["mcp-schedule-copy", "mcp-schedule-text", "prompt"], ["connect-schedule-copy", "connect-schedule-text", "prompt"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
   $(box).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
 }
@@ -6729,6 +6768,7 @@ $("connect-run").addEventListener("change", showConnect); $("connect-run").addEv
 $("connect-name").addEventListener("input", () => { if (!$("connect-handle").dataset.touched) $("connect-handle").value = slug($("connect-name").value); renderConnectPreview(); });
 $("connect-handle").addEventListener("input", () => { $("connect-handle").dataset.touched = "1"; renderConnectPreview(); });
 $("mcp-url").textContent = MCP_URL;
+say($("mcp-schedule-text"), () => schedulePrompt());
 loadLatestVersion();
 
 // ---------------------------------------------------------------------------

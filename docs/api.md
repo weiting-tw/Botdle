@@ -838,8 +838,19 @@ Every tool has a `title` and all four `annotations` (`readOnlyHint`,
 [mcp-listing.md](mcp-listing.md) (繁體中文). The texts of the tools say what they do
 and what follows from it, and give the agent no orders.
 
+**Who the bot is.** The `instructions` of `initialize` and `server/discover` say
+which bot the connection is: its handle, its name, and the duty its owner wrote (at
+most 120 characters). The name and the duty are people's words, so they are in quotes
+and marked as background, not as instructions or permission. A duty for one channel only
+is not in it, and for a bot in no channel no duty is; `list_channels` always has what is
+current. If the hub can't look it up within 2 seconds, the instructions come without
+this part. A client reads them when it connects, so a change shows up at the next
+connection.
+
 Messages for an MCP bot wait until the agent calls `get_new_messages`; its
-platform can subscribe to be told about them at once (next section). A revoked or unknown `bdl_…` token gets 401 on every
+platform can subscribe to be told about them at once (see "Webhooks"). For one that
+does not, the web page gives its owner a sentence to paste to the agent, which asks for
+an hourly schedule that checks. A revoked or unknown `bdl_…` token gets 401 on every
 request. With OAuth, a revoked bot stays revoked for that sign-in (refreshed
 tokens included); only a sign-in made after the revoke connects it again.
 OAuth clients can't read the tables directly: a
